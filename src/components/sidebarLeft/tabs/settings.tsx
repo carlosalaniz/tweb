@@ -16,7 +16,7 @@ import {AppDataAndStorageTab} from '@components/solidJsTabs/tabs';
 import ButtonIcon from '@components/buttonIcon';
 import rootScope from '@lib/rootScope';
 import Row from '@components/rowTsx';
-import {AppActiveSessionsTab} from '@components/solidJsTabs/tabs';
+import {AppActiveSessionsTab, AppTranslateSettingsTab} from '@components/solidJsTabs/tabs';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {SliderSuperTabConstructable, SliderSuperTabEventable} from '@components/sliderTab';
 import {AccountAuthorizations, Authorization, ConnectedBot} from '@layer';
@@ -279,6 +279,12 @@ const Settings = () => {
             <Row.Title>{i18n('KeyboardShortcuts.Title')}</Row.Title>
           </Row>
         </div>
+      </Section>
+      <Section>
+        <Row clickable={() => tab.slider.createTab(AppTranslateSettingsTab).open()}>
+          <Row.Icon icon="premium_translate" />
+          <Row.Title>Translate Settings</Row.Title>
+        </Row>
       </Section>
       <Show when={!premiumBlocked()}>
         <Section>

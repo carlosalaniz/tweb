@@ -85,6 +85,7 @@ import wrapDraft from '@components/wrappers/draft';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import {AppManagers} from '@lib/managers';
+import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import contextMenuController from '@helpers/contextMenuController';
 import {emojiFromCodePoints} from '@vendor/emoji';
 import {modifyAckedPromise} from '@helpers/modifyAckedResult';
@@ -246,6 +247,8 @@ export default class ChatInput {
   public btnToggleEmoticons: HTMLButtonElement;
   private btnToggleReplyMarkup: HTMLButtonElement;
   public btnSendContainer: HTMLDivElement;
+  /** Button that appears next to send when user types a message */
+  public btnCustomAction: HTMLButtonElement;
 
   private replyKeyboard: ReplyKeyboard;
 
@@ -482,6 +485,7 @@ export default class ChatInput {
     const className2 = this.className;
 
     this.chatInput = document.createElement('div');
+    this.chatInput.id = 'chat-input-main';
     this.chatInput.classList.add(CLASS_NAME, className2, 'hide');
 
     this.inputContainer = document.createElement('div');
@@ -1382,6 +1386,42 @@ export default class ChatInput {
     this.addStarsBadge();
 
     this.btnSendContainer.append(this.btnSend);
+
+    this.btnCustomAction = this.createButtonIcon('premium_translate btn-custom-action hide');
+    const openTranslateConfig = () => {
+      import('@components/popups/translateConfig').then(({openTranslateConfigPopup}) => {
+        openTranslateConfigPopup();
+      });
+    };
+    // Touch: long-press (~400ms) via contextmenu. Desktop: hold the left mouse
+    // button (~450ms) — right-click is reserved, so attachContextMenuListener
+    // alone wouldn't make left-click long-press work on desktop.
+    if(IS_TOUCH_SUPPORTED) {
+      attachContextMenuListener({
+        element: this.btnCustomAction,
+        callback: openTranslateConfig,
+        listenerSetter: this.listenerSetter
+      });
+    } else {
+      let pressTimer: number;
+      const clearPressTimer = () => {
+        if(pressTimer) {
+          clearTimeout(pressTimer);
+          pressTimer = 0;
+        }
+      };
+      this.listenerSetter.add(this.btnCustomAction)('mousedown', (e: MouseEvent) => {
+        if(e.button !== 0) return;
+        clearPressTimer();
+        pressTimer = window.setTimeout(() => {
+          pressTimer = 0;
+          openTranslateConfig();
+        }, 450);
+      });
+      this.listenerSetter.add(this.btnCustomAction)('mouseup', clearPressTimer);
+      this.listenerSetter.add(this.btnCustomAction)('mouseleave', clearPressTimer);
+    }
+    this.btnSendContainer.append(this.btnCustomAction);
 
     createRoot((dispose) => {
       this.chat.destroyMiddlewareHelper.onDestroy(dispose);
@@ -4238,6 +4278,10 @@ export default class ChatInput {
 
     if(this.btnSendGift) {
       this.btnSendGift.classList.toggle('show', isInputEmpty);
+    }
+
+    if(this.btnCustomAction) {
+      this.btnCustomAction.classList.toggle('hide', isInputEmpty);
     }
 
     // External listeners (e.g. star badge animation) want the icon family, not

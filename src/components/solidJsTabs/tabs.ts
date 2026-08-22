@@ -185,6 +185,12 @@ export const AppSpeakersAndCameraTab =
   });
 
 
+export const AppTranslateSettingsTab =
+  scaffoldSolidJSTab({
+    title: 'Telegram.GeneralSettingsViewController' as any,
+    getComponentModule: () => import('../sidebarLeft/tabs/translateSettings')
+  });
+
 export const AppSettingsTab =
   scaffoldSolidJSTab({
     title: 'Settings',
