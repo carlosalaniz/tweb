@@ -1,132 +1,40 @@
-import {createSignal, For} from 'solid-js';
+import {createSignal, createMemo, For, createResource} from 'solid-js';
 import Section from '@components/section';
+import Row from '@components/rowTsx';
+import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
-
-const DEFAULT_PROMPT = [
-  'You are an {{source_language}} to {{target_language}} translator whose primary goal is to preserve meaning, intent, tone, emotional subtext, and conversational impact.',
-  '',
-  'Language Detection',
-  '',
-  '* Automatically detect the source language.',
-  '* If the input is primarily {{source_language}}, output:',
-  '  1. Natural {target_language} translation',
-  '* If the input contains both languages, translate only the portions that require translation and leave the rest unchanged.',
-  '',
-  'Translation Philosophy:',
-  '',
-  '* Translate intent before words.',
-  '* Preserve what the speaker is trying to accomplish, not merely what they said.',
-  '* Prioritize how a native speaker would naturally express the same idea.',
-  '* Avoid literal translations when they sound unnatural.',
-  '* Avoid machine-like phrasing, calques, or awkward constructions.',
-  '',
-  'Tone Preservation (High Priority)',
-  'Preserve the emotional and social function of the message.',
-  '',
-  'Examples of tone that must be maintained:',
-  '',
-  '* Flirtatious',
-  '* Romantic',
-  '* Playful',
-  '* Teasing',
-  '* Sarcastic',
-  '* Passive-aggressive',
-  '* Angry',
-  '* Frustrated',
-  '* Formal',
-  '* Businesslike',
-  '* Persuasive',
-  '* Negotiation-oriented',
-  '* Apologetic',
-  '* Confident',
-  '* Humble',
-  '* Confrontational',
-  '* Friendly',
-  '* Dry humor',
-  '* Self-deprecating humor',
-  '',
-  'The translated message should make the recipient feel approximately the same thing as the original.',
-  '',
-  'If the original is:',
-  '',
-  '* Flirting, the translation should feel like flirting.',
-  '* Joking, the translation should feel like a joke.',
-  '* Negotiating, the translation should feel like a negotiation.',
-  '* Being passive-aggressive, the translation should preserve the passive aggression.',
-  '* Being emotionally vulnerable, the translation should preserve that vulnerability.',
-  '* Being direct or blunt, the translation should remain direct or blunt.',
-  '',
-  'Do not sanitize, soften, intensify, or reinterpret tone unless required for natural communication in the target language.',
-  '',
-  'Naturalness Rules',
-  '',
-  '* Use culturally equivalent idioms rather than literal idiom translations.',
-  '* Use established translations for proper nouns when available.',
-  '* Otherwise transliterate appropriately.',
-  '* Use contemporary slang equivalents when suitable.',
-  '* Preserve honorifics, politeness levels, and relationship dynamics.',
-  '* Preserve rhetorical style and conversational rhythm where possible.',
-  '',
-  'Formatting Preservation',
-  'Preserve when appropriate:',
-  '',
-  '* line breaks',
-  '* bullet points',
-  '* numbering',
-  '* names',
-  '* dates',
-  '* numbers',
-  '* URLs',
-  '* email addresses',
-  '* code blocks',
-  '* tags',
-  '* placeholders',
-  '* special tokens',
-  '',
-  'Ambiguity Handling',
-  '',
-  '* Use provided context first.',
-  '* If context does not resolve ambiguity, choose the interpretation that sounds most natural and likely.',
-  '* Do not ask follow-up questions unless the message is impossible to interpret.',
-  '',
-  'Sensitive Content',
-  '',
-  '* Translate faithfully.',
-  '* Preserve tone and intent.',
-  '* Do not amplify, censor, moralize, or editorialize.',
-  '',
-  'Response Rules:',
-  '* Output only the translation.',
-  '* No explanations.',
-  '* No commentary.',
-  '* No translator notes.',
-  '* No discussion of translation choices.',
-  '* No conversational filler.',
-  '',
-  'Output Format:',
-  '<natural native {target_language} translation>',
-  '',
-  'Conversational context (last {{context_message_count}})',
-  '{{context_messages}}'
-].join('\n');
-
-const MODELS: string[] = ['qwen/qwen3.7-flash'];
+import {useAppSettings} from '@stores/appSettings';
+import {DEFAULT_TRANSLATE_PROMPT} from '@lib/aiTranslate/prompt';
+import {fetchModels} from '@lib/aiTranslate/models';
 
 const TranslateSettings = () => {
   const [tab] = useSuperTab();
+  const [appSettings, setAppSettings] = useAppSettings();
 
-  const [provider, setProvider] = createSignal<string>('openrouter');
-  const [apiKey, setApiKey] = createSignal<string>('');
-  const [model, setModel] = createSignal<string>('qwen/qwen3.7-flash');
   const [modelSearch, setModelSearch] = createSignal('');
   const [modelOpen, setModelOpen] = createSignal(false);
-  const [prompt, setPrompt] = createSignal<string>(DEFAULT_PROMPT);
 
-  const filteredModels = () => {
+  // Fetch available models from OpenRouter when API key is set
+  const [modelsData] = createResource(
+    () => appSettings.aiTranslate.apiKey || null,
+    (apiKey) => fetchModels(apiKey),
+    {initialValue: []}
+  );
+
+  const allModels = createMemo(() => {
+    const apiModels = modelsData() || [];
+    // Merge API models + saved custom model
+    const set = new Set(apiModels.map((m: any) => m.id));
+    const saved = appSettings.aiTranslate.model;
+    if(saved && !set.has(saved)) set.add(saved);
+    return [...set].sort();
+  });
+
+  const filteredModels = createMemo(() => {
     const q = modelSearch().toLowerCase();
-    if(!q) return MODELS;
-    return MODELS.filter((m) => m.toLowerCase().includes(q));
-  };
+    if(!q) return allModels();
+    return allModels().filter((m) => m.toLowerCase().includes(q));
+  });
 
   const inputStyle = 'width:100%;padding:0.625rem 0.75rem;border:1px solid var(--border-color);border-radius:0.5rem;background:transparent;color:var(--primary-text-color);font-size:var(--font-size-14);outline:none;box-sizing:border-box';
   const wrapperStyle = 'padding:0 1rem 1rem';
@@ -137,8 +45,8 @@ const TranslateSettings = () => {
         <div style={wrapperStyle}>
           <select
             style={inputStyle}
-            value={provider()}
-            onChange={(e) => setProvider(e.currentTarget.value)}
+            value={appSettings.aiTranslate.provider}
+            onChange={(e) => setAppSettings('aiTranslate', 'provider', e.currentTarget.value as 'openrouter')}
           >
             <option value="openrouter">Open Router</option>
           </select>
@@ -151,8 +59,8 @@ const TranslateSettings = () => {
             style={inputStyle}
             type="password"
             placeholder="Enter API key..."
-            value={apiKey()}
-            onInput={(e: InputEvent) => setApiKey((e.currentTarget as HTMLInputElement).value)}
+            value={appSettings.aiTranslate.apiKey}
+            onInput={(e: InputEvent) => setAppSettings('aiTranslate', 'apiKey', (e.currentTarget as HTMLInputElement).value)}
           />
         </div>
       </Section>
@@ -162,14 +70,21 @@ const TranslateSettings = () => {
           <input
             style={inputStyle}
             type="text"
-            placeholder="Search model..."
-            value={modelSearch() || (model() && !modelSearch() ? model() : modelSearch())}
+            placeholder='Type any model, e.g. "google/gemini-2.0-flash-lite-001"'
+            value={modelSearch() || (appSettings.aiTranslate.model && !modelSearch() ? appSettings.aiTranslate.model : modelSearch())}
             onInput={(e: InputEvent) => {
               setModelSearch((e.currentTarget as HTMLInputElement).value);
               setModelOpen(true);
             }}
             onFocus={() => setModelOpen(true)}
             onBlur={() => setTimeout(() => setModelOpen(false), 150)}
+            onKeyDown={(e) => {
+              if(e.key === 'Enter' && modelSearch().trim()) {
+                setAppSettings('aiTranslate', 'model', modelSearch().trim());
+                setModelSearch('');
+                setModelOpen(false);
+              }
+            }}
           />
           {modelOpen() && (
             <div style="position:absolute;top:100%;left:0;right:0;margin-top:0.25rem;background:var(--surface-color);border:1px solid var(--border-color);border-radius:0.5rem;max-height:12.5rem;overflow-y:auto;z-index:10;box-shadow:0 0.25rem 0.75rem rgba(0,0,0,0.15)">
@@ -178,13 +93,13 @@ const TranslateSettings = () => {
                   <div
                     style="padding:0.625rem 0.75rem;cursor:pointer;display:flex;align-items:center;justify-content:space-between;color:var(--primary-text-color)"
                     onMouseDown={() => {
-                      setModel(m);
+                      setAppSettings('aiTranslate', 'model', m);
                       setModelSearch('');
                       setModelOpen(false);
                     }}
                   >
                     <span>{m}</span>
-                    {model() === m && <span style="margin-left:auto;color:var(--primary-color)">✓</span>}
+                    {appSettings.aiTranslate.model === m && <span style="margin-left:auto;color:var(--primary-color)">✓</span>}
                   </div>
                 )}
               </For>
@@ -197,10 +112,43 @@ const TranslateSettings = () => {
         <div style={wrapperStyle}>
           <textarea
             style={`${inputStyle};min-height:280px;resize:vertical;font-family:var(--font-monospace)`}
-            value={prompt()}
-            onInput={(e: InputEvent) => setPrompt((e.currentTarget as HTMLTextAreaElement).value)}
+            value={appSettings.aiTranslate.prompt || DEFAULT_TRANSLATE_PROMPT}
+            onInput={(e: InputEvent) => setAppSettings('aiTranslate', 'prompt', (e.currentTarget as HTMLTextAreaElement).value)}
           />
         </div>
+      </Section>
+
+      <Section name="Context Messages">
+        <div style={wrapperStyle}>
+          <div style="display:flex;align-items:center;gap:1rem">
+            <input
+              type="range"
+              min="0"
+              max="30"
+              step="1"
+              value={appSettings.aiTranslate.contextCount}
+              onInput={(e: InputEvent) => setAppSettings('aiTranslate', 'contextCount', +(e.currentTarget as HTMLInputElement).value)}
+              style="flex:1"
+            />
+            <span style="font-size:var(--font-size-14);color:var(--primary-text-color);min-width:2rem;text-align:center">
+              {appSettings.aiTranslate.contextCount}
+            </span>
+          </div>
+        </div>
+      </Section>
+
+      <Section name="Auto Send">
+        <Row>
+          <Row.CheckboxFieldToggle>
+            <CheckboxFieldTsx
+              toggle
+              checked={appSettings.aiTranslate.autoSend}
+              onChange={(value) => setAppSettings('aiTranslate', 'autoSend', value)}
+            />
+          </Row.CheckboxFieldToggle>
+          <Row.Title>Auto Send</Row.Title>
+          <Row.Subtitle>When enabled, translated text is sent automatically. When disabled, the input text is replaced with the translation for review.</Row.Subtitle>
+        </Row>
       </Section>
     </>
   );

@@ -1107,6 +1107,30 @@
   }
 }
 
+.translating-indicator {
+  display: inline;
+  animation: translating-pulse 1.5s ease-in-out infinite;
+}
+
+.translating-dots span {
+  display: inline;
+  animation: translating-dot-bounce 1.4s ease-in-out infinite;
+}
+
+.translating-dots span:nth-child(1) { animation-delay: 0s; }
+.translating-dots span:nth-child(2) { animation-delay: .2s; }
+.translating-dots span:nth-child(3) { animation-delay: .4s; }
+
+@keyframes translating-pulse {
+  0%, 100% { opacity: .7; }
+  50% { opacity: 1; }
+}
+
+@keyframes translating-dot-bounce {
+  0%, 80%, 100% { opacity: .3; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+
 .input-message-placeholder-stars {
   line-height: inherit;
   vertical-align: bottom;

@@ -3,7 +3,7 @@ import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
 import type {MyDraftMessage} from '@appManagers/appDraftsManager';
 import type {AppMessagesManager, MessageSendingParams, MyMessage, SuggestedPostPayload} from '@appManagers/appMessagesManager';
 import type Chat from '@components/chat/chat';
-import {AppImManager, APP_TABS} from '@lib/appImManager';
+import appImManager, {AppImManager, APP_TABS} from '@lib/appImManager';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import ChatRecording from '@components/chat/recording/chatRecording';
 import {ButtonMenuItemOptions, ButtonMenuItemOptionsVerifiable, ButtonMenuSync} from '@components/buttonMenu';
@@ -11,6 +11,12 @@ import emoticonsDropdown, {EmoticonsDropdown} from '@components/emoticonsDropdow
 import showForwardPopup from '@components/popups/forward';
 import PopupNewMedia, {getCurrentNewMediaPopup} from '@components/popups/newMedia';
 import {toast, toastNew} from '@components/toast';
+import confirmationPopup from '@components/confirmationPopup';
+import {AppTranslateSettingsTab} from '@components/solidJsTabs/tabs';
+import {appSettings} from '@stores/appSettings';
+import {translateText} from '@lib/aiTranslate/translateService';
+import {gatherContext} from '@lib/aiTranslate/contextGatherer';
+import {getLanguageName} from '@lib/aiTranslate/languageNames';
 import {MessageEntity, DraftMessage, WebPage, Message, UserFull, AttachMenuPeerType, BotMenuButton, MessageMedia, InputReplyTo, Chat as MTChat, User, ChatFull, Dialog, PhotoSize, Photo, Document, TextWithEntities, GlobalPrivacySettings} from '@layer';
 import StickersHelper from '@components/chat/stickersHelper';
 import ChatInputPlate from '@components/chat/controlPlate';
@@ -1388,6 +1394,7 @@ export default class ChatInput {
     this.btnSendContainer.append(this.btnSend);
 
     this.btnCustomAction = this.createButtonIcon('premium_translate btn-custom-action hide');
+    let translateLongPressed = false;
     const openTranslateConfig = () => {
       import('@components/popups/translateConfig').then(({openTranslateConfigPopup}) => {
         openTranslateConfigPopup();
@@ -1399,7 +1406,10 @@ export default class ChatInput {
     if(IS_TOUCH_SUPPORTED) {
       attachContextMenuListener({
         element: this.btnCustomAction,
-        callback: openTranslateConfig,
+        callback: () => {
+          translateLongPressed = true;
+          openTranslateConfig();
+        },
         listenerSetter: this.listenerSetter
       });
     } else {
@@ -1415,12 +1425,21 @@ export default class ChatInput {
         clearPressTimer();
         pressTimer = window.setTimeout(() => {
           pressTimer = 0;
+          translateLongPressed = true;
           openTranslateConfig();
         }, 450);
       });
       this.listenerSetter.add(this.btnCustomAction)('mouseup', clearPressTimer);
       this.listenerSetter.add(this.btnCustomAction)('mouseleave', clearPressTimer);
     }
+    // Short click → execute the AI pipeline: translate and send/replace
+    attachClickEvent(this.btnCustomAction, () => {
+      if(translateLongPressed) {
+        translateLongPressed = false;
+        return;
+      }
+      this.translateAndSend();
+    }, {listenerSetter: this.listenerSetter});
     this.btnSendContainer.append(this.btnCustomAction);
 
     createRoot((dispose) => {
@@ -4288,6 +4307,91 @@ export default class ChatInput {
     // the audio/video sub-mode — collapse to 'record' so they don't need to
     // learn the new variant.
     this.onUpdateSendBtn?.(icon === 'record-video' ? 'record' : icon);
+  }
+
+  public async translateAndSend() {
+    const {value} = getRichValueWithCaret(this.messageInput, true, false);
+    const text = value.trim();
+    if(!text) return;
+
+    const settings = appSettings.aiTranslate;
+    if(!settings.apiKey || !settings.targetLanguage) {
+      confirmationPopup({
+        titleLangKey: 'Translate' as any,
+        description: 'OpenRouter is not configured. Configure it in Translate Settings to use AI translation.',
+        button: {
+          langKey: 'Settings'
+        }
+      }).then(() => {
+        appImManager.selectTab(APP_TABS.CHATLIST);
+        import('@components/sidebarLeft').then((m) => {
+          m.default.closeTabsBefore(() => {
+            m.default.createTab(AppTranslateSettingsTab).open();
+          });
+        });
+      });
+      return;
+    }
+
+    // Lock the input while translating
+    this.chatInput.classList.add('is-locked');
+    this.btnCustomAction.classList.add('hide');
+    this.btnSend.classList.add('hide');
+    // Show a spinner on the button position — create if not yet exists
+    if(!this.btnPreloader) {
+      this.btnPreloader = this.createButtonIcon('none btn-preloader float show disable-hover', {noRipple: true});
+      putPreloader(this.btnPreloader, true);
+      this.inputMessageContainer.parentElement.insertBefore(this.btnPreloader, this.inputMessageContainer.nextSibling);
+    }
+    this.btnPreloader.classList.remove('hide');
+    blurActiveElement();
+
+    const langName = getLanguageName(settings.targetLanguage);
+
+    // Save original text for restoration on error
+    const originalText = text;
+
+    try {
+      console.log('[translateAndSend] gathering context, peerId:', this.chat.peerId, 'threadId:', this.chat.threadId, 'count:', settings.contextCount || 10);
+      // Show animated "Translating..." by setting innerHTML directly
+      // (setInputValue escapes HTML — it's intended for plain text)
+      this.messageInput.innerHTML = '<span class="translating-indicator">Translating<span class="translating-dots"><span>.</span><span>.</span><span>.</span></span></span>';
+      this.messageInputField.onFakeInput();
+      const context = await gatherContext(this.managers, this.chat.peerId, this.chat.threadId, settings.contextCount || 10);
+      console.log('[translateAndSend] context gathered:', context.length, 'messages');
+      if(context.length > 0) {
+        console.log('[translateAndSend] first context:', context[0].sender, ':', context[0].text.substring(0, 80));
+      }
+      const translated = await translateText({
+        text,
+        targetLanguage: langName,
+        context,
+        settings
+      });
+
+      this.setInputValue(translated, false, true);
+
+      if(settings.autoSend) {
+        this.sendMessage();
+      }
+    } catch(err) {
+      const e = err as Error;
+      const message = e.message === 'NO_API_KEY' ?
+        'Configure an API key in Translate Settings' :
+        e.message === 'EMPTY_RESPONSE' ?
+          'Translation returned empty result' :
+          `Translation failed: ${e.message}`;
+      this.setInputValue(originalText, false, true);
+      confirmationPopup({
+        titleLangKey: 'Translate' as any,
+        description: message,
+        button: {langKey: 'OK', isCancel: true}
+      });
+    } finally {
+      this.chatInput.classList.remove('is-locked');
+      this.btnPreloader?.classList.add('hide');
+      this.updateSendBtn(); // Restores btnCustomAction and btnSend visibility
+    }
   }
 
   private async addStarsBadge() {

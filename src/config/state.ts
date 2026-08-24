@@ -177,6 +177,15 @@ export type StateSettings = {
     // matches tdesktop / the legacy behavior before this flag existed.
     noiseSuppression: boolean
   },
+  aiTranslate: {
+    provider: 'openrouter',
+    apiKey: string,
+    model: string,
+    prompt: string,
+    targetLanguage: string,
+    autoSend: boolean,
+    contextCount: number
+  },
   // What the composer's recording button captures when the input is empty.
   // 'voice' shows a microphone icon and records OGG/Opus; 'video' shows a
   // videocamera icon and records a round 360x360 video note. Toggled by
@@ -573,6 +582,15 @@ export const SETTINGS_INIT: StateSettings = {
     noiseSuppression: true
   },
   recordingMediaType: 'voice',
+  aiTranslate: {
+    provider: 'openrouter',
+    apiKey: '',
+    model: 'qwen/qwen3.7-flash',
+    prompt: '',
+    targetLanguage: 'es',
+    autoSend: true,
+    contextCount: 10
+  },
   qrCode: {
     selectedThemeId: ''
   }

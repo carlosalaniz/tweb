@@ -4,6 +4,7 @@ import {IconTsx} from '@components/iconTsx';
 import appSidebarLeft from '@components/sidebarLeft';
 import {AppTranslateSettingsTab} from '@components/solidJsTabs/tabs';
 import appImManager, {APP_TABS} from '@lib/appImManager';
+import {useAppSettings} from '@stores/appSettings';
 import styles from './translateConfig.module.scss';
 
 type LanguageOption = {
@@ -20,8 +21,9 @@ const LANGUAGES: LanguageOption[] = [
 const ADD_MORE_KEY = '__add_more__';
 
 function TranslateConfigPopup() {
+  const [appSettings, setAppSettings] = useAppSettings();
   const [search, setSearch] = createSignal('');
-  const [selected, setSelected] = createSignal<string>('');
+  const [selected, setSelected] = createSignal<string>(appSettings.aiTranslate.targetLanguage);
 
   const filtered = createMemo(() => {
     const q = search().toLowerCase();
@@ -88,7 +90,15 @@ function TranslateConfigPopup() {
             </div>
           </div>
           <div class={styles.buttons}>
-            <button class={styles.saveBtn} onClick={() => {/* TODO */}}>
+            <button class={styles.saveBtn} onClick={() => {
+              if(selected()) {
+                setAppSettings('aiTranslate', 'targetLanguage', selected());
+              }
+              const popups = PopupElement.POPUPS;
+              if(popups.length) {
+                popups[popups.length - 1].hide();
+              }
+            }}>
               Save
             </button>
             <button class={styles.settingsBtn} onClick={() => {
