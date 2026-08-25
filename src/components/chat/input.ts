@@ -3115,7 +3115,12 @@ export default class ChatInput {
 
       if(isSendShortcutPressed(e)) {
         cancelEvent(e);
-        this.sendMessage();
+        // When "Enter translates" is enabled, Enter triggers translate+send instead
+        if(appSettings.aiTranslate.enterTranslates) {
+          this.translateAndSend();
+        } else {
+          this.sendMessage();
+        }
       } else if(e.ctrlKey || e.metaKey) {
         handleMarkdownShortcut(this.messageInput, e);
       } else if((key === 'PageUp' || key === 'PageDown') && !e.shiftKey) { // * fix pushing page to left (Chrome Windows)
@@ -4390,7 +4395,11 @@ export default class ChatInput {
     } finally {
       this.chatInput.classList.remove('is-locked');
       this.btnPreloader?.classList.add('hide');
-      this.updateSendBtn(); // Restores btnCustomAction and btnSend visibility
+      this.btnSend.classList.remove('hide');
+      // Restore translate button visibility based on whether input is empty
+      const isInputEmpty = this.isInputEmpty();
+      this.btnCustomAction.classList.toggle('hide', isInputEmpty || !!this.editMsgId);
+      this.onUpdateSendBtn?.('send');
     }
   }
 

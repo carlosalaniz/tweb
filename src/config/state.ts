@@ -184,7 +184,8 @@ export type StateSettings = {
     prompt: string,
     targetLanguage: string,
     autoSend: boolean,
-    contextCount: number
+    contextCount: number,
+    enterTranslates: boolean
   },
   // What the composer's recording button captures when the input is empty.
   // 'voice' shows a microphone icon and records OGG/Opus; 'video' shows a
@@ -589,7 +590,8 @@ export const SETTINGS_INIT: StateSettings = {
     prompt: '',
     targetLanguage: 'es',
     autoSend: true,
-    contextCount: 10
+    contextCount: 10,
+    enterTranslates: false
   },
   qrCode: {
     selectedThemeId: ''

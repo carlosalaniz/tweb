@@ -137,6 +137,20 @@ const TranslateSettings = () => {
         </div>
       </Section>
 
+      <Section name="Enter Translates">
+        <Row>
+          <Row.CheckboxFieldToggle>
+            <CheckboxFieldTsx
+              toggle
+              checked={appSettings.aiTranslate.enterTranslates}
+              onChange={(value) => setAppSettings('aiTranslate', 'enterTranslates', value)}
+            />
+          </Row.CheckboxFieldToggle>
+          <Row.Title>Enter Translates</Row.Title>
+          <Row.Subtitle>When enabled, pressing Enter translates the message instead of sending it directly.</Row.Subtitle>
+        </Row>
+      </Section>
+
       <Section name="Auto Send">
         <Row>
           <Row.CheckboxFieldToggle>
