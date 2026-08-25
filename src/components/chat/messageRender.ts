@@ -581,7 +581,7 @@ export namespace MessageRender {
       replyHeader: replyTo,
       useHighlightingColor: isStandaloneMedia,
       colorAsOut: isOut,
-      canTranslate: originalMessage && !isReplyFromAnotherPeer ? !originalMessage.pFlags.out : undefined
+      canTranslate: originalMessage && !isReplyFromAnotherPeer ? true : undefined
     });
 
     await fillPromise;

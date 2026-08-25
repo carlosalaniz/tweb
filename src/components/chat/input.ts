@@ -4338,6 +4338,11 @@ export default class ChatInput {
       return;
     }
 
+    // Capture the target chat peerId at the start so switching chats mid-translation
+    // doesn't send the result to the wrong conversation.
+    const targetPeerId = this.chat.peerId;
+    const originalText = text;
+
     // Lock the input while translating
     this.chatInput.classList.add('is-locked');
     this.btnCustomAction.classList.add('hide');
@@ -4353,13 +4358,9 @@ export default class ChatInput {
 
     const langName = getLanguageName(settings.targetLanguage);
 
-    // Save original text for restoration on error
-    const originalText = text;
-
     try {
       console.log('[translateAndSend] gathering context, peerId:', this.chat.peerId, 'threadId:', this.chat.threadId, 'count:', settings.contextCount || 10);
       // Show animated "Translating..." by setting innerHTML directly
-      // (setInputValue escapes HTML — it's intended for plain text)
       this.messageInput.innerHTML = '<span class="translating-indicator">Translating<span class="translating-dots"><span>.</span><span>.</span><span>.</span></span></span>';
       this.messageInputField.onFakeInput();
       const context = await gatherContext(this.managers, this.chat.peerId, this.chat.threadId, settings.contextCount || 10);
@@ -4373,6 +4374,14 @@ export default class ChatInput {
         context,
         settings
       });
+
+      // Guard: if the user switched chats while the API was in flight, abort
+      if(this.chat.peerId !== targetPeerId) {
+        console.log('[translateAndSend] chat changed during translation, aborting send');
+        this.setInputValue(originalText, false, true);
+        toastNew({langPackKey: 'Alert' as any, langPackArguments: ['Translation cancelled — switched chats']});
+        return;
+      }
 
       this.setInputValue(translated, false, true);
 
