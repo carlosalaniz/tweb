@@ -7763,7 +7763,7 @@ export default class ChatBubbles {
       passMaskedLinks: !!(message as Message.message).sponsoredMessage
     });
 
-    const canTranslate = !bigEmojis && this.chat.type !== ChatType.Search;
+    const canTranslate = !bigEmojis && this.chat.type !== ChatType.Search && !(isMessage && (message as Message.message).pFlags.is_outgoing);
     const [summarizing, setSummarizing] = createSignal(false);
     const translatableParams: Parameters<typeof TranslatableMessage>[0] = canTranslate ? {
       peerId: message.peerId,
