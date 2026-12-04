@@ -8,3 +8,6 @@ export {definePlugin, installPlugin, installPlugins, getInstalledPlugins} from '
 export type {Plugin, PluginContext, InstalledPlugin} from '@/plugins/sdk/plugin';
 export {openSettingsTab} from '@/plugins/sdk/ui';
 export type {PatchContract} from '@/plugins/sdk/contracts';
+export {registerSettingsPage, getSettingsPages} from '@/plugins/sdk/settingsMenu';
+export type {PluginSettingsPage} from '@/plugins/sdk/settingsMenu';
+export {scaffoldPluginTab, PluginsSettingsTab} from '@/plugins/sdk/tabs';

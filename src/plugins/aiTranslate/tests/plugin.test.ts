@@ -31,7 +31,6 @@ vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/putPreloader', () => ({putPreloader: vi.fn()}));
 vi.mock('@/plugins/sdk/ui', () => ({openSettingsTab: mocks.openSettingsTab}));
 vi.mock('@/plugins/aiTranslate/settingsTab', () => ({AiTranslateSettingsTab: class {}}));
-vi.mock('@/plugins/aiTranslate/settingsEntry', () => ({default: (): null => null}));
 vi.mock('@/plugins/aiTranslate/contextGatherer', () => ({gatherContext: mocks.gatherContext}));
 vi.mock('@/plugins/aiTranslate/translateService', () => ({translateText: mocks.translateText}));
 vi.mock('@helpers/dom/getRichValueWithCaret', () => ({
@@ -97,6 +96,7 @@ import ChatInput from '@components/chat/input';
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {applyFilter, resetHooks, getSlotComponents} from '@/plugins/sdk/hooks';
 import {disposeAllPlugins, installPlugins} from '@/plugins/sdk/plugin';
+import {getSettingsPages} from '@/plugins/sdk/settingsMenu';
 import aiTranslatePlugin from '@/plugins/aiTranslate';
 import {getTranslateButton, translateAndSend} from '@/plugins/aiTranslate/chatInput';
 import {aiTranslateSettings, AI_TRANSLATE_DEFAULTS} from '@/plugins/aiTranslate/settings';
@@ -151,7 +151,8 @@ describe('aiTranslate plugin', () => {
       expect(applyFilter('translation.result', undefined, {kind: 'text', text: 'x', lang: 'en', onlyCache: true})).toBeUndefined();
     });
 
-    test('registers the settings entry', () => {
+    test('puts its settings page in the Plugins menu', () => {
+      expect(getSettingsPages().map((page) => page.owner)).toEqual(['aiTranslate']);
       expect(getSlotComponents('settings.sections')()).toHaveLength(1);
     });
   });

@@ -8,7 +8,7 @@ import {definePlugin} from '@/plugins/sdk/plugin';
 import {createAiTranslateFallback} from '@/plugins/aiTranslate/fallback';
 import {attachToChatInput} from '@/plugins/aiTranslate/chatInput';
 import {AI_TRANSLATE_ID, migrateLegacySettings} from '@/plugins/aiTranslate/settings';
-import AiTranslateSettingsEntry from '@/plugins/aiTranslate/settingsEntry';
+import {AiTranslateSettingsTab} from '@/plugins/aiTranslate/settingsTab';
 import '@/plugins/aiTranslate/aiTranslate.scss';
 
 export default definePlugin({
@@ -28,7 +28,12 @@ export default definePlugin({
       return withFallback(value as MaybePromise<any>, text, lang);
     });
 
-    ctx.registerSlot('settings.sections', AiTranslateSettingsEntry);
+    ctx.settingsPage({
+      title: 'AI Translate',
+      description: 'Translate what you type with your own model',
+      icon: 'premium_translate',
+      tab: AiTranslateSettingsTab
+    });
 
     attachToChatInput(ctx, ChatInput.prototype);
   }

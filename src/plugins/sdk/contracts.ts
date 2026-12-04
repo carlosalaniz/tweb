@@ -50,9 +50,15 @@ export function checkContract(contract: PatchContract, source: string): string[]
   return problems;
 }
 
-/** What the SDK itself (`ui.ts`) assumes about core. */
+/** What the SDK itself (`ui.ts`, `tabs.ts`) assumes about core. */
 export const SDK_CONTRACTS: PatchContract[] = [{
   file: 'src/components/sidebarLeft/index.ts',
   className: 'AppSidebarLeft',
   methods: ['isCollapsed', 'createTab', 'closeTabsBefore']
+}, {
+  // scaffoldPluginTab replaces the i18n header the base `init` sets
+  file: 'src/components/sliderTab.ts',
+  className: 'SliderSuperTab',
+  methods: ['setTitle'],
+  fields: ['title']
 }];

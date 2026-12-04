@@ -27,6 +27,8 @@ src/plugins/
 │   ├── settings.ts        # createPluginSettings: persisted at settings.plugins.<id>
 │   ├── plugin.ts          # definePlugin, installPlugins, scoped auto-dispose
 │   ├── ui.ts              # openSettingsTab and other core-behaviour helpers
+│   ├── settingsMenu.ts    # the Plugins menu: the ctx.settingsPage registry
+│   ├── tabs.ts            # scaffoldPluginTab (plain-text title) + the Plugins tab
 │   └── contracts.ts       # source-level checks of the core members plugins rely on
 ├── ci/                    # gate.sh, typecheck.mjs, the sync and review agents' prompts
 ├── tests/                 # SDK tests + the core-patch, contract and footprint guards
@@ -100,8 +102,14 @@ export default definePlugin({
     const settings = ctx.settings({enabled: true});
     ctx.addFilter('translation.includeOutgoing', (value) => value || settings.values.enabled);
     ctx.patch(ChatInput.prototype, 'updateSendBtn', {after: (input) => {/* … */}});
-    ctx.registerSlot('settings.sections', MySettingsRow);
+    ctx.settingsPage({title: 'My plugin', icon: 'tools', tab: MyPluginTab});
   }
+});
+
+// src/plugins/myPlugin/settingsTab.ts
+export const MyPluginTab = scaffoldPluginTab({
+  title: 'My plugin',
+  getComponentModule: () => import('@/plugins/myPlugin/settingsTabContent')
 });
 ```
 
@@ -114,6 +122,16 @@ Everything registered through `ctx` is undone by `dispose()`. A plugin whose
 back and logged; the app and other plugins keep running. Filters and
 `before`/`after` patches that throw at call time are logged and skipped, so core
 still runs.
+
+## Plugin settings
+
+Settings has one **Plugins** row, owned by the SDK; it opens a screen that
+lists every page registered with `ctx.settingsPage(...)` and is shown only
+while at least one is. A plugin never adds its own row to the main Settings
+screen — the `settings.sections` slot is for the SDK's row. Build the page
+with `scaffoldPluginTab` (a tab with a plain-text title, since plugins have no
+language-pack keys); open it from elsewhere (a popup, the composer) with
+`openSettingsTab(MyPluginTab)`.
 
 ## Merging upstream
 
@@ -169,6 +187,8 @@ General → Allow GitHub Actions to create and approve pull requests*.
   reinstalls the plugins without a page reload, but composer inputs already
   on screen keep what the old version attached until the chat is reopened.
   Editing `sdk/corePatches.ts` restarts the dev server.
+- Plugin strings (the Plugins menu, tab titles) are plain English: plugins
+  can't add language-pack keys without editing core's `lang.ts`.
 - Plugin settings tabs are declared outside `solidJsTabs/tabs.ts`, so they are
   not in the generated settings-search index.
 - `openSettingsTab` re-implements the "collapsed sidebar → settings popup"

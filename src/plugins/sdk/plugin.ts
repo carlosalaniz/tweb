@@ -11,6 +11,7 @@ import {logger} from '@lib/logger';
 import {addFilter, FilterFn, FilterName, registerSlot, SlotComponent, SlotName} from '@/plugins/sdk/hooks';
 import {MethodPatch, patchMethod} from '@/plugins/sdk/patch';
 import {createPluginSettings, PluginSettings} from '@/plugins/sdk/settings';
+import {PluginSettingsPage, registerSettingsPage} from '@/plugins/sdk/settingsMenu';
 
 export type PluginContext = {
   readonly id: string,
@@ -24,6 +25,8 @@ export type PluginContext = {
     label?: string
   ): () => void,
   settings<T extends object>(defaults: T): PluginSettings<T>,
+  /** Adds the plugin's settings page to the Plugins menu in Settings. */
+  settingsPage(page: PluginSettingsPage): () => void,
   onDispose(fn: () => void): void
 };
 
@@ -57,6 +60,7 @@ function createContext(plugin: Plugin) {
     registerSlot: (name, component, priority) => track(registerSlot(name, component, {priority, owner: plugin.id})),
     patch: (target, key, patch, label) => track(patchMethod(target, key, patch, {owner: plugin.id, label})),
     settings: (defaults) => createPluginSettings(plugin.id, defaults),
+    settingsPage: (page) => track(registerSettingsPage(page, plugin.id)),
     onDispose: (fn) => void track(fn)
   };
 
