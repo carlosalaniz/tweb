@@ -3,7 +3,8 @@
 This repository is upstream tweb (`morethanwords/tweb`) plus this folder.
 **No upstream file is edited.** Everything the fork adds lives in
 `src/plugins/`; the only other files are the two workflows GitHub reads from
-`.github/workflows/plugins-*.yml`. Merging upstream therefore never conflicts,
+`.github/workflows/plugins-*.yml`, and `harbor/`, where Harbor looks for an
+app's package. Merging upstream therefore never conflicts,
 and `src/plugins/tests/footprint.test.ts` keeps it that way.
 
 Core still needs to call into the plugins in a few places. Those calls are not
@@ -132,6 +133,13 @@ screen — the `settings.sections` slot is for the SDK's row. Build the page
 with `scaffoldPluginTab` (a tab with a plain-text title, since plugins have no
 language-pack keys); open it from elsewhere (a popup, the composer) with
 `openSettingsTab(MyPluginTab)`.
+
+## Harbor
+
+The repository is also a [Harbor](https://github.com/carlosalaniz/harbor) app:
+`harbor/` holds its manifest, Compose file and Dockerfile, and Harbor builds the
+app with the plugins from it (`harbor sources add
+https://github.com/carlosalaniz/tweb --branch master`). See `harbor/README.md`.
 
 ## Merging upstream
 

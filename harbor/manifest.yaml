@@ -1,0 +1,47 @@
+apiVersion: harbor/v1alpha1
+kind: Application
+metadata:
+  id: tweb-plugins
+  name: "Telegram Web + Plugins"
+  description: "Telegram in the browser, with plugins: Telegram's open-source web client (Web K) plus AI translation of what you write and read, using your own OpenRouter key. Unofficial build."
+release:
+  # Harbor adds the commit date, so every commit is a newer revision
+  revision: "1"
+  version: "2.3"
+  # network.internet (decision 185)
+  minHarbor: "0.36.0"
+deployment:
+  compose: compose.yaml
+  multiInstance: true
+  services:
+    web: application
+endpoints:
+  web:
+    service: web
+    containerPort: 80
+    scheme: http
+    exposure: direct
+    # Telegram's encryption uses WebCrypto, and media, push and downloads a service
+    # worker: browsers offer both on secure addresses only.
+    browserContext: secure
+    httpsRequired: true
+health:
+  endpoint: web
+  path: /
+  expectedStatus: [200]
+  timeoutSeconds: 5
+  deadlineSeconds: 60
+ui:
+  primaryEndpoint: web
+# The server only hands out files. The browser is what talks to Telegram and OpenRouter.
+network:
+  internet: offline
+# No storage: the sign-in, the settings and the OpenRouter key live in the browser.
+presentation:
+  tagline: Telegram in your browser, with plugins
+  category: productivity
+  icon: icon.svg
+  developer: Carlos Alaniz
+  source: https://github.com/carlosalaniz/tweb
+  releaseNotes: "First Harbor release: Telegram Web K 2.3 with the Plugins menu and AI Translate."
+  sizeHint: About 150 MB; the first install builds it from source

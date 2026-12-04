@@ -1,0 +1,10 @@
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: harbor/Dockerfile
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/version"]
+      interval: 10s
+      timeout: 5s
+      retries: 6

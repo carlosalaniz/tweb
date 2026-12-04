@@ -1,0 +1,13 @@
+.git
+.github
+.claude
+.env.local
+**/node_modules
+**/.DS_Store
+.pnpm-store
+dist
+tmp
+certs
+ssh.json
+e2e
+snapshot-server

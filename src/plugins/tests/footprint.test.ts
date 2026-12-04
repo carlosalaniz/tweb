@@ -1,6 +1,7 @@
 /*
  * The repository's whole difference from upstream: files under src/plugins/,
- * and the two workflows GitHub only reads from .github/workflows/. Nothing of
+ * the two workflows GitHub only reads from .github/workflows/, and the Harbor
+ * package, which Harbor only reads from harbor/. Nothing of
  * upstream's is edited, so merging upstream never conflicts.
  *
  * Compared with PLUGINS_UPSTREAM_REF when set (CI sets it to the upstream
@@ -12,6 +13,7 @@ import {execFileSync} from 'node:child_process';
 
 const ALLOWED = [
   /^src\/plugins\//,
+  /^harbor\//,
   /^\.github\/workflows\/plugins-[\w-]+\.yml$/
 ];
 
@@ -29,7 +31,7 @@ function upstreamRef() {
 const REF = upstreamRef();
 
 describe.runIf(!!REF)('footprint vs upstream', () => {
-  test('only src/plugins/ and the plugins workflows differ from upstream', () => {
+  test('only src/plugins/, harbor/ and the plugins workflows differ from upstream', () => {
     // the working tree, so an uncommitted edit to a core file fails too
     const changed = git('diff', '--name-only', REF).split('\n').filter(Boolean);
     const untracked = git('ls-files', '--others', '--exclude-standard').split('\n').filter(Boolean);
