@@ -9,7 +9,7 @@ import type {TonConnectManifestInfo} from '@lib/wallet/tonConnect';
 import type {WalletRates, WalletStatus} from '@appManagers/appWalletManager';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import MediaHeader from '@components/mediaHeader';
-import WalletCardView, {formatWalletBalanceFiat} from '@components/wallet/card';
+import WalletCardView from '@components/wallet/card';
 import {readCurrency} from '@components/wallet/store';
 import {PopupCloser, TonConnectAppIcon, TonConnectText} from '@components/wallet/tonConnect/parts';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
@@ -63,6 +63,9 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
         class={styles.popup}
         show={show()}
         closable
+        // * a link opens it, and whatever opened the link may have done it under the person's next press: Connect takes
+        // * no press of it
+        holdPresses
         onClose={() => options.onClose?.()}
       >
         <PopupElement.Header>
@@ -101,7 +104,6 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
                 <div class={styles.card}>
                   <WalletCardView
                     balance={balance}
-                    fiat={() => fiatPerGram() ? formatWalletBalanceFiat(balance(), fiatPerGram(), currency) : ''}
                     fiatPerGram={fiatPerGram}
                     currency={() => currency}
                     name={name}
@@ -120,14 +122,14 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
         <PopupElement.Footer class={styles.footer}>
           <Switch>
             <Match when={phase() === 'notice'}>
-              <PopupElement.FooterButton langKey="Close" />
+              <PopupElement.FooterButton langKey="Close" cancel />
             </Match>
             <Match when={phase() === 'restore'}>
-              <PopupElement.FooterButton color="secondary" langKey="Cancel" />
+              <PopupElement.FooterButton color="secondary" langKey="Cancel" cancel />
               <PopupElement.FooterButton langKey="Wallet.Connect.RestoreAction" callback={() => options.onRestore?.()} />
             </Match>
             <Match when={true}>
-              <PopupElement.FooterButton color="secondary" langKey="Cancel" />
+              <PopupElement.FooterButton color="secondary" langKey="Cancel" cancel />
               <PopupElement.FooterButton
                 langKey="WalletConnect"
                 disabled={phase() !== 'confirm'}

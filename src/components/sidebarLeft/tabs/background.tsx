@@ -208,6 +208,7 @@ export class AppBackgroundTab {
     let download: Promise<void> | ReturnType<AppDownloadManager['downloadMediaURL']>;
     const downloadWallPaper = () => appDownloadManager.downloadMediaURL({
       media: doc,
+      wallPaper: true,
       queueId: hotReloadGuard.appImManager.chat.bubbles ? hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId : 0
     });
     if(doc) {
@@ -339,7 +340,12 @@ export function buildFromWallPapers(build: (wallPapers: WallPaper[]) => void) {
     buildOnce(cachedWallPapers);
   }
 
-  const [wallPapersResource] = createResource(() => rootScope.managers.appThemesManager.getWallPapers());
+  // * offline, the list does not come: the grid keeps what the cache gave it, and a failed resource read
+  // * in the effect below would throw instead
+  const [wallPapersResource] = createResource(() => rootScope.managers.appThemesManager.getWallPapers().catch((err) => {
+    console.error('wallpapers: cannot load the list', err);
+    return undefined as WallPaper[];
+  }));
   createEffect(on(wallPapersResource, (wallPapers) => {
     if(!wallPapers) return;
     ChatBackgroundStore.setCachedWallPapers(wallPapers);
@@ -490,8 +496,9 @@ const ChatBackground = () => {
 
   const changeWallPaperBlur = async(wallPaper: WallPaper, blur: boolean) => {
     (wallPaper.settings ??= {_: 'wallPaperSettings', pFlags: {}}).pFlags.blur = blur || undefined;
-    const [appSettings] = useAppSettings();
-    await rootScope.managers.appStateManager.pushToState('settings', unwrap(appSettings));
+    const [appSettings, setAppSettings] = useAppSettings();
+    // * the themes, which the wallpaper is in: what this tab has of the other settings may be older than what is stored
+    await setAppSettings('themes', unwrap(appSettings).themes);
   };
 
   const setBackgroundDocument = async(
