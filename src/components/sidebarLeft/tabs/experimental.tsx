@@ -15,6 +15,7 @@ import type {AppExperimentalTab} from '@components/solidJsTabs/tabs';
 import {toastNew} from '@components/toast';
 import {getAppVersionText} from '@config/app';
 import DEBUG from '@config/debug';
+import {INLINE_VIDEO_DEFAULT} from '@config/inlineVideo';
 import Modes, {getKeptFlags, getURLWithoutFlags, isFlagInURL, isFlagOn, KEPT_FLAGS, KeptFlag, setKeptFlag, setKeptFlags} from '@config/modes';
 import IS_SHARED_WORKER_SUPPORTED from '@environment/sharedWorkerSupport';
 import {copyTextToClipboard} from '@helpers/clipboard';
@@ -419,6 +420,12 @@ const ExperimentalTab = () => {
           subtitle="Experimental.RTL.Subtitle"
           checked={rtl()}
           onChange={onRtlChange}
+        />
+        <RestartToggle
+          flag="toggleInlineVideo"
+          title="Experimental.InlineVideo"
+          subtitle="Experimental.InlineVideo.Subtitle"
+          inverted={INLINE_VIDEO_DEFAULT}
         />
         <RestartToggle flag="a11y" title="Experimental.A11y" subtitle="Experimental.A11y.Subtitle" onChange={onA11yChange} />
         <RestartToggle flag="snapshot" title="Experimental.InstantChatList" subtitle="Experimental.InstantChatList.Subtitle" />

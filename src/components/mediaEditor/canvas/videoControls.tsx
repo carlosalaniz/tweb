@@ -5,6 +5,7 @@ import toHHMMSS from '@helpers/string/toHHMMSS';
 import swipe, {SwipeDirectiveArgs} from '@helpers/useSwipe'; swipe; // keep
 import useElementSize from '@hooks/useElementSize';
 import I18n, {i18n} from '@lib/langPack';
+import {muteButtonLabel} from '@helpers/dom/iconButtonLabel';
 import Modes from '@config/modes';
 
 import {IconTsx} from '@components/iconTsx';
@@ -338,7 +339,7 @@ const VideoControls: Component<{}> = () => {
               if(mediaState.videoMuted) closeTooltip = showMutedTooltip(e.currentTarget).close;
             }}
             tabIndex={Modes.a11y ? undefined : -1}
-            aria-label={mediaState.videoMuted ? I18n.format('VoipUnmute', true) : I18n.format('Call.Mute', true)}
+            aria-label={muteButtonLabel(mediaState.videoMuted)}
           >
             <IconTsx icon={mediaState.videoMuted ? 'volume_off_filled' : 'volume_up_filled'} aria-hidden={true} />
           </button>

@@ -43,7 +43,7 @@ import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import createListenerSetter from '@helpers/solid/createListenerSetter';
 import PhotoTsx from '@components/wrappers/photoTsx';
 import VideoTsx from '@components/wrappers/videoTsx';
-import wrapMediaSpoiler, {onMediaSpoilerClick} from '@components/wrappers/mediaSpoiler';
+import wrapMediaSpoiler, {captureVideoFocus, coverVideoButton, isMediaSpoilerRevealed, onMediaSpoilerClick, removeSpoiler, resumeSpoilerVideo} from '@components/wrappers/mediaSpoiler';
 import {getNewsCover, isNewsCoverMedia, NewsAd, NewsPost} from '@components/news/feed';
 import {cutNewsText, getNewsBubbleParts, getNewsGallery, hasNewsBubbleMedia, NewsBubble, NewsBubblePart, NewsBubbles, NewsBubbleText} from '@components/news/bubbleHost';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
@@ -389,6 +389,11 @@ function NewsMediaCover(props: {
 }) {
   const middleware = createMiddleware().get();
   const [cover, setCover] = createSignal<HTMLElement>();
+  // The cover's own cleanup checks whether it was revealed before we remove the focused button.
+  if(props.video && Modes.a11y) middleware.onClean(() => {
+    const spoiler = cover();
+    if(spoiler?.contains(spoiler.ownerDocument.activeElement)) removeSpoiler(spoiler);
+  });
   wrapMediaSpoiler({
     media: props.media,
     middleware,
@@ -464,6 +469,7 @@ function NewsMediaBox(props: {
   photoBox: number,
   ratio: number,
   fit?: boolean,
+  peek?: boolean,
   still?: boolean,
   playing?: boolean,
   style?: JSX.CSSProperties,
@@ -479,13 +485,22 @@ function NewsMediaBox(props: {
     equals: (a, b) => !!a === !!b && a?.sensitive === b?.sensitive
   });
   const coverWidth = Math.min(props.photoBox, MEDIA_REFERENCE_WIDTH);
-  const [covered, setCovered] = createSignal(!untrack(concealment));
+  const [player, setPlayer] = createSignal<{video?: HTMLVideoElement}>();
+  const initiallyCovered = !!untrack(concealment);
+  const [covered, setCovered] = createSignal(!initiallyCovered);
+  let resume = initiallyCovered;
   let box: HTMLElement;
+  let restoreFocus: ReturnType<typeof captureVideoFocus>;
   // Keep the image hidden until the replacement cover has painted, including when sensitive content is hidden
   // again.
   createEffect(on(concealment, (value) => {
+    restoreFocus = value && captureVideoFocus(box);
     setCovered(!value);
-    if(!value && props.onOpen) makeGridMediaAccessible(box, media);
+    if(!value) {
+      if(resume) resumeSpoilerVideo(player()?.video, box);
+      resume = false;
+      if(props.onOpen) makeGridMediaAccessible(box, media);
+    }
   }, {defer: true}));
   const {lazyLoadQueue} = useContext(NewsCardContext);
   const autoDownload = useNewsAutoDownload(props.part);
@@ -493,7 +508,6 @@ function NewsMediaBox(props: {
   const playsNativeGif = !props.still && cover.video?.mime_type === 'image/gif' && canAutoplayDocument(cover.video);
   const playsVideo = !!cover.video && !props.still && cover.video.type !== 'round' &&
     (!!props.part.message || canAutoplayDocument(cover.video));
-  const [player, setPlayer] = createSignal<{video?: HTMLVideoElement}>();
   const videoProps = () => ({
     class: mediaClass,
     doc: cover.video,
@@ -507,11 +521,17 @@ function NewsMediaBox(props: {
     autoDownload: autoDownload()
   });
 
-  const onCoverReady = () => {
+  const onCoverReady = (cover: HTMLElement) => {
+    coverVideoButton(box, cover);
+    if(resume) cover.middlewareHelper.get().onClean(() => {
+      if(isMediaSpoilerRevealed(cover)) resume = false;
+    });
     setCovered(true);
     if(props.onOpen && !box.hasAttribute('role')) {
       makeGridMediaAccessible(box, media);
     }
+    restoreFocus?.(cover);
+    restoreFocus = undefined;
   };
 
   const still = (photo: Photo.photo | Document.document) => (
@@ -535,7 +555,7 @@ function NewsMediaBox(props: {
     const mediaSpoiler = box.querySelector<HTMLElement>('.media-spoiler-container');
     if(mediaSpoiler) {
       onMediaSpoilerClick({mediaSpoiler, event: e});
-    } else {
+    } else if(props.onOpen) {
       props.onOpen(props.fit && box.querySelector<HTMLElement>(`:scope > .${mediaClass}`) || box);
     }
   };
@@ -546,9 +566,10 @@ function NewsMediaBox(props: {
         box = element;
         props.onOpen && !untrack(concealment) && makeGridMediaAccessible(element, media);
       }}
-      class={classNames(props.class, props.onOpen && styles.postMediaOpen, !covered() && 'is-spoiler-pending')}
+      class={classNames(props.class, props.onOpen && styles.postMediaOpen)}
+      classList={{'is-spoiler-pending': !covered()}}
       style={props.style}
-      onClick={props.onOpen && onClick}
+      onClick={(props.onOpen || props.peek) && onClick}
     >
       {props.children}
       <Show when={cover.video} fallback={still(cover.photo)}>
@@ -569,6 +590,7 @@ function NewsMediaBox(props: {
           <VideoTsx
             {...videoProps()}
             group={NEWS_ANIMATION_GROUP}
+            inlinePlayer={props.fit && props.onOpen && props.part.message ? {host: box, news: true} : undefined}
             canAutoplay={canAutoplayDocument(cover.video)}
             noAutoplayAttribute={!!concealment()}
             playMarkOnly
@@ -576,23 +598,27 @@ function NewsMediaBox(props: {
           />
         </Show>
       </Show>
-      <Show when={(!playsVideo || player()) && concealment()} keyed>{(shown) => (
-        <NewsMediaCover
-          media={media}
-          sensitive={shown.sensitive}
-          revealable={!!props.onOpen}
-          inButton={box.hasAttribute('role')}
-          width={coverWidth}
-          height={Math.min(MEDIA_MAX_HEIGHT, coverWidth / props.ratio)}
-          video={player()?.video}
-          onReady={onCoverReady}
-        />
-      )}</Show>
+      <Show when={(!playsVideo || player()) && concealment()} keyed>{(shown) => {
+        const video = player()?.video;
+        if(video?.autoplay) resume = true;
+        return (
+          <NewsMediaCover
+            media={media}
+            sensitive={shown.sensitive}
+            revealable={!!props.onOpen || props.peek}
+            inButton={box.hasAttribute('role')}
+            width={coverWidth}
+            height={Math.min(MEDIA_MAX_HEIGHT, coverWidth / props.ratio)}
+            video={video}
+            onReady={onCoverReady}
+          />
+        );
+      }}</Show>
     </div>
   );
 }
 
-function NewsPostMedia(props: {parts: NewsMediaPart[], onOpen?: (index: number, element: HTMLElement) => void}) {
+function NewsPostMedia(props: {parts: NewsMediaPart[], peek?: boolean, onOpen?: (index: number, element: HTMLElement) => void}) {
   const parts = props.parts.slice(0, MESSAGES_ALBUM_MAX_SIZE);
   const open = (index: number) => props.onOpen && ((element: HTMLElement) => props.onOpen(index, element));
 
@@ -610,6 +636,7 @@ function NewsPostMedia(props: {parts: NewsMediaPart[], onOpen?: (index: number, 
         photoBox={640}
         ratio={ratio}
         fit
+        peek={props.peek}
         onOpen={open(0)}
       >
         <Show when={sided}>
@@ -645,6 +672,7 @@ function NewsPostMedia(props: {parts: NewsMediaPart[], onOpen?: (index: number, 
           style={getAlbumItemPlace(item, width, height, ALBUM_ITEM_SPACING)}
           photoBox={Math.round(Math.max(item.geometry.width, item.geometry.height) * scale)}
           ratio={item.geometry.width / item.geometry.height}
+          peek={props.peek}
           onOpen={open(index())}
         />
       )}</For>
@@ -933,7 +961,7 @@ export function NewsExpandedPost(props: NewsPostProps) {
         article = element;
         element.addEventListener(CLICK_EVENT_NAME, onQuotePress, {capture: true});
       }}
-      class={classNames(styles.post, isPostProtected(props.post) && 'no-forwards')}
+      class={classNames(styles.post, props.peek && 'is-news-peek', isPostProtected(props.post) && 'no-forwards')}
       data-news-key={props.post.key}
       data-news-cut={isCut() ? '' : undefined}
       data-peer-id={peerId}
@@ -1009,7 +1037,8 @@ export function NewsExpandedPost(props: NewsPostProps) {
         <Show when={gallery().length}>
           <NewsPostMedia
             parts={gallery().map((message) => ({media: message.media, message}))}
-            onOpen={props.onOpenMedia && ((index, element) => props.peek || props.onOpenMedia(props.post, index, element))}
+            peek={props.peek}
+            onOpen={!props.peek && props.onOpenMedia && ((index, element) => props.onOpenMedia(props.post, index, element))}
           />
         </Show>
       </div>

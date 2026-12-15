@@ -130,7 +130,7 @@ import wrapAlbum from '@components/wrappers/album';
 import wrapDocument from '@components/wrappers/document';
 import wrapGroupedDocuments from '@components/wrappers/groupedDocuments';
 import wrapPhoto from '@components/wrappers/photo';
-import wrapVideo, {USE_VIDEO_OBSERVER} from '@components/wrappers/video';
+import wrapVideo from '@components/wrappers/video';
 import isRTL from '@helpers/string/isRTL';
 import NBSP from '@helpers/string/nbsp';
 import DotRenderer from '@components/dotRenderer';
@@ -139,7 +139,8 @@ import {BatchProcessor} from '@helpers/sortedList';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 import {isWebPageUrlMasked} from '@lib/richTextProcessor/isWhitelistedUrl';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
-import wrapMediaSpoiler, {attachLinkSpoilerRevealButton, hasMediaSpoiler, onMediaSpoilerClick, wrapSensitiveStickerSpoiler} from '@components/wrappers/mediaSpoiler';
+import {attachLinkSpoilerRevealButton, hasMediaSpoiler, onMediaSpoilerClick, wrapSensitiveStickerSpoiler} from '@components/wrappers/mediaSpoiler';
+import attachMediaSpoiler from '@components/wrappers/attachMediaSpoiler';
 import liteMode from '@helpers/liteMode';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
 import getMediaDurationFromMessage from '@appManagers/utils/messages/getMediaDurationFromMessage';
@@ -194,7 +195,6 @@ import ButtonIcon from '@components/buttonIcon';
 import showAboutAdPopup from '@components/popups/aboutAd';
 import numberThousandSplitter, {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import wrapGeo from '@components/wrappers/geo';
-import safePlay from '@helpers/dom/safePlay';
 import flatten from '@helpers/array/flatten';
 import WebPageBox, {WebPageFooterButton} from '@components/wrappers/webPage';
 import {makeContactPhoneFormatter} from '@components/wrappers/formatUserPhone';
@@ -1048,8 +1048,6 @@ export default class ChatBubbles {
 
   private remover: HTMLDivElement;
   public floatingSeparatorsContainer: HTMLDivElement;
-
-  private lastPlayingVideo: HTMLVideoElement;
 
   private batchingModifying: Array<() => void>;
   private batchingModified: CancellablePromise<void>;
@@ -3504,9 +3502,6 @@ export default class ChatBubbles {
   };
 
   private onBubblesMouseMove = async(e: MouseEvent) => {
-    const mediaVideoContainer = findUpClassName(e.target, 'media-video-mini');
-    mediaVideoContainer?.onMiniVideoMouseMove?.(e);
-
     const content = findUpClassName(e.target, 'bubble-content');
     if(!(
       this.chat.type !== ChatType.Scheduled &&
@@ -4207,21 +4202,6 @@ export default class ChatBubbles {
       }
     }
 
-    const videoMini = findUpClassName(target, 'media-video-mini');
-    if(videoMini && false) {
-      if(findUpClassName(target, 'video-to-viewer')) {
-        if(this.checkTargetForMediaViewer(videoMini.querySelector('video'), e)) {
-          cancelClickOrNextIfNotClick(e);
-          return;
-        }
-      } else if(findUpClassName(target, 'media-photo')) {
-        simulateClickEvent(videoMini.querySelector('video'));
-      }
-
-      cancelEvent(e);
-      return;
-    }
-
     if(this.checkTargetForMediaViewer(target, e)) {
       cancelClickOrNextIfNotClick(e);
       return;
@@ -4392,7 +4372,7 @@ export default class ChatBubbles {
   }
 
   private findMediaPeekTarget(target: HTMLElement) {
-    if(this.chat.type === ChatType.Logs) return;
+    if(this.chat.type === ChatType.Logs || target.closest('.ckin__controls, .ckin__fullscreen, .inline-video-play')) return;
     return isRichMessageTarget(target) ?
       findRegisteredMediaPeekElement(target) :
       target.closest<HTMLElement>('.album-item, .attachment.media-container, .webpage-preview.media-container');
@@ -4410,7 +4390,6 @@ export default class ChatBubbles {
     const documentDiv = findUpClassName(target, 'document-with-thumb');
 
     if(this.chat.type === ChatType.Logs || isRichMessageTarget(target)) return;
-
 
     if((e as any)?.[SimulatedClickSymbol]) return;
 
@@ -4452,7 +4431,7 @@ export default class ChatBubbles {
     ) {
       const groupedItem = findUpClassName(target, 'album-item') || findUpClassName(target, 'document-container');
       const preloader = (groupedItem || bubble).querySelector<HTMLElement>('.preloader-container');
-      if(preloader && e) {
+      if(preloader && e && (preloader.contains(target) || !target.closest('.media-video-mini'))) {
         return pressPreloader(preloader);
       }
 
@@ -5085,8 +5064,6 @@ export default class ChatBubbles {
 
     this.updateScrolledDown(distanceToEnd, forceDown);
 
-    this.checkIntersectingVideos();
-
     // user activity is fed only by real input events: the scroll handler does not register it
     this.scheduleReadMetricsBatch();
   };
@@ -5103,73 +5080,6 @@ export default class ChatBubbles {
     }
     this.updateGoDownVisibility();
   }
-
-  private checkIntersectingVideos() {
-    if(!USE_VIDEO_OBSERVER) {
-      return;
-    }
-
-    const intersecting = this.observer?.getIntersecting();
-    if(!intersecting) {
-      return;
-    }
-
-    const videos = Array.from(intersecting).filter((el) => el instanceof HTMLVideoElement && el.mini);
-    const centerY = videos.length ? windowSize.height / 2 : 0;
-    const distances = videos.map((video) => {
-      const bubble = findUpClassName(video, 'bubble');
-      const rect = video.getBoundingClientRect();
-      const rectBubble = bubble.getBoundingClientRect();
-      const distanceToVerticalCenter = Math.abs(rect.top + rect.height / 2 - centerY);
-      let distanceBubbleToVerticalCenter = rectBubble.top > centerY ? rectBubble.top - centerY : centerY - rectBubble.bottom;
-      if(rectBubble.top < centerY && rectBubble.bottom > centerY) {
-        distanceBubbleToVerticalCenter = 0;
-      }
-      return {
-        video,
-        rect,
-        distance: distanceToVerticalCenter,
-        distanceBubble: distanceBubbleToVerticalCenter
-      };
-    }).sort((a, b) => a.distance - b.distance);
-    let closest = distances[0];
-    if(this.scrolledDown && closest) {
-      distances.sort((a, b) => b.rect.bottom - a.rect.bottom);
-      closest = distances[0];
-    } else if(closest && closest.distance > 150 && closest.distanceBubble > 150) {
-      closest = undefined;
-    }
-
-    const video = closest?.video as HTMLVideoElement;
-    if(this.lastPlayingVideo !== video) {
-      const animationItem = animationIntersector.getAnimations(this.lastPlayingVideo)[0];
-      if(animationItem) {
-        animationIntersector.toggleItemLock(animationItem, true);
-        this.lastPlayingVideo.pause();
-      }
-
-      this.lastPlayingVideo = video;
-
-      if(video) {
-        const animationItem = animationIntersector.getAnimations(video)[0];
-        animationIntersector.toggleItemLock(animationItem, false);
-        safePlay(video);
-      }
-    }
-  }
-
-  private onVideoLoad = async() => {
-    if(!USE_VIDEO_OBSERVER) {
-      return;
-    }
-
-    await getHeavyAnimationPromise();
-    await doubleRaf();
-    if(this.lastPlayingVideo) {
-      return;
-    }
-    this.checkIntersectingVideos();
-  };
 
   public setScroll() {
     if(this.scrollable) {
@@ -7607,7 +7517,7 @@ export default class ChatBubbles {
     return this.middlewareHelper.get(additionalCallback);
   }
 
-  private async wrapMediaSpoiler({
+  private wrapMediaSpoiler({
     media,
     promise,
     middleware,
@@ -7622,31 +7532,15 @@ export default class ChatBubbles {
     sensitive?: boolean,
     inLink?: boolean
   }) {
-    // out of sight until covered, even if it failed to load: a message shown before its promises settle would show the media first
-    attachmentDiv.classList.add('is-spoiler-pending');
-    const result = await promise.catch(noop);
-    if(!middleware()) {
-      return;
-    }
-
-    const {width, height} = attachmentDiv.style;
-    const container = await wrapMediaSpoiler({
+    return attachMediaSpoiler(attachmentDiv, middleware, promise.catch(noop).then((result) => ({
       media,
-      width: parseInt(width),
-      height: parseInt(height),
-      middleware,
+      width: parseInt(attachmentDiv.style.width),
+      height: parseInt(attachmentDiv.style.height),
       sensitive,
       inLink,
       video: result?.video instanceof HTMLVideoElement ? result.video : undefined,
       animationGroup: this.chat.animationGroup
-    });
-
-    if(!middleware()) {
-      return;
-    }
-
-    attachmentDiv.append(container);
-    attachmentDiv.classList.remove('is-spoiler-pending');
+    })));
   }
 
   public wrapSticker(
@@ -10656,10 +10550,7 @@ export default class ChatBubbles {
                 loadPromises,
                 autoDownload: this.chat.autoDownload,
                 noInfo: message.mid < 0 && !sponsoredMedia,
-                noAutoplayAttribute: sensitive,
-                observer: this.observer,
-                onLoad: this.onVideoLoad,
-                setShowControlsOn: bubble
+                noAutoplayAttribute: sensitive
               });
 
               if(sensitive) {
@@ -10965,10 +10856,7 @@ export default class ChatBubbles {
                 group: this.chat.animationGroup,
                 loadPromises,
                 autoDownload: this.chat.autoDownload,
-                noInfo: true,
-                observer: this.observer,
-                onLoad: this.onVideoLoad,
-                setShowControlsOn: bubble
+                noInfo: true
               });
             } else {
               const docDiv = await wrapDocument({
@@ -11122,9 +11010,7 @@ export default class ChatBubbles {
                 } : undefined,
                 noInfo: message.mid <= 0,
                 noAutoplayAttribute: !!context.messageMedia.pFlags.spoiler || sensitive,
-                observer: this.observer,
-                onLoad: this.onVideoLoad,
-                setShowControlsOn: bubble,
+                inlinePlayer: isSponsored ? undefined : this.chat.inlineVideoPlayer,
                 onGlobalMedia: (media) => {
                   globalMediaDeferred.resolve(media);
                 }
@@ -11467,9 +11353,7 @@ export default class ChatBubbles {
                 boxHeight: mediaSize.height,
                 group: this.chat.animationGroup,
                 message: message as Message.message,
-                observer: this.observer,
-                onLoad: this.onVideoLoad,
-                setShowControlsOn: bubble,
+                inlinePlayer: isAlreadyPaid ? this.chat.inlineVideoPlayer : undefined,
                 noAutoplayAttribute: paidSensitive,
                 uploadingFileName: (message as Message.message).uploadingFileName?.[0]
               });

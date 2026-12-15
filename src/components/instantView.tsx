@@ -78,7 +78,8 @@ import copyFromElement from '@helpers/dom/copyFromElement';
 import {toastNew} from '@components/toast';
 import {Latex, hydrateInlineMath} from '@components/instantViewMath';
 import {getCodeBlockClickTarget, toggleCodeBlockWrap} from '@helpers/dom/codeBlockClick';
-import wrapMediaSpoiler, {onMediaSpoilerClick} from '@components/wrappers/mediaSpoiler';
+import {isMediaSpoilerRevealed, onMediaSpoilerClick, removeSpoiler, resumeSpoilerVideo} from '@components/wrappers/mediaSpoiler';
+import attachMediaSpoiler from '@components/wrappers/attachMediaSpoiler';
 import {registerMediaPeekSource} from '@components/mediaPeek/sources';
 import showTooltip from '@components/tooltip';
 import {reconcileStablePageBlockEntries} from '@components/instantView/stablePageBlocks';
@@ -613,15 +614,17 @@ function getSingleMediaBox(
 // a box is what tells wrapVideo the video is no album item (those wait for a press)
 function getChatVideoOptions(
   doc: Document.document | undefined,
-  chat: Chat | undefined,
+  context: InstantViewContextValue,
   grouped?: boolean
 ): Partial<Parameters<typeof wrapVideo>[0]> {
   const box = getSingleMediaBox(doc, grouped);
+  const {chat} = context;
   if(!chat) return {noInfo: true, ...box, ...(doc?.type === 'video' && {canAutoplay: false})};
+  const inlinePlayer = !grouped && chat.inlineVideoPlayer;
   return {
     group: chat.animationGroup,
     autoDownload: chat.autoDownload,
-    observer: chat.bubbles.observer,
+    inlinePlayer: inlinePlayer ? {...inlinePlayer, getRichMessage: () => context.message} : undefined,
     ...box
   };
 }
@@ -714,7 +717,8 @@ function prepareMediaForViewer(
   if(Modes.a11y) ref.tabIndex = 0;
   ref.setAttribute('role', 'button');
   createEffect(() => {
-    ref.setAttribute('aria-label', hotReloadGuard.I18n.format(media()?._ === 'photo' ? 'AttachPhoto' : 'AttachVideo', true));
+    const label = hotReloadGuard.I18n.format(media()?._ === 'photo' ? 'AttachPhoto' : 'AttachVideo', true);
+    if(ref.hasAttribute('role')) ref.setAttribute('aria-label', label);
   });
   ref.addEventListener('keydown', buttonKeyDown);
 
@@ -916,7 +920,8 @@ async function onMediaClick({
   const target = targets.find(({element}) => element === ref);
   if(!target) return;
   targets.forEach((target) => target.element = (
-    target.element.querySelector(':scope > .media-container-aspecter') || target.element.lastElementChild
+    target.element.querySelector(':scope > .media-container-aspecter, :scope > video') ||
+    target.element.querySelector(':scope > .media-poster') || target.element.lastElementChild
   ) as HTMLElement);
 
   openMediaViewerAt({
@@ -1129,41 +1134,55 @@ function createMediaSpoilerAttacher(
 ) {
   const [target, setTarget] = createSignal<{
     container: HTMLElement,
-    size: {width: number, height: number}
+    size: {width: number, height: number},
+    video?: HTMLVideoElement
   }>();
-  createEffect(() => {
-    const current = target();
+  let resume: HTMLVideoElement;
+  createEffect(on([target, createMemo(enabled)], ([current, covered], previous) => {
     const source = media();
-    if(!enabled() || !source || !current) return;
+    if(!source || !current) return;
+    const {container, video} = current;
+    if(!covered) {
+      if(video && resume === video) resumeSpoilerVideo(video, container);
+      resume = undefined;
+      return;
+    }
+
+    // Initially covered videos were created without autoplay. A later edit must respect a manual pause.
+    if(video && (previous?.[0]?.video !== video || video.autoplay)) resume = video;
     const middleware = createMiddleware().get();
     let spoiler: HTMLElement;
-    onCleanup(() => spoiler?.remove());
-    void wrapMediaSpoiler({
+    onCleanup(() => {
+      if(resume && spoiler && isMediaSpoilerRevealed(spoiler)) resume = undefined;
+      if(video && spoiler?.isConnected && Modes.a11y && spoiler.contains(container.ownerDocument.activeElement)) {
+        removeSpoiler(spoiler);
+      } else {
+        spoiler?.remove();
+      }
+    });
+    void attachMediaSpoiler(container, middleware, {
       animationGroup: 'chat',
       media: source,
-      middleware,
+      video,
       width: Math.max(1, current.size.width || current.container.clientWidth),
       height: Math.max(1, current.size.height || current.container.clientHeight),
       multiply: 0.3
-    }).then((mediaSpoiler) => {
-      if(!mediaSpoiler || !middleware()) return;
+    }, (mediaSpoiler) => {
       spoiler = mediaSpoiler;
+      if(mediaSpoiler.tagName === 'BUTTON') {
+        // The touch button reveals on mousedown. Its following click must not open the viewer.
+        if(IS_TOUCH_SUPPORTED) mediaSpoiler.addEventListener('click', cancelEvent);
+        return;
+      }
       mediaSpoiler.setAttribute('role', 'button');
       mediaSpoiler.setAttribute('aria-label', 'Spoiler');
       const reveal = (event: Event) => onMediaSpoilerClick({mediaSpoiler, event});
       mediaSpoiler.addEventListener('click', reveal);
-      if(Modes.a11y) {
-        mediaSpoiler.tabIndex = 0;
-        mediaSpoiler.addEventListener('keydown', (event) => {
-          if(event.key === 'Enter' || event.key === ' ') reveal(event);
-        });
-      }
-      current.container.append(mediaSpoiler);
     }).catch(() => {});
-  });
-  return (container: HTMLElement, size: {width: number, height: number}) => {
-    setTarget((current) => current?.container === container &&
-      current.size.width === size.width && current.size.height === size.height ? current : {container, size});
+  }));
+  return (container: HTMLElement, size: {width: number, height: number}, video?: HTMLVideoElement) => {
+    setTarget((current) => current?.container === container && current.video === video &&
+      current.size.width === size.width && current.size.height === size.height ? current : {container, size, video});
   };
 }
 
@@ -1523,10 +1542,11 @@ function Block(props: {
             class={classNames(styles.Media, styles.MediaViewable, !props.grouped && styles.MediaFrame, mediaEdgeClass())}
             withoutPreloader
             withPreview
-            {...getChatVideoOptions(doc(), context.chat, props.grouped)}
-            onResult={() => {
+            {...getChatVideoOptions(doc(), context, props.grouped)}
+            noAutoplayAttribute={!!block.pFlags.spoiler}
+            onResult={(result) => {
               const size = onMediaResult(ref, props.paddings, props.onSize, props.grouped ? undefined : doc());
-              void attachSpoiler(ref, size);
+              attachSpoiler(ref, size, result?.video);
             }}
             onClick={() => onClick()}
           />

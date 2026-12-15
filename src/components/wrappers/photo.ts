@@ -22,7 +22,7 @@ import liteMode from '@helpers/liteMode';
 import isWebFileLocation from '@appManagers/utils/webFiles/isWebFileLocation';
 import apiManagerProxy from '@lib/apiManagerProxy';
 
-export default async function wrapPhoto({photo, message, container, boxWidth, boxHeight, fillBox, withTail, isOut, lazyLoadQueue, middleware, size, withoutPreloader, loadPromises, autoDownloadSize, noBlur, noThumb, noFadeIn, blurAfter, managers = rootScope.managers, processUrl, fadeInElement, onRender, onRenderFinish, useBlur, useRenderCache, canHaveVideoPlayer, uploadingFileName}: {
+export default async function wrapPhoto({photo, message, container, boxWidth, boxHeight, fillBox, withTail, isOut, lazyLoadQueue, middleware, size, withoutPreloader, loadPromises, autoDownloadSize, noBlur, noThumb, noFadeIn, blurAfter, managers = rootScope.managers, processUrl, fadeInElement, onRender, onRenderFinish, useBlur, useRenderCache, uploadingFileName}: {
   photo: MyPhoto | MyDocument | WebDocument | InputWebFileLocation,
   message?: Message.message | Message.messageService,
   container?: HTMLElement,
@@ -48,7 +48,6 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
   onRenderFinish?: () => void,
   useBlur?: boolean | number,
   useRenderCache?: boolean,
-  canHaveVideoPlayer?: boolean,
   uploadingFileName?: string
 }) {
   const ret = {
@@ -85,8 +84,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
         element: container,
         boxWidth,
         boxHeight,
-        message: message as Message.message,
-        canHaveVideoPlayer
+        message: message as Message.message
       });
     }
 
@@ -121,8 +119,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
         h: photo.h,
         size: photo.size,
         type: THUMB_TYPE_FULL
-      } : undefined,
-      canHaveVideoPlayer
+      } : undefined
     });
     size = set.photoSize;
     isFit = set.isFit;

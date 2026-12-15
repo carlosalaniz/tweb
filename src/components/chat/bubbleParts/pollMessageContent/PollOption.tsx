@@ -303,7 +303,6 @@ export const PollOption = (props: {
                     noPlayButton
                     noAutoplayAttribute
                     lazyLoadQueue={unwrap(contextProps.lazyLoadQueue) || undefined}
-                    observer={unwrap(contextProps.observer)}
                     uploadingFileName={props.uploadingFileName}
                   />
                   <div class={styles.pollOptionMediaDim}>

@@ -23,6 +23,7 @@ import appDownloadManager from '@lib/appDownloadManager';
 import onMediaLoad from '@helpers/onMediaLoad';
 import EventListenerBase from '@helpers/eventListenerBase';
 import animationIntersector from '@components/animationIntersector';
+import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
 import safePlay from '@helpers/dom/safePlay';
@@ -106,13 +107,14 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   singleMedia: (media: HTMLMediaElement) => void,
   pause: () => void,
   playbackParams: (params: ReturnType<AppMediaPlaybackController['getPlaybackParams']>) => void,
-  stop: () => void,
-  toggleVideoAutoplaySound: (value: boolean) => void
+  stop: () => void
 }> {
   private container: HTMLElement;
   private media: Map<PeerId, Map<number, HTMLMediaElement>> = new Map();
   private scheduled: AppMediaPlaybackController['media'] = new Map();
   private mediaDetails: Map<HTMLMediaElement, MediaDetails> = new Map();
+  // The viewer releases single playback on entering PiP. Its message follows the video there.
+  private singleMediaMessages = new WeakMap<HTMLMediaElement, Message.message>();
   private playingMedia: HTMLMediaElement;
   private playingMediaType: PlaybackMediaType;
 
@@ -146,7 +148,8 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     audio: 1
   };
 
-  private pip: HTMLVideoElement;
+  private pip: {video: HTMLVideoElement, inline: boolean, yielded: boolean};
+  private inlineVideo: HTMLVideoElement;
   private managers: TabManagers;
   private skipMediaPlayEvent: boolean;
 
@@ -201,9 +204,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         return;
       }
 
-      if(!this.pause() && this.pip) {
-        this.pip.pause();
-      }
+      this.pauseOtherMedia();
     });
 
     const properties: {[key: PropertyKey]: PropertyDescriptor} = {};
@@ -693,9 +694,13 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     media.safariBuffering = value;
   }
 
+  private get mediaSessionOwner() {
+    return this.browserVideo || this.playingMedia;
+  }
+
   private async setNewMediadata(message: Message.message, playingMedia = this.playingMedia) {
     const managers = bindManagersToSession(this.managers);
-    if(getAppWindow().document.pictureInPictureElement) {
+    if(this.mediaSessionOwner !== playingMedia || (!this.pip && getAppWindow().document.pictureInPictureElement)) {
       return;
     }
 
@@ -723,11 +728,11 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         } else {
           const download = appDownloadManager.downloadMediaURL({media: doc, thumb: size});
           download.then(() => {
-            if(this.playingMedia !== playingMedia || !cacheContext.url) {
+            if(this.mediaSessionOwner !== playingMedia || !cacheContext.url) {
               return;
             }
 
-            this.setNewMediadata(message);
+            this.setNewMediadata(message, playingMedia);
           });
         }
       }
@@ -776,7 +781,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
 
     // * the track went while its sender was read (another track, an account switch that stopped it): the
     // * OS media panel is not given the name of what no longer plays
-    if(this.playingMedia !== playingMedia) {
+    if(this.mediaSessionOwner !== playingMedia) {
       return;
     }
 
@@ -790,10 +795,11 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   }
 
   public setCurrentMediadata() {
-    const {playingMedia} = this;
-    if(!playingMedia) return;
-    const message = this.getMessageByMedia(playingMedia);
-    this.setNewMediadata(message, playingMedia);
+    if(!navigator.mediaSession) return;
+    const playingMedia = this.mediaSessionOwner;
+    const message = this.getMessageByMedia(playingMedia) ?? this.singleMediaMessages.get(playingMedia);
+    if(message) this.setNewMediadata(message, playingMedia);
+    else this.setMediaMetadata(null);
   }
 
   private getMessageByMedia(media: HTMLMediaElement): Message.message {
@@ -832,10 +838,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     const details = this.mediaDetails.get(media);
     const {peerId, mid} = details;
 
-    const pip = this.pip;
-    if(pip) {
-      pip.pause();
-    }
+    this.pausePipForMedia();
 
     const message = this.getMessageByMedia(media);
 
@@ -910,6 +913,61 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
   };
 
+  public pauseOtherMedia(except?: HTMLMediaElement) {
+    if(this.playingMedia !== except) this.pause();
+    if(this.pip && this.pip.video !== except) this.pip.video.pause();
+  }
+
+  // The same element can become audible in the post or in PiP, even after the post is gone.
+  public watchInlineVideo(video: HTMLVideoElement, source: Middleware) {
+    const unsubscribe = () => {
+      rootScope.removeEventListener('media_play', onOtherMedia);
+      rootScope.removeEventListener('app_locked', mute);
+    };
+    const release = () => {
+      unsubscribe();
+      if(this.inlineVideo !== video) return;
+      this.inlineVideo = undefined;
+      this.setCurrentMediadata();
+    };
+    const onOtherMedia = () => {
+      if(this.pip?.video !== video) video.muted = true;
+      release();
+    };
+    const mute = () => {
+      video.muted = true;
+      release();
+    };
+    const update = () => {
+      if(video.muted || !video.volume) {
+        release();
+        return;
+      }
+      // The browser may deliver volumechange after recording or an audible peek has taken the sound.
+      if(PasscodeLockScreenController.getIsLocked() || this.mediaLessPlayback) return mute();
+
+      if(this.inlineVideo === video) return;
+
+      // Pending sound yields to other players too, but must not hear its own handoff.
+      unsubscribe();
+      if(!video.paused && video.readyState >= video.HAVE_FUTURE_DATA) {
+        this.pauseOtherMedia(video);
+        this.pauseMediaInOtherTabs();
+        this.inlineVideo = video;
+        this.setCurrentMediadata();
+      }
+      rootScope.addEventListener('media_play', onOtherMedia);
+      rootScope.addEventListener('app_locked', mute);
+    };
+    const listeners = new ListenerSetter();
+    listeners.add(video)('playing', update);
+    listeners.add(video)('volumechange', update);
+    listeners.add(video)('ended', release);
+    listeners.add(video)('error', release);
+    listeners.addCleanup(release);
+    source.onClean(() => listeners.removeAll());
+  }
+
   public pauseMediaInOtherTabs() {
     this.skipMediaPlayEvent = true;
     rootScope.dispatchEvent('media_play');
@@ -981,8 +1039,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         this.removeMedia(media);
       }
 
-      this.playingMedia = undefined;
-      this.playingMediaType = undefined;
+      this.clearPlayingMedia();
     }
 
     if(force) {
@@ -997,6 +1054,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
    * may answer for a message of the new one - the ids of a private chat's messages repeat across accounts.
    */
   public resetForAccountSwitch() {
+    this.inlineVideo = undefined;
     this.stop(undefined, true);
     for(const media of [...this.mediaDetails.keys()]) {
       this.removeMedia(media);
@@ -1059,9 +1117,38 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
   };
 
+  private get mediaLessPlayback() {
+    return this.lockedSwitchers && !this.playingMedia;
+  }
+
+  private pausePipForMedia() {
+    const pip = this.pip;
+    if(!pip) return;
+    pip.video.pause();
+    if(pip.inline && !pip.yielded) this.updatePip({...pip, yielded: true});
+  }
+
+  // A track that took over from PiP keeps the keys even when paused.
+  private get browserVideo() {
+    return this.inlineVideo || (this.pip?.yielded && this.playingMedia ? undefined : this.pip?.video);
+  }
+
+  private clearPlayingMedia() {
+    this.playingMedia = undefined;
+    this.playingMediaType = undefined;
+    // A muted PiP takes the keys back without a play or volume event.
+    if(this.pip?.inline) this.setCurrentMediadata();
+  }
+
   private bindBrowserCallback(cb: (video: HTMLVideoElement, details: MediaSessionActionDetails) => void) {
     const handler: MediaSessionActionHandler = (details) => {
-      cb(this.pip, details);
+      if(this.mediaLessPlayback) return;
+      const video = this.browserVideo;
+      if(this.inlineVideo) {
+        if(details.action === 'pause' || details.action === 'stop') video.autoplay = false;
+        else if(details.action === 'play') video.autoplay = true;
+      }
+      cb(video, details);
     };
 
     return handler;
@@ -1215,29 +1302,21 @@ export class AppMediaPlaybackController extends EventListenerBase<{
 
     const wasPlaying = this.pause();
 
-    let onPlay: () => void;
-    if(media) {
-      onPlay = () => {
-        const pip = this.pip;
-        if(pip) {
-          pip.pause();
-        }
-
-        this.pauseMediaInOtherTabs();
-      };
-
-      if(!media.paused) {
-        onPlay();
-      }
-
-      media.addEventListener('play', onPlay);
-    } else {
+    // Recording and audible peek take exclusive playback without supplying a media element.
+    const onPlay = () => {
+      if(media) this.pausePipForMedia();
+      else this.pip?.video.pause();
       this.pauseMediaInOtherTabs();
+    };
+    if(media) {
+      this.singleMediaMessages.set(media, message);
+      media.addEventListener('play', onPlay);
     }
+    if(!media?.paused) onPlay();
 
     this.willBePlayed(undefined);
     if(media) this.setMedia(media, message, standalone);
-    else this.playingMedia = undefined;
+    else this.clearPlayingMedia();
     this.toggleSwitchers(false);
 
     this.dispatchEvent('singleMedia', media);
@@ -1256,8 +1335,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       }
 
       if(this.playingMedia === media) {
-        this.playingMedia = undefined;
-        this.playingMediaType = undefined;
+        this.clearPlayingMedia();
       }
 
       if(media) {
@@ -1274,27 +1352,31 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     this.lockedSwitchers = !enabled;
   }
 
-  public setPictureInPicture(video: HTMLVideoElement) {
-    this.pip = video;
+  private updatePip(pip?: AppMediaPlaybackController['pip']) {
+    const previous = this.mediaSessionOwner;
+    this.pip = pip;
+    if(this.mediaSessionOwner !== previous) this.setCurrentMediadata();
+  }
+
+  public setPictureInPicture(video: HTMLVideoElement, inline = false) {
+    this.updatePip({video, inline, yielded: inline && !!this.playingMedia && !this.playingMedia.paused});
 
     const listenerSetter = new ListenerSetter();
     listenerSetter.add(video)('leavepictureinpicture', () => {
-      if(this.pip !== video) {
-        return;
+      if(this.pip?.video === video) {
+        this.updatePip();
       }
-
-      this.pip = undefined;
-
       listenerSetter.removeAll();
     }, {once: true});
 
-    listenerSetter.add(video)('play', (e) => {
+    if(!inline) listenerSetter.add(video)('playing', () => {
       if(this.playingMedia !== video) {
         this.pause();
       }
 
       this.pauseMediaInOtherTabs();
     });
+    return listenerSetter;
   }
 }
 

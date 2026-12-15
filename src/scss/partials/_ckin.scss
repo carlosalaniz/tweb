@@ -240,6 +240,216 @@
   }
 }
 
+@mixin inline-video-time($min-width) {
+  @container (width < #{$min-width}) {
+    .ckin__time {
+      display: none;
+    }
+  }
+
+  @container (17rem <= width < #{$min-width + 4rem}) {
+    html:not(.is-touch) & .player-volume:is(:hover, :focus-within) + .ckin__time {
+      display: none;
+    }
+  }
+}
+
+@mixin inline-video-mute-only {
+  max-width: var(--hide-width);
+
+  .progress-line {
+    display: none;
+  }
+}
+
+@mixin inline-video-controls-hidden {
+  opacity: 0;
+  transform: translateY(100%);
+}
+
+.media-video-mini {
+  &.ckin__fullscreen .media-photo {
+    display: none;
+  }
+
+  .video-play.inline-video-play {
+    pointer-events: auto;
+
+    &[aria-busy="true"] {
+      pointer-events: none;
+      opacity: .5;
+    }
+  }
+
+  // A prepared rich bubble can go into either a peek or an expanded post.
+  .is-news-peek & .video-play.inline-video-play {
+    pointer-events: none;
+  }
+
+  .is-selecting &,
+  &.is-spoiler-pending,
+  &:has(.media-spoiler-container) {
+    .inline-video-play,
+    .ckin__controls {
+      visibility: hidden;
+    }
+  }
+
+  .video-time {
+    @include animation-level(1) {
+      transition: opacity var(--transition-standard-in);
+    }
+  }
+
+  &.show-controls .video-time,
+  &.ckin__fullscreen .video-time {
+    opacity: 0;
+  }
+
+  .video-time-icon[hidden] {
+    display: none;
+  }
+
+  &.default .default__gradient-bottom {
+    display: block;
+    height: 5rem;
+    background: linear-gradient(transparent, rgba(0, 0, 0, .8));
+  }
+
+  &.default .ckin__controls {
+    @include animation-level-transition(
+      transform var(--layer-transition),
+      opacity var(--layer-transition),
+      visibility var(--layer-transition)
+    );
+
+    @include animation-level-below(2) {
+      transform: none;
+    }
+
+    // The first hover mounts the controls already shown.
+    @starting-style {
+      @include inline-video-controls-hidden;
+    }
+  }
+
+  .default__controls {
+    container-type: inline-size;
+    cursor: default;
+    // Rich messages preserve line breaks, including the indentation in the controls' markup.
+    white-space: normal;
+  }
+
+  .media-progress-line:not(:hover, .is-focused) .media-progress-line__thumb {
+    display: none;
+  }
+
+  &:not(.show-controls) .ckin__controls {
+    @include inline-video-controls-hidden;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  .bottom-controls {
+    padding: 0 .375rem;
+    height: 2.75rem;
+  }
+
+  .default__button {
+    padding: .375rem;
+    color: #fff;
+  }
+
+  .ckin__time {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    font-size: .8125rem;
+  }
+
+  .player-volume__toggle {
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    width: var(--icon-size);
+    flex-shrink: 0;
+    margin-inline-end: var(--icon-margin-right);
+  }
+
+  .player-volume__icon {
+    margin-right: 0;
+    pointer-events: inherit;
+  }
+
+  :where(.a11y) &:has(.media-photo:focus-visible, .media-container-aspecter:focus-visible, .media-poster:focus-visible) {
+    @include projected-focus-ring;
+  }
+
+  html.is-touch & .player-volume {
+    display: flex;
+    @include inline-video-mute-only;
+  }
+
+  .player-volume:focus-within {
+    width: var(--show-width);
+  }
+
+  .is-rtl & .player-volume .progress-line {
+    direction: rtl;
+    --reflect: -1;
+  }
+
+  &:not(.ckin__fullscreen) {
+    // On a panoramic clip the controls can cover the entire frame. Leave the space between buttons clickable.
+    .default__controls {
+      max-height: 100%;
+      display: flex;
+      flex-direction: column;
+      pointer-events: none;
+    }
+
+    &.show-controls {
+      .media-progress-line,
+      .default__button,
+      .player-volume {
+        pointer-events: auto;
+      }
+    }
+  }
+
+  &.media-video-compact:not(.ckin__fullscreen) {
+    .playback-rate-button-menu,
+    .pip {
+      display: none;
+    }
+
+    @include inline-video-time(15rem);
+  }
+
+  &:not(.media-video-compact),
+  &.ckin__fullscreen {
+    @include inline-video-time(20rem);
+  }
+
+  @container (width < 17rem) {
+    .player-volume {
+      @include inline-video-mute-only;
+    }
+  }
+
+  @container (width < 12rem) {
+    .pip {
+      display: none;
+    }
+  }
+
+  @container (width < 10rem) {
+    .playback-rate-button-menu {
+      display: none;
+    }
+  }
+}
+
 .admin-popup-container {
   position: absolute;
   opacity: 1;
@@ -369,8 +579,9 @@ video::-webkit-media-controls-enclosure {
   }
 
   &.use-transform {
-    .progress-line__filled {
+    .progress-line__filled:not(.progress-line__loaded) {
       width: 100%;
+      transform: scaleX(0);
       transform-origin: var(--transform-origin-left-center);
     }
   }

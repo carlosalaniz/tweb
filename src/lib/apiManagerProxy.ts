@@ -9,7 +9,7 @@ import type {MessagesStorageKey} from '@appManagers/appMessagesManager';
 import type {AppAvatarsManager, PeerPhotoSize} from '@appManagers/appAvatarsManager';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import webpWorkerController from '@lib/webp/webpWorkerController';
-import DEBUG, {MOUNT_CLASS_TO} from '@config/debug';
+import DEBUG, {IS_PREVIEW, MOUNT_CLASS_TO} from '@config/debug';
 import {isLogBufferEnabled} from '@lib/debug/logsBuffer';
 import sessionStorage from '@lib/sessionStorage';
 import {noteSiteStartingAgain, saveEncryptionKeyForHandoff, writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
@@ -851,9 +851,12 @@ class ApiManagerProxy extends MTProtoMessagePort {
   }
 
   private _registerServiceWorker() {
+    // Behind the preview's sign-in proxy Chrome gets a redirect for a module worker, but not for a classic one.
+    // Only the built preview can use the standalone script: the dev server serves ES imports.
+    const type = import.meta.env.PROD && IS_PREVIEW ? 'classic' : 'module';
     navigator.serviceWorker.register(
       ServiceWorkerURL,
-      {type: 'module', scope: SERVICE_WORKER_SCOPE}
+      {type, scope: SERVICE_WORKER_SCOPE}
     ).then((registration) => {
       if(TEST_NO_STREAMING) {
         throw 1;

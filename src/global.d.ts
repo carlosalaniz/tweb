@@ -26,7 +26,6 @@ declare global {
     middlewareHelper?: MiddlewareHelper;
     timeAppenders?: {element: HTMLElement, callback: () => void}[];
     timeSpan?: HTMLElement;
-    onMiniVideoMouseMove?: (e: MouseEvent) => void;
     message?: Message;
   }
 
@@ -38,7 +37,6 @@ declare global {
   interface HTMLVideoElement {
     _loop?: boolean | number;
     _autoplay?: boolean;
-    mini?: boolean;
   }
 
   interface Window {

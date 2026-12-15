@@ -149,6 +149,7 @@ vi.mock('@components/tooltip', () => ({
 
 vi.mock('@components/wrappers/mediaSpoiler', () => ({
   default: mocks.wrapMediaSpoiler,
+  captureVideoFocus: vi.fn(),
   onMediaSpoilerClick: mocks.onMediaSpoilerClick
 }));
 

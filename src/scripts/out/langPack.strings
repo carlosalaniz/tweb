@@ -6333,6 +6333,9 @@
 "Experimental.BubbleMode.SearchKeywords" = "bubbles, bubble-free, bubbleless, message style, chat look, layout";
 "Experimental.RTL" = "Right-to-Left Layout";
 "Experimental.RTL.Subtitle" = "Lays the app out right to left in any language";
+"Experimental.InlineVideo" = "Inline Video Player";
+"Experimental.InlineVideo.Subtitle" = "Pause, seek and adjust the sound directly in chats and expanded News posts";
+"Experimental.InlineVideo.SearchKeywords" = "playback, video controls, inline player";
 "Experimental.InstantChatList" = "Instant Chat List";
 "Experimental.InstantChatList.Subtitle" = "Shows the chat list from the last session while the app loads";
 "Experimental.A11y" = "Keyboard and Screen Readers";

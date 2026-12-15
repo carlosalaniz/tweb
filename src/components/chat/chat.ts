@@ -1016,6 +1016,10 @@ export default class Chat extends EventListenerBase<{
     return !!(this.peerId && this.isBubbleless);
   }
 
+  public get inlineVideoPlayer() {
+    return this.isPreview ? undefined : {news: this.type === ChatType.News};
+  }
+
   public get isForumTopic() {
     return !!(this.isForum && this.threadId);
   }

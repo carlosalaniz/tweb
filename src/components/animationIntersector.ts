@@ -23,6 +23,7 @@ export interface AnimationItem {
   controlled?: boolean | Middleware,
   type: AnimationItemType,
   locked?: boolean,
+  onHidden?: VoidFunction,
   // an item registered before its element is inserted must not be reclaimed on the observer's first "not intersecting" report
   wasInDOM?: boolean,
   neverShownExpired?: boolean,
@@ -118,6 +119,7 @@ export class AnimationIntersector {
           } else {
             this.visible.delete(animation);
             this.checkAnimation(animation, true);
+            animation.onHidden?.();
 
             const _animation = animation.animation;
             if(
@@ -265,9 +267,9 @@ export class AnimationIntersector {
     controlled?: AnimationItem['controlled'],
     liteModeKey?: LiteModeKey
     type: AnimationItemType,
-    locked?: boolean
+    onHidden?: VoidFunction
   }) {
-    const {animation, group = '', observeElement, controlled, liteModeKey, type, locked} = options;
+    const {animation, group = '', observeElement, controlled, liteModeKey, type, onHidden} = options;
     if(group === 'none' || this.byPlayer.has(animation)) {
       return;
     }
@@ -279,7 +281,7 @@ export class AnimationIntersector {
       controlled,
       liteModeKey,
       type,
-      locked,
+      onHidden,
       wasInDOM: isInDOM(observeElement)
     };
 

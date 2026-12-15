@@ -1029,9 +1029,8 @@ $inactive-opacity: .4;
 
   &__current-time-info {
     position: absolute;
-    left: var(--current-time-info-x);
+    left: 0;
     bottom: 100%;
-    transform: translateX(-50%);
 
     padding: 12px 0;
     width: max-content;

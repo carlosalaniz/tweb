@@ -5,7 +5,9 @@ import ListenerSetter from '@helpers/listenerSetter';
 import safeAssign from '@helpers/object/safeAssign';
 import {_tgico} from '@helpers/tgico';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
-import {replaceButtonIcon} from '@components/button';
+import Button, {replaceButtonIcon} from '@components/button';
+import Modes from '@config/modes';
+import {muteButtonLabel} from '@helpers/dom/iconButtonLabel';
 import RangeSelector from '@components/rangeSelector';
 
 const className = 'player-volume';
@@ -17,7 +19,8 @@ export default class VolumeSelector extends RangeSelector {
   protected listenerSetter: ListenerSetter;
   protected vertical: boolean;
   protected media: HTMLMediaElement;
-  protected useGlobalVolume: 'auto' | 'no-init';
+  protected useGlobalVolume: 'auto';
+  private muteButton: HTMLElement;
   protected onVolumeChange: (type: 'global' | 'click') => void;
   protected ignoreGlobalEvents: boolean;
 
@@ -59,9 +62,13 @@ export default class VolumeSelector extends RangeSelector {
 
     const btn = this.btn = document.createElement('div');
     btn.classList.add('btn-icon', className);
+    if(this.media && !this.useGlobalVolume) {
+      this.muteButton = Button('player-volume__toggle', {asDiv: !Modes.a11y, noRipple: true});
+      btn.append(this.muteButton);
+    }
 
-    attachClickEvent(btn, (e) => {
-      if(!findUpClassName(e.target, className + '__icon') && e.target !== this.btn) {
+    attachClickEvent(this.muteButton || btn, (e) => {
+      if(!this.muteButton && !findUpClassName(e.target, className + '__icon') && e.target !== this.btn) {
         return;
       }
 
@@ -77,11 +84,7 @@ export default class VolumeSelector extends RangeSelector {
         this.setVolume({volume: this.readGlobalVolume(), muted: params.muted, eventType: 'global'});
       });
 
-      if(this.useGlobalVolume === 'no-init') {
-        this.setVolume({volume: this.readGlobalVolume(), muted: this.media.muted});
-      } else {
-        this.setGlobalVolume();
-      }
+      this.setGlobalVolume();
     } else if(this.media) {
       this.setVolume({volume: this.media.volume, muted: this.media.muted});
     }
@@ -100,7 +103,7 @@ export default class VolumeSelector extends RangeSelector {
     this.ignoreGlobalEvents = false;
   }
 
-  private onMuteClick(e?: Event) {
+  public onMuteClick(e?: Event) {
     e && cancelEvent(e);
 
     const globalMuted = appMediaPlaybackController.muted;
@@ -110,6 +113,11 @@ export default class VolumeSelector extends RangeSelector {
       this.modifyGlobal(() => {
         appMediaPlaybackController.muted = !globalMuted;
       });
+    }
+
+    if(this.muteButton && !volume) {
+      this.setVolume({volume: this.readGlobalVolume() || 1, muted: false, eventType: 'click'});
+      return;
     }
 
     this.setVolume({
@@ -144,7 +152,8 @@ export default class VolumeSelector extends RangeSelector {
       iconIndex = 2;
     }
 
-    const newIcon = replaceButtonIcon(this.btn, VolumeSelector.ICONS[iconIndex]);
+    this.muteButton?.setAttribute('aria-label', muteButtonLabel(!iconIndex));
+    const newIcon = replaceButtonIcon(this.muteButton || this.btn, VolumeSelector.ICONS[iconIndex]);
     newIcon.classList.add(className + '__icon');
 
     if(this.media) {

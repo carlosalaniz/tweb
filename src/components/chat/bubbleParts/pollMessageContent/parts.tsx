@@ -108,7 +108,6 @@ export const Explanation = (props: LocalTextWithEntities & {
                   boxHeight={mediaSizes.active.regular.height}
                   withPreview
                   lazyLoadQueue={unwrap(contextProps.lazyLoadQueue) || undefined}
-                  observer={unwrap(contextProps.observer)}
                   uploadingFileName={contextProps.uploadingFileNames?.explanation}
                 />
               </Match>

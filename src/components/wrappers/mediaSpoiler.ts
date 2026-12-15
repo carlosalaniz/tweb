@@ -1,4 +1,7 @@
 import cancelEvent from '@helpers/dom/cancelEvent';
+import contextMenuController from '@helpers/contextMenuController';
+import {isFocusWithinOrLost} from '@helpers/dom/focusTrap';
+import {cancelFullScreen, exitNativeVideoFullscreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 import safePlay from '@helpers/dom/safePlay';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import getImageFromStrippedThumb from '@helpers/getImageFromStrippedThumb';
@@ -31,6 +34,7 @@ const SPOILER_FALLBACK_COLOR = '#4b4f55';
 const sensitiveSpoilers = new Set<HTMLElement>();
 const revealCallbacks = new WeakMap<HTMLElement, () => void>();
 const spoilerVideos = new WeakMap<HTMLElement, HTMLVideoElement>();
+export const inlineVideoUnmount = new WeakMap<HTMLElement, VoidFunction>();
 const linkRevealButtons = new WeakMap<HTMLElement, HTMLElement>();
 
 export function destroyMediaSpoiler(mediaSpoiler: HTMLElement) {
@@ -38,9 +42,9 @@ export function destroyMediaSpoiler(mediaSpoiler: HTMLElement) {
   mediaSpoiler.middlewareHelper?.destroy();
 }
 
-function removeSpoiler(mediaSpoiler: HTMLElement) {
+export function removeSpoiler(mediaSpoiler: HTMLElement) {
   const restoreFocus = Modes.a11y && mediaSpoiler.contains(mediaSpoiler.ownerDocument.activeElement);
-  const preview = getSpoilerMediaPreview(mediaSpoiler);
+  const preview = mediaSpoiler.closest<HTMLElement>('.media-video-mini') || getSpoilerMediaPreview(mediaSpoiler);
   const link = mediaSpoiler.closest<HTMLElement>('a');
   if(link) linkRevealButtons.get(link)?.remove();
   destroyMediaSpoiler(mediaSpoiler);
@@ -62,6 +66,10 @@ function onSpoilerReveal(mediaSpoiler: HTMLElement, clicked?: boolean) {
 
   const parent = mediaSpoiler.parentElement;
   const video = spoilerVideos.get(mediaSpoiler) || parent?.querySelector('video');
+  resumeSpoilerVideo(video, parent, clicked);
+}
+
+export function resumeSpoilerVideo(video: HTMLVideoElement, parent: HTMLElement, clicked?: boolean) {
   if(!video || parent?.querySelector('.video-play')) {
     return;
   }
@@ -370,8 +378,51 @@ export function hasMediaSpoiler(container: HTMLElement) {
   return container.querySelector('.' + MEDIA_SPOILER_CLASS) != null;
 }
 
+export function canUseInlineVideo(host: HTMLElement) {
+  return !hasMediaSpoiler(host) && !host.closest('.is-selecting, .is-spoiler-pending, .bubble.is-outgoing, .is-news-peek');
+}
+
+export function getVideoFocus(host: HTMLElement) {
+  if(!Modes.a11y) return;
+  const active = host.ownerDocument.activeElement;
+  if(host.contains(active) || contextMenuController.isInMenuOpenedFrom(active, host)) return active;
+}
+
+// The pending cover hides the controls before the reveal button is ready.
+export function captureVideoFocus(host: HTMLElement) {
+  if(!host.classList.contains('media-video-mini')) return;
+  const focused = getVideoFocus(host);
+  // A hidden slider would keep its document drag listeners until the pointer is released.
+  inlineVideoUnmount.get(host)?.();
+  if(!focused) return;
+  return (cover: HTMLElement) => {
+    if(isFocusWithinOrLost(host)) cover.focus({preventScroll: true});
+  };
+}
+
+export function coverVideoButton(host: HTMLElement, spoiler: HTMLElement) {
+  if(!Modes.a11y || !host.classList.contains('media-video-mini')) return;
+  const picture = host.querySelector<HTMLElement>(':scope > [role="button"]:not(.media-spoiler-container)');
+  if(!picture || picture.inert) return;
+  picture.inert = true;
+  spoiler.middlewareHelper.get().onClean(() => picture.inert = false);
+}
+
 export function hasSensitiveSpoiler(container: HTMLElement) {
   return container.querySelector(`.${MEDIA_SPOILER_CLASS}[data-is-sensitive]`) != null;
+}
+
+export function concealVideo(video: HTMLVideoElement) {
+  video.autoplay = false;
+  if(!video.paused) video.pause();
+  video.muted = true;
+  // Neither a spoiler nor the passcode screen covers a browser fullscreen layer.
+  const fullscreen = getFullScreenElement();
+  if(fullscreen?.classList.contains('media-video-mini') && fullscreen.contains(video)) cancelFullScreen();
+  exitNativeVideoFullscreen(video);
+  if(video.ownerDocument.pictureInPictureElement === video) {
+    void video.ownerDocument.exitPictureInPicture().catch(noop);
+  }
 }
 
 export default async function wrapMediaSpoiler(
@@ -384,6 +435,8 @@ export default async function wrapMediaSpoiler(
   }
 ) {
   const {media, previewUrl, sensitive, waitForReady = true, video} = options;
+  // An edit can cover a video that is already playing without replacing its element.
+  if(video) concealVideo(video);
   const sizes = media && (
     (media as Photo.photo).sizes ||
     (media as Document.document).thumbs

@@ -68,8 +68,7 @@
 // In the in-app browser the page's scroller takes the keyboard focus (an article), but the page
 // paints over the scroller's own ring, so the page wears it instead.
 :global(.scrollable):focus-visible > .InstantView {
-  outline: var(--focus-ring-width) solid var(--focus-ring-color);
-  outline-offset: var(--focus-ring-offset);
+  @include projected-focus-ring;
 }
 
 .InstantView {
@@ -663,6 +662,11 @@
   cursor: pointer;
 }
 
+.Media:global(.ckin__fullscreen) {
+  max-height: none;
+  aspect-ratio: auto;
+}
+
 .MediaFrame {
   :global(.bubble) & {
     --media-frame-width: 1px;
@@ -700,6 +704,10 @@
   --border-end-start-radius: inherit;
   --border-end-end-radius: inherit;
   @include bubble-corners(end);
+}
+
+:global(.bubble.has-floating-time):has(.LastMedia:global(.show-controls)) :global(.time.is-floating) {
+  @include hidden-floating-time;
 }
 
 .Embed {

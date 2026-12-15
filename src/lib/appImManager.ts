@@ -1755,7 +1755,8 @@ export class AppImManager extends EventListenerBase<{
       // something may stand over the chat: the in-app browser (a Mini App), or what is in full screen
       const composerTakesKeys = () => {
         const fullScreen = getFullScreenElement();
-        return !chat?.themeChooser && !isInAppBrowserShown() &&
+        // Clicking a player button focuses it even with tab stops off. Enter there must never send a draft.
+        return !chat?.themeChooser && !isInAppBrowserShown() && !target.closest('.media-video-mini') &&
           !(fullScreen && !fullScreen.contains(chat?.input?.messageInput));
       };
 

@@ -9,7 +9,6 @@ import isWebDocument from '@appManagers/utils/webDocs/isWebDocument';
 export const EXPAND_TEXT_WIDTH = 320;
 export const MIN_IMAGE_WIDTH = 120;
 export const MIN_SIDE_SIZE = 200;
-export const MIN_VIDEO_SIDE_SIZE = 368;
 
 export default function setAttachmentSize({
   photo,
@@ -21,7 +20,6 @@ export default function setAttachmentSize({
   pushDocumentSize,
   photoSize,
   size,
-  canHaveVideoPlayer,
   noMinSize
 }: {
   photo?: MyPhoto | MyDocument | WebDocument,
@@ -33,7 +31,6 @@ export default function setAttachmentSize({
   pushDocumentSize?: boolean,
   photoSize?: ReturnType<typeof choosePhotoSize>,
   size?: MediaSize,
-  canHaveVideoPlayer?: boolean,
   noMinSize?: boolean
 }) {
   const _isWebDocument = isWebDocument(photo);
@@ -81,9 +78,8 @@ export default function setAttachmentSize({
       }
     }
 
-    const minWidth = (photo as MyDocument)?.type === 'video' && canHaveVideoPlayer ? MIN_VIDEO_SIDE_SIZE : MIN_IMAGE_WIDTH;
-    if(boxSize.width < minWidth && message) { // if image is too narrow
-      boxSize = makeMediaSize(minWidth, boxSize.height);
+    if(boxSize.width < MIN_IMAGE_WIDTH && message) { // if image is too narrow
+      boxSize = makeMediaSize(MIN_IMAGE_WIDTH, boxSize.height);
       isFit = false;
     }
   }

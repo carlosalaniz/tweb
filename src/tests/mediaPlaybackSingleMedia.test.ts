@@ -27,6 +27,51 @@ describe('AppMediaPlaybackController.setSingleMedia', () => {
     return {controller, media};
   }
 
+  it('pauses inline picture-in-picture when recording takes the sound without a player', async() => {
+    const {controller} = await setup();
+    const video = document.createElement('video');
+    video.pause = vi.fn();
+    video.play = vi.fn(async() => {});
+    controller.setPictureInPicture(video, true);
+    const release = controller.setSingleMedia();
+    expect(video.pause).toHaveBeenCalledOnce();
+    controller.browserPlay({action: 'play'});
+    expect(video.play).not.toHaveBeenCalled();
+    release();
+    controller.browserPlay({action: 'play'});
+    expect(video.play).toHaveBeenCalledOnce();
+    video.dispatchEvent(new Event('leavepictureinpicture'));
+  });
+
+  it('routes Play to a new muted PiP over a paused song, then back to the song when PiP closes', async() => {
+    const {controller, media} = await setup();
+    const video = document.createElement('video');
+    video.muted = true;
+    video.play = vi.fn(async() => {});
+    controller.setPictureInPicture(video, true);
+    controller.browserPlay({action: 'play'});
+    expect(video.play).toHaveBeenCalledOnce();
+    expect(media.play).not.toHaveBeenCalled();
+    video.dispatchEvent(new Event('leavepictureinpicture'));
+    controller.browserPlay({action: 'play'});
+    expect(media.play).toHaveBeenCalledOnce();
+  });
+
+  it.each(['before', 'after'])('cancels pending sound when volumechange arrives %s recording starts', async(order) => {
+    const {controller} = await setup();
+    const {getMiddleware} = await import('@helpers/middleware');
+    const source = getMiddleware();
+    const video = document.createElement('video');
+    Object.defineProperty(video, 'paused', {value: false});
+    controller.watchInlineVideo(video, source.get());
+    if(order === 'before') video.dispatchEvent(new Event('volumechange'));
+    const release = controller.setSingleMedia();
+    if(order === 'after') video.dispatchEvent(new Event('volumechange'));
+    expect(video.muted).toBe(true);
+    release();
+    source.destroy();
+  });
+
   it('does not start another track when the one that was paused is gone', async() => {
     const {controller} = await setup();
     const release = controller.setSingleMedia();

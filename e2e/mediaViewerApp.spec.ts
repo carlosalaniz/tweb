@@ -1,6 +1,7 @@
-import {expect, Page, test} from '@playwright/test';
+import {devices, expect, Locator, Page, test} from '@playwright/test';
 import {findMessage, openMessage} from './chatMedia.helpers';
 import {clickVisible, expectNoA11yViolations} from './accessibility.helpers';
+import {layoutCounter} from './performance.helpers';
 
 /*
  * Needs a signed-in account with a chat of three photos or more; skips without an authorized preview rather than reporting a pass it never made:
@@ -24,17 +25,17 @@ declare global {
 }
 
 test.describe('the media viewer', () => {
+  test.describe.configure({timeout: 4 * 60_000});
   test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'needs an authorized preview (PLAYWRIGHT_BASE_URL)');
 
   test.use({viewport: {width: 1280, height: 800}});
 
   test('counts its place without asking, and keeps its header still', async({page}) => {
-    test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1');
     await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
     const found = await findMessage(page, 'photo', {photos: 3});
     test.skip(!found, 'no chat with three photos in the recent chats of this account');
-    const photo = await openMessage(page, found);
+    const photo = await openPhoto(page, found);
 
     await recordHeader(page);
     await page.mouse.click(photo.x, photo.y);
@@ -99,12 +100,11 @@ test.describe('the media viewer', () => {
   });
 
   test('leaves nothing behind when paged on before a step has ended', async({page}) => {
-    test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1');
     await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
     const found = await findMessage(page, 'photo', {photos: 3});
     test.skip(!found, 'no chat with three photos in the recent chats of this account');
-    const photo = await openMessage(page, found);
+    const photo = await openPhoto(page, found);
     await page.mouse.click(photo.x, photo.y);
     await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1);
     await page.waitForTimeout(1000);
@@ -151,13 +151,12 @@ test.describe('the media viewer', () => {
   });
 
   test('pages in reading order right to left', async({page}) => {
-    test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1&rtl=1');
     await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
     expect(await page.evaluate(() => document.documentElement.dir)).toBe('rtl');
     const found = await findMessage(page, 'photo', {photos: 3});
     test.skip(!found, 'no chat with three photos in the recent chats of this account');
-    const photo = await openMessage(page, found);
+    const photo = await openPhoto(page, found);
     await page.mouse.click(photo.x, photo.y);
     await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1);
     await page.waitForTimeout(1000);
@@ -177,7 +176,6 @@ test.describe('the media viewer', () => {
   });
 
   test('keeps the keyboard focus while open and gives it back on close', async({page}) => {
-    test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1&a11y=1');
     await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
     const found = await findMessage(page, 'photo');
@@ -253,9 +251,283 @@ test.describe('the media viewer', () => {
     }).toBe(true);
   });
 
+  test('plays and seeks inside a bubble, but opens the viewer from the picture', async({page, browserName}) => {
+    const message = await findVideo(page, {a11y: true, single: true, withSound: true});
+    await openMessage(page, message);
+    const selector = `#column-center .bubble[data-mid="${message.mid}"] .media-video-mini`;
+    const host = page.locator(selector);
+    const video = host.locator('video.media-video');
+    const manual = await startInlineVideo(host);
+    await expect(video).toBeVisible({timeout: 60_000});
+    const toggle = host.locator('.toggle');
+    if(manual) await expect(toggle).toBeFocused();
+    await host.hover();
+    await expect(video).toHaveJSProperty('paused', false);
+    await expect(video).toHaveJSProperty('muted', true);
+    await toggle.click();
+    await expect(video).toHaveJSProperty('paused', true);
+    await expectNoA11yViolations(page, selector);
+    const seek = host.getByRole('slider', {name: 'Playback position'});
+    await seek.press('Home');
+    await expect(video).toHaveJSProperty('currentTime', 0);
+    await seek.press('ArrowRight');
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(0);
+    await seek.click();
+    const fraction = await video.evaluate((v: HTMLVideoElement) => v.currentTime / v.duration);
+    expect(fraction).toBeCloseTo(.5, 1);
+    if(browserName === 'chromium') {
+      await expect(host.locator('.media-progress-line__current-time-info')).toBeVisible();
+      const layouts = await layoutCounter(page);
+      const before = await layouts();
+      await seek.evaluate((slider) => {
+        const {left, width} = slider.getBoundingClientRect();
+        for(let i = 0; i < 100; ++i) {
+          slider.dispatchEvent(new PointerEvent('pointermove', {bubbles: true, clientX: left + width * i / 100}));
+        }
+      });
+      expect(await layouts() - before, 'moving along the seek bar must not lay out every tooltip').toBeLessThan(10);
+    }
+    await page.evaluate(() => {
+      const state = window as any;
+      state.inlinePlaybackStarted = false;
+      state.rootScope.addEventListener('media_play', () => state.inlinePlaybackStarted = true);
+    });
+    await host.getByRole('button', {name: 'Unmute'}).click();
+    await expect(video).toHaveJSProperty('muted', false);
+    await video.evaluate((v) => {
+      v.dispatchEvent(new Event('volumechange'));
+      (window as any).rootScope.dispatchEventSingle('app_locked');
+    });
+    await expect(video).toHaveJSProperty('muted', true);
+    await expect(host.getByRole('button', {name: 'Unmute'})).toBeVisible();
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.volume = .4;
+      v.muted = false;
+    });
+    await expect(host.getByRole('button', {name: 'Mute', exact: true})).toBeVisible();
+    await expect(host.locator('.player-volume input')).toHaveValue('0.4');
+    expect(await page.evaluate(() => (window as any).inlinePlaybackStarted)).toBe(false);
+    await toggle.press('Space');
+    await expect(video).toHaveJSProperty('paused', false);
+    await page.waitForFunction(() => (window as any).inlinePlaybackStarted);
+    await page.evaluate(() => (window as any).appMediaPlaybackController.browserPause({action: 'pause'}));
+    await expect(video).toHaveJSProperty('paused', true);
+    await page.evaluate(() => (window as any).appMediaPlaybackController.browserPlay({action: 'play'}));
+    await expect(video).toHaveJSProperty('paused', false);
+    await expect(page.locator(VIEWER)).toHaveCount(0);
+    await host.click();
+    await expect(page.locator(VIEWER)).toBeVisible();
+    await expect(video).toHaveJSProperty('muted', true);
+  });
+
+  test.describe('on a phone', () => {
+    const {userAgent, viewport, isMobile, hasTouch} = devices['Pixel 7'];
+    test.use({userAgent, viewport, isMobile, hasTouch});
+
+    test('one tap opens the viewer by default and shows controls after opting in', async({page}) => {
+      const message = await findVideo(page, {single: true});
+      const bubble = page.locator(`#column-center .bubble[data-mid="${message.mid}"]`);
+      const point = await openMessage(page, message);
+      await page.touchscreen.tap(point.x, point.y);
+      await expect(page.locator(VIEWER)).toBeVisible();
+
+      await page.goto('/?noSharedWorker=1&toggleInlineVideo=1');
+      await page.waitForSelector('.chatlist-chat');
+      await openMessage(page, message);
+      const host = bubble.locator('.media-video-mini');
+      const play = host.locator('.inline-video-play');
+      await (await play.isVisible() ? play : host).tap();
+      await expect(host.locator('.toggle')).toBeVisible({timeout: 60_000});
+      await expect(page.locator(VIEWER)).toHaveCount(0);
+    });
+
+    test('a tap on a rich video spoiler only reveals the picture', async({page}) => {
+      await renderRichVideos(page, {spoiler: true});
+      const picture = page.locator('#chat-sample .media-container');
+      const spoiler = picture.locator('button.media-spoiler-container');
+      await spoiler.tap();
+      await expect(spoiler).toHaveCount(0);
+      await expect(page.locator(VIEWER)).toHaveCount(0);
+      await picture.tap();
+      await expect(page.locator(VIEWER)).toBeVisible();
+    });
+  });
+
+  async function renderRichVideos(page: Page, {spoiler = false, a11y = true} = {}) {
+    const source = await findVideo(page, {a11y});
+    test.skip(!await page.locator('script[src*="src/index.ts"]').count(), 'the rich bubble fixture needs a dev preview with source modules');
+    await page.evaluate(async({peerId, mid, spoiler}) => {
+      const {appImManager, rootScope} = window as any;
+      const {media: {document: doc}} = await appImManager.managers.appMessagesManager.getMessageByPeer(peerId, mid);
+      await appImManager.setInnerPeer({peerId: rootScope.myId});
+      const {chat} = appImManager;
+      const message = {
+        _: 'message', mid: -100, peerId: chat.peerId, message: '', date: Math.floor(Date.now() / 1000), pFlags: {},
+        rich_message: {
+          _: 'richMessage', pFlags: {}, documents: [doc],
+          blocks: [{
+            _: 'pageBlockVideo', video_id: doc.id, pFlags: {spoiler},
+            caption: {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}}
+          }]
+        }
+      };
+      const path = '/src/components/news/bubbleHost.ts';
+      const {default: NewsBubbleHost} = await import(/* @vite-ignore */ path);
+      const news = new NewsBubbleHost(chat.managers, {animationGroup: chat.animationGroup, lazyLoadQueue: chat.bubbles.lazyLoadQueue});
+      const post = await news.render({message}, {}, 'whole');
+      post.element.id = 'news-sample';
+      const {bubble} = await chat.bubbles.renderPreviewBubble(message, chat.bubbles.getMiddleware().create());
+      const accessibility = '/src/helpers/dom/mediaPreviewAccessibility.ts';
+      (await import(/* @vite-ignore */ accessibility)).default(bubble);
+      bubble.id = 'chat-sample';
+      chat.bubbles.chatInner.append(post.element, bubble);
+    }, {peerId: source.peerId, mid: source.mid, spoiler});
+  }
+
+  async function editRichSpoiler(bubble: Locator, covered: boolean) {
+    await bubble.evaluate((element, covered) => {
+      const {bubbles} = (window as any).appImManager.chat;
+      const {message} = bubbles.getSolidMessageBody(element);
+      const rich = message.rich_message;
+      const block = {...rich.blocks[0], pFlags: {spoiler: covered}};
+      bubbles.updateSolidMessageBody(element, {...message, rich_message: {...rich, blocks: [block]}});
+    }, covered);
+    await expect(bubble.locator('.media-spoiler-container')).toHaveCount(covered ? 1 : 0);
+  }
+
+  test('a rich video opens from the picture in chat and pauses there in expanded News', async({page}) => {
+    await renderRichVideos(page);
+    for(const kind of ['news', 'chat']) {
+      const selector = `#${kind}-sample .media-video-mini`;
+      const host = page.locator(selector);
+      await host.scrollIntoViewIfNeeded();
+      await startInlineVideo(host);
+      const video = host.locator('video.media-video');
+      await expect(video).toHaveJSProperty('paused', false, {timeout: 60_000});
+      await host.hover();
+      await expect(host.locator('.toggle')).toBeVisible();
+      await expect(host.locator('[role="button"]')).toHaveCount(1);
+      await expectNoA11yViolations(page, selector);
+      if(kind === 'news') {
+        await host.locator('.toggle').hover();
+        await page.mouse.down();
+        await host.hover();
+        await page.mouse.up();
+        await expect(video).toHaveJSProperty('paused', false);
+      } else {
+        const bubble = page.locator('#chat-sample');
+        await host.getByRole('slider', {name: 'Playback position'}).focus();
+        await editRichSpoiler(bubble, true);
+        await expect(host.locator('.media-spoiler-container')).toBeFocused();
+        await editRichSpoiler(bubble, false);
+        await expect(host.locator('.media-container-aspecter')).toBeFocused();
+      }
+      await host.click();
+      if(kind === 'news') {
+        await expect(video).toHaveJSProperty('paused', true);
+        await expect(video).toHaveJSProperty('autoplay', false);
+        await host.locator('.media-container-aspecter').press('Space');
+        await expect(video).toHaveJSProperty('paused', false);
+        await expect(page.locator(VIEWER)).toHaveCount(0);
+        await host.locator('.right-controls > :last-child').click();
+        await expect(host).toHaveClass(/\bckin__fullscreen\b/);
+        const picture = host.locator('.media-container-aspecter');
+        await expect(picture).not.toHaveAttribute('tabindex', '0');
+        await expect(picture).toHaveAttribute('aria-hidden', 'true');
+        expect(await host.evaluate((element) => ['altKey', 'metaKey', 'ctrlKey', 'shiftKey'].every((modifier) =>
+          element.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', code: 'ArrowLeft', [modifier]: true, bubbles: true, cancelable: true}))
+        ))).toBe(true);
+        await page.evaluate(() => (window as any).rootScope.dispatchEventSingle('app_locked'));
+        await page.waitForFunction(() => !document.fullscreenElement);
+        await expect(picture).toHaveAttribute('tabindex', '0');
+        await expect(picture).not.toHaveAttribute('aria-hidden', 'true');
+        await expect(video).toHaveJSProperty('paused', true);
+        await expect(video).toHaveJSProperty('autoplay', false);
+      } else {
+        await expect(page.locator(VIEWER)).toBeVisible();
+      }
+    }
+  });
+
+  test('a spoiler edit interrupts a seek and preserves a manual pause', async({page}) => {
+    await renderRichVideos(page, {a11y: false});
+    const bubble = page.locator('#chat-sample');
+    const video = bubble.locator('video.media-video');
+    await bubble.scrollIntoViewIfNeeded();
+    await page.evaluate(() => {
+      const state = window as any;
+      state.composerKeys = [];
+      state.appImManager.chat.input.passEventToInput = (e: KeyboardEvent) => state.composerKeys.push(e.key);
+      document.addEventListener('keydown', (e) => {
+        if(e.altKey && e.code === 'KeyL') state.shortcutReachedDocument = true;
+      });
+    });
+    const play = bubble.locator('.inline-video-play');
+    if(await play.isVisible()) await play.click();
+    await expect(video).toHaveJSProperty('paused', false, {timeout: 60_000});
+    await video.hover();
+    const toggle = bubble.locator('.toggle');
+    await toggle.click();
+    await expect(toggle).toBeFocused();
+    await expect(video).toHaveJSProperty('paused', true);
+    await page.keyboard.press('Alt+l');
+    expect(await page.evaluate(() => (window as any).shortcutReachedDocument)).toBe(true);
+    await page.evaluate(() => {
+      const state = window as any;
+      const im = state.appImManager;
+      const managers = im.managers;
+      state.chatSwitches = [];
+      im.managers = Object.create(managers, {
+        dialogsStorage: {value: {getNextDialog: async(_: number, down: boolean) => {
+          state.chatSwitches.push(down);
+        }}}
+      });
+      state.restoreManagers = () => im.managers = managers;
+    });
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.keyboard.press('Alt+ArrowUp');
+    expect(await page.evaluate(() => {
+      const state = window as any;
+      state.restoreManagers();
+      return state.chatSwitches;
+    })).toEqual([true, false]);
+    await page.keyboard.press('Enter');
+    await expect(video).toHaveJSProperty('paused', false);
+    expect(await page.evaluate(() => (window as any).composerKeys)).toEqual([]);
+    for(const paused of [false, true]) {
+      await video.hover();
+      if(paused) await toggle.click();
+      else {
+        await bubble.getByRole('slider', {name: 'Playback position'}).hover();
+        await page.mouse.down();
+      }
+      await expect(video).toHaveJSProperty('paused', true);
+      await editRichSpoiler(bubble, true);
+      await expect(bubble.locator('.is-seeking')).toHaveCount(0);
+      await expect(video).toHaveJSProperty('paused', true);
+      await editRichSpoiler(bubble, false);
+      await expect(video).toHaveJSProperty('autoplay', !paused);
+      await expect(video).toHaveJSProperty('paused', paused);
+      if(!paused) {
+        await video.hover();
+        await page.mouse.up();
+        await expect(video).toHaveJSProperty('paused', false);
+        await expect(page.locator(VIEWER)).toHaveCount(0);
+      }
+    }
+    await video.hover();
+    await bubble.locator('.right-controls > :last-child').click();
+    await page.waitForFunction(() => !!document.fullscreenElement);
+    await video.evaluate((v) => {
+      Object.defineProperty(v, 'error', {value: {code: 4, message: 'decode'}, configurable: true});
+      v.dispatchEvent(new Event('error'));
+    });
+    await page.waitForFunction(() => !document.fullscreenElement);
+    await expect(toggle).toHaveCount(0);
+  });
+
   test('names the controls of a video', async({page}) => {
-    test.setTimeout(4 * 60_000);
-    await openInViewer(page, await findSmallVideo(page));
+    await openInViewer(page, await findVideo(page));
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
     await page.waitForTimeout(500);
     await expectNoA11yViolations(page, VIEWER);
@@ -263,8 +535,7 @@ test.describe('the media viewer', () => {
   });
 
   test('in full screen, Tab goes round the player\'s controls', async({page}) => {
-    test.setTimeout(4 * 60_000);
-    const message = await findSmallVideo(page, '/?noSharedWorker=1&a11y=1');
+    const message = await findVideo(page, {a11y: true});
     await page.locator('a.chatlist-chat').first().focus();
     await openInViewer(page, message);
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
@@ -288,12 +559,11 @@ test.describe('the media viewer', () => {
   // A picture's URL can be gone by the time the viewer shows it (revoked, or its cache entry evicted): the worker is
   // made to hand out a dead URL for one photo until the viewer drops that photo's cache entry.
   test('asks anew for a picture whose URL is gone, rather than showing nothing', async({page}) => {
-    test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1');
     await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
     const found = await findMessage(page, 'photo', {photos: 2});
     test.skip(!found, 'no chat with two photos in the recent chats of this account');
-    const photo = await openMessage(page, found);
+    const photo = await openPhoto(page, found);
     await page.mouse.click(photo.x, photo.y);
     await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1);
     await page.waitForTimeout(1000);
@@ -360,8 +630,7 @@ test.describe('the media viewer', () => {
   // A video's box is sized from the document: with the file downloaded in a blob, the picture shown until it plays must
   // still be a thumbnail (an <img> of the file is broken).
   test('stands a video\'s thumbnail in for it, not the video file', async({page}) => {
-    test.setTimeout(4 * 60_000);
-    const message = await findSmallVideo(page);
+    const message = await findVideo(page, {download: true});
     await page.evaluate(async({viewer, message}) => {
       const managers = (window as any).appImManager.managers;
       const doc = message.media.document;
@@ -391,8 +660,7 @@ test.describe('the media viewer', () => {
 
   // The player's M is M alone: held with Cmd it minimizes the window on a Mac, which the player took for itself and muted the video.
   test('leaves M held with Ctrl, Cmd or Alt to the browser, and takes it alone', async({page}) => {
-    test.setTimeout(4 * 60_000);
-    await openInViewer(page, await findSmallVideo(page));
+    await openInViewer(page, await findVideo(page));
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
 
     type Press = {code?: string, key?: string, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean};
@@ -412,24 +680,43 @@ test.describe('the media viewer', () => {
   });
 });
 
-async function findSmallVideo(page: Page, url = '/?noSharedWorker=1') {
-  await page.goto(url);
+async function openPhoto(page: Page, message: Parameters<typeof openMessage>[1]) {
+  const point = await openMessage(page, message);
+  // A click before the photo has loaded cancels its download instead of opening the viewer.
+  const preloader = page.locator(`#column-center [data-mid="${message.mid}"].photo .preloader-container`).first();
+  if(await preloader.evaluateAll(([el]) => el?.classList.contains('manual'))) await preloader.click();
+  await preloader.waitFor({state: 'detached', timeout: 60_000});
+  return point;
+}
+
+async function startInlineVideo(host: Locator) {
+  const play = host.locator('.inline-video-play');
+  if(!await play.isVisible()) return false;
+  await play.press('Enter');
+  return true;
+}
+
+async function findVideo(page: Page, {a11y = false, single = false, download = false, withSound = false} = {}) {
+  await page.goto('/?noSharedWorker=1' + (a11y ? '&a11y=1' : ''));
   await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
-  const message = await page.evaluate(async() => {
+  const message = await page.evaluate(async({single, download, withSound}) => {
     const managers = (window as any).appImManager.managers;
     const {dialogs} = await managers.dialogsStorage.getDialogs({filterId: 0, limit: 30});
     for(const {peerId} of dialogs) {
       const result = await managers.appMessagesManager.getHistory({peerId, inputFilter: {_: 'inputMessagesFilterVideo'}, limit: 10}).catch((): undefined => undefined);
       for(const mid of result?.history || []) {
         const candidate = await managers.appMessagesManager.getMessageByPeer(peerId, mid);
+        if(single && candidate?.grouped_id) continue;
         const doc = candidate?.media?.document;
-        if(doc?.type === 'video' && doc.size < 5e6 && doc.thumbs?.some((thumb: any) => thumb._ === 'photoSize') && !candidate.media.pFlags.spoiler) {
+        if(withSound && doc?.attributes.some((attr: any) => attr._ === 'documentAttributeVideo' && attr.pFlags.nosound)) continue;
+        if(doc?.type === 'video' && (doc.size < 5e6 || (!download && doc.supportsStreaming)) &&
+          doc.thumbs?.some((thumb: any) => thumb._ === 'photoSize') && !candidate.media.pFlags.spoiler) {
           return candidate;
         }
       }
     }
-  });
-  test.skip(!message, 'no small video with a thumbnail in the recent chats of this account');
+  }, {single, download, withSound});
+  test.skip(!message, 'no suitable video with a thumbnail in the recent chats of this account');
   return message;
 }
 

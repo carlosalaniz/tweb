@@ -86,13 +86,14 @@ describe('experimental flags', () => {
   });
 
   test('a worker gets the kept flags in its URL, but not the ones only the page reads', async() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(['debug', 'logs', 'rtl', 'noObjectUrlRevoke']));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(['debug', 'logs', 'rtl', 'noObjectUrlRevoke', 'toggleInlineVideo']));
     const {workerProxy} = await loadFresh();
     const url = workerProxy.makeWorkerURL('https://web.telegram.org/k/worker.js');
     expect(url.searchParams.get('debug')).toBe('1');
     expect(url.searchParams.get('noObjectUrlRevoke')).toBe('1');
     expect(url.searchParams.has('logs')).toBe(false);
     expect(url.searchParams.has('rtl')).toBe(false);
+    expect(url.searchParams.has('toggleInlineVideo')).toBe(false);
   });
 
   test('nor the page\'s own URL flags that only the page reads, while its own ?logs=1 goes on', async() => {

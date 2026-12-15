@@ -19,6 +19,13 @@ export function requestFullScreen(element: HTMLElement) {
   }
 }
 
+export function exitNativeVideoFullscreen(video: HTMLVideoElement) {
+  const native = video as HTMLVideoElement & {webkitDisplayingFullscreen?: boolean, webkitExitFullscreen(): void};
+  if(!native.webkitDisplayingFullscreen) return false;
+  native.webkitExitFullscreen();
+  return true;
+}
+
 export function cancelFullScreen() {
   if(document.exitFullscreen) {
     document.exitFullscreen().catch(noop);

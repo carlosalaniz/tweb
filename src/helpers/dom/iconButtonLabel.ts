@@ -31,6 +31,10 @@ export function getIconButtonLabelKey(icon: Icon) {
   return labels[icon];
 }
 
+export function muteButtonLabel(muted: boolean) {
+  return I18n.format(muted ? 'VoipUnmute' : 'Call.Mute', true);
+}
+
 export default function iconButtonLabel(icon: Icon) {
   const key = getIconButtonLabelKey(icon);
   return key ? I18n.format(key, true) : undefined;

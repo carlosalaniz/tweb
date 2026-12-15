@@ -1,4 +1,5 @@
 import type {MyDocument} from '@appManagers/appDocsManager';
+import isSilentVideo from '@appManagers/utils/docs/isSilentVideo';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {MediaPeekKind} from '@components/mediaPeek';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
@@ -182,8 +183,7 @@ export default async function renderMediaPeek({
         video.addEventListener('canplay', () => preloader.detach());
       }
 
-      const attribute = doc.attributes.find((attribute) => attribute._ === 'documentAttributeVideo') as DocumentAttribute.documentAttributeVideo;
-      if(kind === 'gif' || attribute?.pFlags.nosound) {
+      if(kind === 'gif' || isSilentVideo(doc)) {
         return {play: () => safePlay(video)};
       }
 

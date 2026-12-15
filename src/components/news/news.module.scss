@@ -778,6 +778,10 @@ $media-max-height: $attachment-max-height;
 
 .postMediaOpen {
   cursor: zoom-in;
+
+  &:global(.media-video-mini) {
+    cursor: pointer;
+  }
 }
 
 .mediaContain,
@@ -797,6 +801,18 @@ $media-max-height: $attachment-max-height;
   height: 100%;
   aspect-ratio: var(--ratio);
   transform: translateX(-50%);
+}
+
+.postMediaSingle:global(.ckin__fullscreen) {
+  margin: 0;
+
+  > .mediaContain {
+    width: 100%;
+  }
+
+  > .mediaBackdrop {
+    display: none;
+  }
 }
 
 .mediaCover,

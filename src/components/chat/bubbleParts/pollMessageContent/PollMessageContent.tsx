@@ -13,7 +13,6 @@ import PhotoTsx from '@components/wrappers/photoTsx';
 import VideoTsx from '@components/wrappers/videoTsx';
 import Modes from '@config/modes';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
-import SuperIntersectionObserver from '@helpers/dom/superIntersectionObserver';
 import {keepMe} from '@helpers/keepMe';
 import mediaSizes from '@helpers/mediaSizes';
 import {attachHotClassName} from '@helpers/solid/classname';
@@ -76,7 +75,6 @@ export type PollMessageContentProps = {
   autoDownload?: ChatAutoDownloadSettings;
   lazyLoadQueue?: false | LazyLoadQueue;
   animationGroup?: AnimationItemGroup;
-  observer?: SuperIntersectionObserver;
   canSend: (rights: ChatRights) => Promise<boolean>;
   loadPromises: Promise<any>[];
   controls: Partial<PollMessageContentControls>;
@@ -519,7 +517,6 @@ export const PollMessageContent =
                     boxHeight={mediaSizes.active.regular.height}
                     withPreview
                     lazyLoadQueue={unwrap(props.lazyLoadQueue) || undefined}
-                    observer={unwrap(props.observer)}
                     uploadingFileName={props.uploadingFileNames?.description}
                   />
                 </Match>
