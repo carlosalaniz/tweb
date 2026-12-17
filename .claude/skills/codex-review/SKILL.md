@@ -72,6 +72,9 @@ purpose. Forum topics are left as they are." --paths src/components/foo.tsx src/
   few hundred lines takes 5–10 minutes, and the script stops each model after 20.
   Both passes run at the same time, so the wait is as long as the slower one.
 - Do not start a second review of the same change while one runs.
+- **The model is astra 6.3** (`gpt-6.3-astra`), the script's default. Only when
+  the user names sol 6.2 for the review, run it with
+  `CODEX_REVIEW_MODELS=gpt-6.2-sol`, for every round of that review.
 - **Fast mode only when asked.** Add `--fast` only when the user explicitly asks
   for it ("в fast-режиме", "fast", "быстрый кодекс"). It spends noticeably more of
   the ChatGPT plan's limits and speeds a review up by only 0–20% (measured on
@@ -87,8 +90,8 @@ purpose. Forum topics are left as they are." --paths src/components/foo.tsx src/
   duplicated code yourself: for each piece the change adds, search the repo for
   an implementation it already has.
 - **3**: Codex is unavailable. It is not installed, it is signed out, or every
-  model refused or failed the review (by default the newest sol, then the newest
-  astra: `CODEX_REVIEW_MODELS` in `scripts/codex-review.sh`). A model refused as
+  model refused or failed the review (by default astra 6.3, then sol 6.2:
+  `CODEX_REVIEW_MODELS` in `scripts/codex-review.sh`). A model refused as
   "not supported when using Codex with a ChatGPT account" may have a wrong name
   in `CODEX_REVIEW_MODELS`, be newer than the installed Codex, or be one the
   account has no access to; when the script can tell it is not the name, the

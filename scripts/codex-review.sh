@@ -36,7 +36,8 @@
 # "Built-by: scripts/codex-review.sh on <sha>" line.
 #
 # The models are tried in order until one answers: CODEX_REVIEW_MODELS (by default
-# the newest sol, then the newest astra, named where the variable is read below),
+# astra 6.3, then sol 6.2 if it does not answer, named where the variable is read
+# below; CODEX_REVIEW_MODELS=gpt-6.2-sol when the user asks for sol),
 # each at CODEX_REVIEW_EFFORT (default xhigh), each attempt for at most
 # CODEX_REVIEW_TIMEOUT minutes (default 20).
 #
@@ -223,7 +224,7 @@ failure() {
   ' "$1" 2>/dev/null
 }
 
-read -r -a models <<< "${CODEX_REVIEW_MODELS:-gpt-6.2-sol gpt-6.2-astra}"
+read -r -a models <<< "${CODEX_REVIEW_MODELS:-gpt-6.3-astra gpt-6.2-sol}"
 effort=${CODEX_REVIEW_EFFORT:-xhigh}
 minutes=${CODEX_REVIEW_TIMEOUT:-20}
 limit=()
