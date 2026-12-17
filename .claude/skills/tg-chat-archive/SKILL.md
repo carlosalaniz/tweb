@@ -14,14 +14,21 @@ new.
 
 Every Telegram API method goes through `MTPNetworker.wrapApiCall`, and the
 runner replaces it before the managers boot with an allow-list,
-`READ_ONLY_METHODS` in `chatArchive.test.ts`: `users.getUsers`,
+`READ_ONLY_METHODS` in `chatArchive.test.ts`: `help.getNearestDc` (the
+temporary key of Perfect Forward Secrecy is ready only after it), `users.getUsers`,
 `contacts.resolveUsername`, `messages.getChats`, `messages.getDialogs`,
-`messages.getHistory`. Any other method — including every startup request the
-manager stack fires on its own (`help.getAppConfig`, `stories.getAllStories`, …)
-— never leaves the process; its promise just stays pending. So no bug can
-edit, delete, leave, join, send or mark a chat as read. `auth.logOut` is
-blocked the same way, and `logOut()` is stubbed so its local half cannot wipe
-the session mid-run.
+`messages.getHistory`, `messages.getRichMessage` (the rest of a rich message
+that came cut short), and for files `upload.getFile`, `messages.getMessages` /
+`channels.getMessages` (a message read again when its file reference expired),
+`users.getFullUser` (whether a private chat restricts saving content)
+and `auth.exportAuthorization` / `auth.importAuthorization` (the session's
+authorization carried to the DC a file lives on, as every client does before
+its first download there — it changes nothing in any chat). Any other method —
+including every startup request the manager stack fires on its own
+(`help.getAppConfig`, `stories.getAllStories`, …) — never leaves the process;
+its promise just stays pending. So no bug can edit, delete, leave, join, send
+or mark a chat as read. `auth.logOut` is blocked the same way, and `logOut()`
+is stubbed so its local half cannot wipe the session mid-run.
 
 Each run ends by printing `API calls sent: …` and `blocked, never sent: …` —
 show those lines when the user asks what the archive does to their account.
@@ -33,10 +40,11 @@ read method, added deliberately.
 ```
 ~/.claude/tg-archive/
   INDEX.md                      every archived chat: title, type, folder, ids, counts, date range, last sync
-  channel1005640892/            one folder per chat: user<id> / chat<id> / channel<id>
+  channel1234567890/            one folder per chat: user<id> / chat<id> / channel<id>
     meta.json                   title, type, ids, coverage (minId..maxId, complete), forum topics
     messages.jsonl              one message per line, ascending id — the source of truth, done marks included
     transcript/2026-09.md       readable monthly transcript, regenerated from the jsonl
+    media/1234-report.pdf       the messages' files, named <message id>-<file name>
 ```
 
 This is outside the repo on purpose: chats are private data and must never be
@@ -45,7 +53,7 @@ committed. `--dir` points a run somewhere else (use your scratchpad for tests).
 ## Running it
 
 ```bash
-bash .claude/skills/tg-chat-archive/archive.sh <peer> [--dry] [--full] [--since YYYY-MM-DD|all] [--max N] [--dir PATH] [--master SEED] [--seed SEED]
+bash .claude/skills/tg-chat-archive/archive.sh <peer> [--dry] [--full] [--since YYYY-MM-DD|all] [--max N] [--no-media] [--media-max N] [--dir PATH] [--master SEED] [--seed SEED]
 ```
 
 `<peer>` takes whatever the user gives you:
@@ -88,13 +96,25 @@ Workflow:
    (`editTs`, hidden edits included) moved; then the new content replaces the
    old one and the mark stays, reading as stale (`✔?`). Views, reactions and
    `pinned` are refreshed either way. A record stored empty (no text, media or
-   service line) takes the fresh content too — the archiver learned to read
-   that kind of message since — and its mark stays fresh.
-6. **`--full`** rereads the whole history (down to `since`, if set): catches edits of old messages and
+   service line), or with a shorter text (a rich message archived cut short),
+   takes the fresh content too — the archiver learned to read more of that
+   message since — and its mark stays fresh.
+6. **`--full`** rereads the whole history (down to `since`, if set; at most
+   `--max` messages, so raise it for a bigger chat): catches edits of old messages and
    marks messages deleted on the server with `"deleted": true` (kept, never
    dropped — it is an archive). Only a run that reaches the start of the chat
    marks deletions. Run it once after the archiver learns a new kind of
    message, so the old empty records of that kind fill in.
+7. **Files**: every message a run reads gets the files it carries and lacks
+   on disk — its photo (largest size), its document (voice, video, sticker,
+   any file) and the photos and documents of its rich message — into
+   `media/`, and its record lists them (`files`). A file over `--media-max`
+   MB (default 100) is skipped and named in the run's summary, as is one that
+   failed. A plain run reads only the newest messages again, so files of older
+   messages that were skipped, failed, or archived before files were
+   downloaded come with `--full` (it downloads only what is missing).
+   `--no-media` leaves files out (a message it reads edited is listed without
+   files until a run that downloads them).
 
 A run ends with `[tg-archive] done: …` (or `dry run — nothing written`); if
 that line is missing the script exits 1 and prints the path of the full vitest
@@ -173,11 +193,12 @@ large chat into context — search first, then read around the hits.
 Transcript line format:
 
 ```
-#1235 14:06 [Topic] ✔(done in 1a2b3c) Bob via @bot ↩1234 ↪ Channel X ✎: «quoted part» [photo] text  {👍3 ❤️1}
+#1235 14:06 [Topic] ✔(done in 1a2b3c) Bob via @bot ↩1234 ↪ Channel X ✎: «quoted part» [photo] 📎 media/1235-photo.jpg text  {👍3 ❤️1}
 ```
 
 `↩` reply to message id (`↩channel123/45` when it is in another chat), `↪`
-forwarded from, `✎` edited, `✗deleted` gone from the server, `[Topic]` only in
+forwarded from, `✎` edited, `📎` its files under the chat's folder (open them with Read: images show,
+PDFs read), `✗deleted` gone from the server, `[Topic]` only in
 forums, `{…}` reactions, `✔(note)` marked done, `✔?(note)` marked done before
 its latest edit. Service events read `#id HH:MM · Alice added Bob`.
 `grep -n "✔" transcript/*.md` lists the marked messages.
@@ -185,8 +206,8 @@ its latest edit. Service events read `#id HH:MM · Alice added Bob`.
 Message fields in `messages.jsonl`: `id`, `ts` (unix), `date` (ISO UTC),
 `from` `{key, name, username}`, `out`, `text` (text links kept as
 `[label](url)`; a rich message's blocks flattened to lines — list items as
-`- `, table cells tab-separated, its photos and files not described), `media` (a one-line description — media files themselves are
-NOT downloaded), `service`, `replyTo`, `replyToPeer`, `quote`, `topicId`,
+`- `, table cells tab-separated, its photos and files not described, but downloaded), `media` (a one-line
+description), `files` (the downloaded files, relative to the chat's folder), `service`, `replyTo`, `replyToPeer`, `quote`, `topicId`,
 `topicTitle`, `fwdFrom`, `viaBot`, `editDate` (shown edits), `editTs` (raw
 edit_date, hidden edits too — what a sync compares), `groupedId` (album),
 `postAuthor`, `views`, `reactions`, `pinned`, `deleted`, `done` `{at, note,
@@ -194,8 +215,8 @@ editTs}` (the mark and the edit timestamp it was made at).
 
 ## Accounts and sessions
 
-The archive reads with the tweb test account from `tmp/seed.json` (user
-`1095618548`) by default — it can only see chats that account can see.
+The archive reads with the tweb test account from `tmp/seed.json` by default —
+it can only see chats that account can see.
 
 The script never uses a seed directly: on first use it mints a session of its
 own, `tmp/preview-sessions/tg-archive-<userId>.json`, through the same
@@ -207,13 +228,25 @@ and would log both out, which is why it gets its own.
   tab. Mint from another session of the same account:
   `--master seed-preview.json` or `--master preview-sessions/<idle-id>.json`.
 - The chat is on account B: `--master seed-b.json` (mints
-  `tg-archive-2016154282.json`).
+  `tg-archive-<its userId>.json`).
 - The chat is on any other account (e.g. the user's personal one): minting
   only works for the seed accounts (it reads the login code from their
   service chat and knows their cloud password). Ask the user for a seed of a
   session that **no open tab is using**, and pass it with `--seed <path>`. The
   DevTools export snippet is in `src/tests/api/README.md`. Store it under
-  `tmp/` (gitignored), never in the repo or in the archive.
+  `tmp/` (gitignored), never in the repo or in the archive. With a browser you
+  can drive, the key need not pass through the chat — but only in a context
+  that holds no other Telegram sign-in (a fresh, separate profile, such as an
+  agent's own in-app browser), where the one the user makes there is
+  `account1`. The user signs in to web.telegram.org/k; the snippet, changed to
+  hand the seed over as a downloaded file instead of printing it, runs in that
+  tab and returns only the user id (the keys never go to the console or the
+  chat); the downloaded file is moved into `tmp/`, never copied, and no other
+  copy of it stays (the browser's downloads included); then that context's tabs
+  are closed (a tab and its SharedWorker keep the session in memory) and its
+  storage for the origin is cleared, so the archive is the key's only holder. In a browser with other Telegram accounts, ask for
+  a seed file instead: clearing the origin there signs all of them out of it.
+  When the user is done, `auth.logOut` with that seed ends the session.
 
 Each chat's `meta.json` records the session it was read with (`seed`), and
 later runs reuse it on their own — only the first run of a chat needs
@@ -236,11 +269,14 @@ groups are per account, so a second account refuses to write into it (use
 - `.claude/skills/tg-chat-archive/mark.sh` / `mark.mjs` — done marks (offline; imports the formatter's TypeScript directly, Node strips the types).
 - `src/tests/api/chatArchive.test.ts` — the sync engine (peer lookup, paging, checkpoints, files, INDEX.md); skipped unless `TG_ARCHIVE_PEER` is set.
 - `src/tests/api/chatArchiveFormat.ts` — network-free half: peer parsing, message → record, the re-read merge rule, done marks, transcript rendering.
+- `src/tests/api/chatArchiveMedia.ts` — which files a message carries, their names and download locations (kept out of the formatter, which `mark.mjs` loads in plain Node, where the path aliases do not resolve).
 - `src/tests/chatArchiveFormat.test.ts` — unit tests for the formatter.
 
 ## Not covered
 
-- Media files (photos, voice, documents) — only their description. Downloads are stubbed in the Node harness.
+- Files of link previews, stories, paid media, games and invoices, a video's other qualities and its cover,
+  self-destructing media, and every file of a protected message or chat (it restricts saving content) — only the
+  description. Files over `--media-max` MB.
 - Deletions and old edits are noticed only by `--full`.
 - Comments under channel posts live in the linked discussion group — archive that group separately.
 - Secret chats (end-to-end encrypted, device-bound) are not reachable at all.

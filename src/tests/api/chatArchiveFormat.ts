@@ -1,7 +1,7 @@
 
 import {mkdirSync, rmSync, writeFileSync} from 'fs';
 import {join} from 'path';
-import type {Chat, Message, MessageAction, MessageEntity, MessageMedia, Peer, RichMessage, TextWithEntities, User} from '@layer';
+import type {Chat, Document, DocumentAttribute, Message, MessageAction, MessageEntity, MessageMedia, Peer, RichMessage, TextWithEntities, User} from '@layer';
 
 export type PeerSpec =
   | {kind: 'self'}
@@ -47,6 +47,8 @@ export type ArchivedMessage = {
   reactions?: Record<string, number>,
   pinned?: true,
   deleted?: true,
+  // the message's files as downloaded, relative to the chat's folder
+  files?: string[],
   done?: DoneMark
 };
 
@@ -141,11 +143,8 @@ function formatSize(bytes: number) {
   return `${bytes.toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
-function describeDocument(media: MessageMedia.messageMediaDocument) {
-  const doc = media.document;
-  if(!doc || doc._ !== 'document') return '[file]';
-
-  let fileName: string, audio: any, video: any, sticker: string, isGif = false;
+export function documentInfo(doc: Document.document) {
+  let fileName: string, audio: DocumentAttribute.documentAttributeAudio, video: DocumentAttribute.documentAttributeVideo, sticker: string, isGif = false;
   for(const attr of doc.attributes) {
     switch(attr._) {
       case 'documentAttributeFilename': fileName = attr.file_name; break;
@@ -156,17 +155,33 @@ function describeDocument(media: MessageMedia.messageMediaDocument) {
     }
   }
 
-  if(sticker !== undefined) return sticker ? `[sticker ${sticker}]` : '[sticker]';
-  if(audio?.pFlags?.voice) return `[voice ${formatDuration(audio.duration)}]`;
-  if(video?.pFlags?.round_message) return `[video message ${formatDuration(video.duration)}]`;
-  if(isGif) return '[GIF]';
-  if(video) return `[video ${formatDuration(video.duration)}]`;
-  if(audio) {
-    const title = [audio.performer, audio.title].filter(Boolean).join(' – ') || fileName;
-    return `[audio${title ? ' ' + title : ''} ${formatDuration(audio.duration)}]`;
-  }
+  const kind = sticker !== undefined ? 'sticker' :
+    audio?.pFlags?.voice ? 'voice' :
+    video?.pFlags?.round_message ? 'video message' :
+    isGif ? 'GIF' :
+    video ? 'video' :
+    audio ? 'audio' :
+    'file';
+  return {kind, fileName, audio, video, sticker};
+}
 
-  return `[file${fileName ? ' ' + fileName : ''}${doc.size ? ', ' + formatSize(+doc.size) : ''}]`;
+function describeDocument(media: MessageMedia.messageMediaDocument) {
+  const doc = media.document;
+  if(!doc || doc._ !== 'document') return '[file]';
+
+  const {kind, fileName, audio, video, sticker} = documentInfo(doc);
+  switch(kind) {
+    case 'sticker': return sticker ? `[sticker ${sticker}]` : '[sticker]';
+    case 'GIF': return '[GIF]';
+    case 'voice': return `[voice ${formatDuration(audio.duration)}]`;
+    case 'video message':
+    case 'video': return `[${kind} ${formatDuration(video.duration)}]`;
+    case 'audio': {
+      const title = [audio.performer, audio.title].filter(Boolean).join(' – ') || fileName;
+      return `[audio${title ? ' ' + title : ''} ${formatDuration(audio.duration)}]`;
+    }
+    default: return `[file${fileName ? ' ' + fileName : ''}${doc.size ? ', ' + formatSize(+doc.size) : ''}]`;
+  }
 }
 
 export function describeMedia(media: MessageMedia): string {
@@ -346,13 +361,16 @@ export function archiveMessage(message: Message, ctx: ArchiveContext): ArchivedM
 /**
  * A message read again: the stored record stands unless the message was edited since (the edit timestamp decides), so archived content and
  * the done mark survive a re-read; only views, reactions, pinned and the raw edit timestamp come from the fresh copy. An edited message takes the
- * fresh content and keeps its mark, which reads as stale; so does a record stored empty that now reads with content (its mark stays fresh).
+ * fresh content and keeps its mark, which reads as stale; so does a record stored empty that now reads with content, or with a
+ * longer text (a rich message stored cut short), and its mark stays fresh.
  */
 export function mergeArchivedMessage(stored: ArchivedMessage, fresh: ArchivedMessage): ArchivedMessage {
   if(!stored) return fresh;
 
   const hasContent = (message: ArchivedMessage) => !!(message.text || message.media || message.service);
-  const keep = editTsOf(stored) === editTsOf(fresh) && (hasContent(stored) || !hasContent(fresh));
+  const keep = editTsOf(stored) === editTsOf(fresh) &&
+    (hasContent(stored) || !hasContent(fresh)) &&
+    (fresh.text?.length ?? 0) <= (stored.text?.length ?? 0);
   const merged: ArchivedMessage = keep ?
     {...stored, views: fresh.views, reactions: fresh.reactions, pinned: fresh.pinned, editTs: fresh.editTs} :
     {...fresh, done: stored.done};
@@ -447,6 +465,7 @@ export function renderLine(message: ArchivedMessage, time: string, topics?: Reco
   const body = [
     message.quote && `«${message.quote.replace(/\n/g, ' ')}»`,
     media,
+    message.files?.length && '📎 ' + message.files.join(', '),
     message.text
   ].filter(Boolean).join(' ').replace(/\n(?=.)/g, '\n    ');
 

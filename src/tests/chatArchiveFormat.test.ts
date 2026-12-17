@@ -1,4 +1,4 @@
-import type {Message, RichMessage} from '@layer';
+import type {Message, MessageMedia, RichMessage} from '@layer';
 import {flattenRichMessageContent} from '@lib/richMessage';
 import {
   ArchiveContext,
@@ -13,6 +13,8 @@ import {
   renderText,
   renderTranscripts
 } from '@/tests/api/chatArchiveFormat';
+import {mediaFiles} from '@/tests/api/chatArchiveMedia';
+import referencePhoto from '@/tests/helpers/referencePhoto';
 
 function makeContext(): ArchiveContext {
   const self = {key: 'user1', name: 'Me'};
@@ -151,6 +153,10 @@ describe('chat archive format', () => {
     expect(isDoneStale(legacyReread)).toBe(false);
 
     expect(mergeArchivedMessage({...stored, deleted: true}, archiveMessage(message({message: 'build X'}), ctx)).deleted).toBeUndefined();
+
+    const whole = mergeArchivedMessage(stored, archiveMessage(message({message: 'build X, then Y'}), ctx));
+    expect(whole.text).toBe('build X, then Y');
+    expect(isDoneStale(whole)).toBe(false);
   });
 
   test('shows done marks in the transcript', () => {
@@ -177,5 +183,76 @@ describe('chat archive format', () => {
     expect([...months.keys()]).toEqual(['2026-08', '2026-09']);
     expect(months.get('2026-08')).toContain('## 2026-08-31, Monday\n\n#1 23:00 Alice: bye\n    August');
     expect(months.get('2026-09')).toContain('#2 09:05 Me ↩1: hi  {👍2}');
+  });
+
+  test('lists the files of a message: the largest photo size, documents by name, a rich message\'s own', () => {
+    const photo = (id: string, ttl_seconds?: number): Message.message['media'] => ({
+      _: 'messageMediaPhoto',
+      pFlags: {},
+      ttl_seconds,
+      photo: {
+        ...referencePhoto(id, [1]),
+        sizes: [
+          {_: 'photoStrippedSize', type: 'i', bytes: new Uint8Array(1)},
+          {_: 'photoSize', type: 'm', w: 320, h: 240, size: 10},
+          {_: 'photoSizeProgressive', type: 'y', w: 1280, h: 960, sizes: [100, 400, 900]},
+          {_: 'photoSize', type: 'x', w: 800, h: 600, size: 300}
+        ]
+      }
+    });
+    const doc = (id: number, attributes: any[], mime_type = 'application/octet-stream'): any => ({
+      _: 'document', pFlags: {}, id, access_hash: 1, file_reference: [1], date: 0, mime_type, size: 5000, dc_id: 4, attributes
+    });
+
+    const [photoFile] = mediaFiles(message({media: photo('7')}));
+    expect(photoFile).toMatchObject({name: '10-photo.jpg', dcId: 2, size: 900});
+    expect(photoFile.location).toMatchObject({_: 'inputPhotoFileLocation', id: '7', thumb_size: 'y'});
+    expect(mediaFiles(message({media: photo('7', 10)}))).toEqual([]);
+    expect(mediaFiles(message({media: photo('7'), pFlags: {noforwards: true}}))).toEqual([]);
+    const live = mediaFiles(message({media: {
+      ...photo('7') as MessageMedia.messageMediaPhoto,
+      video: doc(11, [{_: 'documentAttributeVideo', pFlags: {}, duration: 2, w: 1, h: 1}], 'video/mp4')
+    }}));
+    expect(live.map((file) => file.name)).toEqual(['10-photo.jpg', '10-video.mp4']);
+    expect(mediaFiles(message({media: photo('7')}), true)).toEqual([]);
+
+    const named = mediaFiles(message({media: {_: 'messageMediaDocument', pFlags: {}, document: doc(8, [{_: 'documentAttributeFilename', file_name: '../a/b:c.png'}])}}));
+    expect(named.map((file) => file.name)).toEqual(['10-_a_b_c.png']);
+    const [bidi] = mediaFiles(message({media: {_: 'messageMediaDocument', pFlags: {}, document: doc(8, [{_: 'documentAttributeFilename', file_name: 'Invoice-‮fdp.exe'}])}}));
+    expect(bidi.name).toBe('10-Invoice-_fdp.exe');
+    expect(named[0]).toMatchObject({dcId: 4, size: 5000, location: {_: 'inputDocumentFileLocation', id: 8, thumb_size: ''}});
+    const [long] = mediaFiles(message({media: {_: 'messageMediaDocument', pFlags: {}, document: doc(8, [{_: 'documentAttributeFilename', file_name: '文'.repeat(90) + '.pdf'}])}}));
+    expect(Buffer.byteLength(long.name)).toBeLessThanOrEqual(255);
+    expect(long.name).toMatch(/^10-文+\.pdf$/);
+
+    const flac = mediaFiles(message({media: {_: 'messageMediaDocument', pFlags: {}, document: doc(9, [], 'Audio/X-FLAC')}}));
+    expect(flac.map((file) => file.name)).toEqual(['10-file.flac']);
+
+    const voice = mediaFiles(message({media: {_: 'messageMediaDocument', pFlags: {}, document: doc(9, [{_: 'documentAttributeAudio', pFlags: {voice: true}, duration: 3}], 'audio/ogg')}}));
+    expect(voice.map((file) => file.name)).toEqual(['10-voice.ogg']);
+    const gif = mediaFiles(message({media: {_: 'messageMediaDocument', pFlags: {}, document: doc(9, [
+      {_: 'documentAttributeVideo', pFlags: {}, duration: 1, w: 1, h: 1},
+      {_: 'documentAttributeAnimated'}
+    ], 'video/mp4')}}));
+    expect(gif.map((file) => file.name)).toEqual(['10-gif.mp4']);
+
+    const rich = mediaFiles(message({
+      media: photo('1'),
+      rich_message: {_: 'richMessage', pFlags: {}, blocks: [], photos: [(photo('2') as any).photo], documents: [doc(3, [{_: 'documentAttributeFilename', file_name: 'photo.jpg'}])]}
+    }));
+    expect(rich.map((file) => file.name)).toEqual(['10-photo.jpg', '10-photo-2.jpg', '10-photo-3.jpg']);
+    const composed = mediaFiles(message({
+      rich_message: {_: 'richMessage', pFlags: {}, blocks: [], photos: [], documents: [
+        doc(4, [{_: 'documentAttributeFilename', file_name: 'Café.txt'}]),
+        doc(5, [{_: 'documentAttributeFilename', file_name: 'café.txt'}])
+      ]}
+    }));
+    expect(composed.map((file) => file.name)).toEqual(['10-Café.txt', '10-café-2.txt']);
+
+    expect(mediaFiles(message({media: {_: 'messageMediaWebPage', pFlags: {}, webpage: {_: 'webPageEmpty', id: 1}}}))).toEqual([]);
+
+    const ctx = makeContext();
+    const withFiles = {...archiveMessage(message({message: 'look', media: photo('7')}), ctx), files: ['media/10-photo.jpg']};
+    expect(renderLine(withFiles, '10:00')).toBe('#10 10:00 Alice: [photo] 📎 media/10-photo.jpg look');
   });
 });

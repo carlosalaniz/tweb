@@ -6,7 +6,7 @@
 #
 # Usage (from anywhere):
 #   bash .claude/skills/tg-chat-archive/archive.sh <peer> [--dry] [--full]
-#        [--since YYYY-MM-DD|all] [--max N] [--dir PATH] [--master SEED] [--seed SEED]
+#        [--since YYYY-MM-DD|all] [--max N] [--no-media] [--media-max N] [--dir PATH] [--master SEED] [--seed SEED]
 #
 #   <peer>     -100… / -… / tweb #-… id, @username, t.me link, or `me`
 #   --dry      resolve the chat and print what it is; write nothing
@@ -15,6 +15,8 @@
 #              backfill there; remembered for later runs, `all` removes it
 #   --max N    older messages backfilled per run (default 50000) — the next run
 #              continues where this one stopped; new messages are always read
+#   --no-media leave the messages' files out (they are downloaded by default)
+#   --media-max N  largest file downloaded, MB (default 100)
 #   --dir      archive root (default ~/.claude/tg-archive)
 #   --master   master seed to mint the skill's session from (default
 #              tmp/seed.json; bare names resolve against the main repo's tmp/)
@@ -38,6 +40,10 @@ while [ $# -gt 0 ]; do
     --full) export TG_ARCHIVE_FULL=1; shift;;
     --since) export TG_ARCHIVE_SINCE="${2:?}"; shift 2;;
     --max) export TG_ARCHIVE_MAX="${2:?}"; shift 2;;
+    --no-media) export TG_ARCHIVE_MEDIA=0; shift;;
+    --media-max)
+      [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { echo "[tg-archive] --media-max takes a number of MB, got '${2:-}'" >&2; exit 1; }
+      export TG_ARCHIVE_MEDIA_MAX="$2"; shift 2;;
     --dir) export TG_ARCHIVE_DIR="${2:?}"; shift 2;;
     --master) MASTER="${2:?}"; export TG_ARCHIVE_SEED_EXPLICIT=1; shift 2;;
     --seed) SEED="${2:?}"; export TG_ARCHIVE_SEED_EXPLICIT=1; shift 2;;
@@ -46,7 +52,7 @@ while [ $# -gt 0 ]; do
     *) [ -z "$PEER" ] || { echo "[tg-archive] one peer per run" >&2; exit 1; }; PEER="$1"; shift;;
   esac
 done
-[ -n "$PEER" ] || { echo "usage: archive.sh <peer> [--dry] [--full] [--since YYYY-MM-DD|all] [--max N] [--dir PATH] [--master SEED] [--seed SEED]" >&2; exit 1; }
+[ -n "$PEER" ] || { echo "usage: archive.sh <peer> [--dry] [--full] [--since YYYY-MM-DD|all] [--max N] [--no-media] [--media-max N] [--dir PATH] [--master SEED] [--seed SEED]" >&2; exit 1; }
 
 if [ -z "$SEED" ]; then
   case "$MASTER" in
@@ -82,7 +88,7 @@ if [ -z "$SEED" ]; then
   fi
 fi
 
-LOG="$(mktemp -t tg-archive)"
+LOG="$(mktemp -t tg-archive.XXXXXX)"
 # vitest can exit non-zero on a harmless transport-teardown race after the
 # test passed — the runner's own last line is the real success signal
 TG_ARCHIVE_PEER="$PEER" TG_API_SEED="$SEED" TG_API_PROD_DC=1 \

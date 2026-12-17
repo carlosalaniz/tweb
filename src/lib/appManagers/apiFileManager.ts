@@ -83,7 +83,7 @@ export type MyUploadFile = UploadFile.uploadFile | UploadWebFile.uploadWebFile;
 const DO_NOT_UPLOAD_FILES = false;
 const PREPARE_CACHE = false;
 
-const MAX_DOWNLOAD_FILE_PART_SIZE = 1 * 1024 * 1024;
+export const MAX_DOWNLOAD_FILE_PART_SIZE = 1 * 1024 * 1024;
 const MAX_UPLOAD_FILE_PART_SIZE = 512 * 1024;
 const MIN_PART_SIZE = 64 * 1024;
 const AVG_PART_SIZE = 512 * 1024;
