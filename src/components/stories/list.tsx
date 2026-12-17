@@ -1,4 +1,4 @@
-import {JSX, createSignal, For, createEffect, Accessor, onMount, createMemo, splitProps, on, Show, onCleanup} from 'solid-js';
+import {JSX, createSignal, For, createEffect, Accessor, onMount, createMemo, splitProps, on, Show, onCleanup, batch} from 'solid-js';
 import Scrollable from '@components/scrollable2';
 import styles from '@components/stories/list.module.scss';
 import mediaSizes from '@helpers/mediaSizes';
@@ -160,7 +160,7 @@ function _StoriesList(props: {
       }
 
       const translateX = distanceX * value;
-      const translate = `translateX(calc((var(--stories-additional-offset, 0px) * ${value} + ${translateX}px) * var(--reflect)))`;
+      const translate = `translateX(calc(${translateX}px * var(--reflect)))`;
       const scaleValue = 1 - (value * (1 - _scale));
       const scale = `scale(${scaleValue})`;
       cssProperties.transform = `${translate} ${scale}`;
@@ -229,9 +229,10 @@ function _StoriesList(props: {
   };
 
   const MOVE_Y = -69, CONTAINER_PADDING = 6, CONTAINER_HEIGHT = 92;
-  // The search field can shift inside a fixed-height header, so the fold target moves even when the header size
-  // doesn't.
-  let foldShift = 0;
+  // * MOVE_Y lands a folded avatar FOLD_TARGET_Y above the top of the list, the middle of a 3.5rem row it stands under; a
+  // * target whose middle sits elsewhere in the row shifts it
+  const FOLD_TARGET_Y = 28;
+  const [foldShift, setFoldShift] = createSignal(0);
   let scrolling = false;
   // * given to the boxes that move with it alone (_leftSidebar.scss): set on the list's container, it
   // * restyled the whole chat list in every frame of the fold
@@ -252,7 +253,7 @@ function _StoriesList(props: {
       });
     }
 
-    const translateY = value * (MOVE_Y + foldShift);
+    const translateY = value * (MOVE_Y + foldShift());
     const translate = `translateY(${translateY}px)`;
     if(!scrolledRule) {
       const className = scrolledClassName = 'stories-scrolled-' + Math.random().toString(36).slice(2);
@@ -298,14 +299,17 @@ function _StoriesList(props: {
     actions.toggleSorting('list', !folded());
   });
 
+  // * every rect is read before the signals are set: what they set off writes styles
   const onResize = () => {
     toRect = props.foldInto.getBoundingClientRect();
     fromRect = props.foldInto.parentElement.getBoundingClientRect();
-    setContainerRect(props.foldInto.parentElement.parentElement.getBoundingClientRect());
-
-    const header = props.foldInto.closest<HTMLElement>('.sidebar-header');
-    const style = header && getComputedStyle(header);
-    foldShift = style ? ((parseFloat(style.paddingTop) || 0) - (parseFloat(style.paddingBottom) || 0)) / 2 : 0;
+    const rect = props.foldInto.parentElement.parentElement.getBoundingClientRect();
+    const row = props.foldInto.closest<HTMLElement>('.sidebar-header') ?? props.foldInto.parentElement.parentElement;
+    const shift = FOLD_TARGET_Y - (row.getBoundingClientRect().bottom - (toRect.top + toRect.height / 2));
+    batch(() => {
+      setFoldShift(shift);
+      setContainerRect(rect);
+    });
   };
   subscribeOn(mediaSizes)('resize', onResize);
   onResize();

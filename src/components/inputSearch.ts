@@ -144,10 +144,6 @@ export default class InputSearch {
     return Icon(icon, 'input-search-part', ...args);
   }
 
-  public isLoading() {
-    return this.container.classList.contains('is-connecting');
-  }
-
   public toggleLoading(loading: boolean) {
     const another = this.arrowBack ? this.clearBtn : this.searchIcon;
     if(!this.statusPreloader) {
@@ -175,7 +171,7 @@ export default class InputSearch {
     });
   }
 
-  public setPlaceholder = (langPackKey: LangPackKey, args?: any[]) => {
+  public setPlaceholder = (langPackKey: LangPackKey) => {
     if(this.currentLangPackKey === langPackKey) return;
     this.currentLangPackKey = langPackKey;
 
@@ -192,14 +188,14 @@ export default class InputSearch {
       });
     }
 
-    this.currentPlaceholder = i18n(langPackKey, args);
+    this.currentPlaceholder = i18n(langPackKey);
     this.currentPlaceholder.classList.add(...[
       'input-search-placeholder',
       !this.noPlaceholderAnimation && 'will-animate'
     ].filter(Boolean));
     this.container.append(this.currentPlaceholder);
 
-    this.input.setAttribute('aria-label', I18n.format(langPackKey, true, args));
+    this.input.setAttribute('aria-label', I18n.format(langPackKey, true));
   };
 
   onInput = () => {

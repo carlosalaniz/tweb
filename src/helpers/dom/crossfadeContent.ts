@@ -6,6 +6,9 @@ import liteMode from '@helpers/liteMode';
 import noop from '@helpers/noop';
 import sequentialDom from '@helpers/sequentialDom';
 
+/** On an element while what it held fades out over what it holds now */
+export const CROSSFADING_CLASS = 'is-crossfading';
+
 export const CROSS_FADE_KEYFRAMES: Keyframe[] = [{opacity: 0}, {opacity: 1}];
 export const FADE_OUT_KEYFRAMES: Keyframe[] = [{opacity: 1}, {opacity: 0}];
 
@@ -43,7 +46,7 @@ function finishCrossfade(element: HTMLElement) {
   crossfade.fadingOut.cancel();
   crossfade.fadingIn.forEach((animation) => animation.cancel());
   crossfade.resizing?.animation.cancel();
-  element.classList.remove('is-crossfading');
+  element.classList.remove(CROSSFADING_CLASS);
   // * unless someone has written over it in the meantime
   if(crossfade.leaving.parentNode === element) {
     crossfade.leaving.remove();
@@ -175,7 +178,7 @@ export default function crossfadeContent(
   leaving.setAttribute('aria-hidden', 'true');
   if(Modes.a11y) leaving.inert = true;
   leaving.append(...element.childNodes);
-  element.classList.add('is-crossfading');
+  element.classList.add(CROSSFADING_CLASS);
   element.append(leaving);
 
   const options = getAnimatedOptions(duration);

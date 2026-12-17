@@ -2,7 +2,8 @@ import {getDeletedPreviews, PREVIEW_REMOVAL_EVENTS, type BootSnapshotApi, type B
 import {getBootSnapshotEpoch, getEntryStylesheet, isBootSnapshotEpoch, isBootSnapshotWritable, readSnapshotLayout, MAX_SNAPSHOT_HTML, SNAPSHOT_FORMAT} from '@lib/bootSnapshot/common';
 import {storeBootSnapshot} from '@lib/bootSnapshot/lock';
 import {sanitizeStyleElement, getShownFolderTab, FIRST_FOLDER_TAB, HELD_LIST} from '@lib/bootSnapshot/sanitize';
-import {CHAT_LIST_SELECTION_HEADER_CLASS} from '@lib/bootSnapshot/pageMarks';
+import {CHAT_LIST_SELECTION_HEADER_CLASS, CHAT_LIST_TITLE_CLASS, CONNECTION_STATUS_TITLE_CLASS} from '@lib/bootSnapshot/pageMarks';
+import {CROSSFADING_CLASS} from '@helpers/dom/crossfadeContent';
 import {serializeColumn, pictureToDataURL} from '@lib/bootSnapshot/serialize';
 import {getAccountSession, getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
@@ -22,6 +23,11 @@ const MIN_INTERVAL = 10000;
 const IDLE_TIMEOUT = 10000;
 const MAX_SIZE = 150 * 1024;
 const MAX_FONTS = 6;
+const TRANSIENT_HEADER = [
+  '.' + CHAT_LIST_SELECTION_HEADER_CLASS,
+  '.' + CONNECTION_STATUS_TITLE_CLASS,
+  '.' + CHAT_LIST_TITLE_CLASS + '.' + CROSSFADING_CLASS
+].join(', ');
 
 let writer: BootSnapshotWriter;
 
@@ -41,8 +47,10 @@ export function isColumnAsAtStart(column: HTMLElement) {
   if(!document.getElementById('chatlist-container')?.classList.contains('active')) return false;
   // * nor while the list is held unseen till the folders are in (appDialogsManager): a snapshot of it would show none
   if(column.querySelector(HELD_LIST)) return false;
-  // * nor while chats are selected, or the selection's header fades out: the next start shows the list unselected
-  if(column.querySelector('.' + CHAT_LIST_SELECTION_HEADER_CLASS)) return false;
+  // * nor while the header is not the one the next start shows: chats are selected, or the selection's header fades out
+  // * (the next start shows the list unselected); the title tells of the connection, or changes to or from it (the
+  // * next start shows the app's name, and a copy would show the fading words in full)
+  if(column.querySelector(TRANSIENT_HEADER)) return false;
   const firstTab = column.querySelector(FIRST_FOLDER_TAB);
   if(firstTab && !firstTab.classList.contains('active')) return false;
   for(const scrollable of column.querySelectorAll<HTMLElement>('#folders-container .scrollable-y')) {
@@ -337,7 +345,7 @@ class BootSnapshotWriter {
       if(family && /^[1-9]00$/.test(style.fontWeight)) fonts.add(`${style.fontWeight} 16px ${family}`);
     };
 
-    for(const selector of ['.user-title', '.dialog-subtitle', '.input-search-placeholder', '.menu-horizontal-div-item-span']) {
+    for(const selector of ['.' + CHAT_LIST_TITLE_CLASS, '.user-title', '.dialog-subtitle', '.input-search-placeholder', '.menu-horizontal-div-item-span']) {
       const element = column.querySelector(selector);
       element && add(getComputedStyle(element));
     }

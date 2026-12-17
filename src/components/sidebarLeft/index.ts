@@ -6,6 +6,8 @@ import crossfadeContent, {CROSS_FADE_KEYFRAMES, FADE_OUT_KEYFRAMES, getAnimatedO
 import DialogsContextMenu from '@components/dialogsContextMenu';
 import Scrollable, {ScrollableX} from '@components/scrollable';
 import InputSearch from '@components/inputSearch';
+import {APP_TITLE_KEY} from '@components/connectionStatus';
+import {CHAT_LIST_TITLE_CLASS} from '@lib/bootSnapshot/pageMarks';
 import SidebarSlider, {SliderSuperTab} from '@components/slider';
 import TransitionSlider from '@components/transition';
 import AppSearchSuper, {SearchSuperMediaType} from '@components/appSearchSuper';
@@ -145,6 +147,7 @@ export class AppSidebarLeft extends SidebarSlider {
   private toolsBtn: HTMLElement;
   private backBtn: HTMLButtonElement;
   public inputSearch: InputSearch;
+  public title: HTMLElement;
 
   public archivedCount: HTMLSpanElement;
   private totalNotificationsCount: HTMLSpanElement;
@@ -181,10 +184,16 @@ export class AppSidebarLeft extends SidebarSlider {
     this.managers = managers;
 
     this.chatListContainer = document.getElementById('chatlist-container');
-    this.inputSearch = new InputSearch({oldStyle: true, placeholder: Modes.a11y ? 'Search' : undefined});
-    if(!Modes.a11y) (this.inputSearch.input as HTMLInputElement).placeholder = ' ';
+    this.inputSearch = new InputSearch({oldStyle: true, placeholder: 'Search', noPlaceholderAnimation: true});
     const sidebarHeader = this.sidebarEl.querySelector('.item-main .sidebar-header');
-    sidebarHeader.append(this.inputSearch.container);
+    const searchRow = sidebarHeader.nextElementSibling;
+    const sidebarContent = searchRow.nextElementSibling;
+    searchRow.append(this.inputSearch.container);
+
+    this.title = document.createElement('div');
+    this.title.className = 'sidebar-header__title ' + CHAT_LIST_TITLE_CLASS;
+    this.title.append(i18n(APP_TITLE_KEY));
+    sidebarHeader.append(this.title);
 
     this.backBtn = this.sidebarEl.querySelector('.sidebar-back-button') as HTMLButtonElement;
     this.backBtn.setAttribute('aria-label', I18n.format('StarsRating.Back', true));
@@ -229,7 +238,7 @@ export class AppSidebarLeft extends SidebarSlider {
     this.buttonsContainer = this.backBtn.parentElement;
 
     this.newBtnMenu = this.createNewChatsMenuButton();
-    sidebarHeader.nextElementSibling.append(this.newBtnMenu);
+    sidebarContent.append(this.newBtnMenu);
 
     this.updateBtn = document.createElement('div');
     this.updateBtn.className = 'btn-circle rp btn-corner z-depth-1 btn-update is-hidden';
@@ -245,7 +254,7 @@ export class AppSidebarLeft extends SidebarSlider {
       appNavigationController.reload();
     });
 
-    sidebarHeader.nextElementSibling.append(this.updateBtn);
+    sidebarContent.append(this.updateBtn);
 
     // Ahead of the listener below: the first focus of an open search says how it was entered.
     this.inputSearch.input.addEventListener('focus', (e) => {
@@ -365,13 +374,13 @@ export class AppSidebarLeft extends SidebarSlider {
       appDialogsManager.resizeStoriesList?.();
     };
 
-    this.inputSearch.container.after(newsToggle);
+    sidebarHeader.append(newsToggle);
 
     const toggleRightButtons = (isPremium: boolean, isUsingPasscode: boolean) => {
-      if(isPremium) sidebarHeader.append(statusBtnIcon);
+      if(isPremium) newsToggle.before(statusBtnIcon);
       else statusBtnIcon.remove();
 
-      if(isUsingPasscode) sidebarHeader.append(lockButton.element);
+      if(isUsingPasscode) newsToggle.before(lockButton.element);
       else lockButton.element.remove();
     };
 
@@ -1745,6 +1754,18 @@ export class AppSidebarLeft extends SidebarSlider {
     transition(0);
 
     const onFocus = () => {
+      // * the selection is of the list the results take the place of, and its header would stand over the search's
+      if(appDialogsManager.selection.isSelecting) {
+        const focused = document.activeElement === this.inputSearch.input;
+        // * blurs what holds the focus
+        appDialogsManager.selection.cancelSelection();
+        if(focused) {
+          // * the focus comes back here, and the search opens then
+          this.inputSearch.input.focus({preventScroll: true});
+          return;
+        }
+      }
+
       this.newBtnMenu.classList.add('is-hidden');
       this.updateBtn.classList.add('is-hidden');
 

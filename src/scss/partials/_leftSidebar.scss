@@ -69,12 +69,6 @@
     }
   }
 
-  .main-search-sidebar-header,
-  .chatlist-selection-header {
-    box-sizing: border-box;
-    padding-top: .5rem;
-  }
-
   .main-search-sidebar-header {
     transition: background-color var(--transition-standard-in), opacity var(--transition-standard-in);
     opacity: 1;
@@ -85,11 +79,33 @@
     }
   }
 
-  @include respond-to(no-floating-left-sidebar) {
-    body.has-folders-sidebar & {
-      .item-main {
-        --stories-additional-offset: -47px;
-      }
+  // * a status set smaller than the title (connectionStatus.ts) stands in its middle, and so does its fading copy
+  .main-sidebar-title,
+  .main-sidebar-title > .crossfade-leaving {
+    display: flex;
+    align-items: center;
+  }
+
+  .main-sidebar-title-status {
+    min-width: 0;
+    @include text-overflow(true);
+  }
+
+  // * a grid of one row, so that the collapsed column can fold it away (grid-template-rows: 0fr)
+  .main-search-row {
+    display: grid;
+    grid-template-rows: 1fr;
+    flex: 0 0 auto;
+
+    @include animation-level(1) {
+      transition: opacity var(--transition-standard-in);
+    }
+
+    // * the sides of the folder tabs under it, on every size
+    .input-search {
+      width: auto;
+      min-height: 0;
+      margin-inline: .5rem;
     }
   }
 
@@ -209,12 +225,35 @@
     &:not(.has-open-tabs),
     &.force-hide-search {
       .main-search-sidebar-header {
-        .input-search,
+        .main-sidebar-title,
         .sidebar-news-button,
         .sidebar-emoji-status,
         .sidebar-lock-button {
           display: none;
         }
+      }
+    }
+
+    // * a forum the column pops out for covers the row: it stays folded, so the chats' avatars beside the forum stay put,
+    // * unless the search is opened over the forum (a shortcut), which focuses the field
+    &:not(.has-open-tabs),
+    &.force-hide-search,
+    &.has-forum-open .item-main:not(.is-search-active) {
+      .main-search-row {
+        grid-template-rows: 0fr;
+        visibility: hidden;
+      }
+    }
+
+    // * its place folds and unfolds with the column's width as it pops out, instead of moving the list at once; the
+    // * field itself comes and goes at once, as the title does, so it is never in the tab order while hidden
+    .main-search-row {
+      @include animation-level(2) {
+        transition: grid-template-rows var(--transition-standard-in), opacity var(--transition-standard-in);
+      }
+
+      body.resizing-left-sidebar & {
+        transition: none;
       }
     }
 
@@ -244,11 +283,9 @@
     }
 
     &.has-forum-open {
-      body.has-folders-sidebar & {
-        .main-search-sidebar-header {
-          pointer-events: none;
-          opacity: 0;
-        }
+      body.has-folders-sidebar & .main-search-sidebar-header {
+        pointer-events: none;
+        opacity: 0;
       }
     }
   }
@@ -356,7 +393,8 @@
   }
 
   .item-main {
-    --offset-top: 0;
+    // * the search's results stand this far under the field, on the column's own colour
+    --offset-top: .5rem;
     background-color: var(--surface-color);
 
     .input-search {
@@ -568,7 +606,7 @@
   }
 
   // Holds the burger / back-button / state icon at the start of .main-search-sidebar-header. Width/opacity animate only when
-  // nothing else is to the left of the input when the burger appears (JS captures that as `.appear-animated`), so the
+  // nothing else is to the left of the title when the burger appears (JS captures that as `.appear-animated`), so the
   // instant collapsed-mode swap stays out of the way.
   .left-sidebar-burger {
     position: relative;
@@ -586,6 +624,8 @@
         overflow: hidden;
         pointer-events: none;
         margin-inline-start: 0;
+        // * the title after it starts where the chats' avatars do
+        margin-inline-end: -1rem;
 
         &.is-visible {
           width: 2.5rem;
@@ -593,6 +633,7 @@
           overflow: initial;
           pointer-events: initial;
           margin-inline-start: .5rem;
+          margin-inline-end: 0;
         }
       }
     }
@@ -625,7 +666,7 @@
   // JS via `.appear-animated`: a structural check would race the Solid effect that removes the trigger's `.is-visible`. The
   // class persists across the open lifetime, so the close transition runs too.
   .left-sidebar-burger.appear-animated {
-    @include animation-level-transition(width 0.12s, opacity 0.12s, margin-inline-start 0.12s);
+    @include animation-level-transition(width 0.12s, opacity 0.12s, margin-inline-start 0.12s, margin-inline-end 0.12s);
   }
 
   .sidebar-tools-button {
@@ -683,8 +724,7 @@
   background-color: var(--background-color);
   flex-direction: column;
   width: 100%;
-  max-height: 100%;
-  height: 100%;
+  height: calc(100% - var(--offset-top, 0px));
   overflow: hidden;
   position: absolute;
   left: 0;
@@ -693,7 +733,8 @@
 
   .search-super {
     --super-offset: 1rem;
-    --super-height: calc(var(--100vh-inset) - #{$header-height} - var(--super-offset));
+    // * what the results have to fill: the column under its header, the search's field and the gap over them
+    --super-height: calc(var(--100vh-inset) - #{$header-height} - #{$input-search-height} - var(--offset-top) - var(--super-offset));
     top: 1rem;
 
     &-tabs-scrollable {

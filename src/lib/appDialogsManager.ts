@@ -431,7 +431,7 @@ export class AppDialogsManager {
     conferenceInvitesController.construct(managers);
     appImManager.construct(managers);
     if(IS_LIVE_STREAM_SUPPORTED) rtmpCallsController.construct(managers);
-    new ConnectionStatusComponent().construct(managers, this.chatsContainer, appSidebarLeft.inputSearch);
+    new ConnectionStatusComponent().construct(managers, this.chatsContainer, appSidebarLeft.title);
 
     this.xd = this.xds[this.filterId];
 
@@ -844,13 +844,14 @@ export class AppDialogsManager {
   }
 
   private _renderStories() {
-    this.chatsContainer.parentElement.parentElement.firstElementChild.after(this.storiesListContainer);
+    this.chatsContainer.parentElement.before(this.storiesListContainer);
     return StoriesList({
       foldInto: document.querySelector('.item-main .input-search input'),
       setScrolledOn: this.chatsContainer,
       getScrollable: () => this.xd.scrollable.container,
       listenWheelOn: this.bottomPart,
-      offsetX: -1,
+      // * reckoned from where the field starts in its row (list.tsx)
+      offsetX: -57,
       resizeCallback: (callback) => {
         this.resizeStoriesList = callback;
       },
