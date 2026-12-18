@@ -98,11 +98,20 @@ export function ChipTabs(props: {
     scheduleUpdate(true);
   }
 
+  // the a11y layer's one tab stop: the chosen chip, or the first while none is chosen (as attachTabList has it)
+  function syncTabStop(chosen: Element) {
+    if(!Modes.a11y) return;
+    scrollable.querySelectorAll<HTMLElement>(':scope > [role="tab"]').forEach((chip, index) => {
+      chip.tabIndex = (chosen ? chip === chosen : !index) ? 0 : -1;
+    });
+  }
+
   let updatedOnce = false
   function updateCurrent(reveal?: boolean) {
     const value = pressedValue ?? props.value;
     pressedValue = undefined;
     const categoryEl = scrollable.querySelector(`[data-value="${value}"]`);
+    syncTabStop(categoryEl);
     if(categoryEl) {
       const rect = categoryEl.getBoundingClientRect();
       if(rect.width === 0 && rect.height === 0) return;
