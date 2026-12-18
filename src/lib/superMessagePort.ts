@@ -1,5 +1,6 @@
 import DEBUG from '@config/debug';
 import tabId from '@config/tabId';
+import noop from '@helpers/noop';
 import ctx from '@environment/ctx';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
@@ -167,6 +168,7 @@ class SuperMessagePort<
   protected onPortDisconnect: (source: MessageEventSource) => void;
 
   protected heldLocks: Map<SendPort, {resolve: () => void, id: string}>;
+  private lifeLock: string;
   protected requestedLocks: Map<string, SendPort>;
 
   constructor(protected logSuffix?: string) {
@@ -250,7 +252,7 @@ class SuperMessagePort<
     this.releasePending();
   }
 
-  /** A lock held as long as this side has the port, told to the other side, which lets go of the port once it is let go of (`processLockTask`). A page holds one per attached port; a worker, for a port it is to be known gone by. */
+  /** A lock held as long as this side has the port, told to the other side, which lets go of the port once it is let go of (`processLockTask`). A page holds one per attached port; a worker, for a port that is handed over again while the worker lives. */
   public holdLock(port: SendPort) {
     if(!USE_LOCKS || !('locks' in navigator) || this.heldLocks.has(port)) {
       return;
@@ -263,6 +265,20 @@ class SuperMessagePort<
     navigator.locks.request(id, () => promise);
     // told at once, not once granted: a page closed or reloaded between `new SharedWorker()` and the grant was never detached there, and `invokeExceptSourceAsync` waited for it forever. The other side asks only once this request is there (`processLockTask`), or it could be granted first and take this page for a gone one
     this.resendLockTask(port);
+  }
+
+  /** A lock this side holds for as long as it lives, told to the other side of `port`, which lets go of the port once it is let go of (`processLockTask`): for a worker to be known gone by, whatever ports it has handed out. */
+  public tellLifeLock(port: SendPort) {
+    if(!USE_LOCKS || !('locks' in navigator)) {
+      return;
+    }
+
+    if(!this.lifeLock) {
+      this.lifeLock = ['lock', tabId, this.logSuffix || '', 'life', Math.random() * 0x7FFFFFFF | 0].join('-');
+      navigator.locks.request(this.lifeLock, () => new Promise<void>(noop));
+    }
+
+    this.pushTask(this.createTask('lock', this.lifeLock), port);
   }
 
   public isLockTold(port: MessageEventSource) {

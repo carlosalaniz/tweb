@@ -236,6 +236,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
   private closeMTProtoWorker = noop;
 
   private threadedWorkerGrowers: {[type in ThreadedWorkerType]?: (workers: number) => number} = {};
+  private threadedWorkerConnectors: {[type in ThreadedWorkerType]?: (member: number) => void} = {};
   private threadedWorkersWanted: {[type in ThreadedWorkerType]?: number} = {};
 
   private intervals: Map<number, () => any>;
@@ -573,8 +574,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
         }
       },
 
-      growThreadedWorkers: ({type, workers}) => {
-        this.ensureThreadedWorkers(type, workers);
+      growThreadedWorkers: ({type, workers, anew}) => {
+        this.ensureThreadedWorkers(type, workers, anew);
       },
 
       saveEncryptionKey: async(payload) => {
@@ -982,8 +983,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
   }
 
   /** At least so many members, no more than the pool may have; says how many this tab has made (one till the pool is registered) */
-  public ensureThreadedWorkers(type: ThreadedWorkerType, workers: number) {
+  public ensureThreadedWorkers(type: ThreadedWorkerType, workers: number, anew?: number) {
     this.threadedWorkersWanted[type] = Math.max(this.threadedWorkersWanted[type] ?? 1, workers);
+    anew !== undefined && this.threadedWorkerConnectors[type]?.(anew);
     return this.threadedWorkerGrowers[type]?.(workers) ?? 1;
   }
 
@@ -1048,15 +1050,26 @@ class ApiManagerProxy extends MTProtoMessagePort {
     superMessagePort.addEventListener('port', (payload, source, event) => {
       const port = event.ports[0];
       if(tabLocalPorts.has(source)) {
-        port.close();
+        superMessagePort.closePort(port);
         return;
       }
 
       this.invokeVoid('threadedPort', {type, member: members.get(source)}, undefined, [port]);
     });
 
-    const firstWorker = createWorker(originalUrl);
-    members.set(attachWorkerToPort(firstWorker), 0);
+    const connect = (member: number, url: string) => {
+      const port = attachWorkerToPort(createWorker(url));
+      members.set(port, member);
+      return port;
+    };
+
+    connect(0, originalUrl);
+
+    // * a member the main worker has lost is connected to again, which makes it anew for the first tab to do so. The
+    // * tab's port of before is left as it is: closing it would fail what the tab itself waits for there, and a store
+    // * whose decryption fails is read as empty. Not a member this tab made for itself, which the main worker never had.
+    // * The first one from the start: it may be lost while this tab is still finding out the addresses of the others
+    this.threadedWorkerConnectors[type] = (member) => !member && connect(0, originalUrl);
 
     const blob = await get(originalUrl);
     const urls = await this.invoke('createProxyWorkerURLs', {originalUrl, blob, type});
@@ -1070,10 +1083,15 @@ class ApiManagerProxy extends MTProtoMessagePort {
     // The pool's other members come only once its work asks for them (`ensureThreadedWorkers`): each one costs the tab a
     // thread, a heap and its own copy of the code (a few MB, busy or not), and most of a session needs no more than the first
     let made = 1;
+    this.threadedWorkerConnectors[type] = (member) => {
+      if(member < made && usableUrls[member] === urls[member]) {
+        connect(member, urls[member]);
+      }
+    };
+
     const grow = this.threadedWorkerGrowers[type] = (workers) => {
       for(; made < Math.min(workers, usableUrls.length); ++made) {
-        const port = attachWorkerToPort(createWorker(usableUrls[made]));
-        members.set(port, made);
+        const port = connect(made, usableUrls[made]);
         if(usableUrls[made] !== urls[made]) {
           tabLocalPorts.add(port);
         }

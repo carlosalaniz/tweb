@@ -412,6 +412,11 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
       this.lastRevision = revision;
       return data;
     } catch(error) {
+      // * not decrypted is not undecryptable: the crypto worker went with the bytes, and they are to be read again
+      if((error as ApiError)?.type === 'PORT_DISCONNECTED') {
+        throw error;
+      }
+
       this.log(error);
       return {};
     }

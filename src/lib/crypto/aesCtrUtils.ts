@@ -2,7 +2,9 @@ import CTR from '@lib/crypto/utils/aesCTR';
 import subtle from '@lib/crypto/subtle';
 
 const aesCTRs: Map<number, K> = new Map();
-let lastCTRId = -1;
+// * not from zero: the ids outlive the worker in whoever asked for them (a transport's cipher), and one of a worker
+// * that is gone has to be unknown to the worker that came in its place, not another connection's there
+let lastCTRId = Math.random() * 0x7FFFFFFF | 0;
 
 type K = {
   enc: CTR,

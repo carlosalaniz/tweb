@@ -53,7 +53,15 @@ export default class TcpObfuscated implements MTTransport {
       transportController.setTransportOpened('websocket', this);
     }
 
-    const initPayload = await this.obfuscation.init(this.codec);
+    const connection = this.connection;
+    let initPayload: Uint8Array;
+    try {
+      initPayload = await this.obfuscation.init(this.codec);
+    } catch(err) {
+      this.onCipherError(connection, err);
+      return;
+    }
+
     if(!this.connected) {
       return;
     }
@@ -79,7 +87,15 @@ export default class TcpObfuscated implements MTTransport {
     }
 
     const time = Date.now();
-    let data = await this.obfuscation.decode(new Uint8Array(buffer));
+    const connection = this.connection;
+    let data: Uint8Array;
+    try {
+      data = await this.obfuscation.decode(new Uint8Array(buffer));
+    } catch(err) {
+      this.onCipherError(connection, err);
+      return;
+    }
+
     data = this.codec.readPacket(data);
 
     if(this.networker) {
@@ -96,6 +112,15 @@ export default class TcpObfuscated implements MTTransport {
 
     pending.resolve(data);
   };
+
+  // * the cipher's state lives in a crypto worker, and went with it: the stream cannot go on, and the connection is
+  // * dropped and made anew, as after any other close
+  private onCipherError(connection: MTConnection, err: any) {
+    this.log.error('cipher error, closing connection', err);
+    if(connection && this.connection === connection) {
+      connection.close();
+    }
+  }
 
   private onClose = () => {
     this.clear();
@@ -287,7 +312,14 @@ export default class TcpObfuscated implements MTTransport {
         this.debug && this.log.debug('-> body length to send:', body.length);
 
         // encoded every time it goes, never kept: a plain request is sent again after a reconnect, and bytes of the previous connection read as noise on the next one
-        const encoded = await this.encodeBody(body);
+        let encoded: Uint8Array;
+        try {
+          encoded = await this.encodeBody(body);
+        } catch(err) {
+          this.onCipherError(connection, err);
+          break;
+        }
+
         if(!this.connected || this.connection !== connection) {
           break;
         }

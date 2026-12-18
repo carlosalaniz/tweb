@@ -1,6 +1,7 @@
 import '@lib/polyfill';
 import {createCipheriv, createDecipheriv} from 'node:crypto';
 import deferredPromise from '@helpers/cancellablePromise';
+import makeError from '@helpers/makeError';
 import pause from '@helpers/schedulers/pause';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
 import abridgedPacketCodec from '@lib/mtproto/transports/abridged';
@@ -114,6 +115,77 @@ describe('a plain request over an obfuscated socket that reconnects', () => {
     await pause(50);
 
     expect(first.sent.length).toBe(1);
+    await expectAnsweredOn(second, answered);
+
+    transport.destroy();
+  });
+});
+
+describe('a connection whose cipher went with its crypto worker', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const failOnce = (failing: 'encrypt' | 'decrypt', handshake?: boolean) => {
+    const invokeCryptoNew = cryptoMessagePort.invokeCryptoNew.bind(cryptoMessagePort);
+    let failed = false;
+    vi.spyOn(cryptoMessagePort, 'invokeCryptoNew').mockImplementation(((payload: any) => {
+      const [{data, operation}] = payload.args;
+      if(!failed && payload.method === 'aes-ctr-process' && operation === failing && (data.length === 64) === !!handshake) {
+        failed = true;
+        return Promise.reject(makeError('PORT_DISCONNECTED'));
+      }
+
+      return invokeCryptoNew(payload);
+    }) as any);
+  };
+
+  test('is made anew when a request cannot be encrypted, and the request goes on the new one', async() => {
+    const {transport, first} = makeTransport();
+    await open(first);
+    failOnce('encrypt');
+
+    const answered = transport.send(request) as any as Promise<Uint8Array>;
+    await waitFor(() => FakeConnection.instances.length === 2);
+    expect(first.sent.length, 'nothing went on the old one').toBe(1);
+
+    const second = FakeConnection.instances[1];
+    await open(second);
+    await waitFor(() => second.sent.length === 2);
+    await expectAnsweredOn(second, answered);
+
+    transport.destroy();
+  });
+
+  test('is made anew when its first bytes cannot be encrypted', async() => {
+    const {transport, first} = makeTransport();
+    failOnce('encrypt', true);
+    first.dispatchEvent('open');
+    await waitFor(() => FakeConnection.instances.length === 2);
+    expect(first.sent.length, 'nothing went on the old one').toBe(0);
+
+    const second = FakeConnection.instances[1];
+    await open(second);
+    const answered = transport.send(request) as any as Promise<Uint8Array>;
+    await waitFor(() => second.sent.length === 2);
+    await expectAnsweredOn(second, answered);
+
+    transport.destroy();
+  });
+
+  test('is made anew when an answer cannot be read', async() => {
+    const {transport, first} = makeTransport();
+    await open(first);
+    failOnce('decrypt');
+
+    const answered = transport.send(request) as any as Promise<Uint8Array>;
+    await waitFor(() => first.sent.length === 2);
+    serverOf(first).answer(response);
+    await waitFor(() => FakeConnection.instances.length === 2);
+
+    const second = FakeConnection.instances[1];
+    await open(second);
+    await waitFor(() => second.sent.length === 2);
     await expectAnsweredOn(second, answered);
 
     transport.destroy();

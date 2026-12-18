@@ -89,7 +89,7 @@ test('a crypto worker that is gone gives its place up, and the tabs that stay ar
   workerGone();
   await vi.waitFor(() => expect(pool().members.has(1), 'the place of the member is free').toBe(false));
   expect((cryptoMessagePort as any).sendPorts.includes(grown.port2), 'nothing more is sent to it').toBe(false);
-  expect(askedOf([tab]), 'the tabs that stay are asked for it again').toEqual([{type: 'crypto', workers: 2, tab: 'all'}]);
+  expect(askedOf([tab]), 'the tabs that stay are asked for it again').toEqual([{type: 'crypto', workers: 2, anew: 1, tab: 'all'}]);
 
   const anew = channel();
   manager.onThreadedPort('crypto', 1, tab, anew.port2);

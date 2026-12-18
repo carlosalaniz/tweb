@@ -203,7 +203,7 @@ export class AppManagersManager {
 
     // a threaded worker can post its MessagePort before createProxyWorkerURLs has populated urls, so cap by the thread count too
     if(threadedWorker.members.has(member) || threadedWorker.members.size >= threadedWorker.threads) {
-      // * told, not just closed: the worker holds a lock for every port it hands out, and lets go of it once told
+      // * told, not just closed: the worker keeps every port it hands out until told
       threadedWorker.superMessagePort.closePort(threadedPort);
       return;
     }
@@ -222,9 +222,11 @@ export class AppManagersManager {
 
       threadedWorker.members.delete(member);
       this.log.warn('threaded worker is gone', type, member);
-      if(threadedWorker.askedFor > 1) {
-        this.askForThreadedWorkers(type, threadedWorker.askedFor);
-      }
+      MTProtoMessagePort.getInstance<false>().invokeVoid('growThreadedWorkers', {
+        type,
+        workers: Math.max(threadedWorker.askedFor, 1),
+        anew: member
+      });
 
       break;
     }
