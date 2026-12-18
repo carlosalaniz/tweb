@@ -938,7 +938,7 @@ export class AppImManager extends EventListenerBase<{
 
     this.loadSavedReactionTags();
 
-    this.onHashChange(true);
+    this.onHashChange(location.hash, true);
     this.attachKeydownListener();
     this.attachCopyListener();
     this.handleAutologinDomains();
@@ -1962,16 +1962,15 @@ export class AppImManager extends EventListenerBase<{
     return (window as any)[onclick](a);
   }
 
-  private onHashChange = (saveState?: boolean) => {
+  private onHashChange = (hash: string, saveState?: boolean) => {
     try {
-      this.onHashChangeUnsafe(saveState);
+      this.onHashChangeUnsafe(hash, saveState);
     } catch(err) {
       this.log.error('hash change error', err);
     }
   };
 
-  private onHashChangeUnsafe = (saveState?: boolean) => {
-    const hash = location.hash;
+  private onHashChangeUnsafe = (hash: string, saveState?: boolean) => {
     if(!saveState) {
       if(!USE_NAVIGATION_API) {
         appNavigationController.replaceState();

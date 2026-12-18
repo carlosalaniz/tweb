@@ -56,7 +56,7 @@ export class AppNavigationController {
   private modificationQueue: Array<() => NavigationResult | void>;
   private modificationBusy: boolean;
   private modificationResolve: () => void;
-  public onHashChange: () => void;
+  public onHashChange: (hash: string) => void;
   public leaving: boolean;
 
   constructor() {
@@ -156,7 +156,8 @@ export class AppNavigationController {
 
     if(event.navigationType === 'push') {
       this.overrideHash(url.hash);
-      this.onHashChange?.();
+      // The destination isn't in location.hash yet inside a Navigation API event.
+      this.onHashChange?.(url.hash);
       return;
     }
 
@@ -197,7 +198,7 @@ export class AppNavigationController {
         this.overrideHash(undefined, true);
       } else {
         this.currentHash = hash;
-        this.onHashChange?.();
+        this.onHashChange?.(hash);
         return;
       }
     }
