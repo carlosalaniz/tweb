@@ -19,7 +19,11 @@ const MOTION_MAX_MS = 1000;
 
 let changed = true, watching = false;
 let onChange: () => void, isRelevant: (node: Node) => boolean;
-const moving: Map<EventTarget, Map<string, number>> = new Map();
+// A detached target's cancel event never reaches the document. Motion can span a pause in playback,
+// so keep only its token, and bound the backlog even when no frames run to expire it.
+const motionKeys = new WeakMap<EventTarget, object>();
+const moving = new Map<object, Map<string, number>>();
+let lastExpiryCheck = 0;
 
 const observer = new MutationObserver(() => {
   observer.disconnect();
@@ -36,27 +40,33 @@ const onMotionStart = (e: TransitionEvent | AnimationEvent) => {
     return;
   }
 
-  if(isRelevant && !isRelevant(e.target as Node)) {
+  if(!isRelevant(e.target as Node)) {
     return;
   }
 
-  let motions = moving.get(e.target);
+  const now = performance.now();
+  if(now - lastExpiryCheck >= MOTION_MAX_MS) expireMotions(now);
+
+  const key = motionKeys.get(e.target) ?? {};
+  let motions = moving.get(key);
   if(!motions) {
-    moving.set(e.target, motions = new Map());
+    motionKeys.set(e.target, key);
+    moving.set(key, motions = new Map());
   }
 
-  motions.set(name, performance.now() + MOTION_MAX_MS);
+  motions.set(name, now + MOTION_MAX_MS);
   markEmojiLayoutChanged();
 };
 
 const onMotionEnd = (e: TransitionEvent | AnimationEvent) => {
-  const motions = moving.get(e.target);
+  const key = motionKeys.get(e.target);
+  const motions = moving.get(key);
   if(!motions?.delete(getMotionName(e))) {
     return;
   }
 
   if(!motions.size) {
-    moving.delete(e.target);
+    moving.delete(key);
   }
 
   markEmojiLayoutChanged();
@@ -80,7 +90,7 @@ export function markEmojiLayoutChanged() {
   onChange?.();
 }
 
-export function watchEmojiLayout(callback: () => void, relevant?: (node: Node) => boolean) {
+export function watchEmojiLayout(callback: () => void, relevant: (node: Node) => boolean) {
   onChange = callback;
   isRelevant = relevant;
   if(watching) {
@@ -102,7 +112,6 @@ export function watchEmojiLayout(callback: () => void, relevant?: (node: Node) =
       moving.clear();
       changed = false;
       observe();
-      markEmojiLayoutChanged();
     })
   ];
 
@@ -132,22 +141,23 @@ export function markEmojiLayoutMoving(over: Promise<unknown>) {
   }
 
   const token = {};
-  moving.set(token as EventTarget, new Map([['animation', Infinity]]));
+  moving.set(token, new Map([['animation', Infinity]]));
   markEmojiLayoutChanged();
   over.finally(() => {
-    if(moving.delete(token as EventTarget)) {
+    if(moving.delete(token)) {
       markEmojiLayoutChanged();
     }
   });
 }
 
 export function isEmojiLayoutMoving() {
-  if(!moving.size) {
-    return false;
-  }
+  if(moving.size) expireMotions(performance.now());
+  return !!moving.size;
+}
 
-  const now = performance.now();
-  for(const [target, motions] of moving) {
+function expireMotions(now: number) {
+  lastExpiryCheck = now;
+  for(const [key, motions] of moving) {
     for(const [name, until] of motions) {
       if(until <= now) {
         motions.delete(name);
@@ -155,11 +165,9 @@ export function isEmojiLayoutMoving() {
     }
 
     if(!motions.size) {
-      moving.delete(target);
+      moving.delete(key);
     }
   }
-
-  return !!moving.size;
 }
 
 /** Measures: what the callback itself changes is not taken for a change, what comes after is */

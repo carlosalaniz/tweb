@@ -10,6 +10,7 @@ import {
   unhandledRejections
 } from './lottie.helpers';
 import {WITHOUT_TELEGRAM} from './siteWorkers.helpers';
+import {openClientPip} from './clientPip.helpers';
 
 /*
  * A player's canvases stand where it was made: another place handed the same player is left empty, and a renderer taking
@@ -266,6 +267,19 @@ async function setUp(page: Page, url: string) {
     window.sharedPlayersHarness = sharedPlayersHarness;
   }, {size: SIZE, stickerUrl: STICKER.url, doc: EMOJI, zIndex: SCREENSHOT_HOST_Z_INDEX, background: BACKGROUND});
 }
+
+test('emoji keep playing on return from a closed PiP to a tab that stayed visible', async({page, browserName}) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture requires Chromium');
+  await setUp(page, '/');
+  await placeAndPlay(page, [['first', 'page']], 'emoji');
+  const pip = await openClientPip(page);
+  await expect(pip.locator('#first')).toBeVisible();
+  expect(await page.evaluate(() => document.hidden)).toBe(false);
+  await page.evaluate(() => window.documentPictureInPicture.window.close());
+  await page.bringToFront();
+  await page.mouse.move(150, 150);
+  await expectPlays(page, 'first', 'the emoji after the PiP window closed');
+});
 
 const PAIRS: {kind: PlaceKind, what: Drawn, title: string}[] = [
   {kind: 'page', what: 'stars', title: 'the Stars of the reactions standing in the page'},

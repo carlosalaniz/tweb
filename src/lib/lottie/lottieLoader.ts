@@ -1,6 +1,6 @@
 import animationIntersector from '@components/animationIntersector';
 import {MOUNT_CLASS_TO} from '@config/debug';
-import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
+import {bindActiveWindowListener, getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
 import {logger, LogTypes} from '@lib/logger';
@@ -114,6 +114,15 @@ export class LottieLoader {
     lottieMessagePort.addEventListener('freeRunEnded', ({reqId, curFrame}) => {
       this.players[reqId]?.onFreeRunEnded(curFrame);
     });
+
+    if(SHOULD_RENDER_OFFSCREEN) {
+      // SharedWorker clocks aren't tab-throttled. Closing PiP hides its document before pagehide
+      // moves the app back, and an already visible tab gets no visibilitychange to resume them.
+      const syncVisibility = () => lottieMessagePort.suspendAllTabPlayers(getAppWindow().document.hidden);
+      bindActiveWindowListener((w) => w.document, 'visibilitychange', syncVisibility);
+      onAppWindowChange(syncVisibility);
+      syncVisibility();
+    }
   }
 
   public getAnimation(element: HTMLElement) {
@@ -168,8 +177,8 @@ export class LottieLoader {
     }), () => this.enginePromise, () => this.enginePromise = undefined);
   }
 
-  private async registerLottieWorkers() {
-    await apiManagerProxy.registerThreadedWorker({
+  private registerLottieWorkers() {
+    return apiManagerProxy.registerThreadedWorker({
       type: 'lottie',
       createWorker: () => {
         return new Worker(
@@ -179,13 +188,6 @@ export class LottieLoader {
       },
       superMessagePort: lottieMessagePort
     });
-
-    if(SHOULD_RENDER_OFFSCREEN) {
-      // SharedWorker timers are NOT tab-throttled: pause free-run clocks while hidden, following the active window (a Document PiP window stays visible while the tab we left is hidden)
-      bindActiveWindowListener((w) => w.document, 'visibilitychange', () => {
-        lottieMessagePort.suspendAllTabPlayers(getAppWindow().document.hidden);
-      });
-    }
   }
 
   public makeAssetUrl(name: LottieAssetName) {

@@ -3637,6 +3637,8 @@ export default function StoriesViewer(props: {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if(Modes.a11y && shouldPreserveKeyboardFocus(e)) return;
+    // The browser's own: Alt+Left and Alt+Right (Cmd on a Mac) go back and forward
+    if((e.altKey || e.ctrlKey || e.metaKey) && e.key.startsWith('Arrow')) return;
     if(isTargetAnInput(getAppWindow().document.activeElement as HTMLElement)) {
       throttledKeyDown.clear();
       return;

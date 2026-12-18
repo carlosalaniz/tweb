@@ -57,7 +57,7 @@ import highlightText, {findTextRect, TextHighlightMatch} from '@helpers/dom/text
 import whichChild from '@helpers/dom/whichChild';
 import {animateSingle, cancelAnimationByKey, getAnimationInstance} from '@helpers/animation';
 import assumeType from '@helpers/assumeType';
-import debounce, {DebounceReturnType} from '@helpers/schedulers/debounce';
+import debounce, {afterQuietPeriod} from '@helpers/schedulers/debounce';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import windowSize from '@helpers/windowSize';
 import {formatPhoneNumber} from '@helpers/formatPhoneNumber';
@@ -911,7 +911,7 @@ export default class ChatBubbles {
   private spoilerOverlayPromises = new WeakMap<HTMLElement, Promise<void>>();
 
   private scrolledDown = true;
-  private isScrollingTimeout = 0;
+  private finishScrolling = afterQuietPeriod(() => this.chatInner.classList.remove('is-scrolling'), 1350);
 
   private stickyIntersector: StickyIntersector;
 
@@ -985,7 +985,7 @@ export default class ChatBubbles {
 
   private hoverBubble: HTMLElement;
   private hoverReaction: HTMLElement;
-  private sliceViewportDebounced: DebounceReturnType<ChatBubbles['sliceViewport']>;
+  private sliceViewportDebounced: ReturnType<typeof afterQuietPeriod>;
   private resizeObserver: ResizeObserver;
   private willScrollOnLoad: boolean;
   public observer: SuperIntersectionObserver;
@@ -996,7 +996,7 @@ export default class ChatBubbles {
   private reflowWasWidth: number;
   private layoutMembership: {peerId: PeerId, action: ChatMembershipAction};
   private scrollableSize: {width: number, height: number};
-  private saveReflowScrollDebounced: DebounceReturnType<ChatBubbles['saveReflowScroll']>;
+  private saveReflowScrollDebounced: ReturnType<typeof afterQuietPeriod>;
   private appWindowUnsubs: (() => void)[] = [];
   private disposeDirectionEffect: () => void;
 
@@ -1087,7 +1087,7 @@ export default class ChatBubbles {
 
     if(isWidgetRenderingEnabled()) keepWidgetHeights(this.managers);
 
-    this.saveReflowScrollDebounced = debounce(this.saveReflowScroll, 200, false, true);
+    this.saveReflowScrollDebounced = afterQuietPeriod(this.saveReflowScroll, 200);
     this.disposeDirectionEffect = createRoot((dispose) => {
       createEffect(on(I18n.isRTL, this.placeBubbleTimesAnew, {defer: true}));
       return dispose;
@@ -1740,7 +1740,7 @@ export default class ChatBubbles {
     });
 
     if(!DO_NOT_SLICE_VIEWPORT_ON_SCROLL) {
-      this.sliceViewportDebounced = debounce(this.sliceViewport.bind(this), 3000, false, true);
+      this.sliceViewportDebounced = afterQuietPeriod(() => this.sliceViewport(), 3000);
     }
 
     let middleware: ReturnType<ChatBubbles['getMiddleware']>;
@@ -5050,16 +5050,11 @@ export default class ChatBubbles {
 
     const distanceToEnd = forceDown ? 0 : scrollDimensions?.distanceToEnd ?? this.scrollable.getDistanceToEnd();
     if((this.scrollable.lastScrollDirection !== 0 && distanceToEnd > 0) || scrollDimensions || forceDown) {
-      if(this.isScrollingTimeout) {
-        clearTimeout(this.isScrollingTimeout);
-      } else if(!this.chatInner.classList.contains('is-scrolling')) {
+      if(!this.chatInner.classList.contains('is-scrolling')) {
         this.chatInner.classList.add('is-scrolling');
       }
 
-      this.isScrollingTimeout = window.setTimeout(() => {
-        this.chatInner.classList.remove('is-scrolling');
-        this.isScrollingTimeout = 0;
-      }, 1350 + (scrollDimensions?.duration ?? 0));
+      this.finishScrolling(scrollDimensions?.duration);
     }
 
     this.updateScrolledDown(distanceToEnd, forceDown);
@@ -5109,32 +5104,7 @@ export default class ChatBubbles {
     this.scrollable.onScrolledTop = () => this.loadMoreHistory(true);
     this.scrollable.onScrolledBottom = () => this.loadMoreHistory(false);
     // Listen to scroll directly because the scrollable's callback can be deferred during heavy animations.
-    this.listenerSetter.add(this.scrollable.container)('scroll', this.saveReflowScrollDebounced, {passive: true});
-
-    if(IS_TOUCH_SUPPORTED && false) {
-      this.scrollable.container.addEventListener('touchmove', () => {
-        if(this.isScrollingTimeout) {
-          clearTimeout(this.isScrollingTimeout);
-        } else if(!this.chatInner.classList.contains('is-scrolling')) {
-          this.chatInner.classList.add('is-scrolling');
-        }
-      }, {passive: true});
-
-      this.scrollable.container.addEventListener('touchend', () => {
-        if(!this.chatInner.classList.contains('is-scrolling')) {
-          return;
-        }
-
-        if(this.isScrollingTimeout) {
-          clearTimeout(this.isScrollingTimeout);
-        }
-
-        this.isScrollingTimeout = window.setTimeout(() => {
-          this.chatInner.classList.remove('is-scrolling');
-          this.isScrollingTimeout = 0;
-        }, 1350);
-      }, {passive: true});
-    }
+    this.listenerSetter.add(this.scrollable.container)('scroll', () => this.saveReflowScrollDebounced(), {passive: true});
   }
 
   public updateUnreadByDialog() {
@@ -6127,6 +6097,7 @@ export default class ChatBubbles {
     this.appWindowUnsubs.forEach((unsub) => unsub());
     this.disposeDirectionEffect();
     this.saveReflowScrollDebounced?.clearTimeout();
+    this.sliceViewportDebounced?.clearTimeout();
 
     this.lazyLoadQueue.clear();
     this.observer && this.observer.disconnect();
@@ -6293,10 +6264,7 @@ export default class ChatBubbles {
     this.renderingMessages.clear();
     this.bubblesToReplace.clear();
 
-    if(this.isScrollingTimeout) {
-      clearTimeout(this.isScrollingTimeout);
-      this.isScrollingTimeout = 0;
-    }
+    this.finishScrolling.clearTimeout();
 
     this.container.classList.remove('has-sticky-dates');
     this.scrollable.cancelMeasure();

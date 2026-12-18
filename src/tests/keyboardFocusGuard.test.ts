@@ -1,5 +1,5 @@
 import {expect, it} from 'vitest';
-import {shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
+import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
 
 function keyOn(target: HTMLElement, key: string) {
   const event = new KeyboardEvent('keydown', {key});
@@ -36,4 +36,13 @@ it('treats a stand-in link the way it treats a native one', () => {
   link.setAttribute('role', 'link');
   expect(shouldPreserveKeyboardFocus(keyOn(link, 'Enter'))).toBe(true);
   expect(shouldPreserveKeyboardFocus(keyOn(link, 'a'))).toBe(true);
+});
+
+it('leaves a modifier pressed alone on the page, but lets Shift bring the composer into focus', () => {
+  for(const key of ['Control', 'Meta', 'Alt', 'CapsLock']) {
+    expect(keepsKeyFromComposer(new KeyboardEvent('keydown', {key}))).toBe(true);
+  }
+
+  expect(keepsKeyFromComposer(new KeyboardEvent('keydown', {key: 'Shift', shiftKey: true}))).toBe(false);
+  expect(keepsKeyFromComposer(new KeyboardEvent('keydown', {key: 'Enter', shiftKey: true}))).toBe(false);
 });

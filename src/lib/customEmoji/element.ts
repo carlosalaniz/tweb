@@ -4,7 +4,7 @@ import safePlay from '@helpers/dom/safePlay';
 import {MiddlewareHelper} from '@helpers/middleware';
 import {createCustomFiller} from '@lib/richTextProcessor/wrapRichText';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
-import {CustomEmojiRendererElement, SyncedPlayer} from '@lib/customEmoji/renderer';
+import {CustomEmojiRendererElement, scheduleEmojiPlayback, SyncedPlayer} from '@lib/customEmoji/renderer';
 
 const TAG_NAME = 'custom-emoji-element';
 
@@ -23,6 +23,7 @@ export default class CustomEmojiElement extends HTMLElement {
   public middlewareHelper: MiddlewareHelper;
   public static: boolean;
   public readyPromise: CancellablePromise<void>;
+  private pausedByDetach: boolean;
 
   constructor() {
     super();
@@ -59,10 +60,13 @@ export default class CustomEmojiElement extends HTMLElement {
         type: 'emoji'
       });
 
-      // A same-frame reinsertion may not trigger a new intersection notification.
-      if(this.syncedPlayer?.video) {
+      // A same-frame reinsertion may not trigger a new intersection notification. A held group is checked again when it is let go.
+      // Only what the detachment paused: a copy moved within the DOM was paused by something else (an overlay), if at all.
+      if(this.pausedByDetach && !animationIntersector.isGroupHeld(this.renderer.animationGroup)) {
         animationIntersector.getAnimations(this).forEach((item) => animationIntersector.checkAnimation(item));
       }
+
+      this.pausedByDetach = false;
     }
   }
 
@@ -73,9 +77,12 @@ export default class CustomEmojiElement extends HTMLElement {
 
     if(this.renderer?.isSelectable) {
       this.clear();
-    } else if(this.syncedPlayer?.video) {
-      // The observer doesn't pause detached rows kept for reuse. They would keep the shared video decoding.
+    } else if(this.syncedPlayer) {
+      // The observer doesn't pause detached rows kept for reuse. They would keep the shared player running.
+      this.pausedByDetach = !this.paused;
       this.pause();
+      // Its canvas may stay, with nothing left playing on it to measure that this one is gone.
+      if(this.renderer.isConnected) this.renderer.requestStill([this]);
     }
   }
 
@@ -146,6 +153,8 @@ export default class CustomEmojiElement extends HTMLElement {
       if(this.syncedPlayer.player && this.syncedPlayer.pausedElements.size === this.syncedPlayer.middlewares.size) {
         this.syncedPlayer.player.pause();
       }
+
+      scheduleEmojiPlayback();
     }
   }
 
@@ -167,6 +176,7 @@ export default class CustomEmojiElement extends HTMLElement {
 
       if(this.syncedPlayer.pausedElements.size !== this.syncedPlayer.middlewares.size) {
         safePlay(this.player);
+        scheduleEmojiPlayback();
       }
     }
   }

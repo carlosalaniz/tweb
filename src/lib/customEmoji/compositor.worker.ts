@@ -5,10 +5,10 @@ import compositorMessagePort from '@lib/customEmoji/compositorMessagePort';
 import {CUSTOM_EMOJI_FADE_IN_DURATION, CUSTOM_EMOJI_FRAME_INTERVAL} from '@lib/customEmoji/constants';
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
-type CompositorGroup = {playerReqId: number, textColored: boolean, skipFade: boolean, offsets: number[], fadeStartTime: number, painted: boolean};
+type CompositorGroup = {playerReqId: number, textColored: boolean, skipFade: boolean, offsets: number[], fadeStartTime: number, painted: boolean, needsFrame?: boolean};
 // `cleared`: blanked on purpose, and left blank by a lost GPU's restore until painted again.
 type CompositorTile = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, top: number, cleared?: boolean};
-type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean};
+type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean, paintOnce?: boolean, box?: {width: number, height: number, changed: boolean}};
 
 const renderers: Map<number, CompositorRenderer> = new Map();
 type CompositorFrame = ImageBitmap | VideoFrame;
@@ -42,11 +42,11 @@ const withRenderer = (rendererId: number, callback: (renderer: CompositorRendere
   if(renderer) callback(renderer);
 };
 
-const forEachRendererReferencing = (playerReqId: number, callback: (renderer: CompositorRenderer) => void) => {
+const forEachRendererReferencing = (playerReqId: number, callback: (renderer: CompositorRenderer, group: CompositorGroup) => void) => {
   for(const renderer of renderers.values()) {
     for(const group of renderer.groups.values()) {
       if(group.playerReqId === playerReqId) {
-        callback(renderer);
+        callback(renderer, group);
         break;
       }
     }
@@ -89,7 +89,27 @@ const makeTile = (rendererId: number, canvas: OffscreenCanvas): CompositorTile =
   return tile;
 };
 
+// A committed-size canvas stays at the physical top left. Leave a transparent border for filtering
+// and grow in steps so small movements don't reallocate the backing every frame.
+const fitCanvas = ({box, groups, dpr, tiles}: CompositorRenderer) => {
+  box.changed = false;
+  let right = 0, bottom = 0;
+  for(const {offsets, playerReqId} of groups.values()) {
+    if(playerReqId < 0 && offsets.length) bottom = box.height; // Video may be taller than it is wide.
+    for(let i = 0; i < offsets.length; i += 3) {
+      const size = Math.round(offsets[i + 2] * dpr);
+      right = Math.max(right, Math.round(offsets[i + 1] * dpr) + size);
+      bottom = Math.max(bottom, Math.round(offsets[i] * dpr) + size);
+    }
+  }
+
+  const width = Math.min(box.width, Math.ceil((right + 1) / 64) * 64);
+  const height = Math.min(box.height, Math.ceil((bottom + 1) / 64) * 64);
+  resizeTile(tiles[0], width, height, false);
+};
+
 const paintRenderer = (rendererId: number, renderer: CompositorRenderer, tiles = renderer.tiles) => {
+  if(renderer.box?.changed) fitCanvas(renderer);
   const {dpr} = renderer;
   for(const tile of tiles) {
     tile.cleared = false;
@@ -110,7 +130,9 @@ const paintRenderer = (rendererId: number, renderer: CompositorRenderer, tiles =
     }
 
     let alpha = 1;
-    if(!group.skipFade && renderer.fadeEnabled) {
+    if(renderer.suspended) {
+      group.fadeStartTime = -Infinity;
+    } else if(!group.skipFade && renderer.fadeEnabled) {
       if(!group.fadeStartTime) {
         group.fadeStartTime = now;
       }
@@ -174,10 +196,11 @@ const flush = () => {
 
   let anyFading = false;
   for(const [rendererId, renderer] of renderers) {
-    if(!renderer.dirty || renderer.suspended) {
+    if(!renderer.dirty || (renderer.suspended && !renderer.paintOnce)) {
       continue;
     }
 
+    renderer.paintOnce = false;
     const fading = paintRenderer(rendererId, renderer);
     renderer.dirty = fading;
     anyFading ||= fading;
@@ -220,11 +243,17 @@ const resizeTile = ({canvas, context}: CompositorTile, width: number, height: nu
 };
 
 const takeFrame = (reqId: number, frame: CompositorFrame) => {
-  latestFrames.get(reqId)?.close?.();
+  const previous = latestFrames.get(reqId);
+  previous?.close?.();
 
   let dirty = false;
-  forEachRendererReferencing(reqId, (renderer) => {
+  forEachRendererReferencing(reqId, (renderer, group) => {
     renderer.dirty = dirty = true;
+    // * only the frame a held canvas asked for is painted on it: one that is merely late waits, with the placeholders, for the canvas to play again
+    if(group.needsFrame) {
+      group.needsFrame = false;
+      if(renderer.suspended) renderer.paintOnce = true;
+    }
   });
 
   if(!dirty) {
@@ -271,22 +300,35 @@ compositorMessagePort.addMultipleEventsListeners({
     }
   }),
 
-  resizeRenderer: ({rendererId, width, height, tiles}) => withRenderer(rendererId, (renderer) => {
+  resizeRenderer: ({rendererId, width, height, tiles, trim}) => withRenderer(rendererId, (renderer) => {
+    const previousBox = renderer.box;
+    renderer.box = trim ? {width, height, changed: true} : undefined;
     const sizes = tiles || [{top: 0, width, height}];
     renderer.tiles.length = sizes.length;
     const shown: CompositorTile[] = [];
+    let grows = false;
     sizes.forEach((size, index) => {
       if(size.canvas) {
         renderer.tiles[index] = makeTile(rendererId, size.canvas);
       }
 
       const tile = renderer.tiles[index];
+      const was = trim && previousBox || tile.canvas;
       const parked = size.width * size.height <= 1;
       const comes = !parked && (!!size.canvas || tile.canvas.width * tile.canvas.height <= 1);
+      // * a band that comes near is painted by itself below: the others keep what they hold
+      grows ||= !comes && (size.width > was.width || size.height > was.height);
       if(comes) shown.push(tile);
       tile.top = size.top;
-      resizeTile(tile, size.width, size.height, !parked && !comes);
+      if(trim && !comes && !parked) {
+        resizeTile(tile, Math.min(tile.canvas.width, width), Math.min(tile.canvas.height, height), true);
+      } else {
+        resizeTile(tile, size.width, size.height, !parked && !comes);
+      }
     });
+
+    // A held canvas that grows has room for copies its smaller size clipped, and nothing else asks for its paint.
+    if(grows && renderer.suspended) renderer.paintOnce = true;
 
     // A band that comes near is drawn in the task that shows it, even one held still, which would otherwise lack its picture until its emoji play again.
     if(shown.length && !renderer.suspended) {
@@ -304,7 +346,10 @@ compositorMessagePort.addMultipleEventsListeners({
   configRenderer: (payload) => withRenderer(payload.rendererId, (renderer) => {
     if('color' in payload) renderer.color = payload.color;
     if('fadeEnabled' in payload) renderer.fadeEnabled = payload.fadeEnabled;
-    if('dpr' in payload) renderer.dpr = payload.dpr;
+    if('dpr' in payload) {
+      renderer.dpr = payload.dpr;
+      if(renderer.box) renderer.box.changed = true;
+    }
     renderer.dirty = true;
     scheduleFlush();
   }),
@@ -318,6 +363,7 @@ compositorMessagePort.addMultipleEventsListeners({
       existing.textColored = textColored;
       existing.skipFade = skipFade;
       existing.painted = false;
+      if(renderer.box) renderer.box.changed = true;
       if(previousPlayerReqId !== playerReqId) {
         releasePlayerFrameIfOrphan(previousPlayerReqId);
       }
@@ -368,10 +414,22 @@ compositorMessagePort.addMultipleEventsListeners({
         continue;
       }
 
+      if(renderer.box) renderer.box.changed = true;
       for(const {groupId, offsets} of groups) {
         const group = renderer.groups.get(groupId);
         if(group) {
+          // A group taken off a held canvas is cleared from it too: nothing may resume it, or it stays over what took its place.
+          if(renderer.suspended && !offsets.length && group.offsets.length) renderer.paintOnce = true;
           group.offsets = offsets;
+          if(renderer.suspended && offsets.length) {
+            // The decode port can deliver the only frame before attachGroup. Ask for it again once the group exists.
+            if(latestFrames.has(group.playerReqId)) {
+              renderer.paintOnce = true;
+            } else {
+              group.needsFrame = true;
+              compositorMessagePort.invokeVoid('groupNeedsFrame', {rendererId, groupId, playerReqId: group.playerReqId});
+            }
+          }
         }
       }
 

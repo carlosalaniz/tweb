@@ -8,7 +8,7 @@ export type EmojiCompositorMethods = {
   attachRenderer: (p: {rendererId: number, canvas: OffscreenCanvas, dpr: number, fadeEnabled: boolean}) => void, // [canvas] in transfer; the initial color arrives via the immediately-following configRenderer
   detachRenderer: (p: {rendererId: number}) => void,
   // * `tiles`: a box taller than a band (`@helpers/dom/nearBands`), a canvas each, in device pixels; a new one's canvas in transfer
-  resizeRenderer: (p: {rendererId: number, width: number, height: number, tiles?: EmojiCompositorTile[]}) => void,
+  resizeRenderer: (p: {rendererId: number, width: number, height: number, tiles?: EmojiCompositorTile[], trim?: boolean}) => void,
   configRenderer: (p: {rendererId: number} & Partial<{color: string, fadeEnabled: boolean, dpr: number}>) => void,
   attachGroup: (p: {rendererId: number, groupId: DocId, playerReqId: number, textColored: boolean, skipFade: boolean}) => void,
   detachPlayer: (p: {playerReqId: number}) => void,
@@ -31,6 +31,7 @@ export type EmojiCompositorMethods = {
 };
 
 export type EmojiCompositorEvents = {
+  groupNeedsFrame: (p: {rendererId: number, groupId: DocId, playerReqId: number}) => void,
   groupPainted: (p: {rendererId: number, groupId: DocId}) => void
 };
 

@@ -9,7 +9,7 @@ import {FullMid, makeFullMid} from '@appManagers/utils/messages/fullMid';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import pause from '@helpers/schedulers/pause';
 import withTimeout from '@helpers/schedulers/withTimeout';
-import debounce from '@helpers/schedulers/debounce';
+import {afterQuietPeriod} from '@helpers/schedulers/debounce';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import matchTelegramUrlHost, {matchUrlHost} from '@lib/richTextProcessor/matchTelegramUrlHost';
@@ -884,7 +884,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   };
   const isPutAway = (key: string) => !!putAwayHeights()?.has(key);
   createEffect(on([feed, expanded], () => setPutAway(undefined), {defer: true}));
-  const schedulePutAway = debounce(() => putAwayFar(), PUT_AWAY_AFTER, false, true);
+  const schedulePutAway = afterQuietPeriod(() => putAwayFar(), PUT_AWAY_AFTER);
   onCleanup(() => schedulePutAway.clearTimeout());
   const aroundSight = (screens: number) => {
     const height = scrollable.clientHeight;
@@ -926,10 +926,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     bringBack([key]);
     return liveCardOf(key);
   };
+  let standIns: HTMLCollectionOf<HTMLElement>;
   const bringBackNear = () => {
     if(!untrack(putAwayHeights)?.size || !scrollable.clientHeight) return;
     const {top, bottom} = aroundSight(BRING_BACK_SCREENS);
-    const standIns = content.querySelectorAll<HTMLElement>('[data-news-stand-in]');
     let low = 0, high = standIns.length;
     while(low < high) {
       const middle = (low + high) >> 1, element = standIns[middle];
@@ -946,6 +946,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   };
   const scheduleBringBack = createAppWindowFrameScheduler(bringBackNear);
   onMount(() => {
+    standIns = content.getElementsByClassName('news-stand-in') as HTMLCollectionOf<HTMLElement>;
     subscribeOn(scrollable)('scroll', () => {
       scheduleBringBack();
       schedulePutAway();
@@ -962,13 +963,13 @@ function NewsIsland(props: {chatOpen: boolean}) {
     <div class={styles.slot}>
       <Show when={isPutAway(item.key)} fallback={card()}>
         {compact ?
-          <div class={styles.standInCell} data-news-stand-in={item.key} /> :
-          <div data-news-stand-in={item.key} style={`height: ${untrack(putAwayHeights)?.get(item.key)}px`} />}
+          <div class={classNames('news-stand-in', styles.standInCell)} data-news-stand-in={item.key} /> :
+          <div class="news-stand-in" data-news-stand-in={item.key} style={`height: ${untrack(putAwayHeights)?.get(item.key)}px`} />}
       </Show>
     </div>
   );
 
-  const inSight = new Set<string>();
+  const inSight = new Map<string, HTMLElement>();
   const [firstInSight, setFirstInSight] = createSignal(0);
   const observed = new Set<HTMLElement>();
   const isWatched = (target: Element) => target.isConnected && observed.has(target as HTMLElement);
@@ -1013,8 +1014,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
       const current = feed();
       for(const entry of entries) {
         if(!isWatched(entry.target)) continue;
-        const key = (entry.target as HTMLElement).dataset.newsKey;
-        if(entry.isIntersecting) inSight.add(key);
+        const element = entry.target as HTMLElement;
+        const key = element.dataset.newsKey;
+        if(entry.isIntersecting) inSight.set(key, element);
         else inSight.delete(key);
 
         if(entry.intersectionRatio > .99) {
@@ -2331,10 +2333,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const box = scrollable.getBoundingClientRect();
     const top = box.top + headerHeight, bottom = box.bottom, height = bottom - top;
     reads.startBatch(undefined, top, bottom);
-    inSight.forEach((key) => {
-      const post = findPost(key);
-      const element = post && liveCardOf(key);
-      if(!element) return;
+    const list = untrack(items), indices = untrack(positions);
+    inSight.forEach((element, key) => {
+      const post = list[indices.get(key) - 1];
+      if(!post || isNewsAd(post) || !content.contains(element)) return;
       const rect = element.getBoundingClientRect();
       if(Math.min(rect.bottom, bottom) - Math.max(rect.top, top) < Math.min(rect.height, height) / 2) return;
       const role = !untrack(expanded) ? 'card' : element.hasAttribute('data-news-cut') ? 'cut' : 'whole';

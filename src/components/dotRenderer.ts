@@ -8,7 +8,7 @@ import customProperties, {CustomProperty} from '@helpers/dom/customProperties';
 import {Middleware} from '@helpers/middleware';
 import getUnsafeRandomInt from '@helpers/number/getUnsafeRandomInt';
 import readValue, {ValueOrGetter} from '@helpers/solid/readValue';
-import {applyColorOnContext} from '@lib/lottie/lottiePlayer';
+import applyColorOnContext from '@helpers/canvas/applyColorOnContext';
 import rootScope from '@lib/rootScope';
 import animationIntersector, {AnimationItemGroup, AnimationItemNested, AnimationItemWrapper} from '@components/animationIntersector';
 import BluffSpoilerController from '@components/bluffSpoilerController';

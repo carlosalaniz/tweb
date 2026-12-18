@@ -4223,6 +4223,12 @@ export class AppImManager extends EventListenerBase<{
         const content = subtitle || placeholder;
         const isReworded = getStatusWording(typeof(content) === 'string' ? [] : [content]) !==
           getStatusWording(element.childNodes);
+        if(needClear === false && !isReworded && subtitle && element.childNodes.length === 1 &&
+          subtitle.isEqualNode(element.firstChild)) {
+          const intl = I18n.weakMap.get(subtitle);
+          if(intl instanceof I18n.IntlElement && !intl.args?.length) return;
+        }
+
         crossfadeContent(
           element,
           content,

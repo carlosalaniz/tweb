@@ -3,6 +3,8 @@ import {logger} from '@lib/logger';
 
 import animationIntersector from '@components/animationIntersector';
 import {hasSpoilerRendererFailed} from '@components/spoilerRendererConnection';
+import createVisibleWindowInterval from '@helpers/visibleWindowInterval';
+import WeakRefSet from '@helpers/weakRefSet';
 import whenIdle from '@helpers/schedulers/whenIdle';
 import {readStoredText, storeChoice} from '@helpers/storedChoice';
 
@@ -13,8 +15,7 @@ export default class BluffSpoilerController {
 
   private static workerSimSupported: boolean;
 
-  private static reconnectIntervalId: number;
-  private static allWeakRefs: WeakRef<HTMLElement>[] = [];
+  private static spoilers = new WeakRefSet<HTMLElement>();
   private static reconnectCallbacks = new WeakMap<HTMLElement, (el: HTMLElement) => void>();
   private static RECONNECT_INTERVAL = 250;
 
@@ -49,41 +50,29 @@ export default class BluffSpoilerController {
   }
 
   public static observeReconnection(element: HTMLElement, onReconnect: (el: HTMLElement) => void) {
-    const weakRef = new WeakRef(element);
-    if(!this.allWeakRefs.find((ref) => ref.deref() === element)) this.allWeakRefs.push(weakRef);
-
+    if(!this.reconnectCallbacks.has(element)) this.spoilers.track(element);
     this.reconnectCallbacks.set(element, onReconnect);
-
-    this.initReconnectionInterval();
+    this.reconnectionInterval.start();
   }
 
-  private static initReconnectionInterval() {
-    if(this.reconnectIntervalId) return;
-
-    this.log('Initializing reconnection interval');
-
-    this.reconnectIntervalId = window.setInterval(() => {
-      this.allWeakRefs = this.allWeakRefs.filter((weakRef) => {
-        const el = weakRef.deref();
-        if(!el) return false;
-
-        const animations = animationIntersector.getAnimations(el);
-        const reconnectCallback = this.reconnectCallbacks.get(el);
-        if(!animations?.length && el.isConnected) {
-          reconnectCallback(el);
-          this.log('Reconnected element');
-        }
-
-        return true;
-      });
-      if(!this.allWeakRefs.length) {
-        window.clearInterval(this.reconnectIntervalId);
-        this.reconnectIntervalId = undefined;
-
-        this.log('Removing reconnection interval');
+  private static scan() {
+    this.spoilers.forEachLive((el) => {
+      if(!animationIntersector.getAnimations(el)?.length && el.isConnected) {
+        this.reconnectCallbacks.get(el)(el);
+        this.log('Reconnected element');
       }
-    }, this.RECONNECT_INTERVAL);
+    });
+    if(!this.spoilers.size) this.reconnectionInterval.stop();
   }
+
+  private static reconnectionInterval = createVisibleWindowInterval(
+    () => this.scan(),
+    this.RECONNECT_INTERVAL,
+    (win) => {
+      // Only scan immediately on resume: the first registration precedes the renderer attaching its animation.
+      if(win) this.scan();
+    }
+  );
 }
 
 MOUNT_CLASS_TO['BluffSpoilerController'] = BluffSpoilerController;

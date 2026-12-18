@@ -44,6 +44,7 @@ type LottieMasterEvents = ThreadedWorkerEvents & LottieEvents;
 
 export class LottieMessagePort<Master extends boolean = true> extends SuperMessagePort<LottieWorkerEvents, LottieMasterEvents, Master> {
   private lastIndex: number;
+  private suspended = false;
 
   constructor() {
     super('LOTTIE');
@@ -88,7 +89,15 @@ export class LottieMessagePort<Master extends boolean = true> extends SuperMessa
     return this.sendPorts.length;
   }
 
+  public override attachPort(port: MessageEventSource) {
+    super.attachPort(port);
+    // The decode pool grows on demand, even in a tab that is already hidden.
+    if(this.suspended) this.invokeVoidAs<LottieWorkerMethods, 'suspendTab'>('suspendTab', undefined, port);
+  }
+
   public suspendAllTabPlayers(suspend: boolean) {
+    if(this.suspended === suspend) return;
+    this.suspended = suspend;
     for(const port of this.sendPorts) {
       this.invokeVoidAs<LottieWorkerMethods, 'suspendTab' | 'resumeTab'>(suspend ? 'suspendTab' : 'resumeTab', undefined, port);
     }
