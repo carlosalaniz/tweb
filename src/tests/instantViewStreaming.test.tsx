@@ -741,6 +741,8 @@ describe('InstantViewBlocks streaming updates', () => {
     await Promise.resolve();
     expect(container.querySelector('[data-source-revision="2"]')).toBe(latex);
     scheduler.step(10);
+    expect(latex.textContent).toBe(`A${family}B`);
+    scheduler.step(11);
     await Promise.resolve();
     await Promise.resolve();
 

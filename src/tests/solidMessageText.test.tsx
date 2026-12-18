@@ -6,6 +6,7 @@ import {
   MessageTextStreamingTail,
   sliceTextWithEntitiesAtGrapheme,
   SolidInlineText,
+  SolidMessageTextBody,
   splitGraphemes,
   splitGraphemesFallback,
   TextRevealFrameScheduler,
@@ -296,6 +297,69 @@ describe('TextRevealModel', () => {
       phase: 'streaming',
       reducedMotion: true
     })).toMatchObject({visibleGraphemes: 12, caughtUp: true});
+  });
+});
+
+describe('a plain and a rich reply fed the same chunks', () => {
+  const mount = () => {
+    const scheduler = new ManualFrameScheduler();
+    const host = document.createElement('div');
+    const [source, setSource] = createSignal(textWithEntities('Hi'));
+    const sourceRevision = () => source().text.length;
+    const dispose = render(() => {
+      const coordinator = createMessageTextRevealCoordinator({
+        sourceRevision, phase: () => 'streaming', frameScheduler: scheduler
+      });
+      return (
+        <>
+          <SolidMessageTextBody
+            snapshot={() => ({sourceRevision: sourceRevision(), source: source(), phase: 'streaming'})}
+            frameScheduler={scheduler}
+          />
+          <SolidInlineText value={source} sourceRevision={sourceRevision} revealCoordinator={coordinator} />
+        </>
+      );
+    }, host);
+    const shown = () => [...host.children].map(element => element.textContent.replace(' ...', ''));
+    return {scheduler, setSource, shown, dispose};
+  };
+
+  test('do not spend the wait for the next chunk on revealing it', async() => {
+    const {scheduler, setSource, shown, dispose} = mount();
+    try {
+      await Promise.resolve();
+      scheduler.step(0);
+      scheduler.step(50);
+      expect(scheduler.size).toBe(0);
+      setSource(textWithEntities('Hi there'));
+      await Promise.resolve();
+      scheduler.step(600);
+      scheduler.step(650);
+      expect(shown()).toEqual(['Hi th', 'Hi th']);
+      scheduler.step(700);
+      expect(shown()).toEqual(['Hi there', 'Hi there']);
+    } finally {
+      dispose();
+    }
+  });
+
+  test('do not reveal a chunk that comes right after they caught up sooner than the cap on reveals allows', async() => {
+    const {scheduler, setSource, shown, dispose} = mount();
+    try {
+      await Promise.resolve();
+      scheduler.step(0);
+      scheduler.step(50);
+      expect(shown()).toEqual(['Hi', 'Hi']);
+      setSource(textWithEntities('Hi there'));
+      await Promise.resolve();
+      scheduler.step(60);
+      scheduler.step(90);
+      expect(shown()).toEqual(['Hi', 'Hi']);
+      scheduler.step(100);
+      expect(shown()).not.toEqual(['Hi', 'Hi']);
+    } finally {
+      dispose();
+    }
   });
 });
 

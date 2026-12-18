@@ -210,12 +210,17 @@ export function createMessageTextRevealCoordinator(
   let previousOrderedLeaves: Leaf[] = [];
   let previousTotalGraphemes = 0;
 
-  const cancelFrame = () => {
+  // The pace starts anew; the cap on reveals per second still counts from the last one.
+  const pauseFrame = () => {
     if(frameId !== undefined) scheduler.cancel(frameId);
     frameId = undefined;
     previousFrameTime = undefined;
-    lastRevealTime = undefined;
     carry = 0;
+  };
+
+  const cancelFrame = () => {
+    pauseFrame();
+    lastRevealTime = undefined;
   };
 
   const getOrderedLeaves = () => Array.from(leaves)
@@ -273,7 +278,9 @@ export function createMessageTextRevealCoordinator(
   };
 
   const scheduleFrame = () => {
-    if(frameId !== undefined || model.getState().caughtUp || disposed) return;
+    // Time spent waiting for the next chunk must not reveal it all in one frame.
+    if(model.getState().caughtUp) return pauseFrame();
+    if(frameId !== undefined || disposed) return;
     frameId = scheduler.request(onFrame);
   };
 
@@ -345,8 +352,7 @@ export function createMessageTextRevealCoordinator(
     );
 
     publishState(nextState, orderedLeaves, active);
-    if(nextState.caughtUp || !active) cancelFrame();
-    else scheduleFrame();
+    scheduleFrame();
   };
 
   const scheduleFlush = () => {
@@ -1246,12 +1252,17 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
   let finalizedRevision = -1;
   let lastRevealSource: string;
 
-  const cancelFrame = () => {
+  // The pace starts anew; the cap on reveals per second still counts from the last one.
+  const pauseFrame = () => {
     if(frameId !== undefined) scheduler.cancel(frameId);
     frameId = undefined;
     previousFrameTime = undefined;
-    lastRevealTime = undefined;
     carry = 0;
+  };
+
+  const cancelFrame = () => {
+    pauseFrame();
+    lastRevealTime = undefined;
   };
 
   const publishState = (state: TextRevealState) => {
@@ -1278,7 +1289,8 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
   };
 
   const scheduleFrame = () => {
-    if(frameId !== undefined || model.getState().caughtUp) return;
+    if(model.getState().caughtUp) return pauseFrame();
+    if(frameId !== undefined) return;
     frameId = scheduler.request(onFrame);
   };
 
@@ -1342,8 +1354,7 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
       state.totalGraphemes - state.visibleGraphemes
     );
     publishState(state);
-    if(state.caughtUp) cancelFrame();
-    else scheduleFrame();
+    scheduleFrame();
   });
 
   const displayValue = createMemo(() => {
