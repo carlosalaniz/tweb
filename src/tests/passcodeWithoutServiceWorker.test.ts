@@ -44,6 +44,7 @@ import {getBootSnapshotEpoch, getBootSnapshotKey} from '@lib/bootSnapshot/common
 import {seedBootSnapshots, storedBootSnapshots} from '@/tests/helpers/bootSnapshots';
 import {storeBootSnapshot} from '@lib/bootSnapshot/lock';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
+import portTasks from '@/tests/helpers/portTasks';
 
 const asked = () => fakes.apiManagerProxy.invoke.mock.calls.map(([type]) => type);
 async function enablePasscodeHeldAtWorker() {
@@ -183,7 +184,7 @@ describe('the passcode without a service worker', () => {
     const posted = vi.spyOn(port as any, 'postMessage').mockImplementation(() => {});
     port.attachSendPort({postMessage: () => {}} as any);
     await vi.waitFor(() => expect(posted).toHaveBeenCalled());
-    const told = posted.mock.calls.flatMap(([, task]: any[]) => task.type === 'batch' ? task.payload : [task]).map((task: any) => task.payload?.type);
+    const told = portTasks(posted).map((task: any) => task.payload?.type);
     expect(told).toEqual(TURNING_ON);
   });
 

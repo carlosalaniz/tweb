@@ -45,7 +45,7 @@ class TargetGoneError extends Error {}
 
 // Targets reached through a CDP session of the browser's: Playwright's own API has no handle on a SharedWorker, nor on
 // a page of a browser context it did not make. Not flattened, so the messages go through `sendMessageToTarget`.
-class TargetLink {
+export class TargetLink {
   private sessions = new Map<string, string>();
   private replies = new Map<number, {sessionId: string, settle: (message: any) => void}>();
   private lastId = 0;
