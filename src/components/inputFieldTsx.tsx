@@ -78,6 +78,8 @@ export const InputFieldTsx = <T extends typeof InputField>(inProps: InputFieldTs
   createEffect(on(
     () => [props.label, props.labelOptions] as const,
     ([value, options]) => {
+      // A field labelled by labelText keeps the label the constructor set.
+      if(value === undefined) return;
       if(value !== obj.label?.textContent) {
         obj.label.replaceChildren(i18n(value, options))
       }

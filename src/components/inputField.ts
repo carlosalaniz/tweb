@@ -448,6 +448,7 @@ export default class InputField {
   }
 
   public setLabel() {
+    if(!this.label) return;
     this.label.textContent = '';
     if(this.options.labelText) {
       setInnerHTML(this.label, this.options.labelText);
@@ -586,7 +587,7 @@ export default class InputField {
       );
       describedBy.add(this.errorLabel.id);
       this.input.setAttribute('aria-describedby', [...describedBy].join(' '));
-    } else if(label) {
+    } else if(label && this.label) {
       this.label.textContent = '';
       this.label.append(i18n(label, labelOptions ?? this.options.labelOptions));
       this.label.style.visibility = 'visible';
