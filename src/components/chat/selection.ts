@@ -146,6 +146,21 @@ export class AppSelection extends EventListenerBase<{
   }
 
   /**
+   * Text cannot be selected in `doc` until what is returned is called, or the listeners go with the chat. On the body:
+   * the chat's input is transformed in channels.
+   */
+  private holdTextSelection(doc: Document, onRelease?: VoidFunction) {
+    doc.body.classList.add('no-select');
+    const release = () => {
+      detach();
+      doc.body.classList.remove('no-select');
+      onRelease?.();
+    };
+    const detach = this.listenerSetter.addCleanup(release);
+    return release;
+  }
+
+  /**
    * A finger held on `target` — the touch screen's long press, or one a widget's renderer gave the bubble at the
    * shared gesture policy's moment: the selection starts with its message, or toggles it. The finger is still down.
    * Returns what ends the hold (none: it selects nothing), for a press let go where this document does not see it (in a
@@ -163,15 +178,13 @@ export class AppSelection extends EventListenerBase<{
     this.onTouchLongPress?.();
 
     // * these two lines will fix instant text selection on iOS Safari
-    document.body.classList.add('no-select'); // * need no-select on body because chat-input transforms in channels
     const doc = listenElement.ownerDocument;
-    const release = () => {
-      document.body.classList.remove('no-select');
+    const release = this.holdTextSelection(doc, () => {
       listenElement.removeEventListener('touchend', onTouchEnd, {capture: true});
       listenElement.removeEventListener('touchcancel', release, {capture: true});
       doc.removeEventListener('pointerup', onPointerEnd, {capture: true});
       doc.removeEventListener('pointercancel', onPointerEnd, {capture: true});
-    };
+    });
     const onTouchEnd = (e: TouchEvent) => {
       cancelEvent(e);
       release();
@@ -274,7 +287,7 @@ export class AppSelection extends EventListenerBase<{
       }
     };
 
-    let canceledSelection = false, travelled = !this.dragThreshold;
+    let release: VoidFunction, travelled = !this.dragThreshold;
     const onMouseMove = (e: MouseEvent) => {
       if(!travelled) {
         if(Math.hypot(e.clientX - startX, e.clientY - startY) < this.dragThreshold) {
@@ -284,28 +297,28 @@ export class AppSelection extends EventListenerBase<{
         travelled = true;
       }
 
-      if(!canceledSelection) {
-        cancelSelection();
-        canceledSelection = true;
-        document.body.classList.add('no-select');
-      }
-
       const element = this.getElementFromTarget(e.target as HTMLElement);
       if(!element) {
         return;
       }
 
       if(this.verifyMouseMoveTarget && !this.verifyMouseMoveTarget(e, element, selecting)) {
+        release?.();
         this.listenerSetter.removeManual(this.listenElement, 'mousemove', onMouseMove);
         this.listenerSetter.removeManual(activeDocument, 'mouseup', onMouseUp, documentListenerOptions);
         return;
+      }
+
+      if(!release) {
+        cancelSelection();
+        release = this.holdTextSelection(activeDocument);
       }
 
       processElement(element);
     };
 
     const onMouseUp = (e: MouseEvent) => {
-      document.body.classList.remove('no-select');
+      release?.();
 
       if(seen.size) {
         // * the click that ends a drag has to be swallowed, or whoever listens for it acts on the

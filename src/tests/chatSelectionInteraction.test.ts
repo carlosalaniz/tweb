@@ -207,6 +207,35 @@ describe('chat album pointer drag selection', () => {
   });
 });
 
+describe('text selection during a drag', () => {
+  it('keeps text selectable when the press moves from the bubble onto its own text', async() => {
+    const {text, selection} = createHarness();
+    const words = document.createElement('span');
+    text.append(words);
+
+    text.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
+    words.dispatchEvent(new MouseEvent('mousemove', {bubbles: true}));
+    expect(document.body.classList.contains('no-select')).toBe(false);
+
+    document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+    await flushPromises();
+    expect(selection.getSelectedMids()).toEqual([]);
+    expect(document.body.classList.contains('no-select')).toBe(false);
+  });
+
+  it('holds text selection off only while messages are dragged over', async() => {
+    const {album, text} = createHarness();
+
+    text.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));
+    album.dispatchEvent(new MouseEvent('mousemove', {bubbles: true}));
+    expect(document.body.classList.contains('no-select')).toBe(true);
+
+    document.dispatchEvent(new MouseEvent('mouseup', {bubbles: true}));
+    await flushPromises();
+    expect(document.body.classList.contains('no-select')).toBe(false);
+  });
+});
+
 describe('a click on a selection checkbox itself', () => {
   // * what the chat does with a click while selecting (ChatBubbles.onBubblesClick): a keyboard or a
   // * screen reader clicks the checkbox, the browser ticks it before anyone hears of the click
