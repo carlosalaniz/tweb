@@ -1703,6 +1703,7 @@ export class AppDialogsManager {
 
     if(promise) {
       await promise;
+      if(this.forumTab !== newTab) return;
     }
 
     if(newTab && !this.forumNavigationItem) {

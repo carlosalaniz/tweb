@@ -39,6 +39,8 @@ export class ForumTab extends SliderSuperTabEventable {
   public async toggle(value: boolean) {
     if(this.triggerAsyncInit) {
       await this.triggerAsyncInit();
+      // Back may have started the closing transition while the list was opening.
+      if(value && hotReloadGuard.appDialogsManager.forumTab !== this) return;
     }
 
     SetTransition({

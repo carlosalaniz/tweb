@@ -3,7 +3,7 @@ import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
 import deferredPromise from '@helpers/cancellablePromise';
 import rootScope from '@lib/rootScope';
-import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {makeQuietSidebarSlider} from '@/tests/helpers/sidebarSlider';
 
@@ -82,6 +82,22 @@ describe('forum tab in the left column: closing itself', () => {
     firstPage.resolve();
     await opened;
     expectClosedOnce();
+  });
+
+  test.each([
+    ['still the column\'s topic list', true],
+    ['closed meanwhile', false]
+  ])('a list whose first page comes when it is %s slides in: %s', async(_, shown) => {
+    const {tab} = await setup();
+    const firstPage = deferredPromise<void>();
+    tab.triggerAsyncInit = () => firstPage;
+    hotReloadGuard.appDialogsManager.forumTab = tab;
+
+    const toggled = tab.toggle(true);
+    if(!shown) hotReloadGuard.appDialogsManager.forumTab = undefined;
+    firstPage.resolve();
+    await toggled;
+    expect(tab.container.classList.contains('is-visible')).toBe(shown);
   });
 
   const GROUP = 5 as ChatId, BOT = 7 as UserId;
