@@ -4,6 +4,7 @@ import {getOverlayRoot} from '@helpers/appWindow';
 import appNavigationController from '@components/appNavigationController';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import deferredPromise from '@helpers/cancellablePromise';
+import noop from '@helpers/noop';
 import {doubleRaf} from '@helpers/schedulers';
 import pause from '@helpers/schedulers/pause';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -41,6 +42,9 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
 
       await apiManagerProxy.invoke('saveEncryptionKey', keyAsBuffer);
       EncryptionKeyStore.save(importedKey);
+      // The service worker may have been told the state before the key was taken: without it, it holds every notification click as locked.
+      // Not awaited: the app's start must not depend on the service worker answering.
+      apiManagerProxy.tellServiceWorker('toggleUsingPasscode', {type: 'full', isUsingPasscode: true, encryptionKey: importedKey}).catch(noop);
 
       return true;
     }

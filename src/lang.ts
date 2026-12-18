@@ -3519,6 +3519,7 @@ const lang = {
   'NotificationsStoryMutedHint': 'Disabled notifications for **%s** stories.',
   'NotificationsStoryUnmutedHint': 'You will receive a notification whenever **%s** posts a new story.',
   'Story.Notification': 'posted a story',
+  'Story.Notification.Hidden': 'New story was posted',
   'Story.Notification.Reacted': '%1$s to your story',
   'Story.Notification.ReactedHidden': 'New reaction to your story',
   'Story.Notification.ReactedHiddenSender': 'Story Reaction',

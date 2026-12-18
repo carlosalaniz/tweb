@@ -2384,17 +2384,23 @@ export default class AppStoriesManager extends AppManager {
     // * story already-seen (opened on another device) can still be in it
     await this.apiUpdatesManager.waitForSync(peerId);
 
-    const maxReadIdNow = this.getPeerStoriesCache(peerId, false)?.maxReadId;
-    if(maxReadIdNow && story.id <= maxReadIdNow) {
+    const isRead = () => {
+      const maxReadIdNow = this.getPeerStoriesCache(peerId, false)?.maxReadId;
+      return maxReadIdNow && story.id <= maxReadIdNow;
+    };
+    if(isRead() || await this.appNotificationsManager.isPeerStoriesMuted(peerId)) {
       return;
     }
 
-    if(await this.appNotificationsManager.isPeerStoriesMuted(peerId)) {
+    // * the last wait, so that nothing changes the sender's privacy after it is read; the settings may have had to
+    // * be asked for, and the story seen meanwhile
+    const hideSender = await this.appNotificationsManager.isPeerStoriesSenderHidden(peerId);
+    if(isRead()) {
       return;
     }
 
     return this.appNotificationsManager.routeNotification(peerId, {
-      story: {peerId, storyId: story.id}
+      story: {peerId, storyId: story.id, hideSender}
     }, isInitialSync);
   }
 

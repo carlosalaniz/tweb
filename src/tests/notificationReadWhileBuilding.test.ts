@@ -56,7 +56,7 @@ describe('a notification being built', () => {
     const notify = vi.spyOn(manager, 'notify').mockResolvedValue(true);
     manager.accounts = new Map([[1, {
       managers: {
-        appPeersManager: {getPeerString: async() => 'peer5', isForum: async() => false},
+        appPeersManager: {getPeerString: async() => 'peer5', isForum: async() => false, isBotforum: async() => false},
         appMessagesManager: {getMessageByPeer: async() => message},
         appUsersManager: {getSelf: async() => ({})}
       }

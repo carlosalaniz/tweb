@@ -734,24 +734,58 @@ export class AppNotificationsManager extends AppManager {
     return isMuted;
   }
 
-  /** The peer's own choice, then its Community's, then the private chats one; none set means the server default ("Important Stories"). */
-  public async isPeerStoriesMuted(peerId: PeerId) {
-    const [usersSettings, peerSettings] = await Promise.all([
-      this.getNotifySettings({_: 'inputNotifyUsers'}),
-      this.getNotifySettings({_: 'inputNotifyPeer', peer: this.appPeersManager.getInputPeerById(peerId)})
-    ]);
+  /** The peer's own choice, then its Community's, then the private chats one */
+  private async getPeerStoriesSetting(peerId: PeerId, key: 'stories_muted' | 'stories_hide_sender') {
+    const users: InputNotifyPeer = {_: 'inputNotifyUsers'};
+    const peer: InputNotifyPeer = {_: 'inputNotifyPeer', peer: this.appPeersManager.getInputPeerById(peerId)};
+    await Promise.all([this.getNotifySettings(users), this.getNotifySettings(peer)]);
 
+    // * the Community's are waited for whatever the chat's own say now, as those can be cleared meanwhile. An unset
+    // * entry is asked for: taken as no choice, it would show an author the Community hides
     const communityId = this.getLinkedCommunityId(peerId);
-    const communitySettings = communityId ? this.peerSettings.notifyCommunity[communityId] : undefined;
-    const muted = peerSettings?.stories_muted ??
-      (communitySettings instanceof Promise ? undefined : communitySettings?.stories_muted) ??
-      usersSettings?.stories_muted;
+    let asked = communityId ? this.peerSettings.notifyCommunity[communityId] : undefined;
+    const community = communityId && !asked && this.appChatsManager.getChannelInput(communityId);
+    if(community && community._ !== 'inputChannelEmpty') {
+      asked = this.getNotifySettings({_: 'inputNotifyCommunity', community});
+    }
+
+    await Promise.resolve(asked).catch(noop);
+
+    // * all three are taken anew in one step after the last wait: a choice saved during any of them counts. The
+    // * Community's failure is thrown only where its answer is needed, as the chat's own choice stands without it
+    const kept = (communityId && this.peerSettings.notifyCommunity[communityId]) ?? asked;
+    const [own, getCommunitySettings, global] = await Promise.all([
+      this.getNotifySettings(peer),
+      Promise.resolve(kept).then(
+        (settings) => () => settings,
+        (err) => (): PeerNotifySettings => {
+          throw err;
+        }
+      ),
+      this.getNotifySettings(users)
+    ]);
+    const value = own?.[key] ?? getCommunitySettings()?.[key];
+    // * a Community that cannot be asked may hide its authors: without its answer the author is not shown
+    if(value === undefined && key === 'stories_hide_sender' && communityId && !kept) {
+      return true;
+    }
+
+    return value ?? global?.[key];
+  }
+
+  /** None set means the server default ("Important Stories"). */
+  public async isPeerStoriesMuted(peerId: PeerId) {
+    const muted = await this.getPeerStoriesSetting(peerId, 'stories_muted');
     if(muted !== undefined) {
       return muted;
     }
 
     const topPeers = await this.appUsersManager.getTopPeers('correspondents').catch((): MyTopPeer[] => []);
     return !topPeers.slice(0, 5).some((topPeer) => topPeer.id === peerId);
+  }
+
+  public async isPeerStoriesSenderHidden(peerId: PeerId) {
+    return !!(await this.getPeerStoriesSetting(peerId, 'stories_hide_sender'));
   }
 
   public toggleStoriesMute(peerId: PeerId, muted: boolean | undefined, local?: boolean) {

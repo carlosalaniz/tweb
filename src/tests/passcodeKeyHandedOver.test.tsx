@@ -3,7 +3,9 @@ import {encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/hel
 
 const tab = vi.hoisted(() => ({
   asked: [] as string[],
-  saved: [] as CryptoKey[]
+  saved: [] as CryptoKey[],
+  toldServiceWorker: [] as {type: string, isUsingPasscode: boolean, key: number}[],
+  serviceWorkerSilent: false
 }));
 
 vi.mock('@lib/crypto/cryptoMessagePort', async() => (await import('@/tests/helpers/fakeLocalEncryption')).fakeCryptoMessagePort);
@@ -12,6 +14,10 @@ vi.mock('@lib/apiManagerProxy', () => ({
     invoke: async(method: string) => {
       tab.asked.push(method);
       return method === 'isLocked';
+    },
+    tellServiceWorker: async(method: string, {type, isUsingPasscode, encryptionKey}: any) => {
+      if(method === 'toggleUsingPasscode') tab.toldServiceWorker.push({type, isUsingPasscode, key: encryptionKey?.id});
+      if(tab.serviceWorkerSilent) await new Promise(() => {});
     }
   }
 }));
@@ -30,14 +36,22 @@ vi.mock('@components/passcodeLock/passcodeLockScreen', () => ({default: (): any 
 
 const OLD_KEY = 7;
 const NEW_KEY = 9;
+const TOOK_NEW_KEY = {
+  askedForPasscode: false,
+  saved: [NEW_KEY],
+  toldWorker: true,
+  toldServiceWorker: [{type: 'full', isUsingPasscode: true, key: NEW_KEY}]
+};
 const handOver = (keyId: number) => btoa(String.fromCharCode(...new Uint8Array(32).fill(keyId)));
 
-async function start(handedOver: number, keptUnder?: number) {
+async function start(handedOver: number, keptUnder?: number, serviceWorkerSilent = false) {
   vi.resetModules();
   setUpFakeIndexedDB();
   (globalThis as any).indexedDB = new IDBFactory();
   tab.asked = [];
   tab.saved = [];
+  tab.toldServiceWorker = [];
+  tab.serviceWorkerSilent = serviceWorkerSilent;
 
   const [{default: IDBStorage}, {getCommonDatabaseState}] = await Promise.all([
     import('@lib/files/idb'),
@@ -60,7 +74,12 @@ async function start(handedOver: number, keptUnder?: number) {
     vi.waitFor(() => expect(askedForPasscode).toBe(true))
   ]);
 
-  return {askedForPasscode, saved: tab.saved.map((key: any) => key.id), toldWorker: tab.asked.includes('saveEncryptionKey')};
+  return {
+    askedForPasscode,
+    saved: tab.saved.map((key: any) => key.id),
+    toldWorker: tab.asked.includes('saveEncryptionKey'),
+    toldServiceWorker: tab.toldServiceWorker
+  };
 }
 
 afterEach(() => {
@@ -69,14 +88,18 @@ afterEach(() => {
 
 describe('a start handed the passcode\'s key', () => {
   test('takes it when it opens what is kept', async() => {
-    expect(await start(NEW_KEY, NEW_KEY)).toEqual({askedForPasscode: false, saved: [NEW_KEY], toldWorker: true});
+    expect(await start(NEW_KEY, NEW_KEY)).toEqual(TOOK_NEW_KEY);
   });
 
   test('takes it when nothing is kept yet', async() => {
-    expect(await start(NEW_KEY)).toEqual({askedForPasscode: false, saved: [NEW_KEY], toldWorker: true});
+    expect(await start(NEW_KEY)).toEqual(TOOK_NEW_KEY);
+  });
+
+  test('starts without waiting for the service worker to answer', async() => {
+    expect(await start(NEW_KEY, NEW_KEY, true)).toEqual(TOOK_NEW_KEY);
   });
 
   test('asks for the passcode when another tab has changed it since the key was handed over', async() => {
-    expect(await start(OLD_KEY, NEW_KEY)).toEqual({askedForPasscode: true, saved: [], toldWorker: false});
+    expect(await start(OLD_KEY, NEW_KEY)).toEqual({askedForPasscode: true, saved: [], toldWorker: false, toldServiceWorker: []});
   });
 });

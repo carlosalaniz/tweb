@@ -154,7 +154,7 @@ export type NotificationBuildMessageTaskPayload = {
 };
 
 export type NotificationBuildStoryTaskPayload = {
-  story: {peerId: PeerId, storyId: number},
+  story: {peerId: PeerId, storyId: number, hideSender?: boolean},
   accountNumber: ActiveAccountNumber,
   isOtherTabActive?: boolean
 };

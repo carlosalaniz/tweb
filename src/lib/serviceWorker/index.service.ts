@@ -173,7 +173,7 @@ serviceMessagePort.addMultipleEventsListeners({
 
   clearLogs: () => clearLogBuffer(),
 
-  notificationsClear: closeAllNotifications,
+  notificationsClear: (accountNumber) => closeAllNotifications(undefined, accountNumber),
 
   toggleStorages: ({enabled, clearWrite}) => {
     CacheStorageController.toggleStorage(enabled, clearWrite);

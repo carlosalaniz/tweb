@@ -59,7 +59,7 @@ export type SWToggleUsingPasscodePayload = {
 
 export default class ServiceMessagePort<Master extends boolean = false> extends SuperMessagePort<{
   environment: (environment: ReturnType<typeof getEnvironment>) => void,
-  notificationsClear: () => void,
+  notificationsClear: (accountNumber?: ActiveAccountNumber) => void,
   toggleStorages: (payload: {enabled: boolean, clearWrite: boolean}) => void,
   pushPing: (payload: ServicePushPingTaskPayload, source: MessageEventSource, event: MessageEvent) => void,
   hello: (payload: void, source: MessageEventSource, event: MessageEvent) => void,
