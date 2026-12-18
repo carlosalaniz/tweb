@@ -152,7 +152,18 @@ namespace I18n {
     return Promise.all([
       commonStateStorage.get('langPack').then((langPack) => langPack || (dontLoadLocal ? undefined : loadLocalLangPack())),
       polyfillPromise
-    ]).then(([langPack]) => langPack);
+    ]).then(async([langPack]) => {
+      // A preview's saved pack gets only the server's differences, which cannot add a string this build introduced:
+      // the build's own go under it every time (a build made without the dev server keeps the local version).
+      if(import.meta.env.VITE_PREVIEW && !IS_BETA && langPack) {
+        const local = await importLocalStrings();
+        const translated = langPack.strings.filter((string) => !(string as LocalLangPackString).local);
+        langPack.strings = localFallbacks(local).concat(translated);
+        langPack.localVersion = localVersion;
+      }
+
+      return langPack;
+    });
   }
 
   export function getCacheLangPackAndApply() {
@@ -198,16 +209,12 @@ namespace I18n {
     return Promise.all([
       importLocalStrings(),
       import('../countries')
-    ]).then(([[lang, langSign], countries]) => {
-      const strings: LangPackString[] = [];
-      formatLocalStrings(lang.default, strings);
-      formatLocalStrings(langSign.default, strings);
-
+    ]).then(([modules, countries]) => {
       const langPack: LangPackDifference = {
         _: 'langPackDifference',
         from_version: 0,
         lang_code: defaultCode,
-        strings,
+        strings: localFallbacks(modules),
         version: App.langPackVersion,
         countries: countries.default,
         localVersion
@@ -254,6 +261,13 @@ namespace I18n {
     return pushTo;
   }
 
+  function localFallbacks(modules: Awaited<ReturnType<typeof importLocalStrings>>) {
+    const strings: LocalLangPackString[] = [];
+    for(const module of modules) formatLocalStrings(module.default, strings);
+    for(const string of strings) string.local = true;
+    return strings;
+  }
+
   export function getLangPackAndApply(langCode: string, web?: boolean, ignoreCache?: boolean) {
     setLangCode(langCode);
     return loadLangPack(langCode, web, ignoreCache).catch((err) => {
@@ -264,21 +278,10 @@ namespace I18n {
       }
 
       throw err;
-    }).then(([langPack1, langPack2, [localLangPack1, localLangPack2], countries, _, language]) => {
-      let strings: LangPackString[] = [];
-
-      const pushLocal = () => [localLangPack1, localLangPack2].forEach((l) => {
-        for(const string of formatLocalStrings(l.default as any)) {
-          (string as LocalLangPackString).local = true;
-          strings.push(string);
-        }
-      });
-
-      if(!TEST_LOCAL) pushLocal();
-      strings = strings.concat(...[langPack1.strings, langPack2.strings].filter(Boolean));
-      if(TEST_LOCAL) pushLocal();
-
-      langPack1.strings = strings;
+    }).then(([langPack1, langPack2, modules, countries, _, language]) => {
+      const local = localFallbacks(modules);
+      const translated = langPack1.strings.concat(langPack2.strings || []);
+      langPack1.strings = TEST_LOCAL ? translated.concat(local) : local.concat(translated);
       langPack1.countries = countries;
       langPack1.localVersion = localVersion;
       if(language) langPack1.rtl = !!language.pFlags.rtl;
@@ -413,13 +416,10 @@ namespace I18n {
       strings.delete(key as LangPackKey);
       untranslatedKeys.delete(key as LangPackKey);
     }));
-    (await importLocalStrings()).forEach((module) => {
-      formatLocalStrings(module.default).forEach((string) => {
-        (string as LocalLangPackString).local = true;
-        strings.set(string.key as LangPackKey, string);
-        if(languageRTL) untranslatedKeys.add(string.key as LangPackKey);
-      });
-    });
+    for(const string of localFallbacks(await importLocalStrings())) {
+      strings.set(string.key as LangPackKey, string);
+      if(languageRTL) untranslatedKeys.add(string.key as LangPackKey);
+    }
     updateElements();
   }
 
