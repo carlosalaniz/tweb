@@ -358,14 +358,10 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           const headerName = document.createElement('span');
           headerName.classList.add('code-header-name');
           headerName.append(languageName || i18n('CopyCode'));
-          const headerWrapButton = createCodeHeaderButton(
-            'menu',
-            'code-header-toggle-wrap'
-          );
           header.append(
             headerName,
-            headerWrapButton,
-            createCodeHeaderButton('copy_alt', 'code-header-copy')
+            createCodeHeaderButton('menu', 'code-header-toggle-wrap', 'Chat.Code.ToggleWrap'),
+            createCodeHeaderButton('copy_alt', 'code-header-copy', 'Copy')
           );
 
           container.append(header, content);

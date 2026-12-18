@@ -189,10 +189,10 @@ describe('formatting MarkupTooltip layout', () => {
       'carousel'
     ].forEach((icon) => expect(editorExtensionsSource).toContain(`'${icon}'`));
     expect(editorExtensionsSource).toContain(
-      'createCodeHeaderButton(\'copy_alt\', \'code-header-copy\')'
+      'createCodeHeaderButton(\'copy_alt\', \'code-header-copy\', \'Copy\')'
     );
     expect(wrapRichTextSource).toContain(
-      'createCodeHeaderButton(\'copy_alt\', \'code-header-copy\')'
+      'createCodeHeaderButton(\'copy_alt\', \'code-header-copy\', \'Copy\')'
     );
   });
 

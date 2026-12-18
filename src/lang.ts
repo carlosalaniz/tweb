@@ -879,6 +879,7 @@ const lang = {
   'Premium.Promo.Wallpaper.Title': 'Wallpapers for Both Sides',
   'Premium.Promo.Wallpaper.Subtitle': 'Set custom wallpapers for you and your chat partner.',
   'CopyCode': 'copy',
+  'Chat.Code.ToggleWrap': 'Toggle line wrapping',
   'CodeCopied': 'Code copied to clipboard',
   'Giveaway.MaximumSubscribers': {
     'one_value': 'You can select up to %d subscriber',

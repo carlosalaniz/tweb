@@ -85,7 +85,7 @@ export const ChatCodeBlock = CodeBlock.extend({
       const picker = document.createElement('button');
       const pickerLabel = document.createElement('span');
       const pickerArrow = makeIcon('down', 'inline-icon', 'inline-icon-right');
-      const copyButton = createCodeHeaderButton('copy_alt', 'code-header-copy');
+      const copyButton = createCodeHeaderButton('copy_alt', 'code-header-copy', 'Copy');
       const content = document.createElement('div');
       const highlightedContent = document.createElement('code');
       const contentDOM = document.createElement('code');
@@ -105,7 +105,6 @@ export const ChatCodeBlock = CodeBlock.extend({
       );
       picker.append(pickerLabel, pickerArrow);
       copyButton.contentEditable = 'false';
-      copyButton.setAttribute('aria-label', I18n.format('Copy', true));
       copyButton.addEventListener('mousedown', (event) => {
         if(event.button !== 0) return;
         event.preventDefault();
