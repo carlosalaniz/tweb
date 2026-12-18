@@ -12,6 +12,7 @@ import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {IS_MOBILE, IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
 import {logger} from '@lib/logger';
 import VideoPlayer from '@lib/mediaPlayer';
+import type {SubtitleSource} from '@lib/mediaPlayer/subtitleAudio';
 import rootScope from '@lib/rootScope';
 import animationIntersector from '@components/animationIntersector';
 import appMediaPlaybackController, {AppMediaPlaybackController} from '@components/appMediaPlaybackController';
@@ -88,6 +89,7 @@ import getMediaViewerDocumentSize from '@components/mediaViewer/documentSize';
 import getShownVideo from '@components/mediaViewer/shownVideo';
 import createSlideMenu from '@components/mediaViewer/slideMenu';
 import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
+import isSilentVideo from '@appManagers/utils/docs/isSilentVideo';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import assumeType from '@helpers/assumeType';
 import {createRoot, createResource, createEffect, createMemo} from 'solid-js';
@@ -932,7 +934,20 @@ export default class AppMediaViewerBase<
 
     this.rotation -= 90;
     this.applyMoversTransform();
+    this.updateRotationStyle();
     this.updateVideoControlsLock();
+  }
+
+  /** What a layer drawn inside the turned media needs to stand upright on the screen (the video's subtitles) */
+  protected updateRotationStyle() {
+    const video = this.getShownVideo();
+    // The rotate button is there before the video's size is.
+    if(video && !video.videoWidth && this.rotation) {
+      video.addEventListener('loadedmetadata', () => this.updateRotationStyle(), {once: true});
+    }
+    this.wholeDiv.style.setProperty('--media-rotation', `${this.rotation}deg`);
+    this.wholeDiv.style.setProperty('--media-ratio', String(video?.videoWidth / video?.videoHeight || 1));
+    this.wholeDiv.classList.toggle('is-quarter-turned', this.rotation % 180 !== 0);
   }
 
   protected isRotated() {
@@ -2007,6 +2022,9 @@ export default class AppMediaViewerBase<
 
     if(this.tempId === tempId) {
       this.downloadQualityMenuOptions.push(...options);
+      const smallest = filteredEntries.reduce((a, b) => a.bandwidth < b.bandwidth ? a : b);
+      const rendition = altDocs.find((doc) => doc.id === smallest.id);
+      if(rendition?.supportsStreaming && smallest.url) return {url: getDocumentURL(rendition), playlist: smallest.url};
     }
   }
 
@@ -2097,17 +2115,16 @@ export default class AppMediaViewerBase<
       container.replaceChildren();
     }
 
-    let changeQualityOptionsPromise: Promise<void>;
-    if(media._ === 'document')
-      changeQualityOptionsPromise = this.loadQualityLevelsDownloadOptions(media, tempId);
-    else
-      changeQualityOptionsPromise = Promise.resolve(this.removeQualityOptions());
-    changeQualityOptionsPromise = changeQualityOptionsPromise.catch((error) => {
+    const changeQualityOptionsPromise = (isDocument ?
+      this.loadQualityLevelsDownloadOptions(media, tempId) :
+      Promise.resolve(this.removeQualityOptions())
+    ).catch((error) => {
       this.log.warn('failed to load media quality options', error);
     });
 
     if(this.rotation) {
       this.rotation = 0;
+      this.updateRotationStyle();
       this.moversContainer.classList.add('no-transition');
       this.applyMoversTransform();
       void this.moversContainer.offsetLeft; // reflow to commit before the slide/open
@@ -2339,7 +2356,7 @@ export default class AppMediaViewerBase<
           }
         };
 
-        const createPlayer = async() => {
+        const createPlayer = async(subtitleSource?: SubtitleSource | void) => {
           if((media as MyDocument).type === 'gif') {
             return;
           }
@@ -2361,6 +2378,7 @@ export default class AppMediaViewerBase<
           const player = this.videoPlayer = new VideoPlayer({
             videoTimestamps: this.videoTimestamps,
             video,
+            subtitleSource: isDocument && !isSilentVideo(media) ? subtitleSource || video.currentSrc : undefined,
             play,
             streamable: supportsStreaming,
             // * shown while the video's own is unknown (a stream's is Infinity till its metadata)
@@ -2412,6 +2430,8 @@ export default class AppMediaViewerBase<
             useGlobalVolume: 'auto',
             storyboard
           });
+          // Turned while the video was still coming: the ratio could not be read then.
+          if(this.rotation) this.updateRotationStyle();
           this.videoPlayer?.loadQualityLevels();
 
           this.wholeDiv.classList.add('has-video', 'has-video-controls');
@@ -2491,7 +2511,7 @@ export default class AppMediaViewerBase<
         }
 
         const load = async() => {
-          await changeQualityOptionsPromise;
+          const subtitleSource = await changeQualityOptionsPromise;
           if(this.tempId !== tempId) return;
           isHlsStream = this.hasQualityOptions;
 
@@ -2567,7 +2587,7 @@ export default class AppMediaViewerBase<
             if(isLiveStream) {
               createPlayer();
             } else onMediaLoadPromise.then(() => {
-              createPlayer();
+              createPlayer(subtitleSource);
             });
           });
 

@@ -2,11 +2,16 @@
 
 .Container {
   min-width: 12rem !important;
+  max-width: calc(100vw - 2rem);
   overflow: hidden;
 
   &.withScrollable {
     padding-top: 0 !important;
     padding-bottom: 0 !important;
+
+    &.singleChoice {
+      width: 16.25rem;
+    }
   }
 }
 
@@ -23,11 +28,12 @@
   padding: inherit;
   position: relative;
 
-  --aditional-height: 18px;
-  height: calc(32px * var(--max-visible-items, 8) + var(--aditional-height, 18px));
+  height: calc(32px * var(--max-visible-items) + 18px);
+  max-height: calc(100dvh - 2rem);
 
-  &.mobile {
-    --aditional-height: 0px;
+  &.withInput {
+    height: calc(32px * var(--max-visible-items));
+    max-height: calc(100dvh - 4.25rem);
   }
 }
 
@@ -118,10 +124,6 @@
   }
 }
 
-.Hidden {
-  display: none;
-}
-
 .Item {
   &.selected {
     background-color: var(--light-secondary-text-color);
@@ -136,6 +138,8 @@
 
     &Text {
       --custom-emoji-size: 1.25em;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     &Enter {

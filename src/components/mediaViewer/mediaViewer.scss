@@ -497,6 +497,31 @@ $inactive-opacity: .4;
   }
 
   &-whole {
+    // The viewer turns the video, not the screen: the captions stay upright over it. In full
+    // screen the player is drawn outside the turned container, as it is.
+    .ckin__player:not(.ckin__fullscreen) > .ckin__subtitle-layer {
+      rotate: calc(var(--media-rotation, 0deg) * -1);
+
+      // With the turn it undoes, so that what is measured on the way stands upright too.
+      @include animation-level(2) {
+        transition: rotate var(--open-duration);
+      }
+    }
+
+    .no-transition .ckin__subtitle-layer {
+      transition: none;
+    }
+
+    &.is-quarter-turned .ckin__player:not(.ckin__fullscreen) > .ckin__subtitle-layer {
+      inset: auto;
+      top: 50%;
+      left: 50%;
+      translate: -50% -50%;
+      // The player's own width (its container) and height, swapped.
+      width: calc(100cqw / var(--media-ratio));
+      height: 100cqw;
+    }
+
     --mv-panel-background-handhelds: rgba(0, 0, 0, 0.5);
     --open-duration: .2s;
     --move-duration: .35s;
@@ -533,6 +558,10 @@ $inactive-opacity: .4;
     }
 
     @include respond-to(handhelds) {
+      &.has-media-caption {
+        --subtitle-caption-space: 7rem;
+      }
+
       .btn-menu-toggle:not(.playback-rate) {
         color: #fff;
         opacity: 1;

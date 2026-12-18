@@ -5,6 +5,7 @@
  */
 
 import type {TinyAsrEvent, TinyAsrWord} from '@lib/dictation/tinyasr/events';
+import type {ThreadPool} from '@lib/dictation/tinyasr/threadControl';
 
 /** C APIs of the two wasm modules. Memory may grow on any call, so a view of it is taken anew after each one; a JSON string a call returns belongs to the object until its next call, so it is decoded at once. The threaded builds import shared memory: a SharedArrayBuffer, which TextDecoder does not take, so strings are copied out first. */
 
@@ -29,21 +30,19 @@ export type TinyAsrExports = {
   tinyasr_file_lang(file: Pointer): Pointer,
   tinyasr_file_next(file: Pointer): Pointer,
   tinyasr_file_free(file: Pointer): void,
-  tinyasr_web_parallel_for?(): Pointer,
-  tinyasr_web_task?(task: Pointer, ctx: Pointer, i: number): void,
-  __stack_pointer?: WebAssembly.Global,
-  __tls_size?: WebAssembly.Global,
-  __wasm_init_tls?(tls: Pointer): void
+  tinyasr_web_parallel_for?(): Pointer
 };
 
 type TinyLidExports = {
-  memory: WebAssembly.Memory,
+  memory?: WebAssembly.Memory,
   tinylid_alloc(n: number): Pointer,
   tinylid_dealloc(p: Pointer, n: number): void,
   tinylid_load(model: Pointer, length: number): Pointer,
   tinylid_num_languages(model: Pointer): number,
   tinylid_language(model: Pointer, i: number): Pointer,
   tinylid_predict(model: Pointer, audio: Pointer, n: number, sampleRate: number, exact: number, probs: Pointer): number,
+  tinylid_predict_parallel: TinyLidExports['tinylid_predict'],
+  tinylid_web_set_threads?(model: Pointer, threads: number): void,
   tinylid_restrict(model: Pointer, probs: Pointer, langs: Pointer, out: Pointer): number
 };
 
@@ -66,19 +65,14 @@ type Allocation = {p: Pointer, n: number};
 export class TinyAsrWasm {
   public readonly exports: TinyAsrExports;
   public readonly memory: WebAssembly.Memory;
-  private parallelFor: {threads: number};
 
-  constructor(instance: WebAssembly.Instance, memory?: WebAssembly.Memory) {
+  constructor(instance: WebAssembly.Instance, memory?: WebAssembly.Memory, private threads = 1) {
     this.exports = instance.exports as unknown as TinyAsrExports;
     this.memory = memory || this.exports.memory;
     const version = this.exports.tinyasr_version();
     if(version !== TINYASR_API_VERSION) {
       throw new Error(`tinyasr ${version}, the glue speaks ${TINYASR_API_VERSION}`);
     }
-  }
-
-  public useThreads(threads: number) {
-    this.parallelFor = {threads};
   }
 
   public alloc(n: number): Allocation {
@@ -95,8 +89,10 @@ export class TinyAsrWasm {
     return new Uint8Array(this.memory.buffer, allocation.p, allocation.n);
   }
 
-  private cString(text: string) {
-    const encoded = textEncoder.encode(text + '\0');
+  private languageTag(language: string) {
+    // An empty filter lets TinyASR try every language; a comma makes it try several on each pass.
+    if(!language || language.includes(',') || language.includes('\0')) throw new Error('tinyasr needs one language');
+    const encoded = textEncoder.encode(language + '\0');
     const allocation = this.alloc(encoded.length);
     this.view(allocation).set(encoded);
     return allocation;
@@ -119,8 +115,8 @@ export class TinyAsrWasm {
         throw new Error(readCString(this.memory, err.p) || 'tinyasr could not load the model');
       }
 
-      if(this.parallelFor && this.parallelFor.threads > 1) {
-        this.exports.tinyasr_set_parallel_for(models, this.exports.tinyasr_web_parallel_for(), 0, this.parallelFor.threads);
+      if(this.threads > 1) {
+        this.exports.tinyasr_set_parallel_for(models, this.exports.tinyasr_web_parallel_for(), 0, this.threads);
       }
 
       return models;
@@ -145,17 +141,14 @@ export class TinyAsrWasm {
     this.exports.tinyasr_free(models);
   }
 
-  /** One language forces it; several are tried in every full-context pass. `beam` 0: tinyasr's default (4). */
-  public newSession(models: Pointer, languages: string[], startLanguage?: string, beam = 0, lowCpu = false): Pointer {
-    const langs = this.cString(languages.join(','));
-    const start = startLanguage ? this.cString(startLanguage) : undefined;
+  public newSession(models: Pointer, language: string, beam = 0, lowCpu = false): Pointer {
+    const tag = this.languageTag(language);
     try {
-      const session = this.exports.tinyasr_session_new(models, langs.p, start ? start.p : 0, this.exports.tinyasr_clock(), beam, lowCpu ? 1 : 0);
+      const session = this.exports.tinyasr_session_new(models, tag.p, tag.p, this.exports.tinyasr_clock(), beam, lowCpu ? 1 : 0);
       if(!session) throw new Error('tinyasr could not start a session');
       return session;
     } finally {
-      this.free(langs);
-      this.free(start);
+      this.free(tag);
     }
   }
 
@@ -179,17 +172,18 @@ export class TinyAsrWasm {
   }
 
   /** `beam` 0: tinyasr's default (4); 1: greedy. `freeFile` when done. */
-  public newFile(models: Pointer, pcm: Float32Array, languages: string[], beam = 0): Pointer {
-    const audio = this.alloc(Math.max(1, pcm.length) * 4);
-    const langs = this.cString(languages.join(','));
+  public newFile(models: Pointer, pcm: Float32Array, language: string, beam = 0): Pointer {
+    const tag = this.languageTag(language);
+    let audio: Allocation;
     try {
+      audio = this.alloc(Math.max(1, pcm.length) * 4);
       new Float32Array(this.memory.buffer, audio.p, pcm.length).set(pcm);
-      const file = this.exports.tinyasr_file_new(models, audio.p, pcm.length, langs.p, beam);
+      const file = this.exports.tinyasr_file_new(models, audio.p, pcm.length, tag.p, beam);
       if(!file) throw new Error('tinyasr could not start a file');
       return file;
     } finally {
       this.free(audio);
-      this.free(langs);
+      this.free(tag);
     }
   }
 
@@ -209,25 +203,34 @@ export class TinyAsrWasm {
 
 export class TinyLidWasm {
   private exports: TinyLidExports;
+  private memory: WebAssembly.Memory;
   private model: Pointer;
   public readonly languages: string[] = [];
 
-  constructor(instance: WebAssembly.Instance, model: Uint8Array) {
+  constructor(instance: WebAssembly.Instance, model: Uint8Array, private pool?: ThreadPool) {
     this.exports = instance.exports as unknown as TinyLidExports;
+    this.memory = pool?.memory ?? this.exports.memory;
     const allocation = this.exports.tinylid_alloc(model.length);
-    new Uint8Array(this.exports.memory.buffer, allocation, model.length).set(model);
+    if(!allocation) throw new Error('tinylid: no memory for the model');
+    new Uint8Array(this.memory.buffer, allocation, model.length).set(model);
     this.model = this.exports.tinylid_load(allocation, model.length);
     this.exports.tinylid_dealloc(allocation, model.length);
     if(!this.model) throw new Error('tinylid could not load its model');
+    if(pool) this.exports.tinylid_web_set_threads(this.model, pool.threads);
 
     const count = this.exports.tinylid_num_languages(this.model);
     for(let i = 0; i < count; ++i) {
-      this.languages.push(readCString(this.exports.memory, this.exports.tinylid_language(this.model, i)));
+      this.languages.push(readCString(this.memory, this.exports.tinylid_language(this.model, i)));
     }
   }
 
   public static async instantiate(module: WebAssembly.Module, model: Uint8Array) {
     return new TinyLidWasm(await WebAssembly.instantiate(module, {}), model);
+  }
+
+  public stopThreads() {
+    this.pool?.terminate();
+    this.pool = undefined;
   }
 
   /** `allowed` (base codes): any other language gives its probability to its likeliest close allowed one (Ukrainian with only Russian: Russian), else to "other". */
@@ -238,14 +241,17 @@ export class TinyLidWasm {
     const encoded = allowed?.length ? textEncoder.encode(allowed.join(',') + '\0') : undefined;
     const langs = encoded ? this.exports.tinylid_alloc(encoded.length) : 0;
     try {
-      new Float32Array(this.exports.memory.buffer, audio, pcm.length).set(pcm);
-      if(this.exports.tinylid_predict(this.model, audio, pcm.length, sampleRate, 0, probs) !== 0) return null;
+      if(!audio || !probs || (encoded && !langs)) return null;
+      new Float32Array(this.memory.buffer, audio, pcm.length).set(pcm);
+      // On 1–2 s probes the cost of waking helpers can exceed the work they save.
+      const predict = this.pool && pcm.length > 2 * sampleRate ? this.exports.tinylid_predict_parallel : this.exports.tinylid_predict;
+      if(predict(this.model, audio, pcm.length, sampleRate, 0, probs) !== 0) return null;
       if(encoded) {
-        new Uint8Array(this.exports.memory.buffer, langs, encoded.length).set(encoded);
+        new Uint8Array(this.memory.buffer, langs, encoded.length).set(encoded);
         if(this.exports.tinylid_restrict(this.model, probs, langs, probs) !== 0) return null;
       }
 
-      const values = new Float32Array(this.exports.memory.buffer, probs, count);
+      const values = new Float32Array(this.memory.buffer, probs, count);
       return new Map(this.languages.map((lang, i) => [lang, values[i]]));
     } finally {
       this.exports.tinylid_dealloc(audio, pcm.length * 4);

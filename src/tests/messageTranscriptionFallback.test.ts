@@ -39,7 +39,7 @@ vi.mock('@lib/accounts/getCurrentAccount', () => ({getManagersSession: () => ({a
 
 import {setTinyAsrCatalog} from '@lib/dictation/tinyasr/catalog';
 import {planFileTranscription} from '@lib/dictation/messageTranscription';
-import {planAutomaticDictation} from '@lib/dictation/dictationEngine';
+import {planAutomaticDictation, planChosenDictation} from '@lib/dictation/dictationEngine';
 import {selectDictationLanguage, setDictationAutoDetect, setDictationLanguageEnabled} from '@lib/dictation/dictationPreferences';
 
 const entry = (id: string, documentId: string) => ({documentId, languages: [id], bytes: 1, version: 0});
@@ -110,6 +110,28 @@ describe('Auto-Detect for an English person with packs of other languages', () =
     expect(plan.modelIds).toEqual(['en-ru-uk']);
   });
 
+  test('a video can force one language of a multilingual pack or detect it without changing dictation', async() => {
+    selectDictationLanguage('fr');
+    const fixed = await planFileTranscription('uk');
+    expect(fixed.languages).toEqual(['uk']);
+    expect(fixed.modelId).toBe('en-ru-uk');
+    expect(fixed.lid).toBeUndefined();
+    expect((await planFileTranscription('')).lid.candidates).toEqual(['en']);
+    expect((await planFileTranscription()).languages).toEqual(['fr']);
+  });
+
+  test('two languages picked in one pack: detect only between them and default to the preferred one', async() => {
+    device.candidates = ['uk-UA'];
+    selectDictationLanguage('ru');
+    setDictationLanguageEnabled('uk', true, ['ru']);
+    const expected = {
+      languages: ['uk', 'ru'],
+      lid: {modelIds: ['en-ru-uk'], allowed: ['uk', 'ru']}
+    };
+    expect(await planFileTranscription()).toMatchObject(expected);
+    expect(await planChosenDictation(['ru', 'uk'], device.candidates)).toMatchObject(expected);
+  });
+
   test('a voice message with several packs: the pack it starts in is the last-heard language\'s, carried apart from the candidates', async() => {
     device.spoken = 'fr';
     const plan = await planFileTranscription();
@@ -127,6 +149,15 @@ describe('Auto-Detect for an English person with packs of other languages', () =
 });
 
 describe('Auto-Detect off, the languages switched on taking several packs', () => {
+  test('live dictation follows locale priority and detects across installed packs, only among the picks', async() => {
+    device.installed = ['en', 'fr'];
+    expect(await planChosenDictation(['en', 'de', 'fr'], ['fr-FR', 'en-US'])).toMatchObject({
+      lang: 'fr',
+      languages: ['fr', 'en'],
+      lid: {modelIds: ['fr', 'en'], allowed: ['fr', 'en']}
+    });
+  });
+
   test('a voice message starts in the person\'s own language\'s pack, not the first switched on; the others stay candidates', async() => {
     device.installed = ['en', 'fr'];
     device.candidates = ['fr-FR'];

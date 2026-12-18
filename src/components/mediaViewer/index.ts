@@ -488,6 +488,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
     setInnerHTML(this.content.caption.firstElementChild, html);
     this.content.caption.classList.toggle('hide', !hasCaption);
+    this.wholeDiv.classList.toggle('has-media-caption', hasCaption);
   }
 
   private removeTimestamps() {

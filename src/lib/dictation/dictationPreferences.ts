@@ -5,6 +5,7 @@
  */
 
 import {getInstalledTinyAsrModels, getTinyAsrBases, getTinyAsrVariants} from '@lib/dictation/tinyasr';
+import {ACCURACY_KEY, type RecognitionAccuracy} from '@lib/dictation/tinyasr/accuracy';
 import {getBaseLanguage, getLocaleVariant, toPackTag} from '@lib/dictation/tinyasr/catalog';
 import {readStoredChoice, readStoredText, storeChoice} from '@helpers/storedChoice';
 import createChangeListeners from '@helpers/createChangeListeners';
@@ -21,13 +22,18 @@ const changes = createChangeListeners();
 const changed = changes.notify;
 
 const isPreferenceKey = (key: string) => key === null ||
-  [AUTO_DETECT_KEY, LANGUAGES_KEY, LIVE_TEXT_KEY, TRANSCRIPTION_KEY].includes(key) ||
+  [AUTO_DETECT_KEY, LANGUAGES_KEY, LIVE_TEXT_KEY, TRANSCRIPTION_KEY, ACCURACY_KEY].includes(key) ||
   key.startsWith(VARIANT_KEY);
 hotListen(import.meta.hot, window, 'storage', (event: StorageEvent) => {
   if(isPreferenceKey(event.key)) changed();
 });
 
 export const onDictationPreferencesChange = changes.subscribe;
+
+export function setRecognitionAccuracy(accuracy: RecognitionAccuracy) {
+  storeChoice(ACCURACY_KEY, accuracy);
+  changed();
+}
 
 export function isDictationAutoDetect() {
   return readStoredChoice(AUTO_DETECT_KEY, ['0', '1'], '1') === '1';

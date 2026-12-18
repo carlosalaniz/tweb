@@ -19,6 +19,7 @@ import {
 } from '@lib/dictation/dictationPreferences';
 import {downloadDictationModel, getDictationModelDownload} from '@lib/dictation/modelDownloads';
 import {getDictationLanguageName, getVariantFullName, getVariantName} from '@components/chat/dictation/languageNames';
+import {orderSpeechLanguages, speechLanguageFlag} from '@components/sidebarLeft/tabs/speechLanguages';
 
 vi.mock('@lib/dictation/tinyasr', async() => {
   const {makeTinyAsrVariants} = await import('@/tests/helpers/tinyAsrVariants');
@@ -117,9 +118,29 @@ describe('dictation: the preferences', () => {
   });
 });
 
-describe('dictation: the names of languages and their variants', () => {
+describe('dictation: the languages and their variants', () => {
   beforeAll(() => {
     installLocalStrings();
+  });
+
+  test('phone, app, browser and keyboard languages come first once, then the remaining languages in catalog order', () => {
+    const bases = ['en', 'ru', 'uk', 'fr', 'de', 'no', 'es', 'it'];
+    expect(orderSpeechLanguages(bases, 'UA', ['de', 'nn-NO', 'de-AT', 'hi', 'uk-UA'], 'fr'))
+    .toEqual(['uk', 'de', 'no', 'fr', 'en', 'ru', 'es', 'it']);
+    expect(orderSpeechLanguages(bases, undefined, ['es-MX', 'es-ES']))
+    .toEqual(['es', 'en', 'ru', 'uk', 'fr', 'de', 'no', 'it']);
+    expect(orderSpeechLanguages(['en', 'kk', 'ru'], 'KZ', ['en', 'ru']))
+    .toEqual(['ru', 'kk', 'en']);
+  });
+
+  test('a regional or dialect flag takes precedence over the language flag, a script alone does not', () => {
+    expect(speechLanguageFlag('ar')).toBe('🇸🇦');
+    expect(speechLanguageFlag('ar-EG')).toBe('🇪🇬');
+    expect(speechLanguageFlag('ar-Gulf')).toBe('🇦🇪');
+    expect(speechLanguageFlag('ar-Levantine')).toBe('🇱🇧');
+    expect(speechLanguageFlag('pt_BR')).toBe('🇧🇷');
+    expect(speechLanguageFlag('uz-Latin-Russian')).toBe('🇺🇿');
+    expect(speechLanguageFlag('zzz')).toBeUndefined();
   });
 
   test('standard subtags by the browser\'s names, tinyasr\'s own by their keys, the rest as written', () => {

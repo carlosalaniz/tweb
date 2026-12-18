@@ -38,14 +38,21 @@ export type TinyAsrStartOptions = {
   lid?: {modelIds: string[], candidates: string[], allowed?: string[]}
 };
 
+export type TinyAsrBeam = 1 | 2 | 4;
+export type TinyAsrDecodeOptions = TinyAsrStartOptions & {beam?: TinyAsrBeam, previousLanguage?: string};
+
+export function initialFileBeam(threads: number): TinyAsrBeam {
+  return threads > 1 ? 2 : 1;
+}
+
 export type PageToWorker =
-  {type: 'start', id: number, options: TinyAsrStartOptions, audio: MessagePort, keepHeard?: boolean, lidPending?: boolean} |
+  {type: 'start', id: number, options: TinyAsrDecodeOptions, audio: MessagePort, keepHeard?: boolean, lidPending?: boolean} |
   {type: 'lidArrived', id: number, ok: boolean} |
   {type: 'finish', id: number} |
   {type: 'setLanguage', id: number, modelId: string, languages: string[]} |
   {type: 'abort', id: number} |
   // The first run on a worker sends PCM. Restarts reuse it by key until fileRelease.
-  {type: 'file', id: number, options: TinyAsrStartOptions, key: number, pcm?: Float32Array} |
+  {type: 'file', id: number, options: TinyAsrDecodeOptions, key: number, pcm?: Float32Array} |
   {type: 'fileRelease', key: number} |
   {type: 'warm', modelId?: string, lid?: boolean};
 
@@ -55,14 +62,14 @@ export type EngineConnected = {type: 'connected'};
 export type TinyAsrFileFailure = 'no-speech' | 'unsupported-language' | 'model' | 'engine';
 
 export type WorkerToPage =
-  {type: 'ready', id: number} |
+  {type: 'ready', id: number, autoBeam?: TinyAsrBeam} |
   {type: 'events', id: number, events: TinyAsrEvent[]} |
   {type: 'progress', id: number} |
   // a call that blocks the worker starts: no word can come until it ends, so the silence deadline does not count meanwhile
-  {type: 'busy', id: number} |
+  {type: 'busy', id: number, autoBeam?: TinyAsrBeam} |
   {type: 'language', id: number, lang: string} |
-  {type: 'finished', id: number} |
+  {type: 'finished', id: number, confirmedLanguage?: string} |
   {type: 'error', id: number, error: 'model' | 'engine', message: string} |
   {type: 'fileWords', id: number, words: TinyAsrWord[]} |
-  {type: 'fileDone', id: number, language: string} |
+  {type: 'fileDone', id: number, language: string, autoBeam?: TinyAsrBeam} |
   {type: 'fileError', id: number, error: TinyAsrFileFailure, message: string};

@@ -2,9 +2,26 @@
 
 .title {
   display: flex;
-  align-items: baseline;
-  gap: .5rem;
+  align-items: center;
+  gap: .375rem;
   min-width: 0;
+}
+
+.flag {
+  display: grid;
+  place-items: center;
+  flex: 0 0 1.25rem;
+  font-size: 1.25rem;
+  line-height: 1;
+
+  > :global(.emoji) {
+    grid-area: 1 / 1;
+  }
+
+  :global(.emoji-image) {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
 }
 
 .name {
@@ -26,7 +43,8 @@
   display: inline-flex;
   gap: .125rem;
   flex: 0 1000 auto;
-  min-width: 0;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
 }
 
 .variantName {

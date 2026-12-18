@@ -9,16 +9,16 @@
 import createSerializedQueue, {type SerializedQueue} from '@helpers/createSerializedQueue';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import pauseFor from '@helpers/schedulers/pause';
-import {getTinyAsrDecoding, instantiateTinyAsr, TINYASR_FILE_BEAM, type LoadedTinyAsr} from '@lib/dictation/tinyasr/builds';
+import {getTinyAsrDecoding, instantiateTinyAsr, nextFileBeam, type LoadedTinyAsr} from '@lib/dictation/tinyasr/builds';
 import {
   getBaseLanguage,
   getLineLanguages,
-  resolveModelLanguages,
+  resolveModelLanguage,
   servesBase,
   TINYASR_VAD
 } from '@lib/dictation/tinyasr/catalog';
 import {shiftWordTimes, type TinyAsrEvent, type TinyAsrWord} from '@lib/dictation/tinyasr/events';
-import {decideFileLanguage, getFileLidSpeech, LID_MIN_FINAL_SECONDS} from '@lib/dictation/tinyasr/languageId';
+import {detectFileLanguage} from '@lib/dictation/tinyasr/languageId';
 import {createLidHost, type EngineToLid, type LidToEngine} from '@lib/dictation/tinyasr/lidHost';
 import {getServingDocument} from '@lib/dictation/tinyasr/modelStore';
 import type {
@@ -26,12 +26,13 @@ import type {
   EngineConnected,
   PageToWorker,
   TinyAsrFileFailure,
-  TinyAsrStartOptions,
+  TinyAsrBeam,
+  TinyAsrDecodeOptions,
   WorkerToPage,
   WorkerToWorklet,
   WorkletToWorker
 } from '@lib/dictation/tinyasr/protocol';
-import {MAX_HEARD_SAMPLES} from '@lib/dictation/tinyasr/protocol';
+import {initialFileBeam, MAX_HEARD_SAMPLES} from '@lib/dictation/tinyasr/protocol';
 import {concatPcm, TINYASR_SAMPLE_RATE} from '@lib/dictation/tinyasr/resampler';
 import {
   asModelError,
@@ -52,13 +53,13 @@ class FileFailure extends Error {
 
 type Session = {
   id: number,
-  options: TinyAsrStartOptions,
+  options: TinyAsrDecodeOptions,
   audio: MessagePort,
   queue: SerializedQueue,
   handle?: number,
   model?: LoadedModel,
   models?: number,
-  tags?: string[],
+  tag?: string,
   inbox: WorkletToWorker[],
   draining: boolean,
   lidRun?: number,
@@ -132,7 +133,8 @@ function getVad() {
 let lidHost: {post(message: EngineToLid, transfer?: Transferable[]): void, worker?: Worker};
 let lidRuns = 0;
 const lidSessions = new Map<number, Session>();
-const lidFinals = new Map<number, (lang?: string) => void>();
+type LidFinal = Extract<LidToEngine, {type: 'final'}>;
+const lidFinals = new Map<number, (answer?: LidFinal) => void>();
 const lidPredictions = new Map<number, (probabilities?: Map<string, number>) => void>();
 
 function getLidHost() {
@@ -167,7 +169,7 @@ function getLocalLidHost() {
 
 function onLid(message: LidToEngine) {
   if(message.type === 'final') {
-    lidFinals.get(message.run)?.(message.lang);
+    lidFinals.get(message.run)?.(message);
     lidFinals.delete(message.run);
     return;
   }
@@ -251,7 +253,7 @@ function askLid<T>(answers: Map<number, (answer?: T) => void>, run: number, mess
 
 function lidFinal(session: Session) {
   const run = session.lidRun;
-  return askLid<string>(lidFinals, run, {type: 'finish', run}, LID_FINAL_WAIT);
+  return askLid(lidFinals, run, {type: 'finish', run}, LID_FINAL_WAIT);
 }
 
 function lidPredict(speech: Float32Array, allowed: string[]) {
@@ -396,16 +398,17 @@ async function startRecognizer(session: Session, modelId: string, requested: str
   const {models, languages} = await model.promise;
   if(session.done) return;
   const loaded = await getLoadedAsr();
-  const tags = resolveModelLanguages(languages, requested);
   advanceTimeline(session);
-  session.handle = newRecognizer(loaded, models, tags);
   session.models = models;
-  session.tags = tags;
+  session.tag = resolveModelLanguage(languages, requested);
+  return newRecognizer(loaded, session);
 }
 
-function newRecognizer({asr, threads}: LoadedTinyAsr, models: number, tags: string[]) {
+function newRecognizer({asr, threads}: LoadedTinyAsr, session: Session) {
+  const {models, tag, options} = session;
   const {beam, lowCpu} = getTinyAsrDecoding(threads);
-  return asr.newSession(models, tags, tags[0], beam, lowCpu);
+  session.handle = asr.newSession(models, tag, options.beam ?? beam, lowCpu);
+  return options.beam ? undefined : beam;
 }
 
 function dropRecognizer(session: Session) {
@@ -489,7 +492,7 @@ async function finalize(session: Session, collect?: TinyAsrEvent[]) {
   session.handle = undefined;
   asr.freeSession(handle);
   advanceTimeline(session);
-  session.handle = newRecognizer(loaded, session.models, session.tags);
+  newRecognizer(loaded, session);
   deliver(session, events, collect);
 }
 
@@ -580,7 +583,7 @@ async function decide(session: Session, lang: string) {
   toPageOf(session, {type: 'language', id: session.id, lang});
   const modelId = routeOf(session, lang) || session.options.modelId;
   const tag = tagOf(session.options.languages, lang);
-  if(session.handle && session.model?.id === modelId && session.tags.length === 1 && getBaseLanguage(session.tags[0]) === lang) {
+  if(session.handle && session.model?.id === modelId && getBaseLanguage(session.tag) === lang) {
     return;
   }
 
@@ -686,9 +689,11 @@ function close(session: Session) {
 
 async function finish(session: Session) {
   if(session.done) return;
-  // no sure verdict while it listened: one on all of it (a short phrase cannot wait for more), as Android's stop does
+  let confirmedLanguage: string;
   if(session.lidRun) {
-    const lang = (await lidFinal(session)) ?? session.verdict;
+    const final = await lidFinal(session);
+    const lang = final?.lang ?? session.verdict;
+    confirmedLanguage = final?.confirmedLanguage;
     endLid(session);
     if(lang && !session.done) await decide(session, lang);
   }
@@ -700,7 +705,7 @@ async function finish(session: Session) {
   }
 
   close(session);
-  toPageOf(session, {type: 'finished', id: session.id});
+  toPageOf(session, {type: 'finished', id: session.id, confirmedLanguage});
 }
 
 function fail(session: Session, err: unknown) {
@@ -723,15 +728,9 @@ async function start(session: Session) {
   const {options} = session;
   const lid = options.lid;
   const allowed = lid && (lid.allowed?.length ? lid.allowed : lid.candidates);
-  if(allowed?.length > 1) {
-    const first = options.languages[0];
-    if(!session.lidFailed) startLid(session, getBaseLanguage(first), allowed);
-    await startRecognizer(session, options.modelId, [first]);
-  } else {
-    await startRecognizer(session, options.modelId, options.languages);
-  }
-
-  if(!session.done) toPageOf(session, {type: 'ready', id: session.id});
+  if(allowed?.length > 1 && !session.lidFailed) startLid(session, getBaseLanguage(options.languages[0]), allowed);
+  const autoBeam = await startRecognizer(session, options.modelId, options.languages);
+  if(!session.done) toPageOf(session, {type: 'ready', id: session.id, autoBeam});
 }
 
 function warm(modelId?: string, withLid?: boolean) {
@@ -753,32 +752,34 @@ type FileJob = {
 
 const files = new Map<number, FileJob>();
 const fileAudio = new Map<number, Float32Array>();
+let autoFileBeam: TinyAsrBeam;
 
-async function routeFile(job: FileJob, options: TinyAsrStartOptions, pcm: Float32Array) {
-  const {lid} = options;
-  if(!lid) return {modelId: options.modelId, languages: options.languages};
-  const {speech, seconds} = getFileLidSpeech(pcm);
-  let probabilities: Map<string, number>;
-  if(seconds >= LID_MIN_FINAL_SECONDS) {
-    probabilities = await lidPredict(speech, lid.allowed?.length ? lid.allowed : lid.candidates);
-  }
-
-  const decision = decideFileLanguage(probabilities, seconds, (lang) => !!routeAmong(lid.modelIds, lang));
+async function routeFile(job: FileJob, options: TinyAsrDecodeOptions, pcm: Float32Array) {
+  const {lid, previousLanguage} = options;
+  if(!lid) return options;
+  const allowed = lid.allowed?.length ? lid.allowed : lid.candidates;
+  const routes = (lang: string) => allowed.includes(lang) && !!routeAmong(lid.modelIds, lang);
+  const predict = (audio: Float32Array) => job.cancelled ? undefined : lidPredict(audio, allowed);
+  const decision = await detectFileLanguage(pcm, predict, routes, previousLanguage);
   if(decision.route === 'none') throw new FileFailure('unsupported-language', decision.lang);
-  if(decision.route === 'default') return {modelId: options.modelId, languages: options.languages};
-  toPage({type: 'language', id: job.id, lang: decision.lang});
-  return {modelId: routeAmong(lid.modelIds, decision.lang), languages: [tagOf(options.languages, decision.lang)]};
+  if(decision.route === 'default') return options;
+  const {lang} = decision;
+  if(decision.confirmed) toPage({type: 'language', id: job.id, lang});
+  return {modelId: routeAmong(lid.modelIds, lang), languages: [tagOf(options.languages, lang)]};
 }
 
-async function recognizeFile(job: FileJob, options: TinyAsrStartOptions, pcm: Float32Array) {
+async function recognizeFile(job: FileJob, options: TinyAsrDecodeOptions, pcm: Float32Array) {
   const route = await routeFile(job, options, pcm);
   if(job.cancelled) return;
   const model = job.model = await acquireModel(route.modelId);
   const {models, languages} = await model.promise;
-  const asr = await getAsr();
+  const {asr, threads} = await getLoadedAsr();
   if(job.cancelled) return;
-  toPage({type: 'busy', id: job.id});
-  const file = asr.newFile(models, pcm, resolveModelLanguages(languages, route.languages), TINYASR_FILE_BEAM);
+  const beam = options.beam ?? autoFileBeam ?? initialFileBeam(threads);
+  toPage({type: 'busy', id: job.id, autoBeam: options.beam ? undefined : beam});
+  const started = performance.now();
+  const nextBeam = () => nextFileBeam(beam, pcm.length / TINYASR_SAMPLE_RATE, (performance.now() - started) / 1000);
+  const file = asr.newFile(models, pcm, resolveModelLanguage(languages, route.languages), beam);
   let spoken = false;
   try {
     for(;;) {
@@ -794,17 +795,23 @@ async function recognizeFile(job: FileJob, options: TinyAsrStartOptions, pcm: Fl
       }
 
       await pauseFor(0);
-      if(job.cancelled) return;
+      if(job.cancelled) {
+        // Subtitles drop a file that playback has outrun. What it cost so far is the least it would
+        // have cost whole: enough to lower the beam for the next one, never to raise it.
+        if(!options.beam) autoFileBeam = Math.min(beam, nextBeam()) as TinyAsrBeam;
+        return;
+      }
     }
 
     if(!spoken) throw new FileFailure('no-speech');
-    toPage({type: 'fileDone', id: job.id, language: asr.fileLanguage(file)});
+    if(!options.beam) autoFileBeam = nextBeam();
+    toPage({type: 'fileDone', id: job.id, language: asr.fileLanguage(file), autoBeam: options.beam ? undefined : autoFileBeam});
   } finally {
     asr.freeFile(file);
   }
 }
 
-function startFile(id: number, options: TinyAsrStartOptions, pcm: Float32Array) {
+function startFile(id: number, options: TinyAsrDecodeOptions, pcm: Float32Array) {
   const job: FileJob = {id, cancelled: false};
   files.set(id, job);
   recognizeFile(job, options, pcm).catch((err) => {

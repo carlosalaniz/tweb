@@ -8,6 +8,7 @@ import ListenerSetter, {Listener} from '@helpers/listenerSetter';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import ControlsHover from '@helpers/dom/controlsHover';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import {addFullScreenListener, cancelFullScreen, exitNativeVideoFullscreen, getFullScreenElement, isFullScreen, requestFullScreen} from '@helpers/dom/fullScreen';
 import {isClientPipOpen} from '@components/clientPip';
 import {toastNew} from '@components/toast';
@@ -28,6 +29,7 @@ import Icon from '@components/icon';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
 import {i18n} from '@lib/langPack';
 import iconButtonLabel from '@helpers/dom/iconButtonLabel';
+import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {numberThousandSplitterForWatching} from '@helpers/number/numberThousandSplitter';
 import createCanvasStream from '@helpers/canvas/createCanvasStream';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
@@ -38,6 +40,8 @@ import {VideoTimestamp} from '@components/mediaViewer/base';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import keepLeftToRight from '@helpers/dom/keepLeftToRight';
 import {Accessor, createSignal, Setter} from 'solid-js';
+import {createSubtitlesButton} from '@lib/mediaPlayer/subtitlesButton';
+import type {SubtitleSource} from '@lib/mediaPlayer/subtitleAudio';
 
 import {createQualityLevelsSwitchButton} from './qualityLevelsSwitchButton';
 import {createPlaybackRateButton} from './playbackRateButton';
@@ -55,6 +59,7 @@ export default class VideoPlayer extends ControlsHover {
   protected listenerSetter: ListenerSetter;
 
   protected playbackRateButton: ReturnType<typeof createPlaybackRateButton>;
+  private subtitlesButton: ReturnType<typeof createSubtitlesButton>;
   protected speedDragHandler: ReturnType<typeof createSpeedDragHandler>;
   protected qualityLevelsButton: ReturnType<typeof createQualityLevelsSwitchButton>;
   protected preview: ReturnType<typeof createPreview>;
@@ -103,6 +108,7 @@ export default class VideoPlayer extends ControlsHover {
 
   constructor({
     video,
+    subtitleSource,
     container,
     play = false,
     streamable = false,
@@ -124,6 +130,7 @@ export default class VideoPlayer extends ControlsHover {
     storyboard
   }: {
     video: HTMLVideoElement,
+    subtitleSource?: SubtitleSource,
     container?: HTMLElement,
     play?: boolean,
     streamable?: boolean,
@@ -189,6 +196,7 @@ export default class VideoPlayer extends ControlsHover {
         if(this.video.paused || this.volumeSelector?.mousedown || this.progress?.mousedown) return false;
         if(this.playbackRateButton?.controls.isMenuOpen()) return false;
         if(this.qualityLevelsButton?.controls.isMenuOpen()) return false;
+        if(this.subtitlesButton?.element.classList.contains('menu-open')) return false;
 
         return true;
       },
@@ -207,7 +215,7 @@ export default class VideoPlayer extends ControlsHover {
 
     this.skin = 'default';
 
-    this.stylePlayer(duration);
+    this.stylePlayer(duration, subtitleSource);
 
     if(this.skin === 'default' && !live) {
       const controls = this.controls = this.wrapper.querySelector('.default__controls.ckin__controls') as HTMLDivElement;
@@ -309,8 +317,10 @@ export default class VideoPlayer extends ControlsHover {
     });
   }
 
-  private stylePlayer(initDuration: number) {
+  private stylePlayer(initDuration: number, subtitleSource?: SubtitleSource) {
     const {wrapper, video, skin, listenerSetter, live, inline} = this;
+    // A stream's duration is Infinity until its metadata arrives.
+    const getDuration = () => getKnownDuration(video.duration, initDuration);
 
     wrapper.classList.add(skin);
     if(live) wrapper.classList.add(`${skin}-live`);
@@ -352,6 +362,21 @@ export default class VideoPlayer extends ControlsHover {
         fullScreenButton
       ].filter(Boolean));
 
+      const updateSubtitles = () => {
+        if(!subtitleSource || live) return;
+        if(inline && !this.isFullScreen()) {
+          if(!this.subtitlesButton) return;
+          const restoreFocus = Modes.a11y && wrapper.contains(wrapper.ownerDocument.activeElement);
+          this.subtitlesButton.dispose();
+          this.subtitlesButton = undefined;
+          if(restoreFocus) refocusIfLost(fullScreenButton);
+        } else if(!this.subtitlesButton) {
+          this.subtitlesButton = createSubtitlesButton(video, wrapper, subtitleSource, getDuration, fullScreenButton, this.onMenuToggle);
+          if(this.subtitlesButton) rightControls.prepend(this.subtitlesButton.element);
+        }
+      };
+      updateSubtitles();
+
       const timeElapsed = wrapper.querySelector('.ckin__time-elapsed');
       timeDuration = wrapper.querySelector('.ckin__time-duration') as HTMLElement;
 
@@ -389,23 +414,24 @@ export default class VideoPlayer extends ControlsHover {
         }
       }
 
-      if(!IS_TOUCH_SUPPORTED) {
-        if(this.canPause) {
-          attachClickEvent(video, (e) => {
-            if(inline) {
-              if(!this.isFullScreen()) return;
-              cancelEvent(e);
-            }
-            if(this.checkInteraction() || video.dataset.wasChangingSpeed) {
-              return;
-            }
+      if(!IS_TOUCH_SUPPORTED && this.canPause) {
+        attachClickEvent(video, (e) => {
+          if(inline) {
+            if(!this.isFullScreen()) return;
+            cancelEvent(e);
+          }
+          if(this.checkInteraction() || video.dataset.wasChangingSpeed) {
+            return;
+          }
 
-            this.togglePlay();
-          }, {listenerSetter: this.listenerSetter});
-        }
+          this.togglePlay();
+        }, {listenerSetter: this.listenerSetter});
+      }
 
-        if(this.listenKeyboardEvents) listenerSetter.addCleanup(bindActiveWindowListener((win) => win.document, 'keydown', (e) => {
+      if(this.listenKeyboardEvents && (!IS_TOUCH_SUPPORTED || subtitleSource)) {
+        listenerSetter.addCleanup(bindActiveWindowListener((win) => win.document, 'keydown', (e) => {
           if(
+            (IS_TOUCH_SUPPORTED && e.code !== 'KeyC') ||
             overlayCounter.overlaysActive > 1 ||
             // with the a11y layer a key a focused control or an open menu took is theirs, not the player's; Space on a focused button is a click, which cancelling the key would eat (the big play button has no click of its own, and a link opens with Enter: their Space is the player's)
             (Modes.a11y && (e.defaultPrevented || contextMenuController.isOpened() || (
@@ -420,11 +446,15 @@ export default class VideoPlayer extends ControlsHover {
           }
 
           const {key, code} = e;
-          // F and M are the player's alone: with Ctrl, Cmd or Alt they are the app's search or the system's (full screen, minimizing on a Mac), and Option types a character
+          // With Ctrl, Cmd or Alt these keys belong to the browser or the system, and Option types a character.
           const isAlone = !e.ctrlKey && !e.metaKey && !e.altKey;
 
           let good = true;
-          if(code === 'KeyF' && isAlone) {
+          if(code === 'KeyC' && isAlone && !e.shiftKey && this.subtitlesButton) {
+            if(e.repeat || e.isComposing || e.defaultPrevented || contextMenuController.isOpened() ||
+              isTargetAnInput(e.target as HTMLElement) || (e.target as HTMLElement).tagName === 'SELECT') return;
+            good = this.subtitlesButton.toggle();
+          } else if(code === 'KeyF' && isAlone) {
             this.toggleFullScreen();
           } else if(code === 'KeyM' && isAlone) {
             if(inline) volumeSelector.onMuteClick();
@@ -475,7 +505,10 @@ export default class VideoPlayer extends ControlsHover {
         this.toggleFullScreen();
       }, {listenerSetter: this.listenerSetter});
 
-      const onFullScreenChange = () => this._onFullScreen(fullScreenButton);
+      const onFullScreenChange = () => {
+        if(inline) updateSubtitles();
+        this._onFullScreen(fullScreenButton);
+      };
       if(inline && IS_APPLE_MOBILE) {
         listenerSetter.add(video)('webkitbeginfullscreen', onFullScreenChange);
         listenerSetter.add(video)('webkitendfullscreen', () => {
@@ -542,8 +575,6 @@ export default class VideoPlayer extends ControlsHover {
     });
 
     if(timeDuration) {
-      // * the message's duration stands in while the video's is unknown (a stream's is Infinity till its metadata)
-      const getDuration = () => getKnownDuration(video.duration, initDuration);
       if(getDuration()) {
         timeDuration.textContent = toHHMMSS(Math.round(getDuration()));
       } else {
@@ -744,6 +775,7 @@ export default class VideoPlayer extends ControlsHover {
     this.listenerSetter.removeAll();
     this.volumeSelector?.removeListeners();
     this.qualityLevelsButton?.dispose();
+    this.subtitlesButton?.dispose();
     this.playbackRateButton?.dispose();
     this.speedDragHandler?.dispose();
     this.preview?.dispose();

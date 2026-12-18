@@ -17,6 +17,7 @@ export interface RangeSelectorProps {
   offsetAxisValue?: number;
   keepLTR?: boolean;
   value?: number;
+  ariaValueText?: string;
   disabled?: boolean;
   onMouseDown?: (event: GrabEvent) => void;
   onMouseUp?: (event: GrabEvent) => void;
@@ -178,6 +179,7 @@ export default function RangeSelector(props: RangeSelectorProps) {
         min={min}
         max={max}
         value={value()}
+        aria-valuetext={props.ariaValueText}
         disabled={props.disabled}
         onInput={onInput}
         onKeyDown={vertical ? undefined : onRangeInlineArrowKey}

@@ -353,16 +353,17 @@ describe('language identification', () => {
     expect(verdicts).toEqual(['ru', 'uk', 'ru']);
   });
 
-  test('stopped before it was sure: half a second of speech and .60 decide; else no verdict, the language stays', () => {
+  test('on stop only a sure answer is remembered; a likely language can still be used once', () => {
     const sure = new LanguageDecider('en', () => new Map([['ru', 0.6], ['en', 0.4]]));
     chunks(Float32Array.from([...silence(1), ...speech(0.8)])).forEach((piece) => sure.push(piece));
     expect(sure.finish()).toBe('ru');
     expect(sure.language).toBe('ru');
+    expect(sure.confirmed).toBe(true);
 
     const unsure = new LanguageDecider('en', () => new Map([['ru', 0.59], ['en', 0.41]]));
     chunks(Float32Array.from([...silence(1), ...speech(0.8)])).forEach((piece) => unsure.push(piece));
-    expect(unsure.finish()).toBeUndefined();
-    expect(unsure.language).toBe('en');
+    expect(unsure.finish()).toBe('ru');
+    expect(unsure.confirmed).toBe(false);
 
     const other = new LanguageDecider('en', () => new Map([['other', 0.9], ['ru', 0.1]]));
     chunks(Float32Array.from([...silence(1), ...speech(0.8)])).forEach((piece) => other.push(piece));
@@ -378,12 +379,42 @@ describe('language identification', () => {
     expect(asked).toBe(0);
   });
 
-  test('stopped after a long unsure stretch: the end still needs .60', () => {
-    const decider = new LanguageDecider('en', () => new Map([['ru', 0.55], ['en', 0.45]]));
+  test('an unsure stop uses the likeliest allowed language, never other or a language outside the selection', () => {
+    const decider = new LanguageDecider('en', () => new Map([['other', 0.45], ['uk', 0.3], ['ru', 0.25]]), (lang) => lang !== 'uk');
     chunks(Float32Array.from([...silence(1), ...speech(8)])).forEach((piece) => decider.push(piece));
     expect(decider.confirmed).toBe(false);
-    expect(decider.finish()).toBeUndefined();
-    expect(decider.language).toBe('en');
+    expect(decider.finish()).toBe('ru');
+    expect(decider.confirmed).toBe(false);
+  });
+
+  test('when the early language loses support, a majority on the original clip can correct it without being remembered', () => {
+    const audio = Float32Array.from([...silence(1), ...speech(6.1)]);
+    const decider = new LanguageDecider('en', (pcm) => {
+      if(pcm.length === audio.length) {
+        expect(pcm).toEqual(audio);
+        return new Map([['ru', 0.58], ['other', 0.42]]);
+      }
+      return new Map([['uk', pcm.length < 5 * 16000 ? 0.94 : 0.57]]);
+    });
+    chunks(audio).forEach((piece) => decider.push(piece));
+    expect(decider.language).toBe('uk');
+    expect(decider.finish()).toBe('ru');
+    expect(decider.confirmed).toBe(false);
+  });
+
+  test('a padded syllable left by the filter warrants a check of the original recording; silence does not', () => {
+    const predict = vi.fn(() => new Map([['en', 0.81]]));
+    const audio = silence(4);
+    const quiet = new LanguageDecider('ru', predict);
+    quiet.push(audio);
+    expect(quiet.finish()).toBeUndefined();
+    expect(predict).not.toHaveBeenCalled();
+    audio.set(speech(0.03), 480 * 30);
+    const clipped = new LanguageDecider('ru', predict);
+    clipped.push(audio);
+    expect(clipped.finish()).toBe('en');
+    expect(predict).toHaveBeenCalledWith(audio);
+    expect(clipped.confirmed).toBe(true);
   });
 
   test('past the 10 s mark it keeps checking at every pause for as long as it listens, moving only at .80', () => {
@@ -480,6 +511,8 @@ describe('the language of a recorded message', () => {
     expect(decideFileLanguage(p([['fr', 0.5], ['uk', 0.3], ['other', 0.2]]), 5, routes)).toEqual({route: 'language', lang: 'uk'});
     expect(decideFileLanguage(p([['other', 0.55], ['ru', 0.45]]), 5, routes)).toEqual({route: 'language', lang: 'ru'});
     expect(decideFileLanguage(p([['fr', 0.5], ['de', 0.5]]), 5, routes)).toEqual({route: 'none', lang: 'fr'});
+    expect(decideFileLanguage(p([['other', 0.55], ['fr', 0.4], ['ru', 0.05], ['en', 0]]), 5, routes)).toEqual({route: 'none', lang: 'other'});
+    expect(decideFileLanguage(p([['ru', 0.09], ['en', 0.08], ['fr', 0.07]]), 5, routes)).toEqual({route: 'default'});
   });
 
   test('under half a second of speech, no answer, or "nospeech" on top: the default route', () => {

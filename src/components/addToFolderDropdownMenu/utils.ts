@@ -10,7 +10,7 @@ import rootScope from '@lib/rootScope';
 import {MyDialogFilter} from '@lib/storages/filters';
 import wrapFolderTitle from '@components/wrappers/folderTitle';
 import isRTL from '@helpers/string/isRTL';
-import styles from '@components/addToFolderDropdownMenu/styles.module.scss';
+import styles from '@components/searchableDropdownMenu/styles.module.scss';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 

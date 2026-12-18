@@ -556,6 +556,131 @@ test.describe('the media viewer', () => {
     expect(stops.size, `the focus went round: ${[...stops].join(', ')}`).toBeGreaterThan(3);
   });
 
+  async function findSubtitleVideo(page: Page, single = false) {
+    const message = await findVideo(page, {a11y: true, download: !single, withSound: true, single});
+    const available = await page.evaluate(async() => {
+      const path = '/src/lib/dictation/speechAvailability.ts';
+      const catalog = '/src/lib/dictation/tinyasr/serverCatalog.ts';
+      const {isOnDeviceSpeechAvailable} = await import(/* @vite-ignore */ path);
+      await (await import(/* @vite-ignore */ catalog)).whenTinyAsrCatalogReady();
+      return typeof AudioDecoder !== 'undefined' && isOnDeviceSpeechAvailable();
+    });
+    test.skip(!available, 'no on-device speech models for this browser or account');
+    return message;
+  }
+
+  test('an inline video offers subtitles only in full screen and remembers their appearance', async({page}) => {
+    test.setTimeout(4 * 60_000);
+    const message = await findSubtitleVideo(page, true);
+    await openMessage(page, message);
+    const host = page.locator(`#column-center .bubble[data-mid="${message.mid}"] .media-video-mini`);
+    await startInlineVideo(host);
+    await host.hover();
+    const fullScreen = host.locator('.right-controls > :last-child');
+    await expect(fullScreen).toBeVisible({timeout: 60_000});
+    const cc = host.locator('.ckin__cc');
+    await expect(cc).toHaveCount(0);
+    await fullScreen.press('Enter');
+    await expect(cc).toBeVisible();
+    await cc.press('Enter');
+    const menu = host.locator('.ckin__cc-menu.active:not(.btn-menu-submenu)');
+    const appearance = menu.getByRole('menuitem', {name: 'Appearance'});
+    const styles = host.locator('.ckin__cc-menu.btn-menu-submenu.active');
+    const textColor = styles.getByRole('menuitem', {name: /Text Color/});
+    await expect(menu.getByRole('menuitem', {name: /Text Color/})).toHaveCount(0);
+    await appearance.click();
+    await expect(appearance).toHaveAttribute('aria-expanded', 'true');
+    await textColor.click();
+    await expect(textColor).toHaveAttribute('aria-expanded', 'true');
+    await host.getByRole('menuitemradio', {name: 'Yellow'}).click();
+    await expect(menu).toHaveCount(0);
+    for(const modifier of ['Control', 'Meta', 'Alt', 'Shift']) {
+      await page.keyboard.press(`${modifier}+c`);
+      await expect(cc).toHaveAttribute('aria-pressed', 'false');
+    }
+    await page.keyboard.down('c');
+    await page.keyboard.down('c');
+    await page.keyboard.up('c');
+    await expect(cc).toHaveAttribute('aria-pressed', 'true');
+    const layer = host.locator('.ckin__subtitle-layer');
+    await expect(layer).toHaveCSS('--subtitle-color', 'yellow');
+    await page.keyboard.press('c');
+    await expect(cc).toHaveAttribute('aria-pressed', 'false');
+    await expect(layer).toHaveCount(0);
+    await cc.press('c');
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(cc).toHaveCount(0);
+    await expect(layer).toHaveCount(0);
+    await expect(fullScreen).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(cc).toHaveAttribute('aria-pressed', 'true');
+    await expect(layer).toHaveCount(1);
+    await cc.press('c');
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(cc).toHaveCount(0);
+    await fullScreen.press('Enter');
+    await expect(cc).toHaveAttribute('aria-pressed', 'false');
+    await expect(layer).toHaveCount(0);
+    await cc.press('Space');
+    await appearance.press('Enter');
+    await expect(textColor).toContainText('Yellow');
+    await styles.getByRole('menuitem', {name: 'Reset Appearance'}).click();
+    await cc.press('Space');
+    await appearance.press('Enter');
+    await expect(textColor).toContainText('White');
+  });
+
+  test('the subtitle options stay inside full screen and Escape returns to the player', async({page}) => {
+    test.setTimeout(4 * 60_000);
+    const message = await findSubtitleVideo(page);
+    await openInViewer(page, message);
+    const player = page.locator(`${VIEWER} .ckin__player`);
+    const cc = player.locator('.ckin__cc');
+    await expect(cc).toBeVisible({timeout: 60_000});
+    await player.locator('.right-controls > :last-child').click();
+    await page.waitForFunction(() => !!document.fullscreenElement);
+    await cc.focus();
+    await page.keyboard.press('Space');
+    const menu = player.locator('.ckin__cc-menu.active:not(.btn-menu-submenu)');
+    await expect(menu.getByRole('menuitemcheckbox')).toBeFocused();
+    await expectNoA11yViolations(page, '.ckin__cc-menu.active');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    const options = player.locator('.btn-menu-submenu.active');
+    const search = options.getByRole('textbox');
+    await expect(search).toBeFocused();
+    await page.keyboard.press('c');
+    await expect(search).toHaveValue('c');
+    await expect(cc).toHaveAttribute('aria-pressed', 'false');
+    await search.clear();
+    await expectNoA11yViolations(page, '.btn-menu-submenu.active');
+    const languages = options.getByRole('menuitemradio');
+    const name = await languages.last().getAttribute('aria-label');
+    await search.fill('000000');
+    await expect(languages).toHaveCount(0);
+    await page.keyboard.press('ArrowLeft');
+    await expect(search).toBeFocused();
+    await search.fill(name);
+    await expect(languages.first()).toHaveAccessibleName(name);
+    await page.keyboard.press('ArrowDown');
+    await expect(languages.first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu.getByRole('menuitem').first()).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    const size = options.getByRole('menuitem', {name: /Text Size/});
+    await expect(size).toBeFocused();
+    await expectNoA11yViolations(page, '.ckin__cc-menu.btn-menu-submenu.active');
+    await page.keyboard.press('ArrowRight');
+    await expect(options.getByRole('menuitemradio', {checked: true})).toHaveAccessibleName('100%');
+    await page.keyboard.press('ArrowLeft');
+    await expect(size).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(menu.getByRole('menuitem', {name: 'Appearance'})).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(cc).toBeFocused();
+  });
+
   // A picture's URL can be gone by the time the viewer shows it (revoked, or its cache entry evicted): the worker is
   // made to hand out a dead URL for one photo until the viewer drops that photo's cache entry.
   test('asks anew for a picture whose URL is gone, rather than showing nothing', async({page}) => {

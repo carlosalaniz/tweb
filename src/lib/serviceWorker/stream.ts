@@ -11,6 +11,7 @@ import CacheStorageController from '@lib/files/cacheStorage';
 import {DownloadOptions, MyUploadFile} from '@appManagers/apiFileManager';
 import {getMtprotoMessagePort, log, serviceMessagePort} from '@lib/serviceWorker/index.service';
 import {ServiceRequestFilePartTaskPayload} from '@lib/serviceWorker/serviceMessagePort';
+import {STREAM_NO_PRELOAD} from '@lib/serviceWorker/streamNoPreload';
 import timeout from '@lib/serviceWorker/timeout';
 
 const ctx = self as any as ServiceWorkerGlobalScope;
@@ -89,7 +90,7 @@ class Stream {
     }
   };
 
-  private async requestFilePartFromWorker(alignedOffset: number, limit: number, fromPreload = false) {
+  private async requestFilePartFromWorker(alignedOffset: number, limit: number, fromPreload = false, preload = true) {
     const payload: ServiceRequestFilePartTaskPayload = {
       docId: Stream.getDocId(this.info),
       dcId: this.info.dcId,
@@ -130,7 +131,7 @@ class Stream {
 
     if(USE_CACHE) {
       this.saveChunkToCache(bytesPromise, alignedOffset, limit);
-      !fromPreload && this.preloadChunks(alignedOffset, PRELOAD_SIZE);
+      !fromPreload && preload && this.preloadChunks(alignedOffset, PRELOAD_SIZE);
     }
 
     return bytesPromise;
@@ -152,9 +153,9 @@ class Stream {
     });
   }
 
-  private requestFilePart(alignedOffset: number, limit: number, fromPreload?: boolean) {
+  private requestFilePart(alignedOffset: number, limit: number, fromPreload?: boolean, preload?: boolean) {
     const promise = this.requestFilePartFromCache(alignedOffset, limit, fromPreload).then((bytes) => {
-      return bytes || this.requestFilePartFromWorker(alignedOffset, limit, fromPreload);
+      return bytes || this.requestFilePartFromWorker(alignedOffset, limit, fromPreload, preload);
     });
 
     if(TEST_SLOW) {
@@ -208,7 +209,7 @@ class Stream {
     }
   }
 
-  public requestRange(range: StreamRange) {
+  public requestRange(range: StreamRange, preload?: boolean) {
     this.destroyDebounced();
 
     const possibleResponse = responseForSafariFirstRange(range, this.info.mimeType, this.info.size);
@@ -233,8 +234,8 @@ class Stream {
     }
 
     const parts = Promise.all([
-      this.requestFilePart(alignedOffset, limit),
-      overflow > 0 && this.requestFilePart(alignedOffset + limit, limit)
+      this.requestFilePart(alignedOffset, limit, false, preload),
+      overflow > 0 && this.requestFilePart(alignedOffset + limit, limit, false, preload)
     ]);
 
     return parts.then((parts) => {
@@ -327,7 +328,7 @@ export default function onStreamFetch(event: FetchEvent, params: string, search:
       stream.patchChromiumMp4();
     }
 
-    return stream.requestRange(range);
+    return stream.requestRange(range, search !== STREAM_NO_PRELOAD);
   }
 
   event.respondWith(Promise.race([

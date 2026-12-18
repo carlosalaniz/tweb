@@ -5,7 +5,9 @@
  */
 
 import tinylidWasmUrl from '@vendor/tinyasr/tinylid.wasm?url';
+import tinylidMtWasmUrl from '@vendor/tinyasr/tinylid-mt.wasm?url';
 import createSerializedQueue, {type SerializedQueue} from '@helpers/createSerializedQueue';
+import {availableThreads, startThreaded} from '@lib/dictation/tinyasr/builds';
 import {TINYASR_LID} from '@lib/dictation/tinyasr/catalog';
 import {LanguageDecider} from '@lib/dictation/tinyasr/languageId';
 import {concatPcm, TINYASR_SAMPLE_RATE} from '@lib/dictation/tinyasr/resampler';
@@ -25,7 +27,7 @@ export type EngineToLid =
 
 export type LidToEngine =
   {type: 'verdict', run: number, lang: string} |
-  {type: 'final', run: number, lang?: string} |
+  {type: 'final', run: number, lang?: string, confirmedLanguage?: string} |
   {type: 'predicted', run: number, probabilities?: [string, number][]} |
   {type: 'failed', run: number, message: string} |
   {type: 'done', run: number};
@@ -47,9 +49,26 @@ export function createLidHost(post: (message: LidToEngine) => void) {
   let lid: KeptHelper<TinyLidWasm>;
   const runs = new Map<number, Run>();
 
-  const getLid = () => getHelper(TINYASR_LID, () => lid, (kept) => lid = kept, async() => {
-    const [module, {file, bytes}] = await Promise.all([compile(tinylidWasmUrl), unpack(TINYASR_LID)]);
-    return asModelError(TINYASR_LID, file, () => TinyLidWasm.instantiate(module, bytes));
+  const getLid = () => getHelper(TINYASR_LID, () => lid, (kept) => {
+    // A run holding the previous model can finish on the calling thread.
+    lid?.promise.then((old) => old.stopThreads(), () => {});
+    lid = kept;
+  }, async() => {
+    const threads = availableThreads();
+    const [module, {file, bytes}] = await Promise.all([
+      threads > 1 ? compile(tinylidMtWasmUrl).catch((): WebAssembly.Module => undefined) : compile(tinylidWasmUrl),
+      unpack(TINYASR_LID)
+    ]);
+    if(threads > 1 && module) {
+      try {
+        return await startThreaded(module, threads, (instance, pool) => new TinyLidWasm(instance, bytes, pool));
+      } catch(err) {
+        console.warn('tinylid: using one thread', err);
+      }
+    }
+
+    const plain = threads > 1 ? await compile(tinylidWasmUrl) : module;
+    return asModelError(TINYASR_LID, file, () => TinyLidWasm.instantiate(plain, bytes));
   });
 
   const fail = (runId: number, run: Run, err: unknown) => {
@@ -130,7 +149,8 @@ export function createLidHost(post: (message: LidToEngine) => void) {
         if(answered) return;
         answered = true;
         clearTimeout(timer);
-        post({type: 'final', run: message.run, lang});
+        const confirmedLanguage = run?.decider?.confirmed ? run.decider.language : undefined;
+        post({type: 'final', run: message.run, lang, confirmedLanguage});
       };
       if(!run || run.arrived) {
         answer();

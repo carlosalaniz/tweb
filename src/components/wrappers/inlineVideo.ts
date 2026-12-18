@@ -4,6 +4,7 @@ import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController';
 import trackSentMessage from '@components/trackSentMessage';
 import {canUseInlineVideo, concealVideo, getVideoFocus, inlineVideoUnmount} from '@components/wrappers/mediaSpoiler';
+import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
 import isSilentVideo from '@appManagers/utils/docs/isSilentVideo';
 import Modes from '@config/modes';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
@@ -17,6 +18,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware, Middleware} from '@helpers/middleware';
 import type {Document, Message, PageBlock, PageListItem, PageListOrderedItem} from '@layer';
 import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {hlsInstancesByVideo} from '@lib/hls/hlsInstancesByVideo';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import VideoPlayer from '@lib/mediaPlayer';
 import rootScope from '@lib/rootScope';
@@ -189,6 +191,8 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
     player = new VideoPlayer({
       inline: true,
       video,
+      // Once hls.js plays the video (the viewer hands its source back), currentSrc is a MediaSource nothing can fetch.
+      subtitleSource: silent ? undefined : hlsInstancesByVideo.has(video) ? getDocumentURL(doc) : video.currentSrc,
       container: host,
       duration: doc.duration,
       streamable: true,

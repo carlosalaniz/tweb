@@ -200,17 +200,16 @@ const checked = () => [...container.querySelectorAll<HTMLElement>('[role="checkb
 const radio = (value: string) => container.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`);
 
 describe('Transcription settings: the screen', () => {
-  test('the plates, the live text switch, the languages, then where voice messages are transcribed, in that order', async() => {
+  test('the voice transcription controls follow live text, above the list of languages', async() => {
     await mount();
     const content = text(container);
     const order = [
       'Dictation', 'Speak a voice message and send it as text.',
       '100% Private', 'Everything is processed on this device.', 'Learn More',
       'Transcribe while recording', 'Lets you send text instead of a voice message.',
-      'Supported Languages', 'Auto-Detect', 'English',
-      'Delete All Languages',
       'Voice message transcription', 'On Device', 'Cloud-based',
-      'Cloud-based transcription (Premium only) is more accurate and supports more languages.'
+      'Cloud-based transcription (Premium only) is more accurate and supports more languages.',
+      'Supported Languages', 'Auto-Detect', 'English', 'Delete All Languages'
     ];
     let at = -1;
     for(const part of order) {

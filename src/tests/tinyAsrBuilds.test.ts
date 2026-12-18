@@ -4,6 +4,7 @@ import {
   getTinyAsrThreads,
   instantiateTinyAsr,
   loadFirstBuild,
+  nextFileBeam,
   TinyAsrBuild
 } from '@lib/dictation/tinyasr/builds';
 import {TINYASR_API_VERSION, TinyAsrWasm, TinyLidWasm} from '@lib/dictation/tinyasr/wasm';
@@ -26,6 +27,17 @@ describe('build choice', () => {
     expect(getTinyAsrDecoding(4)).toEqual({beam: 1, lowCpu: false});
     expect(getTinyAsrDecoding(2)).toEqual({beam: 1, lowCpu: false});
     expect(getTinyAsrDecoding(1)).toEqual({beam: 4, lowCpu: true});
+  });
+
+  test('automatic recognition ignores very short samples and avoids oscillating after a change in decoding cost', () => {
+    expect(nextFileBeam(1, 1, 0.1)).toBe(1);
+    expect(nextFileBeam(4, 1, 1)).toBe(4);
+    expect(nextFileBeam(2, 10, 1.9)).toBe(4);
+    expect(nextFileBeam(4, 10, 2.5)).toBe(4);
+    expect(nextFileBeam(4, 10, 3.2)).toBe(2);
+    expect(nextFileBeam(2, 10, 4.1)).toBe(1);
+    expect(nextFileBeam(1, 10, 3.1)).toBe(1);
+    expect(nextFileBeam(1, 10, 2.8)).toBe(2);
   });
 
   test('the first build that starts is the one; each failure passes on to the next', async() => {
@@ -86,6 +98,7 @@ describe('starting a build', () => {
       exports: {
         ...(url.includes('-mt') ? {} : {memory}),
         tinyasr_version: () => env.version,
+        tinyasr_web_task: () => {},
         tinyasr_alloc: (n: number) => (next += n + 16) - n,
         __tls_size: {value: 64}
       }
@@ -215,10 +228,11 @@ describe('glue', () => {
       tinyasr_clock: () => 42,
       tinyasr_session_new: sessionNew
     }} as unknown as WebAssembly.Instance);
-    expect(asr.newSession(1, ['en', 'ru'], 'en', 2, true)).toBe(7);
+    expect(() => asr.newSession(1, 'en,ru')).toThrow();
+    expect(asr.newSession(1, 'en', 2, true)).toBe(7);
     // * models, langs, start_lang, clock, beam, low_cpu (include/tinyasr.h)
     expect(sessionNew).toHaveBeenLastCalledWith(1, expect.any(Number), expect.any(Number), 42, 2, 1);
-    asr.newSession(1, ['en'], 'en', 4);
+    asr.newSession(1, 'en', 4);
     expect(sessionNew).toHaveBeenLastCalledWith(1, expect.any(Number), expect.any(Number), 42, 4, 0);
   });
 
@@ -233,9 +247,10 @@ describe('glue', () => {
       tinyasr_file_new: fileNew
     }} as unknown as WebAssembly.Instance);
     const pcm = new Float32Array(640);
-    expect(asr.newFile(1, pcm, ['en'], 1)).toBe(9);
+    expect(() => asr.newFile(1, pcm, '')).toThrow();
+    expect(asr.newFile(1, pcm, 'en', 1)).toBe(9);
     expect(fileNew).toHaveBeenLastCalledWith(1, expect.any(Number), 640, expect.any(Number), 1);
-    asr.newFile(1, pcm, ['en']);
+    asr.newFile(1, pcm, 'en');
     expect(fileNew).toHaveBeenLastCalledWith(1, expect.any(Number), 640, expect.any(Number), 0);
   });
 
@@ -278,5 +293,33 @@ describe('glue', () => {
 
     expect(lid.predict(new Float32Array(160), 16000).get('uk')).toBeCloseTo(0.6);
     expect(restricted).toHaveLength(1);
+  });
+
+  test('tinylid uses imported memory and its own helpers for longer probes until the model is retired', () => {
+    const memory = memoryWith({100: 'en'});
+    const pool = {memory, threads: 4, terminate: vi.fn()};
+    const serial = vi.fn(() => 0);
+    const parallel = vi.fn(() => 0);
+    const configure = vi.fn();
+    const lid = new TinyLidWasm({exports: {
+      tinylid_alloc: () => 256,
+      tinylid_dealloc: () => {},
+      tinylid_load: () => 7,
+      tinylid_num_languages: () => 1,
+      tinylid_language: () => 100,
+      tinylid_web_set_threads: configure,
+      tinylid_predict: serial,
+      tinylid_predict_parallel: parallel
+    }} as unknown as WebAssembly.Instance, new Uint8Array(8), pool);
+    expect(configure).toHaveBeenCalledWith(7, 4);
+    expect(lid.languages).toEqual(['en']);
+    lid.predict(new Float32Array(4000), 4000);
+    expect(serial).toHaveBeenCalledOnce();
+    lid.predict(new Float32Array(12000), 4000);
+    expect(parallel).toHaveBeenCalledOnce();
+    lid.stopThreads();
+    expect(pool.terminate).toHaveBeenCalledOnce();
+    lid.predict(new Float32Array(12000), 4000);
+    expect(serial).toHaveBeenCalledTimes(2);
   });
 });

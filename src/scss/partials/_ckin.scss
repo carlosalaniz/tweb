@@ -27,6 +27,199 @@
       margin-left: 1.125rem;
     }
   }
+
+  &__cc::before {
+    content: "CC";
+    font: 800 .75rem/1 Arial, sans-serif;
+    border: 2px solid currentColor;
+    padding: 1px 2px;
+    border-radius: 4px;
+  }
+
+  &__cc.is-enabled::before {
+    background: white;
+    color: #181818;
+    border-color: white;
+  }
+
+  &__cc-menu .btn-menu-item-with-auxiliary-text {
+    gap: 1rem;
+  }
+
+  &__cc-options.btn-menu {
+    max-width: calc(100vw - 2rem);
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+
+  // In full screen the menus are mounted in the player, and its control bar would lie over their lower rows.
+  &__fullscreen &__cc-options.btn-menu {
+    z-index: 7;
+  }
+
+  &__cc-menu .btn-menu-item-auxiliary-text {
+    @include text-overflow();
+    opacity: 1;
+    color: color-mix(in srgb, currentColor 75%, transparent);
+  }
+
+  &__cc-color {
+    display: inline-flex;
+    align-items: center;
+    gap: .5em;
+
+    &::before {
+      content: "";
+      width: .875em;
+      height: .875em;
+      border-radius: 50%;
+      background: var(--swatch);
+      box-shadow: inset 0 0 0 1px rgb(128 128 128 / 50%);
+    }
+  }
+
+  &__subtitle-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    container-type: size;
+    white-space: normal;
+    --subtitle-clearance: .375rem;
+
+    .show-controls > & {
+      --subtitle-clearance: 3.5rem;
+
+      @include respond-to(handhelds) {
+        --subtitle-clearance: 4.75rem;
+      }
+    }
+
+    @include respond-to(handhelds) {
+      .show-controls:not(.ckin__fullscreen) > & {
+        --subtitle-clearance: min(60cqh, 4.75rem + var(--media-viewer-album-height, 0px) + var(--subtitle-caption-space, 0px));
+      }
+    }
+  }
+
+  &__subtitles {
+    --anchor-y: var(--subtitle-y, 95cqh);
+    position: absolute;
+    top: 0;
+    left: 0;
+    // Only the lift above the controls animates. The anchor must follow a resize or drag immediately.
+    translate: clamp(.375rem, var(--subtitle-x, 50cqw) - 50%, 100cqw - 100% - .375rem) max(.375rem, var(--anchor-y) - 100%);
+    transform: translateY(min(0px, max(.375rem + 100%, 100cqh - var(--subtitle-clearance)) - var(--anchor-y)));
+    width: fit-content;
+    max-width: 90%;
+    color: white;
+    font-size: calc(clamp(1rem, min(3.2cqw, 5.8cqh), 3rem) * var(--subtitle-scale));
+    font-weight: var(--font-weight-normal);
+    @include rounded-line-height();
+    text-align: center;
+    overflow-wrap: anywhere;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 65%);
+
+    &[role="status"] {
+      padding: .15em .4em;
+      border-radius: .25em;
+      background: rgb(0 0 0 / 78%);
+    }
+
+    @include animation-level(2) {
+      transition: transform var(--layer-transition);
+    }
+
+    &.ckin__controls {
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      align-items: stretch;
+      font-family: var(--subtitle-font);
+      color: var(--subtitle-color);
+      // When a large font or a narrow player wraps a row, keep the newest two visual lines.
+      max-height: 2lh;
+      overflow: clip;
+      touch-action: none;
+      cursor: grab;
+      user-select: none;
+
+      &.is-dragging {
+        cursor: grabbing;
+        transition: none;
+      }
+
+      :where(.a11y) &:focus-visible {
+        transition: none;
+        outline: 2px solid white;
+        outline-offset: 2px;
+      }
+
+      // Hidden in a pause of the speech, it would drop the focus, and the arrows would seek the video.
+      :where(.a11y) &:empty:focus-visible {
+        display: flex;
+        min-width: 3em;
+        min-height: 1lh;
+      }
+    }
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  &__subtitle-rows {
+    position: relative;
+    flex: none;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      translate: 0 var(--subtitle-offset, 0px);
+      clip-path: var(--subtitle-path, inset(50%));
+      background: var(--subtitle-background);
+      opacity: var(--subtitle-background-opacity);
+    }
+  }
+
+  &__subtitle-line {
+    text-align: start;
+    overflow: clip;
+
+    // Reserve the finished line's width so each new word leaves the earlier ones in place.
+    &::after {
+      content: attr(data-line);
+      display: block;
+      visibility: hidden;
+      height: 0;
+      padding-inline: .25em;
+      overflow: hidden;
+    }
+  }
+
+  &__subtitle-text {
+    position: relative;
+    padding: .2em .25em;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    pointer-events: auto;
+    opacity: var(--subtitle-text-opacity);
+  }
+
+  &__subtitle-preview {
+    opacity: .5;
+  }
+
+  &__subtitle-word {
+    @include animation-level(1) {
+      transition: opacity .16s ease-in-out;
+
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
 }
 
 .default {
@@ -316,7 +509,7 @@
     background: linear-gradient(transparent, rgba(0, 0, 0, .8));
   }
 
-  &.default .ckin__controls {
+  &.default > .ckin__controls {
     @include animation-level-transition(
       transform var(--layer-transition),
       opacity var(--layer-transition),
@@ -344,7 +537,7 @@
     display: none;
   }
 
-  &:not(.show-controls) .ckin__controls {
+  &:not(.show-controls) > .ckin__controls {
     @include inline-video-controls-hidden;
     pointer-events: none;
     visibility: hidden;
@@ -613,12 +806,49 @@ input[type=range] {
   align-items: center;
 }
 
+.ckin__player.has-subtitles-button {
+  container: video-player / inline-size;
+}
+
+@container video-player (width < 27rem) {
+  .default__button {
+    padding-inline: .25rem;
+  }
+
+  .ckin__time {
+    @include text-overflow();
+  }
+
+  .left-controls {
+    min-width: 0;
+  }
+
+  .left-controls > .player-volume {
+    flex-shrink: 0;
+  }
+}
+
+@container video-player (width < 20rem) {
+  .ckin__time > :not(.ckin__time-elapsed) {
+    display: none;
+  }
+
+  // There is no room for the slider beside the buttons: it would lie over them.
+  .left-controls > .player-volume {
+    @include inline-video-mute-only;
+  }
+}
+
 .bottom-controls {
   padding: 0 .625rem;
   height: 2.25rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
+
+  @container video-player (width < 27rem) {
+    padding-inline: .25rem;
+  }
 
   @include respond-to(handhelds) {
     height: 3.625rem;

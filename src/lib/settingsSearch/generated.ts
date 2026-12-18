@@ -473,6 +473,7 @@ const generated: GeneratedSettingsSearchData = {
     {id: 'AppSpeakersAndCameraTab:CallSettings.OutputDevice', sectionId: 'AppSpeakersAndCameraTab', kind: 'row', titleLangKey: 'CallSettings.OutputDevice'},
     {id: 'AppSpeakersAndCameraTab:CallSettings.OutputSection', sectionId: 'AppSpeakersAndCameraTab', kind: 'subsection', titleLangKey: 'CallSettings.OutputSection'},
     {id: 'AppSpeechToTextTab:LearnMore', sectionId: 'AppSpeechToTextTab', kind: 'row', titleLangKey: 'LearnMore'},
+    {id: 'AppSpeechToTextTab:SpeechToText.Accuracy.Auto', sectionId: 'AppSpeechToTextTab', kind: 'toggle', titleLangKey: 'SpeechToText.Accuracy.Auto'},
     {id: 'AppSpeechToTextTab:SpeechToText.AutoDetect', sectionId: 'AppSpeechToTextTab', kind: 'row', titleLangKey: 'SpeechToText.AutoDetect'},
     {id: 'AppSpeechToTextTab:SpeechToText.FeatureDictationTitle', sectionId: 'AppSpeechToTextTab', kind: 'row', titleLangKey: 'SpeechToText.FeatureDictationTitle'},
     {id: 'AppSpeechToTextTab:SpeechToText.FeaturePrivateTitle', sectionId: 'AppSpeechToTextTab', kind: 'row', titleLangKey: 'SpeechToText.FeaturePrivateTitle'},

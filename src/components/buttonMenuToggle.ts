@@ -9,13 +9,12 @@ import {doubleRaf} from '@helpers/schedulers';
 import callbackify from '@helpers/callbackify';
 import {
   fitFloatingMenuToWindow,
+  getMenuMountTarget,
   FloatingMenuDirection,
   MenuPositionPadding,
   positionFloatingMenu,
   positionMenuTrigger
 } from '@helpers/positionMenu';
-import {getOverlayRoot} from '@helpers/appWindow';
-import {getFullScreenElement} from '@helpers/dom/fullScreen';
 import I18n from '@lib/langPack';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
@@ -219,10 +218,7 @@ export default function ButtonMenuToggle({
       await onOpen?.(e, _element);
       if(_tempId !== tempId) return;
 
-      // Mount lazily: in the active window's body (Document PiP), or inside the fullscreen element when the trigger lives there - the browser paints only the fullscreen subtree
-      const fullScreenElement = getFullScreenElement();
-      const mountTarget = appendTo ??
-        (fullScreenElement?.contains(button) ? fullScreenElement : getOverlayRoot());
+      const mountTarget = appendTo ?? getMenuMountTarget(button);
       mountTarget.append(_element);
       if(autoPosition) {
         if(floatingDirection) {

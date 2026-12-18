@@ -3,6 +3,7 @@ import {HistoryItem, useMediaEditorContext} from '@components/mediaEditor/contex
 import {ResizableLayerProps, TextLayerInfo, TextRenderingInfoLine} from '@components/mediaEditor/types';
 import {fontInfoMap, getContrastColor} from '@components/mediaEditor/utils';
 import createElementFromMarkup from '@helpers/createElementFromMarkup';
+import createTextBackgroundPath from '@helpers/createTextBackgroundPath';
 import track from '@helpers/solid/track';
 import I18n, {i18n} from '@lib/langPack';
 import {batch, createEffect, createMemo, on, onCleanup, onMount} from 'solid-js';
@@ -212,65 +213,6 @@ function getLinesRenderingInfo(linesContainer: HTMLDivElement, alignment: string
       height: child.clientHeight
     };
   });
-}
-
-function createTextBackgroundPath(lines: TextRenderingInfoLine[]) {
-  const first = lines[0];
-
-  const rounding = first.height * 0.3;
-
-  const arcParams = (r: number, s: number = 1) => [r, r, 0, 0, s];
-
-  const path = [];
-  path.push('M', first.left, rounding);
-
-  path.push('A', ...arcParams(rounding), first.left + rounding, 0);
-  path.push('L', first.right - rounding, 0);
-  path.push('A', ...arcParams(rounding), first.right, rounding);
-
-  let prevPosition = first;
-  let prevY = first.height;
-
-  for(let i = 1; i < lines.length; i++) {
-    const position = lines[i];
-
-    const diffSign = position.right > prevPosition.right ? 1 : -1;
-    const diff = Math.min(Math.abs((position.right - prevPosition.right) / 2), rounding) * diffSign;
-    const currentRounding = Math.abs(diff);
-
-    path.push('L', prevPosition.right, prevY - currentRounding);
-    path.push('A', ...arcParams(currentRounding, diffSign === 1 ? 0 : 1), prevPosition.right + diff, prevY);
-    path.push('L', position.right - diff, prevY);
-    path.push('A', ...arcParams(currentRounding, diffSign === 1 ? 1 : 0), position.right, prevY + currentRounding);
-
-    prevY += position.height;
-    prevPosition = position;
-  }
-
-  path.push('L', prevPosition.right, prevY - rounding);
-  path.push('A', ...arcParams(rounding), prevPosition.right - rounding, prevY);
-  path.push('L', prevPosition.left + rounding, prevY);
-  path.push('A', ...arcParams(rounding), prevPosition.left, prevY - rounding);
-
-  const last = lines[lines.length - 1];
-  prevY -= last.height;
-  for(let i = lines.length - 2; i >= 0; i--) {
-    const position = lines[i];
-
-    const diffSign = position.left > prevPosition.left ? 1 : -1;
-    const diff = Math.min(Math.abs((position.left - prevPosition.left) / 2), rounding) * diffSign;
-    const currentRounding = Math.abs(diff);
-
-    path.push('L', prevPosition.left, prevY + currentRounding);
-    path.push('A', ...arcParams(currentRounding, diffSign !== 1 ? 0 : 1), prevPosition.left + diff, prevY);
-    path.push('L', position.left - diff, prevY);
-    path.push('A', ...arcParams(currentRounding, diffSign !== 1 ? 1 : 0), position.left, prevY - currentRounding);
-
-    prevY -= position.height;
-    prevPosition = position;
-  }
-
-  return path;
 }
 
 function updateBackgroundStyle(container: HTMLDivElement, path: string, info: TextLayerInfo) {

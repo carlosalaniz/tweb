@@ -1,7 +1,7 @@
 import {gzipSync} from 'zlib';
 import {Blob as NodeBlob} from 'buffer';
 import {DecompressionStream as NodeDecompressionStream} from 'stream/web';
-import type {PageToWorker, TinyAsrStartOptions, WorkerToPage, WorkletToWorker} from '@lib/dictation/tinyasr/protocol';
+import type {PageToWorker, TinyAsrDecodeOptions, WorkerToPage, WorkletToWorker} from '@lib/dictation/tinyasr/protocol';
 import type {TinyAsrEvent} from '@lib/dictation/tinyasr/events';
 
 const wasm = vi.hoisted(() => {
@@ -42,11 +42,11 @@ const wasm = vi.hoisted(() => {
       log.push(`freeModels ${models}`);
     },
     languages: (models: number) => modelLanguages.get(models) || ['en'],
-    newSession: (models: number, languages: string[], _start: string, beam: number, lowCpu: boolean) => {
+    newSession: (models: number, language: string, beam: number, lowCpu: boolean) => {
       const session = ++last;
       sessions.set(session, models);
       decodings.set(session, {beam, lowCpu});
-      log.push(`newSession ${session} ${languages.join(',')}`);
+      log.push(`newSession ${session} ${language}`);
       return session;
     },
     push: (session: number, pcm: Float32Array) => {
@@ -60,11 +60,11 @@ const wasm = vi.hoisted(() => {
       return finishEvents(session);
     },
     freeSession: (session: number) => log.push(`freeSession ${session}`),
-    newFile: (models: number, pcm: Float32Array, languages: string[], beam: number) => {
+    newFile: (models: number, pcm: Float32Array, language: string, beam: number) => {
       const handle = ++last;
       file.beams.push(beam);
       file.queues.set(handle, [...file.pieces]);
-      log.push(`newFile ${handle} ${languages.join(',')} ${pcm.length}`);
+      log.push(`newFile ${handle} ${language} ${pcm.length}`);
       return handle;
     },
     fileNext: (handle: number) => {
@@ -96,7 +96,7 @@ const lidLoad = vi.hoisted(() => ({gate: undefined as Promise<void>}));
 vi.mock('@lib/dictation/tinyasr/wasm', () => ({
   TinyLidWasm: {instantiate: async() => {
     await lidLoad.gate;
-    return {predict: wasm.lid.predict};
+    return {predict: wasm.lid.predict, stopThreads: () => {}};
   }}
 }));
 const lidSilent = vi.hoisted(() => ({on: false}));
@@ -142,24 +142,29 @@ scope.postMessage = (message) => replies.push(message);
 const ports = new Map<number, MessagePort>();
 let lastId = 0;
 
-async function start(modelId: string, languages = ['en'], lid?: TinyAsrStartOptions['lid'], keepHeard?: boolean, lidPending?: boolean) {
+function start(modelId: string, languages = ['en'], lid?: TinyAsrDecodeOptions['lid'], keepHeard?: boolean, lidPending?: boolean) {
+  return startWithOptions({modelId, languages, lid}, keepHeard, lidPending);
+}
+
+async function startWithOptions(options: TinyAsrDecodeOptions, keepHeard?: boolean, lidPending?: boolean) {
   const id = ++lastId;
   const channel = new MessageChannel();
   ports.set(id, channel.port1);
   scope.dispatchEvent(new MessageEvent('message', {data: {
     type: 'start',
     id,
-    options: {modelId, languages, lid},
+    options,
     audio: channel.port2,
     keepHeard,
     lidPending
   } satisfies PageToWorker}));
-  await vi.waitFor(() => expect(replies).toContainEqual({type: 'ready', id}));
+  await vi.waitFor(() => expect(replies).toContainEqual({type: 'ready', id, autoBeam: options.beam ? undefined : 4}));
   return id;
 }
 
 const handleOf = (id: number) => [...wasm.sessions.keys()][id - 1];
 const newSessions = () => wasm.log.filter((line) => line.startsWith('newSession'));
+const newFiles = () => wasm.log.filter((line) => line.startsWith('newFile'));
 const toWorker = (message: PageToWorker) => scope.dispatchEvent(new MessageEvent('message', {data: message}));
 
 beforeAll(async() => {
@@ -209,8 +214,8 @@ test('a session of the single-threaded build decodes as the lower tier: beam 4, 
   await vi.waitFor(() => expect(wasm.log).toContain(`freeSession ${handleOf(plain)}`));
 });
 
-test('a session starts in the exact tags it is given, as the model\'s file names them: uz-Cyrl stays uz-Cyrl', async() => {
-  const id = await start('uz', ['uz-Cyrl']);
+test('without detection a session takes just the first tag, including its variant', async() => {
+  const id = await start('uz', ['uz-Cyrl', 'en']);
   expect(newSessions().pop()).toBe(`newSession ${handleOf(id)} uz-Cyrl`);
   toWorker({type: 'abort', id});
 
@@ -521,7 +526,7 @@ const eventsOf = (id: number, from: number) => mineOf(id, from).flatMap((reply) 
 test('a pause makes the text so far final, and what is heard after it goes to a recognizer started anew, appended', async() => {
   wasm.setPushEvents((session) => [{type: 'partial', open: [word(`p${session}`)], tail: []}]);
   wasm.setFinishEvents((session) => [{type: 'commit', words: [word(`final${session}`)]}, {type: 'partial', open: [], tail: []}]);
-  const id = await start('en-ru-uk', ['ru']);
+  const id = await startWithOptions({modelId: 'en-ru-uk', languages: ['ru'], beam: 2});
   const from = replies.length;
   const first = +newSessions().slice(-1)[0].split(' ')[1];
   const port = ports.get(id);
@@ -531,6 +536,7 @@ test('a pause makes the text so far final, and what is heard after it goes to a 
   await vi.waitFor(() => expect(newSessions().slice(-1)[0]).not.toContain(`newSession ${first} `));
   const [line] = newSessions().slice(-1);
   const second = +line.split(' ')[1];
+  for(const handle of [first, second]) expect(wasm.decodings.get(handle)).toEqual({beam: 2, lowCpu: true});
   expect(line.split(' ')[2]).toBe('ru');
   await vi.waitFor(() => expect(wasm.log.filter((entry) => entry === `push ${second}`)).toHaveLength(2));
 
@@ -639,7 +645,7 @@ test('Automatic: stopped before any sure verdict, one verdict on all that was he
   expect(wasm.log.filter((entry) => entry === `push ${ukLine.split(' ')[1]}`)).toHaveLength(audio.length);
 });
 
-async function recognizeFile(options: TinyAsrStartOptions, pcm: Float32Array) {
+async function recognizeFile(options: TinyAsrDecodeOptions, pcm: Float32Array) {
   const id = ++lastId;
   const from = replies.length;
   toWorker({type: 'file', id, options, key: id, pcm});
@@ -666,7 +672,7 @@ test('a file: tinylid on its speech picks the model and the variant given, then 
     lid: {modelIds: ['en-ru-uk', 'uz'], candidates: ['ru', 'uz'], allowed: ['ru', 'uz', 'en']}
   }, pcm);
   expect(wasm.lid.allowed).toEqual([['ru', 'uz', 'en']]);
-  const handle = +wasm.log.filter((entry) => entry.startsWith('newFile')).pop().split(' ')[1];
+  const handle = +newFiles().pop().split(' ')[1];
   expect(wasm.log).toContain(`newFile ${handle} uz-Cyrl ${pcm.length}`);
   const id = replies[0].id;
   expect(replies.filter((reply) => reply.type !== 'busy')).toEqual([
@@ -674,7 +680,7 @@ test('a file: tinylid on its speech picks the model and the variant given, then 
     {type: 'fileWords', id, words: [word('Salom')]},
     {type: 'progress', id},
     {type: 'fileWords', id, words: [word('dunyo.')]},
-    {type: 'fileDone', id, language: 'uz-Cyrl'}
+    {type: 'fileDone', id, language: 'uz-Cyrl', autoBeam: expect.any(Number)}
   ]);
   expect(wasm.log).toContain(`freeFile ${handle}`);
 });
@@ -686,10 +692,10 @@ test('a file whose tinylid check throws: recognized in the model given at once, 
   try {
     const replies = await recognizeFile({
       modelId: 'en-ru-uk',
-      languages: ['ru', 'uz-Cyrl'],
-      lid: {modelIds: ['en-ru-uk', 'uz'], candidates: ['ru', 'uz'], allowed: ['ru', 'uz', 'en']}
+      languages: ['ru', 'uk', 'uz-Cyrl'],
+      lid: {modelIds: ['en-ru-uk', 'uz'], candidates: ['ru', 'uk', 'uz'], allowed: ['ru', 'uk', 'uz', 'en']}
     }, filePcm());
-    expect(wasm.log.filter((entry) => entry.startsWith('newFile')).pop()).toMatch(/^newFile \d+ ru /);
+    expect(newFiles().pop()).toMatch(/^newFile \d+ ru /);
     expect(replies.pop()).toMatchObject({type: 'fileDone'});
   } finally {
     wasm.lid.fails = false;
@@ -733,37 +739,107 @@ test('Automatic, tinylid stops answering: Stop waits for its verdict a while onl
   }
 });
 
-test('a file with no language to tell: the model and the languages given', async() => {
+test('a file with no language to tell: the model and language given', async() => {
   wasm.file.pieces = [[word('Hello.')]];
   const replies = await recognizeFile({modelId: 'en-fa', languages: ['fa']}, filePcm());
-  expect(wasm.log.filter((entry) => entry.startsWith('newFile')).pop()).toMatch(/^newFile \d+ fa \d+$/);
+  expect(newFiles().pop()).toMatch(/^newFile \d+ fa \d+$/);
   expect(replies.pop()).toMatchObject({type: 'fileDone'});
+});
+
+test('a segment too short for detection uses only the planned language of a multilingual pack', async() => {
+  wasm.file.pieces = [[word('Да.')]];
+  const replies = await recognizeFile({
+    modelId: 'en-ru-uk',
+    languages: ['ru', 'en', 'uk'],
+    lid: {modelIds: ['en-ru-uk'], candidates: ['ru', 'en', 'uk']}
+  }, filePcm().subarray(0, 3200));
+  expect(newFiles().pop()).toMatch(/^newFile \d+ ru 3200$/);
+  expect(replies.pop()).toMatchObject({type: 'fileDone'});
+});
+
+test('a short remnant after trimming: a confident answer on the original clip overrides the planned language', async() => {
+  const pcm = new Float32Array(4 * 16000);
+  pcm.fill(0.25, 4800, 5280);
+  wasm.lid.answers = [['en', 0.81]];
+  wasm.file.pieces = [[word('Hello.')]];
+  const replies = await recognizeFile({
+    modelId: 'en-ru-uk',
+    languages: ['ru', 'en'],
+    lid: {modelIds: ['en-ru-uk'], candidates: ['ru', 'en']}
+  }, pcm);
+  expect(newFiles().pop()).toMatch(/^newFile \d+ en 64000$/);
+  expect(replies[0]).toMatchObject({type: 'language', lang: 'en'});
+});
+
+test('a weak file verdict can be corrected on the original audio, but only within the selection', async() => {
+  const options = {
+    modelId: 'en-ru-uk',
+    languages: ['ru', 'en'],
+    lid: {modelIds: ['en-ru-uk'], candidates: ['ru', 'en']}
+  };
+  wasm.file.pieces = [[word('Hello.')]];
+  wasm.lid.answers = [['ru', 0.55], ['en', 0.9], ['ru', 0.55], ['uk', 0.9]];
+  const corrected = await recognizeFile(options, filePcm());
+  expect(corrected[0]).toMatchObject({type: 'language', lang: 'en'});
+  const weak = await recognizeFile(options, filePcm());
+  expect(weak.some((reply) => reply.type === 'language')).toBe(false);
+  expect(newFiles().slice(-2).map((line) => line.split(' ')[2]))
+  .toEqual(['en', 'ru']);
+});
+
+test('a video keeps the previous confirmed language and its variant until there is a confident change', async() => {
+  const options = {
+    modelId: 'en-ru-uk',
+    languages: ['ru', 'uz-Cyrl'],
+    lid: {modelIds: ['en-ru-uk', 'uz'], candidates: ['ru', 'uz']},
+    previousLanguage: 'uz'
+  };
+  wasm.file.pieces = [[word('a')]];
+  wasm.lid.answers = [['ru', 0.55], ['ru', 0.9]];
+  const short = await recognizeFile(options, new Float32Array(3200));
+  expect(short.some((reply) => reply.type === 'language')).toBe(false);
+  const unsure = await recognizeFile(options, filePcm());
+  expect(unsure.some((reply) => reply.type === 'language')).toBe(false);
+  const sure = await recognizeFile(options, filePcm());
+  expect(sure[0]).toMatchObject({type: 'language', lang: 'ru'});
+  expect(newFiles().slice(-3).map((line) => line.split(' ')[2]))
+  .toEqual(['uz-Cyrl', 'uz-Cyrl', 'ru']);
 });
 
 test('a file in a language no model given writes: unsupported, nothing recognized', async() => {
   wasm.lid.answers = [['fr', 0.9]];
-  const files = wasm.log.filter((entry) => entry.startsWith('newFile')).length;
+  const files = newFiles().length;
   const replies = await recognizeFile({
     modelId: 'en-ru-uk',
     languages: ['ru'],
     lid: {modelIds: ['en-ru-uk'], candidates: ['ru'], allowed: ['ru', 'en']}
   }, filePcm());
   expect(replies.pop()).toMatchObject({type: 'fileError', error: 'unsupported-language'});
-  expect(wasm.log.filter((entry) => entry.startsWith('newFile'))).toHaveLength(files);
+  expect(newFiles()).toHaveLength(files);
 });
 
 test('a file with no words in it: no speech', async() => {
   wasm.file.pieces = [[word('')], []];
   const replies = await recognizeFile({modelId: 'en-ru-uk', languages: ['en']}, filePcm());
   expect(replies.pop()).toMatchObject({type: 'fileError', error: 'no-speech'});
-  const handle = +wasm.log.filter((entry) => entry.startsWith('newFile')).pop().split(' ')[1];
+  const handle = +newFiles().pop().split(' ')[1];
   expect(wasm.log).toContain(`freeFile ${handle}`);
 });
 
-test('a file decodes greedy (beam 1), as tinyasr\'s demo page does', async() => {
+test('automatic decoding adjusts the next file to the time taken; a manual choice overrides it without retraining it', async() => {
   wasm.file.pieces = [[word('hello')]];
-  await recognizeFile({modelId: 'en-ru-uk', languages: ['en']}, filePcm());
-  expect(wasm.file.beams[wasm.file.beams.length - 1]).toBe(1);
+  const options = {modelId: 'en-ru-uk', languages: ['en']};
+  const clock = vi.spyOn(performance, 'now');
+  try {
+    for(const [elapsed, beam, next] of [[2500, undefined, 1], [500, undefined, 4], [3000, 2, undefined], [500, undefined, 4]] as const) {
+      clock.mockReturnValueOnce(0).mockReturnValue(elapsed);
+      const replies = await recognizeFile({...options, beam}, filePcm());
+      expect(replies.pop()).toMatchObject({type: 'fileDone', autoBeam: next});
+    }
+    expect(wasm.file.beams.slice(-3)).toEqual([1, 2, 4]);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test('a file aborted between its pieces stops there, and is freed', async() => {
@@ -773,7 +849,7 @@ test('a file aborted between its pieces stops there, and is freed', async() => {
   toWorker({type: 'file', id, options: {modelId: 'en-ru-uk', languages: ['en']}, key: id, pcm: filePcm()});
   await vi.waitFor(() => expect(mineOf(id, from).some((reply) => reply.type === 'fileWords')).toBe(true));
   toWorker({type: 'abort', id});
-  const handle = +wasm.log.filter((entry) => entry.startsWith('newFile')).pop().split(' ')[1];
+  const handle = +newFiles().pop().split(' ')[1];
   await vi.waitFor(() => expect(wasm.log).toContain(`freeFile ${handle}`));
   const nexts = wasm.log.filter((entry) => entry === `fileNext ${handle}`).length;
   expect(nexts).toBeLessThan(50);

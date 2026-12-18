@@ -30,6 +30,7 @@ import {
   whenTinyAsrCatalogReady
 } from '@lib/dictation/tinyasr/serverCatalog';
 import {readStoredJSON, readStoredText, storeChoice} from '@helpers/storedChoice';
+import {getRecognitionBeam} from '@lib/dictation/tinyasr/accuracy';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import startCapture, {
   createCaptureContext,
@@ -59,6 +60,7 @@ import {
   releaseFileAudio,
   recognizeFileOnEngine,
   TinyAsrFileError,
+  type TinyAsrFileCallbacks,
   type TinyAsrFileErrorType,
   type TinyAsrFileResult
 } from '@lib/dictation/tinyasr/fileTranscription';
@@ -446,16 +448,6 @@ async function resolveLidOptions(
   return {modelIds, candidates, allowed};
 }
 
-async function getLidOptions(
-  lid: TinyAsrStartOptions['lid'],
-  installedFiles?: Record<string, InstalledFile>
-): Promise<TinyAsrStartOptions['lid']> {
-  const resolved = await resolveLidOptions(lid, installedFiles);
-  // For manually chosen languages in one pack, tinyasr itself tells them apart.
-  const choice = lid.allowed?.length ? resolved.modelIds.length > 1 : resolved.allowed.length > 1;
-  return choice ? resolved : undefined;
-}
-
 export function prewarmTinyAsr(modelId?: string, lid?: boolean) {
   if(!isTinyAsrSupported()) return;
   // * only a head start: a warm-up that fails is never the caller's failure - the session meets it on its own start
@@ -521,7 +513,8 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
   const getPlanned = () => picked || planned;
   const check = async(planned: TinyAsrStartOptions) => {
     const installedFiles = await getInstalledFiles();
-    const lid = planned.lid ? await getLidOptions(planned.lid, installedFiles) : undefined;
+    const resolved = planned.lid ? await resolveLidOptions(planned.lid, installedFiles) : undefined;
+    const lid = resolved?.allowed.length > 1 ? resolved : undefined;
     const modelIds = lid ? lid.modelIds : [planned.modelId];
     const missing = modelIds.filter((modelId) => !getTinyAsrModelById(modelId) || !isUsable(installedFiles, modelId));
     if(missing.length) throw new Error(`tinyasr model ${missing} is not installed`);
@@ -734,10 +727,10 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
         break;
       }
       case 'language':
-        storeChoice(SPOKEN_KEY, getBaseLanguage(message.lang));
         callbacks.onLanguage?.(message.lang);
         break;
       case 'finished':
+        if(message.confirmedLanguage) storeChoice(SPOKEN_KEY, getBaseLanguage(message.confirmedLanguage));
         end(endError);
         break;
       case 'error':
@@ -754,7 +747,7 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
     post({
       type: 'start',
       id,
-      options: {modelId: planned.modelId, languages: planned.languages, lid},
+      options: {modelId: planned.modelId, languages: planned.languages, lid, beam: getRecognitionBeam()},
       audio: channel.port2,
       keepHeard: !options.fixedLanguage || !!lid,
       lidPending: !!lidArrival || undefined
@@ -861,9 +854,9 @@ export function transcribeTinyAsrFile(pcm: Float32Array, options: {
   languages: string[],
   modelId?: string,
   lid?: TinyAsrStartOptions['lid'],
-  signal?: AbortSignal,
-  onPartial?: (text: string) => void
-}): Promise<TinyAsrFileResult> {
+  previousLanguage?: string,
+  signal?: AbortSignal
+} & TinyAsrFileCallbacks): Promise<TinyAsrFileResult> {
   if(!isTinyAsrSupported()) return Promise.reject(new TinyAsrFileError('engine', 'tinyasr does not run here'));
   const languages = uniqueTags(options.languages);
   const audio = createFileAudio(pcm);
@@ -872,7 +865,9 @@ export function transcribeTinyAsrFile(pcm: Float32Array, options: {
     const modelId = options.modelId || lid?.modelIds[0] || getTinyAsrModel(languages[0])?.id;
     if(!modelId) throw new TinyAsrFileError('unsupported-language', `no model for ${languages}`);
     if(signal.aborted) throw new TinyAsrFileError('aborted');
-    return recognizeFileOnEngine(audio, {modelId, languages, lid}, signal, options.onPartial);
+    return recognizeFileOnEngine(audio, {
+      modelId, languages, lid, previousLanguage: options.previousLanguage, beam: getRecognitionBeam()
+    }, signal, options);
   }, options.signal);
   const release = () => releaseFileAudio(audio);
   job.then(release, release);

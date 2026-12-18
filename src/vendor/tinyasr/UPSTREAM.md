@@ -1,12 +1,11 @@
 # tinyasr / tinylid (vendored wasm)
 
-On-device speech recognition for the composer's dictation (`src/lib/dictation/tinyasr/`).
+On-device speech recognition for dictation, transcription and video subtitles (`src/lib/dictation/tinyasr/`).
 
-- tinyasr: https://github.com/dkaraush/tinyasr, commit `8ca4715e57fce38e7e48a3fc2558776dd29b1d53` (2026-12-08; the
-  pin before it: `58acbfdfd73e31523f4d9ec80b9aae3c0e582f49`)
-- tinylid: https://github.com/dkaraush/tinylid, commit `dc720ee2289ff0cbf5959a888294be1b928ac072` (its prebuilt binary
-  ships in tinyasr's `web/` at the commit above, unchanged since 2026-11-23; tinylid's own main, `3aa39d3ffd3f`, is
-  ahead with no new binary in tinyasr's `web/`)
+- tinyasr: https://github.com/dkaraush/tinyasr, commit `232685510b7106d4591f7bc900bb3788bcac2989`
+  (recognizer built from `ba9af9a0f3f2eedb23627f3cd82547e12deaa6c9`)
+- tinylid: https://github.com/dkaraush/tinylid, commit `ddfa3e8d9fc47ea1240d6b93822df9df263d900f`
+  (both binaries ship in tinyasr's `web/` at the commit above)
 
 ## What was taken
 
@@ -15,38 +14,33 @@ Only the prebuilt binaries of tinyasr's `web/` folder at that commit, byte for b
 
 | File | Bytes | What |
 |---|---:|---|
-| `tinyasr.wasm` | 753167 | the recognizer (`wasm32-unknown-unknown`, `+simd128`): the C API of `include/tinyasr.h` plus `tinyasr_alloc` / `tinyasr_dealloc` / `tinyasr_clock` of `web/wasm/src/lib.rs`; imports `env.now()` (seconds) |
-| `tinyasr-relaxed.wasm` | 752804 | the same with relaxed SIMD (its int8 dot product; the same results), where the browser validates it |
-| `tinyasr-mt.wasm` | 795542 | threads: `+atomics`, imports `env.memory` (shared, 64 MiB at start, up to 1 GiB), `env.now` and `env.parallel_for`; exports `tinyasr_web_parallel_for` / `tinyasr_web_task`, `__stack_pointer`, `__tls_size`, `__wasm_init_tls` for helper threads; exports no memory |
-| `tinyasr-mt-relaxed.wasm` | 795882 | both |
-| `tinylid.wasm` | 94406 | spoken language identification: the C API of tinylid's `include/tinylid.h` (`tinylid_restrict` included), no imports |
+| `tinyasr.wasm` | 763663 | the recognizer (`wasm32-unknown-unknown`, `+simd128`): the C API of `include/tinyasr.h` plus `tinyasr_alloc` / `tinyasr_dealloc` / `tinyasr_clock` of `web/wasm/src/lib.rs`; imports `env.now()` (seconds) |
+| `tinyasr-relaxed.wasm` | 764003 | the same with relaxed SIMD (its int8 dot product; the same results), where the browser validates it |
+| `tinyasr-mt.wasm` | 809913 | threads: `+atomics`, imports `env.memory` (shared, 64 MiB at start, up to 1 GiB), `env.now` and `env.parallel_for`; exports `tinyasr_web_parallel_for` / `tinyasr_web_task`, `__stack_pointer`, `__tls_size`, `__wasm_init_tls` for helper threads; exports no memory |
+| `tinyasr-mt-relaxed.wasm` | 810253 | both |
+| `tinylid.wasm` | 118111 | spoken language identification: the C API of tinylid's `include/tinylid.h` (`tinylid_restrict` included), no imports |
+| `tinylid-mt.wasm` | 126973 | imports `env.memory` and `env.parallel_for`; `web/tinylid-web.rs` binds `tinylid_web_set_threads` and `tinylid_web_task` for `tinylid_predict_parallel` |
 
 Nothing else is copied: the JS glue (`src/lib/dictation/tinyasr/wasm.ts`, the build choice and the threads' host
 `builds.ts` / `tinyasrThread.worker.ts`, the engine worker, the capture worklet, the language-ID policy) is tweb's own,
 written from the headers and from the ABI marshalling of tinyasr's demo page (`web/index.html`: its worker's
 `parallel_for` over Atomics and its helper threads). Every build needs WebAssembly SIMD128; there is no scalar build,
-so where SIMD is missing dictation stays on the browser's recognizer. The threaded builds run only where the page is
-cross-origin isolated (not in production; `?isolate=1` on the dev server, in Chromium).
+so where SIMD is missing dictation stays on the browser's recognizer. The threaded builds need an isolated worker:
+either the page itself is cross-origin isolated or `engineClient.ts` starts the worker in `tinyasr-engine.html`,
+isolated by the service worker. Each engine has its own memory and up to three helpers, with independent fallback
+to one thread. TinyLID runs beside the recognizer and uses the serial call for probes of two seconds or less.
 
-The decoding tier is fixed by the build (`getTinyAsrDecoding`, `builds.ts`): the threaded build decodes at beam 1 at full
-rate, the single-threaded one at beam 4 with tinyasr's low-CPU mode (`low_cpu`: greedy re-decodes mid-sentence, rarer
-re-decodes, one shorter end-of-turn check per pause). On the single-threaded `relaxed` build (2026-12-06, 8 FLEURS
-en/ru clips and JFK, on the dev VM) beam 1 / 2 / 4 decoded at the same speed (real-time factor 0.92 / 0.96 / 0.89 — the
-encoder's cost, not the search's) while beam 1 lost words (WER 5.7 % against 3.8 %). tinylid runs in a worker of its own beside the engine worker
-(`tinylid.worker.ts`): one check of 30 s of speech takes up to a second, which the recognizer no longer waits for.
+Automatic live decoding (`getTinyAsrDecoding`, `builds.ts`) uses beam 1 at full rate on threads and beam 4 in
+low-CPU mode on one thread. Automatic file decoding adapts to the last recording's processing time (`nextFileBeam`).
+A manual choice sets beam 1, 2 or 4. TinyLID chooses among languages; TinyASR gets one language per session or file.
 
 `tinyasr_version()` is 9 at this commit (`src/lib.rs`; the comment in `include/tinyasr.h` still says 8): it reads the
 TZF1–TZF7 model files and Silero VAD v5 and v6, so a model or the VAD of an older pin stays usable until its update is
 in.
 
-What changed from the previous pin (6 → 9) for the glue: `tinyasr_session_new` takes a sixth argument, `low_cpu` (set by the decoding tier
-here); `tinyasr_set_para` binds the optional paragraph model (tinypar, `.tpar`, listed by the server from version 8),
-after which `finish` may send a `replace` event: every committed word again, with `"\n"` / `"\n\n"` words between
-lines and paragraphs. tweb loads no paragraph model, so it never gets that event, and the list's `["tinypar"]` entry
-is no recognition pack (`catalog.ts`). Inside the library: a live session that cannot keep up (its streaming pass over
-55 % of real time, or a re-decode over 0.45 of its audio's length) drops the streaming pass for good and shows the
-re-decodes only; streamed words no longer hang on after a re-decode froze them; per-model VAD thresholds (TZF7);
-Zapformer packs (the version 9 ones: Korean, Vietnamese, South Slavic, Dutch and Nordic); faster kernels.
+Since `8ca4715e57fce38e7e48a3fc2558776dd29b1d53`, file recognition runs voice activity detection as needed
+instead of over the whole file before the first phrase. `tinyasr_file_next` returns final timed words for one
+piece. tweb loads no optional paragraph model (`tinypar`), so it never gets a `replace` event.
 
 ## Models
 
@@ -62,6 +56,6 @@ Data and Storage → Clear cache deletes the cache, and so does the speech setti
 
 ## Updating
 
-Take the five files from the new commit with `git show <commit>:web/<file>`, update the commits and sizes here; check
+Take the six files from the new commit with `git show <commit>:web/<file>`, update the commits and sizes here; check
 the exports and imports against `include/tinyasr.h`, `include/tinylid.h` and `web/wasm/src/lib.rs`, and
 `TINYASR_API_VERSION` in `wasm.ts` against `tinyasr_version()` (the server's list is asked for with it).

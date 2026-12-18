@@ -9,6 +9,7 @@ import tinyasrRelaxedWasmUrl from '@vendor/tinyasr/tinyasr-relaxed.wasm?url';
 import tinyasrMtWasmUrl from '@vendor/tinyasr/tinyasr-mt.wasm?url';
 import tinyasrMtRelaxedWasmUrl from '@vendor/tinyasr/tinyasr-mt-relaxed.wasm?url';
 import fetchArrayBuffer from '@helpers/fetchArrayBuffer';
+import type {TinyAsrBeam} from '@lib/dictation/tinyasr/protocol';
 import {
   claimTasks,
   CTL_BYTES,
@@ -19,11 +20,13 @@ import {
   CTL_STEP,
   CTL_TASK,
   THREAD_SPIN,
+  threadExports,
+  type ThreadPool,
   type ThreadStart
 } from '@lib/dictation/tinyasr/threadControl';
 import {TinyAsrWasm} from '@lib/dictation/tinyasr/wasm';
 
-/** Which of tinyasr's builds the engine worker runs, chosen at start by what the browser really does: the first of mt-relaxed → mt → relaxed → plain that compiles and starts (any failure, helper threads included, passes to the next). The threaded ones need a cross-origin isolated page. Only the engine worker imports this. */
+/** The threaded builds need a cross-origin isolated worker. A failed start, including any helper, passes to the next build. */
 
 export type TinyAsrBuild = 'mt-relaxed' | 'mt' | 'relaxed' | 'plain';
 
@@ -48,7 +51,7 @@ export function getTinyAsrThreads(hardwareConcurrency: number) {
   return Math.max(1, Math.min(TINYASR_MAX_THREADS, Math.floor(hardwareConcurrency) || 1));
 }
 
-export type TinyAsrDecoding = {beam: number, lowCpu: boolean};
+export type TinyAsrDecoding = {beam: TinyAsrBeam, lowCpu: boolean};
 
 /**
  * Two tiers. The threaded build decodes greedy (beam 1) at full rate, as tinyasr's demo page does: its words came in
@@ -60,11 +63,15 @@ export function getTinyAsrDecoding(threads: number): TinyAsrDecoding {
   return threads > 1 ? {beam: 1, lowCpu: false} : {beam: 4, lowCpu: true};
 }
 
-/**
- * A recorded file's beam: greedy, as tinyasr's demo page decodes files. Beam 4 (tinyasr's default) took a third longer
- * on the FLEURS clips (en, ru, uk, de, fr, zh) for the same mean WER (7.0 vs 7.1).
- */
-export const TINYASR_FILE_BEAM = 1;
+// Keep headroom for subtitles at 2× playback. Beam 4 took a third longer than
+// greedy on FLEURS, so leave a band between raising and lowering the beam.
+export function nextFileBeam(beam: TinyAsrBeam, seconds: number, elapsed: number): TinyAsrBeam {
+  if(seconds < 2) return beam;
+  const cost = elapsed / seconds;
+  if(cost >= .4 || (beam === 1 && cost >= .3)) return 1;
+  if(cost <= .2 || (beam === 4 && cost < .3)) return 4;
+  return 2;
+}
 
 export function canRunThreads() {
   try {
@@ -75,6 +82,11 @@ export function canRunThreads() {
   } catch{
     return false;
   }
+}
+
+export function availableThreads() {
+  const threads = getTinyAsrThreads(navigator.hardwareConcurrency);
+  return threads > 1 && canRunThreads() ? threads : 1;
 }
 
 export function getBuildOrder(threads: boolean): TinyAsrBuild[] {
@@ -107,11 +119,14 @@ async function compileBuild(build: TinyAsrBuild) {
 
 const now = () => performance.now() / 1000;
 
-async function startThreaded(module: WebAssembly.Module, threads: number) {
+export async function startThreaded<T>(
+  module: WebAssembly.Module,
+  threads: number,
+  create: (instance: WebAssembly.Instance, pool: ThreadPool) => T
+) {
   const memory = new WebAssembly.Memory({initial: SHARED_MEMORY_INITIAL, maximum: SHARED_MEMORY_MAXIMUM, shared: true});
   const ctl = new Int32Array(new SharedArrayBuffer(CTL_BYTES));
-  const ref: {asr?: TinyAsrWasm} = {};
-  let helpers = 0;
+  const helpers = threads - 1;
   const parallelFor = (n: number, task: number, ctx: number) => {
     ctl[CTL_N] = n;
     ctl[CTL_TASK] = task;
@@ -120,71 +135,70 @@ async function startThreaded(module: WebAssembly.Module, threads: number) {
     Atomics.store(ctl, CTL_DONE, 0);
     Atomics.add(ctl, CTL_STEP, 1);
     Atomics.notify(ctl, CTL_STEP);
-    claimTasks(ctl, n, task, ctx, ref.asr.exports.tinyasr_web_task);
+    claimTasks(ctl, n, task, ctx, run);
 
     // Wait for every helper before returning because the caller can release ctx as soon as the parallel step returns.
-    for(let k = 0; Atomics.load(ctl, CTL_DONE) < helpers; ++k) {
-      if(k > THREAD_SPIN) Atomics.wait(ctl, CTL_DONE, Atomics.load(ctl, CTL_DONE), 1);
+    for(let k = 0, done; (done = Atomics.load(ctl, CTL_DONE)) < helpers; ++k) {
+      if(k > THREAD_SPIN) Atomics.wait(ctl, CTL_DONE, done, 1);
     }
   };
 
   const instance = await WebAssembly.instantiate(module, {env: {memory, now, parallel_for: parallelFor}});
-  const asr = ref.asr = new TinyAsrWasm(instance, memory);
+  const {alloc, tlsSize, task: run} = threadExports(instance);
   const workers: Worker[] = [];
-  const wanted = threads - 1;
+  const terminate = () => workers.forEach((worker) => worker.terminate());
+  let timeout: ReturnType<typeof setTimeout>;
   try {
     await new Promise<void>((resolve, reject) => {
       let up = 0;
-      const timeout = setTimeout(() => reject(new Error('the helper threads did not start')), TINYASR_THREADS_TIMEOUT);
+      timeout = setTimeout(() => reject(new Error('the helper threads did not start')), TINYASR_THREADS_TIMEOUT);
       const fail = (event: Event) => {
-        clearTimeout(timeout);
+        if(up < helpers) event.preventDefault();
         reject(new Error(`a helper thread failed: ${(event as ErrorEvent).message || event.type}`));
       };
 
-      for(let k = 0; k < wanted; ++k) {
+      for(let k = 0; k < helpers; ++k) {
         const worker = new Worker(new URL('./tinyasrThread.worker.ts', import.meta.url), {type: 'module'});
         workers.push(worker);
         worker.addEventListener('error', fail);
         worker.addEventListener('messageerror', fail);
         worker.addEventListener('message', () => {
-          if(++up < wanted) return;
-          clearTimeout(timeout);
-          resolve();
-        });
+          if(++up === helpers) resolve();
+        }, {once: true});
 
-        const stack = asr.alloc(THREAD_STACK);
-        const tls = asr.alloc(Math.max(1, asr.exports.__tls_size.value as number));
+        const stack = alloc(THREAD_STACK);
+        const tls = alloc(Math.max(1, tlsSize));
+        if(!stack || !tls) throw new Error('no memory for a helper thread');
         worker.postMessage({
           module,
           memory,
           ctl,
-          stackTop: stack.p + THREAD_STACK,
-          tls: tls.p,
+          stackTop: stack + THREAD_STACK,
+          tls,
           spin: THREAD_SPIN
         } satisfies ThreadStart);
       }
     });
+    return create(instance, {memory, threads, terminate});
   } catch(err) {
-    workers.forEach((worker) => worker.terminate());
+    terminate();
     throw err;
+  } finally {
+    clearTimeout(timeout);
   }
-
-  helpers = wanted;
-  asr.useThreads(threads);
-  return asr;
 }
 
 async function startBuild(build: TinyAsrBuild, threads: number) {
   const module = await compileBuild(build);
-  if(isThreaded(build)) return startThreaded(module, threads);
+  if(isThreaded(build)) return startThreaded(module, threads, (instance, pool) => new TinyAsrWasm(instance, pool.memory, threads));
   return new TinyAsrWasm(await WebAssembly.instantiate(module, {env: {now}}));
 }
 
 export type LoadedTinyAsr = {asr: TinyAsrWasm, build: TinyAsrBuild, threads: number};
 
 export async function instantiateTinyAsr(onFailure?: (build: TinyAsrBuild, err: unknown) => void): Promise<LoadedTinyAsr> {
-  const threads = getTinyAsrThreads(navigator.hardwareConcurrency);
-  const order = getBuildOrder(threads > 1 && canRunThreads());
+  const threads = availableThreads();
+  const order = getBuildOrder(threads > 1);
   const {build, value} = await loadFirstBuild(order, (build) => startBuild(build, threads), onFailure);
   return {asr: value, build, threads: isThreaded(build) ? threads : 1};
 }

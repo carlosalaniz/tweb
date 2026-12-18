@@ -7,7 +7,7 @@ import pause from '@helpers/schedulers/pause';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import createFocusTrap, {FocusTrap} from '@helpers/dom/focusTrap';
 
-import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
+import {getEnabledMenuItems, getMenuSearchField, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 import {onAppWindowChange} from '@helpers/appWindow';
 import Modes from '@config/modes';
@@ -57,6 +57,9 @@ class ContextMenuController extends OverlayClickHandler {
       return;
     }
 
+    // Leave editing keys to a submenu's search field, including the arrow toward the parent.
+    if((e.target as HTMLElement).tagName === 'INPUT' &&
+      e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.target === getMenuSearchField(menu)) return;
 
     // * back toward the parent menu, which a submenu opens away from along the line
     if(e.key === getInlineArrowKeys().previous && menu !== this.element) {
@@ -309,6 +312,12 @@ class ContextMenuController extends OverlayClickHandler {
     }
   }
 
+  /** Takes the keyboard into a submenu a pointer has opened: opening one that way leaves the focus in its parent. */
+  public focusAdditionalMenu(triggerElement: HTMLElement) {
+    const item = this.additionalMenus.find((item) => item.triggerElement === triggerElement);
+    if(item && item.element !== this.focusedMenu) this.activateFocus(item.element);
+  }
+
   public addAdditionalMenu(
     element: HTMLElement,
     triggerElement: HTMLElement,
@@ -337,8 +346,10 @@ class ContextMenuController extends OverlayClickHandler {
     }
     element.classList.add('active', 'was-open');
 
-    if(activateFocus) {
-      this.activateFocus(element);
+    // The parent trap would pull focus out of a submenu's search field even on a pointer click.
+    const search = Modes.a11y && getMenuSearchField(element);
+    if(activateFocus || search) {
+      this.activateFocus(element, search || undefined);
     }
   }
 }

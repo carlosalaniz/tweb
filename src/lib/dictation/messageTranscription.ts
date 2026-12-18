@@ -33,6 +33,7 @@ import {
 } from '@lib/dictation/tinyasr';
 import {getBases, getTinyAsrModels} from '@lib/dictation/tinyasr/catalog';
 import {TinyAsrFileError} from '@lib/dictation/tinyasr/fileTranscription';
+import {getChosenLidOptions} from '@lib/dictation/tinyasr/languageId';
 import {
   hasTinyAsrCatalog,
   isSpeechToTextAllowed,
@@ -94,9 +95,11 @@ type FilePlan = {
   autoDetect: boolean
 };
 
-export async function planFileTranscription(): Promise<FilePlan | undefined> {
+export async function planFileTranscription(language?: string): Promise<FilePlan | undefined> {
   const candidates = getDictationCandidates();
-  const {installed, picked} = await readPickedDictationLanguages();
+  // The player's choice belongs to the video. An empty tag asks for detection even if dictation has a fixed language.
+  const {installed, picked} = language === undefined ? await readPickedDictationLanguages() :
+    {installed: [] as string[], picked: language ? [language] : []};
   const {plan, chosen} = await planOnDeviceDictation(candidates, picked);
   if(!chosen.length) {
     if(picked.length) return;
@@ -108,13 +111,14 @@ export async function planFileTranscription(): Promise<FilePlan | undefined> {
   }
 
   if(plan.engine !== 'tinyasr') return;
+  if(language) return {languages: [language], modelIds: [plan.model.id], modelId: plan.model.id, autoDetect: false};
   const modelIds = [...new Set([plan.model.id, ...chosen.map((lang) => pickDictationModel(lang, installed, chosen)?.id)].filter(Boolean))];
-  const bases = getBases(chosen);
+  const languages = [...new Set([plan.lang, ...chosen.map(getDictationTag)])];
   return {
-    languages: [...new Set(chosen.map(getDictationTag))],
+    languages,
     modelIds,
     modelId: plan.model.id,
-    lid: modelIds.length > 1 ? {modelIds, candidates: bases, allowed: bases} : undefined,
+    lid: getChosenLidOptions(modelIds, languages),
     autoDetect: false
   };
 }
@@ -147,13 +151,17 @@ class FailureError extends Error {
 
 const fail = (reason: TranscriptionFailure['reason'], language?: string) => new FailureError({reason, language});
 
-function toFailure(error: any): TranscriptionFailure | typeof ABORTED {
+export function getTranscriptionFailure(error: any): TranscriptionFailure | typeof ABORTED {
   if(error instanceof FailureError) return error.failure;
   if(error === ABORTED || error?.name === 'AbortError') return ABORTED;
   if(error instanceof TinyAsrFileError) {
     if(error.type === 'aborted') return ABORTED;
     if(error.type === 'no-speech') return {reason: 'no-speech'};
-    if(error.type === 'unsupported-language') return {reason: 'language', language: error.message !== error.type ? error.message : undefined};
+    if(error.type === 'unsupported-language') {
+      const language = error.message !== error.type ? error.message : undefined;
+      const name = language && language !== 'other' && getLanguageName(language);
+      return {reason: 'language', language, languageName: name && name !== language ? name : undefined};
+    }
   }
 
   return {reason: 'failed'};
@@ -282,19 +290,13 @@ async function runJob(
     save({text: result.text, language: result.language, words: result.words.map(({text, start, end}) => [text, start, end])});
     return finish(result.text);
   } catch(error) {
-    const failure = toFailure(error);
+    const failure = getTranscriptionFailure(error);
     if(failure === ABORTED) {
       report({cancelled: true});
       throw ABORTED;
     }
 
-    if(failure.reason === 'language') {
-      failure.settings = settings;
-      if(failure.language && failure.language !== 'other') {
-        const name = getLanguageName(failure.language);
-        if(name !== failure.language) failure.languageName = name;
-      }
-    }
+    if(failure.reason === 'language') failure.settings = settings;
 
     if(failure.reason === 'no-speech' && !signal.aborted) {
       save({text: '', noSpeech: true});
@@ -335,25 +337,7 @@ async function transcribeFile(
   if(signal.aborted) throw ABORTED;
   if(pcm.length > MAX_DEVICE_TRANSCRIPTION_DURATION * TINYASR_SAMPLE_RATE) throw fail('too-long');
 
-  const first = await untilAborted(planFileTranscription(), signal);
-  if(!first) throw fail('language');
-  let downloading = false;
-  const status = await untilAborted(ensureTinyAsrModels(first.languages, {
-    modelIds: first.modelIds,
-    explicit: true,
-    lid: !!first.lid,
-    signal,
-    onProgress: (loaded: number, total: number) => {
-      downloading = true;
-      report({pending: true, download: {loaded, total}});
-    }
-  }), signal);
-  if(status === 'unavailable') throw fail('language');
-  if(status !== 'ready') throw fail('failed');
-  if(downloading) report({pending: true});
-
-  const revised = await untilAborted(planFileTranscription(), signal);
-  const plan = revised && await untilAborted(isPlanOnDevice(revised, first), signal) ? revised : first;
+  const plan = await prepareFileTranscription(signal, report);
   const result = await untilAborted(transcribeTinyAsrFile(pcm, {
     languages: plan.languages,
     modelId: plan.modelId,
@@ -365,4 +349,27 @@ async function transcribeFile(
   }), signal);
 
   return {...result, text: result.text.trim()};
+}
+
+export async function prepareFileTranscription(signal: AbortSignal, report?: Report, language?: string, explicit = true) {
+  const first = await untilAborted(planFileTranscription(language), signal);
+  if(!first) throw fail('language');
+  let downloading = false;
+  const status = await untilAborted(ensureTinyAsrModels(first.languages, {
+    modelIds: first.modelIds,
+    explicit,
+    lid: !!first.lid,
+    signal,
+    onProgress: report && ((loaded: number, total: number) => {
+      downloading = true;
+      report({pending: true, download: {loaded, total}});
+    })
+  }), signal);
+  if(status === 'unavailable') throw fail('language');
+  if(status !== 'ready') throw fail('failed');
+  if(downloading) report({pending: true});
+
+  if(language) return first;
+  const revised = await untilAborted(planFileTranscription(language), signal);
+  return revised && await untilAborted(isPlanOnDevice(revised, first), signal) ? revised : first;
 }

@@ -206,17 +206,14 @@ export function getTinyAsrModel(langOrTag: string) {
     getBaseModel(getBaseLanguage(langOrTag));
 }
 
-/** Never empty: with nothing left, the model's first language (an empty list would let tinyasr try every language of the model). */
-export function resolveModelLanguages(modelLanguages: string[], requested: string[]) {
-  const out: string[] = [];
+export function resolveModelLanguage(modelLanguages: string[], requested: string[]) {
   for(const lang of requested) {
     const tag = modelLanguages.find((tag) => sameTag(tag, lang)) ||
       modelLanguages.find((tag) => sameTag(tag, toPackTag(lang))) ||
       getLocaleVariant(modelLanguages.filter((tag) => getBaseLanguage(tag) === getBaseLanguage(lang)), lang) ||
       orderVariants(modelLanguages, getBaseLanguage(lang))[0];
-    if(tag && !out.includes(tag)) out.push(tag);
+    if(tag) return tag;
   }
 
-  if(!out.length && modelLanguages.length) out.push(modelLanguages[0]);
-  return out;
+  return modelLanguages[0];
 }

@@ -4,7 +4,7 @@ import {
   getBaseLanguage,
   getTinyAsrModel,
   getTinyAsrVariants,
-  resolveModelLanguages,
+  resolveModelLanguage,
   setTinyAsrCatalog,
   toPackTag
 } from '@lib/dictation/tinyasr/catalog';
@@ -34,8 +34,9 @@ describe('the languages tinyasr 9 added', () => {
     expect(getDictationTag('nn-NO')).toBe('no-Nynorsk');
     expect(getDictationTag('no')).toBe('no-Bokmal');
     expect(getDictationVariant('no')).toBe('no-Bokmal');
-    expect(resolveModelLanguages(NORDIC, ['nn', 'nb'])).toEqual(['no-Nynorsk', 'no-Bokmal']);
-    expect(resolveModelLanguages(NORDIC, ['no'])).toEqual(['no-Bokmal']);
+    expect(resolveModelLanguage(NORDIC, ['nn', 'nb'])).toBe('no-Nynorsk');
+    expect(resolveModelLanguage(NORDIC, ['nb'])).toBe('no-Bokmal');
+    expect(resolveModelLanguage(NORDIC, ['no'])).toBe('no-Bokmal');
   });
 
   it('routes Serbian by its script, Cyrillic by default', () => {
@@ -48,8 +49,9 @@ describe('the languages tinyasr 9 added', () => {
     expect(getDictationTag('sr-RS')).toBe('sr-Cyrl');
     expect(getDictationTag('sr-Latn')).toBe('sr-Latn');
     expect(getDictationTag('sr-Latn-RS')).toBe('sr-Latn');
-    expect(resolveModelLanguages(SOUTH_SLAVIC, ['sr-Latn-RS', 'hr-HR'])).toEqual(['sr-Latn', 'hr']);
-    expect(resolveModelLanguages(SOUTH_SLAVIC, ['sr'])).toEqual(['sr-Cyrl']);
+    expect(resolveModelLanguage(SOUTH_SLAVIC, ['sr-Latn-RS', 'hr-HR'])).toBe('sr-Latn');
+    expect(resolveModelLanguage(SOUTH_SLAVIC, ['hr-HR'])).toBe('hr');
+    expect(resolveModelLanguage(SOUTH_SLAVIC, ['sr'])).toBe('sr-Cyrl');
   });
 
   it('routes the plain languages to their packs', () => {
@@ -68,7 +70,7 @@ describe('the languages tinyasr 9 added', () => {
     expect(getDictationTag('zh-HK')).toBe('zh-Hant');
     expect(getDictationTag('zh-CN')).toBe('zh-Hans');
     expect(getDictationTag('zh')).toBe('zh-Hans');
-    expect(resolveModelLanguages(['zh-Hans', 'zh-Hant'], ['zh-TW'])).toEqual(['zh-Hant']);
+    expect(resolveModelLanguage(['zh-Hans', 'zh-Hant'], ['zh-TW'])).toBe('zh-Hant');
     setDictationVariant('zh', 'zh-Hans');
     try {
       expect(getDictationTag('zh-TW')).toBe('zh-Hans');

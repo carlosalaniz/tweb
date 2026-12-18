@@ -19,7 +19,7 @@ import {isSpeechToTextAllowed} from '@lib/dictation/speechAvailability';
 import {startSpeechRecognition} from '@lib/dictation/speechRecognition';
 import {getDictationTag, getWebSpeechTag} from '@lib/dictation/dictationPreferences';
 import {filterInstalledModels, getBaseLanguage, getBases, servesBase} from '@lib/dictation/tinyasr/catalog';
-import {getLidAllowedLanguages} from '@lib/dictation/tinyasr/languageId';
+import {getChosenLidOptions, getLidAllowedLanguages} from '@lib/dictation/tinyasr/languageId';
 import type {TinyAsrJoins} from '@lib/dictation/tinyasr/events';
 import type {TinyAsrStartOptions} from '@lib/dictation/tinyasr/protocol';
 import type {DictationSession} from '@lib/dictation/dictationSession';
@@ -58,7 +58,11 @@ export function getDictationModelLanguages() {
 }
 
 const serves = (model: TinyAsrModel, lang: string) => servesBase(model, getBaseLanguage(lang));
-const tagsOf = (model: TinyAsrModel, langs: string[]) => [...new Set(langs.filter((lang) => serves(model, lang)).map(getDictationTag))];
+function tagsOf(models: TinyAsrModel[], langs: string[]) {
+  const supported = langs.filter((lang) => models.some((model) => serves(model, lang)));
+  return [...new Set(supported.map(getDictationTag))];
+}
+
 const byCoverage = (models: TinyAsrModel[], langs: string[]) => models
 .map((model, i) => ({model, i, count: langs.filter((lang) => serves(model, lang)).length}))
 .sort((a, b) => b.count - a.count || a.i - b.i)
@@ -74,16 +78,25 @@ export function pickDictationModel(lang: string, installed: string[], langs: str
   return candidates(getInstalledModels(installed)) || candidates(getTinyAsrModels()) || getDictationModel(lang);
 }
 
-function planModel(lang: string, model: TinyAsrModel, langs: string[]): DictationPlan {
-  return {engine: 'tinyasr', lang: getDictationTag(lang), model, languages: tagsOf(model, langs)};
+export async function planChosenDictation(chosen: string[], candidates: string[] = []): Promise<DictationPlan> {
+  const lang = getBases(candidates).map((base) => chosen.find((tag) => getBaseLanguage(tag) === base)).find(Boolean) || chosen[0];
+  if(!getDictationModel(lang)) return {engine: 'webSpeech', lang: getWebSpeechTag(lang)};
+  const installed = await getInstalledTinyAsrModels();
+  const model = pickDictationModel(lang, installed, chosen);
+  // Live recognition can only wait for the starting pack. Other picks can join it if already installed.
+  const models = [model];
+  if(chosen.length > 1) coverLanguages(models, getInstalledModels(installed), chosen);
+  const languages = tagsOf(models, [lang, ...chosen]);
+  return {engine: 'tinyasr', lang: languages[0], model, languages, lid: getChosenLidOptions(models.map((model) => model.id), languages)};
 }
 
-export async function planChosenDictation(chosen: string[], candidates: string[] = []): Promise<DictationPlan> {
-  const own = new Set(candidates.map(getBaseLanguage));
-  const lang = chosen.find((lang) => own.has(getBaseLanguage(lang))) || chosen[0];
-  if(!getDictationModel(lang)) return {engine: 'webSpeech', lang: getWebSpeechTag(lang)};
-  const model = pickDictationModel(lang, await getInstalledTinyAsrModels(), chosen);
-  return planModel(lang, model, [lang, ...chosen]);
+function coverLanguages(models: TinyAsrModel[], available: TinyAsrModel[], languages: string[]) {
+  const ranked = byCoverage(available, languages);
+  for(const lang of languages) {
+    if(models.some((model) => serves(model, lang))) continue;
+    const model = ranked.find((model) => serves(model, lang));
+    if(model) models.push(model);
+  }
 }
 
 export async function planAutomaticDictation(candidates: string[], webSpeechLang?: string): Promise<DictationPlan | undefined> {
@@ -104,14 +117,10 @@ export async function planAutomaticDictation(candidates: string[], webSpeechLang
   const isLast = (lang: string) => !!lastBase && getBaseLanguage(lang) === lastBase;
   const first = (allowed.some(isLast) && (ready.find(isLast) || allowed.find(isLast))) || ready[0];
   const model = byCoverage(installedModels.filter((model) => serves(model, first)), ready)[0];
-  if(allowed.length < 2) return planModel(first, model, ready);
+  if(allowed.length < 2) return {engine: 'tinyasr', lang: getDictationTag(first), model, languages: tagsOf([model], ready)};
 
-  const ranked = byCoverage(installedModels, ready);
   const models: TinyAsrModel[] = [];
-  for(const lang of ready) {
-    if(!models.some((model) => serves(model, lang))) models.push(ranked.find((model) => serves(model, lang)));
-  }
-
+  coverLanguages(models, installedModels, ready);
   if(!models.includes(model)) models.push(model);
 
   return {

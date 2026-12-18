@@ -22,7 +22,7 @@ export function getEnabledMenuItems(menu: HTMLElement) {
   });
 }
 
-function getMenuSearchField(menu: HTMLElement) {
+export function getMenuSearchField(menu: HTMLElement) {
   const field = menu.querySelector<HTMLInputElement>('.btn-menu-item input:not([type]), .btn-menu-item input[type="text"], .btn-menu-item input[type="search"]');
   return field?.closest('.btn-menu') === menu ? field : undefined;
 }

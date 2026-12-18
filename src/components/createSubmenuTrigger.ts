@@ -18,15 +18,17 @@ type CreateSubmenuTriggerArgs<T> = {
   options: Pick<ButtonMenuItemOptionsVerifiable, 'text' | 'regularText' | 'icon' | 'verify' | 'separator' | 'separatorDown' | 'onClose'> & T;
   createSubmenu: (args: CreateSubmenuArgs) => MaybePromise<HTMLElement>;
   direction?: FloatingButtonMenuDirection;
+  level?: number;
 };
 
 export default function createSubmenuTrigger<T = {}>({
   options,
   createSubmenu,
+  level = 2,
   direction = 'right-start'
 }: CreateSubmenuTriggerArgs<T>) {
   let
-    isDisabled = false,
+    suppressHover = false,
     currentMiddleware: MiddlewareHelper,
     detachTriggerListeners: () => void
   ;
@@ -40,15 +42,13 @@ export default function createSubmenuTrigger<T = {}>({
     currentMiddleware?.destroy();
     currentMiddleware = getMiddleware();
 
-    const stopPropagation = (e: Event) => {
-      e.stopPropagation();
-    };
-    menuBtnOptions.element.addEventListener(CLICK_EVENT_NAME, stopPropagation, true);
     menuBtnOptions.element.classList.add('submenu-trigger');
     menuBtnOptions.element.setAttribute('aria-haspopup', 'menu');
     menuBtnOptions.element.setAttribute('aria-expanded', 'false');
 
-    const detachFloatingMenu = attachFloatingButtonMenu({
+    // ButtonMenuItem already stops the click. Stopping it in capture would also
+    // block the trigger's own click when there was no preceding hover.
+    detachTriggerListeners = attachFloatingButtonMenu({
       element: menuBtnOptions.element,
       direction,
       createMenu: async() => {
@@ -57,22 +57,18 @@ export default function createSubmenuTrigger<T = {}>({
         return menu;
       },
       offset: [-5, -5],
-      level: 2,
+      level,
       triggerEvent: ['mouseenter', CLICK_EVENT_NAME],
-      canOpen: () => !isDisabled && !isButtonMenuItemDisabled(menuBtnOptions.element),
+      canOpen: (event) => !(suppressHover && event.type === 'mouseenter') && !isButtonMenuItemDisabled(menuBtnOptions.element),
       onClose: onClose
     });
-    detachTriggerListeners = () => {
-      menuBtnOptions.element?.removeEventListener(CLICK_EVENT_NAME, stopPropagation, true);
-      detachFloatingMenu();
-    };
   };
 
   const onClose = async() => {
     currentMiddleware?.destroy();
-    isDisabled = true;
+    suppressHover = true;
     await pause(200);
-    isDisabled = false;
+    suppressHover = false;
   };
 
   const menuBtnOptions: ButtonMenuItemOptionsVerifiable & T = {

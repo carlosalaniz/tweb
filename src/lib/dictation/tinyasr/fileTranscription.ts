@@ -6,7 +6,7 @@
 
 import {acquireEngine, listenToEngine, type TinyAsrEngineWorker} from '@lib/dictation/tinyasr/engineClient';
 import {joinWords, type TinyAsrWord} from '@lib/dictation/tinyasr/events';
-import type {PageToWorker, TinyAsrStartOptions, WorkerToPage} from '@lib/dictation/tinyasr/protocol';
+import type {PageToWorker, TinyAsrDecodeOptions, WorkerToPage} from '@lib/dictation/tinyasr/protocol';
 
 export type TinyAsrFileErrorType = 'no-speech' | 'unsupported-language' | 'aborted' | 'engine';
 
@@ -17,7 +17,13 @@ export class TinyAsrFileError extends Error {
   }
 }
 
-export type TinyAsrFileResult = {text: string, language: string, words: TinyAsrWord[]};
+export type TinyAsrFileResult = {text: string, language: string, confirmedLanguage?: string, words: TinyAsrWord[]};
+
+export type TinyAsrFileCallbacks = {
+  onPartial?: (text: string) => void,
+  // Only the new words. A live dictation can abort this attempt and restart the file from zero.
+  onWords?: (chunk: TinyAsrWord[], attempt: AbortSignal) => void
+};
 
 export type TinyAsrFileAudio = {key: number, pcm: Float32Array, worker?: TinyAsrEngineWorker};
 
@@ -107,15 +113,15 @@ export function holdFileJobs() {
 
 export function recognizeFileOnEngine(
   audio: TinyAsrFileAudio,
-  options: TinyAsrStartOptions,
+  options: TinyAsrDecodeOptions,
   signal: AbortSignal,
-  onPartial?: (text: string) => void
+  {onPartial, onWords}: TinyAsrFileCallbacks
 ) {
   return new Promise<TinyAsrFileResult>((resolve, reject) => {
     const engine = acquireEngine();
     const {worker, id} = engine;
     const words: TinyAsrWord[] = [];
-    let language: string;
+    let confirmedLanguage: string;
     let silence: number;
 
     const done = () => {
@@ -145,15 +151,16 @@ export function recognizeFileOnEngine(
       armSilence();
       switch(message.type) {
         case 'language':
-          language = message.lang;
+          confirmedLanguage = message.lang;
           break;
         case 'fileWords':
           words.push(...message.words);
+          onWords?.(message.words, signal);
           onPartial?.(joinWords(words));
           break;
         case 'fileDone':
           done();
-          resolve({text: joinWords(words), language: message.language || language, words});
+          resolve({text: joinWords(words), language: message.language || confirmedLanguage, confirmedLanguage, words});
           break;
         case 'fileError': {
           const type = message.error === 'model' ? 'engine' : message.error;

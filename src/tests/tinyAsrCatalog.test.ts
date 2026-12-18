@@ -9,7 +9,7 @@ import {
   getTinyAsrModels,
   getTinyAsrVariants,
   hasTinyAsrModels,
-  resolveModelLanguages,
+  resolveModelLanguage,
   setTinyAsrCatalog
 } from '@lib/dictation/tinyasr/catalog';
 import {ARABIC, HINDI, SERVER_LIST, serverEntry as entry, UZBEK} from '@/tests/helpers/tinyAsrServerList';
@@ -89,10 +89,11 @@ describe('tinyasr catalog from the server\'s list', () => {
     expect(getTinyAsrVariants('ja')).toEqual([]);
   });
 
-  test('a session starts in the exact tags it is given, as the pack spells them; a base in its default variant', () => {
-    expect(resolveModelLanguages(UZBEK, ['uz-cyrl'])).toEqual(['uz-Cyrl']);
-    expect(resolveModelLanguages(UZBEK, ['uz'])).toEqual(['uz-Latn']);
-    expect(resolveModelLanguages(['en', 'ru', 'uk'], ['de'])).toEqual(['en']);
+  test('a session takes the first supported language, in the spelling of the pack', () => {
+    expect(resolveModelLanguage(UZBEK, ['uz-cyrl'])).toBe('uz-Cyrl');
+    expect(resolveModelLanguage(UZBEK, ['uz'])).toBe('uz-Latn');
+    expect(resolveModelLanguage(['en', 'ru', 'uk'], ['de', 'uk', 'ru'])).toBe('uk');
+    expect(resolveModelLanguage(['en', 'ru', 'uk'], ['de'])).toBe('en');
   });
 
   test('what the library cannot read is left out; so is an entry without languages', () => {

@@ -1,5 +1,6 @@
 import type {PageToWorker, TinyAsrStartOptions, WorkerToPage} from '@lib/dictation/tinyasr/protocol';
 import type {TinyAsrEvent} from '@lib/dictation/tinyasr/events';
+import {ACCURACY_KEY} from '@lib/dictation/tinyasr/accuracy';
 
 const capture = vi.hoisted(() => ({
   flush: vi.fn(),
@@ -82,7 +83,7 @@ const installedLines = (lines: string[], older: string[] = []) => Object.fromEnt
   return [line, {documentId: older.includes(line) ? 'older' : '' + ALL_LINES.indexOf(line), key: line, bytes: 1, gzip: true, languages: []}];
 }));
 setTinyAsrCatalog(LIST, 6);
-import {TINYASR_IDLE_TIMEOUT, TinyAsrEngineWorker} from '@lib/dictation/tinyasr/engineClient';
+import {getAutomaticAccuracy, TINYASR_IDLE_TIMEOUT, TinyAsrEngineWorker} from '@lib/dictation/tinyasr/engineClient';
 import rootScope from '@lib/rootScope';
 
 function makeCallbacks() {
@@ -691,8 +692,11 @@ describe('tinyasr dictation', () => {
       candidates: ['en', 'ru', 'pt'],
       allowed: ['en', 'ru', 'pt', 'uz']
     });
+    const previous = getLastSpokenLanguage();
     worker().reply({type: 'language', id, lang: 'pt'});
     expect(callbacks.onLanguage).toHaveBeenCalledWith('pt');
+    expect(getLastSpokenLanguage()).toBe(previous);
+    worker().reply({type: 'finished', id, confirmedLanguage: 'pt'});
     expect(getLastSpokenLanguage()).toBe('pt');
   });
 
@@ -715,14 +719,14 @@ describe('tinyasr dictation', () => {
     expect(sentOf('lidArrived')).toEqual([]);
   });
 
-  test('one model of several languages, automatic: tinylid still tells them apart; picked by hand: the model alone', async() => {
+  test('one multilingual model: tinylid tells the languages apart, restricted to the selection when picked by hand', async() => {
     vi.mocked(getInstalledFiles).mockResolvedValue(installedLines(['en-ru-uk', 'silero-vad', 'tinylid']));
     const automatic = await started({modelId: 'en-ru-uk', languages: ['en', 'ru', 'uk'], lid: {modelIds: ['en-ru-uk'], candidates: ['en']}});
     expect(startMessage().options.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en'], allowed: ['en', 'ru', 'uk']});
     automatic.session.abort();
 
     await started({modelId: 'en-ru-uk', languages: ['ru', 'uk'], lid: {modelIds: ['en-ru-uk'], candidates: ['ru', 'uk'], allowed: ['ru', 'uk']}});
-    expect(startMessage().options.lid).toBeUndefined();
+    expect(startMessage().options.lid.allowed).toEqual(['ru', 'uk']);
   });
 });
 
@@ -1063,6 +1067,37 @@ describe('recorded files', () => {
     expect(filesHeld()).toBe(false);
   });
 
+  test('turning Automatic off can pick up the current level during recognition and after calibration', async() => {
+    const file = transcribeTinyAsrFile(pcm(), {languages: ['ru']});
+    await settle();
+    const {id} = fileMessages().pop();
+    worker().reply({type: 'busy', id, autoBeam: 1});
+    expect(getAutomaticAccuracy()).toBe('fast');
+    worker().reply({type: 'fileDone', id, language: 'ru', autoBeam: 4});
+    await file;
+    vi.advanceTimersByTime(TINYASR_IDLE_TIMEOUT);
+    expect(getAutomaticAccuracy()).toBe('thorough');
+  });
+
+  test('the same device preference reaches files and live dictation, and Automatic clears the override', async() => {
+    try {
+      for(const [level, beam] of [['balanced', 2], ['thorough', 4], ['fast', 1], ['auto', undefined]] as const) {
+        localStorage.setItem(ACCURACY_KEY, level);
+        const file = transcribeTinyAsrFile(pcm(), {languages: ['ru']});
+        await settle();
+        const run = fileMessages().pop();
+        expect(run.options.beam).toBe(beam);
+        replyFile(run.id, 'да', 'ru');
+        await file;
+        const {session} = await started();
+        expect(startMessage().options.beam).toBe(beam);
+        session.abort();
+      }
+    } finally {
+      localStorage.removeItem(ACCURACY_KEY);
+    }
+  });
+
   test('a live session whose capture throws as it is taken apart (the recorder took its node apart first) still lets the files go', async() => {
     const file = transcribeTinyAsrFile(pcm(), {languages: ['ru']});
     const {session} = await started();
@@ -1127,7 +1162,8 @@ describe('recorded files', () => {
 
   test('one at a time, in the order asked; the words so far, then the text, its language and its timed words', async() => {
     const partials: string[] = [];
-    const first = transcribeTinyAsrFile(pcm(), {languages: ['ru'], onPartial: (text) => partials.push(text)});
+    const onWords = vi.fn();
+    const first = transcribeTinyAsrFile(pcm(), {languages: ['ru'], onPartial: (text) => partials.push(text), onWords});
     const second = transcribeTinyAsrFile(pcm(), {languages: ['en']});
     await settle();
     expect(fileMessages()).toHaveLength(1);
@@ -1136,7 +1172,9 @@ describe('recorded files', () => {
 
     const words = [{text: 'Привет,', start: 0.1, end: 0.5}, {text: 'мир.', start: 0.6, end: 0.9}];
     worker().reply({type: 'fileWords', id: message.id, words: [words[0]]});
+    expect(onWords.mock.calls[0][0]).toEqual([words[0]]);
     worker().reply({type: 'fileWords', id: message.id, words: [words[1]]});
+    expect(onWords.mock.calls[1][0]).toEqual([words[1]]);
     worker().reply({type: 'fileDone', id: message.id, language: 'ru'});
     await expect(first).resolves.toEqual({text: 'Привет, мир.', language: 'ru', words});
     expect(partials).toEqual(['Привет,', 'Привет, мир.']);
@@ -1150,13 +1188,19 @@ describe('recorded files', () => {
 
   test('a live session stops the file running; nothing starts while it runs; the file starts over after it', async() => {
     const partials: string[] = [];
-    const file = transcribeTinyAsrFile(pcm(), {languages: ['ru'], onPartial: (text) => partials.push(text)});
+    const attempts: AbortSignal[] = [];
+    const file = transcribeTinyAsrFile(pcm(), {
+      languages: ['ru'],
+      onPartial: (text) => partials.push(text),
+      onWords: (_, attempt) => attempts.push(attempt)
+    });
     const waiting = transcribeTinyAsrFile(pcm(), {languages: ['en']});
     await settle();
     const [firstRun] = fileMessages();
     worker().reply({type: 'fileWords', id: firstRun.id, words: [w('до')]});
 
     const {session} = await started();
+    expect(attempts[0].aborted).toBe(true);
     expect(worker().sent).toContainEqual({type: 'abort', id: firstRun.id});
     worker().reply({type: 'fileWords', id: firstRun.id, words: [w('поздно')]});
     await settle();
@@ -1173,6 +1217,8 @@ describe('recorded files', () => {
     replyFile(secondRun.id, 'снова', 'ru');
     await expect(file).resolves.toMatchObject({text: 'снова'});
     expect(partials).toEqual(['до', 'снова']);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].aborted).toBe(false);
     expect(worker().sent).toContainEqual({type: 'fileRelease', key: firstRun.key});
 
     await settle();
