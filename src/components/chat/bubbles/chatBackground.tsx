@@ -5,6 +5,8 @@ import {Theme, WallPaper} from '@layer';
 import themeControllerSingleton, {ThemeController} from '@helpers/themeController';
 import {getColorsFromWallPaper} from '@helpers/color';
 import ChatBackgroundGradientRenderer from '@components/chat/gradientRenderer';
+import cachePattern from '@components/chat/bubbles/cachePattern';
+import {IS_CHROMIUM} from '@environment/userAgent';
 import ChatBackgroundPatternRenderer, {GiftPatternArea} from '@components/chat/patternRenderer';
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import appDownloadManager from '@lib/appDownloadManager';
@@ -185,7 +187,7 @@ function createGiftModel(
   });
   resizeObserver.observe(patternCanvas);
 
-  patternRenderer.setGiftAreaListener(patternCanvas, (newArea) => {
+  patternRenderer.setDrawListener(patternCanvas, (newArea) => {
     el.classList.toggle('hide', !newArea);
     area = newArea;
     if(!area) {
@@ -416,9 +418,12 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
   const managers = (): ReadingManagers | undefined => props.managers ?? rootScope.managers;
 
   let settleFade: (() => void) | undefined;
+  let releasePattern: VoidFunction;
 
   const presentStagingSlot = (transition: ChatBackgroundTransition) => {
     settleFade?.();
+    releasePattern?.();
+    releasePattern = undefined;
     const incoming = stagingSlot;
     const outgoing = visibleSlot;
 
@@ -489,6 +494,7 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
     window.addEventListener('resize', onResize);
     onCleanup(() => {
       window.removeEventListener('resize', onResize);
+      releasePattern?.();
       clearSlot(visibleSlot);
       clearSlot(stagingSlot);
     });
@@ -578,6 +584,11 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
       // `gradientRendererRef` rides inside `reveal` so mirror consumers swap their source in the same paint frame as the slot flip
       const reveal = () => {
         presentStagingSlot(transition);
+        // In PiP the pattern can be cover-fitted to a different aspect ratio than the gradient.
+        if(IS_CHROMIUM && layer.ownerDocument === document && layer.parentElement === appChatBackground.element &&
+          built.gradientCanvas && built.patternCanvas?.classList.contains(styles.Blend) && !built.giftModel) {
+          releasePattern = cachePattern(built.gradientCanvas, built.patternCanvas, built.gradientRenderer, built.patternRenderer);
+        }
         props.gradientRendererRef?.(built.gradientRenderer, {
           isDarkMaskPattern: built.isDarkPattern && !built.isTinted
         });

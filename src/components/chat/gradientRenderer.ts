@@ -42,6 +42,11 @@ export default class ChatBackgroundGradientRenderer {
   private _nextPositionTail: number;
   private _nextPositionTails: number;
   private _nextPositionLeft: number;
+  public onBackgroundChange?: () => void;
+
+  public get animating() {
+    return !!this._animatingToNextPosition;
+  }
 
   constructor() {
     const diff = this._tails / this._curve[this._curve.length - 1];
@@ -154,6 +159,7 @@ export default class ChatBackgroundGradientRenderer {
       this._nextPositionTails = undefined;
       this._nextPositionTail = undefined;
       this._animatingToNextPosition = undefined;
+      this.onBackgroundChange?.();
     }
 
     return !done;
@@ -205,6 +211,7 @@ export default class ChatBackgroundGradientRenderer {
   private redraw = () => {
     if(!this._animatingToNextPosition) {
       this.update();
+      this.onBackgroundChange?.();
     }
   };
 
@@ -252,11 +259,12 @@ export default class ChatBackgroundGradientRenderer {
       return;
     }
 
+    this._animatingToNextPosition = true;
+    this.onBackgroundChange?.();
     if(getProgress) {
       this._nextPositionLeft = this._tails + (this._nextPositionLeft ?? 0);
       this._nextPositionTails = this._nextPositionLeft;
       this._nextPositionTail = undefined;
-      this._animatingToNextPosition = true;
       animateSingle(this.drawNextPositionAnimated.bind(this, getProgress), this);
       return;
     }
@@ -308,7 +316,6 @@ export default class ChatBackgroundGradientRenderer {
       this._frames.push(...ids);
     });
 
-    this._animatingToNextPosition = true;
     animateSingle(this.drawNextPositionAnimated, this);
   }
 

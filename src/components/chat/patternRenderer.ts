@@ -65,12 +65,12 @@ export default class ChatBackgroundPatternRenderer {
   private giftSymbolsPromise: Promise<void>;
   private giftSymbols: GiftSymbols;
   private giftSymbolsMiddlewareHelper: ReturnType<typeof getMiddleware>;
-  private giftAreaListeners: Map<HTMLCanvasElement, (area: GiftPatternArea | undefined) => void>;
+  private drawListeners: Map<HTMLCanvasElement, (area: GiftPatternArea | undefined) => void>;
   private stopRestoring: Map<RestorableCanvas, () => void>;
 
   constructor() {
     this.canvases = new Set();
-    this.giftAreaListeners = new Map();
+    this.drawListeners = new Map();
     this.drawnAt = new WeakMap();
     this.stopRestoring = new Map();
   }
@@ -105,8 +105,9 @@ export default class ChatBackgroundPatternRenderer {
     });
   }
 
-  public setGiftAreaListener(canvas: HTMLCanvasElement, listener: (area: GiftPatternArea | undefined) => void) {
-    this.giftAreaListeners.set(canvas, listener);
+  public setDrawListener(canvas: HTMLCanvasElement, listener: (area: GiftPatternArea | undefined) => void) {
+    if(listener) this.drawListeners.set(canvas, listener);
+    else this.drawListeners.delete(canvas);
   }
 
   private loadGiftSymbols() {
@@ -246,7 +247,7 @@ export default class ChatBackgroundPatternRenderer {
 
   public cleanup(canvas: HTMLCanvasElement) {
     this.canvases.delete(canvas);
-    this.giftAreaListeners.delete(canvas);
+    this.drawListeners.delete(canvas);
     this.stopRestoring.get(canvas)?.();
     this.stopRestoring.delete(canvas);
 
@@ -335,7 +336,7 @@ export default class ChatBackgroundPatternRenderer {
       d(bottomY);
     }
 
-    this.giftAreaListeners.get(canvas)?.(giftArea);
+    this.drawListeners.get(canvas)?.(giftArea);
     this.drawnAt.set(canvas, this.getDrawnAt());
   }
 

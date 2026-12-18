@@ -51,6 +51,7 @@ $two-columns-from: 48rem;
   overflow: hidden;
   pointer-events: auto;
   border-radius: var(--main-column-border-radius);
+  // The scroller fades and zooms itself as News switches views: the wallpaper must not show through meanwhile.
   background-color: var(--surface-color);
   box-shadow: var(--column-box-shadow);
   transform-origin: center;
@@ -321,6 +322,8 @@ $tiny-header-solid: $narrow-header-solid + $tabs-row;
 .scrollable {
   height: 100%;
   container: news-feed / inline-size;
+  // An opaque scroller lets Chromium reuse the feed's tiles as they move over the wallpaper.
+  background-color: var(--surface-color);
   scroll-padding-top: var(--news-header-height, 0px);
 }
 
