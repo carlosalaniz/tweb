@@ -1,6 +1,6 @@
-import {TextWithEntities} from '@layer';
+import {MessageEntity, TextWithEntities} from '@layer';
 
-export function concatTextsWithEntities(items: TextWithEntities.textWithEntities[]) {
+export function concatTextsWithEntities<T extends {text: string, entities?: MessageEntity[]}>(items: T[]) {
   const result: TextWithEntities.textWithEntities = {
     _: 'textWithEntities',
     text: '',

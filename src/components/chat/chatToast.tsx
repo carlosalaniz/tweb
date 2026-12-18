@@ -75,3 +75,8 @@ export default function showChatToast(options: {
 
   return {hide: close};
 }
+
+/** The `hide` of the toast shown now, which a toast that waits for its own takes for its identity */
+export function shownChatToast() {
+  return current?.hide;
+}

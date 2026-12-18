@@ -173,6 +173,8 @@ function activeMarks(
   if(single) {
     marks = marks.filter((mark) => mark === single || mark.type === 'inlineQuote');
   }
+  // a text holds a mark of a kind once: `__a *b* c__` is italic twice over `b`
+  marks = marks.filter((mark, index) => marks.findIndex((other) => other.type === mark.type) === index);
 
   marks.sort((a, b) => INLINE_MARK_ORDER.indexOf(a.type) - INLINE_MARK_ORDER.indexOf(b.type));
   return marks;
@@ -204,8 +206,15 @@ function inlineContent(
     }
   });
 
+  // the entities over each piece kept as the pieces go, and the next boundary too: a line of thousands of marks read
+  // once, not once a piece
+  const byOffset = relevant.slice().sort((a, b) => a.offset - b.offset);
+  let active: MessageEntity[] = [], entered = 0, boundary = 0;
   let offset = start;
   while(offset < end) {
+    while(entered < byOffset.length && byOffset[entered].offset <= offset) active.push(byOffset[entered++]);
+    active = active.filter((entity) => entityEnd(entity) > offset);
+    while(boundary < sortedBoundaries.length && sortedBoundaries[boundary] <= offset) ++boundary;
     const customEmoji = customEmojiByOffset.get(offset);
     const emojiEnd = customEmoji && entityEnd(customEmoji);
     const emoji = customEmoji && emojiEnd <= end && text.slice(offset, emojiEnd);
@@ -218,19 +227,19 @@ function inlineContent(
           documentId: customEmoji.document_id,
           emoji
         },
-        marks: activeMarks(relevant, offset, emojiEnd, blockEntities)
+        marks: activeMarks(active, offset, emojiEnd, blockEntities)
       });
       offset = emojiEnd;
       continue;
     }
 
-    const next = sortedBoundaries.find((boundary) => boundary > offset) ?? end;
+    const next = sortedBoundaries[boundary] ?? end;
     const value = text.slice(offset, next);
     if(value) {
       content.push({
         type: 'text',
         text: value,
-        marks: activeMarks(relevant, offset, next, blockEntities)
+        marks: activeMarks(active, offset, next, blockEntities)
       });
     }
     offset = next;

@@ -1,4 +1,4 @@
-import {AccountSentEmailCode, AuthSentCode} from '@layer';
+import {AccountSentEmailCode, AuthSentCode, TextWithEntities} from '@layer';
 import type {ApiError} from '@appManagers/apiManager';
 import {ActiveAccountNumber} from '@lib/sessionStorage';
 

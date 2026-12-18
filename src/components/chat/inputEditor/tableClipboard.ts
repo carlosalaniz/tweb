@@ -1,4 +1,5 @@
 import {Extension} from '@tiptap/core';
+import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
 import {
   DOMParser as ProseMirrorDOMParser,
   DOMSerializer,
@@ -29,7 +30,7 @@ export function parseChatTableClipboardRows(
   input: string,
   cellTextLimit = TABLE_CLIPBOARD_CELL_TEXT_LIMIT
 ) {
-  const text = input.replace(/\r\n?/g, '\n');
+  const text = normalizeLineBreaks(input);
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = '';

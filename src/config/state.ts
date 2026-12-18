@@ -128,7 +128,8 @@ export type StateSettings = {
     guestBotPrivacy: number,
     storyReactions: boolean,
     storyStealthReply: boolean,
-    walletGram: number
+    walletGram: number,
+    richPaste: boolean
   },
   playbackParams: ReturnType<AppMediaPlaybackController['getPlaybackParams']>,
   translations: {
@@ -528,7 +529,8 @@ export const SETTINGS_INIT: StateSettings = {
     guestBotPrivacy: 0,
     storyReactions: false,
     storyStealthReply: false,
-    walletGram: 0
+    walletGram: 0,
+    richPaste: false
   },
   translations: {
     peers: {},

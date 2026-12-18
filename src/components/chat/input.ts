@@ -147,7 +147,7 @@ import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {ObjectURLScope} from '@helpers/objectUrlScope';
 import attachMenuBotMatchesPeer from '@appManagers/utils/attachMenuBots/attachMenuBotMatchesPeer';
 import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMenuBotIcon';
-import type {RichMessageValidationResult} from '@appManagers/utils/richMessage/validateRichMessage';
+import {resolveRichMessageLimits, type RichMessageValidationResult} from '@appManagers/utils/richMessage/validateRichMessage';
 import forEachReverse from '@helpers/array/forEachReverse';
 import {MARKDOWN_ENTITIES} from '@lib/richTextProcessor';
 import {
@@ -285,6 +285,10 @@ if(import.meta.hot) {
 const REPLY_IN_TOPIC = false;
 export const CHAT_INPUT_BASE_HEIGHT = 48;
 
+// a media caption stays a caption: only a message without media (a link preview aside) is edited into a rich one, and a
+// suggested post's media is checked apart (`suggestedPost.hasMedia`)
+const canEditIntoRichMessage = (message: Message.message) => !message.media || message.media._ === 'messageMediaWebPage';
+
 type ChatInputHelperType = 'edit' | 'webpage' | 'forward' | 'reply' | 'suggested';
 
 type ChatSendBtnIcon = 'send' | 'record' | 'record-video' | 'edit' | 'schedule' | 'forward' | 'stop';
@@ -396,6 +400,16 @@ export default class ChatInput {
       canWriteRich: async() => (await this.managers.appMessagesManager.getRichMessagePostingState()).available,
       // without Premium the folded field is a plain one: no lists from `1. `, no Premium formatting
       canSendRich: async() => (await this.managers.appMessagesManager.getRichMessagePostingState()).allowed,
+      isEditing: () => !!this.editMsgId,
+      // its toast is the chat's, which a story's reply field is not over
+      pasteMarkdown: this.className === 'chat-input-main' ?
+        () => (!this.editMessage || canEditIntoRichMessage(this.editMessage)) && !this.suggestedPost?.hasMedia :
+        undefined,
+      // the server's, from the app config the chat has loaded by then: the defaults until it has
+      richMessageLimits: () => {
+        const appConfig = apiManagerProxy.getAppConfig();
+        return resolveRichMessageLimits(appConfig instanceof Promise ? undefined : appConfig);
+      },
       subscribeCapabilities: (update) => {
         rootScope.addEventListener('premium_toggle', update);
         rootScope.addEventListener('app_config', update);
@@ -6076,7 +6090,7 @@ export default class ChatInput {
     const {noWebPage} = this;
     const {value, entities} = getRichValueWithCaret(this.messageInputField.input, true, false);
     const message = this.editMessage;
-    const canUseRichMessage = !message.media || message.media._ === 'messageMediaWebPage';
+    const canUseRichMessage = canEditIntoRichMessage(message);
     const editorHasContent = !this.messageInputEditor.isEmpty();
     if(showMediaUploadingError(this.messageInputEditor)) {
       return;

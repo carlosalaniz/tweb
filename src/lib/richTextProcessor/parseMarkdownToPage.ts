@@ -5,6 +5,7 @@
  */
 
 import {Page, PageBlock, PageListItem, PageListOrderedItem, PageTableCell, PageTableRow, RichText} from '@layer';
+import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
 import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
 import anchorHref from '@lib/richTextProcessor/anchorHref';
 
@@ -18,7 +19,7 @@ const INDENTED_CODE_RE = /^( {4}|\t)(.*)$/;
 const REF_LINK_DEF_RE = /^ {0,3}\[([^\]\n^][^\]\n]*)\]:\s+(\S+)(?:\s+["'][^"']*["'])?\s*$/;
 const FOOTNOTE_DEF_RE = /^ {0,3}\[\^([^\]\n]+)\]:\s+(.*)$/;
 const TABLE_LINE_RE = /^\s*\|.*\|\s*$/;
-const TABLE_CELL_SEP_RE = /^\s*:?-{3,}:?\s*$/;
+const TABLE_SEPARATOR_CHARS_RE = /^[\s|:-]*$/;
 const TASK_RE = /^\[([ xX])\]\s+(.*)$/;
 const MATH_BLOCK_RE = /^\$\$\s*$/;
 const DEFLIST_DEF_RE = /^:\s+(.+)$/;
@@ -29,7 +30,7 @@ const BLOCKQUOTE_ATTRIBUTION_RE = /^(?:—|–|--)\s+(.+)$/;
 
 type Refs = Map<string, string>;
 
-function plainOrEmpty(text: string): RichText {
+export function plainOrEmpty(text: string): RichText {
   return text ? {_: 'textPlain', text} : {_: 'textEmpty'};
 }
 
@@ -84,21 +85,37 @@ function isFenceClose(line: string, openMarker: string): boolean {
   return m[1][0] === openMarker[0] && m[1].length >= openMarker.length;
 }
 
-function splitTableCells(line: string): string[] {
+export function splitTableCells(line: string): string[] {
   let s = line.trim();
   if(s.startsWith('|')) s = s.slice(1);
-  if(s.endsWith('|')) s = s.slice(0, -1);
+  if(s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
   s = s.replace(/\\\|/g, '\x05');
   return s.split('|').map((c) => c.trim().replace(/\x05/g, '|'));
 }
 
-function isTableSeparatorLine(line: string): boolean {
-  if(!TABLE_LINE_RE.test(line)) return false;
-  const cells = splitTableCells(line);
-  return cells.length > 0 && cells.every((c) => TABLE_CELL_SEP_RE.test(c));
+// the dash looked for apart: one pattern for both backtracks over a long row of dashes, quadratically
+export function isTableSeparatorLine(line: string): boolean {
+  return line.includes('|') && line.includes('-') && TABLE_SEPARATOR_CHARS_RE.test(line);
 }
 
-function parseAlignments(separatorCells: string[]): Array<'left' | 'center' | 'right'> {
+// GFM's rules, as tdesktop reads them: the pipes at a row's edges may be left out and a column's separator is a dash
+// or more, but the separator row has as many cells as the header
+export function tableHeaderAt(lines: string[], index: number) {
+  const line = lines[index];
+  if(!line.includes('|') || !isTableSeparatorLine(lines[index + 1] ?? '')) return;
+  const cells = splitTableCells(line);
+  const separators = splitTableCells(lines[index + 1]);
+  return cells.length === separators.length ? {cells, separators} : undefined;
+}
+
+// another block ends a table, as GFM has it, a pipe in it or not; a row of dashes (`- | -`) is a row, not a list
+function endsTable(line: string) {
+  return !TABLE_LINE_RE.test(line) && !isTableSeparatorLine(line) && isBlockStart(line);
+}
+
+type TableAlign = 'left' | 'center' | 'right';
+
+export function parseAlignments(separatorCells: string[]): TableAlign[] {
   return separatorCells.map((c) => {
     const trimmed = c.trim();
     const left = trimmed.startsWith(':');
@@ -109,17 +126,39 @@ function parseAlignments(separatorCells: string[]): Array<'left' | 'center' | 'r
   });
 }
 
-function makeTableCell(text: string, header: boolean, align: 'left' | 'center' | 'right', refs: Refs): PageTableCell {
-  const pFlags: PageTableCell.pageTableCell['pFlags'] = {};
-  if(header) pFlags.header = true;
-  if(align === 'center') pFlags.align_center = true;
-  else if(align === 'right') pFlags.align_right = true;
-  const cell: PageTableCell = {_: 'pageTableCell', pFlags};
-  if(text) cell.text = inlineToRichText(text, refs);
-  return cell;
+/** A table's row: each cell its text, in its column's alignment */
+export function markdownTableRow(
+  cells: string[],
+  header: boolean,
+  aligns: TableAlign[],
+  toRichText: (text: string) => RichText
+): PageTableRow {
+  return {
+    _: 'pageTableRow',
+    cells: cells.map((text, column) => {
+      const pFlags: PageTableCell.pageTableCell['pFlags'] = {};
+      if(header) pFlags.header = true;
+      if(aligns[column] === 'center') pFlags.align_center = true;
+      else if(aligns[column] === 'right') pFlags.align_right = true;
+      const cell: PageTableCell = {_: 'pageTableCell', pFlags};
+      if(text) cell.text = toRichText(text);
+      return cell;
+    })
+  };
 }
 
-function lineIndent(line: string): number {
+export function markdownTableBlock(rows: PageTableRow[]): PageBlock.pageBlockTable {
+  return {_: 'pageBlockTable', pFlags: {bordered: true}, title: {_: 'textEmpty'}, rows};
+}
+
+/** A quote of blocks: of its text alone where it is one paragraph */
+export function blockquoteOf(blocks: PageBlock[], caption: RichText): PageBlock {
+  return blocks.length === 1 && blocks[0]._ === 'pageBlockParagraph' ?
+    {_: 'pageBlockBlockquote', pFlags: {}, text: blocks[0].text, caption} :
+    {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks, caption};
+}
+
+export function lineIndent(line: string): number {
   let n = 0;
   for(const ch of line) {
     if(ch === ' ') ++n;
@@ -236,11 +275,7 @@ function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
     return {_: 'pageBlockBlockquote', pFlags: {}, text: {_: 'textEmpty'}, caption};
   }
 
-  if(innerBlocks.length === 1 && innerBlocks[0]._ === 'pageBlockParagraph') {
-    return {_: 'pageBlockBlockquote', pFlags: {}, text: innerBlocks[0].text, caption};
-  }
-
-  return {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: innerBlocks, caption};
+  return blockquoteOf(innerBlocks, caption);
 }
 
 function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, content: string}>, skipLines: Set<number>} {
@@ -281,7 +316,7 @@ function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, co
 
 export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
   raw = raw.replace(/<!--[\s\S]*?-->/g, '');
-  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const lines = normalizeLineBreaks(raw).split('\n');
   const blocks: PageBlock[] = [];
   let firstHash = true;
 
@@ -430,29 +465,21 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
       continue;
     }
 
-    if(TABLE_LINE_RE.test(line) && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1])) {
-      const headerCells = splitTableCells(line);
-      const aligns = parseAlignments(splitTableCells(lines[i + 1]));
-      const rows: PageTableRow[] = [];
-      rows.push({
-        _: 'pageTableRow',
-        cells: headerCells.map((c, idx) => makeTableCell(c, true, aligns[idx] || 'left', refs))
-      });
+    // an indented example of a table is code, as CommonMark has it
+    const header = !INDENTED_CODE_RE.test(line) && tableHeaderAt(lines, i);
+    if(header) {
+      const aligns = parseAlignments(header.separators);
+      const toRichText = (text: string) => inlineToRichText(text, refs);
+      const rows = [markdownTableRow(header.cells, true, aligns, toRichText)];
       let j = i + 2;
-      while(j < lines.length && TABLE_LINE_RE.test(lines[j]) && !isTableSeparatorLine(lines[j])) {
-        const dataCells = splitTableCells(lines[j]);
-        rows.push({
-          _: 'pageTableRow',
-          cells: dataCells.map((c, idx) => makeTableCell(c, false, aligns[idx] || 'left', refs))
-        });
+      // a row of dashes below the separator is a row, of missing values
+      while(j < lines.length && lines[j].includes('|') && !endsTable(lines[j]) && !skipLines.has(j)) {
+        // no wider than the header, as GFM has it; a shorter row is not filled up here, where a received file's
+        // short rows under a wide header would make cells out of nothing
+        rows.push(markdownTableRow(splitTableCells(lines[j]).slice(0, header.cells.length), false, aligns, toRichText));
         ++j;
       }
-      blocks.push({
-        _: 'pageBlockTable',
-        pFlags: {bordered: true},
-        title: {_: 'textEmpty'},
-        rows
-      });
+      blocks.push(markdownTableBlock(rows));
       i = j;
       continue;
     }
@@ -509,7 +536,13 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
     }
 
     const paragraphLines: string[] = [];
-    while(i < lines.length && lines[i].trim() !== '' && !isBlockStart(lines[i]) && !skipLines.has(i)) {
+    while(
+      i < lines.length &&
+      lines[i].trim() !== '' &&
+      !isBlockStart(lines[i]) &&
+      !skipLines.has(i) &&
+      !(paragraphLines.length && tableHeaderAt(lines, i))
+    ) {
       paragraphLines.push(lines[i]);
       ++i;
     }

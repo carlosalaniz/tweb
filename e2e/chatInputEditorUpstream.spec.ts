@@ -245,16 +245,19 @@ for(const {marker, type, mark} of [
   .toEqual({type: 'paragraph', content: [{type: 'text', text: marker}]});
 });
 
-// Telegram's markdown, not CommonMark: `__` is italic, and a single `*` or `_` marks nothing (it would eat the `_-_` of an underline).
-for(const how of ['typed', 'pasted'] as const) for(const {marker, mark} of [
+// Telegram's markdown, not CommonMark: `__` is italic. Typed, a single `*` or `_` marks nothing (it would eat the `_-_`
+// of an underline); pasted into the composer, the text is read as tdesktop reads pasted Markdown, `*x*` and `_x_`
+// italic, and `_-_x_-_` is the underline it is when sent.
+for(const how of ['typed', 'pasted'] as const) for(const {marker, mark, pasted} of [
   {marker: '**abc**', mark: 'bold'}, {marker: '__abc__', mark: 'italic'},
-  {marker: '*abc*'}, {marker: '_abc_'}, {marker: '_-_abc_-_'}
+  {marker: '*abc*', pasted: 'italic'}, {marker: '_abc_', pasted: 'italic'}, {marker: '_-_abc_-_', pasted: 'underline'}
 ]) test(`${how} ${JSON.stringify(marker)} is read as Telegram's markdown`, async({page}) => {
   if(how === 'typed') await page.keyboard.type(marker);
   else await page.evaluate((text) => window.chatInputEditorHarness.pasteClipboard({text}), marker);
   await settle(page);
+  const expected = how === 'pasted' ? pasted ?? mark : mark;
   expect((await page.evaluate(() => window.chatInputEditorHarness.document())).content?.[0]).toEqual({
     type: 'paragraph',
-    content: [mark ? {type: 'text', text: 'abc', marks: [{type: mark}]} : {type: 'text', text: marker}]
+    content: [expected ? {type: 'text', text: 'abc', marks: [{type: expected}]} : {type: 'text', text: marker}]
   });
 });

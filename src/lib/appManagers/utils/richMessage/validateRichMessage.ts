@@ -324,7 +324,8 @@ function richTextContentLength(text?: RichText): number {
   return getRichTextFlatText(text).length;
 }
 
-function validTextUrl(url: string) {
+/** A link target a rich message may carry: a web, tg: or tonsite: address, or a place on the page */
+export function isRichTextUrl(url: string) {
   if(!url) return false;
   if(/[\u0000-\u0020\u007F]/.test(url)) return false;
   if(url.startsWith('#') || url.startsWith('/') || url.startsWith('./') || url.startsWith('../')) return true;
@@ -333,6 +334,10 @@ function validTextUrl(url: string) {
   } catch{
     return false;
   }
+}
+
+export function isRichTextEmail(email: string) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 function validPositiveLong(value: string | number) {
@@ -358,7 +363,7 @@ function hasDateFormat(pFlags: RichText.textDate['pFlags']) {
 function validateAuthoredButtonType(type: InlineButtonType): RichMessageLimitError | undefined {
   switch(type._) {
     case 'inlineButtonTypeUrl':
-      return validTextUrl(type.url) ? undefined : 'invalid';
+      return isRichTextUrl(type.url) ? undefined : 'invalid';
     case 'inlineButtonTypeCopy':
       return type.copy_text ? undefined : 'invalid';
     case 'inlineButtonTypeUserProfile':
@@ -399,10 +404,10 @@ function validateRichTextStructure(text: RichText): RichMessageLimitError | unde
     case 'textTonAddress':
       return 'invalid';
     case 'textUrl':
-      if(!validTextUrl(text.url)) return 'invalid';
+      if(!isRichTextUrl(text.url)) return 'invalid';
       return validateRichTextStructure(text.text);
     case 'textEmail':
-      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text.email)) return 'invalid';
+      if(!isRichTextEmail(text.email)) return 'invalid';
       return validateRichTextStructure(text.text);
     case 'textPhone':
       if(!/^\+?[0-9 ()-]{3,}$/.test(text.phone)) return 'invalid';

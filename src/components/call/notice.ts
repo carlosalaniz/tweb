@@ -1,4 +1,5 @@
 import SetTransition from '@components/singleTransition';
+import createStatusRegion from '@helpers/dom/createStatusRegion';
 import styles from '@components/call/callQuality.module.scss';
 
 export type CallNotice = ReturnType<typeof createCallNotice>;
@@ -20,9 +21,7 @@ export default function createCallNotice(options: {
   }
   element.append(text);
 
-  const announcement = document.createElement('span');
-  announcement.classList.add('sr-only');
-  announcement.setAttribute('role', 'status');
+  const announcement = createStatusRegion();
 
   let visible = false;
   const setVisible = (value: boolean) => {

@@ -3,7 +3,7 @@ import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesF
 import {getCopiedRange, isBeyondOnlyTime, NOT_TEXT, writeCopy} from '@components/chat/messageTextCopy';
 import {getRichQuotePageElement, getRichQuoteSelection} from '@components/chat/richQuoteSelection';
 import {RICH_QUOTE_SOURCE_ATTRIBUTE} from '@components/chat/richQuoteSources';
-import {richMessageToPlainMessage} from '@lib/richMessage';
+import {richMessageOfBlocks, richMessageToPlainMessage} from '@lib/richMessage';
 import {sliceRichQuoteBlocks} from '@lib/richQuote';
 
 function getSelectedPage(range: Range) {
@@ -58,7 +58,7 @@ function onCopy(e: ClipboardEvent) {
     return;
   }
 
-  const plain = richMessageToPlainMessage({_: 'richMessage', pFlags: {}, blocks, photos: [], documents: []});
+  const plain = richMessageToPlainMessage(richMessageOfBlocks(blocks));
   writeCopy(e, prepareTextWithEntitiesForCopying(plain, undefined, blocks));
 }
 

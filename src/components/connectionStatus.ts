@@ -1,4 +1,5 @@
 import App from '@config/app';
+import createStatusRegion from '@helpers/dom/createStatusRegion';
 import DEBUG from '@config/debug';
 import {LangPackKey, i18n} from '@lib/langPack';
 import {logger} from '@lib/logger';
@@ -56,9 +57,7 @@ export default class ConnectionStatusComponent {
   ) {
     this.managers = managers;
     this.title = title;
-    this.announcement = document.createElement('span');
-    this.announcement.className = 'sr-only';
-    this.announcement.setAttribute('role', 'status');
+    this.announcement = createStatusRegion();
     chatsContainer.append(this.announcement);
     this.log = logger('CS', undefined, undefined);
 

@@ -517,6 +517,11 @@ function joinTexts(texts: TextWithEntities[], separator: string): Summary {
 const PLAIN_MESSAGE_DIVIDER = '——————————';
 const PLAIN_MESSAGE_TABLE_CELL_SEPARATOR = '  |  ';
 
+/** A rich message of blocks alone, with no media of its own */
+export function richMessageOfBlocks(blocks: PageBlock[]): RichMessage.richMessage {
+  return {_: 'richMessage', pFlags: {}, blocks, photos: [], documents: []};
+}
+
 /** A rich message as a plain one, for a sender who may not post rich text (as Android's RichMessageConvert does): what a plain message carries stays, a heading turns bold, a formula code, a list and a table are written out as text, a picture leaves its caption. Entities only a rich message carries are left for the receiving field to drop */
 export function richMessageToPlainMessage(richMessage: RichMessage): Summary {
   const plain = joinTexts(plainMessageBlocks(richMessage.blocks || []), '\n');

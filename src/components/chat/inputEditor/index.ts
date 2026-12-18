@@ -1,9 +1,10 @@
 import '@components/chat/inputEditor/style.scss';
 import {Editor, getMarkRange, JSONContent, selectionToInsertionEnd, type ChainedCommands, type CommandProps} from '@tiptap/core';
+import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
 import {detectCodeLanguage} from '@/codeLanguages';
-import {closeHistory, redoNoScroll, undoNoScroll} from '@tiptap/pm/history';
+import {closeHistory, redoNoScroll, undoDepth, undoNoScroll} from '@tiptap/pm/history';
 import {Fragment, Slice} from '@tiptap/pm/model';
-import type {Node as ProseMirrorNode, ResolvedPos} from '@tiptap/pm/model';
+import type {Mark as ProseMirrorMark, Node as ProseMirrorNode, ResolvedPos} from '@tiptap/pm/model';
 import {
   AllSelection,
   EditorState,
@@ -37,6 +38,7 @@ import {moveSelectionToDetailsSummaryOnClose} from '@components/chat/inputEditor
 import {moveSelectedTopLevelBlock, selectedStructuralTopLevelRange} from '@components/chat/inputEditor/extensions/blockStructure';
 import {wrapBareChatInputTables} from '@components/chat/inputEditor/extensions/tableNodes';
 import {markProseMirrorPaste} from '@components/chat/inputEditor/paste';
+import {blocksAt, joiningSlice, pastedMarkdownSlice, takeTextPaste, withMarks} from '@components/chat/inputEditor/richClipboard';
 import {startBlockMarkerLine} from '@components/chat/inputEditor/blockMarkers';
 import {
   getChatInputEditor,
@@ -412,11 +414,11 @@ function pasteClosedSingleParagraphInline(
 ) {
   const {schema, selection} = view.state;
   const paragraph = slice.content.firstChild;
-  const clipboardText = (
+  const clipboardText = normalizeLineBreaks(
     event.clipboardData?.getData('text/plain') ||
     event.clipboardData?.getData('Text') ||
     ''
-  ).replace(/\r\n?/g, '\n');
+  );
   if(
     !(selection instanceof TextSelection) ||
     !clipboardText ||
@@ -990,13 +992,16 @@ function lastGraphemeLength(value: string) {
 const HORIZONTAL_SPACES_REGEXP = /^[\t \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+$/;
 function documentRequiresRichMode(
   document: ProseMirrorNode,
-  ignoreEmptyRichBlockquotes = false
+  ignoreEmptyRichBlockquotes = false,
+  nestedQuotes = true
 ) {
   let found = false;
-  document.descendants((node) => {
+  document.descendants((node, _, parent) => {
     if(found) return false;
     const name = node.type.name;
-    if(!PLAIN_MESSAGE_NODE_NAMES.has(name)) {
+    // a plain message's quotes do not nest: their entities would overlap, the inner one lost — a field that can be no
+    // rich one keeps them as it always did
+    if(!PLAIN_MESSAGE_NODE_NAMES.has(name) || (nestedQuotes && name === 'blockquote' && parent?.type.name === 'blockquote')) {
       found = true;
       return false;
     }
@@ -1367,6 +1372,9 @@ class TiptapChatInputEditor implements ChatInputEditor {
   private unregister: () => void;
   private destroyed = false;
   private caretPlaced = false;
+  // the paste the toast's actions replace: which it is, the depth of Undo it left, and the marks it went in with
+  private lastPaste: {id: number, depth: number, marks: readonly ProseMirrorMark[]};
+  private pastes = 0;
   private trailingPlaceholder: boolean;
 
   private openSelectedMathTooltip() {
@@ -1892,6 +1900,28 @@ class TiptapChatInputEditor implements ChatInputEditor {
             view.dispatch(view.state.tr.replaceSelection(flattenSliceToInline(slice)).scrollIntoView());
             return true;
           }
+          const {onTextPaste, takesTextPaste, richMessageLimits} = this.options;
+          const paste = onTextPaste && takesTextPaste?.() !== false && takeTextPaste(view, event, slice, richMessageLimits?.());
+          if(paste) {
+            // a step of Undo of its own, which is what the toast's actions take back (`replaceLastPaste`)
+            this.separateHistory();
+            const marks = view.state.storedMarks ?? view.state.selection.$from.marks();
+            const id = ++this.pastes;
+            const keep = () => this.lastPaste = {id, depth: undoDepth(view.state), marks};
+            const markdown = pastedMarkdownSlice(paste, view);
+            if(markdown) {
+              // no `uiEvent`: the paste rules would read the Markdown again, what its escapes left literal included
+              view.dispatch(view.state.tr.replaceSelection(markdown).scrollIntoView().setMeta('paste', true));
+              keep();
+              onTextPaste({...paste, id, markdown: true});
+              return true;
+            }
+            // ProseMirror puts this one in once asked
+            queueMicrotask(() => {
+              keep();
+              onTextPaste({...paste, id, markdown: false});
+            });
+          }
           return pasteClosedSingleParagraphInline(view, event, slice);
         }
       },
@@ -2084,7 +2114,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
   }
 
   private getLegacyValueForDocument(document: ProseMirrorNode) {
-    if(documentRequiresRichMode(document)) return;
+    if(documentRequiresRichMode(document, false, !this.plainOnly)) return;
     const serialized = tiptapToTelegram(document);
     return {value: serialized.text, entities: serialized.entities};
   }
@@ -2096,7 +2126,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
       hasBlockquote = true;
       return false;
     });
-    return documentRequiresRichMode(this.withoutTrailingPlaceholder(document), true) ||
+    return documentRequiresRichMode(this.withoutTrailingPlaceholder(document), true, !this.plainOnly) ||
       this.expanded && hasBlockquote ? 'rich' : 'plain';
   }
 
@@ -4002,6 +4032,30 @@ class TiptapChatInputEditor implements ChatInputEditor {
 
   public replaceAllText(text: string, entities: MessageEntity[] = []) {
     return this.replaceAllContent(this.textToDocument(text, entities));
+  }
+
+  public replaceLastPaste(id: number, text: string, entities: MessageEntity[] = []) {
+    const {view} = this.editor;
+    // the paste must still be the last, and the last step: a later one leaves the document as it was at times (a word
+    // pasted over itself), never the depth of Undo
+    const paste = this.lastPaste;
+    if(paste?.id !== id || undoDepth(view.state) !== paste.depth) return false;
+    this.lastPaste = undefined;
+    let doc: ProseMirrorNode;
+    try {
+      // the trailing placeholder is the field's own, not the text's: a last paragraph of it would take the line after
+      doc = this.withoutTrailingPlaceholder(this.parseDocument(this.textToDocument(text, entities)));
+    } catch{
+      return false;
+    }
+    // history's own Undo, which selects what the paste replaced again, wherever the caret went since; the marks it
+    // went in with, which Undo does not bring back as the ones to type with
+    if(!undoNoScroll(view.state, view.dispatch)) return false;
+    const {schema, selection: {$from}} = view.state;
+    const content = withMarks(blocksAt(doc, $from, schema), paste.marks);
+    view.dispatch(view.state.tr.replaceSelection(joiningSlice(content, schema)).scrollIntoView());
+    view.focus();
+    return true;
   }
 
   public replaceAllRichMessage(message: RichMessage) {

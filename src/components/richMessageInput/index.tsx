@@ -1,5 +1,6 @@
 import {Accessor, createSignal, onCleanup} from 'solid-js';
 import InputFieldAnimated from '@components/inputFieldAnimated';
+import type {RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
 import type {InputFieldOptions} from '@components/inputField';
 import ButtonIcon from '@components/buttonIcon';
 import createChatInputEditor from '@components/chat/inputEditor';
@@ -29,6 +30,7 @@ import {replaceButtonIcon} from '@components/button';
 import I18n from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import {QUOTE_COLLAPSE_TOGGLE_CLASS} from '@components/chat/inputEditor/extensions/quotes';
+import onRichMessageInputTextPaste from '@components/richMessageInput/richPaste';
 import './style.scss';
 
 type Selection = ReturnType<ChatInputEditor['captureSelection']>;
@@ -38,6 +40,13 @@ export type RichMessageInputOptions = Pick<EditorToolbarOptions, 'canInsertMap' 
   expandable?: boolean,
   canWriteRich?: () => Promise<boolean>,
   canSendRich?: () => Promise<boolean>,
+  isEditing?: () => boolean,
+  /**
+   * Markdown pasted as text is formatted, or offered, with a chat toast to take it back: the chat's own field only, and
+   * only while what it holds may be a rich message.
+   */
+  pasteMarkdown?: () => boolean,
+  richMessageLimits?: () => RichMessageLimits,
   layoutElement?: HTMLElement,
   tabIndex?: number,
   captureContext?: () => () => boolean,
@@ -204,6 +213,11 @@ export class RichMessageInputController {
     mountedInputs.add(this);
   }
 
+  // tdesktop's message field offers nowhere rich messages are off, and not while a message is edited
+  private offersMarkdown() {
+    return !this.plainOnly && !this.options.isEditing?.();
+  }
+
   private captureContext() {
     const isCurrent = this.options.captureContext?.() || (() => true);
     return () => !this.destroyed && isCurrent();
@@ -217,6 +231,18 @@ export class RichMessageInputController {
       onCodeBlockLanguagePicker: (element: HTMLElement) => this.toolbar?.openCodeLanguage(element),
       onLinkEditor: (selection: Selection) => void this.toolbar?.insertLink(selection),
       onStateChange: () => this.toolbar?.update(),
+      // where it formats the paste, or offers to: no reading of it elsewhere
+      takesTextPaste: () => !!this.options.pasteMarkdown?.() && (!this.plainEditor || this.offersMarkdown()),
+      richMessageLimits: this.options.richMessageLimits,
+      onTextPaste: this.options.pasteMarkdown ? (paste) => {
+        onRichMessageInputTextPaste(paste, {
+          editor: this.editor,
+          input: this.input,
+          isCurrent: this.captureContext(),
+          currentEditor: () => this.editor,
+          canOffer: this.plainEditor && this.offersMarkdown()
+        });
+      } : undefined,
       onKeyDown: (event: KeyboardEvent) => {
         // Enter belongs to a popup over the field — neither a send nor a line
         // here, but the popup's confirm (`leaveSendShortcut`)

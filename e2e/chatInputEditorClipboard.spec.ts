@@ -1,8 +1,9 @@
 import {openEditor, settleNativeSelection as settle} from './fixtures/chatInputEditorTest';
 import {expect, type Page} from '@playwright/test';
+import {shortRowsMarkdownTable} from '../src/tests/fixtures/markdownTable';
 import {test} from './workerContext';
 import type {ChatInputEditorBrowserHarness} from './fixtures/chatInputEditor';
-import {createChatInputEditorTestData} from '@components/chat/inputEditor/testData';
+import {CHAT_INPUT_EDITOR_TEST_MEDIA_URL, createChatInputEditorTestData} from '@components/chat/inputEditor/testData';
 import type {MessageEntity} from '@layer';
 
 declare global {
@@ -908,11 +909,7 @@ test('a mention and a code block copied out of the field paste back as they were
     {type: 'codeBlock', attrs: {language: ''}, content: [{type: 'text', text: 'plain'}]}
   ]}));
   const before = await page.evaluate(() => window.chatInputEditorHarness.value());
-  await page.locator('#editor').focus();
-  await page.keyboard.press('ControlOrMeta+a');
-  const copied = await page.evaluate(() => window.chatInputEditorHarness.clipboard());
-  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{type: 'paragraph'}]}));
-  expect(await page.evaluate((copied) => window.chatInputEditorHarness.pasteClipboard(copied), copied)).toBe(true);
+  await copyAllAndPasteBack(page);
 
   const pasted = await page.evaluate(() => window.chatInputEditorHarness.value());
   expect(pasted.value).toBe('Ann and Link\nconst a = 1;\nplain');
@@ -1050,3 +1047,353 @@ for(const selection of [
   expect(pasted.value).toBe(text.slice(start, end));
   expect(sortedEntities(pasted.entities)).toEqual(sortedEntities(cutEntities(entities, start, end)));
 });
+
+const TABLE_LINES = ['| a | b |', '|---|---|', '| 1 | 2 |'];
+
+test('Markdown pasted as text goes in as what it formats, and says it did', async({page}) => {
+  const text = '# Plan\n\nTask | Owner\n--- | ---\nTables | me\n\n**done** and __soon__';
+  await page.evaluate((text) => window.chatInputEditorHarness.pasteClipboard({text}), text);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.textPastes())).toMatchObject([{text, markdown: true}]);
+
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.type)).toEqual(['heading', 'chatTableWrapper', 'paragraph']);
+  const table = document.content[1].content.find((node) => node.type === 'table');
+  expect(table.content.map((row) => row.content.map((cell) => cell.content[0].content?.[0].text))).toEqual([['Task', 'Owner'], ['Tables', 'me']]);
+  expect(document.content[2].content.map((node) => [node.text, node.marks?.map((mark) => mark.type)])).toEqual([
+    ['done', ['bold']],
+    [' and ', undefined],
+    ['soon', ['italic']]
+  ]);
+});
+
+test('text with no Markdown is pasted as it was', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: 'a | b\nsecond line'}));
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.content?.[0].text)).toEqual(['a | b', 'second line']);
+});
+
+test('Markdown copied out of the field as text pastes back as what it formats', async({page}) => {
+  await page.evaluate((lines) => window.chatInputEditorHarness.setDocument({
+    type: 'doc',
+    content: lines.map((line) => ({type: 'paragraph', content: [{type: 'text', text: line}]}))
+  }), TABLE_LINES);
+  expect((await copyAllAndPasteBack(page)).html).not.toBe('');
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.type)).toEqual(['chatTableWrapper']);
+});
+
+test('a copied message pastes as the message it was, the Markdown its text writes out not read', async({page}) => {
+  const blocks = [
+    {_: 'pageBlockList', items: [{_: 'pageListItemText', pFlags: {}, text: {_: 'textPlain', text: 'one'}}]},
+    {_: 'pageBlockOrderedList', pFlags: {reversed: true}, start: 3, items: [
+      {_: 'pageListOrderedItemText', pFlags: {}, text: {_: 'textPlain', text: 'three'}},
+      {_: 'pageListOrderedItemText', pFlags: {}, text: {_: 'textPlain', text: 'two'}}
+    ]}
+  ];
+  const copied = await page.evaluate((blocks) => window.chatInputEditorHarness.messageClipboard(
+    {text: '- one\n3. three\n2. two', entities: []},
+    undefined,
+    blocks as never
+  ), blocks);
+  expect(copied.text).toMatch(/^- one/);
+  await page.evaluate((copied) => window.chatInputEditorHarness.pasteClipboard(copied), copied);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => [node.type, node.attrs?.reversed])).toEqual([['bulletList', undefined], ['orderedList', true]]);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.textPastes())).toEqual([]);
+});
+
+test('Undo of a formatted paste puts the text where the paste went, a picture it replaced included', async({page}) => {
+  expect(await page.evaluate((url) => window.chatInputEditorHarness.insertTestPhoto(url), CHAT_INPUT_EDITOR_TEST_MEDIA_URL)).toBe(true);
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument(window.chatInputEditorHarness.document()));
+  expect(await page.evaluate(() => window.chatInputEditorHarness.setNodeSelection('richMedia'))).toBe(true);
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '*hi*'}));
+  expect(await page.evaluate(() => window.chatInputEditorHarness.nodePositions('richMedia'))).toEqual([]);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.replaceLastPaste('*hi*'))).toBe(true);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(await page.evaluate(() => window.chatInputEditorHarness.nodePositions('richMedia'))).toEqual([]);
+  expect(JSON.stringify(document)).toContain('"text":"*hi*"');
+});
+
+test('formatted text applied in place of a paste joins the line at either edge, quote or not', async({page}) => {
+  await pasteInto(page, 'lr', {text: 'abc\n> quote\nend'});
+  expect(await page.evaluate(() => window.chatInputEditorHarness.replaceLastPaste(
+    'abc\nquote\nend',
+    [{_: 'messageEntityBlockquote', pFlags: {}, offset: 4, length: 5}]
+  ))).toBe(true);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => [node.type, JSON.stringify(node.content).match(/"text":"[^"]*"/g)?.join('')])).toEqual([
+    ['paragraph', '"text":"labc"'],
+    ['blockquote', '"text":"quote"'],
+    ['paragraph', '"text":"endr"']
+  ]);
+});
+
+test('what replaces a paste goes where the paste went, wherever the selection went since', async({page}) => {
+  await pasteInto(page, 'left RIGHT', {text: '*nice*'});
+  await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(1, 3));
+  expect(await page.evaluate(() => window.chatInputEditorHarness.replaceLastPaste('*nice*'))).toBe(true);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.value().value)).toBe('l*nice*eft RIGHT');
+});
+
+test('a quote applied in a quote is its lines: quotes do not nest', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'blockquote', content: [{type: 'paragraph', content: [{type: 'text', text: 'q'}]}]}
+  ]}));
+  await page.evaluate(() => window.chatInputEditorHarness.setCaretInTextblock(0, 'end'));
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '\n> quote'}));
+  expect(await page.evaluate(() => window.chatInputEditorHarness.replaceLastPaste(
+    '\nquote',
+    [{_: 'messageEntityBlockquote', pFlags: {}, offset: 1, length: 5}]
+  ))).toBe(true);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(JSON.stringify(document).match(/"type":"blockquote"/g)).toHaveLength(1);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.legacyValue())).toBeTruthy();
+});
+
+test('blank lines round a formatted paste stay, as round a paste of text', async({page}) => {
+  await pasteInto(page, 'ab', {text: '\n\n*x*\n\n'});
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.content?.map((child) => child.text).join('') ?? '')).toEqual(['a', '', 'x', '', 'b']);
+});
+
+test('Markdown pasted into a spoiler or a link is its text, of their mark', async({page}) => {
+  for(const mark of [{type: 'spoiler'}, {type: 'link', attrs: {href: 'https://old.test'}}, {type: 'mentionName', attrs: {userId: '1'}}]) {
+    await page.evaluate((mark) => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+      {type: 'paragraph', content: [{type: 'text', text: 'abcd', marks: [mark]}]}
+    ]}), mark);
+    await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(3, 3));
+    await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '`secret` [site](https://new.test)'}));
+    const content = (await page.evaluate(() => window.chatInputEditorHarness.document())).content[0].content;
+    expect(content.map((node) => [node.text, node.marks.map((mark) => mark.type)])).toEqual([
+      ['ab`secret` [site](https://new.test)cd', [mark.type]]
+    ]);
+    expect(await page.evaluate(() => window.chatInputEditorHarness.textPastes())).toEqual([]);
+  }
+});
+
+test('Markdown pasted into bold text is bold too, and so is its text put back', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'paragraph', content: [{type: 'text', text: 'abcd', marks: [{type: 'bold'}]}]}
+  ]}));
+  await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(3, 3));
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '*hi*'}));
+  const marksOf = async() => (await page.evaluate(() => window.chatInputEditorHarness.document())).content[0].content
+  .map((node) => [node.text, node.marks.map((mark) => mark.type).sort()]);
+  expect(await marksOf()).toEqual([['ab', ['bold']], ['hi', ['bold', 'italic']], ['cd', ['bold']]]);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.replaceLastPaste('*hi*'))).toBe(true);
+  expect(await marksOf()).toEqual([['ab*hi*cd', ['bold']]]);
+});
+
+test('a paste is replaced only by its own toast, after a later paste or not', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '*hi*'}));
+  const [first] = await page.evaluate(() => window.chatInputEditorHarness.textPastes());
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: ' *there*'}));
+  expect(await page.evaluate((id) => window.chatInputEditorHarness.replacePaste(id, '*hi*'), first.id)).toBe(false);
+});
+
+test('Markdown pasted into a heading is formatted, the heading kept', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'heading', attrs: {level: 2}, content: [{type: 'text', text: 'Title '}]}
+  ]}));
+  await page.evaluate(() => window.chatInputEditorHarness.setCaretInTextblock(0, 'end'));
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '*one*'}));
+  const [heading] = (await page.evaluate(() => window.chatInputEditorHarness.document())).content;
+  expect([heading.type, heading.content.map((node) => [node.text, node.marks?.map((mark) => mark.type)])]).toEqual([
+    'heading', [['Title ', undefined], ['one', ['italic']]]
+  ]);
+});
+
+test('Markdown whose HTML holds the page round it is formatted, as text read in its place', async({page}) => {
+  const text = TABLE_LINES.join('\n');
+  const html = `<html><body><p>${TABLE_LINES.join('<br>')}</p><footer>Footer</footer></body></html>`;
+  await page.evaluate((clipboard) => window.chatInputEditorHarness.pasteClipboard(clipboard), {html, text});
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.type)).toContain('chatTableWrapper');
+});
+
+test('code pasted into highlighted text stays code', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'paragraph', content: [{type: 'text', text: 'abcd', marks: [{type: 'highlight'}]}]}
+  ]}));
+  await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(3, 3));
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '`x` *y*'}));
+  const content = (await page.evaluate(() => window.chatInputEditorHarness.document())).content[0].content;
+  expect(content.find((node) => node.text === 'x').marks.map((mark) => mark.type)).toEqual(['code']);
+});
+
+test('a paste is replaced only while it is the last step, the same document after another or not', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '*abc*'}));
+  await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(2, 3));
+  await page.evaluate(() => window.chatInputEditorHarness.pastePlainText('b'));
+  expect(await page.evaluate(() => window.chatInputEditorHarness.replaceLastPaste('*abc*'))).toBe(false);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.value().value)).toBe('abc');
+});
+
+test('source code copied from VS Code is not read as Markdown', async({page}) => {
+  await page.evaluate(() => {
+    const event = new Event('paste', {bubbles: true, cancelable: true});
+    const data: Record<string, string> = {'text/plain': '# comment\nx = 3', 'vscode-editor-data': JSON.stringify({mode: 'python'})};
+    Object.defineProperty(event, 'clipboardData', {value: {getData: (type: string) => data[type] ?? ''}});
+    document.querySelector('#editor').dispatchEvent(event);
+  });
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.some((node) => node.type === 'heading')).toBe(false);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.textPastes())).toEqual([]);
+});
+
+test('a copied message whose list markers the field cannot hold pastes as its text, not as Markdown', async({page}) => {
+  const blocks = [{_: 'pageBlockOrderedList', pFlags: {}, items: [
+    {_: 'pageListOrderedItemText', pFlags: {}, num: '7', text: {_: 'textPlain', text: 'seven'}},
+    {_: 'pageListOrderedItemText', pFlags: {}, num: '9', text: {_: 'textPlain', text: 'nine'}}
+  ]}];
+  const copied = await page.evaluate((blocks) => window.chatInputEditorHarness.messageClipboard(
+    {text: '7. seven\n9. nine', entities: []},
+    undefined,
+    blocks as never
+  ), blocks);
+  await page.evaluate((copied) => window.chatInputEditorHarness.pasteClipboard(copied), copied);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.value().value)).toBe('7. seven\n9. nine');
+});
+
+test('a line break at the end of a formatted paste at the end of a line is a line', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'paragraph', content: [{type: 'text', text: 'abc'}]},
+    {type: 'paragraph', content: [{type: 'text', text: 'def'}]}
+  ]}));
+  await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(4, 4));
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '*x*\n'}));
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.content?.map((child) => child.text).join('') ?? '')).toEqual(['abcx', '', 'def']);
+});
+
+test('a heading copied out of the field pastes back as a heading, beside a line of Markdown', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'heading', attrs: {level: 2}, content: [{type: 'text', text: 'Title'}]},
+    {type: 'paragraph', content: [{type: 'text', text: '*hello*'}]}
+  ]}));
+  await copyAllAndPasteBack(page);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => [node.type, node.content?.[0].text])).toEqual([['heading', 'Title'], ['paragraph', '*hello*']]);
+});
+
+test('a quote pasted in a quote takes a rich message: a plain one\'s quotes do not nest', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '> outer\n>> inner'}));
+  expect(await page.evaluate(() => window.chatInputEditorHarness.legacyValue())).toBeUndefined();
+});
+
+test('a link a message cannot carry is pasted as its text', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '# Meeting\n[Join](zoommtg://zoom.us/join)'}));
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.content?.[0].text)).toEqual(['Meeting', '[Join](zoommtg://zoom.us/join)']);
+});
+
+test('Markdown pasted into inline code stays its text', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'paragraph', content: [{type: 'text', text: 'abcd', marks: [{type: 'code'}]}]}
+  ]}));
+  await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(3, 3));
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '**x** # y'}));
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.content.map((child) => [child.text, child.marks?.map((mark) => mark.type)]))).toEqual([
+    [['ab**x** # ycd', ['code']]]
+  ]);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.textPastes())).toEqual([]);
+});
+
+test('a pasted table\'s short rows are filled up to the header\'s width, and one larger than a message\'s stays text', async({page}) => {
+  await page.evaluate((text) => window.chatInputEditorHarness.pasteClipboard({text}), shortRowsMarkdownTable(20, 3));
+  let document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  const rows = document.content[0].content.find((node) => node.type === 'table').content;
+  expect(rows.map((row) => row.content.length)).toEqual([20, 20, 20, 20]);
+
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{type: 'paragraph'}]}));
+  await page.evaluate((text) => window.chatInputEditorHarness.pasteClipboard({text}), shortRowsMarkdownTable(20, 500));
+  document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.some((node) => node.type === 'chatTableWrapper')).toBe(false);
+});
+
+test('a code block copied out of the field pastes back as code, its Markdown-looking lines kept', async({page}) => {
+  for(const language of ['python', '']) {
+    await page.evaluate((language) => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+      {type: 'codeBlock', attrs: {language}, content: [{type: 'text', text: '# Intro\n- item'}]}
+    ]}), language);
+    await copyAllAndPasteBack(page);
+    const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+    expect(document.content.map((node) => [node.type, node.content?.[0].text])).toEqual([['codeBlock', '# Intro\n- item']]);
+  }
+});
+
+test('Markdown in HTML of lines broken by <br> pastes as what it formats', async({page}) => {
+  await page.evaluate((lines) => window.chatInputEditorHarness.pasteClipboard({html: `<p>${lines.join('<br>')}</p>`, text: lines.join('\n')}), TABLE_LINES);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.type)).toEqual(['chatTableWrapper']);
+});
+
+test('formatted text copied out of the field pastes back as it was, its markers kept', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'paragraph', content: [{type: 'text', text: 'bold', marks: [{type: 'bold'}]}, {type: 'text', text: ' and # not a heading'}]},
+    {type: 'paragraph', content: [{type: 'text', text: '- not a list'}]}
+  ]}));
+  await copyAllAndPasteBack(page);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.type)).toEqual(['paragraph', 'paragraph']);
+  expect(document.content[1].content[0].text).toBe('- not a list');
+});
+
+test('Markdown pasted into a line keeps the spaces between it and the words around it', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'paragraph', content: [{type: 'text', text: 'Hello'}]}
+  ]}));
+  await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(6, 6));
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: ' **world** '}));
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content[0].content.map((node) => [node.text, node.marks?.map((mark) => mark.type)])).toEqual([
+    ['Hello ', undefined],
+    ['world', ['bold']],
+    [' ', undefined]
+  ]);
+});
+
+test('a heading pasted into the middle of a line stands as a heading, the line split round it', async({page}) => {
+  await pasteInto(page, 'ab', {text: '# Title'});
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => [node.type, node.content?.[0].text])).toEqual([
+    ['paragraph', 'a'],
+    ['heading', 'Title'],
+    ['paragraph', 'b']
+  ]);
+});
+
+test('text pasted as plain text is not formatted, nor told of', async({page}) => {
+  expect(await page.evaluate(() => window.chatInputEditorHarness.pastePlainText('# Title'))).toBe(true);
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => [node.type, node.content?.[0].text])).toEqual([['paragraph', '# Title']]);
+  expect(await page.evaluate(() => window.chatInputEditorHarness.textPastes())).toEqual([]);
+});
+
+test('Markdown pasted over everything selected goes in as what it formats', async({page}) => {
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [
+    {type: 'paragraph', content: [{type: 'text', text: 'old draft'}]}
+  ]}));
+  await page.locator('#editor').focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.evaluate(() => window.chatInputEditorHarness.pasteClipboard({text: '# Title\ntext'}));
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => [node.type, node.content?.[0].text])).toEqual([['heading', 'Title'], ['paragraph', 'text']]);
+});
+
+test('a line break at the edge of a formatted paste keeps it off the line it is pasted into', async({page}) => {
+  await pasteInto(page, 'ab', {text: '\n**Title**\n'});
+  const document = await page.evaluate(() => window.chatInputEditorHarness.document());
+  expect(document.content.map((node) => node.content?.map((child) => child.text).join(''))).toEqual(['a', 'Title', 'b']);
+});
+
+/** Everything in the field copied, the field emptied and the copy pasted into it */
+async function copyAllAndPasteBack(page: Page) {
+  await page.locator('#editor').focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  const copied = await page.evaluate(() => window.chatInputEditorHarness.clipboard());
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{type: 'paragraph'}]}));
+  expect(await page.evaluate((copied) => window.chatInputEditorHarness.pasteClipboard(copied), copied)).toBe(true);
+  return copied;
+}

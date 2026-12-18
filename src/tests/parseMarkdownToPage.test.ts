@@ -6,6 +6,8 @@ import parseMarkdownToPage from '@lib/richTextProcessor/parseMarkdownToPage';
 import findRichText from '@lib/richTextProcessor/findRichText';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
 
+const tablesOf = (blocks: PageBlock[]) => blocks.filter((b): b is PageBlock.pageBlockTable => b._ === 'pageBlockTable');
+
 describe('inlineMarkdownToRichText: emphasis', () => {
   test('**bold**', () => {
     expect(inlineMarkdownToRichText('**bold**')).toEqual({
@@ -599,7 +601,7 @@ describe('parseMarkdownToPage: markdown-example.md fixture', () => {
   });
 
   test('contains GFM tables (header + alignment + data)', () => {
-    const tables = page.blocks.filter((b): b is PageBlock.pageBlockTable => b._ === 'pageBlockTable');
+    const tables = tablesOf(page.blocks);
     expect(tables.length).toBeGreaterThanOrEqual(2);
     const alignment = tables[1];
     expect((alignment.rows[0].cells[1] as PageTableCell.pageTableCell).pFlags.align_center).toBe(true);
@@ -881,5 +883,79 @@ describe('regression: parseMarkdownToPage fenced code with an info string', () =
     expect(pre).toBeTruthy();
     expect(pre.language).toEqual('js');
     expect(richTextToPlain(pre.text)).toEqual('code();');
+  });
+});
+
+describe('parseMarkdownToPage: tables as tdesktop reads them', () => {
+  const tables = (md: string) => tablesOf(parseMarkdownToPage(md).blocks);
+  const cellTexts = (table: PageBlock.pageBlockTable) => table.rows.map((row) => row.cells.map((cell) => cell.text ? richTextToPlain(cell.text) : ''));
+
+  test('the pipes at the edges of the rows may be left out', () => {
+    const [table] = tables('A | B\n--- | ---\n1 | 2');
+    expect(cellTexts(table)).toEqual([['A', 'B'], ['1', '2']]);
+  });
+
+  test('a column separator of one dash', () => {
+    const [table] = tables('| a | b |\n|-|:-:|\n| 1 | 2 |');
+    expect(cellTexts(table)).toEqual([['a', 'b'], ['1', '2']]);
+    expect((table.rows[0].cells[1] as PageTableCell.pageTableCell).pFlags.align_center).toBe(true);
+  });
+
+  test('a header of dashes is a header', () => {
+    expect(cellTexts(tables('| - | - |\n|---|---|\n| 1 | 2 |')[0])).toEqual([['-', '-'], ['1', '2']]);
+  });
+
+  test('an indented example of a table is code', () => {
+    expect(parseMarkdownToPage('    A | B\n    --- | ---\n    1 | 2').blocks.map((block) => block._)).toEqual(['pageBlockPreformatted']);
+  });
+
+  test('a row of dashes under a table without edge pipes is a row, not a list', () => {
+    expect(cellTexts(tables('A | B\n- | -\n- | -\n1 | 2')[0])).toEqual([['A', 'B'], ['-', '-'], ['1', '2']]);
+  });
+
+  test('a collapsible section after a table is not a row of it', () => {
+    const page = parseMarkdownToPage('| a | b |\n|---|---|\n| 1 | 2 |\n<details><summary>Input | Output</summary>\n\nbody\n\n</details>');
+    expect(cellTexts(tablesOf(page.blocks)[0])).toEqual([['a', 'b'], ['1', '2']]);
+    expect(page.blocks.some((block) => block._ === 'pageBlockDetails')).toBe(true);
+  });
+
+  test('a reference definition after a table is not a row of it', () => {
+    const page = parseMarkdownToPage('| a | b |\n|---|---|\n| 1 | 2 |\n[ref]: https://example.com "Title | Subtitle"');
+    expect(cellTexts(tablesOf(page.blocks)[0])).toEqual([['a', 'b'], ['1', '2']]);
+  });
+
+  test('another block ends the table, a pipe in it or not', () => {
+    const page = parseMarkdownToPage('| a | b |\n|---|---|\n| 1 | 2 |\n## Input | Output | Example');
+    expect(cellTexts(tablesOf(page.blocks)[0])).toEqual([['a', 'b'], ['1', '2']]);
+    expect(page.blocks[page.blocks.length - 1]._).toBe('pageBlockHeader');
+  });
+
+  test('a long row of dashes that is no separator is read in linear time', () => {
+    const started = performance.now();
+    expect(tables('| a |\n|' + '-'.repeat(40000) + 'x')).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test('a row of dashes below the separator is a row', () => {
+    const [table] = tables('| a | b |\n|---|---|\n| - | - |\n| 1 | 2 |');
+    expect(cellTexts(table)).toEqual([['a', 'b'], ['-', '-'], ['1', '2']]);
+  });
+
+  test('no row is wider than the header', () => {
+    const [table] = tables('| a | b |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |');
+    expect(cellTexts(table)).toEqual([['a', 'b'], ['1'], ['1', '2']]);
+  });
+
+  test('a separator row of another width makes no table', () => {
+    expect(tables('| a | b |\n|---|\n| 1 | 2 |')).toEqual([]);
+  });
+
+  test('a table right under a line of text', () => {
+    const page = parseMarkdownToPage('Intro\nA | B\n--- | ---\n1 | 2');
+    expect(page.blocks.map((b) => b._)).toEqual(['pageBlockParagraph', 'pageBlockTable']);
+  });
+
+  test('a line with a pipe over a divider is no table', () => {
+    expect(tables('a | b\n---')).toEqual([]);
   });
 });

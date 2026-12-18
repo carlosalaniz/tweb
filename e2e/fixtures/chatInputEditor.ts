@@ -10,8 +10,10 @@ import {createRichMediaPreviewUrl} from '@components/chat/inputEditor/mediaPrevi
 import {CHAT_INPUT_EDITOR_TEST_MEDIA_URL} from '@components/chat/inputEditor/testData';
 import type {
   ChatInputEditor,
+  ChatInputEditorOptions,
   ChatInputRichMedia,
-  ChatInputRichMessage
+  ChatInputRichMessage,
+  ChatInputTextPaste
 } from '@components/chat/inputEditor/types';
 import type {Document, MessageEntity, Photo, RichMessage} from '@layer';
 import MarkupTooltip from '@components/chat/markupTooltip';
@@ -102,8 +104,15 @@ export type ChatInputEditorBrowserHarness = {
   redo(): boolean,
   toggleList(type: 'bulletList' | 'orderedList' | 'taskList'): boolean,
   pasteHTML(html: string): boolean,
+  /** A paste of text as plain text, as with Shift held */
+  pastePlainText(text: string): boolean,
+  replaceLastPaste(text: string, entities?: MessageEntity[]): boolean,
+  replacePaste(id: number, text: string): boolean,
+  legacyValue(): ReturnType<ChatInputEditor['getLegacyValueIfLossless']>,
   /** A paste as the browser delivers it, the editor reading the clipboard's types itself */
   pasteClipboard(clipboard: {html?: string, text?: string}): boolean,
+  /** The text pastes the editor told of (`onTextPaste`), since the page opened */
+  textPastes(): ChatInputTextPaste[],
   value(): ReturnType<ChatInputEditor['getRichValue']>,
   setCaret(position: number): boolean | Promise<boolean>,
   setCaretInNode(type: string, occurrence?: number, offset?: number | 'end'): boolean | Promise<boolean>,
@@ -131,7 +140,9 @@ declare global {
 }
 
 const input = document.querySelector<HTMLElement>('#editor')!;
-const editorOptions = {enableBlockSelection: false};
+// the composer's: Markdown pasted as text formatted where the schema holds it
+const textPastes: ChatInputTextPaste[] = [];
+const editorOptions: ChatInputEditorOptions = {enableBlockSelection: false, onTextPaste: (paste) => textPastes.push(paste)};
 let chatEditor = createChatInputEditor(input, editorOptions);
 let tiptap = (chatEditor as ChatInputEditorInternals).editor;
 let generation = 1;
@@ -324,12 +335,13 @@ window.chatInputEditorHarness = {
     const result = tiptap.view.serializeForClipboard(tiptap.state.selection.content());
     return {html: result.dom.innerHTML, text: result.text};
   },
-  messageClipboard: (messages, meta) => prepareTextWithEntitiesForCopying(
+  messageClipboard: (messages, meta, blocks) => prepareTextWithEntitiesForCopying(
     (Array.isArray(messages) ? messages : [messages]).map(({text, entities}) => {
       const wrapped = wrapMessageEntities(text, entities);
       return {text: wrapped.message, entities: wrapped.totalEntities};
     }),
-    meta
+    meta,
+    blocks
   ),
   copyToClipboard: ({html, text}) => copyTextToClipboard(text, html, {rethrow: true}),
   drawMessage: ({text, entities}, {reply, shown} = {}) => {
@@ -401,6 +413,10 @@ window.chatInputEditorHarness = {
   toggleList: (type) => type === 'bulletList' ? chatEditor.toggleBulletList() :
     type === 'orderedList' ? chatEditor.toggleOrderedList() : chatEditor.toggleTaskList(),
   pasteHTML: (html) => tiptap.view.pasteHTML(html),
+  pastePlainText: (text) => tiptap.view.pasteText(text),
+  replaceLastPaste: (text, entities) => chatEditor.replaceLastPaste(textPastes[textPastes.length - 1]?.id, text, entities),
+  replacePaste: (id, text) => chatEditor.replaceLastPaste(id, text),
+  legacyValue: () => chatEditor.getLegacyValueIfLossless(),
   pasteClipboard: ({html = '', text = ''}) => {
     const event = new Event('paste', {bubbles: true, cancelable: true});
     Object.defineProperty(event, 'clipboardData', {
@@ -411,6 +427,7 @@ window.chatInputEditorHarness = {
     input.dispatchEvent(event);
     return event.defaultPrevented;
   },
+  textPastes: () => textPastes,
   value: () => chatEditor.getRichValue(true),
   revision: () => chatEditor.captureSelection().revision,
   roundTripSelection: (remount) => {
