@@ -3,6 +3,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import fastSmoothScroll, {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
+import {ignoreCancelled} from '@helpers/middleware';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {EmojiGroup} from '@layer';
 import {AppEmojiManager} from '@appManagers/appEmojiManager';
@@ -71,7 +72,7 @@ function addSearchCategories(props: {
       play: true,
       middleware: createMiddleware().get(),
       textColor: props.color
-    });
+    }).then(({render}) => render).catch(ignoreCancelled);
 
     return ret;
   };

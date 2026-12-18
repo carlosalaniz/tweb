@@ -983,6 +983,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   protected onFirstPageCommitted() {
+    if(this.isActive) this.appDialogsManager.warmAfterListShown?.();
     const archiveDialogState = this.archiveDialogState;
     if(archiveDialogState?.state.isReady() && archiveDialogState.hasArchiveDialog()) {
       this.onHasArchiveDialogChanged(true);

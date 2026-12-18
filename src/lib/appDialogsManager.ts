@@ -30,6 +30,7 @@ import I18n, {FormatterArguments, i18n, LangPackKey, _i18n} from '@lib/langPack'
 import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpTag from '@helpers/dom/findUpTag';
 import lottieLoader from '@lib/lottie/lottieLoader';
+import warmFirstInteractions from '@lib/warmFirstInteractions';
 import wrapPhoto from '@components/wrappers/photo';
 import {AppEditFolderTab} from '@components/solidJsTabs/tabs';
 import appSidebarLeft from '@components/sidebarLeft';
@@ -1616,6 +1617,13 @@ export class AppDialogsManager {
       return users.length;
     });
   }
+
+  public warmAfterListShown = async() => {
+    this.warmAfterListShown = undefined;
+    if(this.listGate) await this.listGate.shown;
+    await doubleRaf();
+    warmFirstInteractions();
+  };
 
   private removeContactsPlaceholder() {
     const parts = this.chatList.parentElement.parentElement;

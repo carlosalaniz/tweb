@@ -164,6 +164,24 @@ export class LottieLoader {
     return this.loadPromise = this.registerLottieWorkers();
   }
 
+  public async warmFirstFrame() {
+    if(!IS_WEB_ASSEMBLY_BASELINE_SUPPORTED || this.enginePromise || Object.keys(this.players).length) return;
+    const makePlayer = await this.loadAnimationFromURLManually('StarReactionAppear');
+    if(getAppWindow().document.hidden || Object.keys(this.players).length) return;
+
+    // Loading WASM alone leaves the first sticker paying for the renderer and compositor's first draw.
+    const player = await makePlayer({
+      container: document.createElement('div'),
+      width: 32, height: 32, initFrame: 10,
+      autoplay: false, loop: false, noCache: true, group: 'none'
+    });
+    try {
+      await this.waitForFirstFrame(player);
+    } finally {
+      player.remove();
+    }
+  }
+
   public loadLottieEngine() {
     return this.enginePromise ??= forgetFailedRequest(this.loadLottieWorkers().then(() => {
       if(!IS_WEB_ASSEMBLY_BASELINE_SUPPORTED) return;

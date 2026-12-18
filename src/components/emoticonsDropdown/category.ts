@@ -122,8 +122,7 @@ export default class StickersTabCategory<Item extends StickersTabCategoryItem, A
     ));
   }
 
-  public setCategoryItemsHeight(itemsLength = this.items.length) {
-    const {width: containerWidth} = this.getContainerSize();
+  public setCategoryItemsHeight(itemsLength = this.items.length, containerWidth = this.getContainerSize().width) {
     const height = autoFillGridHeight(containerWidth, itemsLength, this.getElementMediaSize().width, this.gapX, this.gapY);
     this.elements.items.style.minHeight = height + 'px';
   }
