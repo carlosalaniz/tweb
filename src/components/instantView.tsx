@@ -47,8 +47,9 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpAnchorWithin from '@helpers/dom/findUpAnchorWithin';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {refocusIfLost} from '@helpers/dom/focusTrap';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
-import onQuoteClick, {expandFoldedQuotesAround} from '@helpers/dom/onQuoteClick';
+import {attachClickEvent, isKeyboardClick} from '@helpers/dom/clickEvent';
+import onQuoteClick, {OWN_PRESS_CLASS, expandFoldedQuotesAround, keepFoldCutControlsInert} from '@helpers/dom/onQuoteClick';
+import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
 import Scrollable, {ScrollableContext} from '@components/scrollable2';
 import fastSmoothScroll, {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
 import Animated from '@helpers/solid/animations';
@@ -111,7 +112,8 @@ import {
   copyUrlButtonAnchor,
   createUrlButtonAnchor
 } from '@components/wrappers/urlButtonAnchor';
-import {getRichTextButton, RICH_TEXT_BUTTON_SELECTOR} from '@lib/richTextProcessor/richTextButtons';
+import {getRichTextButton, isRichTextButtonLink, RICH_TEXT_BUTTON_SELECTOR} from '@lib/richTextProcessor/richTextButtons';
+import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 import type Chat from '@components/chat/chat';
 import {setRichQuoteSource} from '@components/chat/richQuoteSources';
 import {getRichQuoteNodeId} from '@lib/richQuote';
@@ -163,6 +165,7 @@ type InstantViewContextValue = {
   ready: boolean,
   savingScroll: boolean,
   displayTextDiff?: boolean,
+  unfoldQuotes?: boolean,
   onChecklistToggle?: (path: number[], checked: boolean) => void,
   isAlive: () => boolean,
   navigationGeneration: number,
@@ -330,6 +333,9 @@ export function InstantViewBlocks(props: {
   contentClass?: string,
   paddings?: number,
   displayTextDiff?: boolean,
+  // * a page shown without presses (a preview) shows its folded quotes whole: nobody could unfold them. A chat's preview
+  // * does so by itself
+  unfoldQuotes?: boolean,
   onChecklistToggle?: (path: number[], checked: boolean) => void,
   bubbleEdges?: InstantViewBubbleEdges,
   style?: JSX.CSSProperties
@@ -388,6 +394,9 @@ export function InstantViewBlocks(props: {
     },
     get displayTextDiff() {
       return props.displayTextDiff;
+    },
+    get unfoldQuotes() {
+      return props.unfoldQuotes;
     },
     get onChecklistToggle() {
       return props.onChecklistToggle;
@@ -662,7 +671,7 @@ function PageDocument(props: {documentId: Long}) {
   return (
     <Show when={doc()}>
       <DocumentTsx
-        class={classNames(styles.Padding, styles.Audio)}
+        class={classNames(styles.Padding, styles.Audio, OWN_PRESS_CLASS)}
         message={message()}
         doc={playsInMessage() ? doc() : undefined}
         slot={playsInMessage() ? slot() : undefined}
@@ -1278,6 +1287,13 @@ function Block(props: {
     [styles.LastMedia]: isBubbleEdge('lastMedia')
   });
   const mediaEdgeClass = () => classNames(...Object.entries(mediaEdgeClasses()).map(([name, on]) => on && name));
+  const viewableMediaClass = () => classNames(
+    styles.Media,
+    styles.MediaViewable,
+    OWN_PRESS_CLASS,
+    !props.grouped && styles.MediaFrame,
+    mediaEdgeClass()
+  );
   const quote = (part: string) => props.path ? () => getRichQuoteNodeId(props.path, part) : undefined;
 
   switch(block._) {
@@ -1461,34 +1477,36 @@ function Block(props: {
     case 'pageBlockButtonRow':
       return <PageButtonRow block={block} />;
     case 'pageBlockBlockquote':
+    case 'pageBlockBlockquoteBlocks': {
+      // * the app-standard quote (accent bar, tinted background, quote glyph) around one rich-text run or child blocks;
+      // * an edit that folds or unfolds it builds it anew
+      const blockquote = (collapsed: boolean) => (
+        <CollapsableBlockquote
+          collapsed={collapsed}
+          class={block._ === 'pageBlockBlockquoteBlocks' ? styles.BlockContainer : undefined}
+        >
+          {block._ === 'pageBlockBlockquote' ?
+            <RichTextRenderer text={block.text} quote={quote('text')} /> :
+            <StablePageBlocks path={props.path} blocks={block.blocks} paddings={props.paddings + 1} />}
+          <Show when={!isRichTextEmpty(block.caption)}>
+            <div class={styles.BlockquoteCaption}>
+              <RichTextRenderer text={block.caption} quote={quote('caption')} />
+            </div>
+          </Show>
+        </CollapsableBlockquote>
+      );
       return (
         <div class={classNames(styles.Padding, styles.BlockquoteWrapper)}>
-          {/* reuse the app-standard quote styling (left accent bar + tinted bg + quote glyph) */}
-          <CollapsableBlockquote collapsed={block.pFlags.collapsed}>
-            <RichTextRenderer text={block.text} quote={quote('text')} />
-            <Show when={!isRichTextEmpty(block.caption)}>
-              <div class={styles.BlockquoteCaption}>
-                <RichTextRenderer text={block.caption} quote={quote('caption')} />
-              </div>
-            </Show>
-          </CollapsableBlockquote>
+          {/* a quote of blocks kept from before layer 234 has no flags */}
+          <Show
+            when={block.pFlags?.collapsed && !blockContext.unfoldQuotes && !blockContext.chat?.isPreview}
+            fallback={blockquote(false)}
+          >
+            {blockquote(true)}
+          </Show>
         </div>
       );
-    case 'pageBlockBlockquoteBlocks':
-      return (
-        <div class={classNames(styles.Padding, styles.BlockquoteWrapper)}>
-          {/* same app-standard quote chrome as the inline blockquote (accent bar + tinted bg + glyph),
-              but hosting parsed child blocks instead of a single rich-text run */}
-          <blockquote class={classNames('quote-like', 'quote-like-border', 'quote-like-icon', styles.Blockquote, styles.BlockContainer)}>
-            <StablePageBlocks path={props.path} blocks={block.blocks} paddings={props.paddings + 1} />
-            <Show when={!isRichTextEmpty(block.caption)}>
-              <div class={styles.BlockquoteCaption}>
-                <RichTextRenderer text={block.caption} quote={quote('caption')} />
-              </div>
-            </Show>
-          </blockquote>
-        </div>
-      );
+    }
     case 'pageBlockCover': {
       // a cover only presents its block, and a cover's cover the same one: a chain of them is one level, not one copy per cover
       const cover = createMemo(() => unwrapPageBlockCover(block.cover));
@@ -1517,7 +1535,7 @@ function Block(props: {
                 () => block.url
               );
             }}
-            class={classNames(styles.Media, styles.MediaViewable, !props.grouped && styles.MediaFrame, mediaEdgeClass())}
+            class={viewableMediaClass()}
             photo={photo()}
             {...getSingleMediaBox(photo(), props.grouped)}
             withoutPreloader
@@ -1545,7 +1563,7 @@ function Block(props: {
               onClick = prepareMediaForViewer(ref, doc, () => block.caption);
             }}
             doc={doc()}
-            class={classNames(styles.Media, styles.MediaViewable, !props.grouped && styles.MediaFrame, mediaEdgeClass())}
+            class={viewableMediaClass()}
             withoutPreloader
             withPreview
             {...getChatVideoOptions(doc(), context, props.grouped)}
@@ -1579,6 +1597,7 @@ function Block(props: {
           class={classNames(
             styles.SectionName,
             styles.Channel,
+            OWN_PRESS_CLASS,
             !hasDisabledNavigation(context) && 'hover-effect',
             'text-bold'
           )}
@@ -1787,6 +1806,7 @@ function Block(props: {
             class={classNames(
               styles.Media,
               styles.MediaFrame,
+              OWN_PRESS_CLASS,
               !isFullWidth() && styles.EmbedAutoWidth,
               height() && styles.EmbedHasHeight
             )}
@@ -1855,7 +1875,7 @@ function Block(props: {
         <>
           <Slideshow
             aspectRatio={aspectRatio()}
-            class={classNames(styles.Slideshow, styles.MediaFrame, mediaEdgeClass())}
+            class={classNames(styles.Slideshow, styles.MediaFrame, OWN_PRESS_CLASS, mediaEdgeClass())}
             items={items()}
             getItemKey={(item) => item.key}
           >
@@ -1917,7 +1937,7 @@ function Block(props: {
               cancelEvent(e);
               if(!hasDisabledNavigation(context)) void confirmOpenGoogleMaps(geo);
             }}
-            class={classNames(styles.Map, styles.MediaFrame, mediaEdgeClass())}
+            class={classNames(styles.Map, styles.MediaFrame, OWN_PRESS_CLASS, mediaEdgeClass())}
             style={{'--max-height': block.h + 'px'}}
           >
             <PhotoTsx
@@ -2137,34 +2157,41 @@ function getInstantViewRichTextOptions(context: InstantViewContextValue, noLinks
   };
 }
 
-function CollapsableBlockquote(props: {collapsed?: boolean, children: JSX.Element}) {
+function CollapsableBlockquote(props: {collapsed?: boolean, class?: string, children: JSX.Element}) {
+  const context = useContext(InstantViewContext);
   let ref: HTMLQuoteElement;
   // read once: the class below has to carry `quote-like-collapsable` itself, as Solid applies the class binding after the ref and would wipe a class the ref added
   const collapsed = !!props.collapsed;
 
   const onClick = (e: MouseEvent) => {
-    if(!collapsed) return;
+    // * in a message the chat folds it (ChatBubbles.onBubblesClick), on the press a touch screen clicks with
+    if(!collapsed || context.chat) return;
     onQuoteClick(e, ref);
   };
 
   return (
     <blockquote
-      ref={(_ref) => {
-        ref = _ref;
-        if(collapsed) {
-          onCleanup(makeQuoteCollapsable(_ref));
-        }
-      }}
+      ref={ref}
       class={classNames(
         'quote-like',
         'quote-like-border',
         'quote-like-icon',
         collapsed && 'quote-like-collapsable',
-        styles.Blockquote
+        styles.Blockquote,
+        props.class
       )}
       onClick={onClick}
     >
-      {props.children}
+      {collapsed ? (
+        <div
+          ref={(content) => {
+            onCleanup(makeQuoteCollapsable(ref, content));
+            if(Modes.a11y) onCleanup(keepFoldCutControlsInert(ref));
+          }}
+        >
+          {props.children}
+        </div>
+      ) : props.children}
     </blockquote>
   );
 }
@@ -2228,7 +2255,8 @@ function createInlineButtonEmojiRenderer(
   middleware: Middleware
 ) {
   const button = getRichTextButton(element);
-  if(!button) return;
+  // * a link's emoji are the text's, as in any other link
+  if(!button || isRichTextButtonLink(button)) return;
   const textColor = getPageButtonTextColor(context, getButtonBackground(button.style));
   if(textColor === context.customEmojiRenderer.textColor() && !isPageButtonDisabled(context, button)) return;
   if(!takeButtonEmojiCanvas(middleware)) return;
@@ -2322,31 +2350,62 @@ function wireInlinePageButtons(context: InstantViewContextValue, fragment: Docum
     const button = getRichTextButton(element);
     if(!button) return;
     const disabled = isPageButtonDisabled(context, button);
-    element.classList.add(
-      ...getRichPageButtonClasses(button).filter(Boolean),
-      styles.PageButtonInline,
-      ...(disabled ? [styles.PageButtonDisabled] : [])
-    );
-    const link = element.querySelector<HTMLAnchorElement>('.anchor-url');
-    link?.classList.add(RICH_BUTTON_LINK_CLASS);
-    if(disabled) {
-      element.setAttribute('aria-disabled', 'true');
-      return;
+    // * the label holds no link of its own (a URL, an email, a mention…): the button takes the press, Tab and Enter, as a
+    // * row's button's label has none either. What it reads keeps its direction
+    const link = button.type._ === 'inlineButtonTypeUrl' ? element.querySelector<HTMLAnchorElement>('.anchor-url') : undefined;
+    element.querySelectorAll('a').forEach((anchor) => {
+      if(anchor === link) return;
+      const text = document.createElement('span');
+      if(anchor.dir) text.dir = anchor.dir;
+      text.append(...anchor.childNodes);
+      anchor.replaceWith(text);
+    });
+
+    const isText = isRichTextButtonLink(button);
+    if(isText) {
+      element.classList.add(styles.PageButtonText);
+      // * what the label shows (a date, an email, a phone) takes no press of its own, as in a pill: the button takes it,
+      // * or nothing for one that cannot be pressed
+      const label = document.createElement('span');
+      label.className = styles.PageButtonTextLabel;
+      label.append(...element.childNodes);
+      element.append(label);
+      // * one that cannot be pressed is its label alone, as tdesktop draws it
+      if(disabled) {
+        element.removeAttribute('role');
+        return;
+      }
+
+      element.classList.add(styles.PageButtonTextLink);
+      element.setAttribute(TEXT_LINK_ATTRIBUTE, '');
+    } else {
+      element.classList.add(
+        ...getRichPageButtonClasses(button).filter(Boolean),
+        styles.PageButtonInline,
+        ...(disabled ? [styles.PageButtonDisabled] : [])
+      );
+      link?.classList.add(RICH_BUTTON_LINK_CLASS);
+      if(disabled) {
+        element.setAttribute('aria-disabled', 'true');
+        return;
+      }
+
+      element.classList.add('rp-overflow');
+      ripple(element);
     }
 
     if(Modes.a11y && button.type._ !== 'inlineButtonTypeUrl') {
       element.tabIndex = 0;
     }
 
-    element.classList.add('rp-overflow');
-    ripple(element);
-
     attachClickEvent(element, (e) => {
       if(findUpAnchorWithin(e.target, element)) return;
+      // * a pointer's press that ends a selection of a link-styled one's text selects, as on a text link
+      if(isText && !isKeyboardClick(e) && !isSelectionEmpty(element.ownerDocument.getSelection(), element)) return;
       cancelEvent(e);
-      if(link && button.type._ === 'inlineButtonTypeUrl') link.click();
+      if(link) link.click();
       else void activatePageButton(context, button, element, e);
-    });
+    }, {pressOnClick: isText});
   });
 }
 

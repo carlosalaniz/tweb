@@ -151,11 +151,15 @@ export function markdownTableBlock(rows: PageTableRow[]): PageBlock.pageBlockTab
   return {_: 'pageBlockTable', pFlags: {bordered: true}, title: {_: 'textEmpty'}, rows};
 }
 
-/** A quote of blocks: of its text alone where it is one paragraph */
-export function blockquoteOf(blocks: PageBlock[], caption: RichText): PageBlock {
+/** A quote of blocks: of its text alone where it is one paragraph; folded or not, either can say so (layer 234) */
+export function blockquoteOf(
+  blocks: PageBlock[],
+  caption: RichText,
+  pFlags: PageBlock.pageBlockBlockquoteBlocks['pFlags'] = {}
+): PageBlock {
   return blocks.length === 1 && blocks[0]._ === 'pageBlockParagraph' ?
-    {_: 'pageBlockBlockquote', pFlags: {}, text: blocks[0].text, caption} :
-    {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks, caption};
+    {_: 'pageBlockBlockquote', pFlags, text: blocks[0].text, caption} :
+    {_: 'pageBlockBlockquoteBlocks', pFlags, blocks, caption};
 }
 
 export function lineIndent(line: string): number {

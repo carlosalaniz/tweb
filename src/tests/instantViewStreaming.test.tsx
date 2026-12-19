@@ -9,7 +9,7 @@ import onQuoteClick from '@helpers/dom/onQuoteClick';
 import {RICH_QUOTE_SOURCE_ATTRIBUTE, getRichQuoteSource} from '@components/chat/richQuoteSources';
 import {getRichQuoteNodes} from '@lib/richQuote';
 import type TelegramWebView from '@components/telegramWebView';
-import {details} from '@/tests/helpers/richText';
+import {blockquoteBlocks, details, paragraph} from '@/tests/helpers/richText';
 
 type WebViewOptions = ConstructorParameters<typeof TelegramWebView>[0];
 
@@ -428,28 +428,47 @@ describe('InstantViewBlocks streaming updates', () => {
     plain.dispose();
     compact.dispose();
 
-    const openQuote = renderPage(makeBlocksPage([
-      {_: 'pageBlockBlockquote', pFlags: {}, text: text('quote'), caption: {_: 'textEmpty'}}
+    const quotes: Array<(pFlags: PageBlock.pageBlockBlockquoteBlocks['pFlags']) => PageBlock> = [
+      (pFlags) => ({_: 'pageBlockBlockquote', pFlags, text: text('quote'), caption: {_: 'textEmpty'}}),
+      (pFlags) => blockquoteBlocks([paragraph(text('quote')), paragraph(text('two'))], pFlags)
+    ];
+    for(const quote of quotes) {
+      const openQuote = renderPage(makeBlocksPage([quote({})]));
+      const collapsedQuote = renderPage(makeBlocksPage([quote({collapsed: true})]));
+      await Promise.resolve();
+      expect(openQuote.container.querySelector('blockquote').classList.contains('quote-like-collapsable')).toBe(false);
+      expect(openQuote.container.querySelector('.quote-like-collapse')).toBeNull();
+      const collapsedEl = collapsedQuote.container.querySelector('blockquote');
+      expect(collapsedEl.classList.contains('quote-like-collapsable')).toBe(true);
+      const collapseButton = collapsedEl.querySelector<HTMLButtonElement>(':scope > .quote-like-collapse');
+      expect(collapseButton.tagName).toBe('BUTTON');
+      expect(collapseButton.getAttribute('aria-label')).toBeTruthy();
+      expect(collapseButton.getAttribute('aria-expanded')).toBe('false');
+      collapsedEl.classList.add('is-truncated');
+      expect(onQuoteClick(new MouseEvent('click', {cancelable: true}), collapsedEl)).toBe(true);
+      expect(collapsedEl.classList.contains('is-expanded')).toBe(true);
+      expect(collapseButton.getAttribute('aria-expanded')).toBe('true');
+      expect(collapsedEl.textContent).toContain('quote');
+      openQuote.dispose();
+      collapsedQuote.dispose();
+    }
+
+    // * a control in an unfolded quote acts as itself, a press elsewhere in it folds it
+    const withDetails = renderPage(makeBlocksPage([
+      blockquoteBlocks([paragraph(text('quote')), details(text('More'))], {collapsed: true})
     ]));
-    const collapsedQuote = renderPage(makeBlocksPage([
-      {_: 'pageBlockBlockquote', pFlags: {collapsed: true}, text: text('quote'), caption: {_: 'textEmpty'}}
-    ]));
+    document.body.append(withDetails.container);
     await Promise.resolve();
-    expect(openQuote.container.querySelector('blockquote').classList.contains('quote-like-collapsable')).toBe(false);
-    expect(openQuote.container.querySelector('.quote-like-collapse')).toBeNull();
-    const collapsedEl = collapsedQuote.container.querySelector('blockquote');
-    expect(collapsedEl.classList.contains('quote-like-collapsable')).toBe(true);
-    const collapseButton = collapsedEl.querySelector<HTMLButtonElement>(':scope > .quote-like-collapse');
-    expect(collapseButton.tagName).toBe('BUTTON');
-    expect(collapseButton.getAttribute('aria-label')).toBeTruthy();
-    expect(collapseButton.getAttribute('aria-expanded')).toBe('false');
-    collapsedEl.classList.add('is-truncated');
-    expect(onQuoteClick(new MouseEvent('click', {cancelable: true}), collapsedEl)).toBe(true);
-    expect(collapsedEl.classList.contains('is-expanded')).toBe(true);
-    expect(collapseButton.getAttribute('aria-expanded')).toBe('true');
-    expect(collapsedEl.textContent).toContain('quote');
-    openQuote.dispose();
-    collapsedQuote.dispose();
+    const unfolded = withDetails.container.querySelector('blockquote');
+    unfolded.classList.add('is-expanded');
+    const summary = unfolded.querySelector<HTMLButtonElement>(`.${styles.DetailsSummary}`);
+    summary.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
+    expect(unfolded.classList.contains('is-expanded')).toBe(true);
+    unfolded.querySelector(`.${styles.Paragraph}`).dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    expect(unfolded.classList.contains('is-expanded')).toBe(false);
+    withDetails.dispose();
+    withDetails.container.remove();
 
     const withDocument = renderPage(makeBlocksPage(
       [{_: 'pageBlockDocument', document_id: 77, caption}],

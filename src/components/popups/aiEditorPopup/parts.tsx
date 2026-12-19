@@ -264,6 +264,7 @@ export const Result = (props: {
                     )}
                     paddings={0}
                     displayTextDiff={props.useDiffText}
+                    unfoldQuotes
                     style={{'--padding-horizontal': '0px'}}
                   />
                 </Scrollable>

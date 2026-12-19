@@ -17,6 +17,7 @@ import {isDecimalOrderedListType, orderedListValues} from '@lib/richTextProcesso
 import hasRichTextContent from '@lib/richTextProcessor/hasRichTextContent';
 import {getRichTextFlatText, joinRichTexts} from '@lib/richMessage';
 import clamp from '@helpers/number/clamp';
+import {isRichTextButtonLink} from '@lib/richTextProcessor/richTextButtons';
 
 export const RICH_QUOTE_MAX_FRAGMENTS = 32;
 export const RICH_QUOTE_SEPARATOR = '\n';
@@ -48,12 +49,13 @@ export const getRichQuoteNodeId = (path: number[], part: string) => path.join('.
 
 // what is taken whole or not at all: math, a custom emoji, a date, a change of a text, a button (and a picture, which
 // reads nothing)
+// * a link-styled button is text of its paragraph, selected and quoted in part as any other; a pill is whole
 const isAtom = (text: RichText) => text._ === 'textImage' ||
   text._ === 'textMath' ||
   text._ === 'textCustomEmoji' ||
   text._ === 'textDate' ||
   text._ === 'textDiff' ||
-  text._ === 'textButton';
+  (text._ === 'textButton' && !isRichTextButtonLink(text));
 
 export type RichQuoteTextMapper = (text: RichText, id: string, code?: boolean) => RichText | undefined;
 

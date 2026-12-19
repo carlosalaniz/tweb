@@ -5,6 +5,8 @@
  */
 
 import applyWithoutTransition from '@helpers/dom/applyWithoutTransition';
+import getElementOfNode from '@helpers/dom/getElementOfNode';
+import {expandFoldedQuotesAround} from '@helpers/dom/onQuoteClick';
 import {computeRanges, TextHighlightMatch} from '@helpers/dom/textHighlight';
 
 export const DETAILS_CONTENT_CLASS = 'iv-details-content';
@@ -69,11 +71,18 @@ export function expandDetailsInRange(range: Range, instantly?: boolean) {
   return openDetails(contents, instantly);
 }
 
+/** Opens the details, and unfolds the quotes, the match is in, at once: the caller measures it next */
 export function expandTextMatchDetails(container: HTMLElement, match: TextHighlightMatch, skip?: string) {
-  if(!container.querySelector(`.${DETAILS_CONTENT_CLASS}`)) {
+  if(!container.querySelector(`.${DETAILS_CONTENT_CLASS}, .quote-like-collapsable`)) {
     return false;
   }
 
   const [range] = computeRanges(container, match, skip);
-  return range ? expandDetailsInRange(range, true) : false;
+  if(!range) {
+    return false;
+  }
+
+  const opened = expandDetailsInRange(range, true);
+  expandFoldedQuotesAround(getElementOfNode(range.commonAncestorContainer));
+  return opened;
 }

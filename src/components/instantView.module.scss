@@ -1011,13 +1011,6 @@
     pointer-events: auto;
   }
 
-  // a date in the label takes the button's colour and presses the button, not the date's menu
-  :global(.formatted-date) {
-    color: inherit;
-    text-decoration: none;
-    cursor: inherit;
-  }
-
   // the label's pieces go on to the next line as words do: kept on one, they run out of the message or squeeze into a column of letters
   &Inline {
     display: inline-flex;
@@ -1034,6 +1027,33 @@
     opacity: .5;
     cursor: default;
     pointer-events: none;
+  }
+}
+
+// a date in a button's label takes the button's colour and presses the button, not the date's menu
+.PageButton,
+.PageButtonText {
+  :global(.formatted-date) {
+    color: inherit;
+    text-decoration: none;
+    cursor: inherit;
+  }
+}
+
+// a button styled as a link (`richButtonStyle.link`) is text of the paragraph, and what its label shows takes no press
+// of its own, as in a pill
+.PageButtonTextLabel {
+  pointer-events: none;
+}
+
+// one that can be pressed looks and presses as the text's links do (helpers/dom/linkPress.ts)
+.PageButtonTextLink {
+  color: var(--primary-color);
+  cursor: pointer;
+
+  // the text's links in a message are underlined (_chatBubble.scss, `.anchor-url`)
+  :global(.bubble) & {
+    text-decoration: underline;
   }
 }
 

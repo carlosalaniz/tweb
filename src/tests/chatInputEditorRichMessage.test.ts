@@ -623,6 +623,41 @@ describe('Tiptap rich-message conversion', () => {
     expect(restored.content?.[5].attrs?.collapsed).toBe(true);
   });
 
+  test('a folded quote of several blocks goes folded as they are, and comes back folded', () => {
+    const paragraph = (text: string): JSONContent => ({type: 'paragraph', content: [{type: 'text', text}]});
+    const document: JSONContent = {
+      type: 'doc',
+      content: [
+        {type: 'blockquote', attrs: {collapsed: true, rich: true}, content: [paragraph('one'), paragraph('two')]},
+        {type: 'blockquote', attrs: {collapsed: true, rich: true}, content: [
+          paragraph('items'),
+          {type: 'bulletList', content: [{type: 'listItem', content: [paragraph('item')]}]}
+        ]},
+        {type: 'blockquote', attrs: {collapsed: false, rich: true}, content: [paragraph('three'), paragraph('four')]}
+      ]
+    };
+
+    const {output} = tiptapToRichMessage(document);
+    const [paragraphs, list, open] = output.blocks as PageBlock.pageBlockBlockquoteBlocks[];
+    expect(output.blocks.map((block) => block._)).toEqual([
+      'pageBlockBlockquoteBlocks',
+      'pageBlockBlockquoteBlocks',
+      'pageBlockBlockquoteBlocks'
+    ]);
+    expect(paragraphs.pFlags.collapsed).toBe(true);
+    expect(paragraphs.blocks).toEqual([
+      {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'one'}},
+      {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'two'}}
+    ]);
+    expect(list.pFlags.collapsed).toBe(true);
+    expect(list.blocks.map((block) => block._)).toEqual(['pageBlockParagraph', 'pageBlockList']);
+    expect(open.pFlags.collapsed).toBeUndefined();
+
+    const restored = richMessageToTiptap(output);
+    expect(restored.content?.map((node) => node.attrs?.collapsed)).toEqual([true, true, false]);
+    expect(restored.content?.[1].content?.map((node) => node.type)).toEqual(['paragraph', 'bulletList', 'blockquoteCaption']);
+  });
+
   test('splits partial inline quotes into real rich-message blocks', () => {
     const document: JSONContent = {
       type: 'doc',

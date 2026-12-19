@@ -17,11 +17,10 @@ import {makeGridMediaAccessible} from '@helpers/dom/mediaPreviewAccessibility';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
-import onQuoteClick, {isCutByFoldedQuote} from '@helpers/dom/onQuoteClick';
-import {isUnderHiddenSpoiler} from '@helpers/dom/linkPress';
+import onQuoteClick, {FOLDABLE_QUOTE_SELECTOR, keepFoldCutControlsInert} from '@helpers/dom/onQuoteClick';
 import {carryMessageSpoilerReveal} from '@components/messageSpoilerOverlay';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
-import {createAppWindowFrameScheduler, requestAppWindowFrame} from '@helpers/appWindow';
+import {createAppWindowFrameScheduler} from '@helpers/appWindow';
 import getNewsPostText, {getNewsShownText, getNewsSnippet} from '@components/news/postText';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
@@ -771,7 +770,6 @@ function NewsCellThumb(props: {part: NewsMediaPart, playing?: boolean}) {
 }
 
 const BUBBLE_LATE = 1000;
-const FOLDABLE_CONTROLS = 'a, button, input, select, summary, textarea, [role="button"], [role="checkbox"]';
 const BUBBLE_REPLACE_WAIT = 300;
 
 /** `missing` also covers slow renders: show plain text until the bubble arrives. */
@@ -873,42 +871,16 @@ export function NewsExpandedPost(props: NewsPostProps) {
   });
   const headElement = () => head.element() ?? fallback();
   const gallery = createMemo(() => getNewsGallery(props.post));
-  // A fold can cut controls inside nested quotes. Restore only controls made inert here.
+  // A fold can cut controls inside nested quotes.
   createEffect(() => {
     const element = head.element();
     if(!Modes.a11y || !element) return;
-    const madeInert = new Set<HTMLElement>();
-    const update = () => {
-      const controls = Array.from(element.querySelectorAll<HTMLElement>(FOLDABLE_CONTROLS));
-      const cuts = controls.map((control) => isCutByFoldedQuote(control));
-      controls.forEach((control, idx) => {
-        if(cuts[idx] && !control.inert) {
-          control.inert = true;
-          madeInert.add(control);
-        } else if(!cuts[idx] && madeInert.delete(control)) {
-          control.inert = false;
-        }
-      });
-    };
-    update();
-    const cancelFrame = requestAppWindowFrame(update);
-    const observer = new MutationObserver(update);
-    observer.observe(element, {attributes: true, attributeFilter: ['class'], subtree: true});
-    // The fold class changes at transition start, but clipping is final only at the end.
-    const onFolded = (e: TransitionEvent) => (e.target as Element).classList?.contains('quote-like-collapsable') && update();
-    element.addEventListener('transitionend', onFolded);
-    onCleanup(() => {
-      cancelFrame();
-      observer.disconnect();
-      element.removeEventListener('transitionend', onFolded);
-    });
+    onCleanup(keepFoldCutControlsInert(element));
   });
 
   const onQuotePress = (e: MouseEvent) => {
     if(props.peek) return;
-    const target = e.target as HTMLElement;
-    if(target.closest('.spoiler') && isUnderHiddenSpoiler(target)) return;
-    const quote = target.closest<HTMLElement>('.quote-like-collapsable');
+    const quote = (e.target as HTMLElement).closest<HTMLElement>('.quote-like-collapsable');
     quote && onQuoteClick(e, quote);
   };
 
@@ -1048,8 +1020,7 @@ export function NewsExpandedPost(props: NewsPostProps) {
 
 const NEWS_BUBBLE_OWN = 'a, button, .spoiler, [role="button"], .reply, .webpage, .document-container, .audio, ' +
   'audio-element, .poll, poll-element, .reply-markup, .media-round, .attachment, .peer-title, .name, .factcheck, ' +
-  '.media-spoiler-container, .bubble [data-sticker-emoji], .quote-like-collapsable.is-truncated, ' +
-  '.quote-like-collapsable.is-expanded';
+  `.media-spoiler-container, .bubble [data-sticker-emoji], ${FOLDABLE_QUOTE_SELECTOR}`;
 
 type NewsAdProps = {
   item: NewsAd,

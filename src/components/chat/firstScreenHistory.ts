@@ -73,7 +73,7 @@ function getCountedBlocks(blocks: PageBlock[]): PageBlock[] {
       case 'pageBlockBlockquote':
         return block.pFlags?.collapsed ? [] : [withoutBlockMath(block)];
       case 'pageBlockBlockquoteBlocks':
-        return [{...withoutBlockMath(block), blocks: getCountedBlocks(block.blocks)}];
+        return block.pFlags?.collapsed ? [] : [{...withoutBlockMath(block), blocks: getCountedBlocks(block.blocks)}];
       case 'pageBlockDetails':
         return [{...withoutBlockMath(block), blocks: block.pFlags?.open ? getCountedBlocks(block.blocks) : []}];
       case 'pageBlockList':

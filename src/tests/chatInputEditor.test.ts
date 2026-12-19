@@ -123,7 +123,7 @@ describe('Tiptap chat input editor: Core', () => {
     expect(editor.getLegacyValueIfLossless()).toBeUndefined();
   });
 
-  test('keeps a quote of paragraphs collapsed in a rich message and sends it collapsed (layer 229)', () => {
+  test('keeps a quote of paragraphs collapsed in a rich message and sends it collapsed as its paragraphs', () => {
     const {editor, input} = mountEditor();
     editor.setDocument({
       type: 'doc',
@@ -147,17 +147,19 @@ describe('Tiptap chat input editor: Core', () => {
       attrs: {collapsed: true, rich: true}
     });
     expect(editor.getRichMessage().input.blocks[0]).toEqual({
-      _: 'pageBlockBlockquote',
+      _: 'pageBlockBlockquoteBlocks',
       pFlags: {collapsed: true},
-      text: {_: 'textPlain', text: 'Hidden\nlines'},
+      blocks: [
+        {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'Hidden'}},
+        {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'lines'}}
+      ],
       caption: {_: 'textEmpty'}
     });
     const quote = input.querySelector<HTMLElement>('[data-chat-input-blockquote]')!;
     expect(quote.querySelector('.input-collapsible-quote')).not.toBeNull();
     expect(editor.toggleBlockquoteCollapsed(quote)).toBe(true);
-    expect(editor.getRichMessage().input.blocks[0]).toMatchObject({
-      _: 'pageBlockBlockquoteBlocks'
-    });
+    expect(editor.getRichMessage().input.blocks[0]).toMatchObject({_: 'pageBlockBlockquoteBlocks'});
+    expect((editor.getRichMessage().input.blocks[0] as PageBlock.pageBlockBlockquoteBlocks).pFlags).toEqual({});
 
     editor.setDocument({
       type: 'doc',
@@ -170,7 +172,7 @@ describe('Tiptap chat input editor: Core', () => {
     expect(editor.getMode()).toBe('plain');
   });
 
-  test('unfolds a rich quote that holds other blocks: only a quote of paragraphs can be sent collapsed', () => {
+  test('keeps a rich quote that holds other blocks folded, and sends it folded', () => {
     const {editor, input} = mountEditor();
     editor.setDocument({
       type: 'doc',
@@ -190,12 +192,18 @@ describe('Tiptap chat input editor: Core', () => {
     expect(editor.getMode()).toBe('rich');
     expect(editor.getDocument().content?.[0]).toMatchObject({
       type: 'blockquote',
-      attrs: {collapsed: false, rich: true}
+      attrs: {collapsed: true, rich: true}
+    });
+    expect(editor.getRichMessage().input.blocks[0]).toMatchObject({
+      _: 'pageBlockBlockquoteBlocks',
+      pFlags: {collapsed: true},
+      blocks: [{_: 'pageBlockList'}]
     });
     const quote = input.querySelector<HTMLElement>('[data-chat-input-blockquote]')!;
-    expect(quote.querySelector('.input-collapsible-quote')).toBeNull();
-    expect(editor.toggleBlockquoteCollapsed(quote)).toBe(false);
-    expect(quote.querySelector('.chat-input-quote-toggle')).toBeNull();
+    expect(quote.querySelector('.input-collapsible-quote')).not.toBeNull();
+    expect(quote.querySelector('.chat-input-quote-toggle')).not.toBeNull();
+    expect(editor.toggleBlockquoteCollapsed(quote)).toBe(true);
+    expect(editor.getDocument().content?.[0].attrs?.collapsed).toBe(false);
   });
 
   test('gives a foldable quote a real switch, which keeps its place and follows the quote', () => {

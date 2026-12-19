@@ -232,7 +232,7 @@ describe('Tiptap chat input editor: Code', () => {
   });
 
   test('keeps an insertion target valid after code detection', async() => {
-    const detector = await import('@/codeLanguageDetector');
+    const detector = await import('@/codeHighlighter');
     vi.spyOn(detector, 'default').mockResolvedValue('javascript');
     const {editor} = mountEditor();
     editor.setDocument({

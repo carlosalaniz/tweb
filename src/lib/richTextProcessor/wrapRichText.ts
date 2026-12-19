@@ -19,8 +19,9 @@ import {CustomEmojiRendererElementOptions, CustomEmojiRendererElement} from '@li
 import {setDirection} from '@helpers/dom/setInnerHTML';
 import I18n, {i18n} from '@lib/langPack';
 import {createCodeHeaderButton} from '@helpers/dom/codeBlockClick';
-import {CodeLanguageAliases, highlightCode, highlightCodeAuto} from '@/codeLanguages';
+import {highlightCode, resolveCodeLanguage} from '@/codeLanguages';
 import callbackify from '@helpers/callbackify';
+import sequentialDom from '@helpers/sequentialDom';
 import findIndexFrom from '@helpers/array/findIndexFrom';
 import {observeResize} from '@components/resizeObserver';
 import DotRenderer from '@components/dotRenderer';
@@ -128,8 +129,10 @@ function createMarkupFormatting(formatting: string, element = document.createEle
   return element;
 }
 
-function onQuoteResize(entry: ResizeObserverEntry) {
-  const target = entry.target as HTMLElement;
+type QuoteFold = {scrollHeight: number, isExpanded: boolean};
+
+/** `box`: the quote's content box, as its resize observer last saw it */
+function readQuoteFold(target: HTMLElement, box: DOMRectReadOnly): QuoteFold | undefined {
   if((target as any).ignoreQuoteResize) {
     if(Date.now() < (target as any).ignoreQuoteResize) {
       return;
@@ -143,16 +146,24 @@ function onQuoteResize(entry: ResizeObserverEntry) {
     return;
   }
 
-  const padding = entry.contentRect.bottom - entry.contentRect.height + entry.contentRect.top;
+  const padding = box.bottom - box.height + box.top;
   const margin = 0;
-  const diff = scrollHeight - padding - margin - Math.floor(entry.contentRect.height);
-  const isExpanded = diff <= 1;
-
-  target.style.setProperty('--quote-max-height', scrollHeight + 'px');
-  target.classList.toggle('is-truncated', !isExpanded);
+  const diff = scrollHeight - padding - margin - Math.floor(box.height);
+  return {scrollHeight, isExpanded: diff <= 1};
 }
 
-export function makeQuoteCollapsable(element: HTMLElement) {
+function writeQuoteFold(target: HTMLElement, fold: QuoteFold) {
+  target.style.setProperty('--quote-max-height', fold.scrollHeight + 'px');
+  target.classList.toggle('is-truncated', !fold.isExpanded);
+}
+
+function measureQuoteFold(target: HTMLElement, box: DOMRectReadOnly) {
+  const fold = readQuoteFold(target, box);
+  if(fold) writeQuoteFold(target, fold);
+}
+
+/** `content`: what the quote holds, when it can grow by itself (a rich quote's details opening) */
+export function makeQuoteCollapsable(element: HTMLElement, content?: HTMLElement) {
   element.classList.add('quote-like-collapsable');
 
   // it only has to take the press: the host's click on the quote (`onQuoteClick`) folds and unfolds it
@@ -163,7 +174,31 @@ export function makeQuoteCollapsable(element: HTMLElement) {
   collapseButton.setAttribute('aria-expanded', 'false');
   element.append(collapseButton);
 
-  return observeResize(element, onQuoteResize);
+  let box: DOMRectReadOnly;
+  const unobserve = observeResize(element, (entry) => {
+    box = entry.contentRect;
+    measureQuoteFold(element, box);
+  });
+  // * content that grows (a photo loading, details opening, a streamed block) does not resize a quote held to a
+  // * height, folded or unfolded: it is measured again as the content changes — in the next frame, reads before
+  // * writes: the quote's height written while the content's resize is delivered would be its parent's change the
+  // * browser cannot deliver in that pass ("ResizeObserver loop completed with undelivered notifications")
+  let measuringLater = false;
+  const measureLater = () => {
+    if(measuringLater) return;
+    measuringLater = true;
+    let fold: QuoteFold;
+    void sequentialDom.measure(() => {
+      measuringLater = false;
+      fold = box && readQuoteFold(element, box);
+    });
+    void sequentialDom.mutate(() => fold && writeQuoteFold(element, fold));
+  };
+  const unobserveContent = content && observeResize(content, measureLater);
+  return () => {
+    unobserve();
+    unobserveContent?.();
+  };
 }
 
 /** A text spoiler that never opens in place (`noTextFormat`): dust over the lines `content` takes, `content` itself hidden by the caller. */
@@ -351,13 +386,13 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
           container.classList.add('quote-like', 'quote-like-border', 'code');
 
-          const languageName = CodeLanguageAliases[entityLanguage.toLowerCase()];
+          const language = resolveCodeLanguage(entityLanguage);
 
           const header = document.createElement('div');
           header.classList.add('code-header');
           const headerName = document.createElement('span');
           headerName.classList.add('code-header-name');
-          headerName.append(languageName || i18n('CopyCode'));
+          headerName.append(language?.name || i18n('CopyCode'));
           header.append(
             headerName,
             createCodeHeaderButton('menu', 'code-header-toggle-wrap', 'Chat.Code.ToggleWrap'),
@@ -366,12 +401,12 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
           container.append(header, content);
 
-          const result = !options.noCodeHighlight && (languageName ?
-            highlightCode(fullEntityText, languageName) :
-            !entityLanguage ? highlightCodeAuto(fullEntityText).then((highlight) => highlight?.html) : undefined);
-          result && callbackify(result, (html) => {
-            if(html && (!options.middleware || options.middleware())) {
-              element.innerHTML = html;
+          // * a language nobody knows is no Auto: such code is left as it is
+          const result = !options.noCodeHighlight && (language || !entityLanguage) &&
+            highlightCode(fullEntityText, language);
+          result && callbackify(result, (highlight) => {
+            if(highlight && (!options.middleware || options.middleware())) {
+              element.innerHTML = highlight.html;
             }
           });
 

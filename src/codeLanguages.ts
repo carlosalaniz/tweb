@@ -1,5 +1,6 @@
 import callbackify from '@helpers/callbackify';
-import detectRawCodeLanguage from '@/codeLanguageDetector';
+import detectRawCodeLanguage, {cacheCodeHighlight, type CodeHighlight, getCodeLanguage, highlightCodeInWorker} from '@/codeHighlighter';
+import {FILE_EXTENSIONS} from '@/codeHighlighterShared';
 
 export const CodeLanguageMap: {[key: string]: string[]} = {
   'Markup': [
@@ -963,76 +964,69 @@ for(const language in CodeLanguageMap) {
   }
 }
 
-function importPrismLanguage(language: string) {
+/** A language's name, an alias or a file extension (libprisma's table holds all three) */
+function getCodeLanguageName(name: string) {
+  return CodeLanguageAliases[name] || CodeLanguageAliases[FILE_EXTENSIONS[name]];
+}
+
+// * no part of a language longer than this names anything, however many dashes a sender's language has
+const LONGEST_CODE_LANGUAGE_ALIAS = Math.max(
+  ...[...Object.keys(CodeLanguageAliases), ...Object.keys(FILE_EXTENSIONS)].map((alias) => alias.length)
+);
+
+export type CodeLanguage = {name: string, embedded?: string};
+
+/**
+ * The language of a sender's code as libprisma reads it: a language, or "<host>-<language>" (as "diff-js"), the host's
+ * code embedding code in <language>; when no <language> is known, the host alone. Either may have dashes of their own,
+ * so every split is tried.
+ */
+export function resolveCodeLanguage(language: string): CodeLanguage | undefined {
   const lowerCase = language.toLowerCase();
-  const aliases = CodeLanguageMap[CodeLanguageAliases[lowerCase]] || [];
-  for(const alias of aliases) {
-    if(prism.languages[alias]) {
-      return {language: alias, prism};
-    }
+  const name = getCodeLanguageName(lowerCase);
+  if(name) return {name};
+
+  let host: string;
+  for(
+    let split = lowerCase.indexOf('-');
+    split !== -1 && split <= LONGEST_CODE_LANGUAGE_ALIAS;
+    split = lowerCase.indexOf('-', split + 1)
+  ) {
+    const prefix = getCodeLanguageName(lowerCase.slice(0, split));
+    if(!prefix) continue;
+    const embedded = lowerCase.length - split - 1 <= LONGEST_CODE_LANGUAGE_ALIAS &&
+      getCodeLanguageName(lowerCase.slice(split + 1));
+    if(embedded) return {name: prefix, embedded};
+    host ??= prefix;
   }
 
-  console.error('No prism language ' + lowerCase);
+  return host && {name: host};
 }
 
-let prism: any;
-export function importPrism(language: string) {
-  if(prism) {
-    return callbackify(prism, () => importPrismLanguage(language));
-  }
-
-  const hadBefore = !!window.Prism;
-  if(!hadBefore) {
-    window.Prism = window.Prism || {} as any;
-    window.Prism.manual = true;
-  }
-
-  return prism = import('./vendor/prism').then((module) => {
-    const Prism = module.default;
-    if(!hadBefore) {
-      Prism.hooks.add('wrap', (env) => {
-        env.classes.forEach((className, i, arr) => {
-          arr[i] = 'prism-' + className;
-        });
-      });
-    }
-
-    prism = Prism;
-    return importPrismLanguage(language);
-  });
+/** The name the editor shows and sends for a language the detector names */
+function getDetectedLanguageName(detectedLanguage: string | undefined) {
+  return detectedLanguage && CodeLanguageAliases[detectedLanguage.toLowerCase()];
 }
-
-export function highlightCode(code: string, _language: string) {
-  return callbackify(importPrism(_language), (imported) => {
-    if(!imported) {
-      console.error(`Language "${_language}" is not supported`, code);
-      return;
-    }
-
-    const {prism, language} = imported;
-    const html: string = prism.highlight(code, prism.languages[language], language);
-    return html;
-  });
-}
-
-export type AutoCodeHighlight = {
-  html: string,
-  language: string
-};
 
 export function detectCodeLanguage(code: string): Promise<string | undefined> {
-  return detectRawCodeLanguage(code).then((detectedLanguage) => (
-    detectedLanguage && CodeLanguageAliases[detectedLanguage.toLowerCase()]
-  ));
+  return detectRawCodeLanguage(code).then(getDetectedLanguageName);
 }
 
-export function highlightCodeAuto(code: string): Promise<AutoCodeHighlight | undefined> {
-  return detectCodeLanguage(code).then((detectedLanguage) => {
-    if(!detectedLanguage) return;
-
-    return callbackify(highlightCode(code, detectedLanguage), (html) => {
-      if(!html) return;
-      return {html, language: detectedLanguage};
+/** In `language`, or in the one detected without it (Auto); at once when it is known */
+export function highlightCode(code: string, language?: CodeLanguage): MaybePromise<CodeHighlight | undefined> {
+  if(!language) {
+    return callbackify(getCodeLanguage(code), (detectedLanguage): MaybePromise<CodeHighlight | undefined> => {
+      const name = getDetectedLanguageName(detectedLanguage);
+      return name ? highlightCode(code, {name}) : undefined;
     });
-  });
+  }
+
+  return cacheCodeHighlight(
+    `${language.name}\0${language.embedded || ''}\0${code}`,
+    () => highlightCodeInWorker(
+      code,
+      CodeLanguageMap[language.name],
+      language.embedded && CodeLanguageMap[language.embedded]
+    ).then((html) => html ? {html, language: language.name} : undefined)
+  );
 }

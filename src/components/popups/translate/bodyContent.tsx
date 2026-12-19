@@ -22,6 +22,7 @@ import {TransitionGroup} from 'solid-transition-group';
 import styles from './bodyContent.module.scss';
 import type {TranslatePopupOptions} from './index';
 import {Result} from './parts';
+import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
 
 
 keepMe(ripple);
@@ -81,13 +82,7 @@ export function TranslatePopupBodyContent(props: {
     // * the document the app is in (a Document PiP window's included), as the bubbles' guard does - not
     // * the element's own yet, which is a template's until it is put in
     const onCopy = (e: ClipboardEvent) => {
-      const selection = div.ownerDocument.getSelection();
-      for(let i = 0; i < (selection?.rangeCount ?? 0); ++i) {
-        if(selection.getRangeAt(i).intersectsNode(div)) {
-          refuse(e);
-          return;
-        }
-      }
+      if(!isSelectionEmpty(div.ownerDocument.getSelection(), div, true)) refuse(e);
     };
     const onCodeCopy = (e: MouseEvent) => {
       const codeTarget = getCodeBlockClickTarget(e.target);

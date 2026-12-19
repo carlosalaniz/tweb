@@ -143,7 +143,6 @@ import {
 import keepChatInputSelectionVisible from '@components/chat/inputEditor/selectionVisibility';
 import {getReferencedRichMediaUploadIds, RichMediaPreviewHistoryLease} from '@components/chat/inputEditor/mediaPreviewUrl';
 import {canonicalOrderedListType} from '@lib/richTextProcessor/orderedList';
-import {isCollapsibleQuote} from '@components/chat/inputEditor/extensions/quotes';
 import {createRichButtonNode} from '@components/chat/inputEditor/extensions/richButtons';
 import {BUTTON_ROW_NODE_NAME, RICH_BUTTON_NODE_NAME} from '@components/chat/inputEditor/richButtonModel';
 
@@ -2153,17 +2152,14 @@ class TiptapChatInputEditor implements ChatInputEditor {
       const mappedPosition = transaction.mapping.map(position);
       const node = transaction.doc.nodeAt(mappedPosition);
       if(node?.type.name !== 'blockquote') return;
-      const collapsed = !!node.attrs.collapsed && isCollapsibleQuote(node, rich);
       if(
         node.attrs.rich !== rich ||
-        node.attrs.collapsed !== collapsed ||
         node.attrs.caption ||
         node.attrs.captionRichText
       ) {
         const attributes: Record<string, unknown> = {
           caption: '',
           captionRichText: null,
-          collapsed,
           rich
         };
         Object.entries(attributes).forEach(([name, value]) => {
@@ -4558,7 +4554,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     for(let depth = resolved.depth; depth > 0; --depth) {
       const node = resolved.node(depth);
       if(node.type.name !== 'blockquote') continue;
-      if(!isCollapsibleQuote(node, node.attrs.rich || this.mode === 'rich')) return false;
       const nodePosition = resolved.before(depth);
       const transaction = this.editor.state.tr.setNodeMarkup(nodePosition, undefined, {
         ...node.attrs,

@@ -47,6 +47,7 @@ import {getPageButtonRowAlign} from '@components/wrappers/buttonTypes';
 import {canAnchorTextHoldLink} from '@components/chat/inputEditor/richMessageEditability';
 import type {TiptapMark, TiptapMarks} from '@components/chat/inputEditor/types';
 import anchorHref from '@lib/richTextProcessor/anchorHref';
+import {blockquoteOf} from '@lib/richTextProcessor/parseMarkdownToPage';
 import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 
 type RichMessageDocumentOptions = {
@@ -441,25 +442,8 @@ function quotePageBlock(node: JSONContent, draft: boolean): PageBlock {
     richCaption && richTextPlainText(richCaption) === captionText ?
       inputRichText(richCaption) :
       plainRichText(captionText);
-  const paragraphs = blocks.every((block) => block._ === 'pageBlockParagraph') ?
-    blocks as PageBlock.pageBlockParagraph[] :
-    undefined;
-  // Only `pageBlockBlockquote` can say it is collapsed (layer 229), so a collapsed quote of several
-  // paragraphs goes as one text with a line per paragraph — the shape desktop sends it in.
-  const collapsed = !!node.attrs?.collapsed && !!paragraphs?.length;
-  const quote: PageBlock = collapsed || paragraphs?.length === 1 ? {
-    _: 'pageBlockBlockquote',
-    pFlags: {collapsed: collapsed || undefined},
-    text: joinRichTextLines(paragraphs.map((paragraph) => paragraph.text)),
-    caption
-  } : {
-    _: 'pageBlockBlockquoteBlocks',
-    pFlags: {},
-    blocks,
-    caption
-  };
-
-  return quote;
+  // * any quote folds, whatever it holds (as iOS)
+  return blockquoteOf(blocks, caption, node.attrs?.collapsed ? {collapsed: true} : {});
 }
 
 function pullquotePageBlock(node: JSONContent): PageBlock.pageBlockPullquote {
@@ -1007,17 +991,6 @@ export function editorDocumentRtl(doc: ProseMirrorNode): boolean | undefined {
 
   doc.descendants((node) => {
     if(rtl !== undefined || DIRECTIONLESS_EDITOR_NODES.has(node.type.name)) return false;
-    if(node.type.name === 'blockquote' && node.attrs.collapsed) {
-      const lines: string[] = [];
-      let paragraphs = true;
-      node.forEach((child) => {
-        if(child.type.name === 'blockquoteCaption') return;
-        paragraphs &&= child.type.name === 'paragraph';
-        lines.push(textOf(child));
-      });
-      if(paragraphs) return decide(lines.join('\n'));
-    }
-
     return node.isTextblock ? decide(textOf(node)) : true;
   });
   return rtl;
@@ -1317,7 +1290,7 @@ function quoteBlockToTiptap(
   }
   return {
     type: 'blockquote',
-    attrs: {collapsed: block._ === 'pageBlockBlockquote' && !!block.pFlags?.collapsed, rich: true},
+    attrs: {collapsed: !!block.pFlags?.collapsed, rich: true},
     content
   } as JSONContent;
 }

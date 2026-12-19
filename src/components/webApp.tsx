@@ -61,6 +61,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {fileNameFromUserString} from '@helpers/string/bidiControls';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
+import playHapticFeedback from '@helpers/playHapticFeedback';
 
 const SANDBOX_ATTRIBUTES = [
   'allow-scripts',
@@ -771,51 +772,13 @@ export default class WebApp {
   };
 
   protected handleHapticFeedback = (data: TelegramWebViewEventMap['web_app_trigger_haptic_feedback']) => {
-    if(!navigator.vibrate) {
-      return;
-    }
-
-    let pattern: number[];
     switch(data.type) {
       case 'impact':
-        switch(data.impact_style) {
-          case 'light':
-            pattern = [60];
-            break;
-          case 'medium':
-            pattern = [70];
-            break;
-          case 'heavy':
-            pattern = [80]
-            break;
-          case 'rigid':
-            pattern = [50]
-            break;
-          case 'soft':
-            pattern = [55]
-            break;
-        }
-        break
+        return playHapticFeedback('impact', data.impact_style);
       case 'notification':
-        switch(data.notification_type) {
-          case 'error':
-            pattern = [40, 60, 40, 60, 65, 60, 40];
-            break;
-          case 'success':
-            pattern = [50, 60, 65];
-            break;
-          case 'warning':
-            pattern = [65, 60, 40];
-            break;
-        }
-        break;
+        return playHapticFeedback('notification', data.notification_type);
       case 'selection_change':
-        pattern = [30];
-        break;
-    }
-
-    if(pattern) {
-      navigator.vibrate(pattern);
+        return playHapticFeedback('selection');
     }
   };
 

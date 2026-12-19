@@ -61,12 +61,24 @@ describe('widget actions (docs/sdk-v1.md §5.2)', () => {
     showPeerPopup.mock.calls[1][1].onCloseAfterTimeout();
   });
 
-  test('a t.me link goes to the app\'s own handling; haptics and ready do nothing on the web', async() => {
+  test('a t.me link goes to the app\'s own handling; ready does nothing on the web', async() => {
     handleWidgetAction({kind: 'openTelegramLink', url: 'https://t.me/durov'});
-    handleWidgetAction({kind: 'haptic', haptic: 'impact', value: 'light'});
     handleWidgetAction({kind: 'ready'});
     await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith('https://t.me/durov'));
     expect(showPeerPopup).not.toHaveBeenCalled();
+  });
+
+  test('a haptic the host let through vibrates as a mini app\'s does', () => {
+    const vibrate = vi.fn(() => true);
+    vi.stubGlobal('navigator', {...navigator, vibrate});
+    try {
+      handleWidgetAction({kind: 'haptic', haptic: 'impact', value: 'light'});
+      handleWidgetAction({kind: 'haptic', haptic: 'notification', value: 'success'});
+      handleWidgetAction({kind: 'haptic', haptic: 'selection'});
+      expect(vibrate.mock.calls).toEqual([[[60]], [[50, 60, 65]], [[30]]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('the sandbox page takes every action instead, until it lets go', () => {

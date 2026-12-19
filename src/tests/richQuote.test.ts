@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {PageBlock, PageListOrderedItem, RichText} from '@layer';
-import {bold, concat, details, emoji, paragraph, plain, textUrl} from '@/tests/helpers/richText';
+import {bold, callback, concat, details, emoji, linkStyled, paragraph, plain, textUrl} from '@/tests/helpers/richText';
 import {getRichTextFlatText as getRichTextFlatTextOf, richMessageToPlainMessage} from '@lib/richMessage';
 import {
   getReplyQuote,
@@ -116,6 +116,13 @@ describe('rich quotes', () => {
     const image: RichText = {_: 'textImage', document_id: 1, w: 1, h: 1};
     const nodes = getRichQuoteNodes([paragraph(plain('x')), paragraph(concat(plain('a'), button, image, plain('b'))), paragraph(plain('y'))]);
     expect(quote(nodes, [0, 0], [2, 1]).fragments).toEqual([plain('x'), concat(plain('a'), plain('Go'), plain('b')), plain('y')]);
+  });
+
+  it('quotes part of a link-styled button\'s label as text, a pill whole', () => {
+    const pill: RichText = {_: 'textButton', text: plain('12345'), type: callback(1)};
+    const nodes = (button: RichText) => getRichQuoteNodes([paragraph(concat(plain('Order '), button, plain(' today')))]);
+    expect(quote(nodes(linkStyled(plain('12345'), callback(1))), [0, 8], [0, 10]).fragments).toEqual([concat(plain('34'))]);
+    expect(quote(nodes(pill), [0, 8], [0, 10]).fragments).toEqual([concat(plain('12345'))]);
   });
 
   it('takes the texts a closed details hides whole', () => {

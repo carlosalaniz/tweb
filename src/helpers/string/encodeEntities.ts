@@ -5,6 +5,8 @@ const escapeWith = (pattern: RegExp) => (value: string) => value.replace(pattern
 export const escapeHtmlText = escapeWith(/[&<>]/g);
 /** `&`, `<`, `>` and `"` as entities: an attribute's value between double quotes */
 export const escapeHtmlAttribute = escapeWith(/[&<>"]/g);
+/** `&` and `<` alone as entities: text that goes between tags, its `>` and every other character as they are */
+export const escapeHtmlTextOpenings = escapeWith(/[&<]/g);
 /** `&` and `"` alone as entities: an attribute's value between double quotes, its angle brackets as they are */
 export const escapeHtmlQuotes = escapeWith(/[&"]/g);
 

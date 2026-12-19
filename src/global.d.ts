@@ -41,9 +41,6 @@ declare global {
 
   interface Window {
     fillChatInputEditorTestData?: () => boolean | Promise<boolean>;
-    Prism?: {
-      manual?: boolean
-    };
     documentPictureInPicture?: DocumentPictureInPicture;
   }
 

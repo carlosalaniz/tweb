@@ -1,6 +1,6 @@
 import {Node, mergeAttributes, wrappingInputRule} from '@tiptap/core';
 import fitPullquoteWidth from '@components/chat/inputEditor/pullquoteWidth';
-import {DOMSerializer, type Node as ProseMirrorNode} from '@tiptap/pm/model';
+import {DOMSerializer} from '@tiptap/pm/model';
 import {Plugin, PluginKey, Selection, TextSelection} from '@tiptap/pm/state';
 import {Decoration, DecorationSet} from '@tiptap/pm/view';
 import {closeHistory} from '@tiptap/pm/history';
@@ -12,17 +12,15 @@ import I18n from '@lib/langPack';
 import {appendParagraphAfterFinalTopLevelBlock} from '@components/chat/inputEditor/extensions/blockEditing';
 import {QUOTE_INPUT_REGEXP} from '@components/chat/inputEditor/blockMarkers';
 
-/** Layer 229's `collapsed` flag is on `pageBlockBlockquote` only, not `pageBlockBlockquoteBlocks`: as on desktop, only a quote of plain paragraphs folds. */
-export function isCollapsibleQuote(node: ProseMirrorNode, rich = !!node.attrs.rich) {
-  if(!rich) return true;
-  let collapsible = true;
-  node.forEach((child) => {
-    if(child.type.name !== 'paragraph' && child.type.name !== 'blockquoteCaption') collapsible = false;
-  });
-  return collapsible;
-}
-
 export const QUOTE_COLLAPSE_TOGGLE_CLASS = 'chat-input-quote-toggle';
+
+const QUOTE_CLASSES = [
+  'quote-like quote-like-border quote-like-icon',
+  'chat-input-blockquote',
+  'input-collapsible-quote',
+  instantViewStyles.Blockquote,
+  instantViewStyles.BlockContainer
+];
 
 function syncQuoteCollapseToggle(quote: HTMLElement, collapsed: boolean) {
   for(const child of Array.from(quote.children)) {
@@ -51,7 +49,7 @@ function quoteCollapseToggles(name: string) {
       decorations: (state) => {
         const decorations: Decoration[] = [];
         state.doc.descendants((node, position) => {
-          if(node.type.name === name && isCollapsibleQuote(node)) {
+          if(node.type.name === name) {
             // one key for the quote's whole life, so a press does not replace the focused button;
             // the node view keeps its state (`syncQuoteCollapseToggle`)
             decorations.push(Decoration.widget(
@@ -152,13 +150,9 @@ export const ChatBlockquote = Node.create({
       'data-rich-message-blockquote': node.attrs.rich ? '' : null
     }), ['blockquote', {
       'class': classNames(
-        'quote-like quote-like-border quote-like-icon',
+        ...QUOTE_CLASSES,
         !node.attrs.rich && 'quote-block',
-        'chat-input-blockquote',
-        isCollapsibleQuote(node) && 'input-collapsible-quote',
-        isCollapsibleQuote(node) && node.attrs.collapsed && 'can-send-collapsed',
-        instantViewStyles.Blockquote,
-        instantViewStyles.BlockContainer
+        node.attrs.collapsed && 'can-send-collapsed'
       ),
       'data-collapsed': node.attrs.collapsed ? '1' : null,
       'data-blockquote-content': ''
@@ -175,12 +169,7 @@ export const ChatBlockquote = Node.create({
         instantViewStyles.BlockquoteWrapper
       );
       dom.dataset.chatInputBlockquote = '';
-      contentDOM.className = classNames(
-        'quote-like quote-like-border quote-like-icon',
-        'chat-input-blockquote',
-        instantViewStyles.Blockquote,
-        instantViewStyles.BlockContainer
-      );
+      contentDOM.className = classNames(...QUOTE_CLASSES);
       contentDOM.dataset.blockquoteContent = '';
       dom.append(contentDOM);
 
@@ -191,13 +180,9 @@ export const ChatBlockquote = Node.create({
         contentDOM.classList.toggle('quote-block', !node.attrs.rich);
         dom.toggleAttribute('data-rich-message-blockquote', !!node.attrs.rich);
         dom.toggleAttribute('data-collapsed', !!node.attrs.collapsed);
-        // the input's height observer offers the switch on a long quote (InputFieldAnimated);
-        // here a folded quote keeps it and one that cannot fold loses it — anything else is the
-        // observer's call, which an edit inside the quote must not undo
-        const collapsible = isCollapsibleQuote(node);
-        contentDOM.classList.toggle('input-collapsible-quote', collapsible);
-        if(!collapsible) contentDOM.classList.remove('can-send-collapsed');
-        else if(node.attrs.collapsed) contentDOM.classList.add('can-send-collapsed');
+        // the input's height observer offers the switch on a long quote (InputFieldAnimated); here a folded quote
+        // keeps it — anything else is the observer's call, which an edit inside the quote must not undo
+        if(node.attrs.collapsed) contentDOM.classList.add('can-send-collapsed');
         contentDOM.toggleAttribute('data-collapsed', !!node.attrs.collapsed);
         syncQuoteCollapseToggle(contentDOM, !!node.attrs.collapsed);
         return true;

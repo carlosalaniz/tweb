@@ -174,6 +174,14 @@ describe('InputFieldAnimated', () => {
     expect(quote.classList.contains('can-send-collapsed')).toBe(true);
     expect(code.classList.contains('can-send-collapsed')).toBe(false);
     expect(pullquote.classList.contains('can-send-collapsed')).toBe(false);
+
+    // * one sent folded keeps its switch however short it is
+    vi.spyOn(quote, 'scrollHeight', 'get').mockReturnValue(20);
+    inputField.input.dispatchEvent(new InputEvent('input'));
+    expect(quote.classList.contains('can-send-collapsed')).toBe(false);
+    quote.setAttribute('data-collapsed', '1');
+    inputField.input.dispatchEvent(new InputEvent('input'));
+    expect(quote.classList.contains('can-send-collapsed')).toBe(true);
   });
 
   test('disconnects the real editor observer on destroy', () => {

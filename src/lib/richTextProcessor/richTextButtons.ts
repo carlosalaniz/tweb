@@ -14,3 +14,11 @@ export function setRichTextButton(element: HTMLElement, button: RichText.textBut
 export function getRichTextButton(element: HTMLElement) {
   return buttons.get(element);
 }
+
+/** `richButtonStyle.link` makes a callback button (or a disabled one) of the text a link of it, as tdesktop: other types ignore it */
+export function isRichTextButtonLink(button: RichText.textButton) {
+  return !!button.style?.pFlags.link && (
+    button.type._ === 'inlineButtonTypeCallback' ||
+    button.type._ === 'inlineButtonTypeDisabled'
+  );
+}
