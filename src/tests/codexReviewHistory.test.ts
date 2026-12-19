@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 // @ts-ignore — plain node helper
-import {countFindings, evaluateGate, formatFindings, formatPostRunSummary, isTestPath, loadPriorRounds, parseNumstatZ} from '../../scripts/codex-review-history.mjs';
+import {countFindings, evaluateGate, formatFindings, formatPostRunSummary, isTestPath, loadPriorRounds, parseNumstatZ, relocateTsBuildInfo} from '../../scripts/codex-review-history.mjs';
 import {useTempDir} from './helpers/tempDir';
 
 const SCRIPT = path.resolve(__dirname, '../../scripts/codex-review.sh');
@@ -224,31 +224,45 @@ describe('codex-review.sh review gate integration', () => {
     fs.writeFileSync(stubCodex, [
       '#!/bin/bash',
       'if [ "${1:-}" = "login" ]; then exit 0; fi',
-      `echo "called" >> "${callsLog}"`,
       'out=""',
+      'effort=""',
+      'pass="duplicates"',
       'while [ $# -gt 0 ]; do',
       '  if [ "$1" = "-o" ]; then out="$2"; shift 2; continue; fi',
+      '  if [ "$1" = "-c" ] && [[ "$2" == model_reasoning_effort=* ]]; then effort="${2#model_reasoning_effort=}"; shift 2; continue; fi',
+      '  if [ "$1" = "review" ]; then pass="review"; fi',
       '  shift',
       'done',
+      'ts_seeded=0; [ -f "${TMPDIR:-}/tsbuildinfo" ] && ts_seeded=1',
+      `echo "\${pass}:\${effort//\\"/}:\${ts_seeded}" >> "${callsLog}"`,
       'printf "%s\\n" "- [P2] Synthetic finding — src/a.ts:1" > "$out"',
       'echo \'{"type":"turn.completed"}\'',
       'exit 0'
     ].join('\n'), {mode: 0o755});
 
-    const runReview = (args: string[]) => spawnSync('bash', [SCRIPT, ...args], {
-      cwd: repo,
-      encoding: 'utf8',
-      env: {
+    const runReview = (args: string[], extraEnv: Record<string, string> = {}) => {
+      const env: Record<string, string | undefined> = {
         ...process.env,
         PATH: `${fakeBin}:${process.env.PATH}`,
         CODEX_HOME: codexHome,
-        CODEX_REVIEW_MODELS: 'stub-model'
+        CODEX_REVIEW_MODELS: 'stub-model',
+        ...extraEnv
+      };
+      // Isolate effort-default assertions from any caller-exported overrides unless explicitly supplied in extraEnv.
+      for(const key of ['CODEX_REVIEW_EFFORT', 'CODEX_REVIEW_FOLLOWUP_EFFORT', 'CODEX_REVIEW_DUPS_EFFORT']) {
+        if(!(key in extraEnv)) delete env[key];
       }
-    });
+      return spawnSync('bash', [SCRIPT, ...args], {
+        cwd: repo,
+        encoding: 'utf8',
+        env
+      });
+    };
 
-    const callCount = () => fs.existsSync(callsLog) ? fs.readFileSync(callsLog, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+    const readCalls = () => fs.existsSync(callsLog) ? fs.readFileSync(callsLog, 'utf8').trim().split('\n').filter(Boolean) : [];
+    const callCount = () => readCalls().length;
 
-    return {repo, callCount, runReview};
+    return {repo, callCount, readCalls, runReview};
   }
 
   it('blocks bloated round 2 with exit 5, allows override with --continue, and isolates disjoint paths', () => {
@@ -283,27 +297,73 @@ describe('codex-review.sh review gate integration', () => {
     expect(r2Allowed.stdout).toContain('Review trend: R1(1) -> R2(1) | prod +100 -> +250 (2.5x)');
   });
 
-  it('runs duplicates automatically on R1, skips them on R2+, and honours --duplicates override', () => {
-    const {repo, callCount, runReview} = setupFakeRepo();
+  it('runs duplicates on R1 with high effort, skips them on R2+ with high follow-up effort, honours overrides, and seeds tsbuildinfo', () => {
+    const {repo, callCount, readCalls, runReview} = setupFakeRepo();
+    fs.mkdirSync(path.join(repo, 'tmp'), {recursive: true});
+    fs.writeFileSync(path.join(repo, 'tmp/.tsbuildinfo'), JSON.stringify({
+      version: '7.0.2',
+      fileNames: ['lib.es5.d.ts', '../src/a.ts'],
+      options: {tsBuildInfoFile: './.tsbuildinfo'}
+    }));
 
-    // R1 without flags: runs both review and duplicates (2 codex calls)
+    // R1 without flags: runs review (xhigh + seeded tsbuildinfo) and duplicates (high)
     fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(20, 'y'));
     const r1 = runReview(['--about', 'small fix', '--paths', 'src/a.ts']);
     expect(r1.status).toBe(0);
     expect(callCount()).toBe(2);
+    expect(readCalls().sort()).toEqual(['duplicates:high:0', 'review:xhigh:1']);
 
-    // R2 without flags: skips duplicates automatically (only 1 codex call, total 3)
+    // R2 without flags: skips duplicates automatically and runs review at high effort
     fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(25, 'y'));
     const r2 = runReview(['--about', 'small fix', '--paths', 'src/a.ts']);
     expect(r2.status).toBe(0);
     expect(r2.stderr).toContain('round 2 (>1): skipping duplicates pass');
     expect(callCount()).toBe(3);
+    expect(readCalls().slice(2)).toEqual(['review:high:1']);
 
-    // R3 with explicit --duplicates: runs both passes (2 codex calls, total 5)
+    // R3 with explicit --duplicates and CODEX_REVIEW_EFFORT override: runs both passes at the overridden effort
     fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(26, 'y'));
-    const r3 = runReview(['--duplicates', '--about', 'small fix', '--paths', 'src/a.ts']);
+    const r3 = runReview(['--duplicates', '--about', 'small fix', '--paths', 'src/a.ts'], {CODEX_REVIEW_EFFORT: 'medium'});
     expect(r3.status).toBe(0);
     expect(r3.stderr).not.toContain('skipping duplicates pass');
     expect(callCount()).toBe(5);
+    expect(readCalls().slice(3).sort()).toEqual(['duplicates:medium:0', 'review:medium:1']);
+  });
+});
+
+describe('relocateTsBuildInfo', () => {
+  it('rewrites relative paths for both TS 7 top-level and classic program layouts and fails closed on invalid input', () => {
+    const root = makeTempDir('tsbuildinfo-reloc-');
+    const srcDir = path.join(root, 'repo/tmp');
+    const dstDir = path.join(root, 'cache/pass');
+    fs.mkdirSync(srcDir, {recursive: true});
+    fs.mkdirSync(dstDir, {recursive: true});
+
+    const src = path.join(srcDir, '.tsbuildinfo');
+    const dst = path.join(dstDir, 'tsbuildinfo');
+    fs.writeFileSync(src, JSON.stringify({
+      version: '7.0.2',
+      fileNames: ['lib.es5.d.ts', '../src/index.ts'],
+      packageJsons: ['../node_modules/pkg/package.json'],
+      options: {tsBuildInfoFile: './.tsbuildinfo', rootDir: '../src'},
+      program: {
+        fileNames: ['../src/old.ts'],
+        options: {tsBuildInfoFile: './.tsbuildinfo'}
+      }
+    }));
+
+    expect(relocateTsBuildInfo(src, dst)).toBe(true);
+    const out = JSON.parse(fs.readFileSync(dst, 'utf8'));
+    expect(out.fileNames).toEqual(['lib.es5.d.ts', '../../repo/src/index.ts']);
+    expect(out.packageJsons).toEqual(['../../repo/node_modules/pkg/package.json']);
+    expect(out.options.tsBuildInfoFile).toBe('./tsbuildinfo');
+    expect(out.options.rootDir).toBe('../../repo/src');
+    expect(out.program.fileNames).toEqual(['../../repo/src/old.ts']);
+    expect(out.program.options.tsBuildInfoFile).toBe('./tsbuildinfo');
+
+    expect(relocateTsBuildInfo(path.join(root, 'missing'), dst)).toBe(false);
+    const bad = path.join(srcDir, 'bad.json');
+    fs.writeFileSync(bad, '{not json');
+    expect(relocateTsBuildInfo(bad, dst)).toBe(false);
   });
 });

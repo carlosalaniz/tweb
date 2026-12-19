@@ -337,7 +337,7 @@ function mountTestDcBadge() {
 
 // The bare `import.meta.env.DEV` is deliberate: only a `false` literal at the call site makes rolldown drop the
 // dynamic import before chunking (`VITE_PREVIEW` is a literal too; a production build has neither sandbox).
-if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
+if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) {
   (window as any)['showPopupSandbox'] = async() => {
     const {showPopupSandbox} = await import('@components/popupSandbox');
     await showPopupSandbox();
@@ -380,7 +380,7 @@ document.addEventListener('DOMContentLoaded', async() => {
   // ?popups=1 must take over before the session is restored. The literal `import.meta.env.DEV` is not redundant with
   // `IS_POPUP_SANDBOX`: only a `false` at the call site makes rolldown drop the dynamic import before chunking, else a
   // ~150 KB orphan chunk is emitted.
-  if(import.meta.env.DEV && IS_POPUP_SANDBOX) {
+  if((import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) && IS_POPUP_SANDBOX) {
     // `bootstrapState` goes first, on its own: see the note at the top of that module.
     await import('@components/popupSandbox/bootstrapState');
     const {startPopupSandbox} = await import('@components/popupSandbox');
@@ -388,7 +388,7 @@ document.addEventListener('DOMContentLoaded', async() => {
     return;
   }
 
-  if((import.meta.env.DEV || import.meta.env.VITE_PREVIEW) && IS_WIDGET_SANDBOX) {
+  if((import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) && IS_WIDGET_SANDBOX) {
     await import('@components/popupSandbox/bootstrapState');
     const {startWidgetSandbox} = await import('@components/widgetSandbox/sandbox');
     await startWidgetSandbox();

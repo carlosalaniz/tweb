@@ -368,7 +368,7 @@ export class RichMessageInputController {
       if(!quote) return;
       if(this.editor.toggleBlockquoteCollapsed(toggle)) toastNew({langPackKey: quote.dataset.collapsed ? 'Input.Quote.Collapsed' : 'Input.Quote.Expanded'});
     }, {listenerSetter: this.listenerSetter});
-    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) this.listenerSetter.add(this.input)(CHAT_INPUT_EDITOR_TEST_MEDIA_REQUEST_EVENT, (event: Event) => {
+    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) this.listenerSetter.add(this.input)(CHAT_INPUT_EDITOR_TEST_MEDIA_REQUEST_EVENT, (event: Event) => {
       (event as CustomEvent<ChatInputEditorTestMediaRequest>).detail.uploadMedia = () => this.uploadTestMedia();
     });
   }

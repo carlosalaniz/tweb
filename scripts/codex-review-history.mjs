@@ -251,6 +251,41 @@ export function formatPostRunSummary(priorRounds, currentMeta, currentFindings, 
   return `Review trend: ${trend} | prod +${r1.prodAdded} -> +${currentMeta.prodAdded}${ratio} | R${round}: ${formatFindings(currentFindings)}${dup}`;
 }
 
+export function relocateTsBuildInfo(srcPath, dstPath) {
+  if(!fs.existsSync(srcPath)) return false;
+  try {
+    const data = JSON.parse(fs.readFileSync(srcPath, 'utf8'));
+    const srcDir = path.dirname(path.resolve(srcPath));
+    const dstDir = path.dirname(path.resolve(dstPath));
+    const rewrite = (p) => {
+      if(typeof p !== 'string' || (!p.startsWith('./') && !p.startsWith('../'))) return p;
+      const abs = path.resolve(srcDir, p);
+      let rel = path.relative(dstDir, abs).replace(/\\/g, '/');
+      if(!rel.startsWith('.')) rel = './' + rel;
+      return rel;
+    };
+    const rewriteContainer = (container) => {
+      if(!container || typeof container !== 'object') return;
+      for(const key of ['fileNames', 'packageJsons', 'missingPackageJsons']) {
+        if(Array.isArray(container[key])) container[key] = container[key].map(rewrite);
+      }
+      if(container.options && typeof container.options === 'object') {
+        for(const [k, v] of Object.entries(container.options)) {
+          if(k === 'tsBuildInfoFile') container.options[k] = './' + path.basename(dstPath);
+          else if(typeof v === 'string') container.options[k] = rewrite(v);
+        }
+      }
+    };
+    rewriteContainer(data);
+    // Support classic tsc (<7) tsbuildinfo layout too, where fileNames/options live under `program`.
+    rewriteContainer(data.program);
+    fs.writeFileSync(dstPath, JSON.stringify(data));
+    return true;
+  } catch{
+    return false;
+  }
+}
+
 function runCli(argv) {
   const [cmd, ...args] = argv;
   if(cmd === 'check') {
@@ -295,7 +330,16 @@ function runCli(argv) {
     return;
   }
 
-  process.stderr.write(`usage: codex-review-history.mjs <check|summary> ...\n`);
+  if(cmd === 'relocate-tsbuildinfo') {
+    const [srcPath, dstPath] = args;
+    if(!srcPath || !dstPath) {
+      process.stderr.write('usage: codex-review-history.mjs relocate-tsbuildinfo <src> <dst>\n');
+      process.exit(2);
+    }
+    process.exit(relocateTsBuildInfo(srcPath, dstPath) ? 0 : 1);
+  }
+
+  process.stderr.write(`usage: codex-review-history.mjs <check|summary|relocate-tsbuildinfo> ...\n`);
   process.exit(2);
 }
 

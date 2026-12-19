@@ -1,3 +1,6 @@
+# Skip re-verifying node_modules on every `pnpm exec`/`pnpm run` (~1.1 s per call, and avoids installs in symlinked worktrees).
+verifyDepsBeforeRun: false
+
 # Keep the whole Tiptap release aligned with the audited editor version.
 overrides:
   '@tiptap/core': &tiptapVersion 3.31.3

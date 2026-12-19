@@ -6,6 +6,10 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 import {needsModulesServer} from '../../playwright.popups.config';
+// @ts-ignore — plain node helpers
+import {computeE2eHash, namedE2eModules} from '../../scripts/e2e-hash.mjs';
+// @ts-ignore — plain node helper
+import {pruneOldBuilds} from '../../scripts/e2e-static-server.mjs';
 import {processAlive} from '../../scripts/preview-dist';
 import {startDeferredWebServers} from '../../scripts/testQueue';
 import {useTempDir} from './helpers/tempDir';
@@ -194,5 +198,77 @@ describe('startDeferredWebServers', () => {
       url: `http://127.0.0.1:${freePort}/health`,
       timeout: 2000
     }], path.join(makeTempDir('missing-cwd-'), 'does-not-exist'))).rejects.toThrow(/failed to start/);
+  });
+});
+
+describe('e2e-static-server helpers', () => {
+  it('hashes src, canary port, and e2eImport module list while ignoring non-import spec edits and unit tests', () => {
+    const root = makeTempDir('e2e-hash-');
+    fs.mkdirSync(path.join(root, 'src'), {recursive: true});
+    fs.mkdirSync(path.join(root, 'e2e'), {recursive: true});
+    fs.writeFileSync(path.join(root, 'src/a.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(root, 'src/b.ts'), 'export const b = 2;\n');
+    fs.writeFileSync(path.join(root, 'e2e/sample.spec.ts'), `await window.e2eImport('/src/a.ts');\n`);
+
+    expect(namedE2eModules(root)).toEqual(['/src/a.ts']);
+    const base = computeE2eHash(root, '22995');
+
+    // Editing a spec without changing e2eImport paths, adding a unit test / .d.scss.ts, or creating an empty .env.local keeps the cache hot
+    fs.writeFileSync(path.join(root, 'e2e/sample.spec.ts'), `// comment\nawait window.e2eImport('/src/a.ts');\n`);
+    fs.writeFileSync(path.join(root, 'src/foo.test.ts'), 'test();\n');
+    fs.writeFileSync(path.join(root, 'src/bar.module.d.scss.ts'), 'declare const s: any;\n');
+    fs.writeFileSync(path.join(root, '.env.local'), '\n');
+    expect(computeE2eHash(root, '22995')).toBe(base);
+
+    // Expanding a non-VITE_ variable referenced inside .env.local invalidates the hash
+    fs.writeFileSync(path.join(root, '.env.local'), 'VITE_TEST_DC=$TEST_DC\n');
+    expect(computeE2eHash(root, '22995', {TEST_DC: '1'})).not.toBe(computeE2eHash(root, '22995', {TEST_DC: ''}));
+    fs.unlinkSync(path.join(root, '.env.local'));
+
+    // Changing canary port, Vite env, sw.ts, src content, or adding a new e2eImport path invalidates the hash
+    expect(computeE2eHash(root, '22996', {})).not.toBe(computeE2eHash(root, '22995', {}));
+    expect(computeE2eHash(root, '22995', {VITE_NO_WORKER: '1'})).not.toBe(computeE2eHash(root, '22995', {}));
+    const beforeSw = computeE2eHash(root, '22995', {});
+    fs.writeFileSync(path.join(root, 'sw.ts'), 'export {};\n');
+    const afterSw = computeE2eHash(root, '22995', {});
+    expect(afterSw).not.toBe(beforeSw);
+    fs.mkdirSync(path.join(root, 'node_modules/.pnpm'), {recursive: true});
+    fs.writeFileSync(path.join(root, 'node_modules/.pnpm/lock.yaml'), 'lockfileVersion: 9.0\n');
+    expect(computeE2eHash(root, '22995', {})).not.toBe(afterSw);
+    fs.writeFileSync(path.join(root, 'e2e/sample.spec.ts'), `await window.e2eImport('/src/a.ts');\nawait window.e2eImport('/src/b.ts');\n`);
+    const withB = computeE2eHash(root, '22995');
+    expect(withB).not.toBe(base);
+    fs.writeFileSync(path.join(root, 'src/a.ts'), 'export const a = 2;\n');
+    expect(computeE2eHash(root, '22995')).not.toBe(withB);
+  });
+
+  it('prunes old builds while preserving keepHash, recent builds, and builds held by live PIDs', () => {
+    const cacheRoot = makeTempDir('e2e-prune-');
+    const makeBuild = (name: string, ageSec: number) => {
+      const dir = path.join(cacheRoot, name);
+      fs.mkdirSync(dir, {recursive: true});
+      const marker = path.join(dir, '.ready');
+      fs.writeFileSync(marker, `${name}\n`);
+      const t = new Date(Date.now() - ageSec * 1000);
+      fs.utimesSync(marker, t, t);
+      return dir;
+    };
+
+    const current = makeBuild('aaaa', 1);
+    const recent = makeBuild('bbbb', 10);
+    const inUse = makeBuild('cccc', 100);
+    fs.writeFileSync(path.join(inUse, `.pid-${process.pid}`), `${process.pid}\n`);
+    const stale = makeBuild('dddd', 200);
+    fs.writeFileSync(path.join(stale, '.pid-999999'), '999999\n');
+    const deadStaging = path.join(cacheRoot, '.staging-eeee-999999');
+    fs.mkdirSync(deadStaging, {recursive: true});
+
+    pruneOldBuilds(cacheRoot, 'aaaa');
+
+    expect(fs.existsSync(current)).toBe(true);
+    expect(fs.existsSync(recent)).toBe(true);
+    expect(fs.existsSync(inUse)).toBe(true);
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(fs.existsSync(deadStaging)).toBe(false);
   });
 });

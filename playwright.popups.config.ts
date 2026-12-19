@@ -1,6 +1,8 @@
 import {defineConfig, devices} from '@playwright/test';
 import path from 'path';
 import {parsePlaywrightArgs, playwrightTestRun, playwrightWorkers, viteServer} from './scripts/testQueue';
+// @ts-ignore — plain node helper shared with the cached static E2E server
+import {findWarmE2eHash} from './scripts/e2e-hash.mjs';
 import e2ePort from './e2e/ports';
 
 const PORT = e2ePort('popups');
@@ -12,14 +14,35 @@ const CANARY_PORT = e2ePort('widgetCanary');
 
 export const appServer = (port = PORT, bundled = true) => {
   const isBundled = bundled && process.env.TWEB_E2E_BUNDLED !== '0';
+  const hostPortArgs = ['--host', '127.0.0.1', '--port', String(port)];
+  const commonOptions = {
+    url: `http://127.0.0.1:${port}/__e2e/ready`,
+    env: {TWEB_PREVIEW: '1', TWEB_E2E: '1', TWEB_WIDGET_CANARY: String(CANARY_PORT), ...(!bundled && {TWEB_E2E_BUNDLED: '0'})},
+    reuseExistingServer: false,
+    timeout: 180_000
+  };
+  if(isBundled && process.env.TWEB_E2E_STATIC !== '0') {
+    // Only non-interactive `playwright test` coordinator processes queue and run globalSetup once;
+    // skip hashing in workers (TEST_WORKER_INDEX) and interactive modes (`test-server`, `--ui`, watch).
+    const warmHash = playwrightTestRun() && process.env.TEST_WORKER_INDEX === undefined ?
+      (findWarmE2eHash(__dirname, String(CANARY_PORT)) as string) :
+      '';
+    return {
+      args: [
+        'scripts/run-with-parent.mjs',
+        'scripts/e2e-static-server.mjs',
+        ...hostPortArgs,
+        ...(warmHash ? ['--warm-hash', warmHash] : [])
+      ],
+      ...commonOptions,
+      memoryMb: warmHash ? 512 : 4608
+    };
+  }
   return viteServer(
     'vite.popups-e2e.config.ts',
-    ['--host', '127.0.0.1', '--port', String(port), '--strictPort'],
+    [...hostPortArgs, '--strictPort'],
     {
-      url: `http://127.0.0.1:${port}/__e2e/ready`,
-      env: {TWEB_PREVIEW: '1', TWEB_E2E: '1', TWEB_WIDGET_CANARY: String(CANARY_PORT), ...(!bundled && {TWEB_E2E_BUNDLED: '0'})},
-      reuseExistingServer: false,
-      timeout: 180_000,
+      ...commonOptions,
       memoryMb: isBundled ? 5120 : 1536
     }
   );

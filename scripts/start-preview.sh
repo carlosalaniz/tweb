@@ -245,10 +245,42 @@ REG="$MAIN/tmp/previews"
 mkdir -p "$REG"
 LEASE_TTL=$((12 * 3600))
 
-kv() { awk -v k="$2" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$1" 2>/dev/null || true; }
+kv() {
+  local _line
+  [ -f "$1" ] || return 0
+  while IFS= read -r _line || [ -n "$_line" ]; do
+    case "$_line" in "$2"=*) printf '%s\n' "${_line#*=}"; return 0;; esac
+  done <"$1"
+  return 0
+}
+# One `ps` pass covers reg_sync + list/stop/prune instead of spawning `ps` per entry and lease.
+# Bash <4 (macOS /bin/bash 3.2) falls back to per-pid `ps`; cache is cleared before mutations and wait loops.
+PROC_START_CACHED=0
+if [ "${BASH_VERSINFO[0]:-0}" -ge 4 ]; then declare -A PROC_START_MAP=(); fi
+proc_cache_load() {
+  [ "${BASH_VERSINFO[0]:-0}" -ge 4 ] || return 0
+  PROC_START_MAP=()
+  local p d1 d2 d3 d4 d5
+  while read -r p d1 d2 d3 d4 d5; do
+    [[ "$p" =~ ^[0-9]+$ ]] && [ -n "$d5" ] && PROC_START_MAP[$p]="$d1 $d2 $d3 $d4 $d5"
+  done < <(LC_ALL=C TZ=UTC0 ps -eo pid=,lstart= 2>/dev/null || true)
+  # Only trust the bulk snapshot when our own PID parsed cleanly (handles BSD ps variants).
+  if [ -n "${PROC_START_MAP[$$]:-}" ]; then PROC_START_CACHED=1; else PROC_START_CACHED=0; fi
+}
+proc_cache_clear() { PROC_START_CACHED=0; }
 # In C and UTC: lstart follows TZ (and the locale, on macOS), and the --serve
 # half of --detach runs in tmux's environment rather than its caller's.
-proc_start() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//' || true; }
+proc_start() {
+  if [ "$PROC_START_CACHED" = 1 ]; then
+    if [ -n "${PROC_START_MAP[$1]+x}" ]; then
+      printf '%s\n' "${PROC_START_MAP[$1]}"
+      return 0
+    fi
+    # Dead PIDs short-circuit without spawning `ps`; newly spawned PIDs fall through to live `ps`.
+    [ -d /proc ] && [ ! -d "/proc/$1" ] && return 0
+  fi
+  LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//' || true
+}
 # alive, and the same process: the start time tells it from a later one that reused its pid
 proc_alive() { [ -n "$1" ] && [ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]; }
 # Read afresh every time: the --serve half of --detach takes the entry over from
@@ -262,7 +294,11 @@ proc_cwd() {
     true
 }
 tree_pids() { local c; echo "$1"; for c in $(pgrep -P "$1" 2>/dev/null || true); do tree_pids "$c"; done; }
-fmt_time() { date -d "@$1" '+%b %e %H:%M' 2>/dev/null || date -r "$1" '+%b %e %H:%M'; }
+if [ "${BASH_VERSINFO[0]:-0}" -ge 5 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 4 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 2 ]; }; then
+  fmt_time() { printf '%(%b %e %H:%M)T\n' "$1"; }
+else
+  fmt_time() { date -d "@$1" '+%b %e %H:%M' 2>/dev/null || date -r "$1" '+%b %e %H:%M'; }
+fi
 
 port_busy() {
   if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1
@@ -366,6 +402,7 @@ lease_alive() {
 }
 # $1 = entry dir, $2 = seconds the lease lasts without a renewal (0: while the holder runs)
 lease_take() {
+  proc_cache_clear
   local f="$1/leases/$HOLDER_KEY" now since exp=0
   now=$(date +%s); since=$(kv "$f" SINCE)
   [ "$2" = 0 ] || exp=$((now + $2))
@@ -412,6 +449,7 @@ print_holders() {
 }
 
 entry_write() {
+  proc_cache_clear
   mkdir -p "$1/leases"
   printf '%s\n' "PID=$$" "PSTART=$(proc_start $$)" "PORT=$PORT" "REPO=$REPO" "ID=$ID" "MODE=$MODE" \
     "NO_WORKER=$NO_WORKER" "MASTER=$MASTER_SEED" "STARTED=$(date '+%b %e %H:%M')" "LOG=$LOG_FILE" >"$1/meta.tmp"
@@ -450,6 +488,7 @@ adopt() {
   case "$rootargs" in *--no-worker*) nw=1;; esac
   m=$(printf '%s\n' "$rootargs" | sed -n 's/.*TWEB_MASTER_SEED=\([^ ;|&]*\).*/\1/p')
   case "$m" in '') ;; /*) master=$m;; *) master="$MAIN/tmp/$m";; esac
+  proc_cache_clear
   pst=$(proc_start "$root")
   d="$REG/$port"; mkdir -p "$d/leases"
   printf '%s\n' "PID=$root" "PSTART=$pst" "PORT=$port" "REPO=$cwd" "ID=$(sanitize "$id")" "MODE=$mode" \
@@ -467,6 +506,7 @@ read_epoch() {
 
 reg_sync() {
   local d f p exp prev now
+  proc_cache_load
   now=$(date +%s)
   for d in "$REG"/[0-9]*/; do
     d=${d%/}; [ -d "$d" ] || continue
@@ -520,6 +560,7 @@ stop_tree() {
 }
 
 stop_entry() {
+  proc_cache_clear
   local pid
   pid=$(kv "$1/meta" PID)
   # Remove meta before signalling so a foreground preview's EXIT trap does not deadlock on reg_lock we hold.
@@ -663,6 +704,7 @@ else
       say "it is still starting (minting or building) — waiting for it to answer${log:+, log: $log}"
       for i in $(seq 1 900); do
         port_open "$port" && break
+        proc_cache_clear
         entry_alive "$MATCH" || die "it died while starting${log:+ — see $log}"
         sleep 1
       done

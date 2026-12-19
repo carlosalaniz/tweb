@@ -14,6 +14,12 @@ const {frameBuildOptions, rendererBuildOptions, sandboxBuildOptions} =
 export const ISOLATION_POLICY = 'isolate-and-credentialless';
 const ISOLATE_QUERY = /[?&]isolate=1(&|$)/;
 
+export function widgetIsolationMiddleware(req, res, next) {
+  // Set before any later middleware can end the response (the preview's static index.html does).
+  if(ISOLATE_QUERY.test(req.url || '')) res.setHeader('Document-Isolation-Policy', ISOLATION_POLICY);
+  next();
+}
+
 /**
  * The popup suites' servers aim widget-sandbox's attack corpus, written for a canary on 127.0.0.1:9999, at their
  * checkout's canary (TWEB_WIDGET_CANARY, its port: playwright.popups.config.ts), so two checkouts' runs never share one.
@@ -124,11 +130,7 @@ export default function widgetSandboxPlugin(rootDir) {
       server.ws.send({type: 'full-reload'});
     },
     configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        // Set before any later middleware can end the response (the preview's static index.html does).
-        if(ISOLATE_QUERY.test(req.url || '')) res.setHeader('Document-Isolation-Policy', ISOLATION_POLICY);
-        next();
-      });
+      server.middlewares.use(widgetIsolationMiddleware);
     }
   }];
 }

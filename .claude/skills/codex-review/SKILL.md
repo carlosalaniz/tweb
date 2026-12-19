@@ -12,10 +12,14 @@ it, and this session checks what Codex found. Only when Codex is unavailable
 does this session review the change itself.
 
 The script runs two Codex passes at once. One is the review, which looks for
-bugs. The other checks only for duplicated code, which AGENTS.md's final review
-asks for and the review alone almost never reports. That means code the change
-adds that the repo already has, code the change writes twice, and old code it
-replaces but leaves in place.
+bugs (`xhigh` effort on round 1, `high` on round 2+ follow-up rounds by default;
+`CODEX_REVIEW_EFFORT` overrides all passes). The other checks only for duplicated
+code (`high` effort by default), which AGENTS.md's final review asks for and the
+review alone almost never reports. When `tmp/.tsbuildinfo` exists, the script
+pre-seeds a relocated writable copy at `$TMPDIR/tsbuildinfo` so Codex can run
+`tsc --noEmit --tsBuildInfoFile "$TMPDIR/tsbuildinfo"` incrementally. That means
+code the change adds that the repo already has, code the change writes twice,
+and old code it replaces but leaves in place.
 
 The duplicate check runs once per change, in its first round. Duplicated code
 comes with the code a change adds. The later rounds look at fixes, and the

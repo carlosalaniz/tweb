@@ -1,6 +1,7 @@
 // Exits with its parent so a SIGKILLed test runner or preview server cannot orphan a child process.
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {processAlive} from './lock-utils.mjs';
 
 const explicitParent = Number(process.env.TWEB_PARENT_PID);
 const expectedParent = explicitParent > 0 ? explicitParent : process.ppid;
@@ -9,12 +10,7 @@ const parentAlive = () => {
     if(process.ppid !== expectedParent) return false;
     return explicitParent > 0 || expectedParent > 1;
   }
-  try {
-    process.kill(expectedParent, 0);
-    return true;
-  } catch(err) {
-    return err?.code === 'EPERM';
-  }
+  return processAlive(expectedParent);
 };
 if(!parentAlive()) process.exit(0);
 

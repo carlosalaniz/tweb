@@ -213,7 +213,7 @@ function fillChatInputEditorTestDataFromQuery(
   }, 10_000);
 }
 
-if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
+if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) {
   exposeChatInputEditorTestDataHelper(window);
 }
 
@@ -1943,7 +1943,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
 
     this.syncMode(false);
     this.unregister = registerChatInputEditor(input, this);
-    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
+    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) {
       const appWindow = input.ownerDocument.defaultView;
       if(appWindow) {
         exposeChatInputEditorTestDataHelper(appWindow);

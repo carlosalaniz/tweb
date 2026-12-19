@@ -1,8 +1,10 @@
 // The Playwright suites' server: the dev server minus hot reload and file watching, so an edit during a run does not full-reload the page under a half-done test.
-import {existsSync, readdirSync, readFileSync, statSync} from 'fs';
+import {existsSync, readdirSync, statSync} from 'fs';
 import {resolve} from 'path';
 import {normalizePath, type Plugin, type UserConfig} from 'vite';
 import baseConfig from './vite.config';
+// @ts-ignore — plain node helper shared with the cached static E2E server
+import {namedE2eModules} from './scripts/e2e-hash.mjs';
 
 // Nothing the server gives out changes during a run, so every module is cached for it instead of answering `no-cache`:
 // a worker's later pages boot from the browser cache rather than revalidating each module.
@@ -27,22 +29,13 @@ export const cacheModulesForTheRun: Plugin = {
  * a map of every module split the bundle into ~1650 chunks.
  */
 const E2E_IMPORT = 'virtual:e2e-import';
-function namedModules() {
-  const named = new Set<string>();
-  const dir = resolve(__dirname, 'e2e');
-  for(const file of readdirSync(dir).filter((name) => name.endsWith('.ts'))) {
-    const source = readFileSync(resolve(dir, file), 'utf8');
-    for(const [, path] of source.matchAll(/['"`](\/(?:src|e2e\/fixtures)\/[\w./-]+\.(?:tsx?|scss))['"`]/g)) named.add(path);
-  }
-  return [...named].filter((path) => existsSync(resolve(__dirname, path.slice(1)))).sort();
-}
 
 export const e2eImport: Plugin = (() => {
   let bundled = false;
   return {
     name: 'e2e-import',
     configResolved(config) {
-      bundled = !!config.experimental?.bundledDev;
+      bundled = !!config.experimental?.bundledDev || config.command === 'build';
     },
     transformIndexHtml() {
       if(!bundled) return [{tag: 'script', children: 'window.e2eImport = (path) => import(path);', injectTo: 'head-prepend'}];
@@ -52,7 +45,7 @@ export const e2eImport: Plugin = (() => {
     },
     load(id) {
       if(id !== '\0' + E2E_IMPORT) return;
-      const modules = namedModules().map((path) => `  ${JSON.stringify(path)}: () => import(${JSON.stringify(path)})`);
+      const modules = (namedE2eModules(__dirname) as string[]).map((path) => `  ${JSON.stringify(path)}: () => import(${JSON.stringify(path)})`);
       return `const modules = {\n${modules.join(',\n')}\n};
 window.e2eImport = (path) => modules[path] ? modules[path]() :
   Promise.reject(new Error('e2eImport: ' + path + ' is named nowhere in e2e/ as a whole path, so the bundle has no import of it'));

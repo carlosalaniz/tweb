@@ -37,8 +37,10 @@
 #
 # The models are tried in order until one answers: CODEX_REVIEW_MODELS (by default
 # astra 6.3, then sol 6.2 if it does not answer, named where the variable is read
-# below; CODEX_REVIEW_MODELS=gpt-6.2-sol when the user asks for sol),
-# each at CODEX_REVIEW_EFFORT (default xhigh), each attempt for at most
+# below; CODEX_REVIEW_MODELS=gpt-6.2-sol when the user asks for sol).
+# Reasoning effort defaults to xhigh on round 1 review and high on round 2+ follow-up
+# rounds (CODEX_REVIEW_FOLLOWUP_EFFORT) and the duplicates pass (CODEX_REVIEW_DUPS_EFFORT);
+# setting CODEX_REVIEW_EFFORT overrides all passes. Each attempt runs for at most
 # CODEX_REVIEW_TIMEOUT minutes (default 20).
 #
 # --fast runs them in Codex's fast mode (the "priority" service tier), which spends
@@ -267,12 +269,22 @@ failure() {
 }
 
 read -r -a models <<< "${CODEX_REVIEW_MODELS:-gpt-6.3-astra gpt-6.2-sol}"
-effort=${CODEX_REVIEW_EFFORT:-xhigh}
+if [ -n "${CODEX_REVIEW_EFFORT:-}" ]; then
+  review_effort=$CODEX_REVIEW_EFFORT
+  dups_effort=$CODEX_REVIEW_EFFORT
+else
+  if [ "${round:-1}" -gt 1 ]; then
+    review_effort=${CODEX_REVIEW_FOLLOWUP_EFFORT:-high}
+  else
+    review_effort=xhigh
+  fi
+  dups_effort=${CODEX_REVIEW_DUPS_EFFORT:-high}
+fi
 minutes=${CODEX_REVIEW_TIMEOUT:-20}
 limit=()
 command -v timeout >/dev/null && limit=(timeout "${minutes}m")
-tier=() how=$effort
-if [ "$fast" = 1 ]; then tier=(-c 'service_tier="priority"'); how="$effort, fast"; fi
+tier=()
+if [ "$fast" = 1 ]; then tier=(-c 'service_tier="priority"'); fi
 # Codex's sandbox reads everything and writes nowhere but a temp dir of the run's own, gone with it, so that the tests
 # it runs to check a finding run: in a sandbox with nowhere to write every vitest it started failed (the forks pool
 # hands the modules to its workers through files in the temp dir), and it spent steps on ways around that. Codex
@@ -325,8 +337,12 @@ EOF
 [ $duplicates = 0 ] || printf '%s\n' "${duplicates_prompt//@SHA@/$sha}" > "$OUT/duplicates-prompt.md"
 
 run_pass() {
-  local pass=$1 dir=$scratch/$1 how=$how failures=() model log task input code reason subreason
+  local pass=$1 dir=$scratch/$1 pass_effort=$2 how=$2 failures=() model log task input code reason subreason
+  if [ "$fast" = 1 ]; then how="$pass_effort, fast"; fi
   mkdir "$dir" || { printf '%s\n' failed "cannot create $dir" > "$OUT/$pass.status"; return; }
+  if [ "$pass" = review ] && [ -f "$ROOT/tmp/.tsbuildinfo" ]; then
+    node "$SCRIPT_DIR/codex-review-history.mjs" relocate-tsbuildinfo "$ROOT/tmp/.tsbuildinfo" "$dir/tsbuildinfo" 2>/dev/null || true
+  fi
   # AGENTS.md is larger than Codex's default 32 KiB budget, past which it drops the rest
   local sandbox=(-c 'project_doc_max_bytes=262144' -c 'default_permissions="tweb_review"' -c "permissions.tweb_review.filesystem={\":root\"=\"read\", \"$dir\"=\"write\"}")
   for model in "${models[@]}"; do
@@ -340,14 +356,14 @@ run_pass() {
         task=(--json -o "$log.md" -) input=$OUT/duplicates-prompt.md;;
     esac
     TMPDIR=$dir pnpm_config_verify_deps_before_run=false \
-    "${limit[@]}" codex exec -m "$model" -c "model_reasoning_effort=\"$effort\"" "${tier[@]}" "${sandbox[@]}" --ephemeral \
+    "${limit[@]}" codex exec -m "$model" -c "model_reasoning_effort=\"$pass_effort\"" "${tier[@]}" "${sandbox[@]}" --ephemeral \
       "${task[@]}" > "$log.jsonl" 2> "$log.stderr" < "$input"
     code=$?
     if [ $code -eq 0 ] && grep -q '"type":"turn.completed"' "$log.jsonl" && [ -s "$log.md" ]; then
       cp "$log.md" "$OUT/$pass.md"
       if [ "$fast" = 1 ] && grep -q 'is not advertised as supported' "$log.jsonl"; then
         say "$model does not offer fast mode: it ran at normal speed"
-        how=$effort
+        how=$pass_effort
       fi
       printf '%s\n' ok "$model" "$how" > "$OUT/$pass.status"
       return
@@ -368,8 +384,8 @@ run_pass() {
   printf '%s\n' failed "${failures[@]}" > "$OUT/$pass.status"
 }
 
-run_pass review &
-if [ $duplicates = 1 ]; then run_pass duplicates & fi
+run_pass review "$review_effort" &
+if [ $duplicates = 1 ]; then run_pass duplicates "$dups_effort" & fi
 wait
 
 read_status() {
