@@ -1,3 +1,4 @@
+// @vitest-environment node
 /*
  * Emoji commit-reveal tests. Simulates two participants exchanging their
  * commits + reveals and verifies they reach the same emoji_hash.

@@ -23,8 +23,6 @@ import {fileURLToPath} from 'url';
 
 // CommonJS, which a config evaluated as an ES module (`--configLoader runner`) cannot import
 const require = createRequire(import.meta.url);
-const {watchLangFile} = require('./watch-lang.js') as typeof import('./watch-lang.js');
-const {watchScssTypes} = require('./scss-types.js') as typeof import('./scss-types.js');
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const certsDir = path.join(rootDir, 'certs');
@@ -39,6 +37,7 @@ if(existsSync(NODE_MODULES_PATH)) {
 }
 
 const isDEV = process.env.NODE_ENV === 'development';
+const isVITEST = !!process.env.VITEST;
 const generateDevCssModuleScopedName = (name: string, filename: string) => {
   const relativePath = path.relative(rootDir, filename).split(path.sep).join('/');
   const fileHash = createHash('sha1').update(relativePath).digest('hex').slice(0, 10);
@@ -56,13 +55,15 @@ if(isDEV) {
 
   // A Playwright suite's server (TWEB_E2E) only serves the tree: the lang watcher would rewrite files under the run.
   if(!process.env.TWEB_E2E) {
+    const {watchLangFile} = require('./watch-lang.js') as typeof import('./watch-lang.js');
+    const {watchScssTypes} = require('./scss-types.js') as typeof import('./scss-types.js');
     watchLangFile();
     // the generated `*.module.d.scss.ts` is kept in step here, or the editor reports a renamed class as missing
     watchScssTypes();
   }
 }
 
-const handlebarsPlugin = handlebars({
+const handlebarsPlugin = isVITEST ? undefined : handlebars({
   context: {
     title: 'Telegram Web',
     description: 'Telegram is a cloud-based mobile and desktop messaging app with a focus on security and speed.',
@@ -404,19 +405,19 @@ const MODULE_PRELOAD_LIMIT = 100;
 
 export default defineConfig({
   plugins: [
-    process.env.VITEST || process.env.TWEB_PREVIEW ? undefined : devChecks(rootDir),
-    process.env.VITEST ? undefined : settingsSearchPlugin(),
-    watchTransformCache(),
-    hotReloadPlugin(),
+    isVITEST || process.env.TWEB_PREVIEW ? undefined : devChecks(rootDir),
+    isVITEST ? undefined : settingsSearchPlugin(),
+    isVITEST ? undefined : watchTransformCache(),
+    isVITEST ? undefined : hotReloadPlugin(),
     solidPlugin(),
     widgetSandboxPlugin(rootDir),
     handlebarsPlugin as any,
-    inlineScriptsPlugin(rootDir),
-    compileHintsPlugin(),
-    preloadHelperCssWaitPlugin(),
-    bootChunkPlugin(),
-    pdfjsLicensesPlugin(),
-    USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,
+    isVITEST ? undefined : inlineScriptsPlugin(rootDir),
+    isVITEST ? undefined : compileHintsPlugin(),
+    isVITEST ? undefined : preloadHelperCssWaitPlugin(),
+    isVITEST ? undefined : bootChunkPlugin(),
+    isVITEST ? undefined : pdfjsLicensesPlugin(),
+    !isVITEST && USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,
     // the treemap (stats.html) adds build time and a ~1.3MB file the dep scan would glob: only with ANALYZE=1
     process.env.ANALYZE ? import('rollup-plugin-visualizer').then(({visualizer}) => visualizer({
       gzipSize: true,
@@ -490,7 +491,7 @@ export default defineConfig({
     // a build makes the workers with these alone: the engine worker's QuickJS is this checkout's, and the workers import the sandbox bundle themselves
     plugins: () => [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir), workerCodeCachePlugin()]
   },
-  css: {
+  css: isVITEST ? {} : {
     devSourcemap: true,
     // Vite's default CSS Modules name hashes the whole stylesheet and its line numbers: every SCSS edit would rename all classes while imperative DOM kept the old names.
     modules: isDEV ? {

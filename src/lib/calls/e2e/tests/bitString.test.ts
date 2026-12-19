@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {describe, it, expect} from 'vitest';
 import {BitString} from '../bitString';
 import {TLReader, TLWriter} from '../tl';

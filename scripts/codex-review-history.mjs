@@ -261,6 +261,7 @@ function runCli(argv) {
     const outName = path.basename(outDir);
     const priorRounds = loadPriorRounds(reviewsDir, currentMeta, outName);
     const gate = evaluateGate(priorRounds, currentMeta);
+    currentMeta.round = gate.round;
 
     if(priorRounds.length > 0) {
       process.stderr.write(formatTrendTable(priorRounds, currentMeta, gate) + '\n');

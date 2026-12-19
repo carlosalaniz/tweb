@@ -2,7 +2,7 @@
 name: codex-review
 description: "Code review by Codex (GPT) instead of reviewing your own change: hand the change and what it is for to `scripts/codex-review.sh` (Codex at xhigh effort), check every finding against the code, then fix or report it. Review in this session only when Codex is unavailable. Use whenever a code review is asked for — \"сделай ревью\", \"проверь изменения\", \"ревью и поправь\", \"review this\", \"review before committing\" — unless the request names another reviewer."
 user-invocable: true
-argument-hint: "[--fast] [--no-duplicates] [--continue] [--about <text>] [--since <sha>] [--commit <sha> | --base <branch> | --paths <path>... | --patch <file>]"
+argument-hint: "[--fast] [--duplicates | --no-duplicates] [--continue] [--about <text>] [--since <sha>] [--commit <sha> | --base <branch> | --paths <path>... | --patch <file>]"
 ---
 
 # /codex-review — Codex reviews, this session checks
@@ -20,9 +20,9 @@ replaces but leaves in place.
 The duplicate check runs once per change, in its first round. Duplicated code
 comes with the code a change adds. The later rounds look at fixes, and the
 round after a fix reviews it, a duplicate's removal included. From round 2 on,
-pass `--no-duplicates`. A new review of a change this session has already
-checked for duplicates passes it too, unless the change has gained more than
-fixes since then.
+`scripts/codex-review.sh` skips the duplicate check automatically (pass
+`--duplicates` if the change gained substantial new code, or `--no-duplicates`
+on round 1 if already checked).
 
 ## 1. Pick what to review: your own change, nothing else
 
@@ -62,7 +62,9 @@ tests that cover what changed so a broken test or mock never reaches Codex as a
 `[P1]`: find every test file in `src/tests/` referencing the edited modules or
 methods with `grep` and run them with `node_modules/.bin/vitest run <files>`
 (never `vitest related`, which transforms the whole test tree), plus
-`tsc --noEmit` when types changed.
+`node_modules/.bin/tsc --noEmit` when types changed (direct binary — `tsconfig.json`
+caches incrementally in `tmp/.tsbuildinfo`; avoid `pnpm exec tsc` / `pnpm run typecheck`
+unless `*.module.scss` changed).
 
 ```bash
 bash scripts/codex-review.sh --about "Show the chat's unread count on its avatar in every folder.
@@ -75,9 +77,12 @@ purpose. Forum topics are left as they are." --paths src/components/foo.tsx src/
 - **Disable the sandbox for this command.** In Claude Code that is
   `dangerouslyDisableSandbox: true`. Codex needs its network and `~/.codex`, and
   it runs in a sandbox of its own, which writes nowhere but a temp dir.
-- **Run it in the background and wait for it to finish.** An xhigh review of a
-  few hundred lines takes 5–10 minutes, and the script stops each model after 20.
-  Both passes run at the same time, so the wait is as long as the slower one.
+- **Run it in the background and wait for the completion notification.** An xhigh
+  review of a few hundred lines takes 5–10 minutes, and the script stops each
+  model after 20. Both passes run at the same time, so the wait is as long as the
+  slower one. **Never** detach the script with `nohup ... &` / `tmux` and sit in
+  a `sleep N` or `while ... sleep` polling loop — run it directly so the harness
+  backgrounds it and wakes the session the second it finishes.
 - Do not start a second review of the same change while one runs.
 - **The model is astra 6.3** (`gpt-6.3-astra`), the script's default. Only when
   the user names sol 6.2 for the review, run it with

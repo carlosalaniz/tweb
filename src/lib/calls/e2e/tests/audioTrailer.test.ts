@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {beforeAll, describe, expect, it} from 'vitest';
 import {appendAudioTrailer, stripAudioTrailer} from '../audioTrailer';
 import {E2eCall} from '../call';

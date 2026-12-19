@@ -1,26 +1,14 @@
 // @vitest-environment node
 import {execFileSync, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import {afterEach, describe, expect, it} from 'vitest';
+import {describe, expect, it} from 'vitest';
 // @ts-ignore — plain node helper
 import {countFindings, evaluateGate, formatFindings, formatPostRunSummary, isTestPath, loadPriorRounds, parseNumstatZ} from '../../scripts/codex-review-history.mjs';
+import {useTempDir} from './helpers/tempDir';
 
 const SCRIPT = path.resolve(__dirname, '../../scripts/codex-review.sh');
-const tempDirs: string[] = [];
-
-function makeTempDir(prefix: string) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
-
-afterEach(() => {
-  while(tempDirs.length) {
-    fs.rmSync(tempDirs.pop()!, {recursive: true, force: true});
-  }
-});
+const makeTempDir = useTempDir();
 
 describe('codex-review-history helpers', () => {
   it('classifies test paths vs prod paths', () => {
@@ -214,6 +202,8 @@ describe('codex-review-history helpers', () => {
 });
 
 describe('codex-review.sh review gate integration', () => {
+  const makeLines = (n: number, prefix = 'x') => Array.from({length: n}, (_, i) => `export const ${prefix}${i} = ${i};`).join('\n') + '\n';
+
   function setupFakeRepo() {
     const repo = makeTempDir('codex-repo-');
     const fakeBin = makeTempDir('codex-bin-');
@@ -256,31 +246,32 @@ describe('codex-review.sh review gate integration', () => {
       }
     });
 
-    return {repo, callsLog, runReview};
+    const callCount = () => fs.existsSync(callsLog) ? fs.readFileSync(callsLog, 'utf8').trim().split('\n').filter(Boolean).length : 0;
+
+    return {repo, callCount, runReview};
   }
 
   it('blocks bloated round 2 with exit 5, allows override with --continue, and isolates disjoint paths', () => {
-    const {repo, callsLog, runReview} = setupFakeRepo();
-    const lines = (n: number) => Array.from({length: n}, (_, i) => `export const x${i} = ${i};`).join('\n') + '\n';
+    const {repo, callCount, runReview} = setupFakeRepo();
 
     // R1: +100 prod lines in src/a.ts
-    fs.writeFileSync(path.join(repo, 'src/a.ts'), lines(100));
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(100));
     const r1 = runReview(['--no-duplicates', '--about', 'test fix', '--paths', 'src/a.ts']);
     expect(r1.status).toBe(0);
     expect(r1.stdout).toContain('Review summary (R1): prod +100/-1, tests +0/-0 -> 1 finding (1 P2)');
 
     // R2: bloat src/a.ts to +250 lines -> gate stops with exit 5 without invoking codex
-    fs.writeFileSync(path.join(repo, 'src/a.ts'), lines(250));
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(250));
     const r2Blocked = runReview(['--no-duplicates', '--about', 'test fix', '--paths', 'src/a.ts']);
     expect(r2Blocked.status).toBe(5);
     expect(r2Blocked.stderr).toContain('STOP (review gate)');
     expect(r2Blocked.stderr).toContain('prod diff grew from +100 (R1) to +250 (2.5x, +150 lines)');
-    expect(fs.readFileSync(callsLog, 'utf8').trim().split('\n')).toHaveLength(1);
+    expect(callCount()).toBe(1);
     // Unused output dir was cleaned up on exit 5
     expect(fs.readdirSync(path.join(repo, 'tmp/codex-review'))).toHaveLength(1);
 
     // Disjoint change on src/b.ts starts cleanly at R1 (not affected by src/a.ts)
-    fs.writeFileSync(path.join(repo, 'src/b.ts'), lines(20));
+    fs.writeFileSync(path.join(repo, 'src/b.ts'), makeLines(20));
     const disjoint = runReview(['--no-duplicates', '--about', 'other task', '--paths', 'src/b.ts']);
     expect(disjoint.status).toBe(0);
     expect(disjoint.stdout).toContain('Review summary (R1): prod +20/-1, tests +0/-0 -> 1 finding (1 P2)');
@@ -290,5 +281,29 @@ describe('codex-review.sh review gate integration', () => {
     expect(r2Allowed.status).toBe(0);
     expect(r2Allowed.stderr).toContain('review gate overridden (--continue)');
     expect(r2Allowed.stdout).toContain('Review trend: R1(1) -> R2(1) | prod +100 -> +250 (2.5x)');
+  });
+
+  it('runs duplicates automatically on R1, skips them on R2+, and honours --duplicates override', () => {
+    const {repo, callCount, runReview} = setupFakeRepo();
+
+    // R1 without flags: runs both review and duplicates (2 codex calls)
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(20, 'y'));
+    const r1 = runReview(['--about', 'small fix', '--paths', 'src/a.ts']);
+    expect(r1.status).toBe(0);
+    expect(callCount()).toBe(2);
+
+    // R2 without flags: skips duplicates automatically (only 1 codex call, total 3)
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(25, 'y'));
+    const r2 = runReview(['--about', 'small fix', '--paths', 'src/a.ts']);
+    expect(r2.status).toBe(0);
+    expect(r2.stderr).toContain('round 2 (>1): skipping duplicates pass');
+    expect(callCount()).toBe(3);
+
+    // R3 with explicit --duplicates: runs both passes (2 codex calls, total 5)
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(26, 'y'));
+    const r3 = runReview(['--duplicates', '--about', 'small fix', '--paths', 'src/a.ts']);
+    expect(r3.status).toBe(0);
+    expect(r3.stderr).not.toContain('skipping duplicates pass');
+    expect(callCount()).toBe(5);
   });
 });

@@ -36,6 +36,7 @@
 #   bash scripts/start-preview.sh --share [--checkout <dir>] [--detach] [--label <words>] [--port <port>]
 #   bash scripts/start-preview.sh --list
 #   bash scripts/start-preview.sh --stop [--port <port>] [--force]
+#   bash scripts/start-preview.sh --prune [hours]
 #
 # Mobile browsers can drop the HMR socket when backgrounded, and Vite reloads the tab on reconnect.
 # The default is the Vite DEV SERVER (hot reload) — and it answers a request
@@ -77,6 +78,9 @@
 #   --stop        drop your lease — on --port, or on every preview you hold —
 #                 and stop each preview nobody else holds. --force stops it
 #                 whoever holds it: a human's call, never an agent's.
+#   --prune [h]   stop unheld previews (never :9001) whose metadata, leases and
+#                 built bundle have seen no activity for at least h hours
+#                 (default 24; 0 stops every currently unheld non-9001 preview).
 #   --id          preview identity; the auth is cached per id.
 #                 Default: the current worktree directory name. Without --id any
 #                 preview of this checkout on the same master seed is reused;
@@ -132,7 +136,7 @@ REPO="$(pwd -P)"
 say() { echo "[start-preview] $*"; }
 die() { echo "[start-preview] $*" >&2; exit 1; }
 
-ACTION=start; DETACH=0; SERVE=0; FORCE=0; LABEL_GIVEN=0
+ACTION=start; DETACH=0; SERVE=0; FORCE=0; LABEL_GIVEN=0; PRUNE_HOURS=24
 ID=""; PORT=""; REMINT=0; NO_WORKER=0; WATCH=0; ASK_HMR=0; ASK_STATIC=0; BUNDLED=0; SHARE=0; CHECKOUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -150,6 +154,10 @@ while [ $# -gt 0 ]; do
     --detach) DETACH=1; shift;;
     --list) ACTION=list; shift;;
     --stop) ACTION=stop; shift;;
+    --prune)
+      ACTION=prune; shift
+      if [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then PRUNE_HOURS=$((10#$1)); shift; fi
+      ;;
     --force) FORCE=1; shift;;
     --serve) SERVE=1; shift;;
     *) die "unknown arg: $1";;
@@ -310,7 +318,11 @@ cleanup() {
   set +e
   [ "$MINT_LOCKED" = 1 ] && rmdir "$MINT_LOCK" 2>/dev/null
   [ -n "$BUILD_PID" ] && kill "$BUILD_PID" 2>/dev/null
-  [ -n "$OWN_LEASE" ] && rm -f "$OWN_LEASE"
+  if [ -n "$OWN_LEASE" ] && [ -f "$OWN_LEASE" ]; then
+    local _d=${OWN_LEASE%/leases/*}
+    [ -d "$_d" ] && printf '%s\n' "$(date +%s)" >"$_d/last-held" 2>/dev/null
+    rm -f "$OWN_LEASE"
+  fi
   if [ -n "$OWN_ENTRY" ] && [ "$(kv "$OWN_ENTRY/meta" PID)" = "$$" ]; then
     [ "$LOCKED" = 1 ] || reg_lock
     [ "$(kv "$OWN_ENTRY/meta" PID)" = "$$" ] && rm -rf "$OWN_ENTRY"
@@ -447,13 +459,26 @@ adopt() {
     "SINCE=$(date +%s)" "EXPIRES=0" >"$d/leases/pid-$root"
 }
 
+read_epoch() {
+  local v
+  v=$(cat "$1" 2>/dev/null || echo 0)
+  [[ "$v" =~ ^[0-9]+$ ]] && echo "$v" || echo 0
+}
+
 reg_sync() {
-  local d f p
+  local d f p exp prev now
+  now=$(date +%s)
   for d in "$REG"/[0-9]*/; do
     d=${d%/}; [ -d "$d" ] || continue
     if ! entry_alive "$d"; then rm -rf "$d"; continue; fi
     for f in "$d"/leases/*; do
-      [ -f "$f" ] && ! lease_alive "$f" && rm -f "$f"
+      [ -f "$f" ] && ! lease_alive "$f" || continue
+      exp=$(kv "$f" EXPIRES)
+      # Record when the last lease actually lapsed so --prune does not reset idle age when reg_sync removes the file.
+      if [ -z "$exp" ] || [ "$exp" = 0 ] || [ "$exp" -gt "$now" ]; then exp=$now; fi
+      prev=$(read_epoch "$d/last-held")
+      [ "$exp" -le "$prev" ] || printf '%s\n' "$exp" >"$d/last-held"
+      rm -f "$f"
     done
   done
   for p in $(listening_ports); do
@@ -492,6 +517,15 @@ stop_tree() {
   done
   # shellcheck disable=SC2086
   kill -KILL $alive 2>/dev/null || true
+}
+
+stop_entry() {
+  local pid
+  pid=$(kv "$1/meta" PID)
+  # Remove meta before signalling so a foreground preview's EXIT trap does not deadlock on reg_lock we hold.
+  rm -f "$1/meta"
+  stop_tree "$pid"
+  rm -rf "$1"
 }
 
 if [ "$ACTION" = list ]; then
@@ -541,12 +575,48 @@ if [ "$ACTION" = stop ]; then
     fi
     # Still under the lock: until the port is free, a concurrent run must not
     # adopt the dying server again and hand it out.
-    stop_tree "$(kv "$d/meta" PID)"
-    rm -rf "$d"
+    stop_entry "$d"
     say ":$port stopped"
   done
   reg_unlock
   exit "$RC"
+fi
+
+if [ "$ACTION" = prune ]; then
+  [ -z "$PORT" ] || die "--prune does not take --port (use --stop --port $PORT)"
+  mtime_epoch() { stat -c '%Y' "$1" 2>/dev/null || stat -f '%m' "$1" 2>/dev/null || echo 0; }
+  reg_lock; reg_sync
+  now=$(date +%s)
+  cutoff=$((PRUNE_HOURS * 3600))
+  pruned=0
+  for d in "$REG"/[0-9]*/; do
+    d=${d%/}; [ -f "$d/meta" ] || continue
+    port=$(kv "$d/meta" PORT)
+    [ "$port" != "$MAIN_PORT" ] || continue
+    # --share serves an external link with vite.share.config.ts (no activity tracker): stop explicitly via --stop.
+    [ "$(kv "$d/meta" MODE)" != share ] || continue
+    [ -z "$(holders "$d")" ] || continue
+    latest=$(mtime_epoch "$d/meta")
+    for ts in "$(read_epoch "$d/last-held")" "$(read_epoch "$d/last-used")"; do
+      [ "$ts" -le "$latest" ] || latest=$ts
+    done
+    repo=$(kv "$d/meta" REPO)
+    id=$(kv "$d/meta" ID)
+    for probe in "$repo/tmp/preview-dist/$id/.builds"/*.open "$repo/tmp/preview-dist/$id/.builds"/*.kept; do
+      [ -e "$probe" ] || continue
+      m=$(mtime_epoch "$probe")
+      [ "$m" -le "$latest" ] || latest=$m
+    done
+    idle=$((now - latest))
+    if [ "$idle" -ge "$cutoff" ]; then
+      stop_entry "$d"
+      say ":$port pruned (unheld, idle $((idle / 3600))h)"
+      pruned=$((pruned + 1))
+    fi
+  done
+  reg_unlock
+  [ "$pruned" -gt 0 ] || say "no unheld previews idle >= ${PRUNE_HOURS}h"
+  exit 0
 fi
 
 if [ "$LABEL_GIVEN" = 1 ]; then
@@ -661,6 +731,7 @@ else
     : >"$LOG_FILE"
     CMD=(env PATH="$PATH" TWEB_MASTER_SEED="$MASTER_SEED" TWEB_SECOND_SEED="$SECOND_SEED")
     [ -z "${TWEB_PREVIEW_REMOTE:-}" ] || CMD+=(TWEB_PREVIEW_REMOTE="$TWEB_PREVIEW_REMOTE")
+    [ -z "${TWEB_PREVIEW_BUILDER_IDLE_MS:-}" ] || CMD+=(TWEB_PREVIEW_BUILDER_IDLE_MS="$TWEB_PREVIEW_BUILDER_IDLE_MS")
     CMD+=(bash "$SCRIPT_REPO/scripts/start-preview.sh" --serve --id "$ID" --port "$PORT")
     [ "$SCRIPT_REPO" = "$REPO" ] || CMD+=(--checkout "$REPO")
     [ "$NO_WORKER" = 0 ] || CMD+=(--no-worker)

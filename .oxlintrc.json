@@ -30,9 +30,6 @@
       "specifier": "./scripts/oxlint/twebPlugin.mjs"
     }
   ],
-  "options": {
-    "typeAware": true
-  },
   "plugins": [
     "react",
     "unicorn",

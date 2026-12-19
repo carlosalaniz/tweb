@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {beforeAll, describe, it, expect} from 'vitest';
 import {
   ActiveEpoch,

@@ -31,9 +31,14 @@ pnpm install
 pnpm start          # Dev server on :8080
 pnpm build          # Production build → dist/
 pnpm test           # Run tests (Vitest)
-pnpm lint           # oxlint on the whole repo (config: .oxlintrc.json)
+pnpm lint           # Type-aware oxlint on the whole repo (config: .oxlintrc.json)
 pnpm lint:fix       # Same, with auto-fix
 ```
+
+For fast iterative checks (avoiding `pnpm` wrapper overhead and whole-program type-aware lint):
+- `node_modules/.bin/tsc --noEmit` — incremental via `tsconfig.json` (`tmp/.tsbuildinfo`); in a read-only checkout (such as a sandboxed review), pass `--incremental false` (or `--tsBuildInfoFile "$TMPDIR/tsbuildinfo"`).
+- `node_modules/.bin/oxlint <files>` — checks all syntax/style/a11y/custom rules in ~1 s without spawning `tsgolint`; add `--type-aware` at final check (which adds `typescript/return-await`).
+- `node_modules/.bin/vitest run <files>` — targeted unit tests (never `vitest related`, which transforms the whole test tree). Put `// @vitest-environment node` on line 1 of new pure-logic `.test.ts` files that do not use DOM APIs to skip ~2–3 s of jsdom boot per file.
 
 Debug query params: `?test=1` (test DCs), `?debug=1` (verbose logging), `?noSharedWorker=1` (disable shared worker), `?noPfs=1` (turns off Perfect Forward Secrecy — temporary auth keys, `src/lib/mtproto/tempAuthKeys.ts`; on by default), `?a11y=1` (the keyboard and screen-reader layer — see "Accessibility"; off by default), `?rtl=1` (lays the app out right to left in whatever language is loaded — see "Right-to-left"), `?memoryWatch=1` (keeps a memory history of the tab — see "Memory").
 
@@ -63,7 +68,8 @@ if it is not the port you asked for. The caller holds a lease on what it got —
 inside Claude Code the session does; an agent whose shell lives for one command
 sets `TWEB_PREVIEW_HOLDER=<its name>` — and `--stop` (on `--port`, or on
 everything you hold) drops yours and stops the server only when nobody else
-holds it; `--list` shows what runs and for whom.
+holds it; `--list` shows what runs and for whom; `--prune [hours]` (default 24)
+stops unheld non-9001 previews that have been idle that long.
 **Never stop a preview any other way** — not by pid, port, `pkill vite` or a tmux
 session: another session may be using it. A separate preview (another account,
 a clean origin) takes its own `--id`.
@@ -877,11 +883,20 @@ import {Message, Chat, User, InputPeer} from '@layer';
     (`networker`, transports, `apiManager`'s request path) for a single feature.
     Flag over-engineered review-driven bloat when you see it instead.
   - `scripts/codex-review.sh` tracks round history and prod-diff growth across
-    rounds on the same change, and stops with exit 5 when prod additions grow
+    rounds on the same change, skips the duplicates pass automatically on round
+    2+ (`--duplicates` forces it), and stops with exit 5 when prod additions grow
     ≥2× from round 1 (by ≥120 lines), findings fail to drop across 3 rounds, or
     the round cap is exceeded (3 for changes ≤150 prod lines in round 1, 5
     otherwise). Never bypass exit 5 with `--continue` on your own — report the
     printed trend to the user and ask.
+- **Never poll long commands with `nohup` / `sleep` loops.** Run slow commands
+  (`scripts/codex-review.sh`, Playwright suites, full `vitest`) directly and let
+  the harness background them and wake the session on completion — never detach
+  with `nohup ... &` / `tmux` and sit in `sleep N` or `while ... sleep` loops.
+  During iterations, invoke `node_modules/.bin/tsc --noEmit`,
+  `node_modules/.bin/oxlint <changed-files>` (add `--type-aware` before
+  committing), and `node_modules/.bin/vitest run <files>` directly instead of
+  `pnpm exec`, and batch independent read/grep calls in one turn.
 - **"Финализируй" (`/finalize`) means review, fix and commit.** It is the
   explicit request to commit that the rule under "What NOT to Do" waits for,
   and it covers only the change at hand: review it as above, fix what the review

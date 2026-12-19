@@ -1,3 +1,4 @@
+// @vitest-environment node
 // Skipped unless TDE2E_BENCH=1 (timings on a shared machine are too noisy to gate on):
 //   TDE2E_BENCH=1 pnpm exec vitest run src/lib/calls/e2e/tests/framePipeline.bench.test.ts
 

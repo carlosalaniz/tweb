@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {beforeAll, describe, it, expect} from 'vitest';
 import {applyBlock, BlockchainError, computeBlockHash, createInitialState} from '../blockchain';
 import {bytesToHex, ensureCryptoReady} from '../crypto';

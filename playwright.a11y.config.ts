@@ -15,7 +15,7 @@ export default defineConfig<{freshContext: boolean}>({
   workers: playwrightWorkers(process.env.A11Y_WORKERS ? Number(process.env.A11Y_WORKERS) : '75%'),
   testMatch: /accessibility(?:Keyboard|MediaEditor|Window|Stories|Contrast)?\.spec\.ts/,
   use: {...base.use, baseURL: `http://127.0.0.1:${PORT}/`},
-  webServer: appServer(PORT),
+  metadata: {deferredWebServers: [appServer(PORT)]},
   projects: [
     {name: 'chromium', use: {...devices['Desktop Chrome']}},
     {name: 'chromium-touch', testMatch: '**/accessibilityKeyboard.spec.ts', use: {...devices['Desktop Chrome'], hasTouch: true}},

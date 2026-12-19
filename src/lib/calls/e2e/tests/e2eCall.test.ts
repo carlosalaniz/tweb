@@ -1,3 +1,4 @@
+// @vitest-environment node
 import {beforeAll, describe, expect, it} from 'vitest';
 import {ActiveEpoch, E2eCall, CallError, ReplayState} from '../call';
 import {bytesToHex, ensureCryptoReady, sha256} from '../crypto';

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import aesjs from 'aes-js';
 import {describe, expect, it} from 'vitest';
 import {

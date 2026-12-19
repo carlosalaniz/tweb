@@ -102,6 +102,15 @@ const config: UserConfig = {
   cacheDir,
   optimizeDeps: optimizeDepsFor(cacheDir),
   plugins: [...baseConfig.plugins, e2eImport, bundleReady],
+  // No Playwright spec reads source maps; skip CSS dev sourcemaps and Vite helper sourcemaps.
+  build: {
+    ...baseConfig.build,
+    sourcemap: false
+  },
+  css: {
+    ...baseConfig.css,
+    devSourcemap: false
+  },
   server: {
     ...baseConfig.server,
     hmr: false,

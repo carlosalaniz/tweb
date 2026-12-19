@@ -4,6 +4,7 @@
  */
 
 const {spawn, spawnSync} = require('child_process');
+const path = require('path');
 
 const GLOB = 'src/**/*.module.scss';
 
@@ -33,13 +34,7 @@ const STDIO = ['ignore', 'inherit', 'pipe'];
 // config, `.env.local`, a config dependency). One watcher per process, or every restart leaves one more
 // `typed-scss-modules --watch` running until the server exits.
 const WATCHER_KEY = Symbol.for('tweb.watchScssTypes');
-
-// The CLI runs behind this prelude so the watcher leaves with the dev server even when the server is
-// killed outright (SIGKILL, the OOM killer): no 'exit' handler runs then, and it would live on as an
-// orphan. `require` keeps the CLI's own argv: `node -e … cli.js args` hands it [node, cli.js, ...args].
-const EXIT_WITH_PARENT = 'const parent = process.ppid;' +
-  'setInterval(() => process.ppid !== parent && process.exit(0), 5000).unref();' +
-  'require(process.argv[1]);';
+const RUN_WITH_PARENT = path.join(__dirname, 'scripts', 'run-with-parent.mjs');
 
 function forwardStderr(stderr) {
   let carry = '';
@@ -90,7 +85,10 @@ function watchScssTypes() {
 
   generateScssTypes();
 
-  const child = spawn(process.execPath, ['-e', EXIT_WITH_PARENT, bin, ...ARGS, '--watch', '--ignoreInitial'], {stdio: STDIO});
+  const child = spawn(process.execPath, [RUN_WITH_PARENT, bin, ...ARGS, '--watch', '--ignoreInitial'], {
+    stdio: STDIO,
+    env: {...process.env, TWEB_PARENT_PID: String(process.pid)}
+  });
   forwardStderr(child.stderr);
   const stop = () => child.kill();
   process.on('exit', stop);

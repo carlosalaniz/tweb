@@ -58,8 +58,8 @@ Follow `.claude/skills/codex-review/SKILL.md`, steps 1–5:
   the report, and note deliberate out-of-scope choices in `--about`.
 - Before sending any fix round back to Codex, run every unit test in `src/tests/`
   referencing the edited modules or methods (found via `grep`, never `vitest
-  related`) plus `tsc --noEmit` when types changed so a broken test or mock
-  never reaches Codex as a `[P1]`.
+  related`) plus `node_modules/.bin/tsc --noEmit` when types changed so a broken
+  test or mock never reaches Codex as a `[P1]`.
 - Review and fix in rounds, as step 6 of the codex-review skill says:
   - every round on the whole change, with fixes after each — never one on only
     the fixes since the round before (`--since`);
@@ -82,11 +82,12 @@ Follow `.claude/skills/codex-review/SKILL.md`, steps 1–5:
 
 Run what AGENTS.md's final review calls for, for what the change touches:
 
-- the test files that cover it;
-- `tsc` when types changed;
-- `pnpm lint` on the changed files;
-- a heavy suite only when it can observe the change. Run it in the background:
-  it waits its turn in the machine's queue.
+- the test files that cover it (`node_modules/.bin/vitest run <files>`);
+- `node_modules/.bin/tsc --noEmit` when types changed (`node scss-types.js` only if `*.module.scss` changed);
+- `node_modules/.bin/oxlint --type-aware <changed-files>` (during iterations, plain `node_modules/.bin/oxlint <changed-files>` checks all syntax/style/a11y rules in ~1 s without spawning `tsgolint`);
+- a heavy suite only when it can observe the change. Run it directly in the
+  background so the harness notifies on completion — never wrap it in
+  `nohup ... &` + `sleep` / `while` polling loops.
 
 Then act on the results:
 

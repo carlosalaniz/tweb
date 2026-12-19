@@ -11,6 +11,6 @@ export default defineConfig<{freshContext: boolean}>({
   workers: playwrightWorkers(process.env.FOCUS_WORKERS ? Number(process.env.FOCUS_WORKERS) : '75%'),
   // the bundle alone, on a port of its own: the popup suite's second server is for its hot-update spec
   use: {...popups.use, baseURL: `http://127.0.0.1:${e2ePort('focus')}/`},
-  webServer: appServer(e2ePort('focus')),
+  metadata: {deferredWebServers: [appServer(e2ePort('focus'))]},
   projects: [{name: 'chromium', use: {...devices['Desktop Chrome']}}]
 });

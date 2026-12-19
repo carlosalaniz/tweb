@@ -160,8 +160,9 @@ the user has been given a preview's URL, no agent drives that preview any more.
 3. A **fresh** agent gets the list: "check each against the code first; fix if it holds, otherwise say why not", plus
    tests to run, plus a browser re-check of every flow a fix changes the behaviour of (whoever found it), with the
    keyboard and focus where the flow has them (AGENTS.md "Verify the affected flow").
-4. Next round: full again, with `--no-duplicates` (the duplicate check belongs to the first round). Rounds run on the
-   whole change, never `--since`.
+4. Next round: full again (the script skips the duplicate check automatically on round 2+; pass `--duplicates` only if
+   substantial new code was added). Rounds run on the whole change, never `--since`. Never wrap `codex-review.sh` or
+   test suites in `nohup ... &` + `sleep` / `while` polling loops — let the harness background and notify on exit.
 5. Every ~3 rounds, tell the user the trend (findings per round and prod-diff
    growth). The loop ends once a round has no P1/P2 production fixes left — or,
    before `/finalize`, once a round brings only P3 nits or exotic synthetic edge
