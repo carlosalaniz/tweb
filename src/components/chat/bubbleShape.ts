@@ -1,5 +1,5 @@
 import {getAppWindow} from '@helpers/appWindow';
-import {boxHeight, boxWidth, centerX, centerY} from '@helpers/dom/boxGeometry';
+import {boxHeight, boxWidth, centerX, centerY, layOut} from '@helpers/dom/boxGeometry';
 import {getOutgoingMessageGradientColorAt, OutgoingMessageGradientPlace, readOutgoingMessageGradient} from '@helpers/outgoingMessageGradient';
 import styles from '@components/chat/bubbleShape.module.scss';
 
@@ -28,7 +28,7 @@ export const EASING_X = `cubic-bezier(${CURVE_X.join(', ')})`;
 export const EASING_Y = `cubic-bezier(${CURVE_Y.join(', ')})`;
 
 export const toBox = (rect: DOMRect | Box): Box => ({left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom});
-export {boxWidth, boxHeight, centerX, centerY};
+export {boxWidth, boxHeight, centerX, centerY, layOut};
 
 export const makeBox = (left: number, top: number, right: number, bottom: number): Box => ({
   left,
@@ -69,13 +69,6 @@ export function createAxes(part: HTMLElement): Axes {
   const wrapper = createPart(styles.part);
   wrapper.append(part);
   return {across: wrapper, part};
-}
-
-export function layOut(element: HTMLElement, box: Box) {
-  element.style.left = `${box.left}px`;
-  element.style.top = `${box.top}px`;
-  element.style.width = `${boxWidth(box)}px`;
-  element.style.height = `${boxHeight(box)}px`;
 }
 
 export function createTracks({x, y, duration}: Curves) {

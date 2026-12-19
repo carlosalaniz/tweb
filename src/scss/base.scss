@@ -1,6 +1,14 @@
 @use "sass:string";
 @use "shared" as *;
 
+// the one clock of mediaPeek and mediaViewer open/close: transitioned separately, transform runs on the
+// compositor and clip-path on the main thread, so the clip lags behind the picture
+@property --media-flight-progress {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 @mixin direction-vars($dir) {
   $start: left;
   $end: right;

@@ -1,0 +1,41 @@
+@use "../functions" as *;
+
+@mixin media-flight-frame {
+  --media-flight-rest: calc(1 - var(--media-flight-progress));
+  clip-path: inset(
+    calc(var(--edge-top, 0px) * var(--media-flight-rest))
+    calc(var(--edge-right, 0px) * var(--media-flight-rest))
+    calc(var(--edge-bottom, 0px) * var(--media-flight-rest))
+    calc(var(--edge-left, 0px) * var(--media-flight-rest))
+  );
+}
+
+@mixin media-flight-fade-mask {
+  --media-flight-fade-top: calc(var(--fade-top, 0px) * var(--media-flight-rest) - var(--fade-size, 0px) * var(--media-flight-progress));
+  mask-image: ground-fade-mask(var(--media-flight-fade-top), var(--fade-size, 0px));
+}
+
+@mixin media-flight-transform($with-rotation: false) {
+  $translate: translate(
+    calc(var(--origin-x, 0px) * var(--media-flight-rest) + var(--target-x, 0px) * var(--media-flight-progress)),
+    calc(var(--origin-y, 0px) * var(--media-flight-rest) + var(--target-y, 0px) * var(--media-flight-progress))
+  );
+  $scale: scale(calc(var(--origin-scale, 1) * var(--media-flight-rest) + var(--target-scale, 1) * var(--media-flight-progress)));
+  @if $with-rotation {
+    transform: $translate rotate(calc(var(--origin-rot, 0deg) * var(--media-flight-rest) + var(--target-rot, 0deg) * var(--media-flight-progress))) $scale;
+  } @else {
+    transform: $translate $scale;
+  }
+}
+
+@mixin media-flight-crop($target-radius: 0px) {
+  clip-path: inset(
+    calc(var(--crop-y, 0px) * var(--media-flight-rest))
+    calc(var(--crop-x, 0px) * var(--media-flight-rest))
+    round
+    calc(var(--radius-tl, 0px) * var(--media-flight-rest) + #{$target-radius} * var(--media-flight-progress))
+    calc(var(--radius-tr, 0px) * var(--media-flight-rest) + #{$target-radius} * var(--media-flight-progress))
+    calc(var(--radius-br, 0px) * var(--media-flight-rest) + #{$target-radius} * var(--media-flight-progress))
+    calc(var(--radius-bl, 0px) * var(--media-flight-rest) + #{$target-radius} * var(--media-flight-progress))
+  );
+}

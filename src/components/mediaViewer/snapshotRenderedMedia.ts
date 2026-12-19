@@ -24,16 +24,22 @@ export default function snapshotRenderedMedia(target: HTMLElement, {
   processCanvas?: (context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => void
 }): RenderedMedia {
   const queryFrom = target.matches(RENDERED_MEDIA_SELECTOR) ? target.parentElement : target;
-  const rendered = Array.from(queryFrom.querySelectorAll<RenderedMedia>(RENDERED_MEDIA_SELECTOR));
+  const rendered = queryFrom ? Array.from(queryFrom.querySelectorAll<RenderedMedia>(RENDERED_MEDIA_SELECTOR)) : [];
   // * a video that has a frame is drawn over its poster (`.media-video` sits above `.media-photo`), even
-  // * when the poster loaded later and came after it: its current frame, not the first one, is shown
+  // * when the poster loaded later and came after it: its current frame, not the first one, is shown;
+  // * while it has no frame yet, keep the poster even if the video element comes after it in the DOM
   const source = rendered.find((element) => element instanceof HTMLVideoElement && element.readyState >= element.HAVE_CURRENT_DATA) ||
+    rendered.filter((element) => !(element instanceof HTMLVideoElement)).pop() ||
     rendered.pop();
   if(!source) {
     return;
   }
 
   if(!alwaysCopy && source instanceof HTMLImageElement && !shouldSnapshotImage(source)) {
+    return source;
+  }
+
+  if(source instanceof HTMLVideoElement && source.readyState < source.HAVE_CURRENT_DATA) {
     return source;
   }
 
@@ -64,4 +70,26 @@ export function copyRenderedImage(image: HTMLImageElement) {
   const copy = new Image();
   copy.src = image.currentSrc || image.src;
   return copy;
+}
+
+export function copyUsableRenderedImage(image: HTMLImageElement, allowPending?: boolean): HTMLImageElement | undefined {
+  if(shouldSnapshotImage(image)) {
+    return;
+  }
+
+  const ready = allowPending ? !!(image.currentSrc || image.src) : image.complete && image.naturalWidth > 0;
+  return ready ? copyRenderedImage(image) : undefined;
+}
+
+export function cloneRenderedMediaSnapshot(
+  snapshot: RenderedMedia | undefined,
+  {allowConnectedCanvas, allowPendingImage}: {allowConnectedCanvas?: boolean, allowPendingImage?: boolean} = {}
+): HTMLImageElement | HTMLCanvasElement | undefined {
+  if(snapshot instanceof HTMLCanvasElement && (!snapshot.isConnected || allowConnectedCanvas)) {
+    return snapshot;
+  }
+
+  if(snapshot instanceof HTMLImageElement) {
+    return copyUsableRenderedImage(snapshot, allowPendingImage);
+  }
 }

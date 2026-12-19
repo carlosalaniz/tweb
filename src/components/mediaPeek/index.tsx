@@ -1,6 +1,6 @@
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
-import {Accessor, createRoot, createSignal, For, JSX, onCleanup, onMount, Setter, Show} from 'solid-js';
+import {Accessor, createRoot, createSignal, For, onCleanup, onMount, Setter, Show} from 'solid-js';
 import {Portal} from 'solid-js/web';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {getAppWindow, getOverlayRoot, onAppWindowChange} from '@helpers/appWindow';
@@ -13,7 +13,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import ListenerSetter from '@helpers/listenerSetter';
 import {MediaSize, makeMediaSize} from '@helpers/mediaSize';
-import getCoverCrop, {getCoverScale} from '@helpers/canvas/getCoverCrop';
+import {getCoverScale} from '@helpers/canvas/getCoverCrop';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import classNames from '@helpers/string/classNames';
 import windowSize from '@helpers/windowSize';
@@ -27,10 +27,8 @@ import rootScope from '@lib/rootScope';
 import animationIntersector, {AnimationItemGroup} from '@components/animationIntersector';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import renderMediaPeek, {MediaPeekPlayback} from '@components/mediaPeek/renderMedia';
-import {getMediaSourceClip} from '@components/mediaViewer/clipPath';
-import getEffectiveCornerRadii from '@components/mediaViewer/cornerRadii';
-import shouldSnapshotImage from '@components/mediaViewer/shouldSnapshotImage';
-import snapshotRenderedMedia, {copyRenderedImage} from '@components/mediaViewer/snapshotRenderedMedia';
+import {getMediaFlightOrigin, getMediaFlightStyle, MediaFlightOrigin} from '@components/mediaViewer/mediaFlight';
+import snapshotRenderedMedia, {cloneRenderedMediaSnapshot} from '@components/mediaViewer/snapshotRenderedMedia';
 import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {STICKER_EFFECT_MULTIPLIER} from '@components/wrappers/sticker';
 import styles from '@components/mediaPeek/mediaPeek.module.scss';
@@ -66,21 +64,13 @@ type Entry = {
   shift: number,
   clip: boolean,
   // * none when there is nothing to fly back to: it is put away where it is
-  origin: Accessor<EntryOrigin>,
-  setOrigin: Setter<EntryOrigin>,
+  origin: Accessor<MediaFlightOrigin>,
+  setOrigin: Setter<MediaFlightOrigin>,
   state: Accessor<EntryState>,
   setState: Setter<EntryState>,
   middlewareHelper: MiddlewareHelper,
   rendered: CancellablePromise<MediaPeekPlayback>,
   playback?: MediaPeekPlayback
-};
-
-type EntryOrigin = {
-  x: number,
-  y: number,
-  scale: number,
-  crop?: {x: number, y: number, radii: number[]},
-  edges?: ReturnType<typeof getMediaSourceClip>['insets']
 };
 
 const GROUP: AnimationItemGroup = 'MEDIA-PEEK';
@@ -181,76 +171,28 @@ function getMediaDimensions(media: MediaPeekSource['media']) {
 // scrolled out of view, or cut on both sides, there is nowhere to fly back to
 function getEntryOrigin(
   entry: Pick<Entry, 'originElement' | 'size' | 'clip'>,
-  {rect = entry.originElement.getBoundingClientRect(), closing}: {rect?: DOMRect, closing?: boolean} = {}
-): EntryOrigin {
-  const {originElement, size} = entry;
-  const {overflowElement, insets: edges, canCloseInto} = getMediaSourceClip(originElement, rect);
-  if(closing && overflowElement && !canCloseInto) {
-    return;
-  }
-
-  const x = rect.left + rect.width / 2 - windowSize.width / 2;
-  const y = rect.top + rect.height / 2 - windowSize.height / 2;
-  if(!entry.clip) {
-    return {x, y, scale: Math.min(rect.width / size.width, rect.height / size.height), edges};
-  }
-
-  const cover = getCoverCrop(size.width, size.height, rect.width, rect.height);
-  const {scale} = cover;
-  return {
-    x,
-    y,
-    scale,
-    crop: {
-      x: cover.x,
-      y: cover.y,
-      radii: getEffectiveCornerRadii(originElement, rect, overflowElement).map((radius) => radius / scale)
-    },
-    edges
-  };
-}
-
-function getOriginStyle(origin: EntryOrigin): JSX.CSSProperties {
-  if(!origin) {
-    return {};
-  }
-
-  const {crop, edges} = origin;
-  const [tl, tr, br, bl] = crop?.radii || [];
-  return {
-    '--origin-x': origin.x + 'px',
-    '--origin-y': origin.y + 'px',
-    '--origin-scale': '' + origin.scale,
-    ...(crop && {
-      '--crop-x': crop.x + 'px',
-      '--crop-y': crop.y + 'px',
-      '--radius-tl': tl + 'px',
-      '--radius-tr': tr + 'px',
-      '--radius-br': br + 'px',
-      '--radius-bl': bl + 'px'
-    }),
-    ...(edges && {
-      '--edge-top': edges.top + 'px',
-      '--edge-right': edges.right + 'px',
-      '--edge-bottom': edges.bottom + 'px',
-      '--edge-left': edges.left + 'px'
-    })
-  };
+  {rect, closing}: {rect?: DOMRect, closing?: boolean} = {}
+): MediaFlightOrigin {
+  const {width, height} = entry.size;
+  const left = (windowSize.width - width) / 2;
+  const top = (windowSize.height - height) / 2;
+  return getMediaFlightOrigin({
+    sourceElement: entry.originElement,
+    sourceRect: rect,
+    targetRect: {left, top, right: left + width, bottom: top + height, width, height},
+    clip: entry.clip,
+    closing
+  });
 }
 
 function snapshotOrigin(originElement: HTMLElement, rect: DOMRect) {
-  const snapshot = snapshotRenderedMedia(originElement, {width: rect.width, height: rect.height});
-  // * a copy: one that could not be made hands back the canvas the element itself draws on
-  if(snapshot instanceof HTMLCanvasElement && !snapshot.isConnected) {
-    return snapshot;
+  const snapshot = cloneRenderedMediaSnapshot(
+    snapshotRenderedMedia(originElement, {width: rect.width, height: rect.height})
+  );
+  if(snapshot instanceof HTMLImageElement) {
+    snapshot.classList.add('media-photo');
   }
-
-  // * an image the snapshot could not copy because its URL is gone has nothing to copy from either
-  if(snapshot instanceof HTMLImageElement && snapshot.complete && snapshot.naturalWidth && !shouldSnapshotImage(snapshot)) {
-    const image = copyRenderedImage(snapshot);
-    image.classList.add('media-photo');
-    return image;
-  }
+  return snapshot;
 }
 
 function createEntry(element: HTMLElement, source: MediaPeekSource, kind: MediaPeekKind, state: EntryState): Entry {
@@ -311,7 +253,7 @@ function MediaPeekItem(props: {
     <div
       class={styles.MediaPeekFrame}
       classList={{[styles.inPlace]: !entry.origin()}}
-      style={{...getOriginStyle(entry.origin()), '--shift': entry.shift + 'px'}}
+      style={getMediaFlightStyle(entry.origin(), entry.shift ? {x: entry.shift} : undefined)}
     >
       <div class={styles.MediaPeekMover}>
         <div

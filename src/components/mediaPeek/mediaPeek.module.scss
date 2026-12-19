@@ -3,28 +3,21 @@
 
 $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
 
-// the one clock of opening and closing: transitioned separately, the transform runs on the compositor and clip-path
-// on the main thread, so the clip lags behind the picture
-@property --media-peek-progress {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
+// the one clock of opening and closing is registered globally in base.scss
 .MediaPeek {
   position: fixed;
   inset: 0;
   z-index: var(--media-peek-z-index, 4);
   pointer-events: none;
   // spelled out for a browser without `@property`: there it snaps from one end to the other instead of leaving calc() with no value
-  --media-peek-progress: 0;
+  --media-flight-progress: 0;
 
   @include animation-level-global(2) {
-    transition: --media-peek-progress var(--layer-transition);
+    transition: --media-flight-progress var(--layer-transition);
   }
 
   &.visible {
-    --media-peek-progress: 1;
+    --media-flight-progress: 1;
   }
 
   &:before {
@@ -44,18 +37,12 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
   }
 
   &Frame {
-    --media-peek-rest: calc(1 - var(--media-peek-progress));
     position: absolute;
     inset: 0;
-    clip-path: inset(
-      calc(var(--edge-top, 0px) * var(--media-peek-rest))
-      calc(var(--edge-right, 0px) * var(--media-peek-rest))
-      calc(var(--edge-bottom, 0px) * var(--media-peek-rest))
-      calc(var(--edge-left, 0px) * var(--media-peek-rest))
-    );
+    @include media-flight-frame;
 
     &.inPlace {
-      --media-peek-progress: 1;
+      --media-flight-progress: 1;
     }
   }
 
@@ -65,12 +52,7 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
     display: flex;
     align-items: center;
     justify-content: center;
-    transform:
-      translate(
-        calc(var(--origin-x, 0px) * var(--media-peek-rest) + var(--shift) * var(--media-peek-progress)),
-        calc(var(--origin-y, 0px) * var(--media-peek-rest))
-      )
-      scale(calc(var(--origin-scale, 1) * var(--media-peek-rest) + var(--media-peek-progress)));
+    @include media-flight-transform;
   }
 
   &Item {
@@ -122,22 +104,14 @@ $switch-transition: .2s cubic-bezier(.12, 1.1, .56, 1.2);
     }
 
     &.clip {
-      clip-path: inset(
-        calc(var(--crop-y, 0px) * var(--media-peek-rest))
-        calc(var(--crop-x, 0px) * var(--media-peek-rest))
-        round
-        calc(var(--radius-tl, 0px) * var(--media-peek-rest) + #{$border-radius} * var(--media-peek-progress))
-        calc(var(--radius-tr, 0px) * var(--media-peek-rest) + #{$border-radius} * var(--media-peek-progress))
-        calc(var(--radius-br, 0px) * var(--media-peek-rest) + #{$border-radius} * var(--media-peek-progress))
-        calc(var(--radius-bl, 0px) * var(--media-peek-rest) + #{$border-radius} * var(--media-peek-progress))
-      );
+      @include media-flight-crop($border-radius);
     }
   }
 
   &Emoji {
     position: absolute;
     top: -3rem;
-    transform: translateX(calc(var(--shift) * -1)) scale(2);
+    transform: translateX(calc(var(--target-x, 0px) * -1)) scale(2);
 
     &.withEffect {
       top: -5.5rem;

@@ -69,8 +69,8 @@ export function setMediaSourceViewport(scrollable: HTMLElement, getRect: () => M
 }
 
 /**
- * An ancestor inside the viewport can hide the entire source. In the header fade, `insets` cuts at the start of
- * the fade but `clipPath` leaves the top edge to the mask.
+ * An ancestor inside the viewport can hide the entire source. When the source enters the header fade, `fade` gives its
+ * band and `insets` still reports all clipped edges so callers decide whether to use the mask instead of `insets.top`.
  */
 export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified = element.getBoundingClientRect()) {
   const overflowElement = findUpClassName(element, 'scrollable');
@@ -102,20 +102,6 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
   const insets = visibleRect && (fade || visibleRect.overflow.vertical || visibleRect.overflow.horizontal) ?
     getMediaViewerClipInsets({visibleRect, viewportWidth: windowSize.width, viewportHeight: windowSize.height}) :
     undefined;
-  const clipPath = insets && insetClipPathOf(fade ? {...insets, top: 0} : insets);
   const canCloseInto = !!visibleRect && visibleRect.overflow.vertical !== 2 && visibleRect.overflow.horizontal !== 2;
-  return {overflowElement, visibleRect, insets, clipPath, fade, canCloseInto};
-}
-
-export function setMediaSourceClip(element: HTMLElement, clipPath = '', fade?: {top: number, size: number}, open?: boolean) {
-  element.style.clipPath = clipPath;
-  element.classList.toggle('is-faded', !!fade);
-  if(!fade) {
-    element.style.removeProperty('--media-viewer-fade-top');
-    element.style.removeProperty('--media-viewer-fade-size');
-    return;
-  }
-
-  element.style.setProperty('--media-viewer-fade-size', fade.size + 'px');
-  element.style.setProperty('--media-viewer-fade-top', (open ? -fade.size : fade.top) + 'px');
+  return {overflowElement, visibleRect, insets, fade, canCloseInto};
 }

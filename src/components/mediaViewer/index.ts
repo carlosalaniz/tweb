@@ -647,7 +647,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }
 
   private onAlbumThumbSelect = (index: number) => {
-    if(this.setMoverPromise) {
+    if(this.setMoverPromise || this.isOpeningFlight()) {
       return;
     }
 
@@ -774,7 +774,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     ]);
 
     this.removeTimestamps();
-    this.setCaption(message);
 
     // before the base class sizes the media: the strip takes room under it
     this.setAlbumThumbs(
@@ -803,6 +802,8 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     this.target.peerId = message.peerId;
     this.target.message = message;
     this.target.index = index;
+    // after _openMedia has created the incoming mover so TranslatableMessage binds to the incoming slide's middleware
+    this.setCaption(message);
 
     if(!noAuthor) {
       this.setPositionCounter();

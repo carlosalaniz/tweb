@@ -31,7 +31,6 @@ import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {FOCUS_TRAP_ATTACHED_ATTRIBUTE} from '@helpers/dom/focusTrap';
 import Modes from '@config/modes';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import generatePathData from '@helpers/generatePathData';
 import replaceContent from '@helpers/dom/replaceContent';
 import {doubleRaf, fastRaf} from '@helpers/schedulers';
 import RangeSelector from '@components/rangeSelector';
@@ -81,9 +80,9 @@ import getQualityLevels, {playsOverHls} from '@lib/hls/getQualityLevels';
 import {snapQualityHeight} from '@lib/hls/snapQualityHeight';
 import {ButtonMenuItemWithAuxiliaryText} from '@lib/mediaPlayer/qualityLevelsSwitchButton';
 import formatBytes from '@helpers/formatBytes';
-import {getMediaSourceClip, setMediaSourceClip} from '@components/mediaViewer/clipPath';
-import getEffectiveCornerRadii from '@components/mediaViewer/cornerRadii';
-import snapshotRenderedMedia, {copyRenderedImage, RenderedMedia} from '@components/mediaViewer/snapshotRenderedMedia';
+import {centerX, centerY, layOut} from '@helpers/dom/boxGeometry';
+import {applyMediaFlightStyle, getMediaFlightOrigin, HAS_REGISTERED_MEDIA_FLIGHT, MEDIA_FLIGHT_PROGRESS_PROPERTY, MediaFlightTarget} from '@components/mediaViewer/mediaFlight';
+import snapshotRenderedMedia, {cloneRenderedMediaSnapshot, copyUsableRenderedImage} from '@components/mediaViewer/snapshotRenderedMedia';
 import createViewerFocusTrap from '@components/mediaViewer/viewerFocusTrap';
 import getMediaViewerDocumentSize from '@components/mediaViewer/documentSize';
 import getShownVideo from '@components/mediaViewer/shownVideo';
@@ -95,17 +94,14 @@ import assumeType from '@helpers/assumeType';
 import {createRoot, createResource, createEffect, createMemo} from 'solid-js';
 import readBlobAsText from '@helpers/blob/readBlobAsText';
 import {pinObjectURL} from '@helpers/objectUrl';
-import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import {Storyboard, StoryboardFrame} from '@lib/mediaPlayer/preview';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import cloneDOMRect from '@helpers/dom/cloneDOMRect';
 import isVideoStalled from '@helpers/dom/isVideoStalled';
-import {getMoverTransform, MOVER_TRANSFORM_PROPERTY, MOVER_TRANSFORM_SYNCED_CLASS, setMoverTransform} from '@components/mediaViewer/moverTransform';
 import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
 import {isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-import {SVG_NS} from '@helpers/dom/namespaces';
 
 const ZOOM_STEP = 0.5;
 const ZOOM_INITIAL_VALUE = 1;
@@ -114,8 +110,6 @@ const ZOOM_MAX_VALUE = 4;
 
 const OPEN_TRANSITION_TIME = 200;
 const MOVE_TRANSITION_TIME = 350;
-const USE_MEDIA_VIEWER_CLIP_PATH = true;
-const NO_MEDIA_VIEWER_CLIP_PATH = 'inset(0px)';
 
 const RESERVE_TOP_DESKTOP = 80;
 const RESERVE_BOTTOM_DESKTOP = 110;
@@ -483,7 +477,7 @@ export default class AppMediaViewerBase<
     ([[-1, this.buttons.prev], [1, this.buttons.next]] as [number, HTMLElement][]).forEach(([moveLength, button]) => {
       button.addEventListener('click', (e) => {
         cancelEvent(e);
-        if(this.setMoverPromise) return;
+        if(this.setMoverPromise || this.isOpeningFlight()) return;
 
         this.listLoader.go(moveLength);
       });
@@ -995,6 +989,10 @@ export default class AppMediaViewerBase<
     return this.navigationItem;
   }
 
+  protected isOpeningFlight() {
+    return !!this.content.mover?.parentElement?.classList.contains('is-flying');
+  }
+
   /** Closes it from outside (an account switch) even mid-animation, which `close` refuses: once it is over. */
   public async closeWhenIdle() {
     while(this.setMoverAnimationPromise && !this.closing) {
@@ -1199,246 +1197,157 @@ export default class AppMediaViewerBase<
     }
   };
 
+  private resolveSourceTarget(target: HTMLElement, closing: boolean): {
+    sourceElement: HTMLElement,
+    sourceRect: DOMRectEditable,
+    skipSourceClip?: boolean
+  } | undefined {
+    if(!target || target === this.content.media || !target.isConnected) {
+      return;
+    }
+
+    if(findUpAvatar(target) || target.classList.contains('grid-item')) {
+      return {sourceElement: target, sourceRect: target.getBoundingClientRect()};
+    }
+
+    if(target.classList.contains('profile-avatars-avatar')) {
+      const container = findUpClassName(target, 'profile-avatars-container');
+      if(!container) {
+        return;
+      }
+
+      const containerRect = container.getBoundingClientRect();
+      if(closing && target.getBoundingClientRect().left !== containerRect.left) {
+        return;
+      }
+
+      return {sourceElement: container, sourceRect: cloneDOMRect(containerRect), skipSourceClip: true};
+    }
+
+    if(!target.parentElement) {
+      return;
+    }
+
+    return {sourceElement: target.parentElement, sourceRect: target.getBoundingClientRect()};
+  }
+
+  private getFlightOrigin(
+    source: ReturnType<AppMediaViewerBase<ContentAdditionType, ButtonsAdditionType, TargetType>['resolveSourceTarget']>,
+    targetRect: DOMRectEditable,
+    closing = false
+  ) {
+    return source && getMediaFlightOrigin({
+      sourceElement: source.sourceElement,
+      sourceRect: source.sourceRect,
+      targetRect,
+      clip: true,
+      closing,
+      skipSourceClip: source.skipSourceClip,
+      useFadeMask: true
+    });
+  }
+
+  private createMoverSnapshot(target: HTMLElement, rect: DOMRectEditable): HTMLElement | undefined {
+    if(!target) {
+      return;
+    }
+
+    // The live stream's background is the stream frame blurred, so it is always copied
+    const snapshot = snapshotRenderedMedia(target, {
+      width: rect.width,
+      height: rect.height,
+      devicePixelRatio: this.live ? 1 : window.devicePixelRatio,
+      alwaysCopy: this.live,
+      processCanvas: this.live ? (context, canvas) => boxBlurCanvasRGB(context, 0, 0, canvas.width, canvas.height, 8, 2) : undefined
+    });
+
+    let mediaElement: HTMLElement = cloneRenderedMediaSnapshot(snapshot, {
+      allowConnectedCanvas: target === this.content.media,
+      allowPendingImage: true
+    });
+
+    if(!mediaElement && (target.tagName === 'DIV' || findUpAvatar(target))) {
+      const images = Array.from(target.querySelectorAll('img'));
+      const image = images.pop();
+      mediaElement = image && copyUsableRenderedImage(image, true);
+      if(!mediaElement) {
+        const avatar = target.querySelector('.avatar[data-color]');
+        if(avatar) {
+          const clone = avatar.cloneNode(true) as HTMLElement;
+          clone.textContent = '';
+          mediaElement = clone;
+        }
+      }
+    }
+
+    if(mediaElement instanceof HTMLImageElement) {
+      mediaElement.classList.add('thumbnail');
+      if(!mediaElement.hasAttribute('alt')) mediaElement.alt = '';
+    }
+
+    return mediaElement;
+  }
+
+  private async waitForMoverReady(
+    mover: HTMLElement,
+    mediaElement: HTMLElement | undefined,
+    waitFrames: boolean,
+    target?: HTMLElement,
+    rect?: DOMRectEditable
+  ) {
+    if(mediaElement instanceof HTMLImageElement) {
+      await mediaElement.decode().catch(() => {
+        if(mediaElement.naturalWidth) {
+          return;
+        }
+
+        // a revocable blob URL can die between snapshot selection and decode while the source <img> still holds its decoded bitmap
+        const fallback = target?.isConnected && rect && cloneRenderedMediaSnapshot(snapshotRenderedMedia(target, {
+          width: rect.width,
+          height: rect.height,
+          alwaysCopy: true
+        }));
+        if(fallback instanceof HTMLCanvasElement && mediaElement.isConnected) {
+          mediaElement.replaceWith(fallback);
+        } else {
+          mediaElement.remove();
+        }
+      });
+    }
+
+    if(waitFrames) {
+      await doubleRaf();
+    }
+
+    return mover.isConnected && !this.closing;
+  }
+
+  private settleMoverToCenter(wrapper: HTMLElement, mover: HTMLElement, clearFlight = false) {
+    mover.classList.remove('moving', 'opening');
+    if(clearFlight) {
+      this.clearFlightState(wrapper, mover);
+    }
+
+    mover.classList.add('center');
+    applyWithoutTransition([mover], () => this.applyCenterStyles(mover));
+    wrapper.classList.add('is-open');
+  }
+
+  private clearFlightState(wrapper: HTMLElement, mover: HTMLElement) {
+    wrapper.classList.remove('is-flying', 'is-in-place', 'is-closing');
+    applyMediaFlightStyle(wrapper);
+    mover.classList.remove('is-fading-out');
+  }
+
   protected async setMoverToTarget(target: HTMLElement, closing = false, fromRight = 0) {
     this.dispatchEvent('setMoverBefore');
 
     // geometry reads before source-overlay style writes: hiding the floating labels first forced an extra flush on the cold open path
     const sourceTarget = target;
-
     const mover = this.content.mover;
-
-    if(!closing) {
-      mover.replaceChildren();
-    }
-
-    const zoomValue = this.isZooming && closing ? this.transform.scale : ZOOM_INITIAL_VALUE;
-    const zoomedClose = closing && zoomValue !== 1;
-    const closeRotation = closing ? this.rotation : 0;
-    const rotatedClose = closeRotation !== 0;
-    let closeRotationPivotX = 0;
-    let closeRotationPivotY = 0;
-    if(zoomedClose || rotatedClose) {
-      // closing while zoomed/rotated: moversContainer cannot animate to a target matrix while the child moves back to a viewport-space
-      // thumbnail, so its live transform is transferred to the mover synchronously (same frame, no transition), moversContainer
-      // reset to identity and the standard close path animates the mover
-      const zoom = this.transform.scale;
-      const panX = this.transform.x;
-      const panY = this.transform.y;
-      const baseRect = (zoomedClose && this.initialContentRect) || this.content.media.getBoundingClientRect();
-      const visualX = zoom * baseRect.left + panX;
-      const visualY = zoom * baseRect.top + panY;
-
-      let startTransform = `translate3d(${visualX}px, ${visualY}px, 0) scale3d(${zoom}, ${zoom}, 1)`;
-      if(rotatedClose) {
-        closeRotationPivotX = baseRect.width / 2;
-        closeRotationPivotY = baseRect.height / 2;
-        const fit = this.getRotationFitScale(closeRotation);
-        startTransform += ` translate(${closeRotationPivotX}px, ${closeRotationPivotY}px) rotate(${closeRotation}deg) scale(${fit.toFixed(5)}) translate(${-closeRotationPivotX}px, ${-closeRotationPivotY}px)`;
-      }
-
-      this.moversContainer.classList.add('no-transition');
-      // no transition this frame, so the transform jump (.center anchor → current visual position) does not animate
-      mover.style.transition = 'none';
-      setMoverTransform(mover, startTransform);
-      mover.classList.remove('center');
-      this.clearCenterStyles(mover);
-      if(!zoomedClose) {
-        // rotated, not zoomed: pin the mover to the media's real rect so it does not paint at mobile full-viewport size before setMoverToTarget
-        mover.style.width = `${baseRect.width}px`;
-        mover.style.height = `${baseRect.height}px`;
-      }
-      this.moversContainer.style.transform = '';
-      void mover.offsetLeft;
-      mover.style.transition = '';
-      this.moversContainer.classList.remove('no-transition');
-    } else {
-      this.removeCenterFromMover(mover);
-      if(closing) {
-        // removeCenterFromMover left the mobile width/height: 100%: pin to the media's real rect, or the doubleRaf frames flash at full-viewport size
-        const mediaRect = this.content.media.getBoundingClientRect();
-        mover.style.width = `${mediaRect.width}px`;
-        mover.style.height = `${mediaRect.height}px`;
-      }
-    }
-    if(closing) {
-      void mover.offsetLeft;
-      await doubleRaf();
-    }
-
-    const wasActive = fromRight !== 0;
-
-    const animationLevel = liteMode.getAnimationLevel();
-    const delay = animationLevel === 2 ?
-      (wasActive ? MOVE_TRANSITION_TIME : OPEN_TRANSITION_TIME) :
-      (animationLevel && !wasActive ? OPEN_TRANSITION_TIME : 0);
-    if(closing && (animationLevel === 1 || !target?.isConnected)) {
-      target = undefined;
-    }
-
-    let realParent: HTMLElement;
-
-    let rect: DOMRectEditable;
-    if(target) {
-      if(findUpAvatar(target) || target.classList.contains('grid-item')/*  || target.classList.contains('document-ico') */) {
-        realParent = target;
-        rect = target.getBoundingClientRect();
-      } else if(target instanceof SVGImageElement || target.parentElement instanceof SVGForeignObjectElement) {
-        realParent = findUpClassName(target, 'attachment');
-        rect = realParent.getBoundingClientRect();
-      } else if(target.classList.contains('profile-avatars-avatar')) {
-        realParent = findUpClassName(target, 'profile-avatars-container');
-        rect = cloneDOMRect(realParent.getBoundingClientRect());
-
-        if(closing && target.getBoundingClientRect().left !== rect.left) {
-          target = realParent = rect = undefined;
-        }
-      }
-    }
-
-    if(!target) {
-      target = this.content.media;
-    }
-
-    if(!rect) {
-      realParent = target.parentElement as HTMLElement;
-      rect = target.getBoundingClientRect();
-    }
-
-    let needOpacity = false;
-    let viewportClipPath: string, viewportFade: ReturnType<typeof getMediaSourceClip>['fade'];
-    let overflowElement: HTMLElement;
-    if(target === this.content.media) {
-      needOpacity = true;
-    } else if(!target.classList.contains('profile-avatars-avatar')) {
-      const sourceClip = getMediaSourceClip(realParent, rect);
-      overflowElement = sourceClip.overflowElement;
-
-      if(closing && overflowElement && !sourceClip.canCloseInto) {
-        // on close, retarget to the centered media rather than fly toward an off-screen / larger-than-viewport source; with nothing to animate to, fade out
-        target = this.content.media;
-        realParent = target.parentElement as HTMLElement;
-        rect = target.getBoundingClientRect();
-        needOpacity = true;
-      } else if(overflowElement && !sourceClip.visibleRect) {
-        needOpacity = true;
-      } else {
-        // only the clipping ancestor's boundaries: the target's own edges stay open so the mover can grow out of its source
-        viewportClipPath = sourceClip.clipPath;
-        viewportFade = sourceClip.fade;
-      }
-    }
-
-    const containerRect = this.content.media.getBoundingClientRect();
-
-    if(animationLevel === 1 && !closing) {
-      realParent = this.content.media;
-      rect = cloneDOMRect(containerRect);
-      needOpacity = true;
-      viewportClipPath = undefined;
-      overflowElement = undefined;
-    }
-
-    let transform = '';
-    let left: number;
-    let top: number;
-
-    if(wasActive) {
-      left = (fromRight === 1) !== isDocumentRTL() ? windowSize.width : -containerRect.width;
-      top = containerRect.top;
-    } else {
-      left = rect.left;
-      top = rect.top;
-    }
-
-    transform += `translate3d(${left}px,${top}px,0) `;
-
-    let aspecter: HTMLDivElement;
-    if(target instanceof HTMLImageElement || target instanceof HTMLVideoElement || target.tagName === 'DIV') {
-      if(mover.firstElementChild && mover.firstElementChild.classList.contains('media-viewer-aspecter')) {
-        aspecter = mover.firstElementChild as HTMLDivElement;
-
-        const player = aspecter.querySelector('.ckin__player');
-        if(player && !needOpacity) {
-          const video = player.querySelector('video');
-          if(video) {
-            video.pause();
-            player.replaceWith(video);
-          }
-        }
-
-        if(!aspecter.style.cssText) { // всё из-за видео, элементы управления скейлятся, так бы можно было этого не делать
-          mover.classList.remove('active');
-          this.setFullAspect(aspecter, containerRect, rect);
-          void mover.offsetLeft;
-          mover.classList.add('active');
-        }
-      } else {
-        aspecter = document.createElement('div');
-        aspecter.classList.add('media-viewer-aspecter'/* , 'disable-hover' */);
-        mover.prepend(aspecter);
-      }
-
-      aspecter.style.cssText = `width: ${rect.width}px; height: ${rect.height}px; transform: scale3d(${containerRect.width / rect.width}, ${containerRect.height / rect.height}, 1);`;
-    }
-
-    mover.style.width = containerRect.width + 'px';
-    mover.style.height = containerRect.height + 'px';
-
-    const scaleX = rect.width / containerRect.width;
-    const scaleY = rect.height / containerRect.height;
-    if(!wasActive) {
-      transform += `scale3d(${scaleX},${scaleY},1) `;
-    }
-
-    const effectiveCornerRadii = getEffectiveCornerRadii(realParent, rect, overflowElement);
-    // the mover is scaled non-uniformly (a square cell over a landscape photo): elliptical X/Y radii keep the visible corner circular
-    const xRadii = effectiveCornerRadii.map((r) => r / scaleX);
-    const yRadii = effectiveCornerRadii.map((r) => r / scaleY);
-    // a string, for sizeTailPath, which parses only the first 4 X values
-    const borderRadius = `${xRadii.map((v) => v + 'px').join(' ')} / ${yRadii.map((v) => v + 'px').join(' ')}`;
-
-    if(!closing && sourceTarget) {
-      this.sourceFloatings.hide(sourceTarget);
-    }
-
-    if(rotatedClose) {
-      // unwind the turn to the nearest upright (a multiple of 360) and undo the refit around the transfer's pivot, as the INNER transform
-      // with the same function structure as the start, so CSS interpolates in lockstep and the image rotates straight back
-      const upright = Math.round(closeRotation / 360) * 360;
-      transform += `translate(${closeRotationPivotX}px, ${closeRotationPivotY}px) rotate(${upright}deg) scale(1) translate(${-closeRotationPivotX}px, ${-closeRotationPivotY}px)`;
-    }
-
-    // the fixed wrapper reproduces only the source's clipping ancestor, so every inset interpolates in viewport pixels, not on the scaled mover
-    const useClipPath = USE_MEDIA_VIEWER_CLIP_PATH && !!viewportClipPath && !wasActive;
-    if(!wasActive) {
-      mover.style.borderRadius = borderRadius;
-      if(aspecter) {
-        aspecter.style.borderRadius = borderRadius;
-      }
-    }
-
-    needOpacity && (mover.style.opacity = '0'/* !closing ? '0' : '' */);
-
     const wrapper = mover.parentElement;
-    if(useClipPath) {
-      if(closing && !wrapper.style.clipPath) {
-        // Start with an empty inset: CSS cannot interpolate from `none` to `inset()`.
-        applyWithoutTransition([wrapper], () => setMediaSourceClip(wrapper, NO_MEDIA_VIEWER_CLIP_PATH, viewportFade, true));
-      } else if(!closing) {
-        wrapper.style.transition = 'none';
-      }
-      setMediaSourceClip(wrapper, viewportClipPath, viewportFade);
-    } else {
-      setMediaSourceClip(wrapper);
-    }
-    mover.style.clipPath = '';
-
-    const transitionProperty = needOpacity ? 'opacity' : MOVER_TRANSFORM_PROPERTY;
-    const closeTransitionPromise = closing ? this.waitForMoverTransition(mover, delay, transitionProperty) : undefined;
-    setMoverTransform(mover, transform);
-
-    let path: SVGPathElement;
-    const isOut = target.classList.contains('is-out');
+    const wasActive = fromRight !== 0;
+    const animationLevel = liteMode.getAnimationLevel();
 
     const deferred = this.setMoverAnimationPromise = deferredPromise<void>();
     const ret = {onAnimationEnd: deferred};
@@ -1451,130 +1360,73 @@ export default class AppMediaViewerBase<
       }
     });
 
-    if(!closing) {
-      let mediaElement: RenderedMedia;
+    if(closing) {
+      const zoom = this.isZooming ? this.transform.scale : ZOOM_INITIAL_VALUE;
+      const zoomedClose = zoom !== 1;
+      const closeRotation = this.rotation;
+      const rotatedClose = closeRotation !== 0;
+      const baseRect = this.content.media.getBoundingClientRect();
 
-      // The live stream's background is the stream frame blurred, so it is always copied
-      const snapshot = snapshotRenderedMedia(target, {
-        width: rect.width,
-        height: rect.height,
-        devicePixelRatio: this.live ? 1 : window.devicePixelRatio,
-        alwaysCopy: this.live,
-        processCanvas: this.live ? (context, canvas) => boxBlurCanvasRGB(context, 0, 0, canvas.width, canvas.height, 8, 2) : undefined
-      });
-      if(snapshot) {
-        target = snapshot;
-      }
+      const wasShown = this.wholeDiv.classList.contains('active');
+      const source = wasShown && animationLevel === 2 && HAS_REGISTERED_MEDIA_FLIGHT ?
+        this.resolveSourceTarget(target, true) :
+        undefined;
+      const origin = this.getFlightOrigin(source, baseRect, true);
+      const inPlace = !origin;
+      const delay = wasShown && animationLevel > 0 ? OPEN_TRANSITION_TIME : 0;
 
-      // pick a concrete media element first: findUpAvatar(<img>) is truthy too, but querying inside an <img> yields no snapshot
-      if(target instanceof HTMLImageElement) {
-        mediaElement = copyRenderedImage(target);
-      } else if(target instanceof HTMLVideoElement) {
-        mediaElement = createVideo({middleware: mover.middlewareHelper.get()});
-        mediaElement.src = target.src;
-      } else if(target.tagName === 'DIV' || findUpAvatar(target)) {
-        const images = Array.from(target.querySelectorAll('img')) as HTMLImageElement[];
-        const image = images.pop();
-        if(image) {
-          mediaElement = copyRenderedImage(image);
-          mover.append(mediaElement);
-        } else {
-          const el = target.querySelector('.avatar[data-color]');
-          if(el) {
-            const el2 = el.cloneNode(true);
-            el2.textContent = '';
-            aspecter.append(el2);
+      let closeTransitionPromise: Promise<boolean>;
+      if(inPlace) {
+        closeTransitionPromise = this.waitForMoverTransition(mover, delay, 'opacity');
+        mover.classList.add('is-fading-out');
+        this.toggleWholeActive(false);
+      } else {
+        const player = mover.querySelector('.ckin__player');
+        if(player) {
+          const video = player.querySelector('video');
+          if(video) {
+            video.pause();
+            player.replaceWith(video);
           }
         }
-      } else if(target instanceof SVGSVGElement) {
-        const clipId = target.dataset.clipId;
-        const newClipId = clipId + '-mv';
 
-        const {width, height} = containerRect;
-
-        const newSvg = document.createElementNS(SVG_NS, 'svg');
-        newSvg.setAttributeNS(null, 'width', '' + width);
-        newSvg.setAttributeNS(null, 'height', '' + height);
-
-        newSvg.setAttributeNS(null, 'viewBox', `0 0 ${width} ${height}`);
-        newSvg.setAttributeNS(null, 'preserveAspectRatio', 'xMidYMid meet');
-
-        newSvg.insertAdjacentHTML('beforeend', target.firstElementChild.outerHTML.replace(clipId, newClipId));
-        newSvg.insertAdjacentHTML('beforeend', target.lastElementChild.outerHTML.replace(clipId, newClipId));
-
-        const defs = newSvg.firstElementChild;
-        const use = defs.firstElementChild.firstElementChild as SVGUseElement;
-        if(use instanceof SVGUseElement) {
-          let transform = use.getAttributeNS(null, 'transform');
-          transform = transform.replace(/translate\((.+?), (.+?)\) scale\((.+?), (.+?)\)/, (match, x, y, sX, sY) => {
-            x = +x;
-            if(x !== 2) {
-              x = width - (2 / scaleX);
-            } else {
-              x = 2 / scaleX;
-            }
-
-            y = height;
-
-            return `translate(${x}, ${y}) scale(${+sX / scaleX}, ${+sY / scaleY})`;
-          });
-          use.setAttributeNS(null, 'transform', transform);
-
-          path = defs.firstElementChild.lastElementChild as SVGPathElement;
-
-          // код ниже нужен только чтобы скрыть моргание до момента как сработает таймаут
-          let d: string;
-          const br: [number, number, number, number] = borderRadius.split(' ').map((v) => parseInt(v)) as any;
-          if(isOut) d = generatePathData(0, 0, width - 9 / scaleX, height, ...br);
-          else d = generatePathData(9 / scaleX, 0, width - 9 / scaleX, height, ...br);
-          path.setAttributeNS(null, 'd', d);
+        let flightTarget: MediaFlightTarget;
+        if(zoomedClose || rotatedClose) {
+          // closing while zoomed/rotated: moversContainer cannot animate to a target matrix while the wrapper clips in viewport space,
+          // so its visual state is transferred to the flight's progress=1 endpoint synchronously and moversContainer reset to identity
+          const cx = centerX(baseRect);
+          const cy = centerY(baseRect);
+          const fit = rotatedClose ? this.getRotationFitScale(closeRotation) : 1;
+          flightTarget = {
+            x: this.transform.x + (zoom - 1) * cx,
+            y: this.transform.y + (zoom - 1) * cy,
+            scale: zoom * fit,
+            targetRotation: closeRotation,
+            originRotation: Math.round(closeRotation / 360) * 360
+          };
         }
 
-        const foreignObject = newSvg.lastElementChild;
-        foreignObject.setAttributeNS(null, 'width', '' + containerRect.width);
-        foreignObject.setAttributeNS(null, 'height', '' + containerRect.height);
+        applyMediaFlightStyle(wrapper, origin, flightTarget);
+        const resetTargets = [mover, ...(zoomedClose || rotatedClose ? [this.moversContainer] : [])];
+        applyWithoutTransition(resetTargets, () => {
+          mover.classList.remove('center', 'moving', 'opening');
+          this.clearCenterStyles(mover);
+          mover.style.transform = '';
+          layOut(mover, baseRect);
+          wrapper.classList.add('is-flying', 'is-open');
+          wrapper.classList.remove('is-in-place', 'is-closing');
+          if(zoomedClose || rotatedClose) {
+            this.moversContainer.style.transform = '';
+          }
+          // commit progress=1 as the before-change style of the registered property before flipping to 0
+          void getComputedStyle(wrapper).getPropertyValue(MEDIA_FLIGHT_PROGRESS_PROPERTY);
+        });
 
-        mover.prepend(newSvg);
-      } else if(target instanceof HTMLCanvasElement) {
-        mediaElement = target;
+        closeTransitionPromise = this.waitForMoverTransition(wrapper, delay, MEDIA_FLIGHT_PROGRESS_PROPERTY);
+        wrapper.classList.add('is-closing');
+        wrapper.classList.remove('is-open');
+        this.toggleWholeActive(false);
       }
-
-      if(aspecter) {
-        aspecter.style.borderRadius = borderRadius;
-
-        if(mediaElement) {
-          aspecter.append(mediaElement);
-        }
-      }
-
-      mediaElement = mover.querySelector('video, img');
-      if(mediaElement instanceof HTMLImageElement) {
-        mediaElement.classList.add('thumbnail');
-        if(!mediaElement.hasAttribute('alt')) mediaElement.alt = '';
-        if(!aspecter) {
-          mediaElement.style.width = containerRect.width + 'px';
-          mediaElement.style.height = containerRect.height + 'px';
-        }
-      }
-
-      mover.style.visibility = '';
-      // commit the source transform before .active enables transitions, or async avatar paths would animate from `none` and cancel it
-      void mover.offsetLeft;
-
-      fastRaf(() => {
-        wrapper.style.transition = '';
-        mover.classList.add(wasActive ? 'moving' : 'active');
-      });
-    } else {
-      if(target instanceof SVGSVGElement) {
-        path = mover.querySelector('path');
-
-        if(path) {
-          this.sizeTailPath(path, containerRect, scaleX, delay, false, isOut, borderRadius);
-        }
-      }
-
-      this.toggleWholeActive(false);
 
       void closeTransitionPromise.then((completed) => {
         if(!completed) {
@@ -1583,10 +1435,10 @@ export default class AppMediaViewerBase<
         }
 
         mover.replaceChildren();
-        mover.classList.remove('moving', 'active', 'hiding');
+        mover.classList.remove('moving', 'hiding', 'center');
+        this.clearFlightState(wrapper, mover);
+        wrapper.classList.remove('is-open');
         mover.style.cssText = 'visibility: hidden; width: 1px; height: 1px;';
-        wrapper.style.transition = 'none';
-        setMediaSourceClip(wrapper);
         this.sourceFloatings.reveal();
 
         deferred.resolve();
@@ -1597,58 +1449,134 @@ export default class AppMediaViewerBase<
       return ret;
     }
 
+    mover.replaceChildren();
+    const containerRect = this.content.media.getBoundingClientRect();
+    const source = this.resolveSourceTarget(target, false);
+    const mediaElement = this.createMoverSnapshot(target, source?.sourceRect ?? containerRect);
+    if(mediaElement) {
+      mover.append(mediaElement);
+    }
+
+    if(wasActive) {
+      if(sourceTarget) {
+        this.sourceFloatings.hide(sourceTarget);
+      }
+
+      mover.style.width = containerRect.width + 'px';
+      mover.style.height = containerRect.height + 'px';
+
+      if(animationLevel < 2) {
+        mover.style.visibility = '';
+        this.settleMoverToCenter(wrapper, mover);
+        deferred.resolve();
+        return ret;
+      }
+
+      const startLeft = (fromRight === 1) !== isDocumentRTL() ? windowSize.width : -containerRect.width;
+      mover.style.left = '0px';
+      mover.style.top = '0px';
+      mover.style.transform = `translate3d(${startLeft}px,${containerRect.top}px,0)`;
+      mover.style.visibility = '';
+      mover.classList.add('opening');
+
+      await doubleRaf();
+      if(!mover.isConnected || this.closing) {
+        deferred.resolve();
+        return ret;
+      }
+
+      mover.classList.add('moving');
+      const openTransitionPromise = this.waitForMoverTransition(mover, MOVE_TRANSITION_TIME, 'transform');
+      mover.style.transform = `translate3d(${containerRect.left}px,${containerRect.top}px,0)`;
+
+      void openTransitionPromise.then((completed) => {
+        if(!completed) {
+          deferred.resolve();
+          return;
+        }
+
+        this.settleMoverToCenter(wrapper, mover);
+        deferred.resolve();
+      });
+
+      return ret;
+    }
+
+    let origin = animationLevel === 2 && HAS_REGISTERED_MEDIA_FLIGHT ?
+      this.getFlightOrigin(source, containerRect) :
+      undefined;
+    let inPlace = !origin;
+
+    layOut(mover, containerRect);
+    mover.style.transform = '';
+    applyMediaFlightStyle(wrapper, origin);
+    wrapper.classList.add('is-flying');
+    wrapper.classList.toggle('is-in-place', inPlace);
+    wrapper.classList.remove('is-open', 'is-closing');
     mover.classList.add('opening');
+    mover.style.visibility = '';
 
-    // * одного RAF'а недостаточно, иногда анимация с одним не срабатывает (преимущественно на мобильных)
-    await doubleRaf();
-
-    const openTransitionPromise = this.waitForMoverTransition(mover, delay, transitionProperty);
-    setMoverTransform(mover, `translate3d(${containerRect.left}px,${containerRect.top}px,0) scale3d(1,1,1)`);
-    needOpacity && (mover.style.opacity = ''/* closing ? '0' : '' */);
-    if(useClipPath) {
-      setMediaSourceClip(wrapper, NO_MEDIA_VIEWER_CLIP_PATH, viewportFade, true);
+    // wait until the snapshot is decoded and the origin frame is committed before showing the viewer
+    const ready = await this.waitForMoverReady(mover, mediaElement, animationLevel > 0, target, source?.sourceRect ?? containerRect);
+    if(!ready || this.isAskedTooLate()) {
+      if(this.setMoverAnimationPromise === deferred) {
+        this.setMoverAnimationPromise = null;
+      }
+      deferred.resolve();
+      if(!this.closing) {
+        void this.close().catch(noop);
+      }
+      return ret;
     }
 
-    if(aspecter) {
-      this.setFullAspect(aspecter, containerRect, rect);
+    this.applyLayoutPadding();
+    this.refitMediaToViewport();
+    const freshContainerRect = this.content.media.getBoundingClientRect();
+    layOut(mover, freshContainerRect);
+
+    if(!inPlace) {
+      const freshSource = this.resolveSourceTarget(target, false);
+      const freshOrigin = this.getFlightOrigin(freshSource, freshContainerRect);
+      if(freshOrigin) {
+        origin = freshOrigin;
+        applyMediaFlightStyle(wrapper, origin);
+      } else {
+        inPlace = true;
+        wrapper.classList.add('is-in-place');
+        applyMediaFlightStyle(wrapper);
+      }
     }
 
-    mover.style.borderRadius = '';
-    if(aspecter) {
-      aspecter.style.borderRadius = '';
+    if(sourceTarget) {
+      this.sourceFloatings.hide(sourceTarget);
     }
+
+    this.toggleWholeActive(true);
+
+    // after it is shown: a hidden element cannot take the focus
+    if(this.returnFocusTo) {
+      this.wholeDiv.tabIndex = -1;
+      this.wholeDiv.setAttribute(FOCUS_TRAP_ATTACHED_ATTRIBUTE, '');
+      this.wholeDiv.focus({preventScroll: true});
+      (this.focusTrap ??= createViewerFocusTrap(this.wholeDiv)).hold(this.returnFocusTo);
+    }
+
+    const delay = animationLevel > 0 ? OPEN_TRANSITION_TIME : 0;
+    const transitionEl = inPlace ? mover : wrapper;
+    const transitionProperty = inPlace ? 'opacity' : MEDIA_FLIGHT_PROGRESS_PROPERTY;
+    const openTransitionPromise = this.waitForMoverTransition(transitionEl, delay, transitionProperty);
+    wrapper.classList.add('is-open');
 
     void openTransitionPromise.then((completed) => {
       if(!completed) {
-        wrapper.style.transition = 'none';
-        setMediaSourceClip(wrapper);
+        this.clearFlightState(wrapper, mover);
         deferred.resolve();
         return;
       }
 
-      mover.classList.remove('moving', 'opening');
-
-      if(aspecter) { // всё из-за видео, элементы управления скейлятся, так бы можно было этого не делать
-        if(mover.querySelector('video') || true) {
-          mover.classList.remove('active');
-          aspecter.style.cssText = '';
-          void mover.offsetLeft;
-        }
-      }
-
-      // the transition is removed inline for one reflow so open-transform → .center-transform does not animate; then the inline is cleared
-      mover.classList.add('center');
-      applyWithoutTransition([mover], () => this.applyCenterStyles(mover));
-
-      mover.classList.add('active');
-      setMediaSourceClip(wrapper);
-
+      this.settleMoverToCenter(wrapper, mover, true);
       deferred.resolve();
     });
-
-    if(path) {
-      this.sizeTailPath(path, containerRect, scaleX, delay, true, isOut, borderRadius);
-    }
 
     return ret;
   }
@@ -1705,68 +1633,45 @@ export default class AppMediaViewerBase<
 
   protected toggleWholeActive(active: boolean) {
     if(active) {
+      this.wholeDiv.classList.remove('backwards');
       this.wholeDiv.classList.add('active');
     } else {
       this.wholeDiv.classList.add('backwards');
-      setTimeout(() => {
-        this.wholeDiv.classList.remove('active');
-      }, 0);
+      this.wholeDiv.classList.remove('active');
     }
-  }
-
-  protected setFullAspect(aspecter: HTMLDivElement, containerRect: DOMRect, rect: DOMRectEditable) {
-    const proportion = containerRect.width / containerRect.height;
-
-    let {width, height} = rect;
-    if(proportion > 0) {
-      width = height * proportion;
-    } else {
-      height = width * proportion;
-    }
-
-    aspecter.style.cssText = `width: ${width}px; height: ${height}px; transform: scale3d(${containerRect.width / width}, ${containerRect.height / height}, 1);`;
-  }
-
-  protected sizeTailPath(path: SVGPathElement, rect: DOMRect, scaleX: number, delay: number, upscale: boolean, isOut: boolean, borderRadius: string) {
-    const start = Date.now();
-    const {width, height} = rect;
-    delay = delay / 2;
-
-    const br = borderRadius.split(' ').map((v) => parseInt(v));
-
-    const step = () => {
-      const diff = Date.now() - start;
-
-      let progress = delay ? diff / delay : 1;
-      if(progress > 1) progress = 1;
-      if(upscale) progress = 1 - progress;
-
-      const _br: [number, number, number, number] = br.map((v) => v * progress) as any;
-
-      let d: string;
-      if(isOut) d = generatePathData(0, 0, width - (9 / scaleX * progress), height, ..._br);
-      else d = generatePathData(9 / scaleX * progress, 0, width/* width - (9 / scaleX * progress) */, height, ..._br);
-      path.setAttributeNS(null, 'd', d);
-
-      if(diff < delay) fastRaf(step);
-    };
-
-    step();
   }
 
   protected removeCenterFromMover(mover: HTMLElement) {
     if(mover.classList.contains('center')) {
       const rect = this.content.media.getBoundingClientRect();
       mover.style.transition = 'none';
-      setMoverTransform(mover, `translate3d(${rect.left}px,${rect.top}px,0)`);
+      mover.style.transform = `translate3d(${rect.left}px,${rect.top}px,0)`;
       mover.classList.remove('center');
       this.clearCenterStyles(mover);
+      if(mediaSizes.isMobile) {
+        mover.style.width = `${rect.width}px`;
+        mover.style.height = `${rect.height}px`;
+      }
       void mover.offsetLeft;
       mover.style.transition = '';
     }
   }
 
   protected moveTheMover(mover: HTMLElement, toLeft = true) {
+    if(Modes.a11y) {
+      if(mover.contains(mover.ownerDocument.activeElement)) {
+        this.wholeDiv.focus({preventScroll: true});
+      }
+      mover.inert = true;
+    }
+
+    if(!liteMode.isAvailable('motion')) {
+      this.cancelMoverTransition(mover);
+      mover.middlewareHelper.destroy();
+      (mover.parentElement || mover).remove();
+      return;
+    }
+
     const windowW = windowSize.width;
 
     this.removeCenterFromMover(mover);
@@ -1774,16 +1679,13 @@ export default class AppMediaViewerBase<
     mover.classList.add('moving');
 
     const rect = mover.getBoundingClientRect();
+    const x = toLeft ? -rect.width : windowW;
+    const newTransform = mover.style.transform.includes('translate3d(') ?
+      mover.style.transform.replace(/translate3d\((.+?),/, (match, p1) => match.replace(p1, x + 'px')) :
+      `translate3d(${x}px,${rect.top}px,0)`;
 
-    const newTransform = getMoverTransform(mover).replace(/translate3d\((.+?),/, (match, p1) => {
-      const x = toLeft ? -rect.width : windowW;
-
-      return match.replace(p1, x + 'px');
-    });
-
-    const delay = liteMode.isAvailable('motion') ? MOVE_TRANSITION_TIME : 0;
-    const transitionPromise = this.waitForMoverTransition(mover, delay, MOVER_TRANSFORM_PROPERTY);
-    setMoverTransform(mover, newTransform);
+    const transitionPromise = this.waitForMoverTransition(mover, MOVE_TRANSITION_TIME, 'transform');
+    mover.style.transform = newTransform;
 
     void transitionPromise.then(() => {
       mover.middlewareHelper.destroy();
@@ -1797,18 +1699,11 @@ export default class AppMediaViewerBase<
 
     const newMover = document.createElement('div');
     newMover.classList.add('media-viewer-mover');
-    if(MOVER_TRANSFORM_PROPERTY !== 'transform') newMover.classList.add(MOVER_TRANSFORM_SYNCED_CLASS);
     // display:none made will-change ineffective until the first animation frame
     newMover.style.cssText = 'visibility: hidden; width: 1px; height: 1px;';
     newMover.middlewareHelper = this.middlewareHelper.get().create();
     wrapper.appendChild(newMover);
-
-    if(this.content.mover) {
-      const oldWrapper = this.content.mover.parentElement;
-      oldWrapper.parentElement.appendChild(wrapper);
-    } else {
-      this.moversContainer.appendChild(wrapper);
-    }
+    this.moversContainer.appendChild(wrapper);
 
     return this.content.mover = newMover;
   }
@@ -1929,6 +1824,7 @@ export default class AppMediaViewerBase<
 
   // open-path callers use applyLayoutPadding instead: the open flow sizes by itself
   protected applyLayoutVariables = () => {
+    this.initialContentRect = undefined;
     this.applyLayoutPadding();
     const mover = this.content.mover;
     if(mover && mover.classList.contains('center')) {
@@ -1966,7 +1862,7 @@ export default class AppMediaViewerBase<
     const s = mover.style;
     s.left = '50%';
     s.top = `calc(50% + ${(top - bottom) / 2}px)`;
-    setMoverTransform(mover, 'translate3d(-50%, -50%, 0)');
+    s.transform = 'translate3d(-50%, -50%, 0)';
     s.maxWidth = '100vw';
     s.maxHeight = `calc(100vh - ${top + bottom}px)`;
     if(mediaSizes.isMobile) {
@@ -2122,6 +2018,7 @@ export default class AppMediaViewerBase<
       this.log.warn('failed to load media quality options', error);
     });
 
+    this.initialContentRect = undefined;
     if(this.rotation) {
       this.rotation = 0;
       this.updateRotationStyle();
@@ -2165,17 +2062,6 @@ export default class AppMediaViewerBase<
 
       if(!this.wholeDiv.parentElement) {
         getOverlayRoot().append(this.wholeDiv);
-        void this.wholeDiv.offsetLeft;
-      }
-
-      this.toggleWholeActive(true);
-
-      // after it is shown: a hidden element cannot take the focus
-      if(this.returnFocusTo) {
-        this.wholeDiv.tabIndex = -1;
-        this.wholeDiv.setAttribute(FOCUS_TRAP_ATTACHED_ATTRIBUTE, '');
-        this.wholeDiv.focus({preventScroll: true});
-        (this.focusTrap ??= createViewerFocusTrap(this.wholeDiv)).hold(this.returnFocusTo);
       }
     }
 
@@ -2230,6 +2116,8 @@ export default class AppMediaViewerBase<
     }
     if(useContainerAsTarget && !isLiveStream) {
       const cacheContext = await this.managers.thumbsStorage.getCacheContext(media, size?.type);
+      if(this.closing) return;
+
       // a video's full context is the video file, no picture: an <img> of it is broken, its own thumbnails stand in
       const isPicture = !isVideo || cacheContext.type !== THUMB_TYPE_FULL;
       let img: HTMLImageElement | HTMLCanvasElement;
@@ -2245,7 +2133,7 @@ export default class AppMediaViewerBase<
           onlyStripped: isPicture
         });
         if(gotThumb) {
-          thumbPromise = gotThumb.loadPromise;
+          thumbPromise = Promise.resolve(gotThumb.loadPromise).catch(noop);
           img = gotThumb.image;
         }
       }
@@ -2263,7 +2151,7 @@ export default class AppMediaViewerBase<
         img.alt = '';
         img.classList.add('thumbnail');
         container.append(img);
-        renderImageFromUrl(img, mediaThumbnail, undefined, false);
+        thumbPromise = renderImageFromUrlPromise(img, mediaThumbnail, false).catch(() => {});
       } else {
         const avatar = avatarNew({
           middleware: this.middlewareHelper.get(),
@@ -2304,15 +2192,8 @@ export default class AppMediaViewerBase<
       });
 
       const set = () => this.setMoverToTarget(target, false, fromRight).then(({onAnimationEnd}) => {
+        if(this.closing) return;
         onMoverSet?.();
-
-        const div = mover.firstElementChild && mover.firstElementChild.classList.contains('media-viewer-aspecter') ? mover.firstElementChild : mover;
-
-        const moverThumbVideo = mover.querySelector('video');
-        if(moverThumbVideo) {
-          clearMediaElementSource(moverThumbVideo);
-          moverThumbVideo.remove();
-        }
 
         video.setAttribute('playsinline', 'true');
 
@@ -2333,7 +2214,7 @@ export default class AppMediaViewerBase<
         }
 
         // * don't remove
-        div.append(video);
+        mover.append(video);
         // * the more menu's actions on the shown video (Share at) wait for it
         this.updateMoreMenu();
 
@@ -2564,12 +2445,8 @@ export default class AppMediaViewerBase<
               video.removeEventListener('error', onError);
             });
 
-            if(target instanceof SVGSVGElement) {
-              div.firstElementChild.lastElementChild.append(video);
-            } else {
-              renderImageFromUrl(video, url);
-              this.videoPlayer?.loadQualityLevels();
-            }
+            renderImageFromUrl(video, url);
+            this.videoPlayer?.loadQualityLevels();
 
             // * have to set options (especially playbackRate) after src
             // * https://github.com/videojs/video.js/issues/2516
@@ -2600,6 +2477,7 @@ export default class AppMediaViewerBase<
       setMoverPromise = thumbPromise.then(set);
     } else {
       const set = () => this.setMoverToTarget(target, false, fromRight).then(({onAnimationEnd}) => {
+        if(this.closing) return;
         // a picture whose URL is gone by the time it loads (revoked, or its cache entry evicted) draws nothing and must not replace what is shown:
         // asked once more with that entry dropped, so the worker makes a new URL
         const renderPicture = (
@@ -2651,55 +2529,42 @@ export default class AppMediaViewerBase<
             }
 
             const url = (await getCacheContext()).url;
-            if(target instanceof SVGSVGElement) {
-              this.updateMediaSource(target, url, 'img');
-              this.updateMediaSource(mover, url, 'img');
+            const haveImage = mover.querySelector(':scope > canvas, :scope > img') as HTMLElement;
+            if((haveImage as HTMLImageElement)?.src !== url)  {
+              const image = new Image();
+              image.alt = '';
+              image.classList.add('thumbnail');
+              const fullImage = cancellableFullPromise && new Image();
+              if(fullImage) fullImage.alt = '';
 
-              if(mediaSizes.isMobile) {
-                const imgs = mover.querySelectorAll('img');
-                imgs.forEach((img) => {
-                  img.classList.remove('thumbnail');
-                });
-              }
-            } else {
-              const div = mover.firstElementChild && mover.firstElementChild.classList.contains('media-viewer-aspecter') ? mover.firstElementChild : mover;
-              const haveImage = ['CANVAS', 'IMG'].includes(div.firstElementChild?.tagName) ? div.firstElementChild as HTMLElement : null;
-              if((haveImage as HTMLImageElement)?.src !== url)  {
-                const image = new Image();
-                image.alt = '';
-                image.classList.add('thumbnail');
-                const fullImage = cancellableFullPromise && new Image();
-                if(fullImage) fullImage.alt = '';
+              renderPicture(image, url, isDocument ? undefined : size, (url) => {
+                fastRaf(() => {
+                  if(fullImage?.isConnected) {
+                    return;
+                  }
 
-                renderPicture(image, url, isDocument ? undefined : size, (url) => {
-                  fastRaf(() => {
-                    if(fullImage?.isConnected) {
-                      return;
-                    }
+                  this.updateMediaSource(target, url, 'img');
 
-                    this.updateMediaSource(target, url, 'img');
-
-                    if(haveImage) {
-                      fastRaf(() => {
-                        haveImage.remove();
-                      });
-                    }
-
-                    div.append(image);
-                  });
-                });
-
-                cancellableFullPromise && cancellableFullPromise.then((url) => {
-                  fullImage.classList.add('thumbnail');
-                  renderPicture(fullImage, url, fullPhotoSize, () => {
+                  if(haveImage) {
                     fastRaf(() => {
-                      const shown = image.isConnected ? image : haveImage;
-                      if(shown?.isConnected) shown.replaceWith(fullImage);
-                      else div.append(fullImage);
+                      haveImage.remove();
                     });
+                  }
+
+                  mover.append(image);
+                });
+              });
+
+              cancellableFullPromise && cancellableFullPromise.then((url) => {
+                fullImage.classList.add('thumbnail');
+                renderPicture(fullImage, url, fullPhotoSize, () => {
+                  fastRaf(() => {
+                    const shown = image.isConnected ? image : haveImage;
+                    if(shown?.isConnected) shown.replaceWith(fullImage);
+                    else mover.append(fullImage);
                   });
                 });
-              }
+              });
             }
           }).catch((err) => {
             this.log.error(err);

@@ -2,30 +2,6 @@
 
 $inactive-opacity: .4;
 
-@property --media-viewer-fade-top {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
-
-// A registered property keeps the transform on the main thread in sync with the clip, corners and size.
-@property --media-viewer-mover-transform {
-  syntax: '<transform-list>';
-  inherits: false;
-  initial-value: translateZ(0) scale3d(1, 1, 1);
-}
-
-@mixin mover-transitions($moved) {
-  &.active,
-  &.active.opening {
-    @include animation-level-transition($moved var(--open-duration), border-radius var(--open-duration), opacity var(--open-duration));
-  }
-
-  &.moving {
-    @include animation-level-transition($moved var(--move-duration) ease);
-  }
-}
-
 // albumThumbs.module.scss reads these: hidden with the caption, the thumbs take no presses and leave the tab order
 @mixin album-thumbs-hidden {
   --media-viewer-album-thumbs-events: none;
@@ -332,10 +308,9 @@ $inactive-opacity: .4;
     min-height: auto!important;
     left: 0;
     top: 0;
-    transform-origin: top left;
+    transform-origin: center;
     overflow: hidden;
-    transform: translateZ(0) scale3d(1, 1, 1);
-    // pre-promote the mover to its own layer: browsers that promote lazily (Safari, Firefox) drop frames at the start of the first open; translateZ is no longer reliable
+    // pre-promote the mover to its own layer: browsers that promote lazily (Safari, Firefox) drop frames at the start of the first open
     will-change: transform;
     backface-visibility: hidden;
     border-radius: 0;
@@ -376,11 +351,19 @@ $inactive-opacity: .4;
       transition: opacity var(--transition-standard-out);
     }
 
-    @include mover-transitions(transform);
+    &.moving {
+      @include animation-level-transition(transform var(--move-duration) ease);
+    }
 
-    &.is-transform-synced {
-      transform: var(--media-viewer-mover-transform);
-      @include mover-transitions(--media-viewer-mover-transform);
+    &.is-fading-out {
+      opacity: 0;
+    }
+
+    &.is-fading-out,
+    .media-viewer-mover-wrapper.is-flying.is-open.is-in-place > & {
+      @include animation-level(1) {
+        transition: opacity var(--open-duration);
+      }
     }
 
     &.center {
@@ -465,24 +448,6 @@ $inactive-opacity: .4;
       .media-viewer-author {
         opacity: 1;
       }
-    }
-  }
-
-  &-aspecter {
-    width: 100%;
-    height: 100%;
-    transform: scale3d(1, 1, 1);
-    position: absolute;
-    border-radius: 0;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  &-mover.active &-aspecter {
-    @include animation-level(2) {
-      transition: width var(--open-duration), height var(--open-duration), transform var(--open-duration), border-radius var(--open-duration);
     }
   }
 
@@ -642,14 +607,40 @@ $inactive-opacity: .4;
   &-mover-wrapper {
     position: absolute;
     inset: 0;
-    will-change: clip-path;
+    // spelled out for a browser without `@property`: there it snaps from one end to the other instead of leaving calc() with no value
+    --media-flight-progress: 0;
 
-    @include animation-level(2) {
-      transition: clip-path var(--open-duration), --media-viewer-fade-top var(--open-duration);
+    &.is-open,
+    &.is-in-place {
+      --media-flight-progress: 1;
     }
 
-    &.is-faded {
-      mask-image: ground-fade-mask(var(--media-viewer-fade-top), var(--media-viewer-fade-size));
+    &.is-flying {
+      @include media-flight-frame;
+
+      @include animation-level(2) {
+        transition: --media-flight-progress var(--open-duration) var(--transition-standard-easing);
+      }
+
+      &.is-faded {
+        @include media-flight-fade-mask;
+      }
+
+      > .media-viewer-mover {
+        opacity: 0;
+        pointer-events: none;
+        @include media-flight-transform($with-rotation: true);
+        @include media-flight-crop;
+      }
+
+      &.is-open > .media-viewer-mover {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      &.is-closing:not(.is-in-place) > .media-viewer-mover {
+        opacity: 1;
+      }
     }
 
     // no overflow:hidden: the mover slides freely outside the wrapper during prev/next navigation

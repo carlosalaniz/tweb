@@ -31,11 +31,7 @@ test.describe('the media viewer', () => {
   test.use({viewport: {width: 1280, height: 800}});
 
   test('counts its place without asking, and keeps its header still', async({page}) => {
-    await page.goto('/?noSharedWorker=1');
-    await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
-    const found = await findMessage(page, 'photo', {photos: 3});
-    test.skip(!found, 'no chat with three photos in the recent chats of this account');
-    const photo = await openPhoto(page, found);
+    const {photo} = await openChatPhoto(page, {photos: 3});
 
     await recordHeader(page);
     await page.mouse.click(photo.x, photo.y);
@@ -100,11 +96,7 @@ test.describe('the media viewer', () => {
   });
 
   test('leaves nothing behind when paged on before a step has ended', async({page}) => {
-    await page.goto('/?noSharedWorker=1');
-    await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
-    const found = await findMessage(page, 'photo', {photos: 3});
-    test.skip(!found, 'no chat with three photos in the recent chats of this account');
-    const photo = await openPhoto(page, found);
+    const {photo} = await openChatPhoto(page, {photos: 3});
     await page.mouse.click(photo.x, photo.y);
     await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1);
     await page.waitForTimeout(1000);
@@ -151,12 +143,8 @@ test.describe('the media viewer', () => {
   });
 
   test('pages in reading order right to left', async({page}) => {
-    await page.goto('/?noSharedWorker=1&rtl=1');
-    await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
+    const {photo} = await openChatPhoto(page, {photos: 3, query: '&rtl=1'});
     expect(await page.evaluate(() => document.documentElement.dir)).toBe('rtl');
-    const found = await findMessage(page, 'photo', {photos: 3});
-    test.skip(!found, 'no chat with three photos in the recent chats of this account');
-    const photo = await openPhoto(page, found);
     await page.mouse.click(photo.x, photo.y);
     await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1);
     await page.waitForTimeout(1000);
@@ -684,11 +672,7 @@ test.describe('the media viewer', () => {
   // A picture's URL can be gone by the time the viewer shows it (revoked, or its cache entry evicted): the worker is
   // made to hand out a dead URL for one photo until the viewer drops that photo's cache entry.
   test('asks anew for a picture whose URL is gone, rather than showing nothing', async({page}) => {
-    await page.goto('/?noSharedWorker=1');
-    await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
-    const found = await findMessage(page, 'photo', {photos: 2});
-    test.skip(!found, 'no chat with two photos in the recent chats of this account');
-    const photo = await openPhoto(page, found);
+    const {photo} = await openChatPhoto(page, {photos: 2});
     await page.mouse.click(photo.x, photo.y);
     await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1);
     await page.waitForTimeout(1000);
@@ -803,12 +787,116 @@ test.describe('the media viewer', () => {
     expect(await press({code: 'KeyM', key: 'm'}), 'M alone did not switch the sound').toEqual({taken: true, muted: !before});
     await press({code: 'KeyM', key: 'm'});
   });
+
+  test('opens and closes smoothly along the shared flight clock without flashing a blank or premature frame', async({page}) => {
+    const {photo} = await openChatPhoto(page);
+    const fullMotion = await page.evaluate(() => (window as any).liteMode.getAnimationLevel() === 2);
+    test.skip(!fullMotion, 'flight animation requires full motion (animation level 2)');
+
+    type FlightFrame = {
+      active: boolean,
+      centered: boolean,
+      closing: boolean,
+      progress: number,
+      opacity: number,
+      imgReady: boolean,
+      cx: number,
+      cy: number
+    };
+    const record = () => page.evaluate(() => {
+      const state = window as any;
+      state.__flightFrames = [] as FlightFrame[];
+      state.__flightRan = [] as string[];
+      state.__flightRecording = true;
+      state.__onFlightRun = (event: TransitionEvent) => {
+        if((event.target as HTMLElement)?.classList?.contains('media-viewer-mover-wrapper')) {
+          state.__flightRan.push(event.propertyName);
+        }
+      };
+      document.addEventListener('transitionrun', state.__onFlightRun, true);
+      const sample = () => {
+        const whole = document.querySelector('.media-viewer-whole');
+        const wrapper = whole?.querySelector<HTMLElement>('.media-viewer-mover-wrapper');
+        const mover = wrapper?.querySelector<HTMLElement>('.media-viewer-mover');
+        if(whole && wrapper && mover) {
+          const media = mover.querySelector<HTMLImageElement | HTMLCanvasElement>('img, canvas');
+          const rect = mover.getBoundingClientRect();
+          state.__flightFrames.push({
+            active: whole.classList.contains('active'),
+            centered: mover.classList.contains('center'),
+            closing: wrapper.classList.contains('is-closing'),
+            progress: parseFloat(getComputedStyle(wrapper).getPropertyValue('--media-flight-progress')),
+            opacity: parseFloat(getComputedStyle(mover).opacity),
+            imgReady: media ? (media instanceof HTMLCanvasElement ? media.width > 0 : media.complete && media.naturalWidth > 0) : false,
+            cx: rect.left + rect.width / 2,
+            cy: rect.top + rect.height / 2
+          });
+        }
+        if(state.__flightRecording) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    });
+    const finish = () => page.evaluate((): {frames: FlightFrame[], ran: string[]} => {
+      const state = window as any;
+      state.__flightRecording = false;
+      document.removeEventListener('transitionrun', state.__onFlightRun, true);
+      return {frames: state.__flightFrames, ran: state.__flightRan};
+    });
+
+    await record();
+    await page.mouse.click(photo.x, photo.y);
+    await expect(page.locator(`${VIEWER} .media-viewer-mover.center`)).toHaveCount(1, {timeout: 15_000});
+    await page.waitForTimeout(100);
+    const {frames: openFrames, ran: openRan} = await finish();
+
+    const preparing = openFrames.filter((frame) => !frame.active);
+    expect(preparing.every((frame) => frame.opacity === 0), 'preparing frames must stay hidden before reveal').toBe(true);
+
+    const activeFrames = openFrames.filter((frame) => frame.active);
+    expect(activeFrames.length).toBeGreaterThan(0);
+    expect(openRan, 'opening ran the shared flight clock transition').toContain('--media-flight-progress');
+
+    const firstCentered = activeFrames.find((frame) => frame.centered);
+    expect(firstCentered, 'the viewer settled into .center').toBeTruthy();
+    const expectOnPath = (frame: FlightFrame, label: string) => {
+      const expectedX = photo.x * (1 - frame.progress) + firstCentered.cx * frame.progress;
+      const expectedY = photo.y * (1 - frame.progress) + firstCentered.cy * frame.progress;
+      expect(Math.hypot(frame.cx - expectedX, frame.cy - expectedY), label).toBeLessThan(15);
+    };
+    const openInFlight = activeFrames.filter((frame) => !frame.centered);
+    for(const frame of openInFlight) {
+      expect(frame.imgReady, 'every opening flight frame shows a decoded picture').toBe(true);
+      expect(frame.opacity, 'every opening flight frame is opaque').toBe(1);
+      expectOnPath(frame, 'every opening flight frame tracks its flight progress');
+    }
+
+    await record();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.media-viewer-whole')).toHaveCount(0, {timeout: 15_000});
+    const {frames: rawCloseFrames, ran: closeRan} = await finish();
+    const closeFrames = rawCloseFrames.filter((frame) => frame.closing);
+    expect(closeRan, 'closing ran the shared flight clock transition').toContain('--media-flight-progress');
+    expect(closeFrames.length, 'closing sampled flight frames').toBeGreaterThan(0);
+    for(const frame of closeFrames) {
+      expect(frame.opacity, 'every closing flight frame stays opaque').toBe(1);
+      expectOnPath(frame, 'every closing flight frame tracks its flight progress');
+    }
+  });
 });
+
+async function openChatPhoto(page: Page, {photos = 1, query = ''}: {photos?: number, query?: string} = {}) {
+  await page.goto(`/?noSharedWorker=1${query}`);
+  await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
+  const found = await findMessage(page, 'photo', {photos});
+  test.skip(!found, `no chat with ${photos} photo(s) in the recent chats of this account`);
+  const photo = await openPhoto(page, found);
+  return {found, photo};
+}
 
 async function openPhoto(page: Page, message: Parameters<typeof openMessage>[1]) {
   const point = await openMessage(page, message);
   // A click before the photo has loaded cancels its download instead of opening the viewer.
-  const preloader = page.locator(`#column-center [data-mid="${message.mid}"].photo .preloader-container`).first();
+  const preloader = page.locator(`#column-center [data-mid="${message.mid}"] .preloader-container`).first();
   if(await preloader.evaluateAll(([el]) => el?.classList.contains('manual'))) await preloader.click();
   await preloader.waitFor({state: 'detached', timeout: 60_000});
   return point;

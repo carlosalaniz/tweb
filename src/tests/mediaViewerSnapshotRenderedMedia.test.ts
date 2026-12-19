@@ -44,6 +44,13 @@ describe('snapshotRenderedMedia', () => {
     expect(snapshotRenderedMedia(container, {width: 100, height: 100})).toBe(poster);
   });
 
+  test('takes the poster even when an unready video comes after it', () => {
+    const poster = makePoster();
+    const container = makeContainer(poster, makeVideo(HTMLMediaElement.HAVE_NOTHING));
+
+    expect(snapshotRenderedMedia(container, {width: 100, height: 100})).toBe(poster);
+  });
+
   test('takes the last drawn element when there is no video', () => {
     const poster = makePoster();
     const container = makeContainer(document.createElement('img'), poster);
