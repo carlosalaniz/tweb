@@ -406,6 +406,29 @@ export const Tone = (props: ToneProps) => {
   );
 };
 
+export type ToneChoiceProps = {
+  tones: AiComposeTone[],
+  chosen: AiComposeTone,
+  onChoose: (tone: AiComposeTone) => void
+};
+
+/** The tones to choose one of: a title is its author's, in a direction of its own */
+export const ToneButtons = (props: ToneChoiceProps & {
+  contextMenu?: (tone: AiComposeTone) => ToneProps['withContextMenu']
+}) => (
+  <For each={props.tones}>
+    {(tone) => (
+      <Tone
+        docId={tone.emoji_id}
+        name={<span dir='auto'>{tone.title}</span>}
+        selected={tone === props.chosen}
+        onClick={() => props.onChoose(tone)}
+        withContextMenu={props.contextMenu?.(tone)}
+      />
+    )}
+  </For>
+);
+
 type CreateToneProps = {
   onCreate: (tone: AiComposeTone) => void;
 };

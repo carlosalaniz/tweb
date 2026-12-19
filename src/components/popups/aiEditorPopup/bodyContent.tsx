@@ -9,7 +9,6 @@ import {usePopupContext} from '@components/popups/indexTsx';
 import Scrollable, {ScrollableContextValue} from '@components/scrollable2';
 import Space from '@components/space';
 import debounce from '@helpers/schedulers/debounce';
-import {fastRaf} from '@helpers/schedulers';
 import classNames from '@helpers/string/classNames';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -17,41 +16,42 @@ import {useObserveResize} from '@hooks/useObserveResize';
 import rootScope from '@lib/rootScope';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {LocalTextWithEntities} from '@types';
-import {createComputed, createEffect, createMemo, createSignal, JSX, Match, on, onMount, Show, Switch} from 'solid-js';
-import {AiSendStyle, getAiSendStyleOfRequest, isSameAiSendStyle} from '@components/chat/aiSendStyles';
-import getAiComposeToneKey from '@appManagers/utils/aiTones/getAiComposeToneKey';
+import {createEffect, createMemo, createSignal, JSX, Match, on, onMount, Show, Switch} from 'solid-js';
+import {
+  AiSendStyle,
+  getAiSendStyleOfRequest,
+  getAiSendStyleTab,
+  isSameAiSendStyle
+} from '@components/chat/aiSendStyles';
+import {HeightTransition} from '@helpers/solid/heightTransition';
+import {getEnhanceLanguageNameElement} from '@components/chat/dictation/enhance/styles';
+import createOptimisticSave from '@helpers/createOptimisticSave';
+import {findAiComposeToneByKey} from '@appManagers/utils/aiTones/getAiComposeToneKey';
 import Row from '@components/rowTsx';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
-import type {LangPackKey} from '@lib/langPack';
 import Section from '@components/section';
 import {Transition} from 'solid-transition-group';
 import {AiEditorSendOptions} from './aiEditorPopup';
 import styles from './bodyContent.module.scss';
-import {useAiEditorPopupContext} from './context';
+import {chooseByUser, useAiEditorPopupContext} from './context';
 import {FixTab} from './fixTab';
 import {CopyResultButton, Tabs, useIsAppearing} from './parts';
-import createRowLinesTransition from './rowLinesTransition';
 import {StyleTab} from './styleTab';
 import {TranslateTab} from './translateTab';
+import {useAiEditorTones} from './tones';
 
 
-enum TabKey {
-  Translate,
-  Style,
-  Fix
-};
+type TabKey = ReturnType<typeof getAiSendStyleTab>;
 
 const SendStyleSummary = (props: {style: AiSendStyle}) => {
   const asked = (): JSX.Element => {
     const {style} = props;
     if(style.proofRead) return <I18nTsx key='AiEditor.AlwaysUse.Summary.Fix' />;
-    let asked: JSX.Element;
+    const tone = style.toneNameOrId && <span dir='auto'>{style.toneTitle || style.toneNameOrId}</span>;
+    let asked: JSX.Element = tone;
     if(style.translateTo) {
-      asked = <I18nTsx key={`Language.${style.translateTo}` as LangPackKey} />;
-    } else if(style.customPrompt) {
-      asked = <I18nTsx key='AiEditor.AlwaysUse.Summary.Prompt' args={[<span dir='auto'>{style.customPrompt}</span>]} />;
-    } else if(style.toneNameOrId) {
-      asked = <span dir='auto'>{style.toneTitle || style.toneNameOrId}</span>;
+      const language = getEnhanceLanguageNameElement(style.translateTo);
+      asked = tone ? <I18nTsx key='AiEditor.AlwaysUse.Summary.StyledLanguage' args={[tone, language]} /> : language;
     }
 
     if(!style.emojify) return asked;
@@ -138,46 +138,44 @@ export const AiEditorPopupBodyContent = () => {
     sendResult();
   };
 
+  const tones = useAiEditorTones(context);
+  // * nothing for a prompt, which the server keeps for no chat, or while nothing is chosen
   const sendStyle = createMemo(() => {
     const args = request();
-    const tone = args?.toneNameOrId &&
-      context.initialTones?.find((tone) => getAiComposeToneKey(tone) === args.toneNameOrId);
-    return getAiSendStyleOfRequest(args, tone?.title);
+    const tone = findAiComposeToneByKey(tones.list, args?.toneNameOrId);
+    // * the kept tone named as the chat's style names it until the list has it
+    const keptTitle = args?.toneNameOrId === savedSendStyle?.toneNameOrId ? savedSendStyle?.toneTitle : undefined;
+    return getAiSendStyleOfRequest(args, tone?.title ?? keptTitle);
   }, undefined, {equals: (a, b) => isSameAiSendStyle(a, b) && a?.toneTitle === b?.toneTitle});
 
   const [alwaysUse, setAlwaysUse] = createSignal(!!savedSendStyle);
   let keptSendStyle = savedSendStyle;
+  // * the latest save decides: refused, the switch shows what the chat keeps
+  const saveSendStyle = createOptimisticSave<AiSendStyle>(async(style) => {
+    return (await onSaveSendStyle(style)) || Promise.reject();
+  }, (confirmed) => {
+    if(!isActive()) return;
+    keptSendStyle = confirmed;
+    setAlwaysUse(!!confirmed);
+  });
   const keepSendStyle = (style: AiSendStyle) => {
-    if(!isActive() || !onSaveSendStyle(style)) return false;
+    if(!isActive()) return;
+    const shown = keptSendStyle;
     keptSendStyle = style;
-    return true;
+    saveSendStyle(style, shown);
   };
-  const onAlwaysUseChange = (on: boolean) => {
-    if(!keepSendStyle(on ? sendStyle() : undefined)) setAlwaysUse(!on);
-  };
-  // Skip the initial value so opening the editor preserves a saved style that the current tone list can no longer display.
+  const onAlwaysUseChange = (on: boolean) => keepSendStyle(on ? sendStyle() : undefined);
+  // * while on, the chat follows what the user chooses, never nothing: only the switch turns it off (tdesktop, iOS)
   createEffect(on(sendStyle, (style) => {
-    if(alwaysUse() && !isSameAiSendStyle(style, keptSendStyle)) keepSendStyle(style);
+    if(context.choosingByUser && alwaysUse() && style && !isSameAiSendStyle(style, keptSendStyle)) keepSendStyle(style);
   }, {defer: true}));
 
-  // * its summary coming, going or changing: the row's lines part or close up instead of jumping. Noted before the row
-  // * changes - a computation runs before Solid puts the change into the DOM. What the popup opens with is no change:
-  // * the tab it opens on says what it asks for as it is made, before the popup is first drawn (and while it comes in)
-  let alwaysUseRow: HTMLElement, drawn = false;
-  onMount(() => fastRaf(() => drawn = true));
-  const alwaysUseLines = createRowLinesTransition(() => alwaysUseRow);
-  createComputed(on(sendStyle, () => {
-    if(drawn) alwaysUseLines.prepare();
-  }, {defer: true}));
-
-  const [activeTab, setActiveTab] = createSignal<TabKey>(
-    savedSendStyle?.translateTo ? TabKey.Translate : savedSendStyle?.proofRead ? TabKey.Fix : TabKey.Style
-  );
+  const [activeTab, setActiveTab] = createSignal<TabKey>(getAiSendStyleTab(savedSendStyle));
   let switchedTab = false;
-  const onTabChange = (key: TabKey) => {
+  const onTabChange = (key: TabKey) => chooseByUser(context, () => {
     switchedTab = true;
     setActiveTab(key);
-  };
+  });
   const [hasTransition, setHasTransition] = createSignal(false);
 
   const [scrollableEl, setScrollableEl] = createSignal<HTMLDivElement>();
@@ -195,9 +193,9 @@ export const AiEditorPopupBodyContent = () => {
     <div class={styles.bodyContent}>
       <Tabs
         items={[
-          {label: 'Translate', icon: 'premium_translate', key: TabKey.Translate},
-          {label: 'AiEditor.Style', icon: 'edit_stars', key: TabKey.Style},
-          {label: 'AiEditor.Fix', icon: 'search_check', key: TabKey.Fix}
+          {label: 'Translate', icon: 'premium_translate', key: 'translate'},
+          {label: 'AiEditor.Style', icon: 'edit_stars', key: 'style'},
+          {label: 'AiEditor.Fix', icon: 'search_check', key: 'fix'}
         ]}
         activeKey={activeTab()}
         onTabChange={onTabChange}
@@ -229,16 +227,16 @@ export const AiEditorPopupBodyContent = () => {
               onAfterEnter={() => setHasTransition(false)}
             >
               <Switch>
-                <Match when={activeTab() === TabKey.Translate}>
+                <Match when={activeTab() === 'translate'}>
                   {(_) => {
                     const isAppearing = switchedTab ? useIsAppearing(hasTransition) : () => false;
                     return <div><TranslateTab isAppearing={isAppearing()} /></div>
                   }}
                 </Match>
-                <Match when={activeTab() === TabKey.Style}>
+                <Match when={activeTab() === 'style'}>
                   <div><StyleTab /></div>
                 </Match>
-                <Match when={activeTab() === TabKey.Fix}>
+                <Match when={activeTab() === 'fix'}>
                   {(_) => {
                     const isAppearing = switchedTab ? useIsAppearing(hasTransition) : () => false;
                     return <div><FixTab isAppearing={isAppearing()} /></div>
@@ -247,24 +245,29 @@ export const AiEditorPopupBodyContent = () => {
               </Switch>
             </Transition>
           </AutoHeight>
-          <Show when={onSaveSendStyle}>
-            <Section class={styles.alwaysUse} caption='AiEditor.AlwaysUse.Footer' noShadow>
-              <Row ref={alwaysUseRow} disabled={actionPending() || schedulePending()}>
-                <Row.CheckboxFieldToggle>
-                  <CheckboxFieldTsx
-                    toggle
-                    signal={[alwaysUse, setAlwaysUse]}
-                    disabled={actionPending() || schedulePending()}
-                    onChange={onAlwaysUseChange}
-                  />
-                </Row.CheckboxFieldToggle>
-                <Row.Title><I18nTsx key='AiEditor.AlwaysUse' /></Row.Title>
-                <Show when={sendStyle()} keyed>
-                  {(style) => <Row.Subtitle><SendStyleSummary style={style} /></Row.Subtitle>}
-                </Show>
-              </Row>
-            </Section>
-          </Show>
+          <HeightTransition>
+            {/* * only for what the chat can keep, as in tdesktop and iOS */}
+            <Show when={onSaveSendStyle && !!sendStyle()}>
+              <div class='overflow-hidden'>
+                <Section class={styles.alwaysUse} caption='AiEditor.AlwaysUse.Footer' noShadow>
+                  <Row disabled={actionPending() || schedulePending()}>
+                    <Row.CheckboxFieldToggle>
+                      <CheckboxFieldTsx
+                        toggle
+                        signal={[alwaysUse, setAlwaysUse]}
+                        disabled={actionPending() || schedulePending()}
+                        onChange={onAlwaysUseChange}
+                      />
+                    </Row.CheckboxFieldToggle>
+                    <Row.Title><I18nTsx key='AiEditor.AlwaysUse' /></Row.Title>
+                    <Show when={sendStyle()} keyed>
+                      {(style) => <Row.Subtitle><SendStyleSummary style={style} /></Row.Subtitle>}
+                    </Show>
+                  </Row>
+                </Section>
+              </div>
+            </Show>
+          </HeightTransition>
         </div>
       </Scrollable>
       <Space amount='0.5rem' />

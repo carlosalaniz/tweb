@@ -27,8 +27,7 @@ export default function createAiEditorContext(instance: ChatInput): AiEditorCont
         sendStyle: canSaveSendStyle ? instance.getAiSendStyle() : undefined,
         saveSendStyle: canSaveSendStyle ? (style) => {
           if(!isCurrent()) return false;
-          instance.setAiSendStyle(style);
-          return true;
+          return instance.saveAiSendStyle(style);
         } : undefined,
         send: canSend ? async(text, options, richMessage) => {
           if(!isCurrent()) return false;

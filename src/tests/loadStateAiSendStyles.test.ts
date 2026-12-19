@@ -1,9 +1,11 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
-import {getAiSendStyleKey, keepAiSendStyle} from '@components/chat/aiSendStyles';
 
-const formal = keepAiSendStyle({customPrompt: 'Be formal'});
-const brief = keepAiSendStyle({customPrompt: 'Be brief'});
+// * as the client kept them before the server did: `<account peer id>:<peer thread key>` → JSON
+const formal = JSON.stringify({toneNameOrId: 'formal'});
+const brief = JSON.stringify({translateTo: 'en'});
+// * a chat of the account first signed in
+const FIRST_CHAT_KEY = '1:42';
 
 beforeEach(() => {
   resetLoadState();
@@ -15,9 +17,9 @@ beforeEach(() => {
 
 describe('the AI editor\'s requests kept for chats', () => {
   test('go from the settings to the account that kept each, and none stays there', async() => {
-    const ofFirst = getAiSendStyleKey(1 as PeerId, 42 as PeerId);
-    const ofSecond = getAiSendStyleKey(20 as PeerId, -1001 as PeerId, 7);
-    const ofNobody = getAiSendStyleKey(2 as PeerId, 42 as PeerId);
+    const ofFirst = FIRST_CHAT_KEY;
+    const ofSecond = '20:-1001_7';
+    const ofNobody = '2:42';
     common.settings = {aiSendStyles: {[ofFirst]: formal, [ofSecond]: brief, [ofNobody]: brief}};
 
     const loaded = await load();
@@ -34,7 +36,7 @@ describe('the AI editor\'s requests kept for chats', () => {
   });
 
   test('are not written over by what the settings still had', async() => {
-    const key = getAiSendStyleKey(1 as PeerId, 42 as PeerId);
+    const key = FIRST_CHAT_KEY;
     states[1].aiSendStyles = {[key]: formal};
     common.settings = {aiSendStyles: {[key]: brief}};
 
@@ -46,7 +48,7 @@ describe('the AI editor\'s requests kept for chats', () => {
   });
 
   test('stay as they are once the settings have none', async() => {
-    const key = getAiSendStyleKey(1 as PeerId, 42 as PeerId);
+    const key = FIRST_CHAT_KEY;
     states[1].aiSendStyles = {[key]: formal};
     common.settings = {aiSendStyles: {}};
 
@@ -57,8 +59,8 @@ describe('the AI editor\'s requests kept for chats', () => {
   });
 
   test('of an account whose state could not be read wait in the settings for the next start', async() => {
-    const ofFirst = getAiSendStyleKey(1 as PeerId, 42 as PeerId);
-    const ofSecond = getAiSendStyleKey(20 as PeerId, 42 as PeerId);
+    const ofFirst = FIRST_CHAT_KEY;
+    const ofSecond = '20:42';
     common.settings = {aiSendStyles: {[ofFirst]: formal, [ofSecond]: brief}};
     harness.unreadable = [2];
 

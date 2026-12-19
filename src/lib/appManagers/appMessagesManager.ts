@@ -6194,7 +6194,8 @@ export class AppMessagesManager extends AppManager {
             log('seeding pinned order', folderId, order);
             this.dialogsStorage.handleDialogsPinned(folderId, order);
           } : undefined,
-          settingsAskedAt
+          settingsAskedAt,
+          draftsAskedAt
         );
       }
 

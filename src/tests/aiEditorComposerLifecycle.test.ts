@@ -101,7 +101,7 @@ function setup(mode: 'legacy' | 'selection' | 'create' = 'legacy') {
     Class: {sendMessageWithForward: send},
     setInputValue: vi.fn(),
     getAiSendStyle: (): undefined => undefined,
-    setAiSendStyle: vi.fn()
+    saveAiSendStyle: vi.fn(async() => true)
   };
   const apply = vi.fn();
   createRoot(dispose => {
@@ -195,6 +195,6 @@ test('a paid chat is offered to keep the request, though the popup cannot send t
   state.host.chat.starsAmount = 10;
   const popup = await state.open();
   expect(popup.onSend).toBeUndefined();
-  expect(popup.onSaveSendStyle?.({proofRead: true})).toBe(true);
-  expect(state.host.setAiSendStyle).toHaveBeenCalledWith({proofRead: true});
+  expect(await popup.onSaveSendStyle?.({proofRead: true})).toBe(true);
+  expect(state.host.saveAiSendStyle).toHaveBeenCalledWith({proofRead: true});
 });

@@ -1,23 +1,32 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
-import {createEffect, createSignal, JSX, onMount, Show} from 'solid-js';
+import {createEffect, createSignal, For, JSX, onMount, Show} from 'solid-js';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {AiEditorPopupContext, AiEditorPopupContextValue} from '@components/popups/aiEditorPopup/context';
 import {CreateWithAiPopupBody} from '@components/popups/aiEditorPopup/createWithAiPopup';
 import {StyleTab} from '@components/popups/aiEditorPopup/styleTab';
 import type {RichMessage} from '@layer';
+import pause from '@helpers/schedulers/pause';
+import deferred from '@/tests/helpers/deferred';
 
-const mocks = vi.hoisted(() => ({
-  composedArgs: undefined as Record<string, unknown>
-}));
+const mocks = vi.hoisted(() => {
+  const mocks = {
+    composedArgs: undefined as Record<string, unknown>,
+    toneOfInput: undefined as Promise<unknown>,
+    aiTonesManager: undefined as {getTones: () => Promise<unknown[]>, getToneOfInput: () => Promise<unknown>}
+  };
+  mocks.aiTonesManager = {
+    getTones: async() => [],
+    getToneOfInput: () => mocks.toneOfInput
+  };
+  return mocks;
+});
 
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({
   useHotReloadGuard: () => ({
     rootScope: {
       managers: {
-        aiTonesManager: {
-          getTones: vi.fn(async() => [])
-        }
+        aiTonesManager: mocks.aiTonesManager
       },
       myId: 1
     },
@@ -42,7 +51,7 @@ vi.mock('@components/buttonTsx', () => ({
 vi.mock('@components/ripple', () => ({default: vi.fn()}));
 
 vi.mock('@components/popups/indexTsx', () => ({
-  usePopupContext: () => ({element: document.body, hide: vi.fn()})
+  usePopupContext: () => ({element: document.body, hide: vi.fn(), managers: {aiTonesManager: mocks.aiTonesManager}})
 }));
 
 vi.mock('@components/popups/previewCard', () => ({
@@ -139,10 +148,6 @@ vi.mock('@hooks/useScrollPosition', () => ({
   useScrollPosition: () => () => 0
 }));
 
-vi.mock('@helpers/solid/track', () => ({
-  default: <T, >(callback: () => T) => callback()
-}));
-
 vi.mock('@environment/touchSupport', () => ({default: true}));
 
 vi.mock('solid-transition-group', () => ({
@@ -172,6 +177,20 @@ vi.mock('@components/popups/aiEditorPopup/parts', () => ({
     });
     return <div data-ai-result />;
   },
+  ToneButtons: (props: {tones: any[], chosen: unknown, onChoose: (tone: unknown) => void, contextMenu?: (tone: unknown) => unknown}) => (
+    <For each={props.tones}>
+      {(tone) => (
+        <button
+          aria-pressed={tone === props.chosen}
+          data-ai-tone
+          data-has-menu={String(!!props.contextMenu?.(tone))}
+          onClick={() => props.onChoose(tone)}
+        >
+          {tone.title}
+        </button>
+      )}
+    </For>
+  ),
   Tone: (props: {name: JSX.Element, onClick: () => void, selected?: boolean}) => (
     <button
       aria-pressed={props.selected}
@@ -237,6 +256,27 @@ function inputPrompt(container: HTMLElement, value: string) {
   input.dispatchEvent(new InputEvent('input', {bubbles: true}));
   return input;
 }
+
+describe('the tone a chat keeps, out of the account\'s list', () => {
+  test('is shown as it is, with nothing to manage, and gives way to a choice made while it was being found', async() => {
+    const found = deferred<unknown>();
+    mocks.toneOfInput = found.promise;
+    const context = createContext();
+    context.savedSendStyle = {tone: {_: 'inputAiComposeToneID', id: 9, access_hash: 1}, toneNameOrId: '9', toneTitle: 'Pirate'};
+    const container = mountStyleTab(context);
+    const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('[data-ai-tone]')]
+    .find((element) => element.textContent === name);
+
+    button('AiEditor.Prompt').click();
+    found.resolve({_: 'aiComposeTone', pFlags: {}, id: 9, access_hash: 1, slug: 'pirate', title: 'Pirate', emoji_id: '1'});
+    await pause(0);
+
+    expect(button('Pirate').getAttribute('aria-pressed')).toBe('false');
+    expect(button('Pirate').dataset.hasMenu).toBe('false');
+    expect(button('AiEditor.Prompt').getAttribute('aria-pressed')).toBe('true');
+    expect(mocks.composedArgs?.toneNameOrId).toBeUndefined();
+  });
+});
 
 describe('AI editor custom prompt', () => {
   test('generates a non-cached single-use prompt through the primary action', async() => {

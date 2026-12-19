@@ -1,6 +1,5 @@
 import '@helpers/peerIdPolyfill';
-import {AppDraftsManager} from '@appManagers/appDraftsManager';
-import pause from '@helpers/schedulers/pause';
+import {createDraftsManager} from '@/tests/helpers/draftUpdates';
 import {draftMessage} from '@/tests/helpers/drafts';
 
 const USER_ID = (42 as UserId).toPeerId(false);
@@ -10,21 +9,14 @@ const TOPIC_ID = 5;
 const MONOFORUM_THREAD_ID = (7 as UserId).toPeerId(false);
 
 async function setup() {
-  const manager = new AppDraftsManager();
   const dispatchEvent = vi.fn();
   const storageSet = vi.fn();
-
-  Object.assign(manager, {
-    apiManager: {invokeApi: vi.fn(async() => true)},
+  const {manager} = await createDraftsManager({
     apiUpdatesManager: {addMultipleEventsListeners: () => {}, updatesState: {}},
-    appDocsManager: {saveDoc: (document: unknown) => document},
-    appPhotosManager: {savePhoto: (photo: unknown) => photo},
     appPeersManager: {isChannel: () => false, isMonoforum: (peerId: PeerId) => peerId === MONOFORUM_ID},
     appStateManager: {storage: {get: async(): Promise<unknown> => undefined, set: storageSet}},
     rootScope: {myId: (1 as UserId).toPeerId(false), dispatchEvent}
   });
-  (manager as unknown as {after(): void}).after();
-  await pause(0);
 
   manager.saveDraft({peerId: USER_ID, draft: draftMessage({message: 'A chat'})});
   manager.saveDraft({peerId: FORUM_ID, threadId: TOPIC_ID, draft: draftMessage({message: 'A topic'})});

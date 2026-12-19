@@ -838,6 +838,7 @@ describe('native rich-message manager plumbing', () => {
       let updateDraftMessage: (update: any) => void;
 
       Object.assign(manager as any, {
+        aiTonesManager: {applyDraftChatStyle: vi.fn()},
         apiManager: {invokeApi: vi.fn(() => cloudSave)},
         apiUpdatesManager: {
           addMultipleEventsListeners: (listeners: any) => {

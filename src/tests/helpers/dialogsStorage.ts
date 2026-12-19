@@ -46,6 +46,9 @@ export function createDialogsStorage(managers: Record<string, Record<string, any
       saveDraft: (): any => undefined,
       addMissedDialogs: () => {}
     },
+    aiTonesManager: {
+      applyDraftChatStyle: () => {}
+    },
     appNotificationsManager: {
       savePeerSettings: () => {}
     },

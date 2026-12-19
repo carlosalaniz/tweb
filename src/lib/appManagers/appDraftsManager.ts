@@ -91,6 +91,11 @@ export class AppDraftsManager extends AppManager {
 
         const key = this.getKey(peerId, monoforumThreadId || threadId);
         const askedAt = this.draftReads.get(update);
+        // * the chat's AI style rides on its drafts but lives apart from them: a draft left out still brings it. Not a
+        // * send's answer: it carries the style as it was when the message went, older than a change made since
+        if(!update.local) {
+          this.aiTonesManager.applyDraftChatStyle(peerId, draft, !threadId && !update.saved_peer_id, askedAt);
+        }
         if(this.skipCloudDraft(key, draft, askedAt)) {
           // * another session may have written it in the same moment as this one saved, after the save
           this.scheduleDraftSyncReconcile(key, {peerId, threadId, monoforumThreadId});
@@ -161,6 +166,11 @@ export class AppDraftsManager extends AppManager {
     return this.draftsClock;
   }
 
+  /** A change made here to what drafts carry besides themselves (a chat's AI style): a read asked for before it predates it */
+  public tickDraftsClock() {
+    return ++this.draftsClock;
+  }
+
   private getDraftSaves(key: string) {
     let saves = this.draftSaves.get(key);
     if(!saves) this.draftSaves.set(key, saves = {pending: 0, changed: 0, acceptAfter: 0});
@@ -175,7 +185,7 @@ export class AppDraftsManager extends AppManager {
 
   private endDraftSave(saves: DraftSaves) {
     --saves.pending;
-    saves.changed = ++this.draftsClock;
+    saves.changed = this.tickDraftsClock();
     saves.acceptAfter = Math.max(saves.acceptAfter, this.timeManager.getServerTime() + CLOUD_DRAFT_SKIP_FOR);
   }
 
@@ -312,7 +322,7 @@ export class AppDraftsManager extends AppManager {
     const draft = this.processApiDraft(apiDraft, peerId, this.getReferenceContext(peerId, monoforumThreadId || threadId));
     // * a change here, a draft pushed or this session's own: a read asked for before it predates it (`skipCloudDraft`).
     // * Of two reads, neither is known to be the newer
-    if(askedAt === undefined && (draft || this.drafts[key])) this.getDraftSaves(key).changed = ++this.draftsClock;
+    if(askedAt === undefined && (draft || this.drafts[key])) this.getDraftSaves(key).changed = this.tickDraftsClock();
     if(draft) {
       this.drafts[key] = draft;
     } else {

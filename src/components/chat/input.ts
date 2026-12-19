@@ -5,11 +5,9 @@ import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 import {
   AiSendStyle,
   formatAiSendStyleLabel,
-  getAiSendStyleKey,
+  getAiSendStyleOfChatStyle,
   hasTextToRewrite,
-  isSameAiSendStyle,
-  keepAiSendStyle,
-  readKeptAiSendStyle
+  isSameAiSendStyle
 } from '@components/chat/aiSendStyles';
 import getAiEditorRequest from '@components/richMessageInput/aiRequest';
 import type {ComposeMessageWithAiResult} from '@appManagers/aiTonesManager';
@@ -17,7 +15,8 @@ import AiSendSparkles from '@components/chat/aiSendSparkles';
 import AiRewriteEffect from '@components/chat/aiRewriteEffect';
 import AiSendFlight from '@components/chat/aiSendFlight';
 import liteMode from '@helpers/liteMode';
-import {appState, setAppState} from '@stores/appState';
+import {appState} from '@stores/appState';
+import {unwrap} from 'solid-js/store';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
@@ -579,7 +578,7 @@ export default class ChatInput {
   public scheduleRepeatPeriod: number;
   public sendSilent: true;
   public sendWithoutAiStyle: true;
-  private setAiSendStyleKey: Setter<string>;
+  private setAiSendStylePeerId: Setter<PeerId>;
   private aiSendSparkles: {icon: ChatSendBtnIcon, sparkles: AiSendSparkles}[];
   private stopAiSendStyle: () => void;
   private editableBeforeAiSendStyle: boolean;
@@ -1842,13 +1841,16 @@ export default class ChatInput {
       this.setEffect = setEffect;
       this.btnSendContainer.append(unwrapSolidElement(SelectedEffect({effect: this.effect})) as HTMLElement);
 
-      const [aiSendStyleKey, setAiSendStyleKey] = createSignal<string>();
-      this.setAiSendStyleKey = setAiSendStyleKey;
+      const [aiSendStylePeerId, setAiSendStylePeerId] = createSignal<PeerId>();
+      this.setAiSendStylePeerId = setAiSendStylePeerId;
       createEffect(() => {
-        const key = aiSendStyleKey();
-        this.btnSend.classList.toggle('has-ai-send-style', !!(key && readKeptAiSendStyle(appState.aiSendStyles?.[key])));
+        const peerId = aiSendStylePeerId();
+        const chatStyle = peerId && appState.aiChatStyles?.[peerId];
+        // * read here, so that the label follows the mirror, which changes a style in place
+        const style = chatStyle && getAiSendStyleOfChatStyle(chatStyle);
+        this.btnSend.classList.toggle('has-ai-send-style', !!chatStyle);
         if(this.sendBtnIcon) {
-          this.updateSendBtnLabel();
+          this.updateSendBtnLabel(style);
           this.updateAiSendSparkles();
         }
       });
@@ -1869,9 +1871,13 @@ export default class ChatInput {
         return style ? formatAiSendStyleLabel(style) : undefined;
       },
       onSendWithoutAiStyleClick: menuSend(() => this.sendAsWritten()),
-      onRemoveAiStyleClick: () => {
-        this.setAiSendStyle(undefined);
-        toastNew({langPackKey: 'AiEditor.ApplyOnSend.Removed'});
+      onRemoveAiStyleClick: async() => {
+        // * said of the chat it was asked in, while in sight: the composer may have gone to another one meanwhile, or
+        // * another chat may cover it
+        const isSameTarget = this.captureSendMenuTarget();
+        if(await this.saveAiSendStyle(undefined) && isSameTarget()) {
+          toastNew({langPackKey: 'AiEditor.ApplyOnSend.Removed'});
+        }
       },
       onScheduleClick: menuSend(() => {
         if(this.recording) this.scheduleSending(() => this.recordingController.finishRecordingFromMenu());
@@ -3445,7 +3451,7 @@ export default class ChatInput {
       sendMenu?.setPeerParams({peerId, isPaid: !!this.chat.starsAmount});
       this.stopAiSendStyle?.();
       this.aiStyledContent = undefined;
-      this.setAiSendStyleKey(this.getChatAiSendStyleKey());
+      this.setAiSendStylePeerId(peerId);
       this.updateAgentComposer();
 
       let haveSomethingInControl = false;
@@ -5314,7 +5320,7 @@ export default class ChatInput {
     this.onUpdateSendBtn?.(icon === 'record-video' ? 'record' : icon);
   }
 
-  private updateSendBtnLabel() {
+  private updateSendBtnLabel(chatAiSendStyle = this.getAiSendStyle()) {
     const icon = this.sendBtnIcon;
     const sendBtnLabelKey: {[key in ChatSendBtnIcon]: LangPackKey} = {
       'send': 'Send',
@@ -5327,7 +5333,7 @@ export default class ChatInput {
     };
 
     let label = I18n.format(sendBtnLabelKey[icon], true);
-    const aiSendStyle = (icon === 'send' || icon === 'schedule') && this.getAiSendStyle();
+    const aiSendStyle = (icon === 'send' || icon === 'schedule') && chatAiSendStyle;
     if(this.stopAiSendStyle) {
       label = I18n.format('AiEditor.ApplyOnSend.Stop', true);
     } else if(aiSendStyle) {
@@ -5732,17 +5738,20 @@ export default class ChatInput {
     return {scheduleDate, scheduleRepeatPeriod, sendSilent, sendWithoutAiStyle};
   }
 
-  private getChatAiSendStyleKey() {
-    const {peerId, threadId, monoforumThreadId} = this.chat;
-    return getAiSendStyleKey(rootScope.myId, peerId, threadId || monoforumThreadId);
-  }
-
+  /** The whole chat's, its topics' and direct-message conversations' too: the server keeps one for a chat, as tdesktop uses it */
   public getAiSendStyle(): AiSendStyle {
-    return this.chat.peerId ? readKeptAiSendStyle(appState.aiSendStyles?.[this.getChatAiSendStyleKey()]) : undefined;
+    // * unwrapped: its tone goes to the worker, and a store's proxy cannot be cloned there
+    const chatStyle = this.chat.peerId && unwrap(appState.aiChatStyles?.[this.chat.peerId]);
+    return chatStyle ? getAiSendStyleOfChatStyle(chatStyle) : undefined;
   }
 
-  public setAiSendStyle(style: AiSendStyle | undefined) {
-    setAppState('aiSendStyles', this.getChatAiSendStyleKey(), keepAiSendStyle(style));
+  public async saveAiSendStyle(style: AiSendStyle | undefined) {
+    const result = await this.managers.aiTonesManager.setChatStyle(this.chat.peerId, style);
+    if(!result.ok) {
+      toastNew({langPackKey: result.isToneMissing ? 'AiEditor.AlwaysUse.ToneInvalid' : 'Error.AnError'});
+    }
+
+    return result.ok;
   }
 
   public sendAsWritten(flags?: SendingFlags) {
@@ -5845,8 +5854,8 @@ export default class ChatInput {
       unlock();
       if(result?.isToneMissing && isSameAiSendStyle(this.getAiSendStyle(), style)) {
         // * a style that is gone stays off: the next message goes as written. Unless another request was kept
-        // * meanwhile (in another tab): that one stays, and this send just failed
-        this.setAiSendStyle(undefined);
+        // * meanwhile: that one stays, and this send just failed
+        this.managers.aiTonesManager.setChatStyle(peerId, undefined);
         sayWhyNotSent('AiEditor.ApplyOnSend.StyleMissing', (link) => [formatAiSendStyleLabel(style), link]);
       } else if(result?.isPremiumFlood) {
         sayWhyNotSent('AiEditor.ApplyOnSend.PremiumFlood', (link) => [

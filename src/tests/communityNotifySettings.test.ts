@@ -10,6 +10,7 @@ describe('community notification settings', () => {
     const order: string[] = [];
     const storage = new DialogsStorage();
     Object.assign(storage as any, {
+      aiTonesManager: {applyDraftChatStyle: vi.fn()},
       appNotificationsManager: {
         savePeerSettings: () => order.push('community')
       }

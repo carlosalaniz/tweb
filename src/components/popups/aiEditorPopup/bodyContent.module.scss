@@ -19,6 +19,16 @@
   }
 }
 
+$tone-height: 65px;
+
+.bodyContent, .translateStyles {
+  --tone-height: #{$tone-height};
+  --tone-min-width: 70px;
+  --item-border-radius: 1.25rem;
+  // Keep this in sync with TONE_ICON_SIZE in parts.tsx so the emoji is rendered at its displayed size.
+  --tone-icon-size: 1.875rem;
+}
+
 .bodyContent {
   padding: 0 0 1rem;
   display: flex;
@@ -26,12 +36,16 @@
   height: 100%;
   flex: 1;
   overflow: hidden;
+}
 
-  --tone-height: 65px;
-  --tone-min-width: 70px;
-  --item-border-radius: 1.25rem;
-  // Keep this in sync with TONE_ICON_SIZE in parts.tsx so the emoji is rendered at its displayed size.
-  --tone-icon-size: 1.875rem;
+// * the translation styles float over the language picker's list (a popup of its own) in its footer
+
+:global(.popup-forward-footer):has(> .translateStyles) {
+  --popup-footer-gradient-start: 0%;
+}
+
+:global(.popup-forward):has(.translateStyles) :global(.selector-height-container) {
+  padding-bottom: calc(#{$tone-height} + .5rem + var(--popup-footer-padding) * 2);
 }
 
 .padded {
@@ -53,6 +67,9 @@
   display: flex;
   gap: 0.25rem;
   padding: 0.25rem;
+}
+
+.tabs, .translateStyles {
   border-radius: $border-radius-big;
   background-color: var(--surface-color);
 }

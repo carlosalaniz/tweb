@@ -70,6 +70,7 @@ async function setup(kind: Kind, source: 'received' | 'restored') {
   });
   Object.assign(photos, {photos: {}, referencesStorage: references});
   Object.assign(drafts, {
+    aiTonesManager: {applyDraftChatStyle: vi.fn()},
     apiManager: {invokeApiSingleProcess},
     apiUpdatesManager: {
       addMultipleEventsListeners: (listeners: {updateDraftMessage: typeof onUpdateDraftMessage}) => {

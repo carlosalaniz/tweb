@@ -1396,7 +1396,7 @@ export default class DialogsStorage extends AppManager {
     if(isForum) {
       this.processTopics(peerId, result);
     } else if(isDialog) {
-      this.filterDialogsForStorage(result.dialogs, undefined, settingsAskedAt);
+      this.filterDialogsForStorage(result.dialogs, undefined, settingsAskedAt, draftsAskedAt);
     }
 
     this.appMessagesManager.saveApiResult(result);
@@ -1491,10 +1491,12 @@ export default class DialogsStorage extends AppManager {
     }
   }
 
+  /** Takes the server's list of dialogs, never one from the cache: a dialog without a draft says its chat has no AI style */
   public filterDialogsForStorage(
     dialogs: MTDialog[],
     onPinnedOrder?: (order: PeerId[]) => void,
-    settingsAskedAt?: number
+    settingsAskedAt?: number,
+    draftsAskedAt?: number
   ): MTDialog.dialog[] {
     if(onPinnedOrder) {
       onPinnedOrder(dialogs.flatMap((dialog) => {
@@ -1518,6 +1520,8 @@ export default class DialogsStorage extends AppManager {
       } else if(dialog._ === 'dialogFolder') {
         // The server can include a dialogFolder in messages.getPinnedDialogs for folder 0. Drop it before processing the list.
         arr.splice(idx, 1);
+      } else {
+        this.aiTonesManager.applyDraftChatStyle(getPeerId(dialog.peer), dialog.draft, true, draftsAskedAt);
       }
     });
 

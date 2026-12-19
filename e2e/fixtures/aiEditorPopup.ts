@@ -3,7 +3,8 @@ import {openAiEditorPopup, type AiEditorSendOptions} from '@components/popups/ai
 import {openCreateWithAiPopup} from '@components/popups/aiEditorPopup/createWithAiPopup';
 import PopupElement from '@components/popups/indexTsx';
 import deferredPromise from '@helpers/cancellablePromise';
-import type {AiComposeTone, RichMessage, TextWithEntities} from '@layer';
+import type {AiComposeTone, InputAiComposeTone, RichMessage, TextWithEntities} from '@layer';
+import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
 import rootScope from '@lib/rootScope';
 import HotReloadGuard from '@lib/solidjs/hotReloadGuardProvider';
 import type {LocalTextWithEntities} from '@types';
@@ -14,8 +15,14 @@ export function openAiPopupHarness(options: {
   create?: boolean,
   scheduled?: boolean,
   sendStyle?: {saved?: AiSendStyle, refuse?: boolean},
-  tones?: number
+  tones?: number,
+  /** another's tone, out of the account's list, that the saved style may name */
+  foreignTone?: AiComposeTone.aiComposeTone,
+  /** its lookup answers only once let go (`releaseForeignTone`) */
+  holdForeignTone?: boolean
 }) {
+  const foreignToneHeld = deferredPromise<void>();
+  if(!options.holdForeignTone) foreignToneHeld.resolve();
   const controller = createMockManagers();
   const generated: TextWithEntities.textWithEntities = {
     _: 'textWithEntities', text: 'Generated text', entities: [{_: 'messageEntityBold', offset: 0, length: 9}]
@@ -26,13 +33,17 @@ export function openAiPopupHarness(options: {
       {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'Generated text'}}
     ]
   };
-  let generations = 0;
   controller.override({aiTonesManager: {
     getTones: (): AiComposeTone[] => Array.from({length: options.tones ?? 0}, (_, index) => ({
       _: 'aiComposeToneDefault', tone: 'tone' + index, emoji_id: '1', title: 'Style ' + index
     })),
+    getToneOfInput: async(input: InputAiComposeTone) => {
+      await foreignToneHeld;
+      const tone = options.foreignTone;
+      const isIt = input._ === 'inputAiComposeToneID' ? tone?.id === input.id : input._ === 'inputAiComposeToneSlug' && tone?.slug === input.slug;
+      return isIt ? tone : undefined;
+    },
     composeMessageWithAi: async() => {
-      ++generations;
       return {ok: true, data: {resultText: generated, resultRichMessage: options.rich ? richMessage : undefined}};
     }
   }});
@@ -71,12 +82,18 @@ export function openAiPopupHarness(options: {
     } : {})
   }, HotReloadGuard);
   return {
-    state: () => ({calls, generations, onlineRequests}),
+    state: () => {
+      const composed = controller.calls.filter(({manager, method}) => manager === 'aiTonesManager' && method === 'composeMessageWithAi');
+      const asked: ComposeMessageWithAiArgs = composed[composed.length - 1]?.args[0];
+      // * what the last generation asked for, its tone by the editor's name for it
+      return {calls, generations: composed.length, onlineRequests, asked: asked && {...asked, text: undefined as never}};
+    },
     finish: (result: boolean | 'error') => {
       if(result === 'error') pending.reject(new Error('FIXTURE_SEND_FAILED'));
       else pending.resolve(result);
     },
-    finishOnline: () => online.resolve(true)
+    finishOnline: () => online.resolve(true),
+    releaseForeignTone: () => foreignToneHeld.resolve()
   };
 }
 

@@ -5,27 +5,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import tsNow from '@helpers/tsNow';
 import type {InputRichMessage, Peer, Update} from '@layer';
 import {draftMessage} from '@/tests/helpers/drafts';
-
-type DraftUpdateListener = (update: Update.updateDraftMessage) => void;
-
-function captureDraftUpdates() {
-  let listener: DraftUpdateListener;
-  return {
-    apiUpdatesManager: {
-      addMultipleEventsListeners: (listeners: {updateDraftMessage: DraftUpdateListener}) => {
-        listener = listeners.updateDraftMessage;
-      },
-      // Forward the original update objects because AppDraftsManager tracks draft reads by object identity.
-      processUpdateMessage: vi.fn((message: {updates?: Update[]}) => {
-        message?.updates?.forEach((update) => {
-          if(update._ === 'updateDraftMessage') listener(update);
-        });
-      }),
-      updatesState: {}
-    },
-    receive: (update: Omit<Update.updateDraftMessage, '_'>) => listener({_: 'updateDraftMessage', ...update} as Update.updateDraftMessage)
-  };
-}
+import {captureDraftUpdates} from '@/tests/helpers/draftUpdates';
 
 const PEER_ID = (42 as UserId).toPeerId(false);
 const PEER = {_: 'peerUser', user_id: 42} as const;
@@ -38,6 +18,7 @@ async function setup({serverTimeLag = 0, monoforumId}: {serverTimeLag?: number, 
   const dispatchEvent = vi.fn();
 
   Object.assign(manager, {
+    aiTonesManager: {applyDraftChatStyle: vi.fn()},
     apiManager: {invokeApi},
     apiUpdatesManager: updates.apiUpdatesManager,
     appDocsManager: {saveDoc: (document: unknown) => document},

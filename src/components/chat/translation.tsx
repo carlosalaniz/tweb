@@ -1,4 +1,4 @@
-import {Accessor, createEffect, createMemo, createSignal} from 'solid-js';
+import {Accessor, createEffect, createMemo, createSignal, JSX} from 'solid-js';
 import deferredPromise from '@helpers/cancellablePromise';
 import ListenerSetter from '@helpers/listenerSetter';
 import usePeerTranslation from '@hooks/usePeerTranslation';
@@ -25,7 +25,9 @@ import {addDoNotTranslateLanguage} from '@helpers/getDoNotTranslateLanguages';
 
 export function pickLanguage<T extends boolean>(
   multi?: T,
-  selected?: Array<TranslatableLanguageISO>
+  selected?: Array<TranslatableLanguageISO>,
+  /** under the list, given the way to close the picker without a language */
+  footer?: (close: () => void) => JSX.Element
 ): T extends true ? Promise<TranslatableLanguageISO[]> : Promise<TranslatableLanguageISO> {
   const deferred = deferredPromise<TranslatableLanguageISO>();
 
@@ -80,7 +82,8 @@ export function pickLanguage<T extends boolean>(
     onClose: () => deferred.reject(),
     footerButtonProps: {
       children: i18n('Save')
-    }
+    },
+    footer: footer && (() => footer(() => popup.hide()))
   });
 
   // Only in multi-select: `addInitial` in single-select mode counts as a user

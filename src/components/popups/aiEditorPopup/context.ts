@@ -1,9 +1,10 @@
 import {RichMessage, TextWithEntities} from '@layer';
 import {LangPackKey} from '@lib/langPack';
-import {Accessor, createComputed, createContext, createSignal, onCleanup, Setter, useContext} from 'solid-js';
+import {Accessor, batch, createComputed, createContext, createSignal, onCleanup, Setter, useContext} from 'solid-js';
 import type {AiEditorActionResult, AiEditorPopupProps} from '@components/popups/aiEditorPopup/aiEditorPopup';
 import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
 import type {AiSendStyle} from '@components/chat/aiSendStyles';
+import type {AiEditorTones} from './tones';
 
 export type AiEditorPrimaryAction = {
   disabled: Accessor<boolean>;
@@ -19,6 +20,8 @@ export type AiEditorPopupContextValue = AiEditorPopupProps & {
   resultRichMessageSignal: [Accessor<RichMessage>, Setter<RichMessage>];
   requestSignal: [Accessor<ComposeMessageWithAiArgs>, Setter<ComposeMessageWithAiArgs>];
   showSavedSendStyle: boolean;
+  tones?: AiEditorTones;
+  choosingByUser?: boolean;
 };
 
 export function useAiEditorRequest(context: AiEditorPopupContextValue, args: () => ComposeMessageWithAiArgs) {
@@ -27,6 +30,20 @@ export function useAiEditorRequest(context: AiEditorPopupContextValue, args: () 
     setRequest(args());
     onCleanup(() => setRequest());
   });
+}
+
+/**
+ * A choice the user makes in the editor: the chat follows only these (tdesktop's updateChatStyleChoice(byUser)), never
+ * what the popup finds or fails to find by itself. Told until the update it is made in ends, its effects run: one made
+ * in an update already running (a batch of requestRAF's) has them run only at that update's end
+ */
+export function chooseByUser(context: AiEditorPopupContextValue, choose: () => void) {
+  context.choosingByUser = true;
+  try {
+    batch(choose);
+  } finally {
+    queueMicrotask(() => context.choosingByUser = false);
+  }
 }
 
 export function takeSavedSendStyle(context: AiEditorPopupContextValue, isOfTab: (style: AiSendStyle) => boolean) {

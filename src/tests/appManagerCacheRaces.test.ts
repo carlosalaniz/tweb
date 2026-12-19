@@ -1832,6 +1832,7 @@ describe('manager cache race guards', () => {
       const saveApiResult = vi.fn();
       const getPeerId = (peer: {channel_id: ChatId}) => peer.channel_id.toPeerId(true);
       Object.assign(dialogsStorage, {
+        aiTonesManager: {applyDraftChatStyle: vi.fn()},
         appMessagesManager: {
           saveApiResult,
           pendingTopMsgs: {},

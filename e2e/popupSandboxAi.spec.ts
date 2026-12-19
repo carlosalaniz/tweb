@@ -1,5 +1,7 @@
-import {expect, type Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 import {test} from './workerContext';
+import {trackBrowserErrors} from './accessibility.helpers';
+import {preparePopupSandbox} from './popupSandbox.helpers';
 import type {AiPopupHarness, openAiPopupHarness} from './fixtures/aiEditorPopup';
 
 type AiPopupHarnessOpener = typeof openAiPopupHarness;
@@ -10,10 +12,8 @@ declare global {
   }
 }
 
-async function openHarness(page: Page, options: Parameters<AiPopupHarnessOpener>[0]) {
-  await page.goto('/?popups=1');
-  await page.waitForFunction(() => !!window.popupSandbox);
-  await page.evaluate(() => window.popupSandbox.ready());
+async function openHarness(page: Page, options: Parameters<AiPopupHarnessOpener>[0], a11y = false) {
+  await preparePopupSandbox(page, true, {a11y});
   await page.evaluate(async(options) => {
     const path = '/e2e/fixtures/aiEditorPopup.ts';
     const {openAiPopupHarness} = await window.e2eImport(path);
@@ -24,12 +24,16 @@ async function openHarness(page: Page, options: Parameters<AiPopupHarnessOpener>
   return popup;
 }
 
-async function open(page: Page, options: Parameters<AiPopupHarnessOpener>[0]) {
-  const popup = await openHarness(page, options);
-  if(!options.create) await popup.getByRole('button', {name: 'Prompt', exact: true}).press('Enter');
+async function generateWithPrompt(popup: Locator) {
   await popup.getByRole('textbox').fill('Make this clear');
   await popup.getByRole('button', {name: 'Generate', exact: true}).click();
   await expect(popup.getByText('Generated text', {exact: true})).toBeVisible();
+}
+
+async function open(page: Page, options: Parameters<AiPopupHarnessOpener>[0]) {
+  const popup = await openHarness(page, options);
+  if(!options.create) await popup.getByRole('button', {name: 'Prompt', exact: true}).press('Enter');
+  await generateWithPrompt(popup);
   expect((await page.evaluate(() => window.aiPopupHarness.state())).generations).toBe(1);
   if(options.rich) await expect(popup.getByRole('heading', {name: 'Generated heading'})).toBeVisible();
   return popup;
@@ -37,8 +41,7 @@ async function open(page: Page, options: Parameters<AiPopupHarnessOpener>[0]) {
 
 for(const rich of [false, true]) for(const action of ['Apply', 'Send', 'Create'] as const) {
   test(`${action} ${rich ? 'rich' : 'plain'} result survives refusal and closes only after success`, async({page}) => {
-    const errors: string[] = [];
-    page.on('pageerror', error => errors.push(error.message));
+    const {pageErrors: errors} = trackBrowserErrors(page);
     const popup = await open(page, {rich, create: action === 'Create'});
     if(rich && action === 'Apply') {
       await popup.evaluate(element => Promise.all(element.getAnimations({subtree: true})
@@ -69,8 +72,7 @@ for(const rich of [false, true]) for(const action of ['Apply', 'Send', 'Create']
 }
 
 test('send failure keeps the generated result available for retry', async({page}) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const {pageErrors: errors} = trackBrowserErrors(page);
   const popup = await open(page, {rich: true});
   const send = popup.getByRole('button', {name: 'Send', exact: true});
   await send.click();
@@ -81,8 +83,7 @@ test('send failure keeps the generated result available for retry', async({page}
 });
 
 test('closing during send does not reopen the popup or report a late error', async({page}) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const {pageErrors: errors} = trackBrowserErrors(page);
   const popup = await open(page, {rich: false});
   await popup.getByRole('button', {name: 'Send', exact: true}).click();
   await page.keyboard.press('Escape');
@@ -109,8 +110,7 @@ test('keyboard tab switching keeps the prompt and regenerates the current result
 });
 
 for(const closeBeforeOnline of [false, true]) test(`scheduled AI send respects popup closure=${closeBeforeOnline} and silent toggle`, async({page}) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const {pageErrors: errors} = trackBrowserErrors(page);
   const popup = await open(page, {rich: true, scheduled: true});
   const send = popup.getByRole('button', {name: 'Send', exact: true});
   await send.click();
@@ -137,42 +137,73 @@ for(const closeBeforeOnline of [false, true]) test(`scheduled AI send respects p
   expect(errors).toEqual([]);
 });
 
+const STYLE_1 = {toneNameOrId: 'tone1', toneTitle: 'Style 1'};
+// * another's tone, in no list of the account's
+const PIRATE_INPUT = {_: 'inputAiComposeToneID', id: 99, access_hash: 5} as const;
+const PIRATE = {...PIRATE_INPUT, _: 'aiComposeTone', pFlags: {}, slug: 'pirate', title: 'Pirate', emoji_id: '1'} as const;
+const PIRATE_STYLE = {tone: PIRATE_INPUT, toneNameOrId: '99', toneTitle: 'Pirate'};
+
+// * what the last generation asked for
+const expectAsked = (page: Page, asked: Record<string, unknown>) => expect.poll(async() => (await page.evaluate(() => window.aiPopupHarness.state())).asked)
+.toMatchObject(asked);
+
 const kept = async(page: Page) => (await page.evaluate(() => window.aiPopupHarness.state())).calls
 .filter(({action}) => action === 'save-style')
 .map(({value}) => value);
 
 test('Always use in this chat keeps what the editor asks for, follows it while on, and never closes the popup', async({page}) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  const popup = await open(page, {rich: false, sendStyle: {}});
+  const {pageErrors: errors} = trackBrowserErrors(page);
+  const popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {}});
   const alwaysUse = popup.getByRole('checkbox', {name: /Always use in this chat/});
+  // * offered only for what the chat can keep, as in tdesktop and iOS: nothing is chosen yet
+  await expect(popup.getByRole('button', {name: 'Style 1', exact: true})).toBeVisible();
+  await expect(alwaysUse).toHaveCount(0);
+
+  await popup.getByRole('button', {name: 'Style 1', exact: true}).click();
   await expect(alwaysUse).not.toBeChecked();
-  await expect(popup.getByText('→ «Make this clear»', {exact: true})).toBeVisible();
+  await expect(popup.getByText('→ Style 1', {exact: true})).toBeVisible();
 
   await popup.locator('.row', {hasText: 'Always use in this chat'}).click();
   await expect(alwaysUse).toBeChecked();
-  expect(await kept(page)).toEqual([{customPrompt: 'Make this clear'}]);
+  expect(await kept(page)).toEqual([STYLE_1]);
 
-  await popup.getByRole('textbox').fill('Make this shorter');
-  await expect(popup.getByText('→ «Make this clear»', {exact: true})).toBeVisible();
+  // * the server keeps no prompt for a chat: it is not offered, and what the chat keeps stays
+  await popup.getByRole('button', {name: 'Prompt', exact: true}).press('Enter');
+  await expect(alwaysUse).toHaveCount(0);
+  await generateWithPrompt(popup);
+  await expect(alwaysUse).toHaveCount(0);
+  expect(await kept(page)).toEqual([STYLE_1]);
+
+  // * nothing chosen keeps nothing anew: only the switch turns the chat's style off
+  await popup.getByRole('button', {name: 'Prompt', exact: true}).press('Enter');
+  await expect(alwaysUse).toHaveCount(0);
+  expect(await kept(page)).toEqual([STYLE_1]);
+
   await popup.getByRole('button', {name: 'Fix', exact: true}).click();
   await expect(popup.getByText('→ Fix grammar', {exact: true})).toBeVisible();
-  expect(await kept(page)).toEqual([{customPrompt: 'Make this clear'}, {proofRead: true}]);
+  await expect(alwaysUse).toBeChecked();
+  expect(await kept(page)).toEqual([STYLE_1, {proofRead: true}]);
+
+  // * a choice made in a frame of its own (the original's emoji): followed all the same
+  await popup.getByRole('button', {name: 'Style', exact: true}).click();
+  await expect(alwaysUse).toHaveCount(0);
+  await popup.locator('[class*="originalCheckbox"]').click();
+  await expect(alwaysUse).toBeChecked();
+  expect(await kept(page)).toEqual([STYLE_1, {proofRead: true}, {emojify: true}]);
 
   await alwaysUse.press('Space');
   await expect(alwaysUse).not.toBeChecked();
   await popup.getByRole('button', {name: 'Translate', exact: true}).click();
   await expect(popup.getByText(/^→ /)).toHaveCount(1);
   await expect(popup.getByText(/^→ /)).toBeVisible();
-  expect(await kept(page)).toEqual([{customPrompt: 'Make this clear'}, {proofRead: true}, undefined]);
+  expect(await kept(page)).toEqual([STYLE_1, {proofRead: true}, {emojify: true}, undefined]);
   await expect(popup).toBeVisible();
   await expect(page.locator('.toast.is-visible')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
 test('opened with a kept request, it is on and the popup shows it made; what it cannot show stays kept', async({page}) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
+  const {pageErrors: errors} = trackBrowserErrors(page);
   let popup = await openHarness(page, {rich: false, sendStyle: {saved: {proofRead: true}}});
   await expect(popup.getByRole('button', {name: 'Fix', exact: true})).toHaveAttribute('aria-pressed', 'true');
   await expect(popup.getByText('Generated text', {exact: true})).toBeVisible();
@@ -181,89 +212,120 @@ test('opened with a kept request, it is on and the popup shows it made; what it 
 
   popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {saved: {toneNameOrId: 'gone', toneTitle: 'Gone'}}});
   await expect(popup.getByRole('button', {name: 'Style 1', exact: true})).toBeVisible();
-  await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
-  await expect(popup.getByText(/^→ /)).toHaveCount(0);
+  await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toHaveCount(0);
   expect(await kept(page)).toEqual([]);
   await popup.getByRole('button', {name: 'Style 1', exact: true}).click();
   await expect(popup.getByText('→ Style 1', {exact: true})).toBeVisible();
-  expect(await kept(page)).toEqual([{toneNameOrId: 'tone1', toneTitle: 'Style 1'}]);
+  await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
+  expect(await kept(page)).toEqual([STYLE_1]);
   expect(errors).toEqual([]);
 });
 
 test('a chat that cannot keep the request leaves the switch off', async({page}) => {
-  const popup = await open(page, {rich: false, sendStyle: {refuse: true}});
+  const popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {refuse: true}});
   const alwaysUse = popup.getByRole('checkbox', {name: /Always use in this chat/});
+  await popup.getByRole('button', {name: 'Style 1', exact: true}).click();
   await popup.locator('.row', {hasText: 'Always use in this chat'}).click();
-  expect(await kept(page)).toEqual([{customPrompt: 'Make this clear'}]);
+  expect(await kept(page)).toEqual([STYLE_1]);
   await expect(alwaysUse).not.toBeChecked();
 });
 
-const traceAlwaysUse = (page: Page, buttonName: string) => page.evaluate(async(buttonName) => {
-  const popup = document.querySelector('.popup.active');
-  const row = [...popup.querySelectorAll<HTMLElement>('.row')].find((row) => row.textContent.includes('Always use in this chat'));
-  const card = row.closest('.sidebar-left-section');
-  const record = () => {
-    const rowTop = row.getBoundingClientRect().top;
-    return {
-      title: row.querySelector('.row-title:not(.row-title-right)').getBoundingClientRect().top - rowTop,
-      card: card.getBoundingClientRect().height,
-      subtitles: [...row.querySelectorAll('.row-subtitle:not(.row-subtitle-right)')].map((subtitle) => ({
-        opacity: +getComputedStyle(subtitle).opacity,
-        leaving: subtitle.getAttribute('aria-hidden') === 'true'
-      }))
-    };
-  };
+test('a tone another chose for the chat is in the list as it is, and a fix kept with a tone stays until another choice', async({page}) => {
+  const {pageErrors: errors} = trackBrowserErrors(page);
+  let popup = await openHarness(page, {rich: false, tones: 2, foreignTone: PIRATE as never, sendStyle: {saved: PIRATE_STYLE}});
+  await expect(popup.getByRole('button', {name: 'Pirate', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await expect(popup.getByText('→ Pirate', {exact: true})).toBeVisible();
+  await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
+  await expectAsked(page, {toneNameOrId: '99'});
+  expect(await kept(page)).toEqual([]);
 
-  await Promise.all(document.getAnimations()
-  .filter((animation) => animation.effect.getTiming().iterations !== Infinity)
-  .map((animation) => animation.finished.catch(() => {})));
-  const frames = [record()];
-  [...popup.querySelectorAll<HTMLElement>('button')].find((button) => button.textContent.trim() === buttonName).click();
-  for(const start = performance.now(); performance.now() - start < 450;) {
-    await new Promise((resolve) => requestAnimationFrame(resolve));
-    frames.push(record());
-  }
-  return frames;
-}, buttonName);
+  // * named by its link alone, kept with a fix: found late, it is what the popup opened with
+  popup = await openHarness(page, {rich: false, tones: 2, foreignTone: PIRATE as never, sendStyle: {saved: {
+    tone: {_: 'inputAiComposeToneSlug', slug: 'pirate'}, proofRead: true
+  }}});
+  await expect(popup.getByRole('button', {name: 'Pirate', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
+  await expect.poll(async() => (await page.evaluate(() => window.aiPopupHarness.state())).generations).toBeGreaterThan(0);
+  expect(await kept(page)).toEqual([]);
 
-test('the lines of "Always use in this chat" part as a summary comes under the title and close up as it goes', async({page}) => {
-  const errors: string[] = [];
-  page.on('pageerror', error => errors.push(error.message));
-  const popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {}});
-  await expect(popup.getByRole('button', {name: 'Style 1', exact: true})).toBeVisible();
-  await expect(popup.getByText(/^→ /)).toHaveCount(0);
-  const between = (value: number, from: number, to: number) => Math.min(from, to) + .25 < value && value < Math.max(from, to) - .25;
-  const passing = (frames: {title: number, card: number}[], key: 'title' | 'card') => {
-    const [first, last] = [frames[0][key], frames[frames.length - 1][key]];
-    return frames.filter((frame) => between(frame[key], first, last)).length;
-  };
+  // * a choice made while it was being found stands, and is no change of the chat's style
+  popup = await openHarness(page, {rich: false, tones: 2, foreignTone: PIRATE as never, holdForeignTone: true, sendStyle: {saved: {
+    ...PIRATE_STYLE, emojify: true
+  }}});
+  await popup.getByRole('button', {name: 'Prompt', exact: true}).click();
+  await page.evaluate(() => window.aiPopupHarness.releaseForeignTone());
+  await expect(popup.getByRole('button', {name: 'Pirate', exact: true})).toHaveAttribute('aria-pressed', 'false');
+  await expect(popup.getByRole('button', {name: 'Prompt', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  expect(await kept(page)).toEqual([]);
 
-  for(const level of [2, 1] as const) {
-    await page.evaluate((level) => (window as any).liteMode.setAnimationLevel(level), level);
+  popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {saved: {...STYLE_1, proofRead: true}}});
+  await expect(popup.getByRole('button', {name: 'Style 1', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
+  await expect.poll(async() => (await page.evaluate(() => window.aiPopupHarness.state())).generations).toBeGreaterThan(0);
+  expect(await kept(page)).toEqual([]);
+  await popup.getByRole('button', {name: 'Style 0', exact: true}).click();
+  expect(await kept(page)).toEqual([{toneNameOrId: 'tone0', toneTitle: 'Style 0'}]);
+  expect(errors).toEqual([]);
+});
 
-    const coming = await traceAlwaysUse(page, 'Style 1');
-    const [first, last] = [coming[0], coming[coming.length - 1]];
-    expect(last.title).toBeLessThan(first.title - 5);
-    expect(last.card).toBeGreaterThan(first.card);
-    expect(last.subtitles).toEqual([{opacity: 1, leaving: false}]);
-    expect(passing(coming, 'card')).toBeGreaterThan(2);
-    expect(coming.some(({subtitles}) => subtitles.some(({opacity}) => opacity > 0 && opacity < 1))).toBe(true);
-    if(level === 2) {
-      expect(passing(coming, 'title')).toBeGreaterThan(2);
-      for(let i = 1; i < coming.length; ++i) expect(coming[i].title).toBeLessThanOrEqual(coming[i - 1].title + .01);
-    } else {
-      expect(passing(coming, 'title')).toBe(0);
-    }
+test('a translation is made in a style chosen under the languages, as in tdesktop and iOS, and kept with it', async({page}) => {
+  const {pageErrors: errors} = trackBrowserErrors(page);
+  let popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {}});
+  await popup.getByRole('button', {name: 'Translate', exact: true}).click();
+  const title = popup.locator('[class*="resultLanguage"]');
+  await expect(title).toBeVisible();
+  const language = (await title.textContent()).trim();
+  await title.click();
 
-    const going = await traceAlwaysUse(page, 'Style 1');
-    expect(going[going.length - 1].title).toBeCloseTo(first.title, 1);
-    expect(going[going.length - 1].card).toBeCloseTo(first.card, 1);
-    expect(going[going.length - 1].subtitles).toEqual([]);
-    expect(passing(going, 'card')).toBeGreaterThan(2);
-    expect(going.some(({subtitles}) => subtitles.some(({leaving}) => leaving))).toBe(level === 2);
-    expect(passing(going, 'title') > 2).toBe(level === 2);
-  }
+  const picker = page.locator('.popup.selector-picker');
+  await expect(picker.getByRole('button', {name: 'Neutral', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await picker.getByRole('button', {name: 'Style 1', exact: true}).click();
+  await expect(picker).toBeHidden();
+  await expect(title).toHaveText(`${language} (Style 1)`);
+  await expect(popup.getByText(`→ Style 1 ${language}`, {exact: true})).toBeVisible();
+  await expectAsked(page, {toneNameOrId: 'tone1', translateTo: expect.any(String)});
 
+  await popup.locator('.row', {hasText: 'Always use in this chat'}).click();
+  const [style] = await kept(page) as [{translateTo: string}];
+  expect(style).toEqual({...STYLE_1, translateTo: expect.any(String)});
+
+  popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {saved: {...STYLE_1, translateTo: 'de'}}});
+  await expect(popup.locator('[class*="resultLanguage"]')).toHaveText('German (Style 1)');
+  await expect(popup.getByRole('checkbox', {name: /Always use in this chat/})).toBeChecked();
+  await expectAsked(page, {toneNameOrId: 'tone1', translateTo: 'de'});
+  expect(await kept(page)).toEqual([]);
+  // * asked for in its tone while the tone list was still on its way: translated once
+  expect((await page.evaluate(() => window.aiPopupHarness.state())).generations).toBe(1);
+
+  // * another's tone no list has: asked for as the chat's style names it, once
+  const savedForeign = {...PIRATE_STYLE, translateTo: 'de'};
+  popup = await openHarness(page, {rich: false, tones: 2, foreignTone: PIRATE as never, sendStyle: {saved: savedForeign}});
+  await expect(popup.locator('[class*="resultLanguage"]')).toHaveText('German (Pirate)');
+  await expect(popup.getByText('→ Pirate German', {exact: true})).toBeVisible();
+  await expectAsked(page, {toneNameOrId: '99', tone: PIRATE_INPUT, translateTo: 'de'});
+  expect((await page.evaluate(() => window.aiPopupHarness.state())).generations).toBe(1);
+  expect(await kept(page)).toEqual([]);
+
+  // * chosen in another tab, it is asked for and kept the same way
+  await popup.getByRole('button', {name: 'Style', exact: true}).click();
+  await popup.getByRole('button', {name: 'Pirate', exact: true}).click();
+  await expect.poll(async() => (await page.evaluate(() => window.aiPopupHarness.state())).generations).toBe(2);
+  const {asked} = await page.evaluate(() => window.aiPopupHarness.state());
+  expect(asked).toMatchObject({toneNameOrId: '99', tone: PIRATE_INPUT});
+  expect(asked.translateTo).toBeUndefined();
+  expect(await kept(page)).toEqual([PIRATE_STYLE]);
+
+  // * one no lookup finds any more: translated without it, as tdesktop, and the chat's style is left as it is
+  popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {saved: savedForeign}});
+  await expect(popup.getByText('→ German', {exact: true})).toBeVisible();
+  expect(await kept(page)).toEqual([]);
+
+  // * the way to the styles is a button with the keyboard layer on
+  popup = await openHarness(page, {rich: false, tones: 2, sendStyle: {}}, true);
+  await popup.getByRole('button', {name: 'Translate', exact: true}).click();
+  await popup.locator('button[class*="resultLanguage"]').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.popup.selector-picker').getByRole('button', {name: 'Neutral', exact: true})).toBeVisible();
   expect(errors).toEqual([]);
 });
 
