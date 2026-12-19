@@ -84,6 +84,8 @@ export type PollMessageContentProps = {
 
 export type PollMessageContentControls = {
   openMediaViewer: (idx: number) => void;
+  /** The description's, the explanation's or an answer's media `openMediaViewer(idx)` shows. */
+  getMedia?: (idx: number) => AppMediaViewerStaticTargetType['media'];
   highlightAnswer: (idx: number) => void;
   highlightAnswerWithTimeout: (idx: number, timeout: number) => void;
 };
@@ -443,9 +445,10 @@ export const PollMessageContent =
       attachSpoilerOverlay(descriptionElement(), props);
     });
 
+    props.controls.getMedia = (idx: number) => mediaViewerPayload().media[idx];
     props.controls.openMediaViewer = (idx: number) => {
       const getTarget = (idx: number): AppMediaViewerStaticTargetType => ({
-        media: mediaViewerPayload().media[idx],
+        media: props.controls.getMedia(idx),
         element: elementByIndexMap.get(idx)?.querySelector('.media-video, .media-photo'),
         fromId: props.message.fromId,
         timestamp: props.message.date,

@@ -50,6 +50,7 @@ const getEventsKey = (userId: PeerId) => 'newsEvents:' + userId;
  * those writes separate.
  */
 const getForYouKey = (userId: PeerId) => 'newsForYou2:' + userId;
+const getForYouSeenKey = (userId: PeerId) => 'newsForYouSeen:' + userId;
 const getFeedItemMessages = (item: FeedItem): Message[] => item._ === 'feedItemMessage' ? [item.message] : item._ === 'feedItemMessageGroup' ? item.messages : [];
 const RELOAD_POSTS_CHUNK = 100;
 const FOR_YOU_STALE_WAIT = 1500;
@@ -71,6 +72,7 @@ type PendingNewsEvent = {
   refusals?: number
 };
 type KeptNewsEvents = {userId: PeerId, events: PendingNewsEvent[]};
+type KeptForYouSeen = {userId: PeerId, at: number};
 
 // With a passcode the store serializes values as JSON, which doesn't round-trip typed arrays.
 const packBytes = (value: any): any => {
@@ -99,9 +101,10 @@ export default class AppNewsManager extends AppManager {
   private eventsFailures = 0;
   private eventsBatchLimit = EVENTS_BATCH;
   // The server delivers each For you batch only once. Restore the last feed before asking for more.
-  private forYouStorage: AppStorage<Record<string, ForYouSnapshot | KeptNewsEvents>, AccountDatabase>;
+  private forYouStorage: AppStorage<Record<string, ForYouSnapshot | KeptNewsEvents | KeptForYouSeen>, AccountDatabase>;
   private forYou: Promise<ForYouSnapshot>;
   private forYouUser: PeerId;
+  private eventsSent = new Map<string | number, () => void>();
   private asking = 0;
   private editsCount = 0;
   private editsSeen = new Map<FullMid, number>();
@@ -250,8 +253,7 @@ export default class AppNewsManager extends AppManager {
   }
 
   private dropForYouMessages(peerId: PeerId, mids: ReadonlySet<number>) {
-    const gone = new Set([...mids].map((mid) => makeFullMid(peerId, mid)));
-    this.dropForYouWhere((message) => gone.has(this.getForYouFullMid(message)));
+    this.dropForYouPosts([...mids].map((mid) => makeFullMid(peerId, mid)));
   }
 
   private replaceForYouMessages(messages: Message[]) {
@@ -341,14 +343,29 @@ export default class AppNewsManager extends AppManager {
     });
   }
 
-  private keepForYouBatch(batch: FeedForYouFeed, refresh: boolean, userId: PeerId) {
-    if(!batch.items.length) return;
+  /** Ranks count posts, not items: every message of a group has its own, numbered on through the batch. */
+  private getForYouOrigins(batch: FeedForYouFeed) {
+    const origins: Record<FullMid, NewsPostOrigin> = {};
+    let rank = 0;
+    batch.items.forEach((item) => getFeedItemMessages(item).forEach((message) => {
+      ++rank;
+      const fullMid = this.getForYouFullMid(message);
+      if(fullMid && !origins[fullMid]) origins[fullMid] = {id: batch.recommendation_id, rank};
+    }));
+    return origins;
+  }
+
+  /** A refresh's batch is a fresh feed, an empty one too: it takes the place of every post kept. */
+  private keepForYouBatch(batch: FeedForYouFeed, ranked: Record<FullMid, NewsPostOrigin>, userId: PeerId, refresh: boolean) {
+    if(!batch.items.length && !refresh) return;
     const isDeleted = (message: Message) => {
       const id = this.getChannelMessageId(message);
       return !!id && this.isPostGone(id.peerId, id.mid);
     };
     batch = this.mapForYouMessages([batch], (message) => isDeleted(message) ? undefined : message)?.[0] ?? batch;
-    this.changeForYou((snapshot) => {
+    this.changeForYou((was) => {
+      // What the user dismissed stays dismissed, should the fresh feed give it again.
+      const snapshot: ForYouSnapshot = refresh ? {userId: was.userId, batches: [], dismissed: was.dismissed} : was;
       const given = new Map(this.getForYouMessages(batch).map((message) => [this.getForYouFullMid(message), message]));
       const kept = this.mapForYouMessages(snapshot.batches, (message) => {
         const now = given.get(this.getForYouFullMid(message));
@@ -434,7 +451,7 @@ export default class AppNewsManager extends AppManager {
         users: item.users.map((user) => bestUsers.get(user.id))
       });
       const current = joined.map(withBest);
-      const all = refresh ? [withBest(fresh), ...current] : [...current, withBest(fresh)];
+      const all = [...current, withBest(fresh)];
       const counted = new Set<FullMid>();
       let asksInterests = false;
       const batches = all.map((item) => {
@@ -459,16 +476,7 @@ export default class AppNewsManager extends AppManager {
         if(!keep) return;
         return items.every((feedItem, idx) => feedItem === item.items[idx]) ? item : {...item, items};
       }).filter(Boolean);
-      const origins = {...snapshot.origins};
-      let rank = 0;
-      batch.items.forEach((item) => {
-        if(item._ === 'feedItemInterestCategories') return;
-        ++rank;
-        getFeedItemMessages(item).forEach((message) => {
-          const fullMid = this.getForYouFullMid(message);
-          if(fullMid && !origins[fullMid]) origins[fullMid] = {id: batch.recommendation_id, rank};
-        });
-      });
+      const origins = {...ranked, ...snapshot.origins};
       return {
         ...snapshot,
         batches,
@@ -497,7 +505,7 @@ export default class AppNewsManager extends AppManager {
     const dismissed = new Set(snapshot.dismissed);
     return snapshot.batches.map((batch) => {
       const shown = this.mapForYouMessages([batch], (message) => dismissed.has(this.getForYouFullMid(message)) ? undefined : message);
-      return {...this.takeForYouBatch(structuredClone(shown?.[0] ?? batch), true), origins: snapshot.origins};
+      return this.takeForYouBatch(structuredClone(shown?.[0] ?? batch), snapshot.origins, true);
     });
   }
 
@@ -508,7 +516,7 @@ export default class AppNewsManager extends AppManager {
     });
   }
 
-  private takeForYouBatch(result: FeedForYouFeed, restored?: boolean, seenBefore?: number, outdone?: Set<FullMid>): NewsForYouBatch {
+  private takeForYouBatch(result: FeedForYouFeed, origins: Record<FullMid, NewsPostOrigin>, restored?: boolean, seenBefore?: number, outdone?: Set<FullMid>): NewsForYouBatch {
     if(restored) this.saveKeptPeers(result);
     else this.appPeersManager.saveApiPeers(result);
     const entries: NewsForYouEntry[] = [];
@@ -528,7 +536,7 @@ export default class AppNewsManager extends AppManager {
       entries.push({messages: this.saveMessages(raw, dates, restored, seenBefore, outdone)});
     });
 
-    return {entries, recommendationId: result.recommendation_id, given, dates};
+    return {entries, origins, recommendationId: result.recommendation_id, given, dates};
   }
 
   private getChannelMessageId(message: Message) {
@@ -622,11 +630,12 @@ export default class AppNewsManager extends AppManager {
         query: options.query || undefined
       },
       processResult: (result) => {
-        if(options.query) return this.takeForYouBatch(result, false, seenBefore);
+        const origins = this.getForYouOrigins(result);
+        if(options.query) return this.takeForYouBatch(result, origins, false, seenBefore);
         const copy = structuredClone(result);
-        if(this.rootScope.myId === userId) this.keepForYouBatch(copy, !!options.refresh, userId);
+        if(this.rootScope.myId === userId) this.keepForYouBatch(copy, origins, userId, !!options.refresh);
         const outdone = new Set<FullMid>();
-        const batch = this.takeForYouBatch(result, false, seenBefore, outdone);
+        const batch = this.takeForYouBatch(result, origins, false, seenBefore, outdone);
         this.markOutdone(this.getForYouMessages(copy), batch.entries.flatMap((entry) => 'messages' in entry ? entry.messages : []), outdone);
         return batch;
       }
@@ -805,11 +814,32 @@ export default class AppNewsManager extends AppManager {
     return true;
   }
 
-  public getSponsoredMessages(forYou: boolean): Promise<MessagesSponsoredMessages> {
-    if(this.appMessagesManager.isSponsoredHidden()) {
-      return Promise.resolve({_: 'messages.sponsoredMessagesEmpty'});
-    }
+  /** Posts the feed let go of unseen: a restart must not show them either. */
+  public dropForYouPosts(fullMids: FullMid[]) {
+    const gone = new Set(fullMids);
+    if(gone.size) this.dropForYouWhere((message) => gone.has(this.getForYouFullMid(message)));
+  }
 
+  /** When For you was last in front of the user, and whether anything of it is kept. */
+  public async getForYouState(): Promise<{seenAt?: number, kept: boolean}> {
+    const userId = this.rootScope.myId;
+    const [seen, snapshot] = await Promise.all([
+      this.getForYouStorage().get(getForYouSeenKey(userId)).catch((): undefined => undefined) as Promise<KeptForYouSeen>,
+      this.readForYou()
+    ]);
+    return {
+      seenAt: seen?.userId === userId ? seen.at : undefined,
+      kept: snapshot.userId === userId && snapshot.batches.length > 0
+    };
+  }
+
+  public markForYouSeen(at: number) {
+    const userId = this.rootScope.myId;
+    if(userId) this.getForYouStorage().set({[getForYouSeenKey(userId)]: {userId, at}});
+  }
+
+  // Unlike a channel's, the feed's ads are shown to Premium users too.
+  public getSponsoredMessages(forYou: boolean): Promise<MessagesSponsoredMessages> {
     return this.apiManager.invokeApi('feed.getSponsoredMessages', {for_you: forYou || undefined})
     .then((result) => this.appMessagesManager.saveSponsoredMessages(result));
   }
@@ -839,6 +869,24 @@ export default class AppNewsManager extends AppManager {
     return pending.event.random_id;
   }
 
+  /** Settles once the event has left the outbox: taken by the server, or given up on. */
+  public whenEventSent(randomId: string | number) {
+    if(!this.events.some((pending) => pending.event.random_id === randomId)) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const before = this.eventsSent.get(randomId);
+      this.eventsSent.set(randomId, () => (before?.(), resolve()));
+    });
+  }
+
+  private settleSent(ids: ReadonlySet<string | number>) {
+    ids.forEach((id) => {
+      const settle = this.eventsSent.get(id);
+      if(!settle) return;
+      this.eventsSent.delete(id);
+      settle();
+    });
+  }
+
   public releaseEvent(randomId: string | number, durationMs?: number) {
     const pending = this.events.find((pending) => pending.held && pending.event.random_id === randomId);
     if(!pending) return;
@@ -862,6 +910,8 @@ export default class AppNewsManager extends AppManager {
 
     this.events = [];
     this.eventsUser = userId;
+    // The outbox has another owner now: those waiting for the former one's events wait no more.
+    this.settleSent(new Set(this.eventsSent.keys()));
     return this.eventsRead = this.getForYouStorage().get(getEventsKey(userId)).then((kept) => {
       const events = (kept as KeptNewsEvents)?.userId === userId && (kept as KeptNewsEvents).events;
       if(!Array.isArray(events) || this.eventsUser !== userId) return;
@@ -922,9 +972,8 @@ export default class AppNewsManager extends AppManager {
 
     const now = Date.now();
     this.endHolds(now);
-    const count = this.events.length;
-    this.events = this.events.filter((pending) => pending.held || now - pending.at < EVENTS_MAX_AGE);
-    if(this.events.length !== count) this.changeEvents();
+    const expired = this.events.filter((pending) => !pending.held && now - pending.at >= EVENTS_MAX_AGE);
+    if(expired.length) this.forgetEvents(expired);
     const batch = this.events.filter((pending) => !pending.held).slice(0, this.eventsBatchLimit);
     if(!batch.length) {
       this.eventsSending = false;
@@ -970,10 +1019,15 @@ export default class AppNewsManager extends AppManager {
     if(this.events.some((pending) => !pending.held)) this.scheduleEvents(0);
   };
 
-  private dropEvents(sent: PendingNewsEvent[]) {
-    const ids = new Set(sent.map((pending) => pending.event.random_id));
+  private forgetEvents(gone: PendingNewsEvent[]) {
+    const ids = new Set(gone.map((pending) => pending.event.random_id));
     this.events = this.events.filter((pending) => !ids.has(pending.event.random_id));
-    this.eventsBatchLimit = EVENTS_BATCH;
     this.changeEvents();
+    this.settleSent(ids);
+  }
+
+  private dropEvents(sent: PendingNewsEvent[]) {
+    this.eventsBatchLimit = EVENTS_BATCH;
+    this.forgetEvents(sent);
   }
 }

@@ -2,6 +2,7 @@ import type {AdminLog, ChatRights} from '@appManagers/appChatsManager';
 import type {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
 import type {HistoryStorageKey, MessageSendingParams, MessagesStorageKey, MyMessage, RequestHistoryOptions} from '@appManagers/appMessagesManager';
 import type {AppImManager, ChatNewsVisit, ChatSetPeerOptions} from '@lib/appImManager';
+import type {ChatFeedSink} from '@components/chat/feedActions';
 import EventListenerBase from '@helpers/eventListenerBase';
 import {logger, LogTypes} from '@lib/logger';
 import rootScope from '@lib/rootScope';
@@ -184,7 +185,20 @@ export default class Chat extends EventListenerBase<{
    * Attribute reads to the recommendation that opened the channel: `opened` for that post, `neighbour` for the
    * others.
    */
-  public newsVisit: ChatNewsVisit;
+  private _newsVisit: ChatNewsVisit;
+  /** Where media opened in this chat's bubbles is told of, in place of the channel's own reporting (News). */
+  public feedSink?: ChatFeedSink;
+
+  /** The visit a recommendation began here: the reads on screen end under the old one and go on under the new (iOS). */
+  public get newsVisit() {
+    return this._newsVisit;
+  }
+
+  public set newsVisit(visit: ChatNewsVisit) {
+    if(this._newsVisit === visit) return;
+    this._newsVisit = visit;
+    this.bubbles?.scheduleReadMetricsBatch();
+  }
   public scrollHostTo: (element: HTMLElement) => void;
 
   public starsAmount: number | undefined;

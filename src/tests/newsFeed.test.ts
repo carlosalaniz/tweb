@@ -2,9 +2,11 @@ import '@helpers/peerIdPolyfill';
 import {getNewsGallery} from '@components/news/bubbleHost';
 import {createEffect, createRoot, on} from 'solid-js';
 import type {FeedPosition, Message} from '@layer';
-import {createNewsFeed, getNewsPostKey, getNewsWholeRows, NewsAd, NewsAdAnchor, NewsFeed, NewsPost, NewsTab, placeNewsAds} from '@components/news/feed';
+import {createNewsFeed, getForYouComeBack, getNewsPostKey, getNewsWholeRows, NewsAd, NewsAdAnchor, NewsAdRule, NewsFeed, NewsPost, NewsTab, placeNewsAds, placeWaitingNewsAds} from '@components/news/feed';
 import {setIgnoredRestrictionReasons} from '@helpers/restrictions';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import pause from '@helpers/schedulers/pause';
+import {MILLIS_IN_MINUTE} from '@helpers/date';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import deferred from '@/tests/helpers/deferred';
 
@@ -25,54 +27,67 @@ const photo = {_: 'messageMediaPhoto', photo: {_: 'photo', id: 1, sizes: [] as a
 function setup(
   tab: NewsTab,
   appNewsManager: any,
-  prepare?: (feed: NewsFeed, posts: NewsPost[]) => void,
-  beforePrepend?: () => (() => void) | void
+  prepare?: (feed: NewsFeed, posts: NewsPost[], alive: () => boolean) => unknown,
+  beforePrepend?: () => (() => void) | void,
+  fresh?: boolean
 ) {
   const managers = {
     appNewsManager: {
       getSponsoredMessages: vi.fn(async() => ({_: 'messages.sponsoredMessagesEmpty'})),
       readAddedFeed: vi.fn(async() => {}),
       getForYouSnapshot: vi.fn(async(): Promise<any[]> => []),
+      // As if what the test restores was seen a moment ago, or as if For you was never shown.
+      getForYouState: vi.fn(async() => appNewsManager.getForYouSnapshot ? {seenAt: Date.now(), kept: true} : {kept: false}),
+      dropForYouPosts: vi.fn(),
       ...appNewsManager
     }
   } as any;
-  const feed: NewsFeed = createRoot(() => createNewsFeed({managers, tab, query: '', prepare: prepare && ((posts) => prepare(feed, posts)), beforePrepend}));
+  const feed: NewsFeed = createRoot(() => createNewsFeed({managers, tab, query: '', prepare: prepare && ((posts, alive) => prepare(feed, posts, alive) as MaybePromise<void>), beforePrepend, fresh}));
   return {feed, managers};
 }
+
+const fullMid = (id: number) => makeFullMid(CHANNEL, id);
+
+/** A batch as the manager gives it, kept or fresh. */
+const forYouBatch = (ids: number[], recommendationId = 1) => ({
+  entries: ids.map((id) => ({messages: [post(id)]})),
+  recommendationId,
+  given: ids.map(fullMid),
+  dates: {}
+});
+
+const oneAdAnswer = {_: 'messages.sponsoredMessages', posts_between: 5, messages: [{random_id: new Uint8Array([1])}]};
+
+const placeFirstAd = (feed: NewsFeed) => feed.placeAds([{ad: feed.waitingAds()[0], after: feed.posts()[0].key, index: 0}]);
 
 const forYouQueue = (batches: any[]) => async() => ({entries: batches.shift().map((messages: any[]) => ({messages}))});
 
 describe('For you', () => {
-  test('takes 100 posts first, 40 more after, and a refresh of 100 goes on top without what is there already', async() => {
+  test('takes 100 posts first, 40 more after, and a refresh of 100 is a fresh feed in place of the old one', async() => {
     const batches = [[1, 2, 3], [4, 5], [6, 1, 7]];
     const getForYou = vi.fn(async() => ({entries: batches.shift().map((id) => ({messages: [post(id)]})), recommendationId: 9}));
     const {feed} = setup('forYou', {getForYou});
 
     await feed.loadMore();
     await feed.loadMore();
-    expect(await feed.refresh()).toBe(2);
+    expect(await feed.refresh()).toBe(3);
 
     expect(getForYou.mock.calls.map(([options]: any[]) => [options.limit, !!options.refresh])).toEqual([[100, false], [40, false], [100, true]]);
-    expect(feed.posts().map((post) => post.message.id)).toEqual([6, 7, 1, 2, 3, 4, 5]);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([6, 1, 7]);
     expect(feed.posts()[0].recommendation).toEqual({id: 9, rank: 1, batch: 3});
   });
 
   test('shows what was kept on this device first, batch by batch, then asks the server for the next ones', async() => {
-    const batch = (ids: number[], recommendationId: number) => ({
-      entries: ids.map((id) => ({messages: [post(id)]})),
-      recommendationId,
-      given: ids.map((id) => CHANNEL + '_' + id),
-      dates: {}
-    });
-    const getForYou = vi.fn(async(options: any) => batch(options.refresh ? [30] : [20], 3));
-    const {feed} = setup('forYou', {getForYouSnapshot: async() => [batch([10, 11], 1), batch([12], 2)], getForYou});
+    const getForYou = vi.fn(async(options: any) => forYouBatch(options.refresh ? [30] : [20], 3));
+    const {feed} = setup('forYou', {getForYouSnapshot: async() => [forYouBatch([10, 11], 1), forYouBatch([12], 2)], getForYou});
     await feed.loadMore();
     expect(feed.posts().map((post) => post.message.id)).toEqual([10, 11, 12]);
     expect(getForYou).not.toHaveBeenCalled();
-    expect(feed.restored()).toBe(true);
+    expect(feed.outdated()).toBe(false);
     await feed.loadMore();
+    expect(feed.posts().map((post) => post.message.id)).toEqual([10, 11, 12, 20]);
     await feed.refresh();
-    expect(feed.posts().map((post) => post.message.id)).toEqual([30, 10, 11, 12, 20]);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([30]);
     expect(getForYou.mock.calls.map(([options]: any[]) => [options.limit, !!options.refresh])).toEqual([[40, false], [100, true]]);
   });
 
@@ -438,7 +453,7 @@ describe('what changes after a feed was read', () => {
 
   test('For you restored names the recommendation each post kept came in, not the batch it is kept in', async() => {
     const {feed} = setup('forYou', {
-      getForYouSnapshot: async() => [{entries: [{messages: [post(10), post(11)]}], recommendationId: 1, given: [] as string[], dates: {}, origins: {[CHANNEL + '_11']: {id: 2, rank: 3}}}],
+      getForYouSnapshot: async() => [{entries: [{messages: [post(10), post(11)]}], recommendationId: 1, given: [fullMid(10), fullMid(11)], dates: {}, origins: {[fullMid(11)]: {id: 2, rank: 3}}}],
       getForYou: async() => ({entries: [] as any[]})
     });
     await feed.loadMore();
@@ -742,17 +757,17 @@ describe('what changes after a feed was read', () => {
     expect(feed.posts().map((post) => post.parts.map((part) => part.id))).toEqual([[5], [4, 3]]);
   });
 
-  test('the interests asked on top stay over the posts they were asked over: what a refresh brings goes above them', async() => {
+  test('a fresh feed asks about the interests where its own batch puts the question, not where the old feed did', async() => {
     const batches: any[] = [
       [{messages: [post(1)]}],
-      [{interests: true}, {messages: [post(3)]}, {messages: [post(2)]}]
+      [{messages: [post(3)]}, {interests: true}, {messages: [post(2)]}]
     ];
     const {feed} = setup('forYou', {getForYou: async() => ({entries: batches.shift()})});
     await feed.loadMore();
     expect(feed.interestsAfter()).toBe(null);
     await feed.refresh();
-    expect(feed.posts().map((post) => post.message.id)).toEqual([3, 2, 1]);
-    expect(feed.interestsAfter()).toBe(feed.posts()[1].key);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([3, 2]);
+    expect(feed.interestsAfter()).toBe(feed.posts()[0].key);
   });
 
   test('the album the last page ended in goes on with the next page as a refresh gave it', async() => {
@@ -802,7 +817,7 @@ describe('what changes after a feed was read', () => {
     expect(forYou.isEnd()).toBe(false);
   });
 
-  test('a refresh asked for while a page is on its way goes after it', async() => {
+  test('a refresh asked for while a page is on its way goes after it, its fresh feed in place of both', async() => {
     const answer = deferred<any>();
     const batches: any[] = [[1], answer.promise, [3]];
     const getForYou = vi.fn(async() => {
@@ -818,7 +833,7 @@ describe('what changes after a feed was read', () => {
     await loading;
     expect(await refreshing).toBe(1);
     expect(getForYou.mock.calls.map(([options]: any[]) => !!options.refresh)).toEqual([false, false, true]);
-    expect(feed.posts().map((post) => post.message.id)).toEqual([3, 1, 2]);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([3]);
   });
 
   test('a post edited while its page is prepared is put in as it is now', async() => {
@@ -930,23 +945,28 @@ describe('what changes after a feed was read', () => {
     expect(feed.posts().map((post) => post.message.id)).toEqual([10, 9, 8]);
   });
 
-  test('a feed read anew has the ads of its new answer alone', async() => {
+  test('a feed read anew starts its ads over from its top: those placed go, those waiting stay, more asked once none waits', async() => {
+    const ad = (id: number) => ({random_id: new Uint8Array([id])});
     const answers: any[] = [
-      {_: 'messages.sponsoredMessages', messages: [{random_id: new Uint8Array([1])}], posts_between: 0, first_after_posts: 1},
-      {_: 'messages.sponsoredMessagesEmpty'}
+      {_: 'messages.sponsoredMessages', messages: [ad(1), ad(2)], posts_between: 3, first_after_posts: 1},
+      {_: 'messages.sponsoredMessages', messages: [ad(3)], posts_between: 3}
     ];
-    const {feed} = setup('added', {
-      getAddedFeed: async() => ({messages: [post(2), post(1)]}),
-      getSponsoredMessages: vi.fn(async() => answers.shift())
-    });
+    const getSponsoredMessages = vi.fn(async() => answers.shift());
+    const {feed} = setup('added', {getAddedFeed: async() => ({messages: [post(2), post(1)]}), getSponsoredMessages});
     await feed.loadMore();
-    await Promise.resolve();
-    expect(feed.ads()).toHaveLength(1);
+    await vi.waitFor(() => expect(feed.ads()).toHaveLength(2));
+    placeFirstAd(feed);
     const version = feed.adsVersion();
     await feed.reload();
-    await Promise.resolve();
-    expect(feed.ads()).toEqual([]);
+    expect(feed.ads().map((item) => item.key)).toEqual(['ad_02']);
+    expect(feed.adAnchors().size).toBe(0);
     expect(feed.adsVersion()).toBe(version + 1);
+    expect(getSponsoredMessages).toHaveBeenCalledTimes(1);
+
+    placeFirstAd(feed);
+    await feed.reload();
+    await vi.waitFor(() => expect(feed.ads().map((item) => item.key)).toEqual(['ad_03']));
+    expect(getSponsoredMessages).toHaveBeenCalledTimes(2);
   });
 
   test('an album withheld that ends a page stays withheld as the next page goes on with it', async() => {
@@ -1299,15 +1319,15 @@ describe('what changes after a feed was read', () => {
     expect(feed.posts().map((post) => post.parts.map((part) => [part.peerId, part.id]))).toEqual([[[CHANNEL, 10], [OTHER, 12]]]);
   });
 
-  test('For you\'s post an edit takes out and puts back goes among its batch\'s posts, below a batch refreshed in on top', async() => {
+  test('For you\'s post an edit takes out and puts back goes among its batch\'s posts, above a batch that came meanwhile', async() => {
     const batches: any[] = [[[post(1)], [post(2)], [post(3)]], [[post(10)]]];
     const {feed} = setup('forYou', {getForYou: async() => ({entries: batches.shift().map((messages: any) => ({messages})), recommendationId: 7})});
     await feed.loadMore();
     feed.editMessage(post(1, {...restricted, edit_date: 2000}));
-    await feed.refresh();
-    expect(feed.posts().map((post) => post.message.id)).toEqual([10, 2, 3]);
+    await feed.loadMore();
+    expect(feed.posts().map((post) => post.message.id)).toEqual([2, 3, 10]);
     feed.editMessage(post(1, {edit_date: 3000}));
-    expect(feed.posts().map((post) => post.message.id)).toEqual([10, 1, 2, 3]);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([1, 2, 3, 10]);
   });
 
   test('For you\'s group keeps its key (its dismissal, its place) when its first post is deleted', async() => {
@@ -1532,6 +1552,8 @@ describe('what changes after a feed was read', () => {
     expect(forYou.posts().map((post) => post.message.id)).toEqual([1, 2]);
     forYou.editMessage(fileAlbum(12, {message: 'a caption', edit_date: 2000}));
     expect(forYou.posts().map((post) => [post.message.id, post.recommendation?.rank])).toEqual([[1, 1], [12, 2], [2, 3]]);
+    // Each part of an album is a post of its own rank: the post after the album is the fourth.
+    expect([1, 12, 11, 2].map((id) => forYou.recommendationOf(post(id))?.rank)).toEqual([1, 2, 3, 4]);
 
     const {feed: added} = setup('added', {getAddedFeed: async() => ({messages: [post(3), post(2, {media: file as any, message: ''}), post(1)]})});
     await added.loadMore();
@@ -1778,16 +1800,20 @@ describe('what changes after a feed was read', () => {
     expect(feed.posts().map((post) => post.message.id)).toEqual([7, 6]);
   });
 
-  test('an ad reported does not come back with the next answer', async() => {
+  test('an ad reported does not come back with the next answer, nor does one the feed has come twice', async() => {
     const answer = () => ({_: 'messages.sponsoredMessages', posts_between: 5, messages: [{random_id: new Uint8Array([1])}, {random_id: new Uint8Array([2])}]});
     const getSponsoredMessages = vi.fn(async() => answer());
     const {feed} = setup('forYou', {getSponsoredMessages, getForYou: async() => ({entries: [{messages: [post(1)]}]})});
     await feed.loadMore();
     await vi.waitFor(() => expect(feed.ads()).toHaveLength(2));
     feed.removeAd(feed.ads()[0].key);
-    await feed.refresh();
+    feed.moreAds();
+    expect(getSponsoredMessages).toHaveBeenCalledTimes(1);
+    placeFirstAd(feed);
+    feed.moreAds();
     await vi.waitFor(() => expect(getSponsoredMessages).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(feed.ads().map((ad) => ad.key)).toEqual(['ad_02']));
+    await pause(0);
+    expect(feed.ads().map((ad) => ad.key)).toEqual(['ad_02']);
   });
 
   test('Added read on up over a whole page with nothing to show goes on from the top of that page', async() => {
@@ -1854,14 +1880,14 @@ describe('what changes after a feed was read', () => {
     expect((feed.posts()[0].message.reply_markup as any).rows[0].buttons[0].text).toBe('new');
   });
 
-  test('For you\'s post taken out, the only one of its batch, comes back under a batch a refresh put on top meanwhile', async() => {
+  test('For you\'s post taken out, the only one of its batch, comes back above a batch that came meanwhile', async() => {
     const {feed} = setup('forYou', {getForYou: forYouQueue([[[post(1)]], [[post(5)]]])});
     await feed.loadMore();
     feed.editMessage(bare(1, {edit_date: 2000}));
     expect(feed.posts()).toEqual([]);
-    await feed.refresh();
+    await feed.loadMore();
     feed.editMessage(post(1, {edit_date: 3000}));
-    expect(feed.posts().map((post) => post.message.id)).toEqual([5, 1]);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([1, 5]);
   });
 
   test('a refresh of an Added that had nothing to show around its read mark reads its newest page', async() => {
@@ -2119,11 +2145,11 @@ describe('what changes after a feed was read', () => {
     const {feed} = setup('forYou', {getForYou: forYouQueue(batches)}, undefined, beforePrepend);
     await feed.loadMore();
     await feed.loadMore();
-    await feed.refresh();
-    expect(feed.posts().map((post) => post.message.id)).toEqual([3, 1, 2]);
+    await feed.loadMore();
+    expect(feed.posts().map((post) => post.message.id)).toEqual([1, 2, 3]);
     beforePrepend.mockClear();
     feed.editMessage(part(22, {edit_date: 2000}));
-    expect(feed.posts().map((post) => post.parts.map((part) => part.id))).toEqual([[3], [21, 22, 23], [1], [2]]);
+    expect(feed.posts().map((post) => post.parts.map((part) => part.id))).toEqual([[21, 22, 23], [1], [2], [3]]);
     expect(beforePrepend).toHaveBeenCalledTimes(1);
   });
 
@@ -2181,17 +2207,6 @@ describe('what changes after a feed was read', () => {
     expect(feed.posts().map((post) => post.message.id)).toEqual([5, 4, 3]);
     expect(beforePrepend).not.toHaveBeenCalled();
     expect(feed.posts()[2].message.factcheck).toBe(factcheck);
-  });
-
-  test('For you asks about the interests over a batch held whole, on top, once a refresh came above it and an edit shows it', async() => {
-    const batches: any[] = [[[bare(1)]], [[post(2)]], [[post(3)]]];
-    const {feed} = setup('forYou', {getForYou: forYouQueue(batches)});
-    await feed.loadMore();
-    await feed.loadMore();
-    await feed.refresh();
-    feed.editMessage(bare(1, {message: 'one', edit_date: 2000}));
-    expect(feed.posts().map((post) => post.message.id)).toEqual([3, 1, 2]);
-    expect(feed.interestsAfter()).toBe(feed.posts()[0].key);
   });
 
   test('For you\'s album come again after the card it led lost it to a deletion is a card of a key of its own', async() => {
@@ -2396,45 +2411,300 @@ describe('where Added opens', () => {
   });
 });
 
+describe('For you over time', () => {
+  const MINUTE = MILLIS_IN_MINUTE;
+  const kept = async() => [forYouBatch([1])];
+
+  test('comes back as it was within ten minutes, as it was but with a fresh feed offered within an hour, and fresh after', () => {
+    expect([0, 9, 10, 59, 60, 600].map((minutes) => getForYouComeBack(minutes * MINUTE))).toEqual(['keep', 'keep', 'outdated', 'outdated', 'fresh', 'fresh']);
+  });
+
+  test('shows what is kept from a while ago with a fresh feed offered, and nothing kept from over an hour ago', async() => {
+    const getForYou = vi.fn(async() => (forYouBatch([9])));
+    const outdated = setup('forYou', {getForYou, getForYouSnapshot: kept, getForYouState: async() => ({seenAt: Date.now() - 20 * MINUTE, kept: true})}).feed;
+    await outdated.loadMore();
+    expect(outdated.posts().map((post) => post.message.id)).toEqual([1]);
+    expect(outdated.outdated()).toBe(true);
+    expect(getForYou).not.toHaveBeenCalled();
+    await outdated.refresh();
+    expect(outdated.outdated()).toBe(false);
+    expect(outdated.posts().map((post) => post.message.id)).toEqual([9]);
+
+    getForYou.mockClear();
+    const getForYouSnapshot = vi.fn(kept);
+    const old = setup('forYou', {getForYou, getForYouSnapshot, getForYouState: async() => ({seenAt: Date.now() - 2 * 60 * MINUTE, kept: true})}).feed;
+    await old.loadMore();
+    expect(getForYouSnapshot).not.toHaveBeenCalled();
+    expect(getForYou.mock.calls.map(([options]: any[]) => !!options.refresh)).toEqual([true]);
+    expect(old.posts().map((post) => post.message.id)).toEqual([9]);
+  });
+
+  test('a feed seen before with nothing kept to show asks for a fresh feed', async() => {
+    const getForYou = vi.fn(async() => (forYouBatch([9])));
+    const {feed} = setup('forYou', {getForYou, getForYouState: async() => ({seenAt: Date.now() - MINUTE, kept: false})});
+    await feed.loadMore();
+    expect(getForYou.mock.calls.map(([options]: any[]) => !!options.refresh)).toEqual([true]);
+  });
+
+  test('a feed made fresh shows nothing kept and asks for a fresh feed; one never shown before just asks', async() => {
+    const getForYou = vi.fn(async() => (forYouBatch([9])));
+    const getForYouSnapshot = vi.fn(kept);
+    const {feed: fresh} = setup('forYou', {getForYou, getForYouSnapshot, getForYouState: async() => ({seenAt: Date.now(), kept: true})}, undefined, undefined, true);
+    await fresh.loadMore();
+    expect(getForYouSnapshot).not.toHaveBeenCalled();
+    expect(getForYou.mock.calls.map(([options]: any[]) => !!options.refresh)).toEqual([true]);
+
+    getForYou.mockClear();
+    const first = setup('forYou', {getForYou, getForYouState: async() => ({kept: false})}).feed;
+    await first.loadMore();
+    expect(getForYou.mock.calls.map(([options]: any[]) => !!options.refresh)).toEqual([false]);
+  });
+
+  test('lets go of the posts after one, unseen; a page on its way lands after them, as iOS lets a load-more land', async() => {
+    const page = deferred<any>();
+    const answers: any[] = [forYouBatch([1, 2, 3, 4]), page.promise];
+    const {feed, managers} = setup('forYou', {getForYou: async() => answers.shift()});
+    await feed.loadMore();
+    const loading = feed.loadMore();
+    feed.dropAfter(feed.posts()[1].key);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([1, 2]);
+    expect(managers.appNewsManager.dropForYouPosts).toHaveBeenCalledWith([fullMid(3), fullMid(4)]);
+    expect(feed.isEnd()).toBe(false);
+    page.resolve(forYouBatch([5]));
+    await loading;
+    expect(feed.posts().map((post) => post.message.id)).toEqual([1, 2, 5]);
+  });
+
+  test('a fresh feed asked for before posts were let go of below a vote still takes the old one\'s place', async() => {
+    const fresh = deferred<any>();
+    const answers: any[] = [forYouBatch([1, 2, 3]), fresh.promise];
+    const {feed} = setup('forYou', {getForYou: async() => answers.shift()});
+    await feed.loadMore();
+    const refreshed = feed.refresh();
+    feed.dropAfter(feed.posts()[0].key);
+    fresh.resolve(forYouBatch([9]));
+    await refreshed;
+    expect(feed.posts().map((post) => post.message.id)).toEqual([9]);
+  });
+
+  test('a second ask for a fresh feed while one is on its way is the same one', async() => {
+    const getForYou = vi.fn(async() => ({entries: [{messages: [post(getForYou.mock.calls.length)]}]}));
+    const {feed} = setup('forYou', {getForYou});
+    await feed.loadMore();
+    await Promise.all([feed.refresh(), feed.reload()]);
+    expect(getForYou).toHaveBeenCalledTimes(2);
+  });
+
+  test('Retry after a fresh feed that failed to come asks for a fresh feed again', async() => {
+    const getForYou = vi.fn(async(options: any) => {
+      if(getForYou.mock.calls.length === 1) throw new Error('NETWORK');
+      return forYouBatch([9]);
+    });
+    // Kept before the time it was seen was: a fresh feed.
+    const {feed} = setup('forYou', {getForYou, getForYouState: async() => ({kept: true})});
+    await feed.loadMore();
+    expect(feed.failed()).toBe(true);
+    await feed.retry();
+    expect(getForYou.mock.calls.map(([options]: any[]) => !!options.refresh)).toEqual([true, true]);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([9]);
+  });
+
+  test('offers the fresh feed still when asking for it failed, and stops offering it once it is shown', async() => {
+    let fail = true;
+    const getForYou = vi.fn(async() => {
+      if(fail) throw new Error('NETWORK');
+      return forYouBatch([9]);
+    });
+    const {feed} = setup('forYou', {getForYou, getForYouSnapshot: async() => [forYouBatch([1])]});
+    await feed.loadMore();
+    feed.markOutdated();
+    await feed.refresh();
+    expect(feed.outdated()).toBe(true);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([1]);
+    fail = false;
+    await feed.refresh();
+    expect(feed.outdated()).toBe(false);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([9]);
+  });
+
+  test('a feed read anew lets go of the ads it placed and asks again: an ad given again is a new showing', async() => {
+    const getSponsoredMessages = vi.fn(async() => oneAdAnswer);
+    const {feed} = setup('added', {getSponsoredMessages, getAddedFeed: async() => ({messages: [post(2), post(1)]})});
+    await feed.loadMore();
+    await vi.waitFor(() => expect(feed.ads()).toHaveLength(1));
+    const [before] = feed.ads();
+    placeFirstAd(feed);
+    await feed.reload();
+    await vi.waitFor(() => expect(getSponsoredMessages).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(feed.ads()).toHaveLength(1));
+    expect(feed.ads()[0]).not.toBe(before);
+    expect(feed.adAnchors().size).toBe(0);
+  });
+
+  test('offers the fresh feed before what is kept from a while ago is read, unless a reload came first', async() => {
+    const kept = deferred<any[]>();
+    const {feed} = setup('forYou', {
+      getForYouSnapshot: () => kept.promise,
+      getForYouState: async() => ({seenAt: Date.now() - 20 * MILLIS_IN_MINUTE, kept: true}),
+      getForYou: async() => forYouBatch([5])
+    });
+    const opening = feed.loadMore();
+    await vi.waitFor(() => expect(feed.outdated()).toBe(true));
+    kept.resolve([forYouBatch([1])]);
+    await opening;
+    expect(feed.outdated()).toBe(true);
+
+    const state = deferred<any>();
+    const {feed: other} = setup('forYou', {
+      getForYouSnapshot: async() => [forYouBatch([1])],
+      getForYouState: () => state.promise,
+      getForYou: async() => forYouBatch([5])
+    });
+    const superseded = other.loadMore();
+    await other.reload();
+    state.resolve({seenAt: Date.now() - 20 * MILLIS_IN_MINUTE, kept: true});
+    await superseded;
+    expect(other.outdated()).toBe(false);
+    expect(other.posts().map((post) => post.message.id)).toEqual([5]);
+  });
+
+  test('a reload says whether the posts were read anew', async() => {
+    const answers: any[] = [forYouBatch([1]), forYouBatch([2])];
+    const {feed} = setup('forYou', {getForYou: async() => {
+      const answer = answers.shift();
+      if(!answer) throw new Error('NETWORK');
+      return answer;
+    }});
+    await feed.loadMore();
+    expect(await feed.reload()).toBe(true);
+    expect(await feed.reload()).toBe(false);
+    expect(feed.posts().map((post) => post.message.id)).toEqual([2]);
+  });
+
+  test('a feed read anew keeps where the first ad goes: first_after_posts counts from the top, the first answer\'s', async() => {
+    const answers: any[] = [
+      {_: 'messages.sponsoredMessages', posts_between: 5, first_after_posts: 3, messages: [{random_id: new Uint8Array([1])}]},
+      {_: 'messages.sponsoredMessages', posts_between: 5, first_after_posts: 14, messages: [{random_id: new Uint8Array([2])}]}
+    ];
+    const {feed} = setup('added', {getSponsoredMessages: async() => answers.shift(), getAddedFeed: async() => ({messages: [post(2), post(1)]})});
+    await feed.loadMore();
+    await vi.waitFor(() => expect(feed.ads()).toHaveLength(1));
+    placeFirstAd(feed);
+    await feed.reload();
+    await vi.waitFor(() => expect(feed.ads()).toHaveLength(1));
+    expect(feed.adRule()?.first).toBe(3);
+  });
+
+  test('asks for no more ads after an answer with none new to the feed till the feed is opened again', async() => {
+    const getSponsoredMessages = vi.fn(async() => oneAdAnswer);
+    const {feed} = setup('forYou', {getSponsoredMessages, getForYou: async() => ({entries: [{messages: [post(1)]}]})});
+    await feed.loadMore();
+    await vi.waitFor(() => expect(feed.ads()).toHaveLength(1));
+    placeFirstAd(feed);
+    feed.moreAds();
+    await vi.waitFor(() => expect(getSponsoredMessages).toHaveBeenCalledTimes(2));
+    await pause(0);
+    feed.moreAds();
+    expect(getSponsoredMessages).toHaveBeenCalledTimes(2);
+    expect(feed.ads()).toHaveLength(1);
+  });
+
+  test('asks for no more ads after an answer without any till the feed is opened again', async() => {
+    const getSponsoredMessages = vi.fn(async() => ({_: 'messages.sponsoredMessagesEmpty'}));
+    const {feed} = setup('forYou', {getSponsoredMessages, getForYou: async() => ({entries: [{messages: [post(1)]}]})});
+    await feed.loadMore();
+    await pause(0);
+    feed.moreAds();
+    await feed.refresh();
+    expect(getSponsoredMessages).toHaveBeenCalledTimes(1);
+    feed.newAdsSession();
+    expect(getSponsoredMessages).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('the ads of a feed', () => {
   const keys = (count: number) => Array.from({length: count}, (_, idx) => 'p' + idx);
   const ads = (...names: string[]) => names.map((key) => ({key, ad: {} as any}) as NewsAd);
   const placedAfter = (placed: Map<string, NewsAd>) => [...placed].map(([after, ad]) => [after, ad.key]);
+  const anchored = (...pairs: [string, string, number][]) => new Map(pairs.map(([key, after, index]) => [key, {ad: {key, ad: {}}, after, index} as NewsAdAnchor]));
+  const seen = () => true, unseen = () => false;
 
-  test('the first after `first` posts, then one every `between` posts, none past the last one', () => {
-    const placed = placeNewsAds(keys(12), ads('a', 'b', 'c', 'd'), {first: 2, between: 5}, new Map());
-    expect(placedAfter(placed)).toEqual([['p1', 'a'], ['p6', 'b'], ['p11', 'c']]);
+  test('an ad stays after its post as posts come above it', () => {
+    const anchors = anchored(['a', 'p2', 2]);
+    expect(placedAfter(placeNewsAds(keys(6), anchors, unseen))).toEqual([['p2', 'a']]);
+    expect(placedAfter(placeNewsAds(['n0', 'n1', ...keys(6)], anchors, unseen))).toEqual([['p2', 'a']]);
   });
 
-  test('only one without `between`: one in its place, wherever posts above have moved it, holds it', () => {
-    const anchors = new Map<string, NewsAdAnchor>();
-    expect(placedAfter(placeNewsAds(keys(12), ads('a', 'b'), {first: 3}, anchors))).toEqual([['p2', 'a']]);
-    expect(placedAfter(placeNewsAds(['n0', 'n1', 'n2', ...keys(12)], ads('b'), {first: 3}, anchors))).toEqual([['p2', 'a']]);
+  test('an ad seen whose post goes follows the nearest post before it that is left', () => {
+    const anchors = anchored(['x', 'c', 2]);
+    expect(placedAfter(placeNewsAds(['a', 'b', 'c', 'd', 'e'], anchors, seen))).toEqual([['c', 'x']]);
+    expect(placedAfter(placeNewsAds(['b', 'd', 'e'], anchors, seen))).toEqual([['b', 'x']]);
   });
 
-  test('an ad stays after its post as posts come above, and goes to the post above once its own is gone', () => {
-    const anchors = new Map<string, NewsAdAnchor>();
-    placeNewsAds(keys(6), ads('a'), {first: 3}, anchors);
-
-    const above = ['n0', 'n1', ...keys(6)];
-    expect(placedAfter(placeNewsAds(above, ads('a'), {first: 3}, anchors))).toEqual([['p2', 'a']]);
-
-    const gone = above.filter((key) => key !== 'p2');
-    expect(placedAfter(placeNewsAds(gone, ads('a'), {first: 3}, anchors))).toEqual([['p1', 'a']]);
+  test('an ad not seen yet whose post goes waits for a new place, and so does a second ad after one post', () => {
+    const anchors = anchored(['x', 'p3', 3], ['y', 'p1', 1], ['z', 'p1', 1]);
+    expect(placedAfter(placeNewsAds(keys(6).filter((key) => key !== 'p3'), anchors, unseen))).toEqual([['p1', 'y']]);
+    expect([...anchors.keys()]).toEqual(['y']);
   });
 
-  test('an ad whose post goes with posts above it goes after the nearest post before it that is left', () => {
-    const anchors = new Map<string, NewsAdAnchor>();
-    expect(placedAfter(placeNewsAds(['a', 'b', 'c', 'd', 'e'], ads('x'), {first: 3}, anchors))).toEqual([['c', 'x']]);
-    expect(placedAfter(placeNewsAds(['b', 'd', 'e'], ads('x'), {first: 3}, anchors))).toEqual([['b', 'x']]);
+  const place = (options: {
+    count: number,
+    waiting: string[],
+    rule: NewsAdRule,
+    anchors?: Map<string, NewsAdAnchor>,
+    height?: number,
+    sightEnd?: number,
+    ended?: boolean
+  }) => {
+    const postKeys = keys(options.count);
+    const placed = placeWaitingNewsAds({
+      postKeys,
+      anchors: options.anchors ?? new Map(),
+      waiting: ads(...options.waiting),
+      rule: options.rule,
+      ended: !!options.ended,
+      screen: 300,
+      heightOf: () => options.height ?? 100,
+      isBelowSight: (index) => index >= (options.sightEnd ?? 0)
+    });
+    return placed.map((anchor) => [anchor.after, anchor.ad.key]);
+  };
+
+  test('the first after `first_after_posts` posts, each next `posts_between` posts after the one before', () => {
+    expect(place({count: 30, waiting: ['a', 'b', 'c'], rule: {first: 2, between: 3}, height: 400}))
+    .toEqual([['p1', 'a'], ['p4', 'b'], ['p7', 'c']]);
   });
 
-  test('a new ad keeps `between` posts away from one already there', () => {
-    const anchors = new Map<string, NewsAdAnchor>();
-    placeNewsAds(keys(10), ads('a'), {first: 2, between: 4}, anchors);
-    const above = ['n0', 'n1', ...keys(10)];
-    // The pinned ad is now after post 4. Slots 2 and 6 are too close; slot 10 is free.
-    expect(placedAfter(placeNewsAds(above, ads('b', 'c'), {first: 2, between: 4}, anchors)))
-    .toEqual([['p1', 'a'], ['p7', 'b']]);
+  test('two ads are never on one screen: short posts put the next one two screens after the one before', () => {
+    // A screen is 300, a post 100: six posts fill two screens.
+    expect(place({count: 30, waiting: ['a', 'b', 'c'], rule: {first: 2, between: 3}}))
+    .toEqual([['p1', 'a'], ['p7', 'b'], ['p13', 'c']]);
+  });
+
+  test('an ad comes in only below the screen, where it is not seen arriving', () => {
+    expect(place({count: 30, waiting: ['a'], rule: {first: 2, between: 3}, sightEnd: 5})).toEqual([['p5', 'a']]);
+  });
+
+  test('the next ad counts from the last one placed, and waits while the posts after it are too few', () => {
+    const anchors = anchored(['a', 'p3', 3]);
+    expect(place({count: 30, waiting: ['b'], rule: {first: 2, between: 3}, anchors, height: 400})).toEqual([['p6', 'b']]);
+    expect(place({count: 6, waiting: ['b'], rule: {first: 2, between: 3}, anchors, height: 400})).toEqual([]);
+  });
+
+  test('without `posts_between` there is one ad only', () => {
+    expect(place({count: 30, waiting: ['a', 'b'], rule: {first: 3}, height: 400})).toEqual([['p2', 'a']]);
+    expect(place({count: 30, waiting: ['b'], rule: {first: 3}, anchors: anchored(['a', 'p2', 2]), height: 400})).toEqual([]);
+  });
+
+  test('posts that end before the first place put the first ad at their bottom; after it, an ad goes only between posts', () => {
+    expect(place({count: 2, waiting: ['a'], rule: {first: 5, between: 3}})).toEqual([]);
+    expect(place({count: 2, waiting: ['a'], rule: {first: 5, between: 3}, ended: true})).toEqual([['p1', 'a']]);
+    // At the very bottom, though the place `first_after_posts` gives is in sight.
+    expect(place({count: 4, waiting: ['a'], rule: {first: 2, between: 3}, sightEnd: 10, ended: true})).toEqual([['p3', 'a']]);
+    const anchors = anchored(['a', 'p1', 1]);
+    expect(place({count: 6, waiting: ['b'], rule: {first: 2, between: 3}, anchors, height: 400})).toEqual([['p4', 'b']]);
+    // The last loaded post may be the feed's end: no ad after it, ended or not yet.
+    expect(place({count: 5, waiting: ['b'], rule: {first: 2, between: 3}, anchors, height: 400})).toEqual([]);
+    expect(place({count: 5, waiting: ['b'], rule: {first: 2, between: 3}, anchors, height: 400, ended: true})).toEqual([]);
   });
 });

@@ -1,6 +1,7 @@
 import type {Message, MessageEntity, MessageMedia} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import type Chat from '@components/chat/chat';
+import type {ChatFeedSink} from '@components/chat/feedActions';
 import type LazyLoadQueue from '@components/lazyLoadQueue';
 import type {AnimationItemGroup} from '@components/animationIntersector';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -122,18 +123,6 @@ export function getNewsBubbleParts(post: NewsPost, text: NewsBubbleText, showAll
 
 export function getNewsGallery(post: NewsPost) {
   return post.parts.filter((part) => isNewsGalleryMedia(part.media)).sort((a, b) => a.mid - b.mid);
-}
-
-export function getBubbleOpenTarget(target: HTMLElement): PeerId | undefined {
-  const bubble = target.closest<HTMLElement>('.bubble');
-  if(!bubble) return;
-  if(target.closest('.reply')) {
-    const peerId = bubble.dataset.replyToPeerId;
-    return peerId ? peerId.toPeerId() : undefined;
-  }
-
-  const named = target.closest<HTMLElement>('.peer-title[data-peer-id], .name[data-peer-id]');
-  return named ? named.dataset.peerId.toPeerId() : undefined;
 }
 
 export type NewsBubble = {
@@ -279,7 +268,8 @@ export default class NewsBubbleHost {
     private options: {
       animationGroup: AnimationItemGroup,
       lazyLoadQueue: LazyLoadQueue,
-      scrollTo: (element: HTMLElement) => void
+      scrollTo: (element: HTMLElement) => void,
+      feedSink?: ChatFeedSink
     }
   ) {}
 
@@ -293,6 +283,7 @@ export default class NewsBubbleHost {
       chat.setType(ChatType.News);
       chat.animationGroup = this.options.animationGroup;
       chat.scrollHostTo = this.options.scrollTo;
+      chat.feedSink = this.options.feedSink;
       let result: Awaited<ReturnType<typeof chat.setPeer>>;
       try {
         result = await chat.setPeer({peerId, type: ChatType.News});

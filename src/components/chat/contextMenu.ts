@@ -35,6 +35,7 @@ import {ChatReactionsMenu, REACTION_CONTAINER_SIZE} from '@components/chat/react
 import {holdReactionFlight} from '@components/chat/reactionFlight';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
+import isChannelPostDiscussion from '@appManagers/utils/messages/isChannelPostDiscussion';
 import {AppManagers} from '@lib/managers';
 import positionMenu, {MenuPositionPadding, positionFloatingMenu} from '@helpers/positionMenu';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
@@ -2327,7 +2328,7 @@ export default class ChatContextMenu {
       threadMessage = (await this.managers.appMessagesManager.getMessageByPeer(peerId, threadId)) as Message.message;
     }
 
-    const isDiscussionFromChannel = !!(threadMessage?.fwd_from?.channel_post && threadMessage.fwd_from.saved_from_msg_id);
+    const isDiscussionFromChannel = isChannelPostDiscussion(threadMessage);
     const username = await this.managers.appPeersManager.getPeerUsername(isDiscussionFromChannel ? threadMessage.fromId : peerId);
     const msgId = getServerMessageId(mid);
     let url = 'https://t.me/';
@@ -2597,6 +2598,7 @@ export default class ChatContextMenu {
     const key: LangPackKey = isPrivate ? 'LinkCopiedPrivateInfo' : 'LinkCopied';
     toastNew({langPackKey: key});
     copyTextToClipboard(url);
+    this.chat.bubbles.feedActions.copyLink(this.message as Message.message);
   };
 
   private onPinClick = () => {
@@ -2632,11 +2634,11 @@ export default class ChatContextMenu {
     if(this.chat.selection.isSelecting) {
       simulateClickEvent(this.chat.selection.selectionForwardBtn);
     } else {
-      const peerId = this.messagePeerId;
+      const peerId = this.messagePeerId, message = this.message as Message.message;
       const mids = this.isTargetAGroupedItem ? [this.mid] : await this.chat.getMidsByMid(peerId, this.mid);
       hotReloadGuard.showForwardPopup({
         [peerId]: mids
-      });
+      }, undefined, undefined, undefined, undefined, undefined, undefined, () => this.chat.bubbles.feedActions.copyLink(message));
     }
   };
 

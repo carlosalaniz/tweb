@@ -15808,7 +15808,7 @@ export class AppMessagesManager extends AppManager {
     return sponsoredMessages;
   }
 
-  public isSponsoredHidden() {
+  private isSponsoredHidden() {
     if(!this.rootScope.premium) {
       return false;
     }

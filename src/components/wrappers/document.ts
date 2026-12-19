@@ -104,6 +104,9 @@ function makePdfNewTab(
   });
 }
 
+/** Dispatched, bubbling, from a document the user opens (saves, reads), with `{message, doc}`. */
+export const DOCUMENT_OPENED_EVENT = 'document-opened';
+
 export default async function wrapDocument({
   message,
   middleware,
@@ -400,6 +403,12 @@ export default async function wrapDocument({
     const save = !e || e.isTrusted;
     const doc = (docDiv as any).doc;
     const rowMessage: Message.message = (docDiv as any).message;
+    // A file the media viewer shows is told of by the viewer.
+    const viewed = isViewable(doc) && !isMarkdown(doc) && !isReadable(doc);
+    if(!onlyAttach && e?.isTrusted && !viewed) {
+      docDiv.dispatchEvent(new CustomEvent(DOCUMENT_OPENED_EVENT, {bubbles: true, detail: {message: rowMessage, doc}}));
+    }
+
     let download: CancellablePromise<any>;
     const queueId = hotReloadGuard.appImManager.chat?.bubbles?.lazyLoadQueue.queueId;
     const ipRevealing = isIpRevealingMimeType(doc.mime_type) || isIpRevealingExtension(ext);

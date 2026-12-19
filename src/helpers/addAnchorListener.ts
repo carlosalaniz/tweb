@@ -128,7 +128,19 @@ export default function addAnchorListener<
 
 const MIDDLE_BUTTON = 1;
 
-function getAnchorCallbackName(anchor: HTMLAnchorElement) {
+/** Dispatched, bubbling, from a masked link once its alert's Open has followed it. */
+export const MASKED_LINK_OPENED_EVENT = 'masked-link-opened';
+
+export const isMaskedAnchor = (anchor: HTMLAnchorElement) => !!anchor && getAnchorCallbackName(anchor) === 'showMaskedAlert';
+
+/** The link whose handler a press on `anchor` runs: its own, or, with none, the web page preview's it is in. */
+export const getHandlingAnchor = (anchor: HTMLAnchorElement) =>
+  getAnchorCallbackName(anchor) ? anchor : anchor.closest<HTMLAnchorElement>('.webpage') ?? anchor;
+
+/** A link its alert asks about first: a masked one, or one handled by a masked web page preview. */
+export const isMaskedLink = (anchor: HTMLAnchorElement) => isMaskedAnchor(getHandlingAnchor(anchor));
+
+export function getAnchorCallbackName(anchor: HTMLAnchorElement) {
   const fromDataset = anchor.dataset.callback;
   if(fromDataset) {
     return fromDataset;
@@ -151,7 +163,7 @@ function onMaskedAnchorAuxClick(e: MouseEvent) {
   // the innermost anchor, not the innermost MASKED one: a plain link nested in a masked web-page
   // box carries its own destination, and the box's alert would name a url nobody clicked
   const anchor = (e.target as Element)?.closest?.('a');
-  if(!anchor?.href || getAnchorCallbackName(anchor) !== 'showMaskedAlert') {
+  if(!anchor?.href || !isMaskedAnchor(anchor)) {
     return false;
   }
 

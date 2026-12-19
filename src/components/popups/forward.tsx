@@ -111,7 +111,8 @@ export default async function showForwardPopup(
   onClose?: () => void,
   story?: ForwardPopupStory,
   videoTimestamp?: number,
-  withMyScore?: boolean
+  withMyScore?: boolean,
+  onLinkCopied?: () => void
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   const chatRightsActions: ChatRights[] = story ? ['send_media'] : peerIdMids ? await resolveChatRightsActions(peerIdMids) : [];
@@ -220,6 +221,7 @@ export default async function showForwardPopup(
 
     copyTextToClipboard(url);
     toastNew({langPackKey: 'LinkCopied'});
+    onLinkCopied?.();
     handle.hide();
   };
 

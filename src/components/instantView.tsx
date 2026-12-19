@@ -1,5 +1,9 @@
 import {For, createEffect, createContext, useContext, Show, createSignal, createUniqueId, onCleanup, createMemo, on, Accessor, batch, children, untrack} from 'solid-js';
 import type {JSX} from 'solid-js';
+import type {MyDocument} from '@appManagers/appDocsManager';
+import type {MyPhoto} from '@appManagers/appPhotosManager';
+import getFeedMediaKind from '@components/chat/feedMediaKind';
+import {getFragmentOfHref} from '@lib/richTextProcessor/isFragmentHref';
 import {Dynamic} from 'solid-js/web';
 import {createStore, reconcile, unwrap} from 'solid-js/store';
 import {
@@ -193,7 +197,6 @@ function revealAnchorElement(anchorPrefix: string, hash: string, found?: HTMLEle
   return element;
 }
 
-const FRAGMENT_HREF_RE = /^(?:[a-z]+:\/\/)?(#[^#?]+)$/i;
 
 // an embed carries third-party markup: without a sandbox the frame keeps every default capability and an `html` embed inherits this origin.
 // No `allow-modals`: a frame's alert() stops the whole tab and a loop of them never lets it go
@@ -264,9 +267,9 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
   const anchor = findUpClassName(e.target, 'anchor-url') as HTMLAnchorElement;
   if(anchor) {
     const href = anchor.getAttribute('href') || '';
-    const m = href.match(FRAGMENT_HREF_RE);
-    if(!m || followFragment(context, anchor, m[1])) {
-      if(m) cancelEvent(e);
+    const fragment = getFragmentOfHref(href);
+    if(!fragment || followFragment(context, anchor, fragment)) {
+      if(fragment) cancelEvent(e);
       context.onMissingAnchor?.(undefined);
       return;
     }
@@ -280,7 +283,7 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
       const link = index !== -1 ? sameLinks()[index] : undefined;
       if(!link) return;
       if(Modes.a11y) refocusIfLost(link);
-      followFragment(context, link, m[1]);
+      followFragment(context, link, fragment);
     });
   }
 }
@@ -919,6 +922,9 @@ async function onMediaClick({
 
   const target = targets.find(({element}) => element === ref);
   if(!target) return;
+  // A rich message's picture or video is its message's media opened (News, a channel's post).
+  const openedKind = context.message && getFeedMediaKind(mediaItems[target.index].media as MyPhoto | MyDocument);
+  if(openedKind) context.chat?.bubbles?.openFeedMedia(context.message, openedKind, 'away');
   targets.forEach((target) => target.element = (
     target.element.querySelector(':scope > .media-container-aspecter, :scope > video') ||
     target.element.querySelector(':scope > .media-poster') || target.element.lastElementChild
@@ -2392,7 +2398,7 @@ function RichTextRenderer(props: {
     wireInlinePageButtons(context, fragment);
     // `#x` links come wrapped as masked with an alert, meaningless for a same-page scroll: strip it so the IV onClick can scrollToAnchor
     fragment.querySelectorAll<HTMLAnchorElement>('a.anchor-url[onclick="showMaskedAlert(this)"]').forEach((el) => {
-      if(FRAGMENT_HREF_RE.test(el.getAttribute('href') || '')) {
+      if(getFragmentOfHref(el.getAttribute('href') || '')) {
         el.removeAttribute('onclick');
       }
     });

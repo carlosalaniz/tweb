@@ -5,6 +5,7 @@ import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import filterAsync from '@helpers/array/filterAsync';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {copyTextToClipboard} from '@helpers/clipboard';
+import {copyTmeLink} from '@helpers/copyContact';
 import {AccountSession, getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {getSponsoredMessageButtons} from '@components/chat/contextMenu';
@@ -32,6 +33,9 @@ export function createNewsMenu(options: {
   onNotInterested: (post: NewsPost) => void,
   onShare: (post: NewsPost) => void,
   canShare: (post: NewsPost) => MaybePromise<boolean>,
+  /** A public channel's post: its t.me path. */
+  getLinkPath: (post: NewsPost) => string | undefined,
+  onLinkCopied: (post: NewsPost) => void,
   getTranslationState: (post: NewsPost) => Promise<NewsPostTranslationState>,
   onTranslate: (post: NewsPost) => void,
   onTranslateTo: (post: NewsPost) => void,
@@ -56,6 +60,7 @@ export function createNewsMenu(options: {
     const post = item;
     const translation = options.getTranslationState(post).catch((): NewsPostTranslationState => undefined);
     const canVote = options.canVote(post);
+    const link = options.getLinkPath(post);
     return [{
       icon: 'like',
       text: 'News.Interesting',
@@ -84,11 +89,20 @@ export function createNewsMenu(options: {
       onClick: () => options.onTranslateTo(post),
       verify: async() => !!(await translation)?.canTranslateTo
     }, {
+      icon: 'link',
+      text: 'CopyLink',
+      onClick: () => {
+        copyTmeLink(link);
+        options.onLinkCopied(post);
+      },
+      verify: () => !!link,
+      separator: true
+    }, {
       icon: 'forward',
       text: 'Share',
       onClick: () => options.onShare(post),
       verify: () => options.canShare(post),
-      separator: true
+      separator: !link
     }];
   };
 

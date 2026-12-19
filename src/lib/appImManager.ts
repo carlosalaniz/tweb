@@ -5,6 +5,7 @@ import {type ChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 import type {GroupCallId, MyGroupCall} from '@appManagers/appGroupCallsManager';
 import type {ApiLimitType} from '@appManagers/apiManagerMethods';
 import type {UserTyping} from '@appManagers/appProfileManager';
+import type {NewsPostOrigin} from '@appManagers/appNewsManager';
 import type GroupCallInstance from '@lib/calls/groupCallInstance';
 import type CallInstance from '@lib/calls/callInstance';
 import animationIntersector from '@components/animationIntersector';
@@ -202,7 +203,11 @@ export type ChatSavedPosition = {
   pinnedMessages?: {mid: number, index: number, count: number}
 };
 
-export type ChatNewsVisit = {mid: number, recommendationId: string | number, rank: number};
+/**
+ * `opened`: the recommended post's messages in the visited channel (an album's every part) with the recommendation
+ * each came in; the channel's other posts are its neighbours.
+ */
+export type ChatNewsVisit = {opened: Record<number, NewsPostOrigin>, recommendationId: string | number, rank: number};
 
 type PendingNewsLink = {target: NewsLinkTarget, until: number};
 
@@ -3702,6 +3707,11 @@ export class AppImManager extends EventListenerBase<{
     options.peerId = await this.getPeerMigratedTo(options.peerId, managers) || options.peerId;
 
     const {peerId} = options;
+    // Entering a chat on its own (not from News, nor by a link in one of its own messages) ends the visit a
+    // recommendation began in it, as tdesktop's `EntersOnItsOwn`.
+    if(peerId && !options.fromNews && !('newsVisit' in options) && options.stack?.peerId !== peerId) {
+      options.newsVisit = undefined;
+    }
 
     if(peerId && options.stack) {
       const peer = apiManagerProxy.getPeer(peerId);
@@ -3777,6 +3787,7 @@ export class AppImManager extends EventListenerBase<{
     } else if(chatIndex > 0 && chat.peerId && !isSamePeer) {
       const spliced = this.chats.splice(1, this.chats.length - 1);
       if(this.chat.peerId === peerId) {
+        if('newsVisit' in options) this.chat.newsVisit = options.newsVisit;
         this.spliceChats(0, true, true, spliced);
         return;
       } else {
@@ -3787,6 +3798,7 @@ export class AppImManager extends EventListenerBase<{
     }
 
     if(isSamePeer && mediaSizes.activeScreen <= ScreenSize.medium && document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME)) {
+      if('newsVisit' in options) chat.newsVisit = options.newsVisit;
       this.selectTab(APP_TABS.CHAT, animate);
       return false;
     }

@@ -73,19 +73,6 @@ export function channelArrive(element: HTMLElement) {
   });
 }
 
-const FRESH_DURATION = 5600;
-export function tintFresh(element: HTMLElement, rgb: string) {
-  if(!liteMode.isAvailable('animations')) return;
-  const tint = `rgba(${rgb}, .05)`, clear = `rgba(${rgb}, 0)`;
-  return element.animate([
-    {backgroundColor: clear},
-    {backgroundColor: clear, offset: 140 / FRESH_DURATION},
-    {backgroundColor: tint, offset: 490 / FRESH_DURATION},
-    {backgroundColor: tint, offset: 3540 / FRESH_DURATION},
-    {backgroundColor: clear}
-  ], {duration: FRESH_DURATION, easing: 'ease-in-out'});
-}
-
 export function fadeAway(element: HTMLElement) {
   if(!liteMode.isAvailable('animations')) return;
   return element.animate(FADE_OUT_KEYFRAMES, {duration: FADE_AWAY_DURATION, easing: AWAY_EASING, fill: 'forwards'});

@@ -127,7 +127,9 @@ import {makeMediaSize, MediaSize} from '@helpers/mediaSize';
 import wrapSticker from '@components/wrappers/sticker';
 import computeStickerSetPreviewGrid from '@helpers/stickerSetPreviewGrid';
 import wrapAlbum from '@components/wrappers/album';
-import wrapDocument from '@components/wrappers/document';
+import wrapDocument, {DOCUMENT_OPENED_EVENT} from '@components/wrappers/document';
+import {ChatFeedActions, ChatFeedSink, FeedOpenTiming, getNewsVisitAttribution, notePlayPress, takePlayPress} from '@components/chat/feedActions';
+import getFeedMediaKind, {FeedMediaKind} from '@components/chat/feedMediaKind';
 import wrapGroupedDocuments from '@components/wrappers/groupedDocuments';
 import wrapPhoto from '@components/wrappers/photo';
 import wrapVideo from '@components/wrappers/video';
@@ -164,7 +166,7 @@ import Icon from '@components/icon';
 import SendingStatusIcon, {SendingStatusIconState, setSendingStatusIconState} from '@components/sendingStatusIcon';
 import wrapCallBubble from '@components/wrappers/callBubble';
 import wrapUnsupportedMessagePlate from '@components/chat/bubbleParts/unsupportedMessagePlate';
-import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
+import {FullMid, isSameMessage, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import addAnchorListener, {UNSAFE_ANCHOR_LINK_TYPES} from '@helpers/addAnchorListener';
@@ -213,7 +215,7 @@ import partition from '@helpers/array/partition';
 import filterUnique from '@helpers/array/filterUnique';
 import generatePhotoForExtendedMediaPreview from '@appManagers/utils/photos/generatePhotoForExtendedMediaPreview';
 import icon from '@components/icon';
-import {MediaSearchContext} from '@components/appMediaPlaybackController';
+import appMediaPlaybackController, {MediaSearchContext} from '@components/appMediaPlaybackController';
 import {confirmSentRound, wrapRoundVideoBubble} from '@components/chat/bubbleParts/roundVideoBubble';
 import {createMessageSpoilerOverlay, updateMessageSpoilerOverlays} from '@components/messageSpoilerOverlay';
 import {getReplyQuote, getRichQuoteFlatText} from '@lib/richQuote';
@@ -970,6 +972,7 @@ export default class ChatBubbles {
 
   private readMetricsTracker: ReadMetricsTracker;
   private readMetricsBubbles: Map<HTMLElement, number> = new Map();
+  public readonly feedActions = new ChatFeedActions(this.chat);
   private updateReadMetricsBatchScheduled: boolean;
 
   private topPaddingHolds = 0;
@@ -1874,6 +1877,22 @@ export default class ChatBubbles {
   }
 
   private listenBubbleClicks(element: HTMLElement, listenerSetter: ListenerSetter, accepts?: (e: Event) => boolean) {
+    // A row's play button, or a round (not a button on it, as Transcribe): what asks to play.
+    const onPlayPress = (e: Event) => {
+      const target = e.target as HTMLElement;
+      const control = target.closest?.('.audio-toggle') ? target.closest<HTMLElement>('.audio[data-mid]') :
+        !target.closest?.('button') && target.closest?.<HTMLElement>('.media-round[data-mid]');
+      if(control && (!accepts || accepts(e))) notePlayPress(this, control);
+    };
+    listenerSetter.add(element)(CLICK_EVENT_NAME, onPlayPress, {capture: true});
+    if(CLICK_EVENT_NAME !== 'click') listenerSetter.add(element)('click', onPlayPress, {capture: true});
+    listenerSetter.add(element)(DOCUMENT_OPENED_EVENT, (e) => {
+      const {message, doc} = (e as CustomEvent<{message: Message.message, doc: MyDocument}>).detail;
+      // A rich message's file row stands on a message of no chat: the file is the rich message's.
+      const owner = message?.peerId ? message : this.chat.getMessage(getBubbleFullMid(findUpClassName(e.target, 'bubble'))) as Message.message;
+      const kind = getFeedMediaKind(doc);
+      if(kind && owner) this.feedSink?.openMedia(owner, kind, 'none');
+    });
     attachClickEvent(element, (e) => (!accepts || accepts(e)) && this.onBubblesClick(e), {listenerSetter});
     // Register after the bubble handler: even clicks it ignores can follow a masked link.
     listenerSetter.add(element)('click', (e) => (!accepts || accepts(e)) && this.onMaskedWebPageClick(e));
@@ -1900,6 +1919,7 @@ export default class ChatBubbles {
 
     this.chat.contextMenu.attachTo(container);
     this.chat.selection.attachListeners(container, new ListenerSetter());
+    this.feedActions.attach((type, listener, options) => this.listenerSetter.add(container)(type, listener as EventListener, options));
 
     if(DEBUG) {
       this.listenerSetter.add(container)('dblclick', (e) => {
@@ -2618,6 +2638,7 @@ export default class ChatBubbles {
     }, 1000, false, true);
 
     this.setupReadMetrics();
+    this.setupFeedPlays();
 
     this.listenerSetter.add(rootScope)('peer_pinned_messages', ({peerId, threadId, mids, pinned, unpinAll}) => {
       if(peerId !== this.peerId) {
@@ -3204,6 +3225,7 @@ export default class ChatBubbles {
 
     const updateScreenActive = () => {
       this.readMetricsTracker.setScreenActive(this.chat.appImManager.chat === this.chat && !overlayCounter.isOverlayActive);
+      this.feedActions.setInFront(this.readMetricsTracker.active);
     };
     updateScreenActive();
 
@@ -3217,6 +3239,7 @@ export default class ChatBubbles {
         awaySince = 0;
       }
       this.readMetricsTracker.setAppActive(active);
+      this.feedActions.setInFront(this.readMetricsTracker.active);
     };
     updateAppActive();
 
@@ -3233,6 +3256,23 @@ export default class ChatBubbles {
   }
 
   private registerReadMetricsActivity = createReadMetricsActivity(() => this.readMetricsTracker);
+
+  private get feedSink(): ChatFeedSink {
+    return this.chat.feedSink ?? this.feedActions;
+  }
+
+  /** Media of `message` opened in a part of its bubble with a way of its own (a rich message's block). */
+  public openFeedMedia(message: Message.message, kind: FeedMediaKind, timing: FeedOpenTiming) {
+    this.feedSink?.openMedia(message, kind, timing);
+  }
+
+  // A voice message, a round or a track played by a press on it here is an open, timed by its listening (tdesktop).
+  private setupFeedPlays() {
+    this.listenerSetter.add(appMediaPlaybackController)('play', (details) => {
+      const kind = takePlayPress(this, details) && getFeedMediaKind(details.doc);
+      if(kind) this.feedSink?.openMedia(details.message, kind, 'played', {media: details.media});
+    });
+  }
 
   private readMetricsObserverCallback = (entry: IntersectionObserverEntry) => {
     const bubble = entry.target as HTMLElement;
@@ -3252,7 +3292,7 @@ export default class ChatBubbles {
     this.scheduleReadMetricsBatch();
   };
 
-  private scheduleReadMetricsBatch() {
+  public scheduleReadMetricsBatch() {
     if(this.updateReadMetricsBatchScheduled || !this.readMetricsTracker) {
       return;
     }
@@ -3284,12 +3324,7 @@ export default class ChatBubbles {
       }
 
       tracker.push(mid, bubbleRect.top, bubbleRect.height, visit && {
-        attribution: {
-          surface: 'channel',
-          recommendation_id: visit.recommendationId,
-          recommendation_rank: visit.rank,
-          recommendation_role: mid === visit.mid ? 'opened' : 'neighbour'
-        }
+        attribution: {surface: 'channel', ...getNewsVisitAttribution(visit, mid)}
       });
     });
     tracker.endBatch();
@@ -4235,10 +4270,10 @@ export default class ChatBubbles {
         });
         return;
       } else if(target.classList.contains('forward')) {
-        const message = this.chat.getMessage(bubbleFullMid);
+        const message = this.chat.getMessage(bubbleFullMid) as Message.message;
         hotReloadGuard.showForwardPopup({
           [message.peerId]: await this.managers.appMessagesManager.getMidsByMessage(message)
-        });
+        }, undefined, undefined, undefined, undefined, undefined, undefined, () => this.feedActions.copyLink(message));
         return;
       }
 
@@ -4413,8 +4448,10 @@ export default class ChatBubbles {
         return pressPreloader(preloader);
       }
 
-      const bubbleContext = this.contexts.get(bubble);
-      bubbleContext?.pollMessageContentControls?.openMediaViewer?.(+pollViewerTarget.dataset.pollViewerIdx);
+      const bubbleContext = this.contexts.get(bubble), idx = +pollViewerTarget.dataset.pollViewerIdx;
+      const pollKind = getFeedMediaKind(bubbleContext?.pollMessageContentControls?.getMedia?.(idx));
+      if(pollKind) this.feedSink?.openMedia(this.chat.getMessage(getBubbleFullMid(bubble)) as Message.message, pollKind, 'away');
+      bubbleContext?.pollMessageContentControls?.openMediaViewer?.(idx);
       return true;
     } else if(target.closest('.poll-message-content')) {
       return;
@@ -4573,6 +4610,9 @@ export default class ChatBubbles {
       // A cross-chat search must page through its results only. Live messages and adjacent media in the open
       // chat don't belong to that list.
       const {isOtherChatsSearch} = this.chat;
+      // Before the viewer opens: it puts the chat away, which is what times the open.
+      const openedKind = !isSponsored && getFeedMediaKind(getMediaFromMessage(message, true, targets[idx].index) as MyDocument);
+      if(openedKind) this.feedSink?.openMedia(message as Message.message, openedKind, 'away');
       const viewer = new hotReloadGuard.AppMediaViewer(undefined, isSponsored);
       viewer.fromNews = !!pressedNewsBubble;
       viewer.setSearchContext({
@@ -6086,6 +6126,7 @@ export default class ChatBubbles {
 
   public destroy() {
     this.readMetricsTracker?.finalizeAll();
+    this.feedActions.end();
     this.releaseChatInnerMiddleware();
     this.sendFlights.abortAll();
     dropReactionFlights(this.scrollable.container);
@@ -6152,6 +6193,7 @@ export default class ChatBubbles {
 
     this.readMetricsTracker?.finalizeAll();
     this.readMetricsBubbles.clear();
+    this.feedActions.end();
 
     this.bubbles = {}; // clean it before so sponsored message won't be deleted faster on peer changing
     this.setLoaded('top', false, false);
@@ -10410,6 +10452,7 @@ export default class ChatBubbles {
             };
 
             boxRefs.push((box) => {
+              box.dataset.instantView = '';
               this.webPageClickCallbacks.set(box, (e) => {
                 if(e.metaKey || e.ctrlKey) {
                   return;

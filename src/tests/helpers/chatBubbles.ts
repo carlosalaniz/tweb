@@ -92,7 +92,7 @@ vi.mock('@components/chat/bubbleParts/serviceMediaBubble', stubDefault);
 vi.mock('@components/chat/bubbleParts/continueLastTopicReplyMarkup', stubDefault);
 vi.mock('@components/chat/bubbleParts/unsupportedMessagePlate', stubDefault);
 vi.mock('@components/wrappers/album', stubDefault);
-vi.mock('@components/wrappers/document', stubDefault);
+vi.mock('@components/wrappers/document', () => ({default: vi.fn(), DOCUMENT_OPENED_EVENT: 'document-opened'}));
 vi.mock('@components/wrappers/groupedDocuments', stubDefault);
 vi.mock('@components/wrappers/geo', stubDefault);
 vi.mock('@components/wrappers/callBubble', stubDefault);

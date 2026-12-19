@@ -55,6 +55,31 @@ describe('News events', () => {
     expect(keptActions()).toEqual([]);
   });
 
+  const waitForHideChannel = () => {
+    const {manager, report} = setup();
+    const id = report('hide_channel');
+    let left = false;
+    manager.whenEventSent(id).then(() => left = true);
+    return {manager, report, id, left: () => left};
+  };
+
+  test('tell when an event has left: once the server took it, or at once for one that is gone already', async() => {
+    const {manager, id, left} = waitForHideChannel();
+    await flush(0);
+    expect(left()).toBe(false);
+    await flush();
+    expect(left()).toBe(true);
+    await expect(manager.whenEventSent(id)).resolves.toBeUndefined();
+  });
+
+  test('one waiting for an event of the user before waits no more once the slot has another user', async() => {
+    const {manager, report, left} = waitForHideChannel();
+    (manager as any).rootScope.myId = 200;
+    report('open_post');
+    await flush(0);
+    expect(left()).toBe(true);
+  });
+
   test('a tab that went before sending leaves them to the next, sent first, a held one untimed', async() => {
     const {report, sent} = setup({
       userId: ME,

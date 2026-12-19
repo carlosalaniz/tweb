@@ -8,7 +8,7 @@ import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type AppNewsManager from '@appManagers/appNewsManager';
 import type {NewsFeedPosition, NewsForYouBatch} from '@appManagers/appNewsManager';
-import {makeFullMid} from '@appManagers/utils/messages/fullMid';
+import {FullMid, makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {getMessageMediaOrRich} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import isMessageRestricted, {isMessageSensitive} from '@appManagers/utils/messages/isMessageRestricted';
 import isNewsChannelRestricted from '@components/news/restriction';
@@ -25,13 +25,16 @@ import partition from '@helpers/array/partition';
 import noop from '@helpers/noop';
 import bindManagersToAccount from '@lib/accounts/bindManagersToAccount';
 import {getManagersSession} from '@lib/accounts/getCurrentAccount';
+import {MILLIS_IN_MINUTE} from '@helpers/date';
+import {oneHourInSeconds} from '@lib/constants';
 
 export type NewsPost = {
   key: string,
   message: Message.message,
   media?: Message.message,
-  /** Votes and events target the first part in server order. */
+  /** In server order. Votes go to the first part; the card's own actions are of `message`, media of the part opened. */
   parts: Message.message[],
+  /** `rank` orders the card among its batch's items; a part's own rank is `NewsFeed.recommendationOf`'s. */
   recommendation?: {id?: string | number, rank: number, batch: number}
 };
 
@@ -69,14 +72,33 @@ export type NewsFeed = {
   isUnread: (post: NewsPost) => boolean,
   readAnchor: Accessor<string | undefined>,
   hasNewer: Accessor<boolean>,
+  /** For you was away long enough to offer a fresh feed; the old one is still shown. */
+  outdated: Accessor<boolean>,
+  markOutdated: () => void,
+  /** Every ad of the feed's session, placed or waiting for a place. */
   ads: Accessor<NewsAd[]>,
   adRule: Accessor<NewsAdRule | undefined>,
+  /** Rises when the ads start over from the feed's top. */
   adsVersion: Accessor<number>,
+  /** The placed ads by ad key. Placing changes the map in place, so a caller keeps it across changes. */
+  adAnchors: Accessor<Map<string, NewsAdAnchor>>,
+  placeAds: (anchors: NewsAdAnchor[]) => void,
+  waitingAds: () => NewsAd[],
+  /** Asks for more ads once none waits for a place. */
+  moreAds: () => void,
+  /** The feed was opened again: a tab the server had no ads for asks again. */
+  newAdsSession: () => void,
+  /**
+   * Lets go of the posts after `key`, loaded but unseen. A page on its way lands after it, as iOS lets a load-more in
+   * flight land: the server gives no batch twice.
+   */
+  dropAfter: (key: string) => void,
   loadMore: () => Promise<void>,
   retry: () => Promise<void>,
   refresh: () => Promise<number>,
   loadNewer: () => Promise<number>,
-  reload: () => Promise<void>,
+  /** True when the posts were replaced by the ones read anew. */
+  reload: () => Promise<boolean>,
   removeMessages: (peerId: PeerId, mids: ReadonlySet<number>) => void,
   editMessage: (message: Message.message) => void,
   /**
@@ -95,8 +117,6 @@ export type NewsFeed = {
   markAllRead: () => void,
   onRead: (position: NewsFeedPosition) => void,
   removeAd: (key: string) => void,
-  toggleAds: (enabled: boolean) => void,
-  restored: Accessor<boolean>,
   destroy: () => void
 };
 
@@ -109,6 +129,16 @@ const ADDED_PAGE = 40;
 /** Like iOS, request a larger first page around the read mark to allow scrolling both ways. */
 const ADDED_FIRST = 100;
 const READ_DELAY = 500;
+const FOR_YOU_KEEP = 10 * MILLIS_IN_MINUTE;
+const FOR_YOU_DROP = oneHourInSeconds * 1000;
+
+/**
+ * Back in For you after `away` ms: a short while keeps the feed as it was, a longer one offers a fresh feed at
+ * once, and after an hour nothing old is shown.
+ */
+export function getForYouComeBack(away: number): 'keep' | 'outdated' | 'fresh' {
+  return away < FOR_YOU_KEEP ? 'keep' : away < FOR_YOU_DROP ? 'outdated' : 'fresh';
+}
 
 export function getNewsCover(media: MessageMedia): {photo?: MyPhoto, video?: MyDocument} {
   if(media?._ === 'messageMediaPhoto' && media.photo?._ === 'photo') {
@@ -252,8 +282,7 @@ type NewsGroup = {
 type NewsModel = {
   groups: NewsGroup[],
   grouping: NewsGrouping<NewsGroup>,
-  copies: Map<string, Message.message>,
-  batchOrder: number[]
+  copies: Map<string, Message.message>
 };
 
 function collect<K, T>(items: T[], keyOf: (item: T) => K) {
@@ -266,7 +295,8 @@ function collect<K, T>(items: T[], keyOf: (item: T) => K) {
   return byKey;
 }
 
-const emptyModel = (): NewsModel => ({groups: [], grouping: {byMessage: new Map(), byAlbum: new Map()}, copies: new Map(), batchOrder: []});
+// For you's groups stand in the order their batches came: a batch only ever adds after the ones before it.
+const emptyModel = (): NewsModel => ({groups: [], grouping: {byMessage: new Map(), byAlbum: new Map()}, copies: new Map()});
 
 const cloneModel = (from: NewsModel): NewsModel => {
   const groups = new Map(from.groups.map((group) => [group, {...group, parts: [...group.parts]}]));
@@ -274,8 +304,7 @@ const cloneModel = (from: NewsModel): NewsModel => {
   return {
     groups: [...groups.values()],
     grouping: {byMessage: remap(from.grouping.byMessage), byAlbum: remap(from.grouping.byAlbum)},
-    copies: new Map(from.copies),
-    batchOrder: [...from.batchOrder]
+    copies: new Map(from.copies)
   };
 };
 
@@ -289,7 +318,9 @@ export function createNewsFeed(options: {
   query: string,
   prepare?: (posts: NewsPost[], alive: () => boolean) => MaybePromise<void>,
   /** Capture the scroll anchor before insertion and return a callback to restore it afterwards. */
-  beforePrepend?: () => (() => void) | void
+  beforePrepend?: () => (() => void) | void,
+  /** For you starts fresh, showing nothing kept. */
+  fresh?: boolean
 }): NewsFeed {
   const {managers, tab, query, prepare} = options;
   // Pending reads belong to this account even after the tab switches away.
@@ -398,9 +429,7 @@ export function createNewsFeed(options: {
       model.groups = model.groups.filter((group) => group.parts.length || placed.has(group));
     }
   };
-  const dropChannel = (peerId: PeerId) => {
-    const gone = new Set(model.groups.filter((group) => group.parts.some((id) => model.copies.get(id)?.peerId === peerId)));
-    if(!gone.size) return false;
+  const dropGroups = (gone: ReadonlySet<NewsGroup>) => {
     model.groups = model.groups.filter((group) => !gone.has(group));
     gone.forEach((group) => {
       group.parts.forEach((id) => forget(id));
@@ -409,6 +438,11 @@ export function createNewsFeed(options: {
     const {byAlbum, byMessage} = model.grouping;
     mapDeleteWhere(byAlbum, (album) => gone.has(byAlbum.get(album)));
     mapDeleteWhere(byMessage, (id) => gone.has(byMessage.get(id)));
+  };
+  const dropChannel = (peerId: PeerId) => {
+    const gone = new Set(model.groups.filter((group) => group.parts.some((id) => model.copies.get(id)?.peerId === peerId)));
+    if(!gone.size) return false;
+    dropGroups(gone);
     return true;
   };
 
@@ -437,13 +471,7 @@ export function createNewsFeed(options: {
     return parts;
   };
   const cardsOf = (from: NewsModel) => {
-    let groups = from.groups;
-    if(!isAdded) {
-      const byBatch = collect(groups, (group) => group.recommendation.batch);
-      groups = from.batchOrder.flatMap((at) => byBatch.get(at) ?? []);
-    }
-
-    const cards = groups.flatMap((group) => {
+    const cards = from.groups.flatMap((group) => {
       const card = group.parts.length && cardOf(group, partsOf(group, from));
       return card ? [card] : [];
     });
@@ -474,18 +502,28 @@ export function createNewsFeed(options: {
     }
   };
 
+  // Prepares a page's new cards, then puts the page into the model; anew, it takes the old model's place. False when
+  // the feed was read anew (`epoch`) meanwhile.
+  const takePage = async(put: (into: NewsModel) => Set<NewsGroup>, messages: Message.message[], anew: boolean) => {
+    const at = epoch;
+    await prepareTake(put, messages, anew);
+    if(destroyed || at !== epoch) return false;
+    const next = anew ? emptyModel() : model;
+    put(next);
+    model = next;
+    return true;
+  };
+
   let interestsSlot: {batch: number, rank: number} | null | undefined;
   const interestsOf = (cards: NewsPost[]): string | null | undefined => {
     if(isSearch || !interestsSlot) {
       return interestsSlot as null | undefined;
     }
 
-    const order = new Map(model.batchOrder.map((at, idx) => [at, idx]));
-    const slotAt = order.get(interestsSlot.batch);
     let after: string = null;
     for(const card of cards) {
-      const at = order.get(card.recommendation.batch);
-      if(at > slotAt || (at === slotAt && card.recommendation.rank > interestsSlot.rank)) break;
+      const {batch: at, rank} = card.recommendation;
+      if(at > interestsSlot.batch || (at === interestsSlot.batch && rank > interestsSlot.rank)) break;
       after = card.key;
     }
 
@@ -610,94 +648,139 @@ export function createNewsFeed(options: {
     }
   };
 
-  let adsEpoch = 0;
+  // Each tab has its own queue of ads, as Android's. An answer without ads, or a failed one, ends the asking until the
+  // feed is opened again.
   const removedAds = new Set<string>();
-  const clearAds = () => {
-    ++adsEpoch;
-    setAds([]);
-    setAdRule(undefined);
-    setAdsVersion((version) => version + 1);
-  };
+  const adAnchors = new Map<string, NewsAdAnchor>();
+  const [adsPlaced, setAdsPlaced] = createSignal(0);
+  let adsAsking = false, adsExhausted = false;
+  const isAdWaiting = (item: NewsAd) => !adAnchors.has(item.key);
   const loadAds = () => {
-    if(isSearch) {
+    if(isSearch || adsAsking || adsExhausted || destroyed) {
       return;
     }
 
-    const epoch = ++adsEpoch;
+    adsAsking = true;
     managers.appNewsManager.getSponsoredMessages(tab === 'forYou').then((result) => {
-      if(destroyed || epoch !== adsEpoch) {
+      adsAsking = false;
+      if(destroyed) {
         return;
       }
 
-      if(result._ !== 'messages.sponsoredMessages') {
-        setAds([]);
+      const answer = result._ === 'messages.sponsoredMessages' ? result : undefined;
+      const known = new Set(ads().map((item) => item.key));
+      const fresh = (answer?.messages ?? [])
+      .map((ad): NewsAd => ({key: getNewsAdKey(ad), ad}))
+      .filter((item) => !removedAds.has(item.key) && !known.has(item.key));
+      // Ads are told apart by their key: an answer of the same ads again would be asked for again at once.
+      if(!fresh.length) {
+        adsExhausted = true;
         return;
       }
 
-      const between = result.posts_between > 0 ? result.posts_between : undefined;
+      const between = answer.posts_between > 0 ? answer.posts_between : undefined;
       batch(() => {
-        setAdRule({first: Math.max(1, result.first_after_posts ?? between ?? 1), between});
-        setAds(result.messages
-        .map((ad): NewsAd => ({key: getNewsAdKey(ad), ad}))
-        .filter((item) => !removedAds.has(item.key)));
+        // `first_after_posts` counts from the feed's top: only the first answer places the first ad.
+        setAdRule((rule) => ({first: rule?.first ?? Math.max(1, answer.first_after_posts ?? between ?? 1), between}));
+        setAds((ads) => [...ads, ...fresh]);
       });
-    }, noop);
+    }, () => {
+      adsAsking = false;
+      adsExhausted = true;
+    });
+  };
+  // A feed read anew starts its ads over from its top: the ads it placed go with its old posts, the waiting ones stay.
+  const restartAds = () => {
+    const waiting = ads().filter(isAdWaiting);
+    adAnchors.clear();
+    batch(() => {
+      setAds(waiting);
+      setAdsVersion((version) => version + 1);
+      setAdsPlaced((version) => version + 1);
+    });
+    if(!waiting.length) loadAds();
   };
 
   // Each part retains its first recommendation, even if it joins a card from another batch.
-  const attribution = new Map<string, NewsPost['recommendation']>();
+  let attribution = new Map<string, NewsPost['recommendation']>();
   // Detect duplicate batches by all server items, including those filtered out of the view.
-  const givenItems = new Set<string>();
+  let givenItems = new Set<string>();
   let batches = 0;
 
   let snapshotRead = isSearch;
-  const [restored, setRestored] = createSignal(false);
-  const loadForYou = async(refresh: boolean) => {
-    if(!snapshotRead && !refresh) {
-      snapshotRead = true;
+  const [outdated, setOutdated] = createSignal(false);
+  const loadForYou = async(replace: boolean) => {
+    const at = epoch;
+    let refresh = replace, opening = false;
+    if(!snapshotRead && !replace) {
+      snapshotRead = opening = true;
       const askedAt = tells;
-      const batches = await Promise.resolve(managers.appNewsManager.getForYouSnapshot()).catch((): NewsForYouBatch[] => []);
-      let count = 0;
+      const state = options.fresh ? undefined : await Promise.resolve(managers.appNewsManager.getForYouState()).catch((): undefined => undefined);
+      const comeBack = getForYouComeBack(state?.seenAt === undefined ? Infinity : Date.now() - state.seenAt);
+      if(destroyed || at !== epoch) return false;
+      // The fresh feed is offered at once, not once what is kept has been read and shown.
+      if(state?.kept && comeBack === 'outdated') setOutdated(true);
+      const batches = state && comeBack !== 'fresh' ?
+        await Promise.resolve(managers.appNewsManager.getForYouSnapshot()).catch((): NewsForYouBatch[] => []) :
+        [];
       for(const batch of batches) {
-        if(destroyed) break;
-        count += await takeForYou(batch, false, askedAt, true);
+        if(destroyed || at !== epoch) break;
+        await takeForYou(batch, false, askedAt, true);
       }
 
+      if(destroyed || at !== epoch) return false;
       if(batches.length) {
         if(interestsSlot === undefined) {
           interestsSlot = null;
           setInterestsAfter(interestsOf(posts()));
         }
 
-        setRestored(true);
-        return count;
+        return true;
       }
+
+      // Nothing old is shown. A feed that was shown before starts afresh rather than going on.
+      replace = true;
+      refresh = !!options.fresh || !!state?.kept || state?.seenAt !== undefined;
     }
 
-    const limit = isSearch ? SEARCH_LIMIT : refresh ? FOR_YOU_REFRESH : posts().length ? FOR_YOU_MORE : FOR_YOU_FIRST;
+    const limit = isSearch ? SEARCH_LIMIT : replace ? FOR_YOU_REFRESH : posts().length ? FOR_YOU_MORE : FOR_YOU_FIRST;
     const askedAt = tells;
-    return takeForYou(await managers.appNewsManager.getForYou({limit, refresh, query}), refresh, askedAt);
+    let result: NewsForYouBatch;
+    try {
+      result = await managers.appNewsManager.getForYou({limit, refresh, query});
+    } catch(err) {
+      // An opening that failed is decided anew by Retry: a fresh feed must not turn into the old one's next page.
+      if(opening) snapshotRead = false;
+      throw err;
+    }
+
+    if(destroyed || at !== epoch) return false;
+    return takeForYou(result, replace, askedAt);
   };
 
-  const takeForYou = async(result: NewsForYouBatch, refresh: boolean, askedAt: number, restored?: boolean) => {
+  const takeForYou = async(result: NewsForYouBatch, replace: boolean, askedAt: number, restored?: boolean) => {
     rememberServerDates(result.dates);
-    const {entries, recommendationId} = result;
+    const {entries, recommendationId, origins} = result;
     const batchId = ++batches;
+    // The batch's own recommendations, the first one of each part: they count once its cards are taken.
+    const staged = new Map<string, NewsPost['recommendation']>();
     const given: string[] = result.given ??
       entries.flatMap((entry) => 'messages' in entry ? entry.messages.map((message) => makeFullMid(message)) : []);
-    const progressed = given.some((key) => !givenItems.has(key));
-    given.forEach((key) => givenItems.add(key));
+    const progressed = given.some((key) => replace || !givenItems.has(key));
     // A dismissed group can gain parts for Undo, but those parts must not reappear in another card.
     const ofDismissed = new Set(result.ofDismissed);
     const shownParts = ofDismissed.size && new Set(posts().flatMap((post) => post.parts.flatMap((part) => [makeFullMid(part), getNewsPostKey(part)])));
     const isOfDismissed = (message: Message.message) => !!shownParts && ofDismissed.has(makeFullMid(message));
     const isShown = (message: Message.message) => shownParts.has(makeFullMid(message)) || shownParts.has(getNewsPostKey(message));
-    if(result.origins) Object.entries(result.origins).forEach(([fullMid, origin]) => {
-      if(!attribution.has(fullMid)) attribution.set(fullMid, {...origin, batch: batchId});
+    given.forEach((key) => {
+      const origin = origins?.[key as FullMid];
+      if(origin && !staged.has(key)) staged.set(key, {...origin, batch: batchId});
     });
 
     const items: NewsItemGiven[] = [];
-    let interestsRank: number, rank = 0;
+    // A card's rank orders it among its batch's items. What is reported is each part's own rank, counted over
+    // posts as the server gave them (the manager's `origins`): every part of an album has one.
+    let interestsRank: number, rank = 0, postRank = 0;
     for(const entry of entries) {
       if(!('messages' in entry)) {
         interestsRank ??= rank;
@@ -707,48 +790,51 @@ export function createNewsFeed(options: {
       ++rank;
       const joinsShown = entry.messages.some((message) => isOfDismissed(message) && isShown(message));
       const messages = entry.messages.filter((message) => isAlive(message) && (!isOfDismissed(message) || joinsShown || isShown(message)));
-      messages.forEach((message) => {
+      entry.messages.forEach((message) => {
         const key = makeFullMid(message);
-        if(!attribution.has(key)) attribution.set(key, {id: recommendationId, rank, batch: batchId});
+        postRank = origins?.[key]?.rank ?? postRank + 1;
+        if(!staged.has(key) && messages.includes(message)) staged.set(key, {id: recommendationId, rank: postRank, batch: batchId});
       });
       if(messages.length) items.push({messages, rank});
     }
 
     const itemsNow = () => items.filter((item) => item.messages.every((message) => !isAlive(message) || !goneChannels.has(message.peerId)));
-    const putBatch = (into: NewsModel) => {
-      if(refresh) into.batchOrder.unshift(batchId);
-      else into.batchOrder.push(batchId);
-      return putIn(into, itemsNow(), askedAt, {id: batchId, recommendationId});
-    };
+    const putBatch = (into: NewsModel) => putIn(into, itemsNow(), askedAt, {id: batchId, recommendationId}, replace);
 
-    await prepareTake(putBatch, items.flatMap((item) => item.messages));
-    if(destroyed) {
-      return 0;
+    const shown = posts().length;
+    if(!await takePage(putBatch, items.flatMap((item) => item.messages), replace)) {
+      return false;
     }
 
-    const before = posts();
-    putBatch(model);
+    // A fresh feed takes the place of the old one's records too.
+    if(replace) {
+      attribution = staged;
+      givenItems = new Set(given);
+      interestsSlot = undefined;
+    } else {
+      staged.forEach((recommendation, key) => {
+        if(!attribution.has(key)) attribution.set(key, recommendation);
+      });
+      given.forEach((key) => givenItems.add(key));
+    }
+
     const cards = cardsOf(model);
-    const known = new Set(before.map((post) => post.key));
-    const count = cards.filter((card) => card.recommendation?.batch === batchId && !known.has(card.key)).length;
     if(!isSearch && interestsSlot === undefined) {
       if(interestsRank !== undefined) interestsSlot = {batch: batchId, rank: interestsRank};
       else if(!restored) interestsSlot = null;
-    } else if(interestsSlot === null && refresh && before.length && count) {
-      interestsSlot = {batch: model.batchOrder[1], rank: 0};
     }
 
     commit(() => {
-      if(refresh) {
+      if(replace) {
         setFailed(false);
-        if(progressed) setIsEnd(false);
-        else if(!before.length && !count) setIsEnd(true);
-      } else if(!restored) {
-        setIsEnd(isSearch || !progressed);
+        setOutdated(false);
       }
-    }, cards);
 
-    return count;
+      if(replace && shown) restartAds();
+      if(!restored) setIsEnd(isSearch || !progressed);
+    }, cards, replace);
+
+    return true;
   };
 
   let newestKnown: NewsFeedPosition;
@@ -807,14 +893,11 @@ export function createNewsFeed(options: {
       newerFrom = newerExhausted = belowGap = undefined;
     }
 
-    await prepareTake((into) => putPage(into, result.messages, askedAt, replace), result.messages, replace);
-    if(destroyed || at !== epoch) {
+    const shown = posts().length;
+    if(!await takePage((into) => putPage(into, result.messages, askedAt, replace), result.messages, replace)) {
       return;
     }
 
-    const next = replace ? emptyModel() : model;
-    putPage(next, result.messages, askedAt, replace);
-    model = next;
     const lastMessage = result.messages[result.messages.length - 1];
     offsetPosition = result.minPosition ?? (lastMessage ? getFeedPosition(lastMessage, serverDates) : offsetPosition);
     const stuck = (!!asked && compareFeedPositions(offsetPosition, asked) >= 0) ||
@@ -824,6 +907,7 @@ export function createNewsFeed(options: {
       setIsEnd(!(result.given ?? result.messages.length) || stuck);
       setFailed(false);
       if(replace) setHasNewer(false);
+      if(replace && shown) restartAds();
       if(opened || replace) setOpening(opened || undefined);
     }, undefined, replace);
     return true;
@@ -985,31 +1069,37 @@ export function createNewsFeed(options: {
       }
     }
 
-    if(!isAdded) loadAds();
-    return (await run(() => isAdded ? refreshAdded() : loadForYou(true), setRefreshing, true)) ?? 0;
+    // For you has no newer page to put on top: a fresh feed takes the old one's place.
+    if(!isAdded) {
+      await reload();
+      return posts().length;
+    }
+
+    return (await run(() => refreshAdded(), setRefreshing, true)) ?? 0;
   };
 
-  let retryReload = false;
-  const reload = async() => {
-    if(destroyed) {
-      return;
+  let retryReload = false, reloading: Promise<boolean>;
+  const reload = () => reloading ??= reloadNow().finally(() => reloading = undefined);
+  const reloadNow = async() => {
+    if(destroyed || isSearch) {
+      return false;
     }
 
     ++epoch;
-    openedAtRead = true;
+    loaded = snapshotRead = openedAtRead = true;
     const asked = invalidations;
-    clearAds();
     deleted.clear();
     batch(() => {
       setFailed(false);
       setLoading(false);
       setRefreshing(false);
     });
-    loadAds();
     const shown = posts().length > 0;
-    const replaced = await (loadingRun = run(() => loadAdded(true, true), shown ? setRefreshing : setLoading, shown));
+    const load = () => isAdded ? loadAdded(true, true) : loadForYou(true);
+    const replaced = await (loadingRun = run<unknown>(load, shown ? setRefreshing : setLoading, shown));
     if(replaced && invalidations === asked) stale = false;
     retryReload = failed();
+    return !!replaced;
   };
 
   let unsentRead: NewsFeedPosition;
@@ -1077,15 +1167,54 @@ export function createNewsFeed(options: {
       return anchor;
     },
     hasNewer,
+    outdated,
+    markOutdated: () => {
+      if(!isAdded && !isSearch && posts().length) setOutdated(true);
+    },
     ads,
     adRule,
     adsVersion,
+    adAnchors: () => (adsPlaced(), adAnchors),
+    placeAds: (anchors) => {
+      if(!anchors.length) return;
+      anchors.forEach((anchor) => adAnchors.set(anchor.ad.key, anchor));
+      setAdsPlaced((version) => version + 1);
+    },
+    waitingAds: () => ads().filter(isAdWaiting),
+    moreAds: () => {
+      if(!ads().some(isAdWaiting)) loadAds();
+    },
+    newAdsSession: () => {
+      adsExhausted = false;
+      if(loaded && !ads().length) loadAds();
+    },
+    dropAfter: (key) => {
+      if(isAdded || isSearch || destroyed) {
+        return;
+      }
+
+      const groups = model.groups;
+      const at = groups.findIndex((group) => group.key === key);
+      const gone = new Set(at === -1 ? [] : groups.slice(at + 1));
+      if(!gone.size) {
+        return;
+      }
+
+      const parts = [...gone].flatMap((group) => group.parts) as FullMid[];
+      accountManagers.appNewsManager.dropForYouPosts(parts);
+      dropGroups(gone);
+      parts.forEach((id) => {
+        givenItems.delete(id);
+        attribution.delete(id);
+      });
+      commit(() => setIsEnd(false));
+    },
     loadMore,
     retry: () => {
       setFailed(false);
       if(retryReload) {
         retryReload = false;
-        return reload();
+        return reload().then(noop);
       }
 
       return loadMore();
@@ -1140,9 +1269,9 @@ export function createNewsFeed(options: {
     },
     removeAd: (key) => {
       removedAds.add(key);
+      if(adAnchors.delete(key)) setAdsPlaced((version) => version + 1);
       setAds((ads) => ads.filter((item) => item.key !== key));
     },
-    toggleAds: (enabled) => enabled ? loadAds() : clearAds(),
     channelMids: (peerId) => filterUnique(channelParts(peerId).map((part) => part.mid)),
     channels: () => (held(), filterUnique(channelParts().map((part) => part.peerId))),
     revalidate: async(peerId, shared, late, since) => {
@@ -1184,10 +1313,8 @@ export function createNewsFeed(options: {
         if(result.gone.length) feed.removeMessages(peerId, new Set(result.gone));
       });
     },
-    restored,
     destroy: () => {
       destroyed = true;
-      ++adsEpoch;
       if(sendRead.isDebounced()) {
         sendRead.clearTimeout();
         flushRead();
@@ -1203,16 +1330,14 @@ export type NewsAdAnchor = {ad: NewsAd, after: string, index: number};
 const placedKeys = new WeakMap<Map<string, NewsAdAnchor>, string[]>();
 
 /**
- * Callers retain anchors across refreshes. If an anchor disappears, its ad follows the nearest surviving
- * predecessor in the previous order.
+ * The placed ads among `postKeys`, by the post each follows. A seen ad whose post is gone follows the nearest
+ * surviving predecessor in the previous order; an unseen one waits for a new place.
  */
-export function placeNewsAds(postKeys: string[], ads: NewsAd[], rule: NewsAdRule | undefined, anchors: Map<string, NewsAdAnchor>) {
+export function placeNewsAds(postKeys: string[], anchors: Map<string, NewsAdAnchor>, isSeen: (ad: NewsAd) => boolean) {
   const placed = new Map<string, NewsAd>();
-  const taken: number[] = [];
   const index = new Map(postKeys.map((key, idx) => [key, idx]));
   const put = (ad: NewsAd, at: number) => {
     placed.set(postKeys[at], ad);
-    taken.push(at);
     anchors.set(ad.key, {ad, after: postKeys[at], index: at});
   };
 
@@ -1225,6 +1350,11 @@ export function placeNewsAds(postKeys: string[], ads: NewsAd[], rule: NewsAdRule
   }
 
   for(const anchor of lost) {
+    if(!isSeen(anchor.ad)) {
+      anchors.delete(anchor.ad.key);
+      continue;
+    }
+
     const was = previous?.indexOf(anchor.after) ?? -1;
     let at = Math.min(anchor.index, postKeys.length) - 1;
     if(was !== -1) {
@@ -1238,20 +1368,75 @@ export function placeNewsAds(postKeys: string[], ads: NewsAd[], rule: NewsAdRule
   }
 
   placedKeys.set(anchors, postKeys);
-
-  if(!rule) {
-    return placed;
-  }
-
-  const spacing = rule.between ?? 1;
-  const waiting = ads.filter((ad) => !anchors.has(ad.key));
-  for(let slot = 0, at = rule.first - 1; waiting.length && at < postKeys.length; at = rule.first - 1 + ++slot * spacing) {
-    if(rule.between === undefined && (slot || taken.length)) break;
-    if(taken.some((other) => Math.abs(other - at) < spacing)) continue;
-    put(waiting.shift(), at);
-  }
-
   return placed;
+}
+
+export const NEWS_AD_SCREENS = 2;
+
+const lastAdAt = (index: ReadonlyMap<string, number>, anchors: ReadonlyMap<string, NewsAdAnchor>) => {
+  let last = -1;
+  anchors.forEach((anchor) => last = Math.max(last, index.get(anchor.after) ?? -1));
+  return last;
+};
+
+/**
+ * The posts the next ad may follow, after the one placed after post `last` (-1: none yet); undefined when none may.
+ * After the first, an ad goes only between posts: the last loaded post may yet have more after it, or be the end.
+ */
+function getNewsAdRange(last: number, rule: NewsAdRule, ended: boolean, count: number) {
+  const after = last !== -1;
+  if(after && rule.between === undefined) return;
+  const from = last + (after ? rule.between : rule.first);
+  const end = after ? count - 1 : count;
+  // The posts have ended with none placed: the first ad stands at their very bottom.
+  const bottom = !after && ended && count > 0;
+  return from < end || bottom ? {from, end, bottom} : undefined;
+}
+
+export const hasNewsAdPlace = (postKeys: string[], anchors: ReadonlyMap<string, NewsAdAnchor>, rule: NewsAdRule, ended: boolean) => {
+  return !!getNewsAdRange(lastAdAt(new Map(postKeys.map((key, idx) => [key, idx])), anchors), rule, ended, postKeys.length);
+};
+
+/**
+ * Places the waiting ads, in order: the first after `rule.first` posts, each next one `rule.between` posts after the
+ * one before, never earlier, and only once the posts since it fill `NEWS_AD_SCREENS` screens. An ad goes only where it
+ * comes in out of sight, below the screen.
+ */
+export function placeWaitingNewsAds(options: {
+  postKeys: string[],
+  anchors: ReadonlyMap<string, NewsAdAnchor>,
+  waiting: NewsAd[],
+  rule: NewsAdRule,
+  ended: boolean,
+  screen: number,
+  /** The height the post adds to the list: a share of its row where several stand in one. */
+  heightOf: (index: number) => number,
+  /** An ad after the post would come in below the screen. */
+  isBelowSight: (index: number) => boolean
+}): NewsAdAnchor[] {
+  const {postKeys, rule, ended, screen, heightOf, isBelowSight} = options;
+  const waiting = options.waiting.slice();
+  let last = lastAdAt(new Map(postKeys.map((key, idx) => [key, idx])), options.anchors);
+  const out: NewsAdAnchor[] = [];
+  while(waiting.length) {
+    const range = getNewsAdRange(last, rule, ended, postKeys.length);
+    if(!range) break;
+    let at = -1, gap = 0;
+    for(let k = last + 1; k < range.end; ++k) {
+      gap += heightOf(k);
+      if(k < range.from || (last !== -1 && gap < NEWS_AD_SCREENS * screen) || !isBelowSight(k)) continue;
+      at = k;
+      break;
+    }
+
+    if(at === -1 && range.bottom) at = postKeys.length - 1;
+    if(at === -1) break;
+    const ad = waiting.shift();
+    out.push({ad, after: postKeys[at], index: at});
+    last = at;
+  }
+
+  return out;
 }
 
 const isPastReadMark = (position: NewsFeedPosition, mark: NewsFeedPosition | undefined) => !mark || compareFeedPositions(position, mark) > 0;
