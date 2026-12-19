@@ -2,7 +2,7 @@
 name: codex-review
 description: "Code review by Codex (GPT) instead of reviewing your own change: hand the change and what it is for to `scripts/codex-review.sh` (Codex at xhigh effort), check every finding against the code, then fix or report it. Review in this session only when Codex is unavailable. Use whenever a code review is asked for — \"сделай ревью\", \"проверь изменения\", \"ревью и поправь\", \"review this\", \"review before committing\" — unless the request names another reviewer."
 user-invocable: true
-argument-hint: "[--fast] [--no-duplicates] [--about <text>] [--since <sha>] [--commit <sha> | --base <branch> | --paths <path>... | --patch <file>]"
+argument-hint: "[--fast] [--no-duplicates] [--continue] [--about <text>] [--since <sha>] [--commit <sha> | --base <branch> | --paths <path>... | --patch <file>]"
 ---
 
 # /codex-review — Codex reviews, this session checks
@@ -57,6 +57,13 @@ already say it, but add `--about` when they are thin.
 
 ## 3. Run it outside the sandbox, in the background
 
+Before round 1 — and after fixes before every later round — run the fast unit
+tests that cover what changed so a broken test or mock never reaches Codex as a
+`[P1]`: find every test file in `src/tests/` referencing the edited modules or
+methods with `grep` and run them with `node_modules/.bin/vitest run <files>`
+(never `vitest related`, which transforms the whole test tree), plus
+`tsc --noEmit` when types changed.
+
 ```bash
 bash scripts/codex-review.sh --about "Show the chat's unread count on its avatar in every folder.
 
@@ -105,6 +112,13 @@ purpose. Forum topics are left as they are." --paths src/components/foo.tsx src/
   gives the printed reason.
 - **4**: the script ran inside the sandbox. Rerun it with the sandbox disabled.
   If that is not allowed, review the change yourself as for 3.
+- **5**: the automatic review gate tripped before calling Codex — prod additions
+  grew ≥2× from round 1 (by ≥120 lines), findings failed to drop across the last
+  3 rounds, or the round cap was exceeded (3 for small changes ≤150 prod lines
+  in round 1, 5 otherwise). **Never pass `--continue` on your own.** Stop, do
+  not commit, and report the Review health summary (step 7) to the user so they
+  can decide whether to simplify, stop as-is, or explicitly authorize more
+  rounds (`--continue`).
 - **2**: wrong arguments, or nothing to review. Fix the target and run again.
 
 ## 5. Check every finding before acting on it
@@ -149,25 +163,35 @@ noticed in passing. No findings from either pass means the review is done.
       managers, the a11y layer, RTL, animation levels, pinned object URLs, a
       forced layout on a hot path, and the like.
 
-    Any other finding is set aside: the report lists it as confirmed but not
-    fixed, with the reason. A finding about code the change does not touch goes
-    into the report too, not into the fix.
-  - **How it is fixed.** Codex's closing advice ("Capture…", "Share … state",
-    "Validate…") is one possible patch, not the design: take it only if it is
-    the simplest fix in the shape the code already has. Never build machinery
-    that neither the code around it, nor AGENTS.md, nor the reference clients
-    have — a new guard, counter, re-check, shared state or retry loop — to close
-    one finding. A finding that must be fixed and has no other fix means the
-    approach is wrong for that case: say so and ask the user, and rebuild
-    nothing during the review.
-  - Then review again, but only if the round's fixes changed the code. A round
-    that confirmed nothing, or only findings set aside or about untouched code,
-    ends the review.
+    On **round 2 and later**, fix only P1s, real user-facing P2s, and AGENTS.md
+    violations; set aside P3 nits and synthetic multi-factor races instead of
+    churning the diff. Any other finding is set aside: list it in the report as
+    confirmed but not fixed, with the reason, and note deliberate out-of-scope
+    choices in `--about` on later rounds so Codex does not re-report them. A
+    finding about code the change does not touch goes into the report too, not
+    into the fix.
+  - **How it is fixed — complexity budget.** Codex's closing advice ("Capture…",
+    "Share … state", "Validate…") is one possible patch, not the design: take it
+    only if it is the simplest fix in the shape the code already has. Never
+    build machinery that neither the code around it, nor AGENTS.md, nor the
+    reference clients have — a new guard, `Map`/`Set` queue, generation counter,
+    re-check, shared state or retry loop — to close one finding. If fixing a
+    finding would require adding a new stateful structure that round 1 did not
+    have, or would grow prod additions past **+50% over round 1** (and >+60 prod
+    lines), **stop**: either set it aside as disproportionate (if it is a minor
+    UX race), or ask the user whether to redesign the approach — rebuild nothing
+    silently during review.
+  - **When another round runs.** Only run another full round if this round
+    changed production logic to fix a **P1 or P2** (or a substantial duplicate
+    refactor). A round that confirmed nothing, only set-aside / untouched-code
+    findings, or only **P3 / comment / test-only** tweaks ends the review — run
+    the checks (step 3) and finish without another full Codex round.
   - **Every round reviews the whole fixed change**, with the same `--about`
-    (plus what the fixes did), and `--fast` if it was asked for. Never only the
-    fixes since the round before: a round over the fixes alone misses what they
-    broke elsewhere in the change, and a clean one of them does not end the
-    review. `--since` is for a user who asks for a review of the fixes alone.
+    (updated with what the fixes did and what is deliberately left out), and
+    `--fast` if it was asked for. Never only the fixes since the round before: a
+    round over the fixes alone misses what they broke elsewhere in the change,
+    and a clean one of them does not end the review. `--since` is for a user who
+    asks for a review of the fixes alone.
     - A change still uncommitted: the target of round 1, brought up to date —
       `--paths` with every file the fixes added too, a `--patch` written again
       from the tree as it is now (an old one is the change before the fixes).
@@ -188,20 +212,36 @@ noticed in passing. No findings from either pass means the review is done.
       which takes deletions and renames along. If a patch does not apply, tell
       the user instead of reviewing something else. Remove the worktree after
       with `git worktree remove --force <path>` (never `git worktree prune`).
-  - A fix of any level, a P3 included, gets another round: only a round that
-    confirms nothing to fix ends the review.
-  - **Five reviews at most.** Stop and ask the user, showing what is still open,
-    when any of these happens:
-    - round 5 still confirms a finding to fix;
-    - a finding comes back after its fix;
-    - the fixes go in circles.
+  - **Round caps and automatic gate.** Stop and ask the user — putting the
+    Review health summary (step 7) at the very top of your message — when any of
+    these happens:
+    - a small change (≤150 prod lines in round 1) still confirms a P1/P2 to fix
+      in **round 3**, or a larger change in **round 5**;
+    - `scripts/codex-review.sh` exits **5** (prod-diff bloat ≥2× of round 1 by
+      ≥120 lines, 3 rounds without fewer findings, or round cap);
+    - a finding comes back after its fix, or fixes go in circles.
 
-    More rounds will not settle these. The user may ask for more full rounds.
+    More rounds will not settle these. Pass `--continue` only if the user
+    explicitly authorizes more rounds after seeing the health summary.
 
 Tests stay with this session: the files Codex ran to check its findings are not the
 tests the change needs. Run what AGENTS.md's final review calls for.
 
 ## 7. Report
+
+When stopping at a cap, gate (exit 5), or non-convergence without a clean round,
+**start the message with a 3-line Review health block** before any details:
+
+- **Trend:** per-round finding counts (e.g. `R1(7) → R2(7) → R3(6)`) and whether
+  it is falling.
+- **Prod diff growth:** round 1 vs current prod lines (from the script's trend
+  table, e.g. `R1: +100/-19 → R3: +250/-41 (2.5×)`).
+- **Origin & recommendation:** how many last-round findings came from earlier
+  review fixes vs the original change (explicitly noting if a `[P1]` was only a
+  missed test/mock regression), and a concrete recommendation (simplify back
+  toward R1, commit as-is, or redesign).
+
+Then cover:
 
 - **Who reviewed:** Codex with its model (and fast mode, if it ran in it), or
   this session because Codex was unavailable, with the reason. The same for the

@@ -52,16 +52,28 @@ Follow `.claude/skills/codex-review/SKILL.md`, steps 1–5:
 
 - Fix the confirmed findings that step 6 of the codex-review skill says get
   fixed, and the way it says: a duplicate always, by reusing or extending the
-  existing code instead of the copy. Keep the reason for each rejected or
-  set-aside one, for the report.
+  existing code instead of the copy; on round 2+, fix only P1s, real
+  user-facing P2s, and AGENTS.md violations (set aside P3 nits and synthetic
+  multi-factor races). Keep the reason for each rejected or set-aside one, for
+  the report, and note deliberate out-of-scope choices in `--about`.
+- Before sending any fix round back to Codex, run every unit test in `src/tests/`
+  referencing the edited modules or methods (found via `grep`, never `vitest
+  related`) plus `tsc --noEmit` when types changed so a broken test or mock
+  never reaches Codex as a `[P1]`.
 - Review and fix in rounds, as step 6 of the codex-review skill says:
   - every round on the whole change, with fixes after each — never one on only
     the fixes since the round before (`--since`);
-  - a fix of any level, a P3 included, gets another round; the first round that
-    confirms nothing to fix ends the review, and only then does the commit go;
-  - five reviews at most. If round 5 still confirms a finding to fix, fix it,
-    and the commit waits: the user decides, as with a question (see the top),
-    whether more full rounds run or the fix goes in unreviewed.
+  - only production logic fixes for a **P1 or P2** (or a substantial duplicate
+    refactor) trigger another full round; fixing only P3, comment, or test-only
+    items ends the review once tests/tsc/lint pass;
+  - **round caps and automatic gate:** at most **3** reviews for small changes
+    (≤150 prod lines in round 1) and **5** for larger changes; also stop if
+    `scripts/codex-review.sh` exits **5** (prod-diff bloat ≥2× of R1 by ≥120
+    lines, 3 rounds without fewer findings, or cap exceeded), if a fix would
+    require new stateful machinery beyond R1/reference clients, or if findings
+    recur. Never pass `--continue` on your own — hold the commit, open with the
+    3-line Review health summary (trend, prod-diff growth, how many findings
+    came from earlier review fixes, recommendation), and let the user decide.
 - A finding that needs a redesign, or whose fix could go more than one way with
   nothing in the code or the rules to choose between them: a question for the
   user, so the commit waits (see the top). Every other fix is made right away.
@@ -104,6 +116,11 @@ Then act on the results:
 - **Never** push, amend a commit that is not this change's, or force anything.
 
 ## 6. Report
+
+When a round cap, review gate (exit 5), or non-convergence held the commit,
+**start with the 3-line Review health block** from step 7 of the `codex-review`
+skill (findings trend, prod-diff growth from R1, how many findings came from
+earlier review fixes + recommendation) before anything else.
 
 The user typed one word, but the answer is as full as for the whole request it
 stands for: what was reviewed, what was found and done about it, what was

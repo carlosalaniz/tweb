@@ -859,6 +859,29 @@ import {Message, Chat, User, InputPeer} from '@layer';
   skill (`.claude/skills/codex-review/SKILL.md`) has the steps. Only when Codex
   is unavailable (the script exits 3: not installed, signed out, every model
   refused) does the agent review the change itself, and its report says so.
+- **Code review bar — keep fixes proportional, no machinery beyond the reference
+  clients.** This applies to both the reviewer (Codex) and the author fixing
+  findings:
+  - Report and fix what a user hits in ordinary use (several tabs and a slow or
+    dropping network included), what has a serious outcome even if rare (data or
+    message loss, cross-account leaks, wrong amounts or recipients, security
+    holes, broken tests or builds), and violations of this file (duplication,
+    session-bound managers, a11y, RTL, animation levels, pinned object URLs,
+    hot-path layouts).
+  - Do **not** flag multi-factor synthetic async races with minor UX impact
+    (such as one extra or missed notification during concurrent bulk-read,
+    truncation and mid-flight edits) as `[P2]`, and do not ask for or add new
+    state machinery (`Map`/`Set` queues, generation counters, retry loops,
+    truncation heuristics) that neither the surrounding code nor the official
+    clients (tdesktop, iOS, Android) have. Never touch the MTProto core
+    (`networker`, transports, `apiManager`'s request path) for a single feature.
+    Flag over-engineered review-driven bloat when you see it instead.
+  - `scripts/codex-review.sh` tracks round history and prod-diff growth across
+    rounds on the same change, and stops with exit 5 when prod additions grow
+    ≥2× from round 1 (by ≥120 lines), findings fail to drop across 3 rounds, or
+    the round cap is exceeded (3 for changes ≤150 prod lines in round 1, 5
+    otherwise). Never bypass exit 5 with `--continue` on your own — report the
+    printed trend to the user and ask.
 - **"Финализируй" (`/finalize`) means review, fix and commit.** It is the
   explicit request to commit that the rule under "What NOT to Do" waits for,
   and it covers only the change at hand: review it as above, fix what the review

@@ -1,0 +1,294 @@
+// @vitest-environment node
+import {execFileSync, spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {afterEach, describe, expect, it} from 'vitest';
+// @ts-ignore — plain node helper
+import {countFindings, evaluateGate, formatFindings, formatPostRunSummary, isTestPath, loadPriorRounds, parseNumstatZ} from '../../scripts/codex-review-history.mjs';
+
+const SCRIPT = path.resolve(__dirname, '../../scripts/codex-review.sh');
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while(tempDirs.length) {
+    fs.rmSync(tempDirs.pop()!, {recursive: true, force: true});
+  }
+});
+
+describe('codex-review-history helpers', () => {
+  it('classifies test paths vs prod paths', () => {
+    expect(isTestPath('src/tests/unreadReactionsCounter.test.ts')).toBe(true);
+    expect(isTestPath('src/tests/helpers/reactions.ts')).toBe(true);
+    expect(isTestPath('e2e/popupSandbox.spec.ts')).toBe(true);
+    expect(isTestPath('src/components/foo/__tests__/bar.ts')).toBe(true);
+    expect(isTestPath('src/lib/foo.spec.tsx')).toBe(true);
+    expect(isTestPath('src/lib/appManagers/appMessagesManager.ts')).toBe(false);
+    expect(isTestPath('scripts/codex-review.sh')).toBe(false);
+  });
+
+  it('parses git diff --numstat -z including renames and binaries', () => {
+    const raw = [
+      '63\t11\tsrc/lib/appManagers/appMessagesManager.ts',
+      '37\t8\tsrc/lib/appManagers/appNotificationsManager.ts',
+      '348\t3\tsrc/tests/unreadReactionsCounter.test.ts',
+      '-\t-\tpublic/icon.png',
+      '12\t4\t',
+      'src/old name.ts',
+      'src/new name.ts',
+      ''
+    ].join('\0');
+
+    expect(parseNumstatZ(raw)).toEqual({
+      files: [
+        'src/lib/appManagers/appMessagesManager.ts',
+        'src/lib/appManagers/appNotificationsManager.ts',
+        'src/tests/unreadReactionsCounter.test.ts',
+        'public/icon.png',
+        'src/new name.ts',
+        'src/old name.ts'
+      ],
+      prodFiles: [
+        'src/lib/appManagers/appMessagesManager.ts',
+        'src/lib/appManagers/appNotificationsManager.ts',
+        'public/icon.png',
+        'src/new name.ts',
+        'src/old name.ts'
+      ],
+      prodAdded: 112,
+      prodDeleted: 23,
+      testAdded: 348,
+      testDeleted: 3
+    });
+  });
+
+  it('counts findings in both review and duplicate formats and ignores prose', () => {
+    const md = [
+      'Summary mentions [P2] in prose which must not count.',
+      '',
+      'Full review comments:',
+      '- [P1] Broken test — path:1',
+      '- [P2] Real bug — path:2',
+      '  Body mentioning [P3] inline.',
+      '1. **[P2] Duplicate helper** — path:3',
+      '2. [P3] Minor nit — path:4'
+    ].join('\n');
+
+    const counts = countFindings(md);
+    expect(counts).toEqual({total: 4, p0: 0, p1: 1, p2: 2, p3: 1});
+    expect(formatFindings(counts)).toBe('4 findings (1 P1, 2 P2, 1 P3)');
+    expect(formatFindings(countFindings('No issues found.'))).toBe('0 findings');
+  });
+
+  it('matches prior completed rounds on the same anchor and isolates disjoint changes', () => {
+    const reviewsDir = makeTempDir('codex-hist-');
+    const writeRound = (name: string, meta: object, status: string, md: string, dupStatus?: string, dupMd?: string) => {
+      const dir = path.join(reviewsDir, name);
+      fs.mkdirSync(dir, {recursive: true});
+      fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify(meta));
+      if(status) fs.writeFileSync(path.join(dir, 'review.status'), status);
+      if(md) fs.writeFileSync(path.join(dir, 'review.md'), md);
+      if(dupStatus) fs.writeFileSync(path.join(dir, 'duplicates.status'), dupStatus);
+      if(dupMd) fs.writeFileSync(path.join(dir, 'duplicates.md'), dupMd);
+    };
+
+    const anchor = 'a'.repeat(40);
+    // Matching R1 (earlier createdAt despite higher pid-like suffix)
+    writeRound(
+      '20261218-100000-99',
+      {anchor, createdAt: 1000, files: ['src/a.ts', 'src/tests/a.test.ts'], prodFiles: ['src/a.ts'], prodAdded: 100, prodDeleted: 10, testAdded: 50, testDeleted: 0},
+      'ok\ngpt-6.3-astra\nxhigh\n',
+      '- [P2] One\n- [P3] Two\n',
+      'ok\ngpt-6.3-astra\nxhigh\n',
+      '1. **[P2] Dup**\n'
+    );
+    // Later run created after currentMeta (excluded in summary)
+    writeRound(
+      '20261218-100000-100',
+      {anchor, createdAt: 3000, files: ['src/a.ts'], prodFiles: ['src/a.ts'], prodAdded: 110, prodDeleted: 10, testAdded: 50, testDeleted: 0},
+      'ok\ngpt-6.3-astra\nxhigh\n',
+      '- [P2] Future\n'
+    );
+    // Disjoint change on the same anchor (another session in shared checkout)
+    writeRound(
+      '20261218-100500-2',
+      {anchor, createdAt: 1500, files: ['src/b.ts', 'src/tests/a.test.ts'], prodFiles: ['src/b.ts'], prodAdded: 80, prodDeleted: 0, testAdded: 10, testDeleted: 0},
+      'ok\ngpt-6.3-astra\nxhigh\n',
+      '- [P2] Unrelated\n'
+    );
+    // Failed run on the same files (must be skipped)
+    writeRound(
+      '20261218-101000-3',
+      {anchor, createdAt: 1600, files: ['src/a.ts'], prodFiles: ['src/a.ts'], prodAdded: 120, prodDeleted: 10, testAdded: 50, testDeleted: 0},
+      'failed\ntimeout\n',
+      ''
+    );
+    // Different anchor (must be skipped)
+    writeRound(
+      '20261218-101500-4',
+      {anchor: 'b'.repeat(40), createdAt: 1700, files: ['src/a.ts'], prodFiles: ['src/a.ts'], prodAdded: 100, prodDeleted: 0, testAdded: 0, testDeleted: 0},
+      'ok\ngpt-6.3-astra\nxhigh\n',
+      '- [P2] Old base\n'
+    );
+
+    const prior = loadPriorRounds(
+      reviewsDir,
+      {anchor, createdAt: 2000, files: ['src/a.ts', 'src/extra.ts'], prodFiles: ['src/a.ts', 'src/extra.ts']},
+      '20261218-102000-5'
+    );
+    expect(prior).toHaveLength(1);
+    expect(prior[0].id).toBe('20261218-100000-99');
+    expect(prior[0].findings.total).toBe(2);
+    expect(prior[0].duplicates.total).toBe(1);
+  });
+
+  it('trips on prod diff bloat, non-convergence, and small/standard round caps', () => {
+    const mkRound = (prodAdded: number, total: number, prodDeleted = 0) => ({
+      prodAdded,
+      prodDeleted,
+      testAdded: 0,
+      testDeleted: 0,
+      findings: {total, p0: 0, p1: 0, p2: total, p3: 0}
+    });
+
+    // R1 never trips
+    expect(evaluateGate([], {prodAdded: 500, prodDeleted: 0}).reasons).toEqual([]);
+
+    // Small 5 -> 35 line fix does NOT trip bloat (delta 30 < 120)
+    expect(evaluateGate([mkRound(5, 2)], {prodAdded: 35, prodDeleted: 0}).reasons).toEqual([]);
+
+    // Small change +100 -> +172 (1.7x) allowed on R2, +100 -> +250 (2.5x, +150) trips on R3
+    expect(evaluateGate([mkRound(100, 7)], {prodAdded: 172, prodDeleted: 20}).reasons).toEqual([]);
+    const bloatGate = evaluateGate([mkRound(100, 7), mkRound(172, 7)], {prodAdded: 250, prodDeleted: 41});
+    expect(bloatGate.reasons).toHaveLength(1);
+    expect(bloatGate.reasons[0]).toContain('prod diff grew from +100 (R1) to +250 (2.5x, +150 lines)');
+
+    // Small change <= 150 prod lines in R1 caps at 3 rounds (R4 trips)
+    const smallCap = evaluateGate(
+      [mkRound(100, 5), mkRound(110, 3), mkRound(115, 1)],
+      {prodAdded: 118, prodDeleted: 10}
+    );
+    expect(smallCap.maxRounds).toBe(3);
+    expect(smallCap.reasons.some((r: string) => r.includes('exceeds the 3-round cap'))).toBe(true);
+
+    // Larger change (> 150 prod lines in R1) allows R4/R5 while converging, trips at R6
+    const largeOk = evaluateGate(
+      [mkRound(400, 10), mkRound(430, 6), mkRound(450, 3)],
+      {prodAdded: 460, prodDeleted: 20}
+    );
+    expect(largeOk.maxRounds).toBe(5);
+    expect(largeOk.reasons).toEqual([]);
+
+    const largeCap = evaluateGate(
+      [mkRound(400, 10), mkRound(430, 6), mkRound(450, 4), mkRound(460, 2), mkRound(465, 1)],
+      {prodAdded: 470, prodDeleted: 20}
+    );
+    expect(largeCap.reasons.some((r: string) => r.includes('exceeds the 5-round cap'))).toBe(true);
+
+    // Non-convergence over 3 completed rounds (plateau or rise) trips before R4
+    const plateau = evaluateGate(
+      [mkRound(400, 4), mkRound(420, 5), mkRound(440, 5)],
+      {prodAdded: 450, prodDeleted: 0}
+    );
+    expect(plateau.reasons).toEqual(['findings did not fall over the last 3 rounds (4 -> 5 -> 5)']);
+
+    // Deletion-only/test-only R1 (+0 prod) growing to >= +150 prod lines trips bloat
+    const fromZero = evaluateGate([mkRound(0, 2, 10)], {prodAdded: 150, prodDeleted: 10});
+    expect(fromZero.reasons).toEqual(['prod diff grew from +0 (R1) to +150 (from +0, +150 lines)']);
+
+    // Post-run summary format
+    const summary = formatPostRunSummary(
+      [mkRound(100, 7), mkRound(172, 6)],
+      {prodAdded: 250, prodDeleted: 41, testAdded: 669, testDeleted: 44},
+      {total: 5, p0: 0, p1: 0, p2: 4, p3: 1},
+      null
+    );
+    expect(summary).toBe('Review trend: R1(7) -> R2(6) -> R3(5) | prod +100 -> +250 (2.5x) | R3: 5 findings (4 P2, 1 P3)');
+  });
+});
+
+describe('codex-review.sh review gate integration', () => {
+  function setupFakeRepo() {
+    const repo = makeTempDir('codex-repo-');
+    const fakeBin = makeTempDir('codex-bin-');
+    const codexHome = makeTempDir('codex-home-');
+    const callsLog = path.join(fakeBin, 'calls.log');
+
+    execFileSync('git', ['init', '-b', 'master'], {cwd: repo, stdio: 'ignore'});
+    execFileSync('git', ['config', 'user.name', 'Test'], {cwd: repo});
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {cwd: repo});
+    fs.mkdirSync(path.join(repo, 'src'), {recursive: true});
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(repo, 'src/b.ts'), 'export const b = 1;\n');
+    fs.writeFileSync(path.join(repo, 'src/langPackLocalVersion.example.ts'), 'export default 0;\n');
+    execFileSync('git', ['add', '.'], {cwd: repo});
+    execFileSync('git', ['commit', '-m', 'init'], {cwd: repo, stdio: 'ignore'});
+
+    const stubCodex = path.join(fakeBin, 'codex');
+    fs.writeFileSync(stubCodex, [
+      '#!/bin/bash',
+      'if [ "${1:-}" = "login" ]; then exit 0; fi',
+      `echo "called" >> "${callsLog}"`,
+      'out=""',
+      'while [ $# -gt 0 ]; do',
+      '  if [ "$1" = "-o" ]; then out="$2"; shift 2; continue; fi',
+      '  shift',
+      'done',
+      'printf "%s\\n" "- [P2] Synthetic finding — src/a.ts:1" > "$out"',
+      'echo \'{"type":"turn.completed"}\'',
+      'exit 0'
+    ].join('\n'), {mode: 0o755});
+
+    const runReview = (args: string[]) => spawnSync('bash', [SCRIPT, ...args], {
+      cwd: repo,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${fakeBin}:${process.env.PATH}`,
+        CODEX_HOME: codexHome,
+        CODEX_REVIEW_MODELS: 'stub-model'
+      }
+    });
+
+    return {repo, callsLog, runReview};
+  }
+
+  it('blocks bloated round 2 with exit 5, allows override with --continue, and isolates disjoint paths', () => {
+    const {repo, callsLog, runReview} = setupFakeRepo();
+    const lines = (n: number) => Array.from({length: n}, (_, i) => `export const x${i} = ${i};`).join('\n') + '\n';
+
+    // R1: +100 prod lines in src/a.ts
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), lines(100));
+    const r1 = runReview(['--no-duplicates', '--about', 'test fix', '--paths', 'src/a.ts']);
+    expect(r1.status).toBe(0);
+    expect(r1.stdout).toContain('Review summary (R1): prod +100/-1, tests +0/-0 -> 1 finding (1 P2)');
+
+    // R2: bloat src/a.ts to +250 lines -> gate stops with exit 5 without invoking codex
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), lines(250));
+    const r2Blocked = runReview(['--no-duplicates', '--about', 'test fix', '--paths', 'src/a.ts']);
+    expect(r2Blocked.status).toBe(5);
+    expect(r2Blocked.stderr).toContain('STOP (review gate)');
+    expect(r2Blocked.stderr).toContain('prod diff grew from +100 (R1) to +250 (2.5x, +150 lines)');
+    expect(fs.readFileSync(callsLog, 'utf8').trim().split('\n')).toHaveLength(1);
+    // Unused output dir was cleaned up on exit 5
+    expect(fs.readdirSync(path.join(repo, 'tmp/codex-review'))).toHaveLength(1);
+
+    // Disjoint change on src/b.ts starts cleanly at R1 (not affected by src/a.ts)
+    fs.writeFileSync(path.join(repo, 'src/b.ts'), lines(20));
+    const disjoint = runReview(['--no-duplicates', '--about', 'other task', '--paths', 'src/b.ts']);
+    expect(disjoint.status).toBe(0);
+    expect(disjoint.stdout).toContain('Review summary (R1): prod +20/-1, tests +0/-0 -> 1 finding (1 P2)');
+
+    // Explicit --continue lets R2 run and prints the trend
+    const r2Allowed = runReview(['--no-duplicates', '--continue', '--about', 'test fix', '--paths', 'src/a.ts']);
+    expect(r2Allowed.status).toBe(0);
+    expect(r2Allowed.stderr).toContain('review gate overridden (--continue)');
+    expect(r2Allowed.stdout).toContain('Review trend: R1(1) -> R2(1) | prod +100 -> +250 (2.5x)');
+  });
+});

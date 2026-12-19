@@ -3,7 +3,7 @@
 # A code review by Codex (GPT) for the agents working in this repo (.claude/skills/codex-review/SKILL.md). A second Codex checks
 # the change for duplicated code and nothing else. Each runs in a sandbox that writes nowhere but its own temp dir, network off.
 #
-# Usage: bash scripts/codex-review.sh [--fast] [--no-duplicates] [--about <text>] [--since <sha>] <what>
+# Usage: bash scripts/codex-review.sh [--fast] [--no-duplicates] [--continue] [--about <text>] [--since <sha>] <what>
 #
 # What is reviewed — exactly one of:
 #   --commit <sha>      what a commit changes
@@ -51,8 +51,16 @@
 # round: duplicated code comes with the code a change adds, and the later rounds
 # look at fixes, each of them reviewed by the round after it.
 #
+# --continue bypasses the automatic review gate (exit 5) after the user has seen the round trend and explicitly
+# asked for more rounds. Never pass it on your own.
+#
 # Prints the review, then the duplicate check, and keeps them (review.md,
-# duplicates.md), with Codex's event logs, in tmp/codex-review/. A duplicate check
+# duplicates.md), with Codex's event logs, in tmp/codex-review/. Each completed
+# round records its diff stats in meta.json so later rounds on the same change
+# print the trend (rounds, prod/test diff growth, findings) and stop with exit 5
+# when prod diff bloats (>=2x of R1 by >=120 lines), findings stop falling over
+# 3 rounds, or the round cap is exceeded (3 for small changes <=150 prod lines
+# in R1, 5 otherwise). A duplicate check
 # that no model answered is printed as such, with why: check that yourself.
 # Exit status:
 #   0  reviewed; the review may still list findings
@@ -62,21 +70,26 @@
 #      answered all the same; review the change some other way.
 #   4  cannot run here: ~/.codex is not writable, as inside an agent's sandbox,
 #      which keeps Codex off the network too. Run this outside the sandbox.
+#   5  review gate tripped (prod diff bloat, non-converging findings, or round
+#      cap). Show the printed trend to the user; pass --continue only if they
+#      explicitly ask to keep going.
 #
 set -uo pipefail
 
 say() { echo "[codex-review] $*" >&2; }
 die() { local code=$1; shift; say "$*"; exit "$code"; }
-USAGE='usage: bash scripts/codex-review.sh [--fast] [--no-duplicates] [--about <text>] [--since <sha>] --commit <sha> | --base <branch> | --uncommitted | --paths <path>... | --patch <file>'
+USAGE='usage: bash scripts/codex-review.sh [--fast] [--no-duplicates] [--continue] [--about <text>] [--since <sha>] --commit <sha> | --base <branch> | --uncommitted | --paths <path>... | --patch <file>'
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || die 2 "not inside a git checkout"
 
-about= fast=0 duplicates=1 since= rest=()
+about= fast=0 duplicates=1 allow_continue=0 since= rest=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --about) [ $# -ge 2 ] || die 2 "$USAGE"; about=$2; shift 2;;
     --fast) fast=1; shift;;
     --no-duplicates) duplicates=0; shift;;
+    --continue) allow_continue=1; shift;;
     --since) [ $# -ge 2 ] || die 2 "$USAGE"; since=$2; shift 2;;
     *) rest+=("$1"); shift;;
   esac
@@ -204,6 +217,22 @@ case "$mode" in
 esac
 [ "$mode" = --commit ] && [ -z "$about" ] || what="$what (as ${sha:0:9})"
 title=$(git log -1 --format=%s "$sha")
+
+history_anchor=$anchor
+if [ "$mode" = --commit ] && [ -z "$about" ]; then
+  history_anchor=$(git rev-parse --verify -q "$sha^" 2>/dev/null || printf '4b825dc642cb6eb9a060e54bf8d69288fbee4904')
+fi
+git diff --numstat -z "$history_anchor" "$sha" | \
+  node "$SCRIPT_DIR/codex-review-history.mjs" check tmp/codex-review "$OUT" "$history_anchor" "$sha" "$mode" "$since" "$allow_continue"
+pipe_status=("${PIPESTATUS[@]}")
+if [ "${pipe_status[0]}" -ne 0 ]; then
+  rm -rf "$OUT"
+  die 2 "cannot diff $history_anchor..$sha"
+fi
+if [ "${pipe_status[1]}" -ne 0 ]; then
+  rm -rf "$OUT"
+  exit "${pipe_status[1]}"
+fi
 
 failure() {
   node -e '
@@ -360,6 +389,9 @@ elif read_status duplicates; then
 elif [ $reviewed = 1 ]; then
   echo "The duplicate check did not answer ($(pass_failures)): check the change for duplicated code yourself."
   echo
+fi
+if [ $reviewed = 1 ]; then
+  node "$SCRIPT_DIR/codex-review-history.mjs" summary tmp/codex-review "$OUT" || true
 fi
 echo "(kept in $OUT/)"
 [ $reviewed = 1 ] || die 3 "Codex is unavailable: $unavailable"
