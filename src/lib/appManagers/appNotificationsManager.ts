@@ -8,7 +8,7 @@
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import tsNow from '@helpers/tsNow';
-import {Chat, InputChannel, InputNotifyPeer, InputPeerNotifySettings, NotificationSound, NotifyPeer, Peer, PeerNotifySettings, ReactionsNotifySettings, Update, Updates} from '@layer';
+import {Chat, InputChannel, InputNotifyPeer, InputPeerNotifySettings, NotificationSound, NotifyPeer, Peer, PeerNotifySettings, ReactionNotificationsFrom, ReactionsNotifySettings, Update, Updates} from '@layer';
 import {MUTE_UNTIL} from '@appManagers/constants';
 import throttle from '@helpers/schedulers/throttle';
 import convertInputKeyToKey from '@helpers/string/convertInputKeyToKey';
@@ -40,6 +40,7 @@ type MyInputNotifyPeer =
   InputNotifyPeer.inputNotifyChats['_'] |
   InputNotifyPeer.inputNotifyBroadcasts['_'];
 type OwnSettingsKey = 'notifyPeer' | 'notifyForumTopic' | 'notifyCommunity';
+type PeerNotifyTarget = {peerId: PeerId, threadId?: number};
 
 const NOTIFY_PEER_TYPES: MyInputNotifyPeer[] = ['inputNotifyBroadcasts', 'inputNotifyUsers', 'inputNotifyChats'];
 
@@ -411,7 +412,7 @@ export class AppNotificationsManager extends AppManager {
   }
 
   /** This client's sound is the `other` one, as in tdesktop. */
-  public isPeerLocalSoundOff(options: {peerId: PeerId, threadId?: number}) {
+  public isPeerLocalSoundOff(options: PeerNotifyTarget) {
     if(!(options = this.validatePeerSettings(options))) return false;
 
     let sound: NotificationSound;
@@ -423,20 +424,39 @@ export class AppNotificationsManager extends AppManager {
     return sound?._ === 'notificationSoundNone';
   }
 
-  public async isPeerSoundOff(options: {peerId: PeerId, threadId?: number}) {
-    if(!(options = this.validatePeerSettings({...options}))) return false;
+  public async ensurePeerNotifySettings(options: PeerNotifyTarget) {
+    const validated = this.validatePeerSettings({...options});
+    if(!validated) {
+      await this.getNotifyPeerTypeSettings();
+      return;
+    }
 
-    const {peerId, threadId} = options;
+    const {peerId, threadId} = validated;
+    const communityId = this.getLinkedCommunityId(peerId);
+    let communityPromise = communityId ? this.peerSettings.notifyCommunity[communityId] : undefined;
+    if(communityId && !communityPromise) {
+      const community = this.appChatsManager.getChannelInput(communityId);
+      if(community && community._ !== 'inputChannelEmpty') {
+        communityPromise = this.getNotifySettings({_: 'inputNotifyCommunity', community});
+      }
+    }
+
     await Promise.all([
       this.getNotifyPeerTypeSettings(),
       this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId})),
-      threadId && this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId, threadId}))
+      threadId && this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId, threadId})),
+      communityPromise && Promise.resolve(communityPromise).catch(noop)
     ]);
-
-    return this.isPeerLocalSoundOff({peerId, threadId});
   }
 
-  public setPeerSoundOff(options: {peerId: PeerId, threadId?: number}, off: boolean) {
+  public async isPeerSoundOff(options: PeerNotifyTarget) {
+    if(!(options = this.validatePeerSettings({...options}))) return false;
+
+    await this.ensurePeerNotifySettings(options);
+    return this.isPeerLocalSoundOff(options);
+  }
+
+  public setPeerSoundOff(options: PeerNotifyTarget, off: boolean) {
     if(!(options = this.validatePeerSettings({...options}))) return;
 
     return this.editNotifySettings(this.appPeersManager.getInputNotifyPeerById(options), {
@@ -486,21 +506,35 @@ export class AppNotificationsManager extends AppManager {
     return forgetFailedRequest(promise, () => this.reactionsNotifySettings, () => this.reactionsNotifySettings = undefined, floodWaitMs);
   }
 
-  public async getStoryReactionNotifySettings(fromPeerId: PeerId) {
-    const settings = await this.getReactionsNotifySettings();
-    const from = settings?.stories_notify_from;
+  private isReactionFromAllowed(from: ReactionNotificationsFrom, fromPeerId: PeerId) {
     if(!from) {
-      return;
+      return false;
     }
 
-    if(
-      from._ === 'reactionNotificationsFromContacts' &&
-      !(fromPeerId.isUser() && this.appUsersManager.isContact(fromPeerId.toUserId()))
-    ) {
+    return from._ !== 'reactionNotificationsFromContacts' || this.appPeersManager.isContact(fromPeerId);
+  }
+
+  public async getStoryReactionNotifySettings(fromPeerId: PeerId) {
+    const settings = await this.getReactionsNotifySettings();
+    if(!this.isReactionFromAllowed(settings?.stories_notify_from, fromPeerId)) {
       return;
     }
 
     return {showPreview: settings.show_previews};
+  }
+
+  public async getMessageReactionNotifySettings(fromPeerIds: PeerId[]) {
+    const settings = await this.getReactionsNotifySettings();
+    const from = settings?.messages_notify_from;
+    const fromPeerId = fromPeerIds.find((peerId) => this.isReactionFromAllowed(from, peerId));
+    if(!fromPeerId) {
+      return;
+    }
+
+    return {
+      fromPeerId,
+      soundOff: settings.sound?._ === 'notificationSoundNone'
+    };
   }
 
   public setReactionsNotifySettings(settings: ReactionsNotifySettings) {

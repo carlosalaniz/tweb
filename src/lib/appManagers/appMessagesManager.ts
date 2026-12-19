@@ -10634,18 +10634,30 @@ export class AppMessagesManager extends AppManager {
     return ret;
   }
 
-  private getNotifyPeerSettings(peerId: PeerId, threadId?: number) {
+  private async getNotifyPeerSettings(
+    peerId: PeerId,
+    threadId?: number,
+    ignoreMuteErrors?: boolean
+  ) {
     const inputNotifyPeer = this.appPeersManager.getInputNotifyPeerById({peerId, ignorePeerId: true, threadId});
-    return Promise.all([
-      this.appNotificationsManager.getNotifyPeerTypeSettings(),
-      this.appNotificationsManager.getNotifySettings(inputNotifyPeer)
-    ]).then(([_, peerTypeNotifySettings]) => {
-      return {
-        muted: this.appNotificationsManager.isPeerLocalMuted({peerId, respectType: true, threadId}),
-        soundOff: this.appNotificationsManager.isPeerLocalSoundOff({peerId, threadId}),
-        peerTypeNotifySettings
-      };
-    });
+    const ensurePromise = this.appNotificationsManager.ensurePeerNotifySettings({peerId, threadId});
+    await (ignoreMuteErrors ? ensurePromise.catch(noop) : ensurePromise);
+    const peerTypeNotifySettings = await this.appNotificationsManager.getNotifySettings(inputNotifyPeer);
+    return {
+      muted: this.appNotificationsManager.isPeerLocalMuted({peerId, respectType: true, threadId}),
+      soundOff: this.appNotificationsManager.isPeerLocalSoundOff({peerId, threadId}),
+      peerTypeNotifySettings
+    };
+  }
+
+  private getMessageForumThreadId(peerId: PeerId, message: MyMessage, threadId?: number) {
+    const isForum = this.appPeersManager.isForum(peerId);
+    const isBotforum = this.appPeersManager.isBotforum(peerId);
+    if(!isForum && !isBotforum) {
+      return undefined;
+    }
+
+    return threadId || getMessageThreadId(message as Message.message, {isForum, isBotforum});
   }
 
   private handleNotifications = () => {
@@ -10668,9 +10680,9 @@ export class AppMessagesManager extends AppManager {
         continue;
       }
 
-      this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined)
+      const topMessage = notifyPeerToHandle.topMessage;
+      this.getNotifyPeerSettings(notifyPeerId, threadId ? +threadId : undefined, !!topMessage.pFlags.mentioned)
       .then((notifySettings) => {
-        const topMessage = notifyPeerToHandle.topMessage;
         if((notifySettings.muted && !topMessage.pFlags.mentioned) || !topMessage.pFlags.unread) {
           return;
         }
@@ -10682,7 +10694,7 @@ export class AppMessagesManager extends AppManager {
             isInitialSync: notifyPeerToHandle.isInitialSync
           });
         }
-      });
+      }, noop);
     }
   };
 
@@ -11301,18 +11313,11 @@ export class AppMessagesManager extends AppManager {
     const isUnread = !recentReactions && reactions?.pFlags.min && reactions.results.length ?
       wasUnread :
       !!recentReactions?.some((reaction) => reaction.pFlags.unread);
-    const recentReaction = message.pFlags.out && !wasUnread && recentReactions?.find((reaction) => {
-      return reaction.pFlags.unread && this.appPeersManager.getPeerId(reaction.peer_id) !== this.appPeersManager.peerId;
+    const unreadReactions = message.pFlags.out && !wasUnread && recentReactions?.filter((reaction) => {
+      return reaction.pFlags.unread &&
+        !reaction.pFlags.my &&
+        this.appPeersManager.getPeerId(reaction.peer_id) !== this.appPeersManager.peerId;
     });
-    if(recentReaction) {
-      this.getNotifyPeerSettings(peerId).then((notifySettings) => {
-        if(/* notifySettings.muted ||  */!notifySettings.peerTypeNotifySettings.show_previews) return;
-        this.notifyAboutMessage(message, {
-          peerReaction: recentReaction,
-          notifySettings
-        });
-      });
-    }
 
     if(message.pFlags.out && isUnread !== wasUnread) {
       modifyUnreadReactions(isUnread);
@@ -11335,7 +11340,91 @@ export class AppMessagesManager extends AppManager {
     this.modifyMessage(message, (message) => {
       message.reactions = reactions;
     }, undefined, local);
+
+    if(unreadReactions && unreadReactions.length) {
+      this.notifyAboutMessageReaction(
+        peerId,
+        message.mid,
+        unreadReactions,
+        threadId,
+        this.apiUpdatesManager.isInitialSync()
+      );
+    }
   };
+
+  private async notifyAboutMessageReaction(
+    peerId: PeerId,
+    mid: number,
+    unreadReactions: MessagePeerReaction[],
+    explicitThreadId?: number,
+    isInitialSync?: boolean
+  ) {
+    if(this.apiUpdatesManager.shouldWaitForSync(peerId)) {
+      await this.apiUpdatesManager.waitForSync(peerId);
+    }
+
+    const findStillUnread = () => {
+      const currentMessage = this.getMessageByPeer(peerId, mid);
+      const currentRecent = currentMessage?.pFlags.out ? currentMessage.reactions?.recent_reactions : undefined;
+      if(!currentRecent?.length) {
+        return;
+      }
+
+      const reactions = unreadReactions.filter((candidate) => {
+        const candidatePeerId = this.appPeersManager.getPeerId(candidate.peer_id);
+        return currentRecent.some((reaction) => (
+          reaction.pFlags.unread &&
+          this.appPeersManager.getPeerId(reaction.peer_id) === candidatePeerId &&
+          reactionsEqual(reaction.reaction, candidate.reaction)
+        ));
+      });
+      return reactions.length ? {message: currentMessage, reactions} : undefined;
+    };
+
+    const initial = findStillUnread();
+    if(!initial) {
+      return;
+    }
+
+    const threadId = this.getMessageForumThreadId(peerId, initial.message, explicitThreadId);
+    const notifySettings = await this.getNotifyPeerSettings(peerId, threadId).catch(noop);
+    if(!notifySettings || notifySettings.muted || !notifySettings.peerTypeNotifySettings.show_previews) {
+      return;
+    }
+
+    const reactionNotify = await this.appNotificationsManager.getMessageReactionNotifySettings(
+      initial.reactions.map((reaction) => this.appPeersManager.getPeerId(reaction.peer_id))
+    ).catch(noop);
+    if(!reactionNotify) {
+      return;
+    }
+
+    const latest = findStillUnread();
+    if(!latest) {
+      return;
+    }
+
+    if(this.appNotificationsManager.isPeerLocalMuted({peerId, respectType: true, threadId})) {
+      return;
+    }
+
+    const peerReaction = latest.reactions.find((reaction) => (
+      this.appPeersManager.getPeerId(reaction.peer_id) === reactionNotify.fromPeerId
+    ));
+    if(!peerReaction) {
+      return;
+    }
+
+    const soundOff = this.appNotificationsManager.isPeerLocalSoundOff({peerId, threadId}) || reactionNotify.soundOff;
+    return this.notifyAboutMessage(latest.message, {
+      peerReaction,
+      notifySettings: {
+        ...notifySettings,
+        soundOff
+      },
+      isInitialSync
+    });
+  }
 
   private onUpdateDialogUnreadMark = (update: Update.updateDialogUnreadMark) => {
     if(update.peer._ !== 'dialogPeer') {
@@ -11733,9 +11822,7 @@ export class AppMessagesManager extends AppManager {
 
           if(wasMentionUnread) {
             // * a read made here (readMessages) names no topic: the mention comes off the message's own, or the topic's count stays up
-            const mentionThreadId = threadId ?? (isForum || isBotforum ?
-              getMessageThreadId(message as Message.message, {isForum, isBotforum}) :
-              undefined);
+            const mentionThreadId = this.getMessageForumThreadId(peerId, message, threadId);
             this.modifyCachedMentionsAndSave({peerId, mid, threadId: mentionThreadId, addMention: false});
 
             if(mentionThreadId && (isForum || isBotforum)) {
@@ -11770,9 +11857,7 @@ export class AppMessagesManager extends AppManager {
           const {reactions: newReactions, local} = this.appReactionsManager.readReactions(message);
 
           // scope the re-dispatched reaction update to the message's topic: without top_msg_id it lands on the parent dialog and the TOPIC's unread_reactions_count never decrements
-          const reactionThreadId = threadId ?? ((isForum || isBotforum) ?
-            getMessageThreadId(message as Message.message, {isForum, isBotforum}) :
-            undefined);
+          const reactionThreadId = this.getMessageForumThreadId(peerId, message, threadId);
           this.apiUpdatesManager.processLocalUpdate({
             _: 'updateMessageReactions',
             peer: this.appPeersManager.getOutputPeer(peerId),

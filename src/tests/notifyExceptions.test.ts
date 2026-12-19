@@ -4,6 +4,7 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
 import {createDialogsStorage, makeDialog} from '@/tests/helpers/dialogsStorage';
 import outputPeer from '@/tests/helpers/outputPeer';
+import {reactionsFromAll} from '@/tests/helpers/reactions';
 import {PeerNotifySettings, ReactionsNotifySettings} from '@layer';
 import '@helpers/peerIdPolyfill';
 
@@ -151,13 +152,6 @@ test('an answer that holds chats of every type keeps only the asked type\'s', as
   expect((await manager.getNotifyExceptions('inputNotifyUsers')).map((e) => e.peerId)).toEqual([userPeerId]);
   expect((await manager.getNotifyExceptions('inputNotifyChats')).map((e) => e.peerId)).toEqual([groupPeerId]);
 });
-
-const reactionsFromAll: ReactionsNotifySettings = {
-  _: 'reactionsNotifySettings',
-  messages_notify_from: {_: 'reactionNotificationsFromAll'},
-  sound: {_: 'notificationSoundDefault'},
-  show_previews: true
-};
 
 const withServer = () => {
   let reset = false;
