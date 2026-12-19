@@ -451,6 +451,11 @@ export default function createChatPinnedMessage(
       log.error('getCurrentIndex error', err);
     }
 
+    // * no pin, or none known since the lookup failed: nothing to keep room for till a later lookup finds one
+    if(!count) {
+      topbar.dropPinnedReserve(controller);
+    }
+
     loading = false;
     // Clear before the calls below: either of them may start a fresh fetch and
     // store its promise here — resetting afterwards would drop that reference

@@ -8,7 +8,7 @@
 import deepEqual from '@helpers/object/deepEqual';
 import isObject from '@helpers/object/isObject';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
-import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
+import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, ChannelsToggleForum, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
 import {AppManager} from '@appManagers/manager';
 import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
@@ -32,6 +32,7 @@ import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import isChannelInNews from '@appManagers/utils/chats/isChannelInNews';
 import KeyedQueue from '@appManagers/utils/keyedQueue';
+import type {ForumLayout} from '@appManagers/utils/chats/getForumLayout';
 
 export type Channel = Chat.channel;
 export type ChatAvailableReactionsOptions = {
@@ -281,6 +282,10 @@ export class AppChatsManager extends AppManager {
     if(chat._ === 'channel') {
       if(chat.linked_community_id) {
         chat.linked_community_id = chat.linked_community_id.toChatId();
+      }
+
+      if(chat.pinned_msg_id) {
+        chat.pinned_msg_id = this.appMessagesIdsManager.generateMessageId(chat.pinned_msg_id, chat.id);
       }
     }
 
@@ -1631,12 +1636,14 @@ export class AppChatsManager extends AppManager {
       'togglePreHistoryHidden' | 'toggleAntiSpam' | 'toggleViewForumAsMessages' |
       'toggleParticipantsHidden' | 'toggleAutotranslation',
     enabled: boolean,
-    forceInvalidation?: boolean
+    forceInvalidation?: boolean,
+    params?: Omit<ChannelsToggleForum, 'channel' | 'enabled'>
   ) {
     return this.migrateChat(chatId).then((channelId) => {
       return this.apiManager.invokeApi(`channels.${what}`, {
         channel: this.getChannelInput(channelId),
-        enabled
+        enabled,
+        ...params
       }).then((forceInvalidation ? this.onChatUpdatedForce : this.onChatUpdated).bind(this, channelId));
     });
   }
@@ -1696,8 +1703,12 @@ export class AppChatsManager extends AppManager {
     });
   }
 
-  public toggleForum(chatId: ChatId, enabled: boolean) {
-    return this.toggleSomething(chatId, 'toggleForum', enabled);
+  /** `layout`: a list unless said */
+  public toggleForum(chatId: ChatId, enabled: boolean, layout: ForumLayout = 'list') {
+    return this.toggleSomething(chatId, 'toggleForum', enabled, false, {
+      tabs: enabled && layout !== 'list',
+      sidebar: enabled && layout === 'sidebar'
+    });
   }
 
   public toggleAntiSpam(id: ChatId, enabled: boolean) {

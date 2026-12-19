@@ -2257,6 +2257,16 @@ export class AppDialogsManager {
           lastMessage = trueLastMessage;
         }
       }
+
+      const hintMid = (dialog as Dialog).topMessageHint;
+      const hintMessage = hintMid > dialog.top_message && (
+        apiManagerProxy.getMessageFromStorage(apiManagerProxy.getHistoryMessagesStorage(peerId), hintMid) ||
+        apiManagerProxy.getMessageFromStorage(`${peerId}_hint`, hintMid)
+      );
+      // * newer by id, but a message being sent has a temporary id under the hint's: that one goes by date
+      if(hintMessage && (!lastMessage?.pending || hintMessage.date > lastMessage.date)) {
+        lastMessage = hintMessage;
+      }
     }
 
     return {lastMessage, draftMessage};
@@ -2299,6 +2309,8 @@ export class AppDialogsManager {
       lastMessage?.peerId,
       lastMessage?.mid,
       lastMessage?.date,
+      // * a hint's preview is the post without its album
+      message?.grouped_id,
       message?.edit_date,
       message?.fromId,
       message?.fwdFromId,
@@ -2648,6 +2660,7 @@ export class AppDialogsManager {
       unreadBadgeText = isMention ? '@' : '' + (unreadCount ? formatNumber(unreadCount, 1) : ' ');
     }
 
+    dialogElement.setSpamMarked(isDialog(dialog) && !!dialog.pFlags.spam);
     dialogElement.setBadgeState({
       muted: isMuted,
       pinned: showsPinned,

@@ -5,6 +5,7 @@ import {
   createMemo,
   createResource,
   createSignal,
+  createUniqueId,
   on,
   onCleanup,
   Show
@@ -13,12 +14,17 @@ import {Portal} from 'solid-js/web';
 import {ChatRights} from '@appManagers/appChatsManager';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import getParticipantsCount from '@appManagers/utils/chats/getParticipantsCount';
+import getForumLayout, {ForumLayout} from '@appManagers/utils/chats/getForumLayout';
 import {isParticipantAdmin} from '@lib/appManagers/utils/chats/isParticipantAdmin';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
 import {saveChatAvatar} from '@components/communities/communityEditState';
 import Button from '@components/buttonTsx';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
+import RadioFormTsx, {RadioFormTsxValue} from '@components/radioFormTsx';
+import toastError from '@components/toastError';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
+import Modes from '@config/modes';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import Badge from '@components/badge';
 import {IconTsx} from '@components/iconTsx';
@@ -43,6 +49,12 @@ import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {appSettings} from '@stores/appSettings';
 import type {AppEditChatTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+
+const FORUM_LAYOUTS: RadioFormTsxValue<ForumLayout>[] = [
+  {value: 'tabs', langPackKey: 'TopicsLayoutTabs'},
+  {value: 'list', langPackKey: 'TopicsLayoutList'},
+  {value: 'sidebar', langPackKey: 'TopicsSidebar'}
+];
 
 const PERMISSION_FLAGS = [
   'send_stickers',
@@ -440,6 +452,29 @@ function EditChatForm(props: {
     }
   };
 
+  const [forumLayout, setForumLayout] = createSignal(getForumLayout(chat()));
+  createEffect(() => setForumLayout(getForumLayout(chat())));
+  const forumLayoutTitleId = createUniqueId();
+  const changeForumLayout = async(layout: ForumLayout) => {
+    // * the radios are disabled while the choice is saved, which takes the focus off the one arrows moved it to
+    // * the tab's own document: it may be in a Document PiP window
+    const focused = tab.container.ownerDocument.activeElement as HTMLElement;
+    setForumLayout(layout);
+    setTopicsBusy(true);
+    try {
+      await tab.managers.appChatsManager.toggleForum(chatId(), true, layout);
+    } catch(error) {
+      // * the layout as the forum has it now: another session may have changed it meanwhile
+      setForumLayout(getForumLayout(chat()));
+      toastError(error as ApiError, 'forum layout error', tab.managers);
+    } finally {
+      setTopicsBusy(false);
+      if(Modes.a11y) {
+        refocusIfLost(focused);
+      }
+    }
+  };
+
   const showAutotranslationLevelToast = () => {
     toastNew({
       langPackKey: 'ChannelAutotranslationLevelMin',
@@ -791,6 +826,18 @@ function EditChatForm(props: {
               <Row.Title>{i18n('Topics')}</Row.Title>
             </Row>
           </Show>
+        </Section>
+      </Show>
+
+      <Show when={showTopics() && isForum()}>
+        <Section name="TopicsLayout" caption="TopicsLayoutInfo" nameRef={(element) => element.id = forumLayoutTitleId}>
+          <RadioFormTsx
+            labelledBy={forumLayoutTitleId}
+            disabled={topicsBusy()}
+            selected={forumLayout()}
+            values={FORUM_LAYOUTS}
+            onChange={(layout) => void changeForumLayout(layout)}
+          />
         </Section>
       </Show>
 

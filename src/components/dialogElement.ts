@@ -28,6 +28,7 @@ import {ChatType} from '@components/chat/chatType';
 import {BADGE_TRANSITION_TIME} from '@components/autonomousDialogList/constants';
 import {setRollingText} from '@components/animatedCounter';
 import {createUniqueId} from 'solid-js';
+import {toggleWarningBadge} from '@components/generateFakeIcon';
 
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
@@ -64,6 +65,7 @@ export type DialogDom = {
   pollVotesBadge?: HTMLElement,
   gramBadge?: HTMLElement,
   botAppButton?: HTMLElement,
+  spamBadge?: HTMLElement,
   lastMessageSpan: HTMLSpanElement,
   containerEl: HTMLElement,
   listEl: HTMLElement,
@@ -421,6 +423,12 @@ export class DialogElement {
 
   public updateTitle(fromName: string) {
     return this.peerTitle.update({fromName});
+  }
+
+  /** A chat the server took for spam (`dialog.spam`) is marked SPAM after its name, as tdesktop's list does */
+  public setSpamMarked(marked: boolean) {
+    const {dom} = this;
+    dom.spamBadge = toggleWarningBadge(dom.titleSpanContainer, dom.spamBadge, marked, 'SpamBadge');
   }
 
   public remove() {

@@ -13,7 +13,7 @@ import noop from '@helpers/noop';
 import SearchIndex from '@lib/searchIndex';
 import {SliceEnd} from '@helpers/slicedArray';
 import {MyDialogFilter} from '@lib/storages/filters';
-import {CAN_HIDE_TOPIC, CHANNEL_CUTOFF_RETRY_LIMIT, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, NULL_PEER_ID, REAL_FOLDERS, REAL_FOLDER_ID, TEST_NO_SAVED} from '@appManagers/constants';
+import {CAN_HIDE_TOPIC, CHANNEL_CUTOFF_RETRY_LIMIT, FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, GENERAL_TOPIC_ID, NULL_PEER_ID, REAL_FOLDERS, REAL_FOLDER_ID, TEST_NO_SAVED} from '@appManagers/constants';
 import {MaybePromise, Modify, NoneToVoidFunction} from '@types';
 import ctx from '@environment/ctx';
 import AppStorage from '@lib/storage';
@@ -303,6 +303,8 @@ export default class DialogsStorage extends AppManager {
       }
 
       dialog.top_message = getServerMessageId(dialog.top_message);
+      // the message a hint named may never have come: a fresh session waits for the difference instead
+      this.appMessagesManager.clearChannelTopMessageHint(dialog);
 
       if(dialog.topMessage) {
         this.appMessagesManager.saveMessages([dialog.topMessage]);
@@ -1113,6 +1115,10 @@ export default class DialogsStorage extends AppManager {
           date = channel.date;
         }
       }
+
+      if(dialog.topMessageHintDate > date) {
+        date = dialog.topMessageHintDate;
+      }
     }
 
     if(
@@ -1258,7 +1264,10 @@ export default class DialogsStorage extends AppManager {
 
       const folderId = this.getDialogFilterId(dialog);
       const savedOffsetDate = this.dialogsOffsetDate[folderId];
-      if(!savedOffsetDate || offsetDate < savedOffsetDate) {
+      // * a channel's hint takes it into the part of the list loaded, by the date it sorts by; the pages go on from
+      // * the messages' dates
+      const isHintedIn = savedOffsetDate && (dialog as Dialog).topMessageHintDate >= savedOffsetDate;
+      if((!savedOffsetDate || offsetDate < savedOffsetDate) && !isHintedIn) {
         if(!ignoreOffsetDate && !this.isDialogsLoaded(folderId)) {
           this.dropDialog(peerId, getDialogThreadId(dialog), true);
           return;
@@ -1391,6 +1400,9 @@ export default class DialogsStorage extends AppManager {
     }
 
     this.appMessagesManager.saveApiResult(result);
+    if(result._ === 'messages.peerDialogs') {
+      this.applyResponseTopics(result.topics, result.messages);
+    }
 
     const updatedDialogs: BroadcastEvents['dialogs_multiupdate'] = new Map();
     const getUpdateCache = (peerId: PeerId) => {
@@ -1775,6 +1787,11 @@ export default class DialogsStorage extends AppManager {
     this.generateIndexForDialog(dialog);
 
     if(wasDialogBefore) {
+      // * the server's dialog has the top message the hint stood for
+      if(isDialog(wasDialogBefore) && wasDialogBefore.topMessageHint) {
+        this.appMessagesManager.clearChannelTopMessageHint(wasDialogBefore);
+      }
+
       const releaseUnreadCount = this.dialogsStorage.prepareDialogUnreadCountModifying(wasDialogBefore);
       safeReplaceObject(wasDialogBefore, dialog);
       releaseUnreadCount();
@@ -2180,20 +2197,16 @@ export default class DialogsStorage extends AppManager {
 
       cache.getTopicPromises.clear();
 
-      // `deletedTopics` is a permanent in-memory blacklist, so only a topic GENUINELY gone goes in: the request succeeded AND the server returned it as `forumTopicDeleted`; an error, or a topic merely ABSENT (a new one not yet queryable by id), must stay refetchable
       const resolveLeft = (isDeleted: (encodedTopicId: number) => boolean) => {
-        const deleted = new Set<number>();
+        const deleted: number[] = [];
         for(const topicId in promises) {
           promises[topicId].resolve(undefined);
           if(isDeleted(+topicId)) {
-            cache.deletedTopics.add(+topicId);
-            deleted.add(+topicId);
+            deleted.push(+topicId);
           }
         }
 
-        if(deleted.size) {
-          this.appMessagesManager.deleteKeptOfMessages(peerId, {topics: [...deleted]});
-        }
+        this.markForumTopicsDeleted(peerId, cache, deleted);
       };
 
       if(this.getForumTopicsCache(peerId) !== cache) {
@@ -2288,6 +2301,11 @@ export default class DialogsStorage extends AppManager {
     };
   }
 
+  /** A topic's id as the client keeps it, from the server's: a channel's ids are its own */
+  private getForumTopicId(peerId: PeerId, serverTopicId: number) {
+    return this.appMessagesIdsManager.generateMessageId(serverTopicId, peerId.isAnyChat() ? peerId.toChatId() : undefined);
+  }
+
   public getForumTopic(peerId: PeerId, topicId: number) {
     const forumTopics = this.forumTopics.get(peerId);
     return forumTopics?.topics?.get(topicId) || forumTopics?.temporaryTopics?.get(topicId);
@@ -2329,6 +2347,109 @@ export default class DialogsStorage extends AppManager {
       this.processTopics(peerId, result);
       return result;
     }) as any;
+  }
+
+  /**
+   * The `topics` of a dialogs answer or of a difference: every topic the answer's messages are in, as the server has
+   * it now — a short record (of which only the title, the icon, closed and hidden matter here) or `forumTopicDeleted`.
+   * They put right a topic whose edit or deletion came by no service message the client saw, as tdesktop's
+   * `ApplyResponseTopics` does. Applied once the answer's messages are saved, over any older edit they carried; a
+   * topic not loaded here is fetched in full when it is needed. `channelId`: the forum a channel difference is of.
+   */
+  public applyResponseTopics(topics: MTForumTopic[] | undefined, messages: Message[], channelId?: ChatId) {
+    const deletedByPeer: Map<PeerId, number[]> = new Map();
+    topics?.forEach((topic) => {
+      if(topic._ === 'forumTopic') {
+        const peerId = this.appPeersManager.getPeerId(topic.peer);
+        const topicId = this.getForumTopicId(peerId, topic.id);
+        const cached = this.getForumTopic(peerId, topicId);
+        if(!cached) {
+          return;
+        }
+
+        const edit: Parameters<AppMessagesManager['applyForumTopicEdit']>[2] = {};
+        if(cached.title !== topic.title) edit.title = topic.title;
+        // 0 takes an icon off, as an edit's service message does
+        if(String(cached.icon_emoji_id || 0) !== String(topic.icon_emoji_id || 0)) edit.icon_emoji_id = topic.icon_emoji_id || 0;
+        if(!!cached.pFlags.closed !== !!topic.pFlags.closed) edit.closed = !!topic.pFlags.closed;
+        if(!!cached.pFlags.hidden !== !!topic.pFlags.hidden) edit.hidden = !!topic.pFlags.hidden;
+        if(Object.keys(edit).length) {
+          this.appMessagesManager.applyForumTopicEdit(peerId, topicId, edit);
+        }
+
+        return;
+      }
+
+      // the General topic is never deleted: a bot forum's comes so all the same
+      if(topic.id === getServerMessageId(GENERAL_TOPIC_ID)) {
+        return;
+      }
+
+      const peerId = channelId ? channelId.toPeerId(true) : this.getPeerOfResponseTopic(topic.id, messages);
+      if(!peerId) {
+        return;
+      }
+
+      const topicId = this.getForumTopicId(peerId, topic.id);
+      // * a forum not opened yet too: what the topic kept on disk goes, and nothing asks for it again (as tdesktop's
+      // * Forum::applyTopicDeleted)
+      if(this.getForumTopicsCache(peerId).topics.has(topicId)) {
+        this.dropDialogWithEvent(peerId, topicId);
+      }
+
+      let deleted = deletedByPeer.get(peerId);
+      if(!deleted) deletedByPeer.set(peerId, deleted = []);
+      deleted.push(topicId);
+    });
+
+    // * what the topics kept goes in one pass per forum
+    deletedByPeer.forEach((topicIds, peerId) => {
+      this.markForumTopicsDeleted(peerId, this.getForumTopicsCache(peerId), topicIds);
+    });
+  }
+
+  /** `deletedTopics` is a permanent in-memory blacklist: only a topic the server answered with as `forumTopicDeleted` goes in, never one an error or a missing record left unknown (a new one may not be queryable by id yet) */
+  private markForumTopicsDeleted(peerId: PeerId, cache: ReturnType<DialogsStorage['getForumTopicsCache']>, topicIds: number[]) {
+    topicIds.forEach((topicId) => cache.deletedTopics.add(topicId));
+    if(topicIds.length) {
+      this.appMessagesManager.deleteKeptOfMessages(peerId, {topics: topicIds});
+    }
+  }
+
+  /**
+   * The forum a deleted topic of a dialogs answer or a difference is in: the one peer whose messages there are in it,
+   * by tdesktop's `SinglePeerReferringTo`. A message is in the topic its reply header names when it is flagged as a
+   * topic's (`forum_topic`), or when it is the topic's creation or edit, which may come without the flag; a creation
+   * with no header is the topic's root itself (`TopicRootFromMessage`).
+   */
+  private getPeerOfResponseTopic(topicServerId: number, messages: Message[]) {
+    let found: PeerId;
+    for(const message of messages as MyMessage[]) {
+      // * an empty message of the answer is gone from it once saved
+      const peerId = message?.peerId;
+      if(!peerId) {
+        continue;
+      }
+
+      const action = (message as Message.messageService).action?._;
+      const isTopicAction = action === 'messageActionTopicCreate' || action === 'messageActionTopicEdit';
+      const replyTo = message.reply_to;
+      const root = replyTo?._ === 'messageReplyHeader' && (isTopicAction || replyTo.pFlags.forum_topic) ?
+        replyTo.reply_to_top_id || replyTo.reply_to_msg_id :
+        undefined;
+      const topicId = this.getForumTopicId(peerId, topicServerId);
+      if((root || (action === 'messageActionTopicCreate' ? message.mid : undefined)) !== topicId) {
+        continue;
+      }
+
+      if(found && found !== peerId) {
+        return;
+      }
+
+      found = peerId;
+    }
+
+    return found;
   }
 
   public getForumUnreadCount(peerId: PeerId, ignoreIfAsMessages?: boolean) {
@@ -2563,9 +2684,7 @@ export default class DialogsStorage extends AppManager {
 
   private onUpdatePinnedForumTopic = (update: Update.updatePinnedForumTopic) => {
     const peerId = this.appPeersManager.getPeerId(update.peer);
-    const channelId = peerId.isAnyChat() ? peerId.toChatId() : undefined;
-    const topicId = this.appMessagesIdsManager.generateMessageId(update.topic_id, channelId);
-    const topic = this.getForumTopic(peerId, topicId);
+    const topic = this.getForumTopic(peerId, this.getForumTopicId(peerId, update.topic_id));
     if(!topic) {
       return;
     }
@@ -2684,7 +2803,6 @@ export default class DialogsStorage extends AppManager {
 
   private onUpdatePinnedForumTopics = async(update: Update.updatePinnedForumTopics) => {
     const peerId = this.appPeersManager.getPeerId(update.peer);
-    const channelId = peerId.isAnyChat() ? peerId.toChatId() : undefined;
     const forumTopics = this.forumTopics.get(peerId);
     if(!forumTopics) {
       return;
@@ -2692,7 +2810,7 @@ export default class DialogsStorage extends AppManager {
 
     const filterId = peerId;
     if(update.order) {
-      const order = update.order.map((topicId) => this.appMessagesIdsManager.generateMessageId(topicId, channelId));
+      const order = update.order.map((topicId) => this.getForumTopicId(peerId, topicId));
       this.handleDialogsPinned(filterId, order);
     } else {
       const limit = await this.apiManager.getLimit('topicPin', true);

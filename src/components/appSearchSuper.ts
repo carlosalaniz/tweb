@@ -119,7 +119,7 @@ import pause from '@helpers/schedulers/pause';
 import flatten from '@helpers/array/flatten';
 import {CROSS_FADE_KEYFRAMES, FADE_OUT_KEYFRAMES, getAnimatedOptions} from '@helpers/dom/crossfadeContent';
 import {SearchSuperMediaInputFilter} from '@components/sharedMediaFilters';
-import {getMediaTypeForProfileTab, orderMediaTabsByMain, ProfileTabMediaType} from '@components/sharedMediaProfileTab';
+import {getMediaTypeForProfileTab, orderMediaTabsByMain, orderMediaTabsForPeer, ProfileTabMediaType} from '@components/sharedMediaProfileTab';
 import {supportsSharedMediaScrollDate} from '@components/sharedMediaScrollDate';
 import createSharedMediaScrollDateBadge from '@components/sharedMediaScrollDateBadge';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -526,6 +526,8 @@ const GRID_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
   'botPreviews'
 ]);
 
+const isMediaTabShown = (mediaTab: SearchSuperMediaTab) => !mediaTab.menuTab.classList.contains('hide');
+
 export default class AppSearchSuper {
   public tabs: {[t in SearchSuperType]: HTMLDivElement} = {} as any;
 
@@ -581,6 +583,7 @@ export default class AppSearchSuper {
 
   public mediaTabs: SearchSuperMediaTab[];
   private mediaTabsDefaultOrder: SearchSuperMediaTab[];
+  private mediaTabsPeerOrder: readonly SearchSuperMediaTab[];
   public mainMediaTabType: ProfileTabMediaType;
   public scrollable: Scrollable;
   public searchGroups?: {[group in SearchGroupType]: SearchGroup};
@@ -1058,16 +1061,20 @@ export default class AppSearchSuper {
   };
 
   public getFirstVisibleMediaTab() {
-    return this.mediaTabs.find((mediaTab) => !mediaTab.menuTab.classList.contains('hide'));
+    return this.mediaTabs.find(isMediaTabShown);
+  }
+
+  /**
+   * The tab a profile opens on: the main one, else the first shown in the order as it was before a channel's Gifts went
+   * after Files — a channel with gifts opens on them, as on Android
+   */
+  public getDefaultMediaTab() {
+    return orderMediaTabsByMain(this.mediaTabsDefaultOrder, this.mainMediaTabType, isMediaTabShown).find(isMediaTabShown);
   }
 
   public setMainMediaTab(type?: ProfileTabMediaType) {
     this.mainMediaTabType = type;
-    const ordered = orderMediaTabsByMain(
-      this.mediaTabsDefaultOrder,
-      type,
-      (mediaTab) => !mediaTab.menuTab.classList.contains('hide')
-    );
+    const ordered = orderMediaTabsByMain(this.mediaTabsPeerOrder ?? this.mediaTabsDefaultOrder, type, isMediaTabShown);
     if(ordered.every((mediaTab, index) => this.mediaTabs[index] === mediaTab)) {
       return;
     }
@@ -1135,7 +1142,7 @@ export default class AppSearchSuper {
     if(
       needChangeActive &&
       this.mediaTab &&
-      !this.mediaTab.menuTab.classList.contains('hide') &&
+      isMediaTabShown(this.mediaTab) &&
       this.canLoadMediaTab(this.mediaTab)
     ) {
       this.load(true);
@@ -3202,7 +3209,8 @@ export default class AppSearchSuper {
       canViewGifts,
       canViewBotPreviews,
       profileTabsData,
-      maybePinnedGifts
+      maybePinnedGifts,
+      isBroadcast
     ] = await Promise.all([
       this.getSearchCounters(filters),
       this.canViewSavedDialogs(),
@@ -3213,7 +3221,8 @@ export default class AppSearchSuper {
       this.canViewGifts(),
       this.canViewBotPreviews(),
       this.getProfileTabsData(),
-      peerId === rootScope.myId && this.managers.appGiftsManager.getPinnedGifts(peerId)
+      peerId === rootScope.myId && this.managers.appGiftsManager.getPinnedGifts(peerId),
+      !threadId && peerId.isAnyChat() && this.managers.appPeersManager.isBroadcast(peerId)
     ]);
 
     if(!middleware()) {
@@ -3304,9 +3313,10 @@ export default class AppSearchSuper {
       this.setPinnedGifts(maybePinnedGifts);
     }
 
+    this.mediaTabsPeerOrder = orderMediaTabsForPeer(this.mediaTabsDefaultOrder, !!isBroadcast);
     const mainMediaTabType = getMediaTypeForProfileTab(profileTabsData.mainTab);
     this.setMainMediaTab(mainMediaTabType);
-    const firstMediaTab = this.getFirstVisibleMediaTab();
+    const firstMediaTab = this.getDefaultMediaTab();
 
     this.toggleContainerHidden(!firstMediaTab);
     if(firstMediaTab) {
@@ -3329,7 +3339,7 @@ export default class AppSearchSuper {
 
   private updateContainerHidden(changeActive = false) {
     this.setMainMediaTab(this.mainMediaTabType);
-    const visibleTabs = this.mediaTabs.filter((tab) => !tab.menuTab.classList.contains('hide'));
+    const visibleTabs = this.mediaTabs.filter(isMediaTabShown);
     this.toggleContainerHidden(visibleTabs.length === 0);
     const isSingle = visibleTabs.length <= 1;
     this.navScrollableContainer.classList.toggle('is-single', isSingle);
@@ -3807,6 +3817,7 @@ export default class AppSearchSuper {
     this.firstLoad = true;
     this.prevTabId = -1;
     this.counters = {};
+    this.mediaTabsPeerOrder = undefined;
     this.setMainMediaTab();
 
     this.lazyLoadQueue.clear();

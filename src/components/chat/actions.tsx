@@ -14,7 +14,8 @@ import Icon from '@components/icon';
 import PeerTitle from '@components/peerTitle';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import showPeerPopup from '@components/popups/peer';
-import {toastNew} from '@components/toast';
+import {toast, toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import formatUserPhone from '@components/wrappers/formatUserPhone';
 import {formatFullSentTime} from '@helpers/date';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
@@ -58,7 +59,9 @@ const LANG_KEY_MAP: {[key in ActionKey]?: LangPackKey} = {
   report_spam: 'DeleteReportSpam',
   share_contact: 'ShareMyPhoneNoCaps',
   reopen_topic: 'RestartTopic',
-  set_bot_photo: 'SetProfilePhoto'
+  set_bot_photo: 'SetProfilePhoto',
+  // the bar of a chat marked as spam offers to take the mark off
+  spam: 'NotSpamNoCaps'
 };
 
 // Desktop records emptiness on the bot chat's first open and keeps prompt dismissal local to the account session.
@@ -79,6 +82,7 @@ function ActionsPlateBody(props: {
   buttons: Accessor<ActionDef[] | undefined>,
   requestChat: Accessor<RequestChatInfo | undefined>,
   emojiStatus: Accessor<NoteworthyEmojiStatus | undefined>,
+  spam: Accessor<boolean>,
   canClose: Accessor<boolean>,
   onClose: () => void,
   onRequestChatClick: (info: RequestChatInfo) => void
@@ -89,6 +93,9 @@ function ActionsPlateBody(props: {
       when={props.requestChat()}
       fallback={
         <>
+          <Show when={props.spam()}>
+            <div class="pinned-actions-text pinned-actions-spam">{i18n('SpamAutoMarkedHint')}</div>
+          </Show>
           <div class="pinned-actions-row">
             <Show when={props.buttons()}>
               {(btns) => (
@@ -174,6 +181,7 @@ export default function createChatActionsPlate(
   const [buttons, setButtons] = createSignal<ActionDef[] | undefined>();
   const [requestChat, setRequestChat] = createSignal<RequestChatInfo | undefined>();
   const [emojiStatus, setEmojiStatus] = createSignal<NoteworthyEmojiStatus | undefined>();
+  const [spam, setSpam] = createSignal(false);
   const [canClose, setCanClose] = createSignal(false);
   const [disabled, setDisabled] = createSignal(false);
 
@@ -195,22 +203,24 @@ export default function createChatActionsPlate(
     setDisabled(false);
   };
 
-  const actions: PeerSettingsActionDef[] = [{
-    key: 'autoarchived',
-    onClick: () => {
-      freeze(managers.appProfileManager.unarchiveFromSettingsBar(currentPeerId));
-    }
-  }, {
+  const blockContactAction: PeerSettingsActionDef = {
     key: 'block_contact',
     onClick: () => {
       topbar.blockUser(
-        peerSettingsActions.some((action) => action.key === 'report_spam'),
+        !!currentSettings?.pFlags.report_spam,
         true,
         (promise) => freeze(promise)
       );
     },
     danger: true
-  }, {
+  };
+
+  const actions: PeerSettingsActionDef[] = [{
+    key: 'autoarchived',
+    onClick: () => {
+      freeze(managers.appProfileManager.unarchiveFromSettingsBar(currentPeerId));
+    }
+  }, blockContactAction, {
     key: 'add_contact',
     onClick: () => topbar.addContact()
   }, {
@@ -242,7 +252,7 @@ export default function createChatActionsPlate(
     onClick: async() => {
       const peerId = currentPeerId;
       if(peerId.isUser()) {
-        actions.find((action) => action.key === 'block_contact').onClick();
+        blockContactAction.onClick();
       } else {
         await confirmationPopup({
           titleLangKey: 'Chat.Confirm.ReportSpam.Header',
@@ -261,6 +271,20 @@ export default function createChatActionsPlate(
     },
     danger: true
   }];
+
+  const notSpamAction: PeerSettingsActionDef = {
+    key: 'spam',
+    // * returned: the button stays disabled until the answer, for a key pressed again too
+    onClick: () => freeze(managers.appProfileManager.reportNotSpam(currentPeerId).then(() => {
+      const title = document.createElement('b');
+      title.append(i18n('NotSpamMovedTitle'));
+      const content = document.createElement('span');
+      content.append(title, ' ', i18n('NotSpamMovedText'));
+      toast(content);
+    }, (err: ApiError) => toastError(err, 'not spam error', managers)))
+  };
+
+  const isSpamBar = () => peerSettingsActions.includes(notSpamAction);
 
   const reopenTopicAction: ActionDef = {
     key: 'reopen_topic',
@@ -328,6 +352,7 @@ export default function createChatActionsPlate(
         buttons={buttons}
         requestChat={requestChat}
         emojiStatus={emojiStatus}
+        spam={spam}
         canClose={canClose}
         onClose={onClose}
         onRequestChatClick={showRequestChatInfoPopup}
@@ -337,6 +362,7 @@ export default function createChatActionsPlate(
 
   const applyState = () => {
     setRequestChat(requestChatInfo);
+    setSpam(isSpamBar() && !requestChatInfo);
     if(requestChatInfo) {
       setButtons(undefined);
       setCanClose(false);
@@ -453,6 +479,13 @@ export default function createChatActionsPlate(
       return;
     }
 
+    // a chat marked as spam: Block User and Not Spam under what happened, as tdesktop's bar; the archiving and
+    // muting that came with the mark are undone by Not Spam
+    if(isUser && pFlags.spam) {
+      peerSettingsActions = [blockContactAction, notSpamAction];
+      return;
+    }
+
     peerSettingsActions = actions.filter((action) => {
       return action.key !== 'share_contact' && pFlags[action.key];
     });
@@ -461,7 +494,7 @@ export default function createChatActionsPlate(
   /** Resolving the document can hit the network: this runs after the plate is up, not on the chat-open path */
   const refreshEmojiStatusNote = async() => {
     const peerId = currentPeerId;
-    const status = peerId?.isUser() && peerSettingsActions.length ?
+    const status = peerId?.isUser() && peerSettingsActions.length && !isSpamBar() ?
       apiManagerProxy.getUser(peerId.toUserId())?.emoji_status :
       undefined;
 

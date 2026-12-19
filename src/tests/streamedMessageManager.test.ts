@@ -1,5 +1,5 @@
 import {Message, MessageReplyHeader, RichMessage, SendMessageAction, Update} from '@layer';
-import {ApiUpdatesManager} from '@appManagers/apiUpdatesManager';
+import {createDifferenceManager} from '@/tests/helpers/updatesManager';
 import {AppMessagesManager, HistoryStorage, MessagesStorage} from '@appManagers/appMessagesManager';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import {GENERAL_TOPIC_ID} from '@appManagers/constants';
@@ -792,13 +792,7 @@ describe('AppMessagesManager streamed drafts', () => {
   });
 });
 
-function makeUpdatesLog() {
-  const makeLogger = () => Object.assign(vi.fn(), {warn: vi.fn(), error: vi.fn()});
-  return Object.assign(makeLogger(), {bindPrefix: makeLogger});
-}
-
 function makeDifferenceUpdateManager(result: any) {
-  const manager = new ApiUpdatesManager() as any;
   const invokeApi = vi.fn();
   (Array.isArray(result) ? result : [result]).forEach((value) => {
     if(value instanceof Error) invokeApi.mockRejectedValueOnce(value);
@@ -809,34 +803,22 @@ function makeDifferenceUpdateManager(result: any) {
   let cancelled = false;
   const order: string[] = [];
 
-  Object.assign(manager, {
-    log: makeUpdatesLog(),
-    apiManager: {invokeApi},
-    appUsersManager: {saveApiUsers: vi.fn()},
-    appChatsManager: {
-      saveApiChatsOfUpdates: vi.fn(),
-      getChannelInput: () => ({_: 'inputChannel', channel_id: 50, access_hash: '1'})
-    },
-    appMessagesManager: {
-      handleStreamedMessageTypingUpdate: vi.fn(() => {
-        order.push('reconcile-draft');
-        if(draftAlive) {
-          draftAlive = false;
-          cancelled = true;
-        }
-      })
-    },
-    rootScope: {dispatchEvent: vi.fn()},
-    timeManager: new TimeManager(),
-    dispatchEvent: vi.fn((event: string) => {
-      if(event === 'updateNewMessage' || event === 'updateNewChannelMessage') {
-        order.push('adopt-final');
-        adopted = draftAlive;
+  const manager = createDifferenceManager(invokeApi, {
+    getDialogOnly: (): any => undefined,
+    handleStreamedMessageTypingUpdate: vi.fn(() => {
+      order.push('reconcile-draft');
+      if(draftAlive) {
         draftAlive = false;
+        cancelled = true;
       }
     })
-  });
-  Object.assign(manager.updatesState, {pts: 1, seq: 1, date: 1});
+  }, vi.fn((event: string) => {
+    if(event === 'updateNewMessage' || event === 'updateNewChannelMessage') {
+      order.push('adopt-final');
+      adopted = draftAlive;
+      draftAlive = false;
+    }
+  }));
 
   return {
     manager,

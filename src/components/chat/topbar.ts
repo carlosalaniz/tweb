@@ -21,7 +21,7 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {toastNew} from '@components/toast';
 import replaceContent from '@helpers/dom/replaceContent';
-import {ChatFull, Chat as MTChat, GroupCall, Dialog, InputGroupCall, User, UserFull} from '@layer';
+import {ChatFull, Chat as MTChat, GroupCall, Dialog, InputGroupCall, Message, User, UserFull} from '@layer';
 import IS_GROUP_CALL_SUPPORTED from '@environment/groupCallSupport';
 import IS_CALL_SUPPORTED from '@environment/callSupport';
 import {CallType} from '@lib/calls/types';
@@ -79,6 +79,7 @@ import getAddBotToChatAction from '@appManagers/utils/bots/getAddBotToChatAction
 import canReportBot from '@appManagers/utils/bots/canReportBot';
 import joinChat from '@components/chat/joinChat';
 import verifyMenuItem from '@helpers/verifyMenuItem';
+import {toggleWarningBadge} from '@components/generateFakeIcon';
 
 type ButtonToVerify = {element?: HTMLElement, verify: () => boolean | Promise<boolean>};
 
@@ -1033,6 +1034,13 @@ export default class ChatTopbar {
       });
     });
 
+    this.listenerSetter.add(rootScope)('dialogs_multiupdate', (dialogs) => {
+      const dialog = this.spamBadgePeerId && dialogs.get(this.spamBadgePeerId)?.dialog;
+      if(dialog) {
+        this.setSpamMarked(!!dialog.pFlags.spam);
+      }
+    });
+
     this.listenerSetter.add(rootScope)('peer_settings', async({peerId, settings}) => {
       if(this.peerId !== peerId) {
         return;
@@ -1169,6 +1177,10 @@ export default class ChatTopbar {
     if(!this.chat.peerId) {
       this.container.classList.add('hide');
     }
+
+    // * the chat may be opened again with its dialog gone: the mark is asked for anew
+    this.setSpamMarked(false);
+    this.spamBadgePeerId = undefined;
   }
 
   private appendPinnedMessage(pinnedMessage: ChatPinnedMessageController) {
@@ -1181,8 +1193,12 @@ export default class ChatTopbar {
   }
 
   private pinnedMessageSetupForKey: string | undefined;
+  // the room of a pinned plate that is not up yet, kept by `setFloating`
+  private pinnedReserve = false;
+  private spamBadge: HTMLElement;
+  private spamBadgePeerId: PeerId;
   private pendingPinnedSetup:
-    | {kind: 'install', newPlate: ChatPinnedMessageController, prepareInitialPromise?: Promise<void>}
+    | {kind: 'install', newPlate: ChatPinnedMessageController, prepareInitialPromise?: Promise<void>, reserve?: boolean}
     | {kind: 'destroy'}
     | null = null;
 
@@ -1232,6 +1248,7 @@ export default class ChatTopbar {
 
     const newPlate = createChatPinnedMessage(this, this.chat, this.managers);
     let prepareInitialPromise: Promise<void> | undefined;
+    let reserve = false;
 
     if(this.chat.type === ChatType.Discussion) {
       newPlate.setStaticMessage(this.chat.threadId);
@@ -1247,17 +1264,31 @@ export default class ChatTopbar {
       // per-topic (the plate fetches it with `threadId`), so seeding from it
       // would paint a foreign pin — or any pin at all in a topic that has
       // none — until the thread-scoped fetch resolves and hides it again.
-      const pinnedMessageId = !threadId && cachedFull && 'pinned_msg_id' in cachedFull ?
-        cachedFull.pinned_msg_id :
+      // A channel carries its pin itself too, for one opened without its
+      // full peer at hand (from News).
+      // * a restricted channel's posts are not shown, a cached one neither
+      const channel = !threadId && !cachedFull && peerId.isAnyChat() && !this.chat.isRestricted ?
+        apiManagerProxy.getChat(peerId.toChatId()) :
         undefined;
+      const knownPinId = threadId ? undefined : cachedFull ?
+        ('pinned_msg_id' in cachedFull ? cachedFull.pinned_msg_id : undefined) :
+        (channel?._ === 'channel' ? channel.pinned_msg_id : undefined);
+      // * the channel's own record is not updated by an unpin: its post says whether it still is
+      const pinnedMessageId = knownPinId && (
+        cachedFull || (apiManagerProxy.getMessageByPeer(peerId, knownPinId) as Message.message)?.pFlags?.pinned
+      ) ? knownPinId : undefined;
       const hint = savedPosition?.pinnedMessages ||
         (pinnedMessageId ? {mid: pinnedMessageId, index: 0, count: 1} : undefined);
       if(hint) {
         prepareInitialPromise = newPlate.prepareInitial(hint);
       }
+
+      // * a channel opened from News keeps its pin's room from the start, as Android does (`newsReservePinned`): the
+      // * plate that comes once the pins load covers none of the post
+      reserve = this.chat.fromNews && !this.chat.isRestricted && !!knownPinId && !newPlate.isUserHidden();
     }
 
-    this.pendingPinnedSetup = {kind: 'install', newPlate, prepareInitialPromise};
+    this.pendingPinnedSetup = {kind: 'install', newPlate, prepareInitialPromise, reserve};
     return prepareInitialPromise;
   }
 
@@ -1273,9 +1304,11 @@ export default class ChatTopbar {
     if(pending.kind === 'install') {
       this.appendPinnedMessage(pending.newPlate);
       this.pinnedMessage = pending.newPlate;
+      this.pinnedReserve = pending.reserve;
       pending.newPlate.revealPrepared();
     } else {
       this.pinnedMessage = undefined;
+      this.pinnedReserve = false;
     }
     old?.destroy();
     this.setFloating();
@@ -1532,7 +1565,38 @@ export default class ChatTopbar {
       }
 
       replaceContent(this.title, titleEl);
+      this.refreshSpamBadge(middleware);
     };
+  }
+
+  /**
+   * A private chat the server marked as spam says so after its name, as tdesktop's top bar does (`dialog.spam`); asked
+   * of the worker after the title is up, not before it, so the chat opens without waiting for it
+   */
+  private refreshSpamBadge(middleware: Middleware) {
+    const {peerId, threadId, monoforumThreadId} = this.chat;
+    const canBeMarked = this.chat.type === ChatType.Chat && !threadId && !monoforumThreadId && peerId.isUser();
+    if(!canBeMarked || this.spamBadgePeerId !== peerId) {
+      this.setSpamMarked(false);
+    } else if(this.spamBadge) {
+      this.title.append(this.spamBadge);
+    }
+
+    if(!canBeMarked || this.spamBadgePeerId === peerId) {
+      this.spamBadgePeerId = canBeMarked ? peerId : undefined;
+      return;
+    }
+
+    this.spamBadgePeerId = peerId;
+    this.managers.appMessagesManager.getDialogOnly(peerId).then((dialog) => {
+      if(middleware() && this.spamBadgePeerId === peerId) {
+        this.setSpamMarked(!!dialog?.pFlags.spam);
+      }
+    });
+  }
+
+  private setSpamMarked(marked: boolean) {
+    this.spamBadge = toggleWarningBadge(this.title, this.spamBadge, marked, 'SpamBadge');
   }
 
   public setTitle(count?: number) {
@@ -1555,6 +1619,11 @@ export default class ChatTopbar {
 
     const visible = containers.filter((container) => container.isVisible());
     const count = visible.length;
+    const pinned = this.pinnedMessage;
+    // * the room goes once the plate holds it itself (`dropPinnedReserve`: there is none to show)
+    if(this.pinnedReserve && (!pinned || pinned.isVisible() || pinned.isUserHidden())) {
+      this.pinnedReserve = false;
+    }
 
     // Un-hide the wrapper BEFORE measuring any 'auto' plate height below. The
     // wrapper is `display: none` while no plate is visible (count === 0), and an
@@ -1564,12 +1633,13 @@ export default class ChatTopbar {
     // never reserve its padding-top, leaving it overlapping the chat content.
     this.floatingPlatesWrapper.classList.toggle('hide', count === 0);
 
-    let platesHeight = 0;
+    let platesHeight = this.pinnedReserve ? pinned.height as number : 0;
     for(const container of visible) {
       platesHeight += container.height === 'auto' ? container.container.offsetHeight : container.height;
     }
 
-    const floatingHeight = count > 0 ? platesHeight + Math.max(0, count - 1) * PLATE_DIVIDER + TOPBAR_GAP : 0;
+    const roomCount = count + (this.pinnedReserve ? 1 : 0);
+    const floatingHeight = roomCount > 0 ? platesHeight + Math.max(0, roomCount - 1) * PLATE_DIVIDER + TOPBAR_GAP : 0;
     const reservedFloatingHeight = this.chat.container.classList.contains('is-search-active') ? 0 : floatingHeight;
     this.container.dataset.floating = '' + count;
     this.chat.container.style.setProperty(
@@ -1578,6 +1648,16 @@ export default class ChatTopbar {
     );
     this.chat.updatePinnedFloatingHeight(reservedFloatingHeight);
   };
+
+  /** The plate found no pin to show, or could not ask: the room kept for it goes */
+  public dropPinnedReserve(plate: ChatPinnedMessageController) {
+    if(!this.pinnedReserve || this.pinnedMessage !== plate) {
+      return;
+    }
+
+    this.pinnedReserve = false;
+    this.setFloating();
+  }
 
   private setMessagesCount(el: I18n.IntlElement, key: LangPackKey, count: number | null, minusFirst?: boolean) {
     el.compareAndUpdate(typeof(count) !== 'number' ?

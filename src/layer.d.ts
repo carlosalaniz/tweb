@@ -2139,6 +2139,8 @@ export namespace Dialog {
     index_31?: number,
     peerId?: PeerId,
     topMessage?: any,
+    topMessageHint?: number,
+    topMessageHintDate?: number,
     migratedTo?: PeerId
   };
 

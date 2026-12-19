@@ -316,7 +316,7 @@ export type MessagesStorage = Map<number, Message.message | Message.messageServi
   key: MessagesStorageKey,
   sentFromTempId?: Map<number, number>
 };
-export type MessagesStorageType = 'scheduled' | 'history' | 'grouped' | 'logs' | 'welcome';
+export type MessagesStorageType = 'scheduled' | 'history' | 'grouped' | 'logs' | 'welcome' | 'hint';
 export type MessagesStorageKey = `${PeerId}_${MessagesStorageType}`;
 
 type PendingAfterMsg = Partial<InvokeApiOptions & {
@@ -711,6 +711,7 @@ export class AppMessagesManager extends AppManager {
   private welcomeMessagesStorage: {[peerId: PeerId]: MessagesStorage};
   private welcomeMessagesHashes: Map<PeerId, Long>;
   private logsMessagesStorage: {[peerId: PeerId]: MessagesStorage};
+  private hintMessagesStorage: {[peerId: PeerId]: MessagesStorage};
 
   private historiesStorage: {
     [peerId: PeerId]: HistoryStorage
@@ -1142,6 +1143,7 @@ export class AppMessagesManager extends AppManager {
     this.welcomeMessagesStorage = {};
     this.welcomeMessagesHashes = new Map();
     this.logsMessagesStorage = {};
+    this.hintMessagesStorage = {};
     this.historiesStorage = {};
     this.threadsStorage = {};
     this.searchesStorage = {};
@@ -5752,6 +5754,9 @@ export class AppMessagesManager extends AppManager {
     }
 
     dialog.top_message = message.mid;
+    if(isDialog(dialog) && dialog.topMessageHint <= message.mid) {
+      this.clearChannelTopMessageHint(dialog);
+    }
 
     const historyStorage = this.getHistoryStorage(
       message.peerId,
@@ -5762,6 +5767,96 @@ export class AppMessagesManager extends AppManager {
     this.dialogsStorage.generateIndexForDialog(dialog, false, message);
 
     this.scheduleHandleNewDialogs(message.peerId, dialog);
+  }
+
+  /**
+   * `updateChannelTooLong` names the channel's last message when it comes in place of a new message too big to send:
+   * the chat list takes its date at once, and its preview once it is fetched, while the history, the unread count
+   * and the top message wait for the channel's difference (tdesktop's `HistoryTopMessageHint`). The hint goes when
+   * the top message reaches it, when it is deleted, and with the dialog reloaded.
+   */
+  public applyChannelTopMessageHint({channel_id: channelId, last_msg_id, last_msg_date}: Update.updateChannelTooLong) {
+    if(!last_msg_id || !(last_msg_date > 0) || !this.appChatsManager.isInChat(channelId)) {
+      return;
+    }
+
+    const peerId = channelId.toPeerId(true);
+    const dialog = this.getDialogOnly(peerId);
+    const mid = this.appMessagesIdsManager.generateMessageId(last_msg_id, channelId);
+    if(
+      !dialog ||
+      mid <= dialog.top_message ||
+      mid <= (dialog.topMessageHint || 0) ||
+      this.isMessageIdUnavailableByChannelCutoff(peerId, mid) ||
+      this.isMessageDeleted(peerId, mid)
+    ) {
+      return;
+    }
+
+    this.forgetChannelTopMessagePreview(peerId);
+    dialog.topMessageHint = mid;
+    dialog.topMessageHintDate = last_msg_date - this.timeManager.getServerTimeOffset();
+    this.scheduleHandleNewDialogs(peerId, dialog);
+
+    // * one a history load brought is shown as it is
+    if(this.getMessageByPeer(peerId, mid)) {
+      return;
+    }
+
+    this.apiManager.invokeApi('channels.getMessages', {
+      channel: this.appChatsManager.getChannelInput(channelId),
+      id: [{_: 'inputMessageID', id: last_msg_id}]
+    }).catch(noop).then((result) => {
+      if(result) {
+        this.appPeersManager.saveApiPeers(result as MessagesMessages.messagesChannelMessages);
+      }
+
+      // * after the peers: saving them may have reloaded or dropped the channel
+      const dialog = this.getDialogOnly(peerId);
+      if(dialog?.topMessageHint !== mid) {
+        return;
+      }
+
+      const message = (result as MessagesMessages.messagesChannelMessages)?.messages.find((message) => {
+        return message.id === last_msg_id && message._ !== 'messageEmpty';
+      });
+      if(!message) {
+        this.clearChannelTopMessageHint(dialog, true);
+        return;
+      }
+
+      // * the preview is kept apart from the history, as tdesktop's is: the post is in no history and no count until
+      // * the difference brings it, and its deletion goes as that of a message never loaded
+      this.saveMessageApart(message, this.getHintMessagesStorage(peerId));
+      // * a new preview at the same place in the list
+      this.rootScope.dispatchEvent('dialogs_multiupdate', new Map([[peerId, {dialog}]]));
+    });
+  }
+
+  public clearChannelTopMessageHint(dialog: Dialog, reindex?: boolean) {
+    this.forgetChannelTopMessagePreview(dialog.peerId);
+    delete dialog.topMessageHint;
+    delete dialog.topMessageHintDate;
+    if(reindex) {
+      this.scheduleHandleNewDialogs(dialog.peerId, dialog);
+    }
+  }
+
+  private getHintMessagesStorage(peerId: PeerId) {
+    return this.hintMessagesStorage[peerId] ??= this.createMessageStorage(peerId, 'hint');
+  }
+
+  private forgetChannelTopMessagePreview(peerId: PeerId) {
+    const storage = this.hintMessagesStorage?.[peerId];
+    if(!storage) {
+      return;
+    }
+
+    for(const mid of [...storage.keys()]) {
+      this.deleteMessageFromStorage(storage, mid);
+    }
+
+    delete this.hintMessagesStorage[peerId];
   }
 
   /** The chat is named, not looked up by ids: a temporary id belongs to its chat only. `peerId` is left out only for server ids that find their chat themselves. */
@@ -6078,6 +6173,9 @@ export class AppMessagesManager extends AppManager {
       }
 
       this.saveApiResult(result);
+      if(result._ === 'messages.dialogs' || result._ === 'messages.dialogsSlice') {
+        this.dialogsStorage.applyResponseTopics(result.topics, result.messages);
+      }
 
       let maxSeenIdIncremented = !!offsetDate;
       let hasPrepend = false;
@@ -6816,7 +6914,8 @@ export class AppMessagesManager extends AppManager {
     [
       this.messagesStorageByPeerId,
       this.scheduledMessagesStorage,
-      this.welcomeMessagesStorage
+      this.welcomeMessagesStorage,
+      this.hintMessagesStorage
     ].forEach((storages) => {
       for(const key in storages) {
         const storage = storages[key];
@@ -6883,6 +6982,7 @@ export class AppMessagesManager extends AppManager {
     const peerId: PeerId = +s[0];
     const type: MessagesStorageType = s[1] as any;
     if(type === 'welcome') return this.getWelcomeMessagesStorage(peerId);
+    if(type === 'hint') return this.getHintMessagesStorage(peerId);
     return type === 'scheduled' ? this.getScheduledMessagesStorage(peerId) : this.getHistoryMessagesStorage(peerId);
   }
 
@@ -7491,6 +7591,7 @@ export class AppMessagesManager extends AppManager {
   }
 
   public flushStoragesByPeerId(peerId: PeerId) {
+    this.forgetChannelTopMessagePreview(peerId);
     this.invalidateRichMessagesByPeerId(peerId);
     this.appTranslationsManager.resetPeerTranslations(peerId);
     this.clearStreamedMessageDraftsForPeer(peerId);
@@ -12186,6 +12287,11 @@ export class AppMessagesManager extends AppManager {
     }
 
     this.clearChannelCutoffMissingMessages(peerId, availableMinId);
+    // * a hint at a post the history was cleared past goes (tdesktop's clearedUpTill)
+    const hintedDialog = this.getDialogOnly(peerId);
+    if(hintedDialog?.topMessageHint && this.isChannelServerMidAtOrBefore(hintedDialog.topMessageHint, availableMinId)) {
+      this.clearChannelTopMessageHint(hintedDialog, true);
+    }
 
     const loadedMids = [...(this.messagesStorageByPeerId[peerId]?.keys() || [])]
     .filter((mid) => this.isChannelServerMidAtOrBefore(mid, availableMinId));
@@ -12394,6 +12500,9 @@ export class AppMessagesManager extends AppManager {
     const dialog = this.getDialogOnly(peerId);
     if(dialog) {
       dialogs.unshift({dialog, counts: historyUpdated});
+      if(dialog.topMessageHint && mids.includes(dialog.topMessageHint)) {
+        this.clearChannelTopMessageHint(dialog, true);
+      }
     }
 
     dialogs.forEach(({dialog, counts}) => {
@@ -12701,7 +12810,7 @@ export class AppMessagesManager extends AppManager {
     });
   };
 
-  private applyForumTopicEdit(
+  public applyForumTopicEdit(
     peerId: PeerId,
     topicId: number,
     edit: Pick<MessageAction.messageActionTopicEdit, 'title' | 'icon_emoji_id' | 'closed' | 'hidden'>
@@ -16460,10 +16569,14 @@ export class AppMessagesManager extends AppManager {
   }
 
   public saveLogsMessage(peerId: PeerId, message: MyMessage) {
-    // * a copy the admin log shows is of no album (tdesktop drops grouped_id too): the album kept by its id would take the copy for the message
-    delete (message as Message.message)?.grouped_id;
-    this.saveMessages([message], {storage: this.getLogsMessagesStorage(peerId)});
+    this.saveMessageApart(message, this.getLogsMessagesStorage(peerId));
     return message;
+  }
+
+  /** A copy shown outside the history (the admin log's, a channel hint's preview) is of no album (tdesktop drops grouped_id too): the album kept by its id would take the copy for the message */
+  private saveMessageApart(message: Message | MyMessage, storage: MessagesStorage) {
+    delete (message as Message.message)?.grouped_id;
+    this.saveMessages([message], {storage});
   }
 }
 

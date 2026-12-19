@@ -1,6 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import {AppProfileManager} from '@appManagers/appProfileManager';
-import type {BotCommand, BotInfo, BotMenuButton, Update, UserFull} from '@layer';
+import type {BotCommand, BotInfo, BotMenuButton, PeerSettings, Update, UserFull} from '@layer';
 import type {State} from '@config/state';
 
 export function makeBotInfo(userId: UserId, commands: Array<[string, string]>): BotInfo.botInfo {
@@ -51,6 +51,35 @@ export async function makeProfileManager(peerId: PeerId, botCommands: State['bot
 
   await (manager as any).after();
   return {dispatchEvent, manager, pushToState, updateListeners};
+}
+
+/** A profile manager of a private chat whose settings the server answers with `settings`; its local updates reach its own listeners */
+export async function makePeerSettingsManager(peerId: PeerId, settings: PeerSettings, managers: Record<string, object> = {}) {
+  const made = await makeProfileManager(peerId);
+  const userId = peerId.toUserId();
+  const invokeApiSingleProcess = vi.fn(async(request: any) => request.processResult({
+    _: 'messages.peerSettings',
+    settings,
+    chats: [],
+    users: []
+  }));
+  const processLocalUpdate = vi.fn((update: Update) => made.updateListeners[update._](update));
+  Object.assign(made.manager as any, {
+    apiManager: {invokeApiSingleProcess},
+    apiUpdatesManager: {processLocalUpdate},
+    appChatsManager: {saveApiChats: vi.fn()},
+    appUsersManager: {saveApiUsers: vi.fn()},
+    appMessagesManager: {getDialogOnly: vi.fn()},
+    appPeersManager: {
+      getPeerId: () => peerId,
+      isMonoforum: () => false,
+      getInputPeerById: () => ({_: 'inputPeerUser', user_id: userId}),
+      getOutputPeer: () => ({_: 'peerUser', user_id: userId})
+    },
+    ...managers
+  });
+
+  return {...made, invokeApiSingleProcess, processLocalUpdate};
 }
 
 export const BOT_ID = 777 as BotId;

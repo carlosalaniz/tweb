@@ -801,7 +801,8 @@ const SharedMedia: Component = () => {
       !mediaTab ||
       mainProfileTabChanging ||
       tab.threadId ||
-      tab.searchSuper.getFirstVisibleMediaTab() === mediaTab
+      // * already first and the one the profile opens on (a channel's Gifts may open it from after Files)
+      (tab.searchSuper.getFirstVisibleMediaTab() === mediaTab && tab.searchSuper.getDefaultMediaTab() === mediaTab)
     ) {
       return false;
     }

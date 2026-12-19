@@ -1535,6 +1535,7 @@ export class AppProfileManager extends AppManager {
           endSuspiciousPeerSettings(settings);
         }
 
+        this.syncDialogSpamMark(peerId, settings);
         return this.peerSettings[peerId] = settings;
       }
     });
@@ -1828,8 +1829,57 @@ export class AppProfileManager extends AppManager {
   private onUpdatePeerSettings = (update: Update.updatePeerSettings) => {
     const peerId = this.appPeersManager.getPeerId(update.peer);
     this.peerSettings[peerId] = update.settings;
+    this.syncDialogSpamMark(peerId, update.settings, true);
     this.rootScope.dispatchEvent('peer_settings', {peerId, settings: update.settings});
   };
+
+  /**
+   * A chat's spam mark is its dialog's `spam`; the peer settings' `spam` brings the bar about it. A mark that comes
+   * with the settings is put on the dialog at once. Settings without one say nothing of the dialog's — a bar closed
+   * with ✕ keeps the mark — so an update of them that finds the dialog marked asks the server for the dialog.
+   */
+  private syncDialogSpamMark(peerId: PeerId, settings: PeerSettings, isUpdate?: boolean) {
+    if(!peerId.isUser()) {
+      return;
+    }
+
+    if(settings?.pFlags.spam) {
+      // * an archived chat outside the loaded pages has no dialog here yet: the server's comes with the mark
+      if(this.appMessagesManager.getDialogOnly(peerId)) this.setDialogSpamMark(peerId, true);
+      else this.appMessagesManager.reloadConversation(peerId);
+    } else if(isUpdate && this.appMessagesManager.getDialogOnly(peerId)?.pFlags.spam) {
+      this.appMessagesManager.reloadConversation(peerId);
+    }
+  }
+
+  private setDialogSpamMark(peerId: PeerId, spam: boolean) {
+    const dialog = this.appMessagesManager.getDialogOnly(peerId);
+    if(!dialog || !!dialog.pFlags.spam === spam) {
+      return;
+    }
+
+    setBooleanFlag(dialog.pFlags, 'spam', spam);
+    this.appMessagesManager.scheduleHandleNewDialogs(peerId, dialog);
+  }
+
+  /**
+   * Not Spam: the server takes the mark off, puts the chat back in the main list and its notifications back to the
+   * defaults, and says so with `updatePeerSettings`, `updateFolderPeers` and `updateNotifySettings`; the bar becomes
+   * the ordinary one. Taken off here at once, as Android does. The method is idempotent: false is a mark already gone.
+   */
+  public reportNotSpam(peerId: PeerId) {
+    return this.apiManager.invokeApi('messages.reportNotSpam', {
+      peer: this.appPeersManager.getInputPeerById(peerId)
+    }).then(() => {
+      this.setDialogSpamMark(peerId, false);
+      this.modifyCachedPeerSettings(peerId, (settings) => {
+        delete settings.pFlags.spam;
+        delete settings.pFlags.autoarchived;
+      });
+      // * asked again whether cached or not, as Android does; its failure is not Not Spam's
+      Promise.resolve(this.refreshPeerSettings(peerId)).catch(noop);
+    });
+  }
 
   private onUpdatePeerHistoryTTL = (update: Update.updatePeerHistoryTTL) => {
     const peerId = this.appPeersManager.getPeerId(update.peer);

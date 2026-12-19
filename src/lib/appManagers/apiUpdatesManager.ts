@@ -448,6 +448,7 @@ class ApiUpdatesManager {
             pts_count: 0
           });
         });
+        this.dialogsStorage.applyResponseTopics(differenceResult.topics, differenceResult.new_messages);
         const nextState = differenceResult._ === 'updates.difference' ? differenceResult.state : differenceResult.intermediate_state;
         updatesState.seq = nextState.seq;
         updatesState.pts = nextState.pts;
@@ -510,6 +511,14 @@ class ApiUpdatesManager {
 
     this.clearStatePendingSync(channelState);
 
+    // * the difference is all in: a hint at a post it did not bring goes (tdesktop's channelDifferenceDone)
+    const clearTopMessageHint = () => {
+      const dialog = this.appMessagesManager.getDialogOnly(channelId.toPeerId(true));
+      if(dialog?.topMessageHint) {
+        this.appMessagesManager.clearChannelTopMessageHint(dialog, true);
+      }
+    };
+
     log('get', channelState.pts);
     const promise = this.apiManager.invokeApi('updates.getChannelDifference', {
       channel: this.appChatsManager.getChannelInput(channelId),
@@ -528,6 +537,10 @@ class ApiUpdatesManager {
       if(differenceResult._ === 'updates.channelDifferenceEmpty') {
         log('apply channel empty diff', differenceResult);
         this.reconcileStreamedMessageDraftState(streamedDraftState);
+        if(differenceResult.pFlags.final) {
+          clearTopMessageHint();
+        }
+
         return;
       }
 
@@ -535,6 +548,8 @@ class ApiUpdatesManager {
         log('channel diff too long', differenceResult);
         this.reconcileStreamedMessageDraftState(streamedDraftState);
         delete this.channelStates[channelId];
+
+        this.dialogsStorage.applyResponseTopics(differenceResult.topics, differenceResult.messages, channelId);
 
         this.saveUpdate({_: 'updateChannelReload', channel_id: channelId});
         return;
@@ -563,6 +578,7 @@ class ApiUpdatesManager {
           pts_count: 0
         });
       });
+      this.dialogsStorage.applyResponseTopics(differenceResult.topics, differenceResult.new_messages, channelId);
       log('apply channel diff', channelState.pts);
 
       if(differenceResult._ === 'updates.channelDifference' &&
@@ -570,6 +586,7 @@ class ApiUpdatesManager {
         return this.getChannelDifference(channelId, streamedDraftState);
       } else {
         this.reconcileStreamedMessageDraftState(streamedDraftState);
+        clearTopMessageHint();
         log('finished channel get diff');
       }
     });
@@ -741,6 +758,8 @@ class ApiUpdatesManager {
         break;
       case 'updateChannelTooLong':
         channelId = update.channel_id;
+        // before the state checks: the chat list takes it at once, whether the difference is asked for now or not
+        this.appMessagesManager.applyChannelTopMessageHint(update);
         if(!(channelId in this.channelStates)) {
           return false;
         }
