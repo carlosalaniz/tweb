@@ -70,6 +70,9 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_remap', ({accountNumber, p
   }
 });
 
+const PROFILE_KEY_INFIX = '_profile_';
+const isProfileKey = (key: string) => key.includes(PROFILE_KEY_INFIX);
+
 // messages deleted, a chat's history gone (up to a message, or a part of it), or "Clear cache": their session areas,
 // unsaved writes and heights go with them — told by the account's worker of every account, also one the tab does not
 // show now, whose page memory would come back with it (the tab's history_delete is of the account it shows only)
@@ -83,6 +86,8 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_delete', ({accountNumber, 
   const upTo = (mid: number) => Number.isInteger(mid) && getServerMessageId(mid) <= maxId;
   const gone = (key: string) => {
     if(!key.startsWith(prefix)) return false;
+    // a bot's profile page has no message: only the account's areas all gone take its
+    if(isProfileKey(key)) return !taken && maxId === undefined;
     const mid = +key.slice(key.lastIndexOf('_') + 1);
     return taken ? taken.has(mid) : maxId === undefined || upTo(mid);
   };
@@ -104,21 +109,18 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_delete', ({accountNumber, 
   forgetWidgetHeights(gone);
 });
 
-export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: PeerId, mid: number): WidgetStorageBinding {
-  const {accountNumber} = getManagersSession(chatManagers);
-  const managers = bindManagersToAccount(chatManagers, accountNumber);
-  // a write of a widget that ran before "Clear cache" would put back what it cleared (appWidgetsManager)
-  const boundAt = Date.now();
-  const widget: SendingWidget = Number.isInteger(mid) ? undefined : {managers, boundAt};
-  if(widget) sending.set(getWidgetKey(accountNumber, peerId, mid), widget);
-  bound.add(getWidgetKey(accountNumber, peerId, mid));
-  const getMid = () => widget?.mid ?? mid;
-  const getKey = () => getWidgetKey(accountNumber, peerId, getMid());
-  const isCleared = () => boundAt <= Math.max(
-    clearedAt.get(`${accountNumber}_`) ?? 0,
-    clearedAt.get(`${accountNumber}_${peerId}_`) ?? 0,
-    clearedAt.get(getKey()) ?? 0
-  );
+/**
+ * A widget's areas: `session` in this tab, `local` on disk a moment after the last commit. `getKey` names the area at
+ * the moment asked (a message being sent gets the server's id), `read` and `write` reach the disk, `isCleared` says
+ * whether a deletion took the area after the binding was made
+ */
+function bindWidgetStorage(options: {
+  getKey: () => string,
+  isCleared: () => boolean,
+  read: () => Promise<Values | undefined>,
+  write: (values: Values) => void
+}): WidgetStorageBinding {
+  const {getKey, isCleared} = options;
   let pending: Values, timer: number;
   // * started from nothing as its area could not be read (the account's store is not settled as its user's yet): what it
   // * commits, from nothing, would go over what is kept - its `local` stays with the widget, as a run that keeps nothing
@@ -131,17 +133,17 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
     if(!pending) return;
     const values = pending;
     pending = undefined;
-    // another widget of the message (a restart, a replacement) committed after it: that one writes, not this older one;
+    // another widget of the area (a restart, a replacement) committed after it: that one writes, not this older one;
     // nor does what a deletion took
     if(unsaved.get(getKey()) !== values || isCleared()) return;
-    writeLocal(managers, peerId, getMid(), getKey(), values, boundAt);
+    options.write(values);
   };
 
   return {
     load: async() => {
-      const stored = unsaved.has(getKey()) ? undefined : await managers.appWidgetsManager.getWidgetStorage(peerId, getMid())
+      const stored = unsaved.has(getKey()) ? undefined : await options.read()
       .then((values) => values ?? {}, (): Values => undefined);
-      // what the widget before it in the bubble (a restart, a replacement) committed while the worker answered is newer
+      // what the widget before it (a restart, a replacement) committed while the worker answered is newer
       const key = getKey();
       const local = unsaved.get(key) ?? stored;
       unread = !local;
@@ -162,6 +164,47 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
     },
     flush
   };
+}
+
+export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: PeerId, mid: number): WidgetStorageBinding {
+  const {accountNumber} = getManagersSession(chatManagers);
+  const managers = bindManagersToAccount(chatManagers, accountNumber);
+  // a write of a widget that ran before "Clear cache" would put back what it cleared (appWidgetsManager)
+  const boundAt = Date.now();
+  const widget: SendingWidget = Number.isInteger(mid) ? undefined : {managers, boundAt};
+  if(widget) sending.set(getWidgetKey(accountNumber, peerId, mid), widget);
+  bound.add(getWidgetKey(accountNumber, peerId, mid));
+  const getMid = () => widget?.mid ?? mid;
+  const getKey = () => getWidgetKey(accountNumber, peerId, getMid());
+  return bindWidgetStorage({
+    getKey,
+    isCleared: () => boundAt <= Math.max(
+      clearedAt.get(`${accountNumber}_`) ?? 0,
+      clearedAt.get(`${accountNumber}_${peerId}_`) ?? 0,
+      clearedAt.get(getKey()) ?? 0
+    ),
+    read: () => managers.appWidgetsManager.getWidgetStorage(peerId, getMid()),
+    write: (values) => writeLocal(managers, peerId, getMid(), getKey(), values, boundAt)
+  });
+}
+
+// A bot's profile page keeps one area per (account, bot), whatever widget the bot gives the page.
+export function createProfileWidgetStorage(pageManagers: AppManagers, botId: BotId): WidgetStorageBinding {
+  const {accountNumber} = getManagersSession(pageManagers);
+  const managers = bindManagersToAccount(pageManagers, accountNumber);
+  const key = `${accountNumber}${PROFILE_KEY_INFIX}${botId}`;
+  const boundAt = Date.now();
+  return bindWidgetStorage({
+    getKey: () => key,
+    // "Clear cache" took the account's areas after this page started: what it commits from before would put them back
+    isCleared: () => boundAt <= (clearedAt.get(`${accountNumber}_`) ?? 0),
+    read: () => managers.appWidgetsManager.getProfileWidgetStorage(botId),
+    write: (values) => {
+      managers.appWidgetsManager.setProfileWidgetStorage(botId, values).finally(() => {
+        if(unsaved.get(key) === values) unsaved.delete(key);
+      });
+    }
+  });
 }
 
 export function getWidgetStorageSizes() {

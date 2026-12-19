@@ -122,6 +122,7 @@ import {
 import CallCameraSection from '@components/call/cameraSection';
 import MicrophoneLevelMeter from '@components/call/microphoneLevelMeter';
 import {setAppSettingsSilent} from '@stores/appSettings';
+import {stubMediaDevices} from '@/tests/helpers/mediaDevices';
 
 const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -267,17 +268,6 @@ describe('shared call device settings', () => {
 });
 
 describe('conference UI lifecycle', () => {
-  function stubMediaDevices() {
-    vi.stubGlobal('navigator', {
-      ...navigator,
-      mediaDevices: {
-        addEventListener: vi.fn(),
-        enumerateDevices: vi.fn().mockResolvedValue([]),
-        removeEventListener: vi.fn()
-      }
-    });
-  }
-
   function TestCameraSection() {
     return <CallCameraSection settings={useCallDeviceSettings()} />;
   }

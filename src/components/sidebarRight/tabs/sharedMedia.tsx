@@ -177,6 +177,11 @@ const SharedMedia: Component = () => {
             slider: tab.slider,
             openChatStack: tab.openChatStack,
             searchSuperContainer: tab.searchSuper.container,
+            // the column's header leaves the media it was scrolled to: the page takes their place
+            onSearchSuperHeld: (held) => {
+              tab.searchSuper.setHeld(held);
+              if(held) setIsSharedMedia(false);
+            },
             onPinnedGiftsChange: (gifts) => {
               tab.searchSuper.setPinnedGifts(gifts);
             }

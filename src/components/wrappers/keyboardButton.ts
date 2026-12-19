@@ -299,6 +299,10 @@ function getButtonTypeHandler({
                   return true;
                 }
 
+                if(createBotResult.status === 'username') {
+                  return createBotResult.error;
+                }
+
                 if(createBotResult.status === 'error') {
                   toastNew({
                     langPackKey: 'CreateBot.FailedToCreate',

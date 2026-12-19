@@ -8,7 +8,7 @@
 import type {MyTopPeer} from '@appManagers/appUsersManager';
 import tsNow from '@helpers/tsNow';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
-import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipant, Chat, ChatFull, ChatParticipants, ChatPhoto, ExportedChatInvite, InputChannel, InputFile, InputPhoto, SendMessageAction, Update, UserFull, Photo, PhotoSize, Updates, ChatParticipant, PeerSettings, SendAsPeer, InputGroupCall, Birthday, TextWithEntities, UsersUserFull, MessagesChatFull, ProfileTab, Document, InputCollectible, ReportReason, WallPaper, ShareTheme, ShareThemeBackdropOption, ShareThemeBackdrops, UserProfilePhoto} from '@layer';
+import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipant, Chat, ChatFull, ChatParticipants, ChatPhoto, ExportedChatInvite, InputChannel, InputFile, InputPhoto, SendMessageAction, Update, UserFull, Photo, PhotoSize, Updates, ChatParticipant, PeerSettings, SendAsPeer, InputGroupCall, Birthday, TextWithEntities, UsersUserFull, MessagesChatFull, ProfileTab, Document, InputCollectible, ReportReason, WallPaper, ShareTheme, ShareThemeBackdropOption, ShareThemeBackdrops, UserProfilePhoto, BotProfileWidget} from '@layer';
 import SearchIndex from '@lib/searchIndex';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -94,6 +94,10 @@ export class AppProfileManager extends AppManager {
       updatePeerWallpaper: this.onUpdatePeerWallpaper,
 
       updateBotCommands: this.onUpdateBotCommands,
+
+      updateBotProfileWidget: this.onUpdateBotProfileWidget,
+
+      updateBotProfileWidgetData: this.onUpdateBotProfileWidgetData,
 
       updateUser: this.onUpdateUser,
 
@@ -1564,6 +1568,18 @@ export class AppProfileManager extends AppManager {
     });
   }
 
+  // the bar goes once the report is taken, the chat stays (tdesktop); a `false` leaves it (Telegram for iOS)
+  public async reportBotInviter(peerId: PeerId) {
+    const done = await this.appMessagesManager.reportSpam(peerId);
+    if(done) this.modifyCachedPeerSettings(peerId, (settings) => {
+      settings.pFlags = {};
+      delete settings.bot_inviter_id;
+      delete settings.bot_owner_id;
+    });
+
+    return done;
+  }
+
   public hidePeerSettingsBar(peerId: PeerId) {
     return this.apiManager.invokeApiSingleProcess({
       method: 'messages.hidePeerSettingsBar',
@@ -1927,6 +1943,25 @@ export class AppProfileManager extends AppManager {
     const peerId = this.appPeersManager.getPeerId(update.peer);
     this.setCachedChatWallPaper(peerId, update.wallpaper, update.pFlags.wallpaper_overridden);
   };
+
+  // a Start, a block, an unblock or "Delete and Stop" gives the page another widget, or none (a plain profile again)
+  private onUpdateBotProfileWidget = (update: Update.updateBotProfileWidget) => {
+    this.modifyBotProfileWidget(update.bot_id, () => update.widget);
+  };
+
+  // the bot's chat state for this user, handed to the running page (it does not restart)
+  private onUpdateBotProfileWidgetData = (update: Update.updateBotProfileWidgetData) => {
+    this.modifyBotProfileWidget(update.bot_id, (widget) => widget && {...widget, chat_data: update.chat_data});
+  };
+
+  public modifyBotProfileWidget(botId: BotId, modify: (widget: BotProfileWidget) => BotProfileWidget | undefined) {
+    this.modifyCachedFullUser(botId, (userFull) => {
+      const widget = modify(userFull.bot_profile_widget);
+      if(widget === userFull.bot_profile_widget) return false;
+      if(widget) userFull.bot_profile_widget = widget;
+      else delete userFull.bot_profile_widget;
+    });
+  }
 
   private onUpdateBotCommands = (update: Update.updateBotCommands) => {
     const peerId = this.appPeersManager.getPeerId(update.peer);

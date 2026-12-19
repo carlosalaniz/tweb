@@ -1,11 +1,13 @@
-import {batch, createRoot, createSignal} from 'solid-js';
+import {batch, createRoot, createSignal, untrack} from 'solid-js';
 import type {EngineOptions, EngineSlot} from 'widget-sandbox/host/engine-client';
 import type {InlineVM} from 'widget-sandbox/host/inline-engine';
 import type {RendererFactory} from 'widget-sandbox/host/renderer';
-import type {WidgetHost, WidgetHostOptions, WidgetSyncTransport, WidgetTheme} from 'widget-sandbox/host/widget-host';
+import type {WidgetHost, WidgetHostOptions, WidgetStorage, WidgetSyncTransport, WidgetTheme} from 'widget-sandbox/host/widget-host';
 import type {WorkerPool} from 'widget-sandbox/host/worker-pool';
 import {suspendKind, type SuspendKind} from 'widget-sandbox/host/suspend-kind';
 import I18n from '@lib/langPack';
+import type {WidgetStorageBinding} from '@lib/widgetSandbox/storage';
+import liteMode from '@helpers/liteMode';
 import IS_WEB_ASSEMBLY_SUPPORTED from '@environment/webAssemblySupport';
 import {readStoredChoice, storeChoice} from '@helpers/storedChoice';
 
@@ -123,6 +125,29 @@ export function getWidgetLocale() {
 
 export function isWidgetSandboxSupported() {
   return IS_WEB_ASSEMBLY_SUPPORTED;
+}
+
+export type WidgetPreparation = {runtime: WidgetRuntime, storage: WidgetStorage, transport: WidgetSyncTransport, engine?: WidgetEngine};
+
+// what a widget needs before its host is made: the runtime, an engine on the transport chosen, and its storage as kept
+export async function prepareWidget(storage?: Pick<WidgetStorageBinding, 'load'>): Promise<WidgetPreparation> {
+  const runtime = await loadWidgetRuntime();
+  const transport = resolveWidgetTransport(untrack(widgetTransport));
+  const [stored, engine] = await Promise.all([storage?.load(), runtime.prepare(transport)]);
+  return {runtime, storage: stored, transport, engine};
+}
+
+// the options of a host the same wherever a widget is shown
+// a widget's `prefers-reduced-motion`: the level that keeps movement off (the platforms' Reduce Motion)
+export const widgetReducedMotion = () => !liteMode.isAvailable('motion');
+
+export function getWidgetHostDefaults() {
+  return {
+    locale: getWidgetLocale(),
+    renderer: untrack(widgetRendererKind),
+    reducedMotion: untrack(widgetReducedMotion),
+    stoppedLabel: I18n.format('Widget.Stopped', true)
+  };
 }
 
 let runtimePromise: Promise<WidgetRuntime>;

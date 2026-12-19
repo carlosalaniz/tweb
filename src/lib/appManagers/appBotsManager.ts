@@ -3,11 +3,16 @@ import {TelegramWebViewSendEventMap} from '@types';
 import AppStorage from '@lib/storage';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import {AppManager} from '@appManagers/manager';
-import {BotPreviewMedia, User, UsersUsers} from '@layer';
+import {BotPreviewMedia, TextWithEntities, User, UsersUsers} from '@layer';
 import type {ReferenceContext} from '@lib/storages/references';
 import {getFloodWaitTime} from './utils/getFloodWaitTime';
+import getBotUsernameError, {BotUsernameError} from '@appManagers/utils/users/getBotUsernameError';
 
-type InternalWebAppStorageKey = 'locationPermission' | 'deviceStorageUsed';
+type InternalWebAppStorageKey = 'locationPermission' | 'deviceStorageUsed' | 'cameraPermission' | 'microphonePermission';
+
+// a mini app's camera and microphone access, decided per bot like its location: absent until asked
+export type BotMediaAccess = {camera?: boolean, microphone?: boolean};
+
 // a Mini App's DeviceStorage holds up to 5 MB, in any number of keys (tdesktop's inline_bot_storage, Android's
 // BotStorage): the 10 keys are SecureStorage's
 const DEVICE_STORAGE_QUOTA_SIZE = 5 * 1024 * 1024;
@@ -18,7 +23,7 @@ type CreateManagedBotArgs = {
   username: string;
 };
 
-type CheckUsernameResult = 'available' | 'taken' | 'invalid' | 'error';
+export type CheckUsernameResult = 'available' | BotUsernameError | 'error';
 
 type CreateManagedBotResult = {
   status: 'created';
@@ -26,6 +31,9 @@ type CreateManagedBotResult = {
 } | {
   status: 'wait';
   waitTime: number;
+} | {
+  status: 'username';
+  error: BotUsernameError;
 } | {
   status: 'error';
 };
@@ -181,6 +189,26 @@ export default class AppBotsManager extends AppManager {
     return this.writeBotStorage(botId, 'internal', key, value, userId);
   }
 
+  public async getBotMediaAccess(botId: BotId): Promise<BotMediaAccess> {
+    const [camera, microphone] = await Promise.all([
+      this.readBotInternalStorage(botId, 'cameraPermission'),
+      this.readBotInternalStorage(botId, 'microphonePermission')
+    ]);
+    return {
+      camera: camera == null ? undefined : camera === 'true',
+      microphone: microphone == null ? undefined : microphone === 'true'
+    };
+  }
+
+  // an open mini app of the bot follows the change (the profile's switches, another tab's answer)
+  public async setBotMediaAccess(botId: BotId, access: BotMediaAccess) {
+    await Promise.all([
+      access.camera !== undefined && this.writeBotInternalStorage(botId, 'cameraPermission', String(access.camera)),
+      access.microphone !== undefined && this.writeBotInternalStorage(botId, 'microphonePermission', String(access.microphone))
+    ]);
+    this.rootScope.dispatchEvent('bot_media_access', {botId, access: await this.getBotMediaAccess(botId)});
+  }
+
   // a change is of the store of the user the managers act for as it is asked, all through: one signed in to the slot
   // through them meanwhile (AppStoragesManager.getBotStoresUser) has it fail
   public writeBotDeviceStorage(botId: BotId, key: string, value: string | null) {
@@ -282,20 +310,43 @@ export default class AppBotsManager extends AppManager {
         return {status: 'wait', waitTime: waitTimeResult.waitTime};
       }
 
+      const usernameError = getBotUsernameError(error);
+      if(usernameError) {
+        return {status: 'username', error: usernameError};
+      }
+
       return {status: 'error'};
     }
   }
 
-  public async checkUsername(username: string): Promise<CheckUsernameResult> {
+  // a verifier bot's owner marks a user, bot or channel as verified by it; the peer gets the mark once it accepts
+  public setCustomVerification(botId: BotId, peerId: PeerId, enabled: boolean, description?: TextWithEntities) {
+    return this.apiManager.invokeApi('bots.setCustomVerification', {
+      bot: this.appUsersManager.getUserInput(botId),
+      peer: this.appPeersManager.getInputPeerById(peerId),
+      enabled,
+      custom_description: enabled && description?.text ? description : undefined
+    });
+  }
+
+  // the bot's owner starts a chat between the bot and up to 10 users; true when at least one was invited
+  public inviteUsersToBot(botId: BotId, userIds: UserId[]) {
+    return this.apiManager.invokeApi('messages.inviteUsersToBot', {
+      bot: this.appUsersManager.getUserInput(botId),
+      users: userIds.map((userId) => this.appUsersManager.getUserInput(userId))
+    });
+  }
+
+  // `additional` checks a Premium username to add to an existing bot, not one to create a bot with
+  public async checkUsername(username: string, additional?: boolean): Promise<CheckUsernameResult> {
     try {
-      const isAvailable = await this.apiManager.invokeApi('bots.checkUsername', {username});
+      const isAvailable = await this.apiManager.invokeApi('bots.checkUsername', {
+        username,
+        additional
+      });
       return isAvailable ? 'available' : 'taken';
     } catch(e) {
-      const error = e as ApiError;
-      if(error.type === 'USERNAME_OCCUPIED') return 'taken';
-      if(error.type === 'USERNAME_INVALID') return 'invalid';
-
-      return 'error';
+      return getBotUsernameError(e as ApiError) || 'error';
     }
   }
 }

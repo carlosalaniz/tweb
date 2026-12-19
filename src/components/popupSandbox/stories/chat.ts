@@ -1,7 +1,9 @@
 import noop from '@helpers/noop';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import rootScope from '@lib/rootScope';
 import tsNow from '@helpers/tsNow';
 import setSandboxPremium from '@components/popupSandbox/premium';
-import {defineStories} from '../registry';
+import {defineStories, type PopupStory} from '../registry';
 import {NOW, botUser} from '../fixtures';
 import type {PopupStoryContext} from '@components/popupSandbox/context';
 
@@ -56,6 +58,11 @@ async function openStoriesStealthMode(premium?: boolean) {
   const {default: showStoriesStealthModePopup} = await import('@components/popups/storiesStealthMode');
   await showStoriesStealthModePopup({onClose: premium ? setSandboxPremium(true) : undefined});
 }
+
+const botUsernameManagers = () => ({
+  apiManager: {getAppConfig: () => ({bot_allowed_suffixes: ['agent', 'ai', 'app', 'game'], bot_additional_usernames_limit: 2})},
+  appBotsManager: {checkUsername: (username: string) => username.startsWith('taken') ? 'taken' : 'available'}
+});
 
 defineStories('Chat & moderation', [
   {
@@ -331,8 +338,16 @@ defineStories('Chat & moderation', [
     id: 'webApp/locationAccess',
     title: 'Mini app wants your location',
     open: async(ctx) => {
-      const {default: showWebAppLocationAccessPopup} = await import('@components/popups/webAppLocationAccess');
-      showWebAppLocationAccessPopup({botId: ctx.peer('bot'), onFinish: noop});
+      const {default: showWebAppAccessPopup} = await import('@components/popups/webAppLocationAccess');
+      showWebAppAccessPopup({botId: ctx.peer('bot'), onFinish: noop});
+    }
+  },
+  {
+    id: 'webApp/mediaAccess',
+    title: 'Mini app wants your camera and microphone',
+    open: async(ctx) => {
+      const {default: showWebAppAccessPopup} = await import('@components/popups/webAppLocationAccess');
+      showWebAppAccessPopup({botId: ctx.peer('bot'), media: ['camera', 'microphone'], onFinish: noop});
     }
   },
   {
@@ -355,9 +370,13 @@ defineStories('Chat & moderation', [
       await showAddBotToChat({botId: ctx.peer('bot').toUserId()});
     }
   },
-  {
-    id: 'createBot',
-    title: 'Create a bot',
+  ...([
+    ['createBot', 'Create a bot', 'sandbox_helper'],
+    ['createBot/premiumEnding', 'Create a bot — a Premium username ending', 'sandbox_helper_ai']
+  ] as const).map(([id, title, suggestedUsername]): Omit<PopupStory, 'group'> => ({
+    id,
+    title,
+    managers: botUsernameManagers,
     open: async(ctx) => {
       const [{default: showCreateBotPopup}, {default: HotReloadGuard}] = await Promise.all([
         import('@components/popups/createBot'),
@@ -368,9 +387,22 @@ defineStories('Chat & moderation', [
         HotReloadGuard,
         requestingPeerId: ctx.peer('bot'),
         suggestedBotName: 'Sandbox Helper',
-        suggestedUsername: 'sandbox_helper_bot',
+        suggestedUsername,
         onCreate: () => true
       });
+    }
+  })),
+  {
+    id: 'addBotUsername',
+    title: 'Add a Premium username to a bot',
+    managers: botUsernameManagers,
+    open: async(ctx) => {
+      const [{default: showAddBotUsernamePopup}, {default: HotReloadGuard}] = await Promise.all([
+        import('@components/popups/createBot/addBotUsername'),
+        import('@lib/solidjs/hotReloadGuardProvider')
+      ]);
+
+      showAddBotUsernamePopup({HotReloadGuard, botId: ctx.peer('bot').toUserId(), managers: bindManagersToSession(rootScope.managers)});
     }
   },
   {

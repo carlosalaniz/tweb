@@ -21,6 +21,7 @@ type InternalLinkAnchorType =
   | 'addemoji'
   | 'setMediaTimestamp'
   | 'addlist'
+  | 'botinvite'
   | 'boost'
   | 'premium_offer'
   | 'giftcode'

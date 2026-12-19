@@ -1,4 +1,6 @@
 import noop from '@helpers/noop';
+import rootScope from '@lib/rootScope';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {defineStories} from '../registry';
 import {NOW} from '../fixtures';
 
@@ -75,6 +77,30 @@ defineStories('Pickers', [
         checkboxSide: 'left',
         onSelect: noop
       });
+    }
+  },
+  {
+    id: 'inviteToBot',
+    title: 'Invite users to a bot',
+    // the picker's filter (filterPeerTypeBy)
+    managers: () => ({appPeersManager: {isRegularUser: (peerId: PeerId) => peerId > 0}}),
+    open: async(ctx) => {
+      const {default: showInviteToBotPopup} = await import('@components/popups/inviteToBot');
+      showInviteToBotPopup(ctx.peer('bot').toUserId(), bindManagersToSession(rootScope.managers));
+    }
+  },
+  {
+    id: 'verifyPeers',
+    title: 'Verify accounts with a verifier bot',
+    managers: () => ({appPeersManager: {isChannel: (peerId: PeerId) => peerId < 0}}),
+    open: async(ctx) => {
+      const {default: showVerifyPeersPopup} = await import('@components/popups/verifyPeers');
+      showVerifyPeersPopup(ctx.peer('bot').toUserId(), {
+        _: 'botVerifierSettings',
+        pFlags: {can_modify_custom_description: true},
+        icon: 0,
+        company: 'Sandbox'
+      }, bindManagersToSession(rootScope.managers));
     }
   },
   {

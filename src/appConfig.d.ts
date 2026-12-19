@@ -75,6 +75,9 @@ export interface MTAppConfig {
   intro_title_length_limit?:                 number;
   intro_description_length_limit?:           number;
   premium_bot_username?:                     string;
+  bot_allowed_suffixes?:                     string[];
+  bot_additional_usernames_limit?:           number;
+  bot_verification_description_length_limit?: number;
   premium_invoice_slug?:                     string;
   premium_playmarket_direct_currency_list?:  string[];
   forum_upgrade_participants_min?:           number;

@@ -52,6 +52,7 @@ import {
 import styles from '@/pages/authFlow.module.scss';
 import tooManyAttempts from '@/pages/tooManyAttempts';
 import whenDetached from '@helpers/dom/whenDetached';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 
 // * the card's chunk is fetched as soon as the flow heads here, a card's exit animation before this
 // * one mounts: start the sticker's own fetch with it, or it arrives after the card has opened
@@ -63,13 +64,6 @@ type Spec = Extract<CardSpec, {name: 'authCode'}>;
 
 // Match iOS's delay before resetting a login email whose wait has expired.
 const RESET_EMAIL_DUE_DELAY = 2_000;
-
-function wrapLeftToRight(text: string) {
-  const span = document.createElement('span');
-  span.dir = 'ltr';
-  span.textContent = text;
-  return span;
-}
 
 export default function AuthCodeCard(props: {spec: Spec}) {
   const {managers, navigate, toIm, isLeaving} = useAuthFlow();

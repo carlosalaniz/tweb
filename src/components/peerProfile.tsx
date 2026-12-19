@@ -1,4 +1,4 @@
-import {batch, children, createContext, createEffect, createMemo, createResource, createSignal, For, JSX, on, onCleanup, Show, untrack, useContext} from 'solid-js';
+import {batch, children, createContext, createEffect, createMemo, createResource, createSignal, For, JSX, lazy, on, onCleanup, Show, untrack, useContext} from 'solid-js';
 import {render} from 'solid-js/web';
 import Badge from '@components/badge';
 import Section from '@components/section';
@@ -33,6 +33,11 @@ import usePeerTranslation from '@hooks/usePeerTranslation';
 import getWebFileLocation from '@helpers/getWebFileLocation';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
+import canShowBotProfileWidget from '@components/botProfileWidget/canShow';
+import canInviteToBot from '@appManagers/utils/users/canInviteToBot';
+import {isWidgetRenderingEnabledBy} from '@lib/widgetSandbox/payload';
+import useContentSettings, {isAccountSensitiveBlocked} from '@stores/contentSettings';
+import isPeerRestricted from '@appManagers/utils/peers/isPeerRestricted';
 import {StoriesProvider, useStories} from '@components/stories/store';
 import type SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 import type Scrollable from '@components/scrollable';
@@ -70,6 +75,7 @@ from '@components/communities/communityPeerDialogList';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {LangPackKey} from '@lib/langPack';
+import type {BotMediaAccess} from '@appManagers/appBotsManager';
 import type {ChatSetPeerOptions} from '@lib/appImManager';
 import type {BroadcastEvents} from '@lib/rootScope';
 import type SidebarSlider from '@components/slider';
@@ -145,6 +151,12 @@ type PeerProfileContextValue = {
 
 const PeerProfileContext = createContext<PeerProfileContextValue>();
 
+const BotProfileWidgetPage = lazy(() => import('@components/botProfileWidget/page'));
+
+function openBotMainApp(peerId: PeerId) {
+  hotReloadGuard.appImManager.openWebApp({botId: peerId.toUserId(), main: true, peerId});
+}
+
 function onUsernameClick(peerId: PeerId, peer: User.user | Chat.channel, username: string, copy: () => void) {
   if(isCollectibleUsername(peer, username)) {
     showCollectibleInfoPopup({peerId, username, onFail: copy});
@@ -206,6 +218,8 @@ const PeerProfile = (props: {
   scrollable: Scrollable,
   setCollapsedOn: HTMLElement,
   searchSuperContainer?: HTMLElement,
+  // the shared media are out of sight (a bot's widget page in the profile's place): they load nothing more meanwhile
+  onSearchSuperHeld?: (held: boolean) => void,
   onPinnedGiftsChange?: (gifts: MyStarGift[]) => void,
   onAvatarReady?: (promise: Promise<void>) => void,
   slider?: SidebarSlider,
@@ -289,27 +303,77 @@ const PeerProfile = (props: {
     });
   }
 
+  // a bot's widget takes the profile's place; "View Profile" shows the profile itself until the column shows another peer
+  const [showNativeProfile, setShowNativeProfile] = createSignal(false);
+  // the app config as it is now, a later change of it included; none yet is no answer yet
+  const widgetsEnabled = () => !!appState.appConfig && isWidgetRenderingEnabledBy(appState.appConfig);
+  // the account's own decision, its sensitive content setting included (tdesktop's computeUnavailableReason), as
+  // appPeersManager.isPeerRestricted makes it
+  const contentSettings = useContentSettings();
+  const restricted = () => isPeerRestricted(
+    value.peer as User.user,
+    !isAccountSensitiveBlocked(),
+    contentSettings.ignoredRestrictionReasons()
+  );
+  const widgetPage = createMemo(() => {
+    return !props.threadId &&
+      !showNativeProfile() &&
+      props.peerId.isUser() &&
+      !(value.peer as User.user)?.pFlags?.deleted &&
+      canShowBotProfileWidget(fullPeer() as UserFull.userFull, !!widgetsEnabled()) &&
+      !restricted();
+  });
+
+  createEffect(on(widgetPage, (shown, wasShown) => {
+    if(shown || wasShown) props.onSearchSuperHeld?.(shown);
+  }));
+
+  // the plain profile opens at its top, not where the widget was scrolled to
+  const openNativeProfile = () => {
+    setShowNativeProfile(true);
+    props.scrollable.container.scrollTop = 0;
+  };
+
   return (
     <PeerProfileContext.Provider value={value}>
-      <div
-        class={classNames(
-          'profile-content',
-          (value.hasSavedMusic || value.walletCard) && 'has-music',
-          value.walletCard && 'has-wallet',
-          value.hasActions && 'has-actions',
-          value.peerId === rootScope.myId && 'is-me'
-        )}
-      >
-        <PeerProfile.AutoAvatar />
-        <div class="profile-content-delimiter"></div>
-        <PeerProfile.UnofficialWarning />
-        <PeerProfile.PersonalChannel />
-        <PeerProfile.MainSection />
-        <PeerProfile.BotMainApp />
-        <PeerProfile.LinkedCommunity />
-        <PeerProfile.BotVerification />
-        <PeerProfile.BotPermissions />
-        {props.searchSuperContainer}
+      {/* renderPeerProfile hands one node to its caller: the switch happens inside it */}
+      <div class="profile-root">
+        <Show
+          when={widgetPage()}
+          fallback={
+            <div
+              class={classNames(
+                'profile-content',
+                (value.hasSavedMusic || value.walletCard) && 'has-music',
+                value.walletCard && 'has-wallet',
+                value.hasActions && 'has-actions',
+                value.peerId === rootScope.myId && 'is-me'
+              )}
+            >
+              <PeerProfile.AutoAvatar />
+              <div class="profile-content-delimiter"></div>
+              <PeerProfile.UnofficialWarning />
+              <PeerProfile.PersonalChannel />
+              <PeerProfile.MainSection />
+              <PeerProfile.BotMainApp />
+              <PeerProfile.LinkedCommunity />
+              <PeerProfile.BotVerification />
+              <PeerProfile.BotPermissions />
+              {props.searchSuperContainer}
+            </div>
+          }
+        >
+          {/* the shared media stay in the page, unseen: their tab expects a parent */}
+          <div class="hide">{props.searchSuperContainer}</div>
+          <BotProfileWidgetPage
+            user={() => value.peer as User.user}
+            userFull={() => fullPeer() as UserFull.userFull}
+            scrollable={props.scrollable}
+            onShowProfile={openNativeProfile}
+            onOpenApp={() => openBotMainApp(props.peerId)}
+            warning={<PeerProfile.UnofficialWarning />}
+          />
+        </Show>
       </div>
     </PeerProfileContext.Provider>
   );
@@ -1605,6 +1669,15 @@ PeerProfile.Actions = () => {
     onClick: () => shareContact(peerId),
     verify: () => canShareContact(peerId)
   }, {
+    icon: 'adduser',
+    text: 'BotInvite.Title',
+    onClick: async() => {
+      const managers = bindManagersToSession(rootScope.managers);
+      const {default: showInviteToBotPopup} = await import('@components/popups/inviteToBot');
+      showInviteToBotPopup(peerId.toUserId(), managers);
+    },
+    verify: () => canInviteToBot(context.peer as User.user)
+  }, {
     icon: 'lock',
     text: 'BlockUser',
     onClick: () => blockUserWithConfirmation({peerId}),
@@ -1727,7 +1800,7 @@ PeerProfile.UnofficialWarning = () => {
   const show = createMemo(() => {
     const user = context.peer as User.user;
     const fullPeer = context.fullPeer as UserFull;
-    return !!(context.peerId.isUser() && user && !user.pFlags.bot && fullPeer?.pFlags?.unofficial_security_risk);
+    return !!(context.peerId.isUser() && user && fullPeer?.pFlags?.unofficial_security_risk);
   });
 
   return (
@@ -1744,10 +1817,31 @@ PeerProfile.UnofficialWarning = () => {
   );
 };
 
+function BotPermissionRow(props: {when: boolean, checked: boolean, onChange: (checked: boolean) => void, icon: Icon, title: LangPackKey}) {
+  const {i18n} = useHotReloadGuard();
+  return (
+    <Show when={props.when}>
+      <Row>
+        <Row.CheckboxFieldToggle>
+          <CheckboxFieldTsx checked={props.checked} onChange={props.onChange} toggle />
+        </Row.CheckboxFieldToggle>
+        <Row.Icon icon={props.icon} />
+        <Row.Title>{i18n(props.title)}</Row.Title>
+      </Row>
+    </Show>
+  );
+}
+
+const MEDIA_ACCESS_ROWS: {kind: keyof BotMediaAccess, icon: Icon, title: LangPackKey}[] = [
+  {kind: 'camera', icon: 'videocamera_filled', title: 'Call.Camera'},
+  {kind: 'microphone', icon: 'microphone_filled', title: 'CallSettings.Microphone'}
+];
+
 PeerProfile.BotPermissions = () => {
   const context = useContext(PeerProfileContext);
   const {i18n, rootScope} = useHotReloadGuard();
-  const botInfo = createMemo(() => (context.fullPeer as UserFull)?.bot_info);
+  // a channel's full peer has a `bot_info` list too
+  const botInfo = createMemo(() => context.peerId.isUser() ? (context.fullPeer as UserFull)?.bot_info : undefined);
   const canManageEmojiStatus = createMemo(() => botInfo() && (context.fullPeer as UserFull).pFlags.bot_can_manage_emoji_status);
   const seenEmojiStatusFlag = createMemo<boolean>((prev) => prev || canManageEmojiStatus());
   const [locationPermission] = createResource(botInfo, (botInfo) => {
@@ -1760,10 +1854,18 @@ PeerProfile.BotPermissions = () => {
       'locationPermission'
     );
   });
+  const [mediaAccess, {mutate: setMediaAccess}] = createResource(botInfo, (botInfo) => {
+    return botInfo ? rootScope.managers.appBotsManager.getBotMediaAccess(context.peerId) : undefined;
+  });
+  subscribeOn(rootScope)('bot_media_access', ({botId, access}) => {
+    if(botId.toPeerId(false) === context.peerId) setMediaAccess(access);
+  });
+
   const shouldShow = createMemo(() => {
     return botInfo() && (
       seenEmojiStatusFlag() ||
-      locationPermission() != null
+      locationPermission() != null ||
+      MEDIA_ACCESS_ROWS.some(({kind}) => mediaAccess()?.[kind] !== undefined)
     );
   });
 
@@ -1773,43 +1875,29 @@ PeerProfile.BotPermissions = () => {
         name={i18n('BotAllowAccessTo')}
         noDelimiter
       >
-        <Show when={seenEmojiStatusFlag()}>
-          <Row>
-            <Row.CheckboxFieldToggle>
-              <CheckboxFieldTsx
-                checked={canManageEmojiStatus()}
-                onChange={(checked) => {
-                  rootScope.managers.appBotsManager.toggleEmojiStatusPermission(
-                    context.peerId,
-                    checked
-                  );
-                }}
-                toggle
-              />
-            </Row.CheckboxFieldToggle>
-            <Row.Icon icon="emoji_filled" />
-            <Row.Title>{i18n('BotAllowAccessToEmojiStatus')}</Row.Title>
-          </Row>
-        </Show>
-        <Show when={locationPermission() != null}>
-          <Row>
-            <Row.CheckboxFieldToggle>
-              <CheckboxFieldTsx
-                checked={locationPermission() === 'true'}
-                onChange={(checked) => {
-                  rootScope.managers.appBotsManager.writeBotInternalStorage(
-                    context.peerId,
-                    'locationPermission',
-                    String(checked)
-                  );
-                }}
-                toggle
-              />
-            </Row.CheckboxFieldToggle>
-            <Row.Icon icon="location_filled" />
-            <Row.Title>{i18n('BotAllowAccessToLocation')}</Row.Title>
-          </Row>
-        </Show>
+        <BotPermissionRow
+          when={seenEmojiStatusFlag()}
+          checked={canManageEmojiStatus()}
+          onChange={(checked) => rootScope.managers.appBotsManager.toggleEmojiStatusPermission(context.peerId, checked)}
+          icon="emoji_filled"
+          title="BotAllowAccessToEmojiStatus"
+        />
+        <BotPermissionRow
+          when={locationPermission() != null}
+          checked={locationPermission() === 'true'}
+          onChange={(checked) => rootScope.managers.appBotsManager.writeBotInternalStorage(context.peerId, 'locationPermission', String(checked))}
+          icon="location_filled"
+          title="BotAllowAccessToLocation"
+        />
+        <For each={MEDIA_ACCESS_ROWS}>{({kind, icon, title}) => (
+          <BotPermissionRow
+            when={mediaAccess()?.[kind] !== undefined}
+            checked={mediaAccess()?.[kind]}
+            onChange={(checked) => rootScope.managers.appBotsManager.setBotMediaAccess(context.peerId.toUserId(), {[kind]: checked})}
+            icon={icon}
+            title={title}
+          />
+        )}</For>
       </Section>
     </Show>
   );
@@ -1935,19 +2023,12 @@ PeerProfile.StoryPreviews = (props: {
 
 PeerProfile.BotMainApp = () => {
   const context = useContext(PeerProfileContext);
-  const {appImManager} = useHotReloadGuard();
 
   const user = createMemo(() => context.peer as User.user);
   const hasMainApp = createMemo(() => !!user()?.pFlags?.bot && !!user()?.pFlags?.bot_has_main_app);
   const footerKey = createMemo(() => user()?.pFlags?.bot_can_edit ? 'PeerInfo.AppFooterAdmin' as const : 'PeerInfo.AppFooter' as const);
 
-  const onClick = () => {
-    appImManager.openWebApp({
-      botId: context.peerId.toUserId(),
-      main: true,
-      peerId: context.peerId
-    });
-  };
+  const onClick = () => openBotMainApp(context.peerId);
 
   return (
     <Show when={hasMainApp()}>

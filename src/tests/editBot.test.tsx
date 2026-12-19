@@ -136,6 +136,7 @@ describe('EditBot', () => {
         },
         appProfileManager: {
           getBotInfo: vi.fn().mockResolvedValue({about: 'About'}),
+          getProfile: vi.fn().mockResolvedValue({_: 'userFull', pFlags: {}}),
           setBotInfo: mocks.setBotInfo,
           uploadProfilePhoto: vi.fn()
         },

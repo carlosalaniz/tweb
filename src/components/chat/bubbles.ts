@@ -635,7 +635,8 @@ const webPageTypes: {[type in WebPage.webPage['type']]?: LangPackKey} = {
   telegram_chat_request: 'Chat.Message.RequestToJoin',
   telegram_stickerset: 'OpenStickers',
   telegram_call: 'JoinCall',
-  telegram_aicomposetone: 'AiEditor.Chat.ViewStyle'
+  telegram_aicomposetone: 'AiEditor.Chat.ViewStyle',
+  telegram_botinvite: 'BotInvite.Title'
 };
 
 const STICKER_SET_PREVIEW_BOX_SIZE = 56;
@@ -11667,6 +11668,7 @@ export default class ChatBubbles {
             }));
 
             const historyEntry = isHistoryMessage(this.chat.type, widgetMessage);
+            const chatManagers = this.chat.managers;
             const isProtected = () => isContentProtected(widgetMessage, {canForward: this.canForward(widgetMessage), chatNoForwards: this.chat.type === ChatType.News ? !!(apiManagerProxy.getPeer(chatPeerId) as MTChat.channel)?.pFlags?.noforwards : this.chat.noForwards});
             this.wrapSomeSolid(() => WidgetBlock({
               get html() {
@@ -11681,7 +11683,9 @@ export default class ChatBubbles {
                 return data();
               },
               context: messageWidget.getWidgetContext(widgetMessage, media, historyEntry),
-              onRequest: historyEntry ? messageWidget.createWidgetRequestHandler(this.chat.managers, message.peerId, message.mid) : undefined,
+              onRequest: historyEntry ? messageWidget.createWidgetRequestHandler((data) => {
+                return chatManagers.appWidgetsManager.getBotWidgetQueryAnswer(message.peerId, message.mid, data);
+              }) : undefined,
               onCopyText: messageWidget.copyWidgetText,
               get isProtected() {
                 return isProtected();

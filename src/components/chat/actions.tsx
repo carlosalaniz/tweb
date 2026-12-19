@@ -1,3 +1,5 @@
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import toastError from '@components/toastError';
 import type ChatTopbar from '@components/chat/topbar';
 import Chat from '@components/chat/chat';
 import {ChatType} from '@components/chat/chatType';
@@ -15,7 +17,6 @@ import PeerTitle from '@components/peerTitle';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import showPeerPopup from '@components/popups/peer';
 import {toast, toastNew} from '@components/toast';
-import toastError from '@components/toastError';
 import formatUserPhone from '@components/wrappers/formatUserPhone';
 import {formatFullSentTime} from '@helpers/date';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
@@ -31,7 +32,7 @@ import {hotListen} from '@helpers/hotModule';
 
 type PeerSettingsKey = keyof PeerSettings['pFlags'];
 
-type ActionKey = PeerSettingsKey | 'reopen_topic' | 'set_bot_photo';
+type ActionKey = PeerSettingsKey | 'reopen_topic' | 'set_bot_photo' | 'block_bot' | 'report_bot_inviter';
 
 type ActionDef = {
   key: ActionKey,
@@ -44,6 +45,12 @@ type ActionDef = {
 type PeerSettingsActionDef = ActionDef & {key: PeerSettingsKey};
 
 type NoteworthyEmojiStatus = EmojiStatus.emojiStatus | EmojiStatus.emojiStatusCollectible;
+
+// a bot whose owner invited the user to it: the inviter is who a spam report is about, the bot is blocked apart
+type BotInviteInfo = {
+  inviterPeerId: PeerId,
+  ownerPeerId?: PeerId
+};
 
 type RequestChatInfo = {
   peerId: PeerId,
@@ -61,7 +68,9 @@ const LANG_KEY_MAP: {[key in ActionKey]?: LangPackKey} = {
   reopen_topic: 'RestartTopic',
   set_bot_photo: 'SetProfilePhoto',
   // the bar of a chat marked as spam offers to take the mark off
-  spam: 'NotSpamNoCaps'
+  spam: 'NotSpamNoCaps',
+  block_bot: 'BotStop',
+  report_bot_inviter: 'DeleteReportSpam'
 };
 
 // Desktop records emptiness on the bot chat's first open and keeps prompt dismissal local to the account session.
@@ -83,9 +92,12 @@ function ActionsPlateBody(props: {
   requestChat: Accessor<RequestChatInfo | undefined>,
   emojiStatus: Accessor<NoteworthyEmojiStatus | undefined>,
   spam: Accessor<boolean>,
+  botInvite: Accessor<BotInviteInfo | undefined>,
   canClose: Accessor<boolean>,
   onClose: () => void,
-  onRequestChatClick: (info: RequestChatInfo) => void
+  onRequestChatClick: (info: RequestChatInfo) => void,
+  // the plate's height follows its text, which names peers as their titles come
+  onTextChanged: () => void
 }) {
   return (
     <Show
@@ -126,6 +138,26 @@ function ActionsPlateBody(props: {
               <TopbarPlate.CloseButton onClick={props.onClose} />
             </Show>
           </div>
+          <Show keyed when={props.botInvite()}>
+            {(info) => {
+              const titles: Promise<void>[] = [];
+              const boldTitle = (peerId: PeerId) => {
+                const b = document.createElement('b');
+                const title = new PeerTitle({peerId});
+                titles.push(title.ready);
+                b.append(title.element);
+                return b;
+              };
+              const inviter = boldTitle(info.inviterPeerId);
+              const text = info.ownerPeerId && info.ownerPeerId !== info.inviterPeerId ?
+                i18n('BotInvite.InvitedYouOwned', [inviter, boldTitle(info.ownerPeerId)]) :
+                i18n('Chat.Service.BotInvitedYou', [inviter]);
+
+              Promise.all(titles).then(props.onTextChanged);
+              text.classList.add('pinned-actions-text');
+              return text;
+            }}
+          </Show>
           {/* keyed for the same reason as the join-request line: the note is built
               imperatively, so a swap between two statuses has to rebuild it */}
           <Show keyed when={props.emojiStatus()}>
@@ -182,14 +214,16 @@ export default function createChatActionsPlate(
   const [requestChat, setRequestChat] = createSignal<RequestChatInfo | undefined>();
   const [emojiStatus, setEmojiStatus] = createSignal<NoteworthyEmojiStatus | undefined>();
   const [spam, setSpam] = createSignal(false);
+  const [botInvite, setBotInvite] = createSignal<BotInviteInfo | undefined>();
   const [canClose, setCanClose] = createSignal(false);
   const [disabled, setDisabled] = createSignal(false);
 
   let currentPeerId: PeerId | undefined;
   let currentThreadId: number | undefined;
   let currentSettings: PeerSettings | undefined;
-  let peerSettingsActions: PeerSettingsActionDef[] = [];
+  let peerSettingsActions: ActionDef[] = [];
   let requestChatInfo: RequestChatInfo | undefined;
+  let botInviteInfo: BotInviteInfo | undefined;
   let canReopenTopic = false;
   let canSetBotPhoto = false;
 
@@ -285,6 +319,30 @@ export default function createChatActionsPlate(
   };
 
   const isSpamBar = () => peerSettingsActions.includes(notSpamAction);
+  const botInviteActions: ActionDef[] = [{
+    key: 'block_bot',
+    onClick: () => topbar.blockUser(false, true, (promise) => freeze(promise)),
+    danger: true
+  }, {
+    key: 'report_bot_inviter',
+    onClick: async() => {
+      const peerId = currentPeerId;
+      const inviterTitle = await wrapPeerTitle({peerId: botInviteInfo.inviterPeerId});
+      // the confirmation opens over whatever account is shown: one switched away from has nobody to answer it
+      if(isSessionLeaving(getManagersSession(managers))) return;
+      await confirmationPopup({
+        titleLangKey: 'Chat.Confirm.ReportSpam.Header',
+        descriptionLangKey: 'BotInvite.ReportInviter',
+        descriptionLangArgs: [inviterTitle],
+        button: {langKey: 'ReportChat', isDanger: true}
+      });
+
+      freeze(managers.appProfileManager.reportBotInviter(peerId).then((done) => {
+        toastNew({langPackKey: done ? 'ReportSentInfo' : 'Error.AnError'});
+      }, (err: ApiError) => toastError(err, 'report bot inviter error', managers)));
+    },
+    danger: true
+  }];
 
   const reopenTopicAction: ActionDef = {
     key: 'reopen_topic',
@@ -353,9 +411,11 @@ export default function createChatActionsPlate(
         requestChat={requestChat}
         emojiStatus={emojiStatus}
         spam={spam}
+        botInvite={botInvite}
         canClose={canClose}
         onClose={onClose}
         onRequestChatClick={showRequestChatInfoPopup}
+        onTextChanged={() => topbar.setFloating()}
       />
     )
   });
@@ -363,6 +423,7 @@ export default function createChatActionsPlate(
   const applyState = () => {
     setRequestChat(requestChatInfo);
     setSpam(isSpamBar() && !requestChatInfo);
+    setBotInvite(botInviteInfo);
     if(requestChatInfo) {
       setButtons(undefined);
       setCanClose(false);
@@ -456,11 +517,21 @@ export default function createChatActionsPlate(
     const pFlags = settings?.pFlags;
     peerSettingsActions = [];
     requestChatInfo = undefined;
+    botInviteInfo = undefined;
     if(!pFlags) {
       return;
     }
 
     const isUser = currentPeerId.isUser();
+    if(settings.bot_inviter_id && isUser && apiManagerProxy.getUser(currentPeerId.toUserId())?.pFlags?.bot) {
+      botInviteInfo = {
+        inviterPeerId: settings.bot_inviter_id.toPeerId(false),
+        ownerPeerId: settings.bot_owner_id?.toPeerId(false)
+      };
+      peerSettingsActions = botInviteActions;
+      return;
+    }
+
     if(isUser && apiManagerProxy.getUser(currentPeerId.toUserId())?.pFlags?.contact) {
       if(pFlags.share_contact) {
         peerSettingsActions = actions.filter((action) => action.key === 'share_contact');
@@ -494,7 +565,7 @@ export default function createChatActionsPlate(
   /** Resolving the document can hit the network: this runs after the plate is up, not on the chat-open path */
   const refreshEmojiStatusNote = async() => {
     const peerId = currentPeerId;
-    const status = peerId?.isUser() && peerSettingsActions.length && !isSpamBar() ?
+    const status = peerId?.isUser() && peerSettingsActions.length && !isSpamBar() && !botInviteInfo ?
       apiManagerProxy.getUser(peerId.toUserId())?.emoji_status :
       undefined;
 
@@ -570,6 +641,7 @@ export default function createChatActionsPlate(
     currentSettings = undefined;
     peerSettingsActions = [];
     requestChatInfo = undefined;
+    botInviteInfo = undefined;
     canReopenTopic = false;
     canSetBotPhoto = false;
     setEmojiStatus(undefined);

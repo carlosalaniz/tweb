@@ -3,6 +3,7 @@ import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import {User} from '@layer';
 import {LangPackKey, i18n} from '@lib/langPack';
 import {REPLIES_PEER_ID, SERVICE_PEER_ID} from '@appManagers/constants';
+import getBotStatusLangKey from '@appManagers/utils/users/getBotStatusLangKey';
 
 export default function getUserStatusString(user: User.user): HTMLElement {
   if(!user) {
@@ -22,7 +23,7 @@ export default function getUserStatusString(user: User.user): HTMLElement {
     default: {
       if(user.pFlags.bot) {
         if(user.bot_active_users === undefined) {
-          key = 'Bot';
+          key = getBotStatusLangKey(user);
           break;
         }
 

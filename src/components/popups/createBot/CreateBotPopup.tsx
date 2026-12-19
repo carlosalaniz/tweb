@@ -1,47 +1,32 @@
 import MediaHeader from '@components/mediaHeader';
 import styles from '@components/popups/createBot/createBot.module.scss';
+import {BotUsernameSection, createBotUsername} from '@components/popups/createBot/botUsernameField';
 import PopupElement from '@components/popups/indexTsx';
 import Section from '@components/section';
 import SimpleFormField from '@components/simpleFormField';
-import Space from '@components/space';
 import {createMutation} from '@helpers/solid/createMutation';
 import {I18nTsx} from '@helpers/solid/i18n';
-import {LangPackKey} from '@lib/langPack';
+import type {BotUsernameError} from '@appManagers/utils/users/getBotUsernameError';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
-import {createComputed, createMemo, createSignal, on, onCleanup, Show} from 'solid-js';
-import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {createMemo, createSignal} from 'solid-js';
 
 
-const USERNAME_SUFFIX = 'bot';
-const USERNAME_PREFIX = '@';
-const MIN_USERNAME_LENGTH = 3;
-const MAX_USERNAME_LENGTH = 29; // accounting for the trailing "bot" (32 total)
 const MAX_BOT_NAME_LENGTH = 128;
-const USERNAME_REGEX = /^[a-zA-Z][a-zA-Z0-9_]*$/;
-
-type UsernameStatus =
-  | {state: 'idle'}
-  | {state: 'loading'}
-  | {state: 'available'}
-  | {state: 'error'}
-  | {state: 'taken'}
-  | {state: 'invalid'; reason: 'tooShort' | 'tooLong' | 'invalidChars' | 'mustStartLetter' | 'unknown'};
 
 export type CreateBotPopupProps = {
   requestingPeerId: PeerId
   suggestedBotName?: string
   suggestedUsername?: string
-  onCreate: (data: {name: string; username: string}) => MaybePromise<boolean>
+  // a username error keeps the popup open and shows under the field
+  onCreate: (data: {name: string; username: string}) => MaybePromise<boolean | BotUsernameError>
 }
 
 const CreateBotPopup = (props: CreateBotPopupProps) => {
-  const {PeerTitleTsx, AvatarNewTsx, rootScope} = useHotReloadGuard();
+  const {PeerTitleTsx, AvatarNewTsx} = useHotReloadGuard();
 
   const [show, setShow] = createSignal(true);
   const [botName, setBotName] = createSignal(props.suggestedBotName ?? '');
-  const [usernameValue, setUsernameValue] = createSignal(props.suggestedUsername ?? '');
-  const [usernameStatus, setUsernameStatus] = createSignal<UsernameStatus>({state: 'idle'});
-
+  const username = createBotUsername({initial: props.suggestedUsername});
 
   const trimmedName = createMemo(() => botName().trim());
   const nameError = createMemo(() => {
@@ -51,107 +36,21 @@ const CreateBotPopup = (props: CreateBotPopupProps) => {
     return undefined;
   });
 
+  const isValid = createMemo(() => !nameError() && username.isAvailable());
+
   const submitMutation = createMutation(async() => {
     if(!isValid()) return false;
-    const ok = await props.onCreate({
+    const fullUsername = username.username();
+    const result = await props.onCreate({
       name: trimmedName(),
-      username: fullUsername()
+      username: fullUsername
     });
-    return ok;
-  })
-
-  function validateUsernameLocally(value: string): UsernameStatus | undefined {
-    if(!value) return {state: 'idle'};
-    if(!/^[a-zA-Z]/.test(value)) {
-      return {state: 'invalid', reason: 'mustStartLetter'};
-    }
-    if(!USERNAME_REGEX.test(value)) {
-      return {state: 'invalid', reason: 'invalidChars'};
-    }
-    if(value.length < MIN_USERNAME_LENGTH) {
-      return {state: 'invalid', reason: 'tooShort'};
-    }
-    if(value.length > MAX_USERNAME_LENGTH) {
-      return {state: 'invalid', reason: 'tooLong'};
-    }
-    return undefined;
-  }
-
-  createComputed(on(usernameValue, (value) => {
-    const managers = bindManagersToSession(rootScope.managers);
-    const localResult = validateUsernameLocally(value);
-    if(localResult) {
-      setUsernameStatus(localResult);
-      return;
+    if(typeof(result) === 'string') {
+      username.setServerError(result, fullUsername);
+      return false;
     }
 
-    setUsernameStatus({state: 'loading'});
-
-    let cancelled = false;
-
-    const timeout = self.setTimeout(async() => {
-      if(cancelled) return;
-
-      const fullUsername = value + USERNAME_SUFFIX;
-
-      const result = await managers.appBotsManager.checkUsername(fullUsername);
-      if(cancelled) return;
-
-      if(usernameValue() !== value) return; // out-of-date result
-
-      if(result === 'invalid') {
-        setUsernameStatus({state: 'invalid', reason: 'unknown'});
-      } else {
-        setUsernameStatus({state: result});
-      }
-    }, 500);
-
-    onCleanup(() => {
-      cancelled = true;
-      self.clearTimeout(timeout);
-    });
-  }));
-
-  const fullUsername = createMemo(() => usernameValue() + USERNAME_SUFFIX);
-
-  const isValid = createMemo(() => {
-    return !nameError() && usernameStatus().state === 'available';
-  });
-
-  function handleUsernameChange(value: string) {
-    let cleaned = value.replace(/[^a-zA-Z0-9_]/g, '');
-    if(cleaned.length > MAX_USERNAME_LENGTH) {
-      cleaned = cleaned.slice(0, MAX_USERNAME_LENGTH);
-    }
-    setUsernameValue(cleaned);
-  }
-
-  const usernameStatusKey = createMemo((): LangPackKey => {
-    const s = usernameStatus();
-    switch(s.state) {
-      case 'idle': return 'CreateBot.Username.Caption';
-      case 'loading': return 'CreateBot.Username.Checking';
-      case 'available': return 'CreateBot.Username.Available';
-      case 'taken': return 'CreateBot.Username.Taken';
-      case 'invalid':
-        switch(s.reason) {
-          case 'tooShort': return 'CreateBot.Username.TooShort';
-          case 'tooLong': return 'CreateBot.Username.TooLong';
-          case 'mustStartLetter': return 'CreateBot.Username.MustStartLetter';
-          case 'invalidChars': return 'CreateBot.Username.InvalidChars';
-          case 'unknown': return 'CreateBot.Username.Invalid';
-        }
-        break;
-      case 'error': return 'CreateBot.Username.Error';
-    }
-  });
-
-  const usernameStatusClass = createMemo(() => {
-    const s = usernameStatus();
-    if(s.state === 'available') return styles.statusSuccess;
-    if(s.state === 'taken' || s.state === 'invalid') return styles.statusError;
-    if(s.state === 'loading') return styles.statusLoading;
-    return undefined;
+    return result;
   });
 
   return (
@@ -192,53 +91,7 @@ const CreateBotPopup = (props: CreateBotPopupProps) => {
           </SimpleFormField>
         </Section>
 
-        <Section caption={
-          <Show
-            when={usernameStatus().state === 'available'}
-            fallback={
-              <Show when={usernameStatusKey()}>
-                <span class={usernameStatusClass()}>
-                  <I18nTsx key={usernameStatusKey()} />
-                </span>
-              </Show>
-            }
-          >
-            <I18nTsx
-              key="CreateBot.Link"
-              args={[
-                <span class={styles.linkInfoLink} dir="ltr">
-                  t.me/{fullUsername()}
-                </span>
-              ]}
-            />
-          </Show>
-        }>
-          <SimpleFormField
-            class={styles.usernameField}
-            value={usernameValue()}
-            onChange={handleUsernameChange}
-            isError={usernameStatus().state === 'taken' || usernameStatus().state === 'invalid'}
-          >
-            <SimpleFormField.SideContent first last class={styles.usernameFieldHiddenPrefix}>
-              {USERNAME_PREFIX}
-            </SimpleFormField.SideContent>
-            <SimpleFormField.Label active>
-              <I18nTsx key="CreateBot.Username.Label" />
-            </SimpleFormField.Label>
-            <SimpleFormField.Input
-              forceFieldValue
-              class={styles.usernameInput}
-              autocapitalize="off"
-              autocomplete="off"
-              spellcheck={false}
-            />
-            <div class={styles.usernameOverlay}>
-              <span class={styles.usernameOverlayPrefix}>{USERNAME_PREFIX}</span>
-              <span class={styles.usernameOverlayValue}>{usernameValue()}</span>
-              <span class={styles.usernameOverlaySuffix}>{USERNAME_SUFFIX}</span>
-            </div>
-          </SimpleFormField>
-        </Section>
+        <BotUsernameSection username={username} label="CreateBot.Username.Label" />
       </PopupElement.Body>
       <PopupElement.Footer>
         <PopupElement.FooterButton

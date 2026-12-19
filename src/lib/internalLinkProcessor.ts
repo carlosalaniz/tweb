@@ -46,6 +46,7 @@ import pause from '@helpers/schedulers/pause';
 import namedPromises from '@helpers/namedPromises';
 import {openInstantViewInAppBrowser} from '@components/browser';
 import SolidJSHotReloadGuardProvider, {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import canInviteToBot from '@appManagers/utils/users/canInviteToBot';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import appSidebarLeft from '@components/sidebarLeft';
 import {AppContactsTab} from '@components/solidJsTabs/tabs';
@@ -1105,6 +1106,32 @@ export class InternalLinkProcessor {
       }
     });
 
+    addAnchorListener<{pathnameParams: ['botinvite', string]}>({
+      name: 'botinvite',
+      callback: ({pathnameParams}) => {
+        if(!pathnameParams[1]) {
+          return;
+        }
+
+        return this.processInternalLink({
+          _: INTERNAL_LINK_TYPE.BOT_INVITE,
+          username: pathnameParams[1]
+        });
+      }
+    });
+
+    addAnchorListener<{uriParams: {username: string}}>({
+      name: 'botinvite',
+      protocol: 'tg',
+      callback: ({uriParams}) => {
+        if(!uriParams.username) {
+          return;
+        }
+
+        return this.processInternalLink(this.makeLink(INTERNAL_LINK_TYPE.BOT_INVITE, uriParams));
+      }
+    });
+
     addAnchorListener<{pathnameParams: ['contact', string], uriParams: {free?: string}}>({
       name: 'contact',
       callback: ({pathnameParams, uriParams}) => {
@@ -1486,6 +1513,23 @@ export class InternalLinkProcessor {
 
     return chat.getMessage(makeFullMid(chat.peerId, +bubble.dataset.mid))?.fromId;
   }
+
+  // the bot's owner picks whom to invite; to anyone else the link is the bot (tdesktop)
+  public processBotInviteLink = async(link: InternalLink.InternalLinkBotInvite) => {
+    const managers = bindManagersToSession(this.managers);
+    const peer = await this.resolveLinkUsername(link.username, managers);
+    if(!peer) {
+      return;
+    }
+
+    if(canInviteToBot(peer as User.user)) {
+      const {default: showInviteToBotPopup} = await import('@components/popups/inviteToBot');
+      showInviteToBotPopup((peer as User.user).id, managers);
+      return;
+    }
+
+    return appImManager.setInnerPeer({peerId: peer.id.toPeerId(peer._ !== 'user')});
+  };
 
   public processAddAiStyleLink = async(link: InternalLink.InternalLinkAddAiStyle) => {
     if(this.processingAddAiStyleSlugs.has(link.slug)) return;
@@ -2002,7 +2046,8 @@ export class InternalLinkProcessor {
       [INTERNAL_LINK_TYPE.ADD_AI_STYLE]: this.processAddAiStyleLink,
       [INTERNAL_LINK_TYPE.CONTACT_TOKEN]: this.processContactTokenLink,
       [INTERNAL_LINK_TYPE.WALLET_SEND]: this.processWalletSendLink,
-      [INTERNAL_LINK_TYPE.TON_CONNECT]: this.processTonConnectLink
+      [INTERNAL_LINK_TYPE.TON_CONNECT]: this.processTonConnectLink,
+      [INTERNAL_LINK_TYPE.BOT_INVITE]: this.processBotInviteLink
     };
 
     const processor = map[link._];

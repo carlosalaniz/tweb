@@ -1,4 +1,4 @@
-import {createMemo, createSignal, For, onCleanup} from 'solid-js';
+import {createMemo, createSignal, For, onCleanup, Show} from 'solid-js';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import ListenerSetter from '@helpers/listenerSetter';
 import noop from '@helpers/noop';
@@ -11,6 +11,12 @@ import UsernameRow from '@components/usernameRow';
 import type InputField from '@components/inputField';
 import {createSortableList} from '@helpers/solid/createSortableList';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import Row from '@components/rowTsx';
+import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import toastError from '@components/toastError';
+import {toastNew} from '@components/toast';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
+import {isOwnUsername} from '@appManagers/utils/peers/getPeerEditableUsername';
 
 const cloneUsernames = (usernames: Username[] = []) => usernames.map((username) => ({
   ...username,
@@ -27,6 +33,8 @@ export default function UsernamesSection(props: {
   const botId = (props.peer as User.user).pFlags.bot ? props.peerId.toUserId() : undefined;
   const [usernames, setUsernames] = createSignal(cloneUsernames(props.peer.usernames));
   const activeUsernames = createMemo(() => usernames().filter((username) => username.pFlags.active));
+  // a bot has at most one Premium username; while it has none, one can be added
+  const canAddBotUsername = createMemo(() => !!botId && !usernames().some((username) => username.pFlags.deletable));
   const listenerSetter = new ListenerSetter();
   let list: HTMLDivElement;
 
@@ -53,9 +61,55 @@ export default function UsernamesSection(props: {
 
   onCleanup(() => listenerSetter.removeAll());
 
+  const addBotUsername = async() => {
+    const {default: showAddBotUsernamePopup} = await import('@components/popups/createBot/addBotUsername');
+    showAddBotUsernamePopup({botId, managers, HotReloadGuard: SolidJSHotReloadGuardProvider});
+  };
+
+  const removeBotUsername = (username: Username) => {
+    return managers.appUsernamesManager.changeBotUsername(botId, username.username, false).then((done) => {
+      if(!done) toastNew({langPackKey: 'Error.AnError'});
+    }, (err: ApiError) => {
+      toastError(err, 'remove username error', managers);
+    });
+  };
+
+  // a bot's Premium username is only removed; one whose owner's Premium ended can also be brought back by renewing it
+  const onBotPremiumUsernameClick = async(username: Username) => {
+    const removeButton = {
+      langKey: 'Remove' as LangPackKey,
+      isDanger: true,
+      callback: () => removeBotUsername(username)
+    };
+
+    const expired = !!username.pFlags.expired;
+    try {
+      await confirmationPopup({
+        titleLangKey: expired ? 'BotUsername.ExpiredTitle' : 'BotUsername.RemoveTitle',
+        descriptionLangKey: expired ? 'BotUsername.ExpiredText' : 'BotUsername.RemoveText',
+        // a handle keeps its '@' before it in a right-to-left sentence
+        descriptionLangArgs: [wrapLeftToRight('@' + username.username)],
+        button: removeButton,
+        cancelButton: expired ? {langKey: 'BotUsername.RenewPremium', callback: () => hotReloadGuard.showPremiumPopup()} : undefined
+      });
+    } catch(err) {}
+  };
+
   const onUsernameClick = async(username: Username) => {
-    if(username.pFlags.editable) {
-      if(!botId) placeCaretAtEnd(props.usernameInputField.input, true, true);
+    if(botId && username.pFlags.deletable) {
+      return onBotPremiumUsernameClick(username);
+    }
+
+    if(username.pFlags.editable && !botId) {
+      placeCaretAtEnd(props.usernameInputField.input, true, true);
+      return;
+    }
+
+    // a bot's own username is shown or hidden like the Fragment ones, but not hidden while it is the only one shown
+    // (tdesktop's UsernamesList: the server refuses it)
+    if(botId && username.pFlags.editable && username.pFlags.active && !usernames().some((item) => {
+      return item !== username && item.pFlags.active && !item.pFlags.expired;
+    })) {
       return;
     }
 
@@ -100,37 +154,51 @@ export default function UsernamesSection(props: {
     });
   };
 
+  const usernameSubtitle = (username: Username): LangPackKey => {
+    const active = !!username.pFlags.active;
+    if(username.pFlags.editable && !botId) return 'UsernameLinkEditable';
+    if(username.pFlags.deletable && username.pFlags.expired) return 'BotUsername.ExpiredStatus';
+    if(isOwnUsername(username)) {
+      return active ? 'UsernameLinkBotUsername' : 'BotUsername.HiddenStatus';
+    }
+
+    return active ? 'UsernameLinkActive' : 'UsernameLinkInactive';
+  };
+
   return (
     <Section
-      classList={{hide: !usernames().length}}
+      classList={{hide: !usernames().length && !canAddBotUsername()}}
       name="UsernamesProfileHeader"
       caption={botId ?
-        'UsernamesBotHelp' :
+        (usernames().length ? 'UsernamesBotHelp' : 'BotUsername.AddInfo') :
         (!props.peerId.isUser() ? 'UsernamesChannelHelp' : 'UsernamesProfileHelp')}
     >
       <div ref={list} class="usernames">
         <For each={usernames()}>{(username) => {
           const active = !!username.pFlags.active;
-          const editable = !!username.pFlags.editable;
           const sortId = username.username;
           return (
             <UsernameRow
               ref={active ? sortable.itemRef(sortId) : undefined}
-              active={active}
+              active={active && !username.pFlags.expired}
               sortable
               sortingEnabled={active}
               dragging={sortable.draggingId() === sortId}
               sortHandlePointerDown={active ? sortable.dragHandleProps(sortId).onPointerDown : undefined}
               style={active ? sortable.itemStyle(sortId) : undefined}
               title={'@' + username.username}
-              subtitle={i18n(editable ?
-                (botId ? 'UsernameLinkBotUsername' : 'UsernameLinkEditable') :
-                (active ? 'UsernameLinkActive' : 'UsernameLinkInactive'))}
+              subtitle={i18n(usernameSubtitle(username))}
               clickable={() => onUsernameClick(username)}
             />
           );
         }}</For>
       </div>
+      <Show when={canAddBotUsername()}>
+        <Row clickable={addBotUsername}>
+          <Row.Icon icon="add" />
+          <Row.Title class="primary">{i18n('BotUsername.Add')}</Row.Title>
+        </Row>
+      </Show>
     </Section>
   );
 }

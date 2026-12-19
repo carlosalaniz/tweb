@@ -13,7 +13,8 @@ import {
   MINI_APP_BOT_ID as BOT_ID,
   openWebApp,
   resetWebAppBridge,
-  webAppBridge
+  webAppBridge,
+  NO_MEDIA_ACCESS_BOTS_MANAGER
 } from '@/tests/mocks/webAppBridge';
 import type {MTAppConfig} from '@/appConfig';
 import type {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
@@ -155,7 +156,10 @@ describe('a mini app that opens in full screen', () => {
       attachMenuBot: {_: 'attachMenuBot', bot_id: BOT_ID, short_name: 'app', pFlags: {}, icons: []},
       webViewResultUrl: {_: 'webViewResultUrl', url: 'https://bot.example/', pFlags: {}},
       webViewOptions: {botId: BOT_ID, fullscreen: true},
-      managers: {appAttachMenuBotsManager: {getAttachMenuBot: async(): Promise<undefined> => undefined}},
+      managers: {
+        appAttachMenuBotsManager: {getAttachMenuBot: async(): Promise<undefined> => undefined},
+        appBotsManager: NO_MEDIA_ACCESS_BOTS_MANAGER
+      },
       title: document.createElement('div'),
       header: document.createElement('div'),
       body,
@@ -207,7 +211,10 @@ describe('mini app title', () => {
 
   describe('the frame of a mini app', () => {
     const initWith = async(plainTitle?: string) => {
-      const webApp = openWebApp(WebApp, BOT_ID, {appAttachMenuBotsManager: {getAttachMenuBot: async(): Promise<void> => {}}}, {
+      const webApp = openWebApp(WebApp, BOT_ID, {
+        appAttachMenuBotsManager: {getAttachMenuBot: async(): Promise<void> => {}},
+        appBotsManager: NO_MEDIA_ACCESS_BOTS_MANAGER
+      }, {
         webViewOptions: {app: namedApp(APP_NAME)},
         header: document.createElement('div'),
         title: document.createElement('div'),

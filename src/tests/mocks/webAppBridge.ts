@@ -31,6 +31,9 @@ vi.mock('@components/telegramWebView', () => ({
 
 export const MINI_APP_BOT_ID = 777 as BotId;
 
+// a mini app's starting needs the bot's camera and microphone decisions: none taken
+export const NO_MEDIA_ACCESS_BOTS_MANAGER = {getBotMediaAccess: async() => ({})};
+
 export async function importWebApp() {
   stubComponentGlobals();
   return (await import('@components/webApp')).default;

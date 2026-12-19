@@ -88,6 +88,16 @@ describe('wrapUrl Telegram links', () => {
     expect(wrapUrl('tg://contact?token=AbC123').onclick).toBe('tg_contact');
     expect(wrapUrl('https://t.me/contact').onclick).toBe('im');
   });
+
+  test('sends a bot invite link to its own handler, not to a username', () => {
+    vi.stubGlobal('im', vi.fn());
+    vi.stubGlobal('botinvite', vi.fn());
+    vi.stubGlobal('tg_botinvite', vi.fn());
+
+    expect(wrapUrl('https://t.me/botinvite/some_bot').onclick).toBe('botinvite');
+    expect(wrapUrl('tg://botinvite?username=some_bot').onclick).toBe('tg_botinvite');
+    expect(wrapUrl('https://t.me/botinvite').onclick).toBe('im');
+  });
 });
 
 describe('wrapUrl unknown tg:// links', () => {

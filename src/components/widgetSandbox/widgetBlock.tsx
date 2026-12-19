@@ -16,16 +16,15 @@ import {getWidgetClaim, setWidgetClaim, WIDGET_ATTRIBUTE} from '@lib/widgetSandb
 import {getRememberedWidgetHeight, getWidgetFixedHeight, rememberWidgetHeight, WIDGET_MIN_WIDTH} from '@lib/widgetSandbox/sizing';
 import {
   checkLiveWidgets,
-  getWidgetLocale,
+  getWidgetHostDefaults,
   isWidgetSandboxSupported,
   LiveWidget,
-  loadWidgetRuntime,
+  prepareWidget,
   registerLiveWidget,
-  resolveWidgetTransport,
   widgetEngineCount,
+  widgetReducedMotion,
   widgetRendererKind,
-  WidgetEngine,
-  WidgetRuntime,
+  WidgetPreparation,
   widgetSuspend,
   widgetTransport
 } from '@lib/widgetSandbox/runtime';
@@ -34,15 +33,12 @@ import type {
   ResizeAnchor,
   WidgetContext,
   WidgetData,
-  WidgetHostOptions,
-  WidgetStorage,
-  WidgetSyncTransport
+  WidgetHostOptions
 } from 'widget-sandbox/host/widget-host';
 import type {AppManagers} from '@lib/managers';
 import {trackWidgetCarrier} from '@lib/widgetSandbox/publicData';
 import type {WidgetStorageBinding} from '@lib/widgetSandbox/storage';
 import {getWidgetTheme, watchChatTheme} from '@lib/widgetSandbox/theme';
-import liteMode from '@helpers/liteMode';
 import {measureContentSafeArea, NO_CONTENT_SAFE_AREA} from '@lib/widgetSandbox/safeArea';
 import themeController from '@helpers/themeController';
 import type {ContentSafeArea, WidgetHost} from 'widget-sandbox/host/widget-host';
@@ -52,7 +48,7 @@ export type WidgetScroller = {container: HTMLElement, scrollPosition: number, se
 
 type WidgetState = 'idle' | 'waiting' | 'starting' | 'running' | 'parked' | 'stopped' | 'crashed' | 'failed';
 
-type Preparation = {runtime: WidgetRuntime, storage: WidgetStorage, transport: WidgetSyncTransport, engine?: WidgetEngine};
+type Preparation = WidgetPreparation;
 
 const MAX_CRASHES = 2;
 const CHAT_THEME_WAIT_MS = 1000;
@@ -191,7 +187,7 @@ export default function WidgetBlock(props: {
   const themes = sendChanged<ReturnType<typeof getWidgetTheme>>((target, value) => target.setTheme(value));
   const applyTheme = (target: WidgetHost, from?: HTMLElement) => themes.send(target, theme(from));
   const isProtected = () => !!props.isProtected;
-  const reducedMotion = () => !liteMode.isAvailable('motion');
+  const reducedMotion = widgetReducedMotion;
   const protections = sendChanged<boolean>((target, value) => target.setProtected(value));
   const motions = sendChanged<boolean>((target, value) => target.setReducedMotion(value));
   const showsPlaceholder = () => !supported || state() === 'waiting' || state() === 'starting' || state() === 'crashed' || state() === 'failed';
@@ -310,12 +306,7 @@ export default function WidgetBlock(props: {
   };
   let anchoredEdge: ReturnType<typeof readAnchoredEdge>;
 
-  const prepare = async(): Promise<Preparation> => {
-    const runtime = await loadWidgetRuntime();
-    const transport = resolveWidgetTransport(untrack(widgetTransport));
-    const [storage, engine] = await Promise.all([props.storage?.load(), runtime.prepare(transport)]);
-    return {runtime, storage, transport, engine};
-  };
+  const prepare = () => prepareWidget(props.storage);
 
   const createFrame = () => {
     const div = document.createElement('div');
@@ -337,14 +328,11 @@ export default function WidgetBlock(props: {
       theme: initialTheme,
       contentSafeArea: safeArea,
       isProtected: untrack(isProtected),
-      reducedMotion: untrack(reducedMotion),
-      locale: getWidgetLocale(),
+      ...getWidgetHostDefaults(),
       storage,
-      renderer: untrack(widgetRendererKind),
       transport,
       engine,
       visible: live.visible !== false,
-      stoppedLabel: I18n.format('Widget.Stopped', true),
       data: untrack(() => props.data),
       context: props.context,
       onRequest: props.onRequest,

@@ -72,6 +72,7 @@ export default function wrapUrl(url: string, safe?: boolean) {
     } else if(path[0]) switch(path[0]) {
       case 'm':
       case 'addlist':
+      case 'botinvite':
       case 'joinchat':
       case 'addstickers':
       case 'addemoji':

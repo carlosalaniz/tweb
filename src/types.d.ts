@@ -1,5 +1,6 @@
 import {AccountSentEmailCode, AuthSentCode, TextWithEntities} from '@layer';
 import type {ApiError} from '@appManagers/apiManager';
+import type {BotMediaAccess} from '@appManagers/appBotsManager';
 import {ActiveAccountNumber} from '@lib/sessionStorage';
 
 export type DcId = number;
@@ -327,6 +328,9 @@ export type TelegramWebViewEventMap = {
   web_app_check_location: void
   web_app_request_location: void
   web_app_open_location_settings: void
+  web_app_check_media_access: void
+  web_app_request_media_access: BotMediaAccess
+  web_app_open_media_access_settings: void
   web_app_request_file_download: {
     file_name: string,
     url: string
@@ -388,6 +392,14 @@ export type TelegramWebViewSerializedEvents = {
 
 export type TelegramWebViewEvent = TelegramWebViewSerializedEvents[keyof TelegramWebViewEventMap];
 export type TelegramWebViewEventCallback = (event: TelegramWebViewEvent) => void;
+
+type TelegramWebViewMediaAccessStatus = 'not_requested' | 'granted' | 'denied' | 'unavailable';
+// `reload_required`: a kind allowed reaches the frame once it reloads
+export type TelegramWebViewMediaAccessState = {
+  camera: TelegramWebViewMediaAccessStatus,
+  microphone: TelegramWebViewMediaAccessStatus,
+  reload_required: boolean
+};
 
 export type TelegramWebViewSendEventMap = {
   main_button_pressed: void,
@@ -457,6 +469,9 @@ export type TelegramWebViewSendEventMap = {
   emoji_status_access_requested: {
     status: 'allowed' | 'cancelled'
   },
+  media_access_checked: TelegramWebViewMediaAccessState & {supported: true},
+  media_access_requested: TelegramWebViewMediaAccessState,
+  media_access_changed: TelegramWebViewMediaAccessState,
   location_checked: {
     available: boolean
     access_requested?: boolean

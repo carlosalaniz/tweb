@@ -19,36 +19,33 @@ vi.mock('@lib/widgetSandbox/runtime', async(importOriginal) => {
   return {
     ...original,
     isWidgetSandboxSupported: () => true,
-    resolveWidgetTransport: () => 'inline',
-    loadWidgetRuntime: () => {
+    prepareWidget: async(storage?: {load: () => Promise<unknown>}) => {
       if(runtime.mode === 'pending') return new Promise(() => {});
-      if(runtime.mode === 'reject') return Promise.reject(new Error('no engine'));
-      return Promise.resolve({
-        prepare: () => Promise.resolve(undefined),
-        createHost: (container: HTMLElement, _html: string, init: unknown) => {
-          runtime.inits.push(init);
-          const element = document.createElement(runtime.frame ? 'iframe' : 'div');
-          container.append(element);
-          const noop = (): undefined => undefined;
-          const host = {
-            element,
-            watchesPublicData: false,
-            resizeAnchor: 'top',
-            setVisible: noop,
-            destroy: noop,
-            rebind: noop,
-            setTheme: noop,
-            setData: noop,
-            setContentSafeArea: noop,
-            setBubbleGestures: noop,
-            suspend: noop,
-            setProtected: vi.fn(),
-            setReducedMotion: vi.fn()
-          };
-          runtime.hosts.push(host);
-          return host;
-        }
-      });
+      if(runtime.mode === 'reject') throw new Error('no engine');
+      const createHost = (container: HTMLElement, _html: string, init: unknown) => {
+        runtime.inits.push(init);
+        const element = document.createElement(runtime.frame ? 'iframe' : 'div');
+        container.append(element);
+        const noop = (): undefined => undefined;
+        const host = {
+          element,
+          watchesPublicData: false,
+          resizeAnchor: 'top',
+          setVisible: noop,
+          destroy: noop,
+          rebind: noop,
+          setTheme: noop,
+          setData: noop,
+          setContentSafeArea: noop,
+          setBubbleGestures: noop,
+          suspend: noop,
+          setProtected: vi.fn(),
+          setReducedMotion: vi.fn()
+        };
+        runtime.hosts.push(host);
+        return host;
+      };
+      return {runtime: {createHost}, storage: await storage?.load(), transport: 'inline'};
     }
   };
 });

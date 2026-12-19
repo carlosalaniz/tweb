@@ -555,6 +555,9 @@ export default class AppSearchSuper {
   private loadPromises: Partial<{[type in SearchSuperMediaType]: Promise<any>}> = {};
   private loaded: Partial<{[type in SearchSuperMediaType]: boolean}> = {};
   private refiller: ScrollableRefiller<SearchSuperMediaType>;
+  // out of sight under something that takes the profile's place (a bot's widget page): a list that adds no height keeps
+  // its scrollable at the bottom, and its refills would load the whole history
+  private held: boolean;
   private loadedChats = false;
   private loadChatsPromise: CancellablePromise<void> = deferredPromise<void>();
   private firstLoad = true;
@@ -794,7 +797,7 @@ export default class AppSearchSuper {
     );
 
     this.scrollable.onScrolledBottom = () => {
-      if(this.mediaTab.contentTab && this.canLoadMediaTab(this.mediaTab)) {
+      if(!this.held && this.mediaTab.contentTab && this.canLoadMediaTab(this.mediaTab)) {
         this.load(true, undefined, 'bottom');
       }
     };
@@ -3164,6 +3167,12 @@ export default class AppSearchSuper {
     }
 
     return Math.max(0, this.usedFromHistory[inputFilter] ?? 0) + (this.historyStorage[inputFilter]?.length ?? 0);
+  }
+
+  public setHeld(held: boolean) {
+    const wasHeld = this.held;
+    this.held = held;
+    if(wasHeld && !held) this.scrollable.checkForTriggers();
   }
 
   private canLoadMediaTab(mediaTab: SearchSuperMediaTab) {

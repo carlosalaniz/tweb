@@ -56,14 +56,22 @@ export type PopupPeerOptions = PopupOptions & Partial<{
   scrollable: boolean
 }>;
 
-function Description(props: {options: PopupPeerOptions}) {
-  const {options} = props;
+export function wrapPopupDescription(key?: LangPackKey, args?: any[]) {
   const p = document.createElement('p');
   p.classList.add('popup-description');
-  if(options.descriptionLangKey) p.append(i18n(options.descriptionLangKey, options.descriptionLangArgs));
-  // `setInnerHTML` also marks the direction, which the raw text relies on
-  else if(options.description && options.description !== true) setInnerHTML(p, options.description);
-  else if(options.descriptionRaw) p.append(wrapEmojiText(options.descriptionRaw));
+  if(key) p.append(i18n(key, args));
+  return p;
+}
+
+function Description(props: {options: PopupPeerOptions}) {
+  const {options} = props;
+  const p = wrapPopupDescription(options.descriptionLangKey, options.descriptionLangArgs);
+  if(!options.descriptionLangKey) {
+    // `setInnerHTML` also marks the direction, which the raw text relies on
+    if(options.description && options.description !== true) setInnerHTML(p, options.description);
+    else if(options.descriptionRaw) p.append(wrapEmojiText(options.descriptionRaw));
+  }
+
   return p;
 }
 

@@ -1042,6 +1042,19 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         }
         break;
       }
+      case 'messageActionBotInvite': {
+        const inviterPeerId = action.inviter_id.toPeerId(false);
+        // the invited user's copy comes from the bot, the bot's own from the user it invites (tdesktop)
+        const fromBot = message.fromId.isUser() && !!apiManagerProxy.getUser(message.fromId.toUserId())?.pFlags?.bot;
+        if(fromBot) {
+          langPackKey = 'Chat.Service.BotInvitedYou';
+          args = [getNameDivHTML(inviterPeerId, plain)];
+        } else {
+          langPackKey = 'Chat.Service.BotInvitedUser';
+          args = [getNameDivHTML(message.fromId, plain), getNameDivHTML(inviterPeerId, plain)];
+        }
+        break;
+      }
       case 'messageActionManagedBotCreated': {
         langPackKey = 'CreateBot.BotWasCreated';
         args = [getNameDivHTML(action.bot_id.toPeerId(), plain)];
