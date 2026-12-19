@@ -1,5 +1,6 @@
 import '@/tests/mocks/chatInputEditorUi';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
+import {emptyCaption} from '@/tests/helpers/chatInputEditorFixtures';
 import type {Editor, JSONContent} from '@tiptap/core';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {NodeSelection} from '@tiptap/pm/state';
@@ -438,11 +439,6 @@ export function useChatInputEditorHarness() {
       NodeSelection.create(tiptap.state.doc, 0)
     ));
     expect(editor.toggleRichMediaLayout()).toBe(true);
-    const emptyCaption = {
-      _: 'pageCaption' as const,
-      text: {_: 'textEmpty' as const},
-      credit: {_: 'textEmpty' as const}
-    };
     const seedNode = tiptap.state.doc.firstChild!;
     tiptap.view.dispatch(tiptap.state.tr.setNodeMarkup(0, undefined, {
       ...seedNode.attrs,

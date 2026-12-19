@@ -1,5 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, it, vi} from 'vitest';
-import '@/tests/mocks/customEmojiEnvironment';
+import '@/tests/mocks/customEmojiRenderer';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type wrapStickerType from '@components/wrappers/sticker';
 import type LottieLoaderType from '@lib/lottie/lottieLoader';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import type {Chat, ChatFull} from '@layer';
 import {getMiddleware} from '@helpers/middleware';

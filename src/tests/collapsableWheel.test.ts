@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createRoot} from 'solid-js';
 import {useCollapsable} from '@hooks/useCollapsable';
 

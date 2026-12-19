@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import createPressHold, {PRESS_HOLD_DURATION} from '@helpers/dom/pressHold';
 

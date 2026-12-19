@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {readFileSync} from 'fs';
 import {resolve} from 'path';
 import {createRequire} from 'module';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {canWriteClipboardItem, copyTextToClipboard, writeClipboardItem} from '@helpers/clipboard';
 
 class ClipboardItemMock {

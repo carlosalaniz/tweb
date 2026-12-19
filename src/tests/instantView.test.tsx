@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import {createSignal} from 'solid-js';
 import {Message, Page, PageButton, PageCaption, RichMessage, RichText} from '@layer';

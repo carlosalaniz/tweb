@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';

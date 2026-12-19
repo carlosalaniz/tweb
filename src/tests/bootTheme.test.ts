@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {SETTINGS_INIT} from '@config/state';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {storage, clearStorage} from '@/tests/helpers/sessionStorageFake';
 
 vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false, resolveDeferred: () => {}}}));

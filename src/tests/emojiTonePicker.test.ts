@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import contextMenuController from '@helpers/contextMenuController';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import {getEmojiSkinToneVariants} from '@helpers/emojiSkinTone';

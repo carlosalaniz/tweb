@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import InputFieldAnimated from '@components/inputFieldAnimated';
 import {emitResize as emitObservedResize, findResizeObserver} from './mocks/resizeObserver';
 

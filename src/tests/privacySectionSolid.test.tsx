@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, Mock, vi} from 'vitest';
 
 vi.mock('@components/popups/premium', () => ({default: {show: vi.fn()}}));

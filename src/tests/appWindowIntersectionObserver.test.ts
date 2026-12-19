@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 /*
  * https://github.com/morethanwords/tweb
  * Copyright (C) 2019-2026 Eduard Kuzmenko

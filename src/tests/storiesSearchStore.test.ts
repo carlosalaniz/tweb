@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@lib/rootScope', async() => ({
   default: (await import('@/tests/helpers/storiesRootScope')).default({appStoriesManager: {searchStories: vi.fn()}})
 }));

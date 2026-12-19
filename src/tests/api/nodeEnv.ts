@@ -3,24 +3,46 @@ import nodePath from 'path';
 import {createRequire} from 'module';
 import {indexedDB, IDBKeyRange, IDBFactory} from 'fake-indexeddb';
 
-// Load `ws` by absolute file path so Node's resolver does not honour the
-// `browser` export condition (which yields a no-op shim that throws). Vite's
-// resolver — which Vitest delegates to — also picks the browser condition.
 const nodeRequire = createRequire(import.meta.url);
-const wsPackageJson = nodeRequire.resolve('ws/package.json');
-const wsAbsPath = nodePath.join(nodePath.dirname(wsPackageJson), 'index.js');
-const wsModule = nodeRequire(wsAbsPath);
-const NodeWebSocket = (wsModule.WebSocket || wsModule.default || wsModule) as typeof globalThis.WebSocket;
-if(typeof NodeWebSocket !== 'function') {
-  console.warn('[nodeEnv] failed to load Node ws; got', typeof NodeWebSocket, Object.keys(wsModule || {}));
+
+let cachedNodeWebSocket: typeof globalThis.WebSocket | undefined;
+function loadNodeWebSocket(): typeof globalThis.WebSocket {
+  if(cachedNodeWebSocket) return cachedNodeWebSocket;
+  // Load `ws` by absolute file path so Node's resolver does not honour the
+  // `browser` export condition (which yields a no-op shim that throws). Vite's
+  // resolver — which Vitest delegates to — also picks the browser condition.
+  const wsPackageJson = nodeRequire.resolve('ws/package.json');
+  const wsAbsPath = nodePath.join(nodePath.dirname(wsPackageJson), 'index.js');
+  const wsModule = nodeRequire(wsAbsPath);
+  const NodeWebSocket = (wsModule.WebSocket || wsModule.default || wsModule) as typeof globalThis.WebSocket;
+  if(typeof NodeWebSocket !== 'function') {
+    console.warn('[nodeEnv] failed to load Node ws; got', typeof NodeWebSocket, Object.keys(wsModule || {}));
+  }
+  cachedNodeWebSocket = NodeWebSocket;
+  return NodeWebSocket;
 }
 
-let installed = false;
+function defineLazyGlobal(targets: any[], key: string, load: () => any) {
+  const defineOn = (target: any) => {
+    Object.defineProperty(target, key, {
+      configurable: true,
+      enumerable: true,
+      get() {
+        const value = load();
+        for(const t of targets) {
+          Object.defineProperty(t, key, {configurable: true, writable: true, enumerable: true, value});
+        }
+        return value;
+      },
+      set(value: any) {
+        Object.defineProperty(target, key, {configurable: true, writable: true, enumerable: true, value});
+      }
+    });
+  };
+  for(const target of targets) defineOn(target);
+}
 
 export function installNodeEnv() {
-  if(installed) return;
-  installed = true;
-
   ensureSelfAlias();
   installDomShims();
   installCryptoPolyfill();
@@ -30,6 +52,26 @@ export function installNodeEnv() {
   installBroadcastChannelPolyfill();
   installWorkerPolyfill();
   installStoragePolyfill();
+}
+
+export function resetNodeEnv() {
+  const fdb = indexedDB as any;
+  fdb._databases?.clear?.();
+  fdb._connectionQueues?.clear?.();
+  const target: any = globalThis as any;
+  assignIndexedDB(target);
+  if(target.navigator && Object.prototype.hasOwnProperty.call(target.navigator, 'locks')) {
+    try {
+      delete target.navigator.locks;
+    } catch{}
+  }
+  try {
+    target.localStorage?.clear?.();
+  } catch{}
+  try {
+    target.sessionStorage?.clear?.();
+  } catch{}
+  installNodeEnv();
 }
 
 function installDomShims() {
@@ -161,20 +203,25 @@ function installCryptoPolyfill() {
 
 function installWebSocketPolyfill() {
   // jsdom installs a WebSocket impl that delegates to ws/browser.js (a no-op shim
-  // that throws); we must overwrite it on every surface that mtproto can reach.
+  // that throws); overwrite lazily on every surface mtproto can reach so non-network tests skip loading `ws`.
   const win: any = (typeof window !== 'undefined' ? window : undefined);
-  Object.defineProperty(globalThis, 'WebSocket', {configurable: true, value: NodeWebSocket});
-  if(win && win !== globalThis) {
-    Object.defineProperty(win, 'WebSocket', {configurable: true, value: NodeWebSocket});
+  const targets = win && win !== globalThis ? [globalThis, win] : [globalThis];
+  if(cachedNodeWebSocket && globalThis.WebSocket === cachedNodeWebSocket && (!win || win.WebSocket === cachedNodeWebSocket)) {
+    return;
   }
+  defineLazyGlobal(targets, 'WebSocket', loadNodeWebSocket);
+}
+
+function assignIndexedDB(target: any) {
+  target.indexedDB = indexedDB;
+  target.IDBKeyRange = IDBKeyRange;
+  target.IDBFactory = IDBFactory;
 }
 
 function installIndexedDBPolyfill() {
   const target: any = globalThis as any;
   if(target.indexedDB) return;
-  target.indexedDB = indexedDB;
-  target.IDBKeyRange = IDBKeyRange;
-  target.IDBFactory = IDBFactory;
+  assignIndexedDB(target);
 }
 
 function installCacheStoragePolyfill() {

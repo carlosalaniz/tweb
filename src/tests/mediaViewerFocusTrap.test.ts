@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it} from 'vitest';
 import createFocusTrap from '@helpers/dom/focusTrap';
 import createViewerFocusTrap from '@components/mediaViewer/viewerFocusTrap';

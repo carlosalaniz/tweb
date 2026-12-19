@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const mocks = vi.hoisted(() => ({
   getKeysIdsBase64: vi.fn((): Promise<string[]> => Promise.resolve([])),
   getAccounts: vi.fn((): Promise<any[]> => Promise.resolve([]))

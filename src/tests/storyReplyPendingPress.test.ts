@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import {expect, test, vi} from 'vitest';
 import {createRoot, createSignal} from 'solid-js';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import type {MessageEntity, RichText} from '@layer';
 import {concat, emoji, linkButton, plain} from '@/tests/helpers/richText';

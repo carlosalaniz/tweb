@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const KEY = btoa('the passcode key');
 
 const startPage = async() => {

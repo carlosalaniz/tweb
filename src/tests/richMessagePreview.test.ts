@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Message, PageBlock, PageCaption, RichMessage, RichText} from '@layer';
 import I18n from '@lib/langPack';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';

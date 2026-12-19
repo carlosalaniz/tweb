@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AnimatedSuper} from '@components/animatedSuper';
 import {AnimatedCounter} from '@components/animatedCounter';
 import {setAppWindow} from '@helpers/appWindow';

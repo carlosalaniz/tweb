@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import pause from '@helpers/schedulers/pause';
 import type {WallPaper} from '@layer';

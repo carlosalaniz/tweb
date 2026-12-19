@@ -1,5 +1,4 @@
 import type {ReactionsContext} from '@appManagers/appReactionsManager';
-import type {RequestHistoryOptions} from '@appManagers/appMessagesManager';
 import {createEffect, createSignal, onCleanup, JSX, createMemo, onMount, on, untrack, batch, Accessor, Show} from 'solid-js';
 import Modes from '@config/modes';
 import InputSearch from '@components/inputSearch';
@@ -7,13 +6,9 @@ import {ButtonIconTsx} from '@components/buttonIconTsx';
 import classNames from '@helpers/string/classNames';
 import showDatePickerPopup from '@components/popups/datePicker';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
-import apiManagerProxy from '@lib/apiManagerProxy';
-import {ChannelsChannelParticipants, Message, MessageReactions, Reaction, ReactionCount, SavedReactionTag} from '@layer';
-import getPeerId from '@appManagers/utils/peers/getPeerId';
+import {Message, MessageReactions, Reaction, ReactionCount, SavedReactionTag} from '@layer';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
-import {createLoadableList} from '@helpers/solid/createLoadableList';
-import {Middleware, MiddlewareHelper, getMiddleware} from '@helpers/middleware';
-import {NULL_PEER_ID} from '@appManagers/constants';
+import {MiddlewareHelper, getMiddleware} from '@helpers/middleware';
 import whichChild from '@helpers/dom/whichChild';
 import attachListNavigation from '@helpers/dom/attachListNavigation';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
@@ -27,11 +22,6 @@ import RowTsx from '@components/rowTsx';
 import {StackedAvatarsTsx} from '@components/stackedAvatars';
 import noop from '@helpers/noop';
 import openStoriesSearch from '@components/stories/openStoriesSearch';
-import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
-import wrapPeerTitle from '@components/wrappers/peerTitle';
-import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
-import {avatarNew} from '@components/avatarNew';
-import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import attachTabList from '@helpers/dom/tabList';
@@ -51,14 +41,15 @@ import Animated from '@helpers/solid/animations';
 import Chat from '@components/chat/chat';
 import {ChatType} from './chatType';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
-import getHistoryStorageKey, {getHistoryStorageType} from '@appManagers/utils/messages/getHistoryStorageKey';
 import {ScreenSize, useMediaSizes} from '@helpers/mediaSizes';
 import ButtonCorner from '@components/buttonCorner';
 import deferSideEffect from '@helpers/solid/deferSideEffect';
 import A11yButton from '@components/a11yButton';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-type SearchType = RequestHistoryOptions['hashtagType'];
+import {createSearchLoader, createParticipantsLoader, type SearchType} from './topbarSearchLoaders';
+export {createSearchLoader, createParticipantsLoader};
+
 const SEARCH_TYPES: SearchType[] = ['this', 'my', 'public'];
 const DEFAULT_SEARCH_TYPE: SearchType = undefined;
 const STORIES_AVATAR_SIZE = 30;
@@ -67,180 +58,6 @@ const STORIES_ROW_CLASS = 'topbar-search-left-stories';
 const whichMessage = (target: Element) => {
   const idx = whichChild(target);
   return idx > 0 && target.parentElement.firstElementChild.classList.contains(STORIES_ROW_CLASS) ? idx - 1 : idx;
-};
-
-type LoadOptions = {
-  middleware: Middleware,
-  rowsMiddleware: Middleware,
-  peerId: PeerId,
-  threadId: number,
-  monoforumThreadId: PeerId,
-  query: string,
-  fromPeerId?: PeerId,
-  reaction?: Reaction,
-  searchType?: SearchType
-};
-
-const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages, query, searchType}: LoadOptions & {fromSavedDialog: boolean, messages: (Message.message | Message.messageService)[]}) => {
-  const promises = messages.map(async(message) => {
-    const fromPeerId = message.fromId;
-    const loadPromises: Promise<any>[] = [];
-    const {dom} = hotReloadGuard.appDialogsManager.addDialogAndSetLastMessage({
-      peerId: fromSavedDialog ? rootScope.myId : (fromPeerId || peerId),
-      container: false,
-      avatarSize: 'abitbigger',
-      meAsSaved: searchType === 'my',
-      message,
-      query,
-      wrapOptions: {
-        middleware: rowsMiddleware
-      },
-      loadPromises,
-      threadId: fromSavedDialog ? ((message as Message.message).saved_peer_id ? getPeerId((message as Message.message).saved_peer_id) : rootScope.myId) : undefined,
-      autonomous: true
-    });
-
-    await Promise.all(loadPromises);
-    return dom.containerEl;
-  });
-
-  return Promise.all(promises);
-};
-
-export const createSearchLoader = (options: LoadOptions) => {
-  const {middleware, peerId, threadId, query, fromPeerId, reaction, searchType, monoforumThreadId} = options;
-  const fromSavedDialog = !!(peerId === rootScope.myId && threadId);
-  const searchOptions: RequestHistoryOptions = {
-    peerId: searchType === 'this' || !searchType ? peerId : NULL_PEER_ID,
-    threadId: searchType === 'this' || !searchType ? threadId : undefined,
-    monoforumThreadId,
-    query,
-    inputFilter: {_: 'inputMessagesFilterEmpty'},
-    limit: 30,
-    fromPeerId,
-    savedReaction: reaction ? [reaction as Reaction.reactionEmoji] : undefined,
-    isPublicHashtag: searchType === 'public',
-    isCacheableSearch: !!searchType,
-    hashtagType: searchType
-  };
-
-  // * once for the search, held by it: a page loaded on a scroll has no owner to give a release to, and kept the
-  // * found list in the worker for good, so the same search later came back from it with nothing found since
-  const key = getHistoryStorageKey({type: getHistoryStorageType(searchOptions), ...searchOptions});
-  rootScope.managers.appMessagesManager.toggleHistoryKeySubscription(key, true);
-  onCleanup(() => {
-    rootScope.managers.appMessagesManager.toggleHistoryKeySubscription(key, false);
-  });
-
-  // * one page at a time, and again after one that failed, is the list's own (createLoadableList): a flag of the loader's
-  // * own stayed set after a refused page, and no page came any more until the query changed
-  let lastMessage: Message.message | Message.messageService, nextRate: number;
-  const loadMore = async() => {
-    const requestHistoryOptions: RequestHistoryOptions = {
-      ...searchOptions,
-      offsetId: lastMessage?.mid || 0,
-      offsetPeerId: lastMessage?.peerId || NULL_PEER_ID,
-      nextRate
-    };
-
-    const result = await rootScope.managers.appMessagesManager.getHistory(requestHistoryOptions);
-    if(!middleware()) {
-      return;
-    }
-
-    let messages: Message.message[];
-    if(result.messages) {
-      messages = result.messages as Message.message[];
-      nextRate = result.nextRate;
-    } else {
-      messages = result.history.map((mid) => apiManagerProxy.getMessageByPeer(peerId, mid)) as Message.message[];
-    }
-
-    // * a page with nothing in it is the end: a search of all chats (a hashtag in my messages or in public posts) has
-    // * no offset for the worker to mark its last page by, and the page after it asked from the start again
-    const isPageEmpty = !messages.length;
-
-    messages = messages.filter(Boolean);
-
-    const rendered = await renderHistoryResult({...options, fromSavedDialog, messages});
-    if(!middleware()) {
-      return;
-    }
-
-    setF((value) => {
-      value.count = result.count;
-      value.values.push(...messages);
-      lastMessage = messages[messages.length - 1];
-      if(result.isEnd.top || isPageEmpty) {
-        value.loadMore = undefined;
-      }
-
-      value.rendered.push(...rendered);
-      return value;
-    });
-  };
-
-  const [f, setF] = createLoadableList<Message.message | Message.messageService>({loadMore});
-  return f;
-};
-
-export const createParticipantsLoader = (options: LoadOptions) => {
-  const {middleware, rowsMiddleware, peerId, query} = options;
-  let offset = 0;
-  const loadMore = async() => {
-    const result = await rootScope.managers.appProfileManager.getParticipants({
-      id: peerId.toChatId(),
-      filter: {_: 'channelParticipantsSearch', q: query},
-      limit: 30,
-      offset,
-      forMessagesSearch: true
-    });
-    if(!middleware()) {
-      return;
-    }
-
-    const peerIds = result.participants.map(getParticipantPeerId);
-    const promises = peerIds.map(async(peerId) => {
-      const title = await wrapPeerTitle({peerId});
-      const peer = apiManagerProxy.getPeer(peerId);
-      const username = getPeerActiveUsernames(peer)[0];
-      const size = 40;
-      const avatar = avatarNew({peerId, size, middleware: rowsMiddleware});
-      const row = wrapSolidComponent(() => (
-        <RowTsx clickable class="topbar-search-left-sender">
-          <RowTsx.Title>
-          <span>
-            <b>{title}</b> {username && <span class="secondary">{`@${username}`}</span>}
-          </span>
-          </RowTsx.Title>
-          <RowTsx.Media size="40">{avatar.node}</RowTsx.Media>
-        </RowTsx>
-      ), rowsMiddleware);
-      await avatar.readyThumbPromise;
-
-      return row;
-    });
-
-    const rendered = await Promise.all(promises);
-    if(!middleware()) {
-      return;
-    }
-
-    setF((value) => {
-      value.count = (result as ChannelsChannelParticipants.channelsChannelParticipants).count ?? peerIds.length;
-      const newLength = value.values.push(...peerIds);
-      offset = newLength;
-      if(newLength >= value.count) {
-        value.loadMore = undefined;
-      }
-
-      value.rendered.push(...rendered);
-      return value;
-    });
-  };
-
-  const [f, setF] = createLoadableList<PeerId>({loadMore});
-  return f;
 };
 
 function SearchFooter(props: {

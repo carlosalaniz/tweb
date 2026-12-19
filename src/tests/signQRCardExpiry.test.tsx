@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, expect, test, vi} from 'vitest';
 import {render} from 'solid-js/web';
 

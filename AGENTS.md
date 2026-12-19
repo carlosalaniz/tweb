@@ -36,7 +36,7 @@ pnpm lint:fix       # Same, with auto-fix
 For fast iterative checks (avoiding `pnpm` wrapper overhead and whole-program type-aware lint):
 - `node_modules/.bin/tsc --noEmit` — incremental via `tsconfig.json` (`tmp/.tsbuildinfo`); in a read-only checkout (such as a sandboxed review), pass `--tsBuildInfoFile "$TMPDIR/tsbuildinfo"` (pre-seeded by `scripts/codex-review.sh` from `tmp/.tsbuildinfo` when present) or `--incremental false`.
 - `node_modules/.bin/oxlint <files>` — checks all syntax/style/a11y/custom rules in ~1 s without spawning `tsgolint`; add `--type-aware` at final check (which adds `typescript/return-await`).
-- `node_modules/.bin/vitest run <files>` — targeted unit tests (never `vitest related`, which transforms the whole test tree). Put `// @vitest-environment node` on line 1 of new pure-logic `.test.ts` files that do not use DOM APIs to skip ~2–3 s of jsdom boot per file.
+- `node_modules/.bin/vitest run <files>` — targeted unit tests (never `vitest related`, which transforms the whole test tree). Vitest defaults to `environment: 'node'`; put `// @vitest-environment ./src/tests/domEnv.ts` on line 1 only for `.test.ts`/`.test.tsx` files that require DOM APIs (uses a reusable per-worker JSDOM; use `jsdom` only if a file needs custom JSDOM options or full process isolation).
 
 Debug query params: `?test=1` (test DCs), `?debug=1`, `?noSharedWorker=1`, `?noPfs=1` (disable PFS temp auth keys, on by default), `?a11y=1`, `?rtl=1`, `?memoryWatch=1`. **Settings → Experimental** (click the version line at the bottom of Settings) toggles the same flags (`localStorage['experimental_flags']`, `KEPT_FLAGS`) and exports logs (`Modes.logs`, `@lib/debug/exportLogs`).
 

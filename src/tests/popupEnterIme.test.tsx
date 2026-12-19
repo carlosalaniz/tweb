@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, Mock, test, vi} from 'vitest';
 import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';

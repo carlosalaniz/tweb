@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@lib/appImManager', () => ({
   default: {}
 }));

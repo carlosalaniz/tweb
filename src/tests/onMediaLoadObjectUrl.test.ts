@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const mocks = vi.hoisted(() => ({
   fixChromiumMp4: vi.fn()
 }));

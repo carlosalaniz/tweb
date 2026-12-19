@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
 vi.mock('@components/icon', () => ({default: () => document.createElement('span')}));
 

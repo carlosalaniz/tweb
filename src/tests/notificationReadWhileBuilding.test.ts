@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import deferred from '@/tests/helpers/deferred';
 import makeSilentLogger from '@/tests/helpers/silentLogger';

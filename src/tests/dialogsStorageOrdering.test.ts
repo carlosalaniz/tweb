@@ -1,0 +1,316 @@
+import EventListenerBase from '@helpers/eventListenerBase';
+import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
+import type {Dialog} from '@layer';
+import makeDialogFilter from '@/tests/helpers/dialogFilter';
+import {createAllChatsStorage, createDialogsStorage, createListeningAllChatsStorage, DIALOG_DATE} from '@/tests/helpers/dialogsStorage';
+import startManager from '@/tests/helpers/startManager';
+
+describe('a reorder of the folders', () => {
+  test('keeps the server count of All chats and the archive', () => {
+    const rootScope = new EventListenerBase<any>();
+    const chats = createAllChatsStorage();
+    const {storage} = chats;
+    startManager(storage, {rootScope});
+
+    chats.save(100, 1, DIALOG_DATE + 100);
+    chats.save(200, 1, DIALOG_DATE + 200);
+    const counts = {[FOLDER_ID_ALL]: 120, [FOLDER_ID_ARCHIVE]: 7};
+    for(const folderId in counts) storage.getFolder(+folderId).count = counts[folderId];
+    storage.getFolder(2).count = 3;
+
+    rootScope.dispatchEvent('filter_order');
+
+    expect(chats.order(FOLDER_ID_ALL)).toEqual([200, 100]);
+    for(const folderId in counts) {
+      expect(storage.getFolder(+folderId).count, `the count of the folder ${folderId}`).toBe(counts[folderId]);
+    }
+    expect(storage.getFolder(2).count).toBeNull();
+  });
+});
+
+describe('a page of the chat list asked for across a change of the folders', () => {
+  const setup = createListeningAllChatsStorage;
+
+  test('has the chats the page brought, and ends where the list does', async() => {
+    const {storage, save, listeners} = await setup();
+    save(100, 1, DIALOG_DATE);
+    save(200, 1, DIALOG_DATE + 1);
+
+    (storage as any).appMessagesManager.getTopMessages = async() => {
+      listeners.get('filter_order')([FOLDER_ID_ALL]);
+      save(300, 1, DIALOG_DATE + 2);
+      save(400, 1, DIALOG_DATE - 1);
+      return {isEnd: true, count: 4};
+    };
+
+    const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 20});
+
+    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([300, 200, 100, 400]);
+    expect(page.isEnd).toBe(true);
+  });
+
+  test('comes, with nothing, for a chat folder removed while it was on its way', async() => {
+    const {storage, listeners} = await setup();
+    const folder = makeDialogFilter(2, 4);
+    const folders: Record<number, typeof folder> = {[FOLDER_ID_ALL]: makeDialogFilter(FOLDER_ID_ALL, FOLDER_ID_ALL), 2: folder};
+    Object.assign((storage as any).filtersStorage, {
+      getFilters: () => folders,
+      getFilter: (filterId: number) => folders[filterId],
+      reloadMissingPeerIds: (): undefined => undefined
+    });
+    (storage as any).appUsersManager.fillContacts = () => ({cached: true});
+
+    (storage as any).appMessagesManager.getTopMessages = async() => {
+      listeners.get('filter_delete')(folder);
+      delete folders[2];
+      return {isEnd: true, count: 0};
+    };
+
+    await expect(storage.getDialogs({filterId: 2, limit: 20})).resolves.toMatchObject({dialogs: []});
+  });
+});
+
+describe('dialogs of one date', () => {
+  const setup = () => {
+    const chats = createAllChatsStorage();
+    const save = (userId: number, topMessage: number, options?: {keepPlace?: boolean}) => {
+      return chats.save(userId, topMessage, DIALOG_DATE, options);
+    };
+    const {order} = chats;
+
+    // A server page is saved from the bottom up, so the first row is saved last.
+    save(100, 1);
+    save(200, 1);
+    expect(order()).toEqual([200, 100]);
+
+    return {...chats, save};
+  };
+
+  test('keep their order when one of them is read or opened', () => {
+    const {storage, order} = setup();
+
+    storage.processDialogForFilters(storage.getDialogOnly(100 as PeerId));
+
+    expect(order()).toEqual([200, 100]);
+  });
+
+  test('keep their order when one of them is refreshed on its own', () => {
+    const {storage, save, order} = setup();
+
+    const dialog = save(100, 1, {keepPlace: true});
+
+    expect(order()).toEqual([200, 100]);
+    expect(storage.getFolderDialogs(FOLDER_ID_ALL, false)[1]).toBe(dialog);
+  });
+
+  test('take the order of a page of the list', () => {
+    const {save, order} = setup();
+
+    save(100, 1);
+
+    expect(order()).toEqual([100, 200]);
+  });
+
+  test('let the one with a new top message go first', () => {
+    const {storage, dates, order} = setup();
+
+    const dialog = storage.getDialogOnly(100 as PeerId);
+    dates.set(`${100}_${2}`, DIALOG_DATE);
+    dialog.top_message = 2;
+    storage.processDialogForFilters(dialog);
+
+    expect(order()).toEqual([100, 200]);
+  });
+});
+
+describe('a chat found by the chat list\'s search', () => {
+  const setup = async() => {
+    const chats = await createListeningAllChatsStorage();
+    const {storage} = chats;
+    const names = new Map<PeerId, string>();
+    (storage as any).appPeersManager.getPeerSearchText = (peerId: PeerId) => '%pu ' + (names.get(peerId) ?? '');
+
+    const find = async(query: string) => {
+      const {dialogs} = await storage.getDialogs({query, filterId: FOLDER_ID_ALL, limit: 20});
+      return dialogs.map((dialog) => +dialog.peerId);
+    };
+
+    return {...chats, names, find};
+  };
+
+  test('is found by the name it was given, not the old one', async() => {
+    const {save, names, listeners, find} = await setup();
+    names.set(100 as PeerId, 'Team');
+    save(100, 1, DIALOG_DATE);
+    expect(await find('team')).toEqual([100]);
+
+    names.set(100 as PeerId, 'Project X');
+    listeners.get('peer_title_edit')?.({peerId: 100 as PeerId});
+
+    expect(await find('project')).toEqual([100]);
+    expect(await find('team')).toEqual([]);
+  });
+
+  test('the query it was found by, asked again right after it was renamed, finds it no more', async() => {
+    const {save, names, listeners, find} = await setup();
+    names.set(100 as PeerId, 'Team');
+    save(100, 1, DIALOG_DATE);
+    expect(await find('team')).toEqual([100]);
+
+    names.set(100 as PeerId, 'Project X');
+    listeners.get('peer_title_edit')?.({peerId: 100 as PeerId});
+
+    expect(await find('team')).toEqual([]);
+  });
+
+  test('a renamed topic leaves the chat\'s own words as they are', async() => {
+    const {save, names, listeners, find} = await setup();
+    names.set(100 as PeerId, 'Team');
+    save(100, 1, DIALOG_DATE);
+
+    names.set(100 as PeerId, 'Project X');
+    listeners.get('peer_title_edit')?.({peerId: 100 as PeerId, threadId: 5});
+
+    expect(await find('team')).toEqual([100]);
+  });
+
+  test('a peer with no chat in the list is not put in its index', async() => {
+    const {storage, names, listeners} = await setup();
+    names.set(300 as PeerId, 'Stranger');
+    listeners.get('peer_title_edit')?.({peerId: 300 as PeerId});
+
+    expect((storage as any).dialogsIndex.search('stranger').size).toBe(0);
+  });
+});
+
+describe('a chat pinned elsewhere and not loaded here', () => {
+  const MY_ID = 1, PEER_ID = 42;
+  type PinUpdate = 'updateDialogPinned' | 'updateSavedDialogPinned';
+
+  function createStorage() {
+    const scheduleHandleNewDialogs = vi.fn();
+    const storage: any = createDialogsStorage({
+      appMessagesManager: {scheduleHandleNewDialogs},
+      appPeersManager: {peerId: MY_ID}
+    });
+    storage.getDialogOnly = (): any => undefined;
+    storage.getAnyDialog = (): any => undefined;
+    return {storage, scheduleHandleNewDialogs};
+  }
+
+  function pin(storage: any, _: PinUpdate, peerId: number, pinned = true) {
+    return storage.onUpdateDialogPinned({
+      _,
+      pFlags: {pinned: pinned || undefined},
+      peer: {_: 'dialogPeer', peer: {_: 'peerUser', user_id: peerId}}
+    });
+  }
+
+  test('is asked for, for a pin of the chat list and for one of Saved Messages', () => {
+    const {storage, scheduleHandleNewDialogs} = createStorage();
+
+    for(const _ of ['updateDialogPinned', 'updateSavedDialogPinned'] as const) {
+      expect(() => pin(storage, _, PEER_ID)).not.toThrow();
+    }
+
+    expect(scheduleHandleNewDialogs.mock.calls).toEqual([
+      [PEER_ID, undefined],
+      [MY_ID, PEER_ID]
+    ]);
+  });
+
+  test('takes its pin in Saved Messages\' order before it is asked for, and gives it back when unpinned', () => {
+    const {storage} = createStorage();
+
+    storage.getPinnedOrders(MY_ID).push(7);
+    pin(storage, 'updateSavedDialogPinned', PEER_ID);
+    expect(storage.getPinnedOrders(MY_ID)).toEqual([PEER_ID, 7]);
+    pin(storage, 'updateSavedDialogPinned', PEER_ID, false);
+    expect(storage.getPinnedOrders(MY_ID)).toEqual([7]);
+  });
+
+  test('keeps pins of one batch in the order they came, loaded or not', () => {
+    const LOADED = 7;
+    const {storage} = createStorage();
+    const loaded = {_: 'savedDialog', peerId: MY_ID, savedPeerId: LOADED, pFlags: {}};
+    storage.getAnyDialog = (_peerId: PeerId, savedPeerId: PeerId): any => savedPeerId === LOADED ? loaded : undefined;
+    storage.getDialogOnly = (peerId: PeerId): any => peerId === LOADED ? {...loaded, _: 'dialog', peerId: LOADED} : undefined;
+    storage.generateIndexForDialog = () => {};
+
+    pin(storage, 'updateSavedDialogPinned', LOADED);
+    pin(storage, 'updateSavedDialogPinned', PEER_ID);
+    expect(storage.getPinnedOrders(MY_ID)).toEqual([PEER_ID, LOADED]);
+
+    pin(storage, 'updateDialogPinned', PEER_ID);
+    pin(storage, 'updateDialogPinned', LOADED);
+    expect(storage.getPinnedOrders(0)).toEqual([LOADED, PEER_ID]);
+  });
+});
+
+describe('a chat saved anew', () => {
+  const UNREAD = 5;
+
+  const setup = () => {
+    const chats = createAllChatsStorage();
+    const {storage, order: peers} = chats;
+    const folders: Record<number, ReturnType<typeof makeDialogFilter>> = {
+      [FOLDER_ID_ALL]: makeDialogFilter(FOLDER_ID_ALL, FOLDER_ID_ALL),
+      [FOLDER_ID_ARCHIVE]: makeDialogFilter(FOLDER_ID_ARCHIVE, FOLDER_ID_ARCHIVE),
+      2: makeDialogFilter(2, 4, {pFlags: {contacts: true, exclude_read: true}})
+    };
+
+    Object.assign((storage as any).filtersStorage, {
+      getFilters: () => folders,
+      getFilter: (filterId: number) => folders[filterId],
+      testDialogForFilter: (dialog: Dialog.dialog, filter: typeof folders[number]) => {
+        if(!filter) return true;
+        if(filter.id === 2) return !dialog.folder_id && dialog.unread_count > 0;
+        return (dialog.folder_id || FOLDER_ID_ALL) === filter.id;
+      }
+    });
+    (storage as any).appMessagesManager.getDialogUnreadCount = (dialog: Dialog.dialog) => dialog.unread_count;
+
+    const save = (userId: number, fields: Partial<Dialog.dialog>) => chats.save(userId, 1, DIALOG_DATE + userId, {fields});
+    const unread = (folderId: number) => [...storage.getFolder(folderId).unreadPeerIds].map(Number);
+
+    save(100, {unread_count: UNREAD});
+    save(200, {});
+    expect(peers(FOLDER_ID_ALL)).toEqual([200, 100]);
+    expect(peers(2)).toEqual([100]);
+    expect(unread(FOLDER_ID_ALL)).toEqual([100]);
+
+    return {storage, save, peers, unread};
+  };
+
+  test('leaves All chats for the archive when it comes archived', () => {
+    const {save, peers, unread} = setup();
+
+    save(100, {unread_count: UNREAD, folder_id: FOLDER_ID_ARCHIVE});
+
+    expect(peers(FOLDER_ID_ALL)).toEqual([200]);
+    expect(peers(FOLDER_ID_ARCHIVE)).toEqual([100]);
+    expect(unread(FOLDER_ID_ALL), 'All chats counts a chat it does not hold').toEqual([]);
+    expect(unread(FOLDER_ID_ARCHIVE)).toEqual([100]);
+  });
+
+  test('leaves a folder of unread chats when it comes read', () => {
+    const {save, peers, unread} = setup();
+
+    save(100, {unread_count: 0});
+
+    expect(peers(2)).toEqual([]);
+    expect(unread(2)).toEqual([]);
+    expect(peers(FOLDER_ID_ALL)).toEqual([200, 100]);
+  });
+
+  test('stays where it is, and is counted once, when nothing that places it changed', () => {
+    const {storage, save, peers, unread} = setup();
+
+    save(100, {unread_count: UNREAD});
+
+    expect(peers(FOLDER_ID_ALL)).toEqual([200, 100]);
+    expect(peers(2)).toEqual([100]);
+    expect(unread(FOLDER_ID_ALL)).toEqual([100]);
+    expect(storage.getFolderDialogs(FOLDER_ID_ALL, false)[1], 'the folder holds the chat the storage has').toBe(storage.getDialogOnly(100 as PeerId));
+  });
+});

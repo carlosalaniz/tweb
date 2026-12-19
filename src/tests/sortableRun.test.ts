@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it} from 'vitest';
 import getSortableRun, {isSortableElement} from '@helpers/dom/sortableRun';
 

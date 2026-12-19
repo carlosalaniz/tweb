@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';

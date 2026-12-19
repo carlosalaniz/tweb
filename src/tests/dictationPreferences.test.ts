@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import {installTinyAsr} from '@lib/dictation/tinyasr';
 import {
@@ -17,9 +18,43 @@ import {
   setVoiceTranscriptionMode,
   toWebSpeechTag
 } from '@lib/dictation/dictationPreferences';
+import {
+  canAutoDownloadSpeechModels,
+  canAutoUpdateSpeechModels,
+  isSpeechToTextAllowed,
+  isWifiLikeConnection,
+  onSpeechToTextAvailabilityChange
+} from '@lib/dictation/speechAvailability';
 import {downloadDictationModel, getDictationModelDownload} from '@lib/dictation/modelDownloads';
 import {getDictationLanguageName, getVariantFullName, getVariantName} from '@components/chat/dictation/languageNames';
 import {orderSpeechLanguages, speechLanguageFlag} from '@components/sidebarLeft/tabs/speechLanguages';
+
+const availabilityState = vi.hoisted(() => ({
+  appConfig: {} as Record<string, unknown> | Promise<unknown>,
+  premium: false,
+  settings: {autoDownloadNew: {pFlags: {} as {disabled?: true}}},
+  listeners: new Map<string, Set<() => void>>()
+}));
+
+vi.mock('@lib/rootScope', () => ({
+  default: {
+    get premium() {
+      return availabilityState.premium;
+    },
+    managers: {},
+    addEventListener: (event: string, listener: () => void) => {
+      if(!availabilityState.listeners.has(event)) availabilityState.listeners.set(event, new Set());
+      availabilityState.listeners.get(event).add(listener);
+    },
+    removeEventListener: (event: string, listener: () => void) => availabilityState.listeners.get(event)?.delete(listener)
+  }
+}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {getAppConfig: () => availabilityState.appConfig}}));
+vi.mock('@stores/appSettings', () => ({appSettings: availabilityState.settings}));
+vi.mock('@lib/dictation/tinyasr/serverCatalog', () => ({
+  refreshTinyAsrCatalog: vi.fn(() => Promise.resolve()),
+  onTinyAsrCatalogChange: vi.fn(() => () => {})
+}));
 
 vi.mock('@lib/dictation/tinyasr', async() => {
   const {makeTinyAsrVariants} = await import('@/tests/helpers/tinyAsrVariants');
@@ -31,6 +66,7 @@ vi.mock('@lib/dictation/tinyasr', async() => {
   return {
     getTinyAsrBases: () => models.flatMap((model) => model.bases),
     getTinyAsrVariants: makeTinyAsrVariants(() => models),
+    isTinyAsrSupported: () => true,
     installTinyAsr: vi.fn()
   };
 });
@@ -311,5 +347,92 @@ describe('dictation: Transcription\'s own preferences', () => {
     setVoiceTranscriptionMode(true, 'device');
     expect(listener).toHaveBeenCalledTimes(1);
     unsubscribe();
+  });
+});
+
+describe('speech-to-text availability', () => {
+  const setConnection = (connection?: {type?: string, saveData?: boolean}) => {
+    Object.defineProperty(navigator, 'connection', {value: connection, configurable: true});
+  };
+
+  beforeEach(() => {
+    availabilityState.appConfig = {};
+    availabilityState.premium = false;
+    availabilityState.settings.autoDownloadNew.pFlags = {};
+    setConnection(undefined);
+  });
+
+  test.each<[unknown, boolean, boolean]>([
+    [undefined, false, true],
+    ['enabled', false, true],
+    ['premium', false, false],
+    ['premium', true, true],
+    ['disabled', true, false],
+    ['', true, false],
+    ['ENABLED', true, false]
+  ])('speech_to_text %j, Premium %s: allowed %s', (value, premium, allowed) => {
+    availabilityState.appConfig = value === undefined ? {} : {speech_to_text: value};
+    availabilityState.premium = premium;
+    expect(isSpeechToTextAllowed()).toBe(allowed);
+  });
+
+  test('an app config the tab does not have yet counts as no switch: on', () => {
+    availabilityState.appConfig = new Promise(() => {});
+    expect(isSpeechToTextAllowed()).toBe(true);
+  });
+
+  test('a model downloads by itself only with automatic media download on and no data saver', () => {
+    expect(canAutoDownloadSpeechModels()).toBe(true);
+    setConnection({type: 'cellular', saveData: false});
+    expect(canAutoDownloadSpeechModels()).toBe(true);
+    setConnection({saveData: true});
+    expect(canAutoDownloadSpeechModels()).toBe(false);
+    setConnection(undefined);
+    availabilityState.settings.autoDownloadNew.pFlags = {disabled: true};
+    expect(canAutoDownloadSpeechModels()).toBe(false);
+  });
+
+  test.each<[string | undefined, boolean]>([
+    [undefined, true],
+    ['wifi', true],
+    ['ethernet', true],
+    ['unknown', true],
+    ['cellular', false],
+    ['bluetooth', false],
+    ['wimax', false],
+    ['other', false],
+    ['none', false]
+  ])('a connection of type %s is Wi-Fi-like: %s', (type, wifiLike) => {
+    setConnection({type});
+    expect(isWifiLikeConnection()).toBe(wifiLike);
+  });
+
+  test('no connection information at all (most desktop browsers) is Wi-Fi-like', () => {
+    expect(isWifiLikeConnection()).toBe(true);
+  });
+
+  test('an installed model updates by itself over Wi-Fi-like connections with automatic download allowed', () => {
+    setConnection({type: 'wifi'});
+    expect(canAutoUpdateSpeechModels()).toBe(true);
+    setConnection({type: 'cellular'});
+    expect(canAutoUpdateSpeechModels()).toBe(false);
+    setConnection({type: 'wifi', saveData: true});
+    expect(canAutoUpdateSpeechModels()).toBe(false);
+    setConnection({type: 'ethernet'});
+    availabilityState.settings.autoDownloadNew.pFlags = {disabled: true};
+    expect(canAutoUpdateSpeechModels()).toBe(false);
+  });
+
+  test('the switch, Premium and an account switch are told to the listeners, until the last one goes', () => {
+    const events = ['app_config', 'premium_toggle', 'account_switched'];
+    const listener = vi.fn();
+    const off = onSpeechToTextAvailabilityChange(listener);
+    for(const event of events) {
+      availabilityState.listeners.get(event).forEach((fire) => fire());
+    }
+
+    expect(listener).toHaveBeenCalledTimes(3);
+    off();
+    expect(events.every((event) => !availabilityState.listeners.get(event)?.size)).toBe(true);
   });
 });

@@ -1,7 +1,7 @@
 import {expect} from '@playwright/test';
 import {cpus} from 'node:os';
 import {createSweepRecorder} from './focusPixels.helpers';
-import {closeStory, openStory, preparePopupSandbox, takeStoryPart} from './popupSandbox.helpers';
+import {closeStory, openStory, preparePopupSandbox, selectSweepStories, takeStoryPart} from './popupSandbox.helpers';
 import {test} from './workerContext';
 
 // The sweep is split into parts that run in parallel: in one piece it took a quarter of an hour. One part per
@@ -15,7 +15,7 @@ for(let part = 0; part < PARTS; ++part) test(`every control on a sandbox surface
 
   const stories = await page.evaluate(() => window.popupSandbox.list());
   const requested = process.env.FOCUS_STORIES?.split(',').filter(Boolean);
-  const subset = takeStoryPart(requested ? stories.filter(({id}) => requested.includes(id)) : stories, part, PARTS);
+  const subset = takeStoryPart(requested ? stories.filter(({id}) => requested.includes(id)) : selectSweepStories(stories), part, PARTS);
   test.skip(!subset.length, 'none of FOCUS_STORIES falls in this part');
   test.setTimeout(Math.max(5 * 60_000, subset.length * 3_000));
 

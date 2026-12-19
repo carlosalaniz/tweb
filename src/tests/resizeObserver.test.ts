@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {observeResize, unobserveResize} from '@/components/resizeObserver';
 import {describe, expect, it, vi, afterEach} from 'vitest';
 import {emitResize, observed, resizeObserverCtorCallback, resizeObserverInstances, ResizeObserverMock, unobserved} from './mocks/resizeObserver';

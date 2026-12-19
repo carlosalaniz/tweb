@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {popupElement} from '@/tests/mocks/popupElement';
 import {JSX} from 'solid-js';
 import {describe, expect, it, vi, beforeAll, beforeEach} from 'vitest';

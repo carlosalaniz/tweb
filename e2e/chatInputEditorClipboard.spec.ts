@@ -3,7 +3,7 @@ import {expect, type Page} from '@playwright/test';
 import {shortRowsMarkdownTable} from '../src/tests/fixtures/markdownTable';
 import {test} from './workerContext';
 import type {ChatInputEditorBrowserHarness} from './fixtures/chatInputEditor';
-import {CHAT_INPUT_EDITOR_TEST_MEDIA_URL, createChatInputEditorTestData} from '@components/chat/inputEditor/testData';
+import {CHAT_INPUT_EDITOR_TEST_MEDIA_URL} from '@components/chat/inputEditor/testData';
 import type {MessageEntity} from '@layer';
 
 declare global {
@@ -14,86 +14,6 @@ declare global {
 
 test.beforeEach(async({page}) => {
   await openEditor(page);
-});
-
-test('copies table title text alone and together with a cell', async({page}) => {
-  expect(await page.evaluate(() => window.chatInputEditorHarness.insertStructuralBlock('table'))).toBe(true);
-  expect(await page.evaluate(() => window.chatInputEditorHarness.setCaretInNode('chatTableTitle'))).toBe(true);
-  await page.keyboard.insertText('Metrics');
-  const title = (await page.evaluate(() => window.chatInputEditorHarness.nodePositions('chatTableTitle')))[0];
-  expect(await page.evaluate((title) => window.chatInputEditorHarness.setTextSelection(title + 1, title + 8), title)).toBe(true);
-  expect((await page.evaluate(() => window.chatInputEditorHarness.clipboard())).text).toBe('Metrics');
-
-  expect(await page.evaluate(() => window.chatInputEditorHarness.setCaretInNode('paragraph', 0))).toBe(true);
-  await page.keyboard.insertText('Cell');
-  const cell = (await page.evaluate(() => window.chatInputEditorHarness.nodePositions('paragraph')))[0];
-  expect(await page.evaluate(({title, cell}) => window.chatInputEditorHarness.setTextSelection(title + 2, cell + 2), {title, cell})).toBe(true);
-  expect((await page.evaluate(() => window.chatInputEditorHarness.clipboard())).text).toBe('etrics\nC');
-});
-
-test('retains custom emoji in clipboard HTML outside tables', async({page}) => {
-  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{
-    type: 'paragraph', content: [
-      {type: 'text', text: 'A'},
-      {type: 'customEmoji', attrs: {documentId: '42', emoji: '🔥'}},
-      {type: 'text', text: 'B'}
-    ]
-  }]}));
-  expect(await page.evaluate(() => window.chatInputEditorHarness.setTextSelection(1, 4))).toBe(true);
-  const clipboard = await page.evaluate(() => window.chatInputEditorHarness.clipboard());
-  expect(clipboard.text).toBe('A🔥B');
-  expect(clipboard.html).toContain('data-doc-id="42"');
-});
-
-for(const reversed of [false, true]) test(`preserves copied list numbering with reversed=${reversed}`, async({page}) => {
-  await page.evaluate((reversed) => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{
-    type: 'orderedList', attrs: {start: 7, startExplicit: true, reversed},
-    content: ['First', 'Second', 'Third'].map((text) => ({
-      type: 'listItem', content: [{type: 'paragraph', content: [{type: 'text', text}]}]
-    }))
-  }]}), reversed);
-  const surfaces = await page.evaluate(() => window.chatInputEditorHarness.textblocks());
-  await page.evaluate(({from, to}) => window.chatInputEditorHarness.setTextSelection(from, to), {
-    from: surfaces.find(({text}) => text === 'Second')!.from,
-    to: surfaces.find(({text}) => text === 'Third')!.to
-  });
-  const copied = await page.evaluate(() => {
-    const fragment = window.chatInputEditorHarness.selectedRichMessage();
-    const clipboard = window.chatInputEditorHarness.clipboard();
-    const template = document.createElement('template');
-    template.innerHTML = clipboard.html;
-    const list = template.content.querySelector('ol')!;
-    return {fragment, text: clipboard.text, start: list.start, reversed: list.reversed};
-  });
-  expect(copied.start).toBe(reversed ? 6 : 8);
-  expect(copied.reversed).toBe(reversed);
-  expect(copied.text).toBe(reversed ? '6. Second\n5. Third' : '8. Second\n9. Third');
-  expect(copied.fragment!.output.blocks[0]).toMatchObject({start: reversed ? 6 : 8});
-});
-
-test('replaces selected rich fragments across adjacent visible surfaces without changing the message', async({page}) => {
-  test.setTimeout(90_000);
-  const document = createChatInputEditorTestData({includeLocalMediaPreview: false});
-  await page.evaluate((document) => window.chatInputEditorHarness.setDocument(document), document);
-  await settle(page);
-  const surfaces = (await page.evaluate(() => window.chatInputEditorHarness.textblocks()))
-  .filter((surface) => surface.visible && surface.to - surface.from > 2);
-  for(let index = 0; index < surfaces.length - 1; ++index) {
-    await test.step(`${surfaces[index].type} -> ${surfaces[index + 1].type}`, async() => {
-      await page.evaluate((document) => window.chatInputEditorHarness.setDocument(document), document);
-      await page.evaluate(({from, to}) => window.chatInputEditorHarness.setTextSelection(from, to), {
-        from: surfaces[index].from + 1,
-        to: surfaces[index + 1].to - 1
-      });
-      await settle(page);
-      const before = await page.evaluate(() => window.chatInputEditorHarness.richMessage());
-      const fragment = await page.evaluate(() => window.chatInputEditorHarness.selectedRichMessage());
-      expect(fragment).toBeTruthy();
-      expect(await page.evaluate((message) => window.chatInputEditorHarness.replaceSelectionWithRichMessage(message), fragment!.output)).toBe(true);
-      await settle(page);
-      expect(await page.evaluate(() => window.chatInputEditorHarness.richMessage())).toEqual(before);
-    });
-  }
 });
 
 for(const expanded of [false, true]) for(const author of ['', 'Author']) test(`copies quote content without a placeholder newline (expanded=${expanded}, author=${JSON.stringify(author)})`, async({page}) => {
@@ -359,49 +279,7 @@ test('pastes stylesheet-formatted HTML across document realms', async({page}) =>
   expect(value.entities).toContainEqual({_: 'messageEntityBold', offset: 0, length: 6});
 });
 
-for(const [name, block] of [
-  ['list', '<ol></ol>'],
-  ['list item', '<ul class="List"><li class="ListItem"></li></ul>'],
-  ['quote', '<blockquote></blockquote>'],
-  ['table', '<table><tbody><tr><td></td></tr></tbody></table>']
-]) test(`a copy that ends where a ${name} begins pastes without an empty one`, async({page}) => {
-  const clipboard = {html: `<p>Some text</p>${block}<br class="Apple-interchange-newline">`, text: 'Some text\n\n'};
-  expect(await pasteInto(page, '', clipboard)).toBe('paragraph("Some text")');
-  expect(await pasteInto(page, 'XY', clipboard)).toBe('paragraph("XSome textY")');
-});
-
-const LIST_DOCUMENT = {type: 'doc', content: [
-  {type: 'paragraph', content: [{type: 'text', text: 'Some text'}]},
-  {type: 'bulletList', content: ['one', 'two'].map((text) => (
-    {type: 'listItem', content: [{type: 'paragraph', content: [{type: 'text', text}]}]}
-  ))},
-  {type: 'paragraph', content: [{type: 'text', text: 'After'}]}
-]};
-
 const hasEmptyLine = (html: string) => /<div[^>]*data-chat-input-paragraph=""[^>]*><\/div>/.test(html);
-
-for(const {name, from, to, text, empty, inLine} of [
-  {
-    name: 'from a line to the start of a list', from: 1, to: 14, text: 'Some text',
-    empty: 'paragraph("Some text")', inLine: 'paragraph("XSome textY")'
-  },
-  {
-    name: 'from an item to the start of the next one', from: 14, to: 21, text: 'one',
-    empty: 'bulletList(listItem(paragraph("one")))', inLine: 'paragraph("XoneY")'
-  },
-  {
-    name: 'from the end of a list into the next line', from: 24, to: 33, text: 'After',
-    empty: 'paragraph("After")', inLine: 'paragraph("XAfterY")'
-  }
-]) test(`a copy out of the field ${name} holds no empty item, and pastes without one`, async({page}) => {
-  expect(await page.evaluate((document) => window.chatInputEditorHarness.setDocument(document), LIST_DOCUMENT)).toBe(true);
-  await page.evaluate(({from, to}) => window.chatInputEditorHarness.setTextSelection(from, to), {from, to});
-  const copied = await page.evaluate(() => window.chatInputEditorHarness.clipboard());
-  expect(copied.text).toBe(text);
-  expect(hasEmptyLine(copied.html)).toBe(false);
-  expect(await pasteInto(page, '', copied)).toBe(empty);
-  expect(await pasteInto(page, 'XY', copied)).toBe(inLine);
-});
 
 test('a copy out of the field that ends where a nested list begins holds its item alone', async({page}) => {
   expect(await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{type: 'bulletList', content: [

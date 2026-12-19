@@ -1,6 +1,8 @@
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager, RichMessagePayload} from '@appManagers/appMessagesManager';
-import {Message, PageBlock, RichMessage} from '@layer';
+import toggleRichMessageChecklist, {hasRichMessageChecklist} from '@appManagers/utils/richMessage/toggleChecklist';
+import {ChatType, translatesOwnMessage} from '@components/chat/chatType';
+import {Message, PageBlock, RichMessage, RichText} from '@layer';
 import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 
 const peerId = (42 as UserId).toPeerId(false);
@@ -155,4 +157,92 @@ for(const block of serverBlocks) test(`persists checkbox edits through real conv
     expect((message.rich_message.blocks[0] as PageBlock.pageBlockList).items[0].pFlags.checked).toBe(true);
     expect(message.rich_message.blocks[1]).toBe(block);
   } finally {vi.useRealTimers();}
+});
+
+describe('rich message checklist paths', () => {
+  const text = (value: string): RichText => ({_: 'textPlain', text: value});
+
+  function makeNestedChecklistRichMessage(): RichMessage.richMessage {
+    return {
+      _: 'richMessage',
+      pFlags: {},
+      blocks: [{
+        _: 'pageBlockDetails',
+        pFlags: {open: true},
+        title: text('Details'),
+        blocks: [{
+          _: 'pageBlockCover',
+          cover: {
+            _: 'pageBlockList',
+            items: [{
+              _: 'pageListItemBlocks',
+              pFlags: {},
+              blocks: [{
+                _: 'pageBlockOrderedList',
+                pFlags: {},
+                items: [{
+                  _: 'pageListOrderedItemText',
+                  pFlags: {checkbox: true},
+                  text: text('Nested task')
+                }]
+              }]
+            }]
+          }
+        }]
+      }],
+      photos: [],
+      documents: []
+    };
+  }
+
+  test('immutably updates nested list items while treating covers as path-transparent', () => {
+    const original = makeNestedChecklistRichMessage();
+    const updated = toggleRichMessageChecklist(original, [0, 0, 0, 0, 0], true);
+
+    expect(updated).toBeTruthy();
+    expect(updated).not.toBe(original);
+    expect(original.blocks[0]).not.toHaveProperty(
+      'blocks.0.cover.items.0.blocks.0.items.0.pFlags.checked'
+    );
+    expect(updated).toHaveProperty(
+      'blocks.0.blocks.0.cover.items.0.blocks.0.items.0.pFlags.checked',
+      true
+    );
+  });
+
+  test('returns the same object for an idempotent update and rejects stale paths', () => {
+    const original = makeNestedChecklistRichMessage();
+    const checked = toggleRichMessageChecklist(original, [0, 0, 0, 0, 0], true)!;
+
+    expect(toggleRichMessageChecklist(checked, [0, 0, 0, 0, 0], true)).toBe(checked);
+    expect(toggleRichMessageChecklist(checked, [0, 9], false)).toBeUndefined();
+    expect(toggleRichMessageChecklist(checked, [0], false)).toBeUndefined();
+  });
+
+  test('is found wherever a checklist\'s path reaches, and only a list item with a checkbox makes one', () => {
+    expect(hasRichMessageChecklist(makeNestedChecklistRichMessage())).toBe(true);
+
+    const plainList = makeNestedChecklistRichMessage();
+    const deepest = (plainList.blocks[0] as any).blocks[0].cover.items[0].blocks[0].items[0];
+    deepest.pFlags = {};
+    expect(hasRichMessageChecklist(plainList)).toBe(false);
+  });
+
+  test('keeps one\'s own message from translation; one without stays translated', () => {
+    const message = (richMessage?: RichMessage.richMessage): Message.message => ({
+      _: 'message',
+      pFlags: {out: true},
+      id: 1,
+      mid: 1,
+      date: 1,
+      message: '',
+      peer_id: {_: 'peerUser', user_id: 5},
+      rich_message: richMessage
+    });
+
+    expect(translatesOwnMessage(ChatType.Chat, message(makeNestedChecklistRichMessage()))).toBe(false);
+    expect(translatesOwnMessage(ChatType.Chat, message())).toBe(true);
+    expect(translatesOwnMessage(ChatType.Search, message())).toBe(false);
+    expect(translatesOwnMessage(ChatType.Scheduled, message())).toBe(false);
+  });
 });

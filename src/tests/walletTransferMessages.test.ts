@@ -1,6 +1,38 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
-import {beforeAll, describe, expect, it} from 'vitest';
-import type {MessageAction} from '@layer';
+import {beforeAll, beforeEach, describe, expect, it, test, vi} from 'vitest';
+import type {Message, MessageAction} from '@layer';
+
+const commentState = vi.hoisted(() => ({
+  leaving: false,
+  session: {accountNumber: 1, ended: false},
+  getStatus: (() => Promise.resolve()) as (force?: boolean) => Promise<unknown>,
+  get: undefined as ReturnType<typeof vi.fn<(...args: any[]) => unknown>>
+}));
+
+vi.mock('@lib/rootScope', () => ({default: {
+  myId: {toUserId: () => 1},
+  managers: {},
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  dispatchEvent: () => {},
+  dispatchEventSingle: () => {}
+}}));
+vi.mock('@lib/richTextProcessor/wrapRichText', () => ({default: () => document.createDocumentFragment()}));
+vi.mock('@lib/accounts/bindManagersToAccount', () => ({
+  bindManagersToSession: () => ({appWalletManager: {getStatus: (force?: boolean) => commentState.getStatus(force)}})
+}));
+vi.mock('@lib/accounts/getCurrentAccount', () => ({
+  getAccountSession: () => commentState.session,
+  isSessionLeaving: () => commentState.leaving
+}));
+vi.mock('@lib/wallet/walletSession', () => ({
+  default: {get: (...args: any[]) => commentState.get(...args)},
+  warmWalletEngine: () => () => {}
+}));
+vi.mock('@components/wallet/vaultPrompts', () => ({default: () => ({})}));
+
+import {decryptTransferComment, isTransferCommentSighted, prepareTransferCommentInSight} from '@components/wallet/transferComment';
 import {formatTransferGrams, getTransferPublicComment, wrapGramTransferCompactText, wrapGramTransferReactionText} from '@components/wallet/transferText';
 import {pickWalletFiatRate} from '@components/wallet/fiat';
 import GramTransferDrafts, {
@@ -269,5 +301,75 @@ describe('transfer words outside the card', () => {
     expect(pickWalletFiatRate('EUR', 3.2, undefined)).toBeUndefined();
     expect(pickWalletFiatRate('JPY', 3.2, {JPY: 0})).toBeUndefined();
     expect(pickWalletFiatRate('JPY', 3.2, {JPY: NaN})).toBeUndefined();
+  });
+});
+
+describe('decryptTransferComment', () => {
+  const message = {
+    _: 'messageService',
+    action: {_: 'messageActionGramTransfer', pFlags: {comment_encrypted: true}, comment: 'AAAA', peer_address: 'UQA'}
+  } as any as Message.messageService;
+
+  beforeEach(() => {
+    commentState.leaving = false;
+    commentState.get = vi.fn<(...args: any[]) => unknown>();
+  });
+
+  test('the wallet\'s state dropped by a switch to another account: nothing comes back, nothing is asked further', async() => {
+    commentState.getStatus = () => {
+      commentState.leaving = true;
+      return Promise.reject({type: 'MIDDLEWARE'});
+    };
+
+    await expect(decryptTransferComment(message, false)).resolves.toBeUndefined();
+    expect(commentState.get).not.toHaveBeenCalled();
+  });
+
+  test('a real failure of the same account still comes back as one', async() => {
+    const error = {type: 'WALLET_NOT_READY'};
+    commentState.getStatus = () => Promise.reject(error);
+    await expect(decryptTransferComment(message, false)).rejects.toBe(error);
+  });
+
+  test('a lookup that failed a moment ago (one ahead of the press) is asked again: the key is not taken for missing', async() => {
+    const ready = {presence: 'ready', state: {address: 'UQA'}};
+    const getStatus = vi.fn((force?: boolean) => Promise.resolve(force ? ready : {presence: 'error'}));
+    commentState.getStatus = getStatus;
+    const decryptComment = vi.fn(() => Promise.resolve('Thanks!'));
+    commentState.get.mockReturnValue({getDeviceMode: () => Promise.resolve('full'), decryptComment, ui: {}});
+
+    await expect(decryptTransferComment(message, false)).resolves.toBe('Thanks!');
+    expect(getStatus).toHaveBeenLastCalledWith(true);
+    expect(decryptComment).toHaveBeenCalledWith(ready, expect.anything(), 'UQA');
+  });
+
+  test('a switch to another account while it is asked again: nothing comes back, nothing is asked further', async() => {
+    commentState.getStatus = (force) => {
+      if(!force) return Promise.resolve({presence: 'error'});
+      commentState.leaving = true;
+      return Promise.reject({type: 'MIDDLEWARE'});
+    };
+
+    await expect(decryptTransferComment(message, false)).resolves.toBeUndefined();
+    expect(commentState.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('prepareTransferCommentInSight', () => {
+  test('once in an account\'s session; another account the tab switches to gets a sighting of its own', async() => {
+    const getStatus = vi.fn(() => Promise.resolve({presence: 'unknown'}));
+    commentState.getStatus = getStatus;
+    commentState.leaving = false;
+    commentState.get = vi.fn<(...args: any[]) => unknown>(() => ({holdsSettledKey: () => Promise.resolve(false)}));
+
+    prepareTransferCommentInSight();
+    expect(isTransferCommentSighted()).toBe(true);
+    prepareTransferCommentInSight();
+    await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(1));
+
+    commentState.session = {accountNumber: 2, ended: false};
+    expect(isTransferCommentSighted()).toBe(false);
+    prepareTransferCommentInSight();
+    await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(2));
   });
 });

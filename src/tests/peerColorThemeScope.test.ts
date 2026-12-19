@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {PeerColor, User} from '@layer';
 import {getPeerColorStripesCount, setMyPeerColor, setPeerColors} from '@appManagers/utils/peers/getPeerColorById';
 

@@ -6,7 +6,7 @@ import handlebars from 'vite-plugin-handlebars';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import autoprefixer from 'autoprefixer';
 import {resolve} from 'path';
-import {existsSync, copyFileSync, readFileSync, realpathSync} from 'fs';
+import {existsSync, copyFileSync, readdirSync, readFileSync, realpathSync} from 'fs';
 import {createHash} from 'crypto';
 import {Plugin, ServerOptions} from 'vite';
 import {vitestWorkers} from './scripts/testQueue';
@@ -403,56 +403,241 @@ function __waitForPreloadedCss(link, dep) {
   };
 }
 
+// No unit test inspects compiled CSS rules; stubbing styles under Vitest skips Dart Sass across hundreds of files.
+function vitestCssStubPlugin(): Plugin {
+  return {
+    name: 'vitest-css-stub',
+    enforce: 'pre',
+    load(id) {
+      if(id.includes('?raw') || id.includes('?inline') || id.includes('?url')) return null;
+      const clean = id.split('?')[0];
+      if(clean.endsWith('.module.scss') || clean.endsWith('.module.css')) {
+        return 'export default new Proxy({}, {get: (_, k) => typeof k === "symbol" ? undefined : String(k)});';
+      }
+      if(clean.endsWith('.scss') || clean.endsWith('.css')) {
+        return 'export default "";';
+      }
+      return null;
+    }
+  };
+}
+
+function isExplicitlyTargeted(filePath: string) {
+  const ignore = new Set(['run', 'list', 'watch', 'dev', 'bench', 'typecheck', 'related', 'init', 'src', 'src/', 'src/tests', 'src/tests/']);
+  const lower = filePath.toLowerCase();
+  return process.argv.slice(2).some((arg) => {
+    if(!arg || arg.startsWith('-')) return false;
+    let stripped = arg.replace(/:\d+(?::\d+)?$/, '');
+    if(path.isAbsolute(stripped)) {
+      stripped = path.relative(rootDir, stripped);
+    }
+    const norm = stripped.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+    if(norm.length < 4 || ignore.has(norm)) return false;
+    return lower.includes(norm);
+  });
+}
+
+function excludedToolingTests() {
+  if(!isVITEST || process.env.TWEB_TOOLING_TESTS) return [];
+  const candidates = [
+    'src/tests/testQueue.test.ts',
+    'src/tests/codexReviewHistory.test.ts',
+    'src/tests/previewDist.test.ts'
+  ];
+  for(const dir of ['scripts', 'src/tests/fixtures']) {
+    const abs = path.join(rootDir, dir);
+    if(!existsSync(abs)) continue;
+    for(const entry of readdirSync(abs, {recursive: true})) {
+      const rel = `${dir}/${String(entry).replace(/\\/g, '/')}`;
+      if(/\.test\.[cm]?[jt]sx?$/.test(rel)) candidates.push(rel);
+    }
+  }
+  return candidates.filter((file) => !isExplicitlyTargeted(file));
+}
+
+const BASE_TEST_EXCLUDE = [
+  '**/node_modules/**',
+  '**/dist/**',
+  // worktrees hold copies of every test file: `pnpm test <pattern>` would run each match N+1 times
+  '**/.claude/**',
+  // the pnpm store links back into those worktrees under a path the `.claude` glob never sees: a foreign branch's tests and e2e specs would fail this checkout's run
+  '**/.pnpm-store/**',
+  '**/cypress/**',
+  '**/.{idea,git,cache,output,temp}/**',
+  '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build}.config.*',
+  '**/solid/**',
+  // Playwright specs, anchored to the root e2e/: a `**/e2e/**` glob also dropped the TdE2E suite in src/lib/calls/e2e/tests/
+  'e2e/**',
+  // a test file parked in scratch that no longer resolves fails `pnpm test --run` and the build
+  'tmp/**',
+  // live MTProto tests, CLI utilities (previewAuth, chatArchive), tooling tests, and gated benchmarks skip by default:
+  // exclude them from plain `pnpm test` so they do not spawn idle forks on every run/build, while keeping explicit runs working.
+  ...(process.env.TG_API_TEST || process.env.TG_API_E2E || process.env.TG_API_PFS ||
+    process.env.TG_RICH_MESSAGE_LIVE || process.env.TG_ARCHIVE_PEER || process.env.PREVIEW_SEED_OUT ||
+    process.argv.some((arg) => arg.includes('src/tests/api')) ? [] : ['src/tests/api/**']),
+  // previewAuth mints a new preview session and writes tmp/seed-preview.json: keep it out of bulk `test:api` runs
+  // unless preview tooling explicitly targets it or sets PREVIEW_SEED_OUT.
+  ...(process.env.PREVIEW_SEED_OUT || process.argv.some((arg) => arg.includes('previewAuth')) ?
+    [] : ['src/tests/api/previewAuth.test.ts']),
+  ...excludedToolingTests(),
+  ...(process.env.TDE2E_BENCH || process.argv.some((arg) => arg.includes('.bench.')) ? [] : ['**/*.bench.test.*'])
+];
+
+// Files that require a brand-new OS worker process (`isolate: true`), e.g. checking a clean Node process without prior imports.
+const HARD_ISOLATE = new Set([
+  'workerGraphNoDom.test.ts',
+  'importGraphBudget.test.ts',
+  'testQueue.test.ts',
+  'codexReviewHistory.test.ts',
+  'previewDist.test.ts'
+]);
+
+// Group specs into contiguous project blocks (`isolated` -> `node` -> `dom`) so Vitest 4's Pool keeps
+// shared workers alive across every file in a project instead of terminating them when queue[0] switches projects,
+// while starting slow CPU-bound node tests (srp.test.ts) at t=0 alongside isolated tests.
+function cliShufflesFiles() {
+  let shuffle = false;
+  for(const arg of process.argv) {
+    if(arg === '--sequence.shuffle' || arg === '--sequence.shuffle=true' || arg === '--sequence.shuffle.files' || arg === '--sequence.shuffle.files=true') {
+      shuffle = true;
+    } else if(arg === '--no-sequence.shuffle' || arg === '--sequence.shuffle=false' || arg === '--no-sequence.shuffle.files' || arg === '--sequence.shuffle.files=false') {
+      shuffle = false;
+    }
+  }
+  return shuffle;
+}
+
+class ProjectBlockSequencer {
+  constructor(private ctx: any) {}
+
+  async shard(files: any[]) {
+    const {BaseSequencer} = await import('vitest/node');
+    return new BaseSequencer(this.ctx).shard(files);
+  }
+
+  async sort(files: any[]) {
+    const {BaseSequencer} = await import('vitest/node');
+    const sorted = await new BaseSequencer(this.ctx).sort(files);
+    const bucketOf = (spec: any): number => {
+      const name = spec.project?.name;
+      if(name === 'isolated' || name === 'api') return 0;
+      if(name === 'node') return 1;
+      if(name === 'dom') return 2;
+      return 3;
+    };
+    return sorted
+    .map((spec, index) => ({spec, index, bucket: bucketOf(spec)}))
+    .sort((a, b) => a.bucket - b.bucket || a.index - b.index)
+    .map((entry) => entry.spec);
+  }
+}
+
+const resolveAliases = USE_OWN_SOLID ? {
+  'rxcore': resolve(rootDir, SOLID_PATH, 'web/core'),
+  // Vite 8 no longer sniffs aliased package formats: point at the browser builds so Solid's `module` field cannot select server.js.
+  'solid-js/jsx-runtime': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
+  'solid-js/html': resolve(rootDir, SOLID_PATH, 'html/dist/html.js'),
+  'solid-js/h': resolve(rootDir, SOLID_PATH, 'h/dist/h.js'),
+  'solid-js/web': resolve(rootDir, SOLID_PATH, 'web/dist', isDEV ? 'dev.js' : 'web.js'),
+  'solid-js/store': resolve(rootDir, SOLID_PATH, 'store/dist', isDEV ? 'dev.js' : 'store.js'),
+  'solid-js': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
+  ...ADDITIONAL_ALIASES
+} : ADDITIONAL_ALIASES;
+
+function createVitestPlugins() {
+  return [
+    vitestCssStubPlugin(),
+    solidPlugin({hot: false}),
+    widgetSandboxPlugin(rootDir)
+  ];
+}
+
+function createSharedProjectBase() {
+  return {
+    plugins: createVitestPlugins(),
+    resolve: {alias: resolveAliases},
+    server: {fs: serverOptions.fs},
+    css: {}
+  };
+}
+
+// CPU-bound tests (2048-bit prime checks, bulk AES) compete for cores in parallel forks: vitest's 5s/10s defaults leave no headroom on a loaded machine
+const sharedProjectTest = {
+  testTimeout: 15_000,
+  hookTimeout: 30_000,
+  globals: true,
+  setupFiles: ['./src/tests/setup.ts']
+};
+
+function buildTestProjects() {
+  if(!isVITEST) return undefined;
+  const testsDir = path.join(rootDir, 'src/tests');
+  const domFiles: string[] = [];
+  const nodeFiles: string[] = [];
+  for(const name of readdirSync(testsDir)) {
+    if(!/\.test\.tsx?$/.test(name) || HARD_ISOLATE.has(name)) continue;
+    const content = readFileSync(path.join(testsDir, name), 'utf8');
+    const firstLine = content.slice(0, content.indexOf('\n'));
+    const rel = `src/tests/${name}`;
+    if(firstLine.includes('@vitest-environment ./src/tests/domEnv.ts')) {
+      domFiles.push(rel);
+    } else if(!firstLine.includes('@vitest-environment')) {
+      nodeFiles.push(rel);
+    }
+  }
+  const runApiProject = !BASE_TEST_EXCLUDE.includes('src/tests/api/**');
+  const isolatedExclude = [...BASE_TEST_EXCLUDE, ...domFiles, ...nodeFiles, ...(runApiProject ? ['src/tests/api/**'] : [])];
+  // Inline shared config instead of `extends: true` so Vitest evaluates vite.config.ts once instead of 4 times.
+  return [
+    ...(domFiles.length ? [{...createSharedProjectBase(), test: {...sharedProjectTest, name: 'dom', environment: './src/tests/domEnv.ts', isolate: false, include: domFiles}}] : []),
+    ...(nodeFiles.length ? [{...createSharedProjectBase(), test: {...sharedProjectTest, name: 'node', environment: 'node', isolate: false, include: nodeFiles}}] : []),
+    // Live MTProto tests and previewAuth use createTestClient(), which imports @config/state and expects jsdom.
+    ...(runApiProject ? [{...createSharedProjectBase(), test: {...sharedProjectTest, name: 'api', environment: 'jsdom', isolate: true, include: ['src/tests/api/**/*.test.ts'], exclude: BASE_TEST_EXCLUDE}}] : []),
+    {...createSharedProjectBase(), test: {...sharedProjectTest, name: 'isolated', environment: 'node', isolate: true, exclude: isolatedExclude}}
+  ];
+}
+
 // past this many chunks, a lazy import's preload links cost more than they save (see build.modulePreload)
 const MODULE_PRELOAD_LIMIT = 100;
 
 export default defineConfig({
-  plugins: [
-    isVITEST || process.env.TWEB_PREVIEW ? undefined : devChecks(rootDir),
-    isVITEST ? undefined : settingsSearchPlugin(),
-    isVITEST ? undefined : watchTransformCache(),
-    isVITEST ? undefined : hotReloadPlugin(),
+  plugins: (isVITEST ? [
+    ...createVitestPlugins(),
+    handlebarsPlugin as any
+  ] : [
+    process.env.TWEB_PREVIEW ? undefined : devChecks(rootDir),
+    settingsSearchPlugin(),
+    watchTransformCache(),
+    hotReloadPlugin(),
     solidPlugin(),
     widgetSandboxPlugin(rootDir),
     handlebarsPlugin as any,
-    isVITEST ? undefined : inlineScriptsPlugin(rootDir),
-    isVITEST ? undefined : compileHintsPlugin(),
-    isVITEST ? undefined : preloadHelperCssWaitPlugin(),
-    isVITEST ? undefined : bootChunkPlugin(),
-    isVITEST ? undefined : pdfjsLicensesPlugin(),
-    !isVITEST && USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,
+    inlineScriptsPlugin(rootDir),
+    compileHintsPlugin(),
+    preloadHelperCssWaitPlugin(),
+    bootChunkPlugin(),
+    pdfjsLicensesPlugin(),
+    USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,
     // the treemap (stats.html) adds build time and a ~1.3MB file the dep scan would glob: only with ANALYZE=1
     process.env.ANALYZE ? import('rollup-plugin-visualizer').then(({visualizer}) => visualizer({
       gzipSize: true,
       template: 'treemap'
     })) : undefined
-  ].filter(Boolean),
+  ]).filter(Boolean),
   test: {
-    exclude: [
-      '**/node_modules/**',
-      '**/dist/**',
-      // worktrees hold copies of every test file: `pnpm test <pattern>` would run each match N+1 times
-      '**/.claude/**',
-      // the pnpm store links back into those worktrees under a path the `.claude` glob never sees: a foreign branch's tests and e2e specs would fail this checkout's run
-      '**/.pnpm-store/**',
-      '**/cypress/**',
-      '**/.{idea,git,cache,output,temp}/**',
-      '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build}.config.*',
-      '**/solid/**',
-      // Playwright specs, anchored to the root e2e/: a `**/e2e/**` glob also dropped the TdE2E suite in src/lib/calls/e2e/tests/
-      'e2e/**',
-      // a test file parked in scratch that no longer resolves fails `pnpm test --run` and the build
-      'tmp/**'
-    ],
-    environment: 'jsdom',
-    // CPU-bound tests (2048-bit prime checks, bulk AES) compete for cores in parallel forks: vitest's 5s/10s defaults leave no headroom on a loaded machine
-    testTimeout: 15_000,
-    hookTimeout: 30_000,
+    ...sharedProjectTest,
+    exclude: BASE_TEST_EXCLUDE,
+    projects: buildTestProjects(),
+    environment: 'node',
     // otherwise, solid would be loaded twice:
     pool: 'forks',
     maxWorkers: vitestWorkers(),
-    globals: true,
-    setupFiles: ['./src/tests/setup.ts']
+    // Omit custom sequencer when CLI asks for file shuffling so Vitest installs RandomSequencer and seeds it.
+    ...(cliShufflesFiles() ? {} : {sequence: {sequencer: ProjectBlockSequencer as any}}),
+    experimental: {
+      fsModuleCache: true,
+      fsModuleCachePath: 'tmp/vitest-cache'
+    }
   },
   server: serverOptions,
   base: '',
@@ -507,16 +692,6 @@ export default defineConfig({
     }
   },
   resolve: {
-    alias: USE_OWN_SOLID ? {
-      'rxcore': resolve(rootDir, SOLID_PATH, 'web/core'),
-      // Vite 8 no longer sniffs aliased package formats: point at the browser builds so Solid's `module` field cannot select server.js.
-      'solid-js/jsx-runtime': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
-      'solid-js/html': resolve(rootDir, SOLID_PATH, 'html/dist/html.js'),
-      'solid-js/h': resolve(rootDir, SOLID_PATH, 'h/dist/h.js'),
-      'solid-js/web': resolve(rootDir, SOLID_PATH, 'web/dist', isDEV ? 'dev.js' : 'web.js'),
-      'solid-js/store': resolve(rootDir, SOLID_PATH, 'store/dist', isDEV ? 'dev.js' : 'store.js'),
-      'solid-js': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
-      ...ADDITIONAL_ALIASES
-    } : ADDITIONAL_ALIASES
+    alias: resolveAliases
   }
 });

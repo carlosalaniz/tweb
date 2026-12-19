@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import path from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createGlue, type Glue} from 'widget-sandbox/host/glue';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {gzipSync} from 'zlib';
 import gzipUncompress from '@helpers/gzipUncompress';
 import pause from '@helpers/schedulers/pause';

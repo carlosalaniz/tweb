@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const STORAGE_KEY = 'experimental_flags';
 
 async function loadFresh() {

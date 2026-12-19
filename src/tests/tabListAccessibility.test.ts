@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, it} from 'vitest';
 import attachTabList from '@helpers/dom/tabList';
 import '@/tests/helpers/a11yLayer';

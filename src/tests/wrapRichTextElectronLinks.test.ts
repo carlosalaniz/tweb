@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import withAppInFrame from '@/tests/helpers/appWindowFrame';

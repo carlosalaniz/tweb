@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {render} from 'solid-js/web';
 import {ChannelAdminLogEvent, ExportedChatInvite} from '@layer';

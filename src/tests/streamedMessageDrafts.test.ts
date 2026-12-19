@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {RichMessage, RichText, TextWithEntities} from '@layer';
 import StreamedMessageDrafts, {
   StreamedMessageDraft,

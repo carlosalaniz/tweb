@@ -1,4 +1,5 @@
-import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+// @vitest-environment jsdom
+import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 // The worker posts with `self.postMessage(msg)` (one arg); jsdom's needs a
 // targetOrigin.
@@ -25,7 +26,7 @@ const BOB_SSRC = 0x0a0b0c0d;
 let nextId = 1;
 function request(kind: string, args?: any): Promise<any> {
   const id = nextId++;
-  self.dispatchEvent(new MessageEvent('message', {data: {kind, id, args}}));
+  self.dispatchEvent(new MessageEvent('message', {data: args === undefined ? {kind, id} : {kind, id, args}}));
   return vi.waitFor(() => {
     const response = posted.find((m) => m?.id === id && (m.kind === 'ok' || m.kind === 'err'));
     if(!response) throw new Error(`no response for ${kind}`);
@@ -91,6 +92,8 @@ describe('video receive transform — keyframe requests after a drop', () => {
     wireFrame(await bobCall.encrypt(0, plain, plain === KEYFRAME ? 10 : 1));
   const garbage = () => wireFrame(new Uint8Array(80).fill(0x41));
 
+  let nowSpy: ReturnType<typeof vi.spyOn>;
+
   beforeAll(async() => {
     await ensureCryptoReady();
     const alice = PrivateKey.fromSeed(ALICE_SEED.slice());
@@ -104,7 +107,12 @@ describe('video receive transform — keyframe requests after a drop', () => {
 
     await request('init', {userId: ALICE_ID, privateSeed: ALICE_SEED.slice(), lastBlockServer: localToServer(selfAdd)});
     await request('setSsrcUsers', {entries: [[BOB_SSRC, BOB_ID]]});
-    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now);
+  });
+
+  afterAll(async() => {
+    nowSpy.mockRestore();
+    await request('destroy');
   });
 
   afterEach(() => {
@@ -225,5 +233,113 @@ describe('video receive transform — keyframe requests after a drop', () => {
     const t = attachTransform({direction: 'recv', kind: 'video'}, false);
     await t.push(garbage());
     expect(t.forwarded).toHaveLength(0);
+  });
+});
+
+describe('e2e media transform — fails closed', () => {
+  const FC_ALICE_ID = BigInt(94001);
+  const FC_BOB_ID = BigInt(94002);
+  const FC_ALICE_SEED = new Uint8Array(32).fill(0xa1);
+  const MAPPED_SSRC = 0x11223344;
+  const UNMAPPED_SSRC = 0x55667788;
+
+  interface PumpResult {
+    forwarded: boolean;
+    bytes?: Uint8Array;
+  }
+
+  async function pump(
+    direction: 'send' | 'recv',
+    bytes: Uint8Array,
+    ssrc: number | null | undefined
+  ): Promise<PumpResult> {
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    const frame: any = {data: buffer};
+    if(ssrc !== null) {
+      frame.getMetadata = () => (ssrc === undefined ? {} : {synchronizationSource: ssrc});
+    }
+
+    const result: PumpResult = {forwarded: false};
+    let settle: () => void;
+    const finished = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+
+    const readable = new ReadableStream({
+      start(controller) {
+        controller.enqueue(frame);
+        controller.close();
+      }
+    });
+    const writable = new WritableStream({
+      write(outFrame: any) {
+        result.forwarded = true;
+        result.bytes = new Uint8Array(outFrame.data);
+      },
+      close: () => settle(),
+      abort: () => settle()
+    });
+
+    (self as any).onrtctransform({
+      transformer: {readable, writable, options: {direction, channelId: 0, kind: 'audio'}}
+    });
+
+    await finished;
+    return result;
+  }
+
+  beforeAll(async() => {
+    await ensureCryptoReady();
+
+    const aliceKey = PrivateKey.fromSeed(FC_ALICE_SEED);
+    const zeroBlock = localToServer(await E2eCall.createZeroBlock(aliceKey, {
+      participants: [{
+        userId: FC_ALICE_ID,
+        publicKey: aliceKey.publicKeyBytes,
+        canAddUsers: true,
+        canRemoveUsers: true,
+        version: 0
+      }],
+      externalPermissions: PERM_ADD_USERS | PERM_REMOVE_USERS
+    }));
+
+    await request('init', {userId: FC_ALICE_ID, privateSeed: FC_ALICE_SEED.slice(), lastBlockServer: zeroBlock});
+    await request('setSsrcUsers', {entries: [[MAPPED_SSRC, FC_BOB_ID]]});
+  });
+
+  it('drops an inbound frame on an SSRC the participant map does not know', async() => {
+    const {forwarded} = await pump('recv', new Uint8Array([0x78, 0x9c, 0x01, 0x02]), UNMAPPED_SSRC);
+    expect(forwarded).toBe(false);
+  });
+
+  it('drops an inbound frame that fails to decrypt on a known SSRC', async() => {
+    const {forwarded} = await pump('recv', new Uint8Array(64).fill(0x41), MAPPED_SSRC);
+    expect(forwarded).toBe(false);
+  });
+
+  it('drops an inbound frame whose metadata carries no SSRC', async() => {
+    const {forwarded} = await pump('recv', new Uint8Array([1, 2, 3, 4]), undefined);
+    expect(forwarded).toBe(false);
+  });
+
+  it('drops an inbound frame with no metadata at all', async() => {
+    const {forwarded} = await pump('recv', new Uint8Array([1, 2, 3, 4]), null);
+    expect(forwarded).toBe(false);
+  });
+
+  it('encrypts an outbound frame rather than passing the plaintext through', async() => {
+    const plaintext = new Uint8Array([9, 8, 7, 6, 5]);
+    const {forwarded, bytes} = await pump('send', plaintext, null);
+    expect(forwarded).toBe(true);
+    expect(Array.from(bytes!)).not.toEqual(Array.from(plaintext));
+    expect(bytes!.length).toBeGreaterThan(plaintext.length);
+  });
+
+  it('drops frames in BOTH directions once the call is gone', async() => {
+    await request('destroy');
+
+    expect((await pump('recv', new Uint8Array([1, 2, 3, 4]), MAPPED_SSRC)).forwarded).toBe(false);
+    expect((await pump('send', new Uint8Array([1, 2, 3, 4]), null)).forwarded).toBe(false);
   });
 });

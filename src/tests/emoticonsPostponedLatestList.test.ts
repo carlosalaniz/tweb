@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import EventListenerBase from '@helpers/eventListenerBase';
 import noop from '@helpers/noop';

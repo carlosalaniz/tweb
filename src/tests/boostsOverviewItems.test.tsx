@@ -1,7 +1,32 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
+const stub = vi.hoisted(() => () => ({default: {}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
+vi.mock('@components/section', stub);
+vi.mock('@components/sliderTab', () => ({SliderSuperTabEventable: class {}}));
+vi.mock('@components/rowTsx', stub);
+vi.mock('@components/avatarNew', () => ({avatarNew: vi.fn(), AvatarNew: vi.fn()}));
+vi.mock('@components/limit', stub);
+vi.mock('@components/sidebarRight/tabs/statistics', () => ({
+  LoadableList: vi.fn(),
+  StatisticsOverviewItems: vi.fn(),
+  createLoadableList: vi.fn(),
+  MoreButton: vi.fn(),
+  makeAbsStats: (value: number) => ({current: value, previous: 0})
+}));
+vi.mock('@components/popups/boostsViaGifts', () => ({default: vi.fn(), BoostsBadge: vi.fn()}));
+vi.mock('@components/button', stub);
+vi.mock('@components/sidebarLeft/tabs/inviteLink', () => ({InviteLink: vi.fn()}));
+vi.mock('@components/horizontalMenu', () => ({horizontalMenu: vi.fn()}));
+vi.mock('@components/wrappers/peerTitle', stub);
+vi.mock('@components/icon', stub);
+vi.mock('@components/popups/giftLink', stub);
+vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+vi.mock('@components/popups/payment', () => ({createPaymentPopup: vi.fn()}));
+vi.mock('@components/popups/boost', stub);
+vi.mock('@components/tabs', stub);
 
 let getBoostsOverviewItems: typeof import('@components/sidebarRight/tabs/boosts')['getBoostsOverviewItems'];
 beforeAll(async() => {

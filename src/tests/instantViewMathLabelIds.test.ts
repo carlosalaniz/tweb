@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {hydrateInlineMath, renderLatexInto} from '@components/instantViewMath';
 import {getMiddleware} from '@helpers/middleware';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import deferred from '@/tests/helpers/deferred';

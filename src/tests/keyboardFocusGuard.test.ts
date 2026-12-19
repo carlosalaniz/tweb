@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {expect, it} from 'vitest';
 import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
 

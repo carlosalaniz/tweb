@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import type {AvailableEffect} from '@layer';
 import type {Middleware} from '@helpers/middleware';

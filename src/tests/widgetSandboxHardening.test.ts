@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -9,11 +10,10 @@ import {createGlue} from 'widget-sandbox/host/glue';
 import {LIMIT_DEFAULTS} from 'widget-sandbox/shared/protocol';
 import {layoutBudget, mayAllGrid, mayDisplayGrid, widenSelector} from 'widget-sandbox/shared/layout-policy';
 import isCollected from '@/tests/helpers/collectGarbage';
-import {loadShim, shimHost} from '@/tests/helpers/widgetSandboxShim';
+import {loadShim, shimHost, skeletonValidator} from '@/tests/helpers/widgetSandboxShim';
 import {ID, limitMessages, renderWidget, type Posted} from '@/tests/helpers/widgetSandboxRenderer';
 import bytesFromWordss from '@helpers/bytes/bytesFromWordss';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
-import {skeletonValidator} from '@/tests/helpers/widgetSandboxDepth';
 import {WIDGET_FIXTURES, widgetFixtureFiles} from '@/tests/helpers/widgetFixtures';
 import {pngBytes, pngHeader} from '@/tests/fixtures/png';
 

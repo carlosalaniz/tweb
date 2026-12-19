@@ -1,4 +1,5 @@
 const proxy = vi.hoisted(() => ({serviceMessagePort: undefined as object}));
+import '@/tests/mocks/downloadStorage';
 vi.mock('@lib/apiManagerProxy', () => ({
   default: {
     getCacheContext: () => ({downloaded: 0, type: '', url: ''}),

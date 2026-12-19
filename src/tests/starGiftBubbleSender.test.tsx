@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';

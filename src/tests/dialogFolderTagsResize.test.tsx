@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createRoot, createSignal} from 'solid-js';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {getMiddleware} from '@helpers/middleware';

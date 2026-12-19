@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import {SEND_PAID_REACTION_ANONYMOUS_PEER_ID, SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import type {Message} from '@layer';

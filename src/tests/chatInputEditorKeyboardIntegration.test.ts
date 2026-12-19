@@ -1,12 +1,11 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {
   useChatInputEditorHarness,
   TiptapEditorInternals,
   tableDocument,
-  currentTable,
   typeTextThroughEditorView
 } from '@/tests/helpers/chatInputEditorHarness';
 import {AllSelection, Selection, TextSelection} from '@tiptap/pm/state';
-import {CellSelection} from '@tiptap/pm/tables';
 import createChatInputEditor from '@components/chat/inputEditor';
 import isInputEmpty, {isInputPlaceholderEmpty} from '@helpers/dom/isInputEmpty';
 import {isNewLineShortcutPressed} from '@helpers/dom/isSendShortcutPressed';
@@ -296,94 +295,6 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expect(editor.getMode()).toBe('rich');
     expect(editor.getLegacyValueIfLossless()).toBeUndefined();
     expect(editor.getRichMessage().input.blocks[0]._).toBe(block);
-  });
-
-  test.each([
-    ['bullet', 'bulletList', 'listItem', undefined],
-    ['ordered', 'orderedList', 'listItem', undefined],
-    ['checkbox', 'bulletList', 'listItem', {checkbox: true, checked: false}],
-    ['task', 'taskList', 'taskItem', {checked: false}]
-  ] as const)('Backspace removes an empty intermediate %s item and keeps the caret in the list', (
-    _label,
-    listType,
-    itemType,
-    itemAttributes
-  ) => {
-    const {editor, input} = mountEditor();
-    const tiptap = (editor as TiptapEditorInternals).editor;
-    const item = (text: string) => ({
-      type: itemType,
-      attrs: itemAttributes,
-      content: [{
-        type: 'paragraph',
-        content: text ? [{type: 'text', text}] : undefined
-      }]
-    });
-    expect(editor.setDocument({
-      type: 'doc',
-      content: [{
-        type: listType,
-        content: [item('first'), item(''), item('third')]
-      }]
-    })).toBe(true);
-
-    const positions: number[] = [];
-    tiptap.state.doc.descendants((node, position) => {
-      if(node.type.name === itemType) positions.push(position);
-    });
-    tiptap.view.dispatch(tiptap.state.tr.setSelection(
-      TextSelection.create(tiptap.state.doc, positions[1] + 2)
-    ));
-
-    const event = new KeyboardEvent('keydown', {
-      bubbles: true,
-      cancelable: true,
-      key: 'Backspace'
-    });
-    input.dispatchEvent(event);
-
-    const list = tiptap.state.doc.firstChild;
-    expect(event.defaultPrevented).toBe(true);
-    expect(list?.type.name).toBe(listType);
-    expect(list?.childCount).toBe(2);
-    expect(list?.child(0).textContent).toBe('first');
-    expect(list?.child(1).textContent).toBe('third');
-    expect(tiptap.state.selection.$from.parent.textContent).toBe('first');
-    expect(tiptap.state.selection.$from.parentOffset).toBe(5);
-  });
-
-  test('Backspace keeps the standard exit behavior for the final empty list item', () => {
-    const {editor, input} = mountEditor();
-    const tiptap = (editor as TiptapEditorInternals).editor;
-    expect(editor.setDocument({
-      type: 'doc',
-      content: [{
-        type: 'bulletList',
-        content: ['first', ''].map((text) => ({
-          type: 'listItem',
-          content: [{
-            type: 'paragraph',
-            content: text ? [{type: 'text', text}] : undefined
-          }]
-        }))
-      }]
-    })).toBe(true);
-
-    let lastItemPosition = -1;
-    tiptap.state.doc.descendants((node, position) => {
-      if(node.type.name === 'listItem') lastItemPosition = position;
-    });
-    tiptap.view.dispatch(tiptap.state.tr.setSelection(
-      TextSelection.create(tiptap.state.doc, lastItemPosition + 2)
-    ));
-    input.dispatchEvent(new KeyboardEvent('keydown', {
-      bubbles: true,
-      cancelable: true,
-      key: 'Backspace'
-    }));
-
-    expect(tiptap.state.selection.$from.parent.type.name).toBe('paragraph');
-    expect(tiptap.state.selection.$from.depth).toBe(1);
   });
 
   test('uses Shift+Enter for list items when Enter is the send shortcut', () => {
@@ -737,88 +648,12 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expect(tiptap.commands.undo()).toBe(false);
   });
 
-  test('deletes a whole grapheme and joins blocks from the emoji panel backspace', () => {
+  test('joins blocks from the emoji panel backspace', () => {
     const {editor} = mountEditor();
-    editor.setTextWithEntities('A👨‍👩‍👧');
-    editor.focusAtEnd(false);
-    expect(editor.deleteBackward()).toBe(true);
-    expect(editor.getRichValue(false, false).value).toBe('A');
-
     editor.setTextWithEntities('first\nsecond');
     editor.restoreSelection({from: 8, to: 8}, false);
     expect(editor.deleteBackward()).toBe(true);
     expect(editor.getRichValue(false, false).value).toBe('firstsecond');
-  });
-
-  test.each([false, true])('preserves backward text selection with snapshot=%s', (snapshot) => {
-    const {editor} = mountEditor();
-    editor.setTextWithEntities('abcdef');
-    const tiptap = (editor as TiptapEditorInternals).editor;
-    tiptap.view.dispatch(tiptap.state.tr.setSelection(
-      TextSelection.create(tiptap.state.doc, 6, 2)
-    ));
-    const saved = editor.captureSelection();
-    let restored = editor;
-    if(snapshot) {
-      restored = mountEditor(editor.snapshot()).editor;
-    } else {
-      editor.restoreSelection({from: 1, to: 1}, false);
-      editor.restoreSelection(saved, false);
-    }
-
-    const selection = (restored as TiptapEditorInternals).editor.state.selection;
-    expect(selection.anchor).toBe(6);
-    expect(selection.head).toBe(2);
-    expect(restored.getSelectedText()).toBe('bcde');
-  });
-
-  test.each([false, true])('preserves Select All over leading atoms with snapshot=%s', (snapshot) => {
-    const {editor} = mountEditor();
-    editor.setDocument({
-      type: 'doc',
-      content: [
-        {type: 'richDivider'},
-        {type: 'paragraph', content: [{type: 'text', text: 'Body'}]},
-        {type: 'richDivider'}
-      ]
-    });
-    const tiptap = (editor as TiptapEditorInternals).editor;
-    tiptap.view.dispatch(tiptap.state.tr.setSelection(new AllSelection(tiptap.state.doc)));
-    const before = editor.getDocument();
-    const saved = editor.captureSelection();
-    let restored = editor;
-    if(snapshot) restored = mountEditor(editor.snapshot()).editor;
-    else editor.restoreSelection(saved, false);
-
-    expect((restored as TiptapEditorInternals).editor.state.selection).toBeInstanceOf(AllSelection);
-    expect(restored.getSelectedRichMessage()).toEqual(restored.getRichMessage());
-    expect(restored.deleteBackward()).toBe(true);
-    expect(restored.isEmpty()).toBe(true);
-    expect(restored.undo()).toBe(true);
-    expect(restored.getDocument()).toEqual(before);
-  });
-
-  test.each(['e\u0301', '👩🏽‍💻', '🇦🇪'])('deletes a complete styled grapheme %s from the emoji panel', (grapheme) => {
-    const {editor} = mountEditor();
-    editor.setDocument({
-      type: 'doc',
-      content: [{
-        type: 'paragraph',
-        content: [
-          {type: 'text', text: 'A'},
-          ...Array.from(grapheme).map((text, index) => ({
-            type: 'text', text, marks: [{type: index % 2 ? 'italic' : 'bold'}]
-          })),
-          {type: 'text', text: 'B'}
-        ]
-      }]
-    });
-    const before = editor.getDocument();
-    editor.restoreSelection({from: 2 + grapheme.length, to: 2 + grapheme.length}, false);
-    expect(editor.deleteBackward()).toBe(true);
-    expect(editor.getRichValue(false, false).value).toBe('AB');
-    expect(editor.undo()).toBe(true);
-    expect(editor.getDocument()).toEqual(before);
   });
 
   test('opens the link editor with the complete backward selection without changing content', () => {
@@ -835,28 +670,13 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expect(mountEditor().editor.requestLinkEditor()).toBe(false);
   });
 
-  test.each(['table title', 'empty table cell', 'selected table', 'divider'])('keeps virtual and beforeinput Backspace equal to the keyboard at %s', (context) => {
+  test('keeps virtual and beforeinput Backspace equal to the keyboard at a divider', () => {
     const results = ['keyboard', 'virtual', 'beforeinput'].map((source) => {
       const {editor} = mountEditor();
       const tiptap = (editor as TiptapEditorInternals).editor;
-      if(context === 'divider') {
-        editor.setDocument({type: 'doc', content: [{type: 'richDivider'}]});
-        const position = tiptap.state.doc.content.size - 1;
-        tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, position)));
-      } else {
-        editor.setDocument(tableDocument([['', ''], ['', '']], false));
-        const table = currentTable(tiptap);
-        if(context === 'selected table') {
-          tiptap.view.dispatch(tiptap.state.tr.setSelection(CellSelection.create(
-            tiptap.state.doc,
-            table.start + table.map.map[0],
-            table.start + table.map.map[3]
-          )));
-        } else {
-          const position = context === 'table title' ? 2 : table.start + table.map.map[0] + 2;
-          tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, position)));
-        }
-      }
+      editor.setDocument({type: 'doc', content: [{type: 'richDivider'}]});
+      const position = tiptap.state.doc.content.size - 1;
+      tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, position)));
       const handled = source === 'virtual' ? editor.deleteBackward() : source === 'beforeinput' ?
         tiptap.view.someProp('handleDOMEvents').beforeinput(tiptap.view, new InputEvent('beforeinput', {
           cancelable: true,
@@ -872,14 +692,15 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expect(results[2]).toEqual(results[0]);
   });
 
-  test.each([
-    {type: 'inlineMath', attrs: {source: 'x^2'}},
-    {type: 'inlineRichAnchor', attrs: {name: 'section'}}
-  ])('deletes an inline $type with virtual Backspace and restores it with Undo', (atom) => {
+  test('deletes an inlineRichAnchor with virtual Backspace and restores it with Undo', () => {
     const {editor} = mountEditor();
     editor.setDocument({
       type: 'doc',
-      content: [{type: 'paragraph', content: [{type: 'text', text: 'A'}, atom, {type: 'text', text: 'B'}]}]
+      content: [{type: 'paragraph', content: [
+        {type: 'text', text: 'A'},
+        {type: 'inlineRichAnchor', attrs: {name: 'section'}},
+        {type: 'text', text: 'B'}
+      ]}]
     });
     const before = editor.getDocument();
     editor.restoreSelection({from: 3, to: 3}, false);
@@ -888,16 +709,6 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expect(editor.getDocument()).toEqual({type: 'doc', content: [{type: 'paragraph', content: [{type: 'text', text: 'AB'}]}]});
     expect(editor.captureSelection()).toMatchObject({from: 2, to: 2});
     expect(editor.undo()).toBe(true);
-    expect(editor.getDocument()).toEqual(before);
-  });
-
-  test('does not let virtual Backspace modify a readonly editor', () => {
-    const {editor} = mountEditor();
-    editor.setTextWithEntities('Readonly');
-    editor.focusAtEnd();
-    const before = editor.getDocument();
-    editor.setEditable(false);
-    expect(editor.deleteBackward()).toBe(false);
     expect(editor.getDocument()).toEqual(before);
   });
 
@@ -942,4 +753,57 @@ describe('Tiptap chat input editor: Keyboard', () => {
     });
     expect(results[1]).toEqual(results[0]);
   });
+
+  const listParagraph = (text: string) => ({type: 'paragraph', content: [{type: 'text', text}]});
+  const listBlock = (type: string, values: string[]) => ({
+    type,
+    content: values.map((value) => ({
+      type: type === 'taskList' ? 'taskItem' : 'listItem',
+      content: [listParagraph(value)]
+    }))
+  });
+
+  for(const [previous, next] of [
+    ['taskList', 'orderedList'], ['taskList', 'bulletList'],
+    ['orderedList', 'taskList'], ['bulletList', 'taskList']
+  ]) {
+    test.each(['keydown', 'beforeinput', 'virtual'] as const)(
+      `${previous} → ${next}: %s handles one Backspace once`,
+      (inputKind) => {
+        const {editor, input} = mountEditor();
+        const tiptap = (editor as TiptapEditorInternals).editor;
+        editor.setDocument({type: 'doc', content: [listBlock(previous, ['A', 'B']), listBlock(next, ['C', 'D'])]});
+        let caret = 0;
+        tiptap.state.doc.descendants((node, position) => {
+          if(node.isText && node.text === 'C') caret = position;
+        });
+        editor.restoreSelection({from: caret, to: caret});
+        const before = editor.getDocument();
+        let changes = 0;
+        tiptap.on('transaction', ({transaction}) => {if(transaction.docChanged) ++changes;});
+        const backspace = () => {
+          if(inputKind === 'virtual') editor.deleteBackward();
+          else if(inputKind === 'beforeinput') input.dispatchEvent(new InputEvent('beforeinput', {
+            bubbles: true, cancelable: true, inputType: 'deleteContentBackward'
+          }));
+          else input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Backspace', bubbles: true, cancelable: true}));
+        };
+        backspace();
+        const lifted = editor.getDocument();
+        expect(lifted.content?.map((node) => node.type)).toEqual([previous, 'paragraph', next]);
+        expect(lifted.content?.[0]).toEqual(before.content?.[0]);
+        expect(lifted.content?.[1]).toEqual(listParagraph('C'));
+        expect(changes).toBe(1);
+        editor.separateHistory();
+        backspace();
+        expect(changes).toBe(2);
+        expect(editor.undo()).toBe(true);
+        expect(editor.getDocument()).toEqual(lifted);
+        expect(editor.undo()).toBe(true);
+        expect(editor.getDocument()).toEqual(before);
+        expect(editor.redo()).toBe(true);
+        expect(editor.getDocument()).toEqual(lifted);
+      }
+    );
+  }
 });

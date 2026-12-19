@@ -1,4 +1,5 @@
-import '@/tests/mocks/chatInputIntegrationUi';
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/appImManagerUi';
 import '@helpers/peerIdPolyfill';
 import {AppImManager} from '@lib/appImManager';
 

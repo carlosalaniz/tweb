@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';

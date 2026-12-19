@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const fakes = vi.hoisted(() => ({
   apiManagerProxy: {
     invoke: vi.fn(async(..._args: any[]): Promise<any> => undefined),

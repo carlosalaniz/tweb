@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test, vi} from 'vitest';
 import openSettingsTab, {showSettingsTab} from '@components/openSettingsTab';
 import {openSectionTab} from '@lib/settingsSearch/openers';

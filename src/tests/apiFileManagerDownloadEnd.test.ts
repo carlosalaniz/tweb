@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import readBlobAsUint8Array from '@helpers/blob/readBlobAsUint8Array';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {batch, createEffect, createSignal, onCleanup, onMount} from 'solid-js';
 import type {JSX} from 'solid-js';
 import type {Message, RichMessage, TextWithEntities} from '@layer';

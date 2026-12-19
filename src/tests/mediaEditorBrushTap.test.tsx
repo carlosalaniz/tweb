@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createMutable} from 'solid-js/store';
 import {expect, test, vi} from 'vitest';
 

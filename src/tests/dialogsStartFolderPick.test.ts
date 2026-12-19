@@ -1,11 +1,90 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/workersAndSidebars';
+import '@helpers/peerIdPolyfill';
 import canOpenFolder from '@lib/canOpenFolder';
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import deferredPromise from '@helpers/cancellablePromise';
 import {getMiddleware} from '@helpers/middleware';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE} from '@appManagers/constants';
 import {LIST_HELD_CLASS} from '@lib/bootSnapshot/pageMarks';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import pause from '@helpers/schedulers/pause';
+import rootScope from '@lib/rootScope';
+import useFolders from '@stores/folders';
+import * as accounts from '@lib/accounts/getCurrentAccount';
+
+vi.mock('@lib/rootScope', () => ({
+  default: {
+    myId: 0,
+    premium: false,
+    managers: new Proxy({}, {get: () => ({})}),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+    dispatchEventSingle: vi.fn()
+  }
+}));
+vi.mock('@components/popups/indexTsx', () => ({default: {}}));
+vi.mock('@components/dialogsContextMenu', () => ({default: class {}}));
+vi.mock('@components/dialogsSelection', () => ({default: class {}}));
+vi.mock('@components/dotRenderer', () => ({default: {}}));
+import {horizontalMenuObjArgs} from '@components/horizontalMenu';
+vi.mock('@components/scrollable', () => ({default: class {}}));
+vi.mock('@components/scrollable2', () => ({default: {}}));
+vi.mock('@lib/appImManager', () => ({default: {}, AppImManager: class {}}));
+vi.mock('@components/button', () => ({default: vi.fn()}));
+vi.mock('@components/singleTransition', () => ({default: vi.fn()}));
+vi.mock('@components/peerTitle', () => ({changeTitleEmojiColor: vi.fn()}));
+vi.mock('@lib/lottie/lottieLoader', () => ({default: {}}));
+vi.mock('@lib/warmFirstInteractions', () => ({default: vi.fn()}));
+vi.mock('@components/wrappers/photo', () => ({default: vi.fn()}));
+vi.mock('@components/solidJsTabs/tabs', () => ({AppEditFolderTab: class {}, AppChatFoldersTab: class {}}));
+vi.mock('@components/connectionStatus', () => ({default: class {}}));
+vi.mock('@components/sidebarLeft/chatlistContacts', () => ({}));
+vi.mock('@components/sendingStatus', () => ({}));
+vi.mock('@components/appNavigationController', () => ({default: {removeItem: vi.fn(), pushItem: vi.fn(), spliceItems: vi.fn()}}));
+vi.mock('@components/appMediaPlaybackController', () => ({default: {}}));
+vi.mock('@components/wrappers/dialogSubtitle', () => ({default: vi.fn()}));
+vi.mock('@components/wrappers/messageForReply', () => ({default: vi.fn()}));
+vi.mock('@components/wrappers/messageForReplyContent', () => ({default: vi.fn()}));
+vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn()}));
+vi.mock('@components/wrappers/stickerEmoji', () => ({default: vi.fn()}));
+vi.mock('@lib/appDownloadManager', () => ({default: {}}));
+vi.mock('@lib/calls/groupCallsController', () => ({default: {}}));
+vi.mock('@lib/calls/callsController', () => ({default: {}}));
+vi.mock('@lib/calls/conferenceInvitesController', () => ({default: {}}));
+vi.mock('@lib/calls/rtmpCallsController', () => ({default: {}}));
+vi.mock('@components/sidebarRight/tabs/sharedMediaTab', () => ({default: class {}}));
+vi.mock('@components/popups/sharedFolderInvite', () => ({default: vi.fn()}));
+vi.mock('@components/popups/chatPreview', () => ({default: vi.fn(), chatPreviewAnchorFromDialogRow: vi.fn()}));
+vi.mock('@components/popups/limit', () => ({default: vi.fn()}));
+vi.mock('@components/stories/list', () => ({default: class {}}));
+vi.mock('@components/icon', () => ({default: vi.fn()}));
+vi.mock('@helpers/dom/createFolderContextMenu', () => ({default: vi.fn()}));
+vi.mock('@components/wrappers/mediaSpoiler', () => ({default: vi.fn()}));
+vi.mock('@components/sidebarLeft/pendingSuggestion', () => ({}));
+vi.mock('@components/sidebarLeft/newAuthorization', () => ({}));
+vi.mock('@components/sidebarLeft/unreadOnlyBar', () => ({}));
+vi.mock('@components/autonomousDialogList/dialogs', () => ({AutonomousDialogList: class {}}));
+vi.mock('@components/autonomousDialogList/base', () => ({setDialogTyping: vi.fn()}));
+vi.mock('@components/forumTab/forumTab', () => ({ForumTab: class {}}));
+vi.mock('@components/forumTab/findForumTabByPeerId', () => ({default: vi.fn()}));
+vi.mock('@components/forumTab/fillRegister', () => ({fillForumTabRegister: vi.fn()}));
+vi.mock('@components/lazyLoadQueue', () => ({default: class {}}));
+vi.mock('@components/archiveDialog', () => ({default: class {}, archiveDialogTagName: 'div'}));
+vi.mock('@components/archiveDialogContextMenu', () => ({createArchiveDialogContextMenu: vi.fn()}));
+vi.mock('@components/foldersTabs', () => ({default: vi.fn()}));
+vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
+vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+vi.mock('@components/sidebarLeft/chatlistTopNotification', () => ({renderChatlistTopNotification: vi.fn()}));
+vi.mock('@components/dialogElement', () => ({
+  DialogElement: class {},
+  setPromiseMiddleware: () => ({deferred: {resolve: vi.fn(), reject: vi.fn()}, middleware: <T>(p: T) => p})
+}));
+vi.mock('@lib/langPack', () => ({default: {format: (k: string) => k}, i18n: (k: string) => document.createTextNode(k), _i18n: vi.fn()}));
+
+import appDialogsManager from '@lib/appDialogsManager';
+
+const AppDialogsManager = appDialogsManager.constructor as any;
 
 describe('opening a chat folder', () => {
   const setup = () => ({
@@ -40,13 +119,6 @@ describe('opening a chat folder', () => {
 });
 
 describe('the start\'s pick of the first folder, declined', () => {
-  let AppDialogsManager: any;
-
-  beforeAll(async() => {
-    await loadChatBubbles();
-    AppDialogsManager = (await import('@lib/appDialogsManager')).default.constructor;
-  }, LOAD_CHAT_BUBBLES_TIMEOUT);
-
   const setup = () => {
     const shown = deferredPromise<void>();
     const container = document.createElement('div');
@@ -91,17 +163,6 @@ describe('the start\'s pick of the first folder, declined', () => {
 });
 
 describe('the start\'s pick of the first folder, let through after the folders came', () => {
-  let AppDialogsManager: any;
-  let rootScope: any;
-  let useFolders: typeof import('@stores/folders').default;
-
-  beforeAll(async() => {
-    await loadChatBubbles();
-    AppDialogsManager = (await import('@lib/appDialogsManager')).default.constructor;
-    rootScope = (await import('@lib/rootScope')).default;
-    useFolders = (await import('@stores/folders')).default;
-  }, LOAD_CHAT_BUBBLES_TIMEOUT);
-
   const CUSTOM_FOLDER_ID = 5;
   let managersBefore: any;
   beforeEach(() => {
@@ -111,7 +172,7 @@ describe('the start\'s pick of the first folder, let through after the folders c
         getFolderUnreadCount: async() => ({unreadUnmutedCount: 0, unreadCount: 0, unreadMentionsCount: 0}),
         getFolderDialogsCount: async() => 0
       }
-    };
+    } as any;
   });
 
   afterEach(() => {
@@ -162,15 +223,6 @@ describe('the start\'s pick of the first folder, let through after the folders c
 });
 
 describe('the start\'s pick of the first folder, let through late', () => {
-  let AppDialogsManager: any;
-  let accounts: typeof import('@lib/accounts/getCurrentAccount');
-
-  beforeAll(async() => {
-    await loadChatBubbles();
-    AppDialogsManager = (await import('@lib/appDialogsManager')).default.constructor;
-    accounts = await import('@lib/accounts/getCurrentAccount');
-  }, LOAD_CHAT_BUBBLES_TIMEOUT);
-
   afterEach(() => {
     accounts.setAccountSwitchingTo(undefined);
   });
@@ -241,15 +293,6 @@ describe('the start\'s pick of the first folder, let through late', () => {
 });
 
 describe('a start replaced while its folders were read', () => {
-  let AppDialogsManager: any;
-  let useFolders: typeof import('@stores/folders').default;
-
-  beforeAll(async() => {
-    await loadChatBubbles();
-    AppDialogsManager = (await import('@lib/appDialogsManager')).default.constructor;
-    useFolders = (await import('@stores/folders')).default;
-  }, LOAD_CHAT_BUBBLES_TIMEOUT);
-
   test('adds nothing of what it read', async() => {
     const reads: ReturnType<typeof deferredPromise<any[]>>[] = [];
     const xd = () => ({clear: vi.fn(), placeholderUntilShown: vi.fn()});
@@ -300,17 +343,6 @@ describe('a start replaced while its folders were read', () => {
 });
 
 describe('the start\'s first folder removed before its tab came', () => {
-  let AppDialogsManager: any;
-  let rootScope: any;
-  let useFolders: typeof import('@stores/folders').default;
-
-  beforeAll(async() => {
-    await loadChatBubbles();
-    AppDialogsManager = (await import('@lib/appDialogsManager')).default.constructor;
-    rootScope = (await import('@lib/rootScope')).default;
-    useFolders = (await import('@stores/folders')).default;
-  }, LOAD_CHAT_BUBBLES_TIMEOUT);
-
   const CUSTOM_FOLDER_ID = 5;
   let managersBefore: any;
   beforeEach(() => {
@@ -320,7 +352,7 @@ describe('the start\'s first folder removed before its tab came', () => {
         getFolderUnreadCount: async() => ({unreadUnmutedCount: 0, unreadCount: 0, unreadMentionsCount: 0}),
         getFolderDialogsCount: async() => 0
       }
-    };
+    } as any;
   });
 
   afterEach(() => {
@@ -381,19 +413,6 @@ describe('the start\'s first folder removed before its tab came', () => {
 });
 
 describe('the start again, with the first folder\'s tab marked already', () => {
-  let AppDialogsManager: any;
-  let rootScope: any;
-  let useFolders: typeof import('@stores/folders').default;
-  let horizontalMenuObjArgs: typeof import('@components/horizontalMenu').horizontalMenuObjArgs;
-
-  beforeAll(async() => {
-    await loadChatBubbles();
-    AppDialogsManager = (await import('@lib/appDialogsManager')).default.constructor;
-    rootScope = (await import('@lib/rootScope')).default;
-    useFolders = (await import('@stores/folders')).default;
-    horizontalMenuObjArgs = (await import('@components/horizontalMenu')).horizontalMenuObjArgs;
-  }, LOAD_CHAT_BUBBLES_TIMEOUT);
-
   const CUSTOM_FOLDER_ID = 5;
   let managersBefore: any;
   beforeEach(() => {
@@ -403,7 +422,7 @@ describe('the start again, with the first folder\'s tab marked already', () => {
         getFolderUnreadCount: async() => ({unreadUnmutedCount: 0, unreadCount: 0, unreadMentionsCount: 0}),
         getFolderDialogsCount: async() => 0
       }
-    };
+    } as any;
   });
 
   afterEach(() => {
@@ -466,19 +485,6 @@ describe('the start again, with the first folder\'s tab marked already', () => {
 });
 
 describe('the start\'s pick of the folder the server put before All, let through late', () => {
-  let AppDialogsManager: any;
-  let rootScope: any;
-  let useFolders: typeof import('@stores/folders').default;
-  let accounts: typeof import('@lib/accounts/getCurrentAccount');
-
-  beforeAll(async() => {
-    await loadChatBubbles();
-    AppDialogsManager = (await import('@lib/appDialogsManager')).default.constructor;
-    rootScope = (await import('@lib/rootScope')).default;
-    useFolders = (await import('@stores/folders')).default;
-    accounts = await import('@lib/accounts/getCurrentAccount');
-  }, LOAD_CHAT_BUBBLES_TIMEOUT);
-
   const CUSTOM_FOLDER_ID = 5;
   let managersBefore: any;
   beforeEach(() => {
@@ -488,7 +494,7 @@ describe('the start\'s pick of the folder the server put before All, let through
         getFolderUnreadCount: async() => ({unreadUnmutedCount: 0, unreadCount: 0, unreadMentionsCount: 0}),
         getFolderDialogsCount: async() => 0
       }
-    };
+    } as any;
   });
 
   afterEach(() => {
@@ -558,5 +564,33 @@ describe('the start\'s pick of the folder the server put before All, let through
     expect(manager.setFilterIdAndChangeTab).not.toHaveBeenCalledWith(CUSTOM_FOLDER_ID);
     expect(manager.xds[CUSTOM_FOLDER_ID].clear).not.toHaveBeenCalled();
     expect(manager.filterId).toBe(FOLDER_ID_ALL);
+  });
+});
+
+describe('forum unread repaint', () => {
+  test('draws a forum again from its dialog as it is when its unread count arrives', async() => {
+    const peerId = -100 as PeerId;
+    const unreadAtFirst: any = {_: 'dialog', peerId, unread_count: 5, pFlags: {}};
+    const readSince: any = {_: 'dialog', peerId, unread_count: 0, pFlags: {}};
+    const forumCount = deferredPromise<{count: number, hasUnmuted: boolean}>();
+    const setUnreadMessagesN = vi.fn();
+    const manager = Object.assign(Object.create(AppDialogsManager.prototype), {
+      setUnreadMessagesN,
+      getLastMessageForDialog: async() => ({}),
+      managers: {
+        appNotificationsManager: {isPeerLocalMuted: async() => false},
+        dialogsStorage: {isDialogPinned: async() => false},
+        appMessagesManager: {isDialogUnread: async() => false, getDialogOnly: async() => readSince},
+        acknowledged: {dialogsStorage: {getForumUnreadCount: async() => ({cached: false, result: forumCount})}}
+      }
+    });
+
+    manager.setUnreadMessages({dialog: unreadAtFirst, dialogElement: {dom: {}}}).catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve));
+    forumCount.resolve({count: 0, hasUnmuted: false});
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(setUnreadMessagesN).toHaveBeenCalledOnce();
+    expect(setUnreadMessagesN.mock.calls[0][0].dialog).toBe(readSince);
   });
 });

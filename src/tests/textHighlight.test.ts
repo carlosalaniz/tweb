@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/helpers/cssHighlightMock';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 

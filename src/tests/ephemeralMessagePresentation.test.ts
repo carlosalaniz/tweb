@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it} from 'vitest';
 import {EPHEMERAL_MESSAGE_ID_OFFSET} from '@appManagers/constants';
 import isSameMessageSelectionGroup from '@components/chat/isSameMessageSelectionGroup';

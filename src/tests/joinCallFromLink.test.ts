@@ -1,5 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {toastNew} from '@/tests/mocks/toastSpy';
-import '@/tests/mocks/chatInputIntegrationUi';
+import '@/tests/mocks/appImManagerUi';
 
 const mocks = vi.hoisted(() => ({
   chooseGroupCallJoinAs: vi.fn(),

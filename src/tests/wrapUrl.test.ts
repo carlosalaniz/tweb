@@ -1,4 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
+import {makeTextUrlProbeBlock, renderTextUrlVerdict} from '@/tests/helpers/richLinkProbe';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 
 afterEach(() => {
@@ -187,5 +189,35 @@ describe('wrapUrl wallet links', () => {
   test('sends ton://transfer to the wallet', () => {
     vi.stubGlobal('ton_transfer', vi.fn());
     expect(wrapUrl('ton://transfer/UQA8RRt6mUoTcShtSDlxDvF1SX6Femu9dMCB-ZTK3uQ-aU_k?amount=1').onclick).toBe('ton_transfer');
+  });
+});
+
+describe('wrapUrl iv branch re-validates the decoded URL', () => {
+  const renderVerdict = (url: string, webpageId: string | number) => (
+    renderTextUrlVerdict(makeTextUrlProbeBlock(url, webpageId))
+  );
+
+  test('a safe textUrl carrying javascript: never reaches href', () => {
+    const verdict = renderVerdict('javascript:alert(document.domain)', '1');
+    expect(verdict.safe).toBe(true);
+    expect(verdict.href.startsWith('javascript:')).toBe(false);
+  });
+
+  test('a legitimate IV link is untouched', () => {
+    const verdict = renderVerdict('https://telegram.org/blog', '1');
+    expect(verdict.safe).toBe(true);
+    expect(verdict.href).toBe('https://telegram.org/blog');
+  });
+
+  test('webpage_id 0 keeps the link out of the iv branch entirely', () => {
+    const verdict = renderVerdict('javascript:alert(document.domain)', 0);
+    expect(verdict.safe).toBe(false);
+    expect(verdict.href.startsWith('javascript:')).toBe(false);
+  });
+
+  test('a stringified "0" webpage_id is not mistaken for a real webpage', () => {
+    const verdict = renderVerdict('javascript:alert(document.domain)', '0');
+    expect(verdict.safe).toBe(false);
+    expect(verdict.href.startsWith('javascript:')).toBe(false);
   });
 });

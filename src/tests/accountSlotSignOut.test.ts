@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {IDBFactory} from 'fake-indexeddb';
 import {getDatabaseState} from '@config/databases/state';
 import {announcePasscodeChange, PASSCODE_CHANGE_LOCK, SLOTS_SHIFT_LOCK, unversionedMainBroadcastChannelName, whileSlotsStay} from '@config/broadcastChannel';

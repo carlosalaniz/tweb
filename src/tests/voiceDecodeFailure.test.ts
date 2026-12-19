@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import ListenerSetter from '@helpers/listenerSetter';
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';

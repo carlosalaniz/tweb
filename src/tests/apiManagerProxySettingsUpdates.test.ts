@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import rootScope from '@lib/rootScope';
 import deferredPromise from '@helpers/cancellablePromise';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';

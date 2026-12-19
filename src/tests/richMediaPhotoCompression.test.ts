@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const scale = vi.hoisted(() => vi.fn());
 
 vi.mock('@environment/videoSupport', () => ({IS_MOV_SUPPORTED: false}));

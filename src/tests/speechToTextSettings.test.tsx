@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {delegateEvents, render} from 'solid-js/web';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import I18n from '@lib/langPack';

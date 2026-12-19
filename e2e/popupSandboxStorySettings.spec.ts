@@ -84,7 +84,6 @@ test('fits a narrow viewport with an accessible footer', async({page}) => {
   const box = await popup.locator('.popup-container').boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(375);
-  await page.screenshot({path: 'tmp/story-settings-mobile.png'});
 });
 
 test('shares the leading selection and media layout with the square selector', async({page}) => {

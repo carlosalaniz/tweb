@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import I18n from '@lib/langPack';
 import commonStateStorage from '@lib/commonStateStorage';

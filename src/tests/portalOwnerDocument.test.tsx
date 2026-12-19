@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {expect, it, vi} from 'vitest';
 import {Portal, render} from 'solid-js/web';
 

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import liteMode, {type AnimationLevel} from '@helpers/liteMode';
 import pause from '@helpers/schedulers/pause';

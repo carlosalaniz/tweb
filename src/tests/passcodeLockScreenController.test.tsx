@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const mocks = vi.hoisted(() => ({
   overlay: undefined as HTMLElement,
   screens: 0,

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 
 function makeQuote(state: 'is-truncated' | 'is-expanded') {

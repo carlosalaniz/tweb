@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {DICTATION_WORD, getRevealLength, MAX_REVEAL_LETTERS, QUICK_WORD, revealFieldText, revealPiece, textRevealStyles} from '@components/chat/textReveal';
 
 describe('revealFieldText: the letter work of a long text is bounded', () => {

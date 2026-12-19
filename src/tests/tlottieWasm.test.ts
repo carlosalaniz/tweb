@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createHash} from 'crypto';
 import {readdirSync, readFileSync} from 'fs';
 import {resolve} from 'path';

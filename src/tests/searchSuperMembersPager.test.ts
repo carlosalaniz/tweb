@@ -1,19 +1,27 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/appSearchSuperUi';
 import {describe, it, expect, vi} from 'vitest';
 import noop from '@helpers/noop';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-
 import '@helpers/peerIdPolyfill';
 
-stubBrowserGlobals();
-// * the app's modules ask the server for files while they load
-globalThis.fetch = (() => new Promise(() => {})) as any;
+const stub = vi.hoisted(() => () => ({default: {}}));
+vi.mock('@components/searchGroup', () => ({}));
+vi.mock('@components/lazyLoadQueue', stub);
+vi.mock('@components/searchWebPageRow', () => ({}));
+vi.mock('@components/wrappers/webPageDescription', stub);
+vi.mock('@components/wrappers/webPageTitle', stub);
+vi.mock('@components/wrappers/sentTime', stub);
+vi.mock('@lib/richTextProcessor/wrapRichText', stub);
+vi.mock('@lib/apiManagerProxy', stub);
+vi.mock('@lib/rootScope', stub);
+vi.mock('@lib/langPack', () => ({default: {}, i18n: noop, join: noop}));
+
+import AppSearchSuper from '@components/appSearchSuper';
 
 const CHAT_ID = 777;
 const PAGE = 200;
 
 async function loadTwoPages(options: {renderedRows: number, offsetBefore: number}) {
-  const {default: AppSearchSuper} = await import('@components/appSearchSuper');
-
   const itemsTab = document.createElement('div');
   const list = document.createElement('ul');
   for(let i = 0; i < options.renderedRows; ++i) list.append(document.createElement('li'));
@@ -51,5 +59,5 @@ describe('a channel members tab pages by what the server returned', () => {
   it('the next page starts after the participants already received, not after the rows drawn', async() => {
     const offsets = await loadTwoPages({renderedRows: 198, offsetBefore: 50});
     expect(offsets).toEqual([50, 50 + PAGE]);
-  }, 120000);
+  });
 });

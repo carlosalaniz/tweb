@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import type {SharedEmojiVideo as SharedEmojiVideoType, SyncedPlayer} from '@lib/customEmoji/renderer';
 import type CustomEmojiElement from '@lib/customEmoji/element';

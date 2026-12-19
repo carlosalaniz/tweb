@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, it, expect, vi} from 'vitest';
 import rootScope from '@lib/rootScope';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';

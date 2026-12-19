@@ -94,7 +94,7 @@ const allEngines = !!(process.env.POPUPS_ALL_ENGINES || process.env.CI);
 // The specs with a test of a minute or more: the story sweeps, the hot-update rerun, the receipts. Workers take the
 // tests in the order of their projects and then of the files, so in a project of their own, first, they start at
 // once instead of trailing the run by a minute after its short tests.
-const LONG = /popupSandbox(Rtl|HotRerun|StarsTransactions)?\.spec\.ts$/;
+const LONG = /popupSandbox(Rtl|HotRerun|StarsTransactions|WidgetsAttacks)?\.spec\.ts$/;
 
 export default defineConfig<{freshContext: boolean, modulesURL: string}>({
   testDir: './e2e',

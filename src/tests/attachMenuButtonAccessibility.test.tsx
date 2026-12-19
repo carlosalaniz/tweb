@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, it, vi} from 'vitest';
 
 vi.mock('@lib/langPack', () => ({default: {format: (key: string) => key}}));

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import '@/tests/helpers/a11yLayer';
 import pressKey from '@/tests/helpers/pressKey';

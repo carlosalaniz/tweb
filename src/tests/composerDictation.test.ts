@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {typeTextThroughEditorView} from '@/tests/helpers/chatInputEditorHarness';
 import {FakeTrack, installDeferredPunctuation, installFakeMicrophone, openDictationLanguageMenu, promptApi, useComposerDictation, type ComposerDictationMountOptions} from '@/tests/helpers/composerDictation';
 import {FakeSpeechRecognition, useFakeSpeechRecognition} from '@/tests/helpers/fakeSpeechRecognition';

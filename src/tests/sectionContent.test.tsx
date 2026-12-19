@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test} from 'vitest';
 import {createMemo, createRoot} from 'solid-js';
 import Section, {appendSectionContent} from '@components/section';

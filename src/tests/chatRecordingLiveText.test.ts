@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import {describe, expect, test, vi} from 'vitest';
 import ChatRecording from '@components/chat/recording/chatRecording';

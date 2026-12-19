@@ -1,32 +1,9 @@
-vi.hoisted(() => {
-  vi.stubGlobal('Worker', class Worker {});
-  vi.stubGlobal('IntersectionObserver', class IntersectionObserver {
-    public observe() {}
-    public unobserve() {}
-    public disconnect() {}
-  });
-  vi.stubGlobal('CSS', {supports: () => false});
-});
-
-// * what selection.ts pulls in and a page without the app cannot load (as chatSelectionInteraction.test.ts has it)
-vi.mock('@components/button', () => ({default: () => document.createElement('button')}));
-vi.mock('@components/buttonIcon', () => ({default: () => document.createElement('button')}));
-vi.mock('@components/checkboxField', () => ({default: class CheckboxField {}}));
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/chatSelectionUi';
 vi.mock('@components/popups/deleteMessages', () => ({default: class PopupDeleteMessages {}}));
-vi.mock('@components/popups/forward', () => ({default: vi.fn()}));
-vi.mock('@components/popups/reportAd', () => ({showSelectedMessagesReport: vi.fn()}));
 vi.mock('@components/singleTransition', () => ({default: vi.fn()}));
-vi.mock('@components/popups/sendNow', () => ({default: class PopupSendNow {}}));
-vi.mock('@components/appNavigationController', () => ({default: {pushItem: vi.fn(), removeByType: vi.fn()}}));
-vi.mock('@environment/touchSupport', () => ({default: false}));
-vi.mock('@lib/langPack', () => ({default: {format: (key: string) => key}, i18n: (key: string) => document.createTextNode(key), _i18n: vi.fn()}));
 vi.mock('@helpers/dom/clickEvent', () => ({attachClickEvent: vi.fn()}));
-vi.mock('@helpers/dom/attachContextMenuListener', () => ({attachContextMenuListener: vi.fn()}));
-vi.mock('@lib/appImManager', () => ({default: {}}));
 vi.mock('@components/popups', () => ({default: class PopupElement {}}));
-vi.mock('@environment/standalone', () => ({default: false}));
-vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
-vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/chat/controlPlate', () => ({default: () => document.createElement('div')}));
 
 import ListenerSetter from '@helpers/listenerSetter';

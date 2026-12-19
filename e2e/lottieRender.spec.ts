@@ -26,43 +26,56 @@ async function waitUntilOnScreen(page: Page, locator: Locator, timeoutMs: number
   return null;
 }
 
-test.beforeEach(({page}) => openLottiePage(page));
+test('renders every lottie asset on screen', async({page}) => {
+  test.setTimeout(5 * 60_000);
+  await openLottiePage(page);
 
-for(const file of STICKERS) {
-  test(`renders ${file} on screen`, async({page}) => {
-    const url = lottieAssetUrl(file);
+  for(const file of STICKERS) {
+    await test.step(file, async() => {
+      const url = lottieAssetUrl(file);
 
-    await page.evaluate(async({url, bg, size, zIndex}) => {
-      const w = window as any;
-      const container = document.createElement('div');
-      container.id = 'lottie-under-test';
-      container.style.cssText =
-        `position:fixed;top:0;left:0;width:${size}px;height:${size}px;z-index:${zIndex};background:${bg};`;
-      document.body.append(container);
+      await page.evaluate(async({url, bg, size, zIndex}) => {
+        const w = window as any;
+        const container = document.createElement('div');
+        container.id = 'lottie-under-test';
+        container.style.cssText =
+          `position:fixed;top:0;left:0;width:${size}px;height:${size}px;z-index:${zIndex};background:${bg};`;
+        document.body.append(container);
 
-      w.__t0 = performance.now();
-      w.__firstFrameAt = undefined;
-      const player = await w.lottieLoader.loadAnimationFromURL(
-        {container, width: size, height: size, group: 'none', loop: true, autoplay: true, name: url},
-        url
-      );
-      if(player.hasRenderedFirstFrame) w.__firstFrameAt = performance.now();
-      else player.addEventListener('firstFrame', () => { w.__firstFrameAt = performance.now(); });
-    }, {url, bg: BG_CSS, size: SIZE, zIndex: SCREENSHOT_HOST_Z_INDEX});
+        w.__t0 = performance.now();
+        w.__firstFrameAt = undefined;
+        const player = w.__player = await w.lottieLoader.loadAnimationFromURL(
+          {container, width: size, height: size, group: 'none', loop: true, autoplay: true, name: url},
+          url
+        );
+        if(player.hasRenderedFirstFrame) w.__firstFrameAt = performance.now();
+        else player.addEventListener('firstFrame', () => { w.__firstFrameAt = performance.now(); });
+      }, {url, bg: BG_CSS, size: SIZE, zIndex: SCREENSHOT_HOST_Z_INDEX});
 
-    const onScreenAt = await waitUntilOnScreen(page, page.locator('#lottie-under-test'), 20_000);
+      let onScreenAt: number | null;
+      let t0: number;
+      let firstFrameAt: number | undefined;
+      try {
+        onScreenAt = await waitUntilOnScreen(page, page.locator('#lottie-under-test'), 20_000);
+        ({t0, firstFrameAt} = await page.evaluate(() => ({
+          t0: (window as any).__t0 as number,
+          firstFrameAt: (window as any).__firstFrameAt as number | undefined
+        })));
+      } finally {
+        await page.evaluate(() => {
+          const w = window as any;
+          w.__player?.remove();
+          w.__player = undefined;
+          document.getElementById('lottie-under-test')?.remove();
+        });
+      }
 
-    const {t0, firstFrameAt} = await page.evaluate(() => ({
-      t0: (window as any).__t0 as number,
-      firstFrameAt: (window as any).__firstFrameAt as number | undefined
-    }));
-    await page.evaluate(() => document.getElementById('lottie-under-test')?.remove());
+      expect(onScreenAt, `${file} never produced pixels on screen`).not.toBeNull();
 
-    expect(onScreenAt, `${file} never produced pixels on screen`).not.toBeNull();
-
-    const onScreenMs = (onScreenAt! - t0).toFixed(0);
-    const firstFrameMs = firstFrameAt != null ? (firstFrameAt - t0).toFixed(0) : '?';
-    const gapMs = firstFrameAt != null ? (onScreenAt! - firstFrameAt).toFixed(0) : '?';
-    console.log(`[lottie] ${file.padEnd(40)} firstFrame=+${firstFrameMs}ms  onScreen=+${onScreenMs}ms  gap=${gapMs}ms`);
-  });
-}
+      const onScreenMs = (onScreenAt! - t0).toFixed(0);
+      const firstFrameMs = firstFrameAt != null ? (firstFrameAt - t0).toFixed(0) : '?';
+      const gapMs = firstFrameAt != null ? (onScreenAt! - firstFrameAt).toFixed(0) : '?';
+      console.log(`[lottie] ${file.padEnd(40)} firstFrame=+${firstFrameMs}ms  onScreen=+${onScreenMs}ms  gap=${gapMs}ms`);
+    });
+  }
+});

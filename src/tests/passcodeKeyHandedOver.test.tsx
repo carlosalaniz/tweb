@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {IDBFactory} from 'fake-indexeddb';
 import {encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
 

@@ -713,4 +713,52 @@ test.describe('a message edited where it stands', () => {
 
     await page.evaluate(() => (window as any).bubbleSandbox.close());
   });
+
+  test('an edit over the message limit stays in the field with the excess told, and one at the limit goes', async({page}) => {
+    await openSavedMessages(page);
+    const text = 'edit limit ' + Date.now();
+    const sentMid = await sendText(page, text);
+    const limit: number = await page.evaluate(async() => {
+      return (await (window as any).appImManager.managers.apiManager.getConfig()).message_length_max;
+    });
+
+    try {
+      await page.evaluate(() => {
+        const seen: string[] = (window as any).__editLimitToasts = [];
+        new MutationObserver(() => {
+          document.querySelectorAll('.toast').forEach((toast) => {
+            if(!seen.includes(toast.textContent)) seen.push(toast.textContent);
+          });
+        }).observe(document.body, {childList: true, subtree: true});
+      });
+      const toasts = () => page.evaluate(() => (window as any).__editLimitToasts as string[]);
+      const setEditValue = (value: string) => page.evaluate(async({mid, value}) => {
+        const input = (window as any).appImManager.chat.input;
+        if(input.editMsgId !== mid) input.initMessageEditing(mid);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        input.setInputValue(value);
+        input.messageInput.focus();
+      }, {mid: sentMid, value});
+      const messageText = () => page.evaluate(async(mid) => {
+        const appImManager = (window as any).appImManager;
+        const message = await appImManager.managers.appMessagesManager.getMessageByPeer(appImManager.chat.peerId, mid);
+        return message?.message as string;
+      }, sentMid);
+
+      await setEditValue('y'.repeat(limit + 7));
+      await page.keyboard.press('Enter');
+
+      await expect.poll(toasts).toContainEqual(expect.stringContaining('shorter by 7 characters'));
+      expect(await page.evaluate(() => (window as any).appImManager.chat.input.editMsgId)).toBe(sentMid);
+      expect(await page.evaluate(() => (window as any).appImManager.chat.input.messageInput.textContent.length)).toBe(limit + 7);
+      expect(await messageText()).toBe(text);
+
+      await setEditValue('z'.repeat(limit) + '   ');
+      await page.keyboard.press('Enter');
+      await expect.poll(messageText, {timeout: 30_000}).toBe('z'.repeat(limit));
+      expect(await page.evaluate(() => (window as any).appImManager.chat.input.editMsgId)).toBeFalsy();
+    } finally {
+      await page.evaluate(() => (window as any).appImManager.chat.input.clearHelper?.()).catch(() => {});
+    }
+  });
 });

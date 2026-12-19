@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -5,9 +6,10 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: () => {}, removeEventListener: () => {}}}));
 vi.mock('@helpers/dom/shake', () => ({default: () => {}}));
 
-import WalletWordFields from '@components/wallet/screens/wordFields';
+import WalletWordFields, {parseWalletPastedWords} from '@components/wallet/screens/wordFields';
 
 const WORDLIST: ReadonlySet<string> = new Set(['abandon', 'ability', 'able', 'about', 'above', 'act', 'action', 'actor', 'zoo']);
+const PHRASE_WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident'.split(' ');
 
 let dispose: () => void;
 
@@ -97,5 +99,38 @@ describe('the suggestions under a word field', () => {
     expect(field.options().map((option) => option.textContent)).toEqual(['act', 'action', 'actor']);
     expect(field.press('Tab')).toBe(true);
     expect(field.words()[0]).toBe('act');
+  });
+});
+
+describe('a pasted secret phrase', () => {
+  it('splits at whitespace, commas and semicolons, lowercased', () => {
+    expect(parseWalletPastedWords('Abandon,ability; able\n\tabout  above')).toEqual(PHRASE_WORDS.slice(0, 5));
+  });
+
+  it('drops bullets, dashes and quotes around a word', () => {
+    expect(parseWalletPastedWords('• abandon\n- ability\n— "able"\n«about»\n* \'above\'')).toEqual(PHRASE_WORDS.slice(0, 5));
+  });
+
+  it('drops every way of numbering a word', () => {
+    expect(parseWalletPastedWords('1. abandon 2) ability 3: able (4) about [5] above 6 absent')).toEqual(PHRASE_WORDS.slice(0, 6));
+    expect(parseWalletPastedWords('1.abandon 2)ability 3:able (4)about [5]above')).toEqual(PHRASE_WORDS.slice(0, 5));
+  });
+
+  it('puts a complete numbered list read row by row from two columns back in order', () => {
+    const rows: string[] = [];
+    for(let i = 0; i < 6; ++i) rows.push(`${i + 1}. ${PHRASE_WORDS[i]}   ${i + 7}. ${PHRASE_WORDS[i + 6]}`);
+    expect(parseWalletPastedWords(rows.join('\n'))).toEqual(PHRASE_WORDS);
+  });
+
+  it('keeps the order of a list it cannot sort without guessing', () => {
+    const gap = PHRASE_WORDS.map((word, i) => `${i === 3 ? 13 : 12 - i}. ${word}`).join(' ');
+    expect(parseWalletPastedWords(gap)).toEqual(PHRASE_WORDS);
+    const twice = '1. 2. ' + PHRASE_WORDS.slice(1).map((word, i) => `${i + 3}. ${word}`).join(' ') + ' abandon';
+    expect(parseWalletPastedWords(twice)[0]).toBe('ability');
+    expect(parseWalletPastedWords('2. ability 1. abandon')).toEqual(['ability', 'abandon']);
+  });
+
+  it('gives nothing for text with no words', () => {
+    expect(parseWalletPastedWords('  • — 1. ;; ,  ')).toEqual([]);
   });
 });

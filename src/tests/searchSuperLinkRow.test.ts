@@ -1,10 +1,15 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/appSearchSuperUi';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {Message, MessageEntity, MessageMedia} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
 import {setAppStateSilent} from '@stores/appState';
 
-vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
+vi.mock('@components/searchGroup', () => ({}));
+vi.mock('@components/lazyLoadQueue', () => ({default: class {}}));
 vi.mock('@components/wrappers/sentTime', () => ({default: () => document.createElement('span')}));
+vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
+vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
 
 const HIDDEN_URL = 'https://example.com/login';
 const WHITELISTED_URL = 'https://telegram.org/login';

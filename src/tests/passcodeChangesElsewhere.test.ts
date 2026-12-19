@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {announcePasscodeChange, listenPasscodeChangesElsewhere, PASSCODE_CHANGE_LOCK, PASSCODE_CHANGE_WAIT, trackPasscodeChanges, whilePasscodeStays} from '@config/broadcastChannel';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 import deferred from '@/tests/helpers/deferred';

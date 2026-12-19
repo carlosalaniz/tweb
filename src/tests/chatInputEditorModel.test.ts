@@ -1,8 +1,13 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {Editor, JSONContent} from '@tiptap/core';
 import '@/tests/mocks/chatInputEditorNodes';
+import {useMountedChatInputEditors} from '@/tests/helpers/chatInputEditor';
 import {CHAT_INPUT_EXTENSIONS, TIPTAP_BASE_EXTENSIONS} from '@components/chat/inputEditor/extensions';
 import {telegramTextToTiptap, telegramTextToTiptapInlineContent, tiptapToTelegram} from '@components/chat/inputEditor/model';
-import type {MessageEntity} from '@layer';
+import {richTextPlainText} from '@components/chat/inputEditor/richMessage';
+import {instantViewStyles} from '@components/instantViewFormatting';
+import {formatOrderedListMarker} from '@lib/richTextProcessor/orderedList';
+import type {MessageEntity, PageBlock, PageCaption, RichMessage} from '@layer';
 
 function collectNodes(node: JSONContent, result: JSONContent[] = []) {
   result.push(node);
@@ -800,4 +805,120 @@ test('caption parsing preserves literal markers, UTF-16 entity offsets, emoji an
     {type: 'text', text: 'code', marks: [{type: 'code'}]},
     {type: 'hardBreak'}
   ]);
+});
+
+describe('ordered list markers and serialization regressions', () => {
+  const mountEditor = useMountedChatInputEditors();
+  const paragraph = (text: string): JSONContent => ({type: 'paragraph', content: [{type: 'text', text}]});
+  const item = (text: string, attrs?: JSONContent['attrs']): JSONContent => ({type: 'listItem', attrs, content: [paragraph(text)]});
+
+  test('preserves implicit reversed-list starts through editor HTML and parses external attribute presence', () => {
+    const {editor, tiptap} = mountEditor();
+    expect(editor.setDocument({
+      type: 'doc',
+      content: [{
+        type: 'orderedList',
+        attrs: {reversed: true, start: 3, startExplicit: false},
+        content: [item('Three'), item('Two'), item('One')]
+      }]
+    })).toBe(true);
+
+    const generatedHtml = tiptap.getHTML();
+    expect(generatedHtml).toContain('data-list-start-explicit="false"');
+    expect(generatedHtml).toContain('start="3"');
+
+    const {tiptap: restored} = mountEditor();
+    expect(restored.commands.setContent(generatedHtml)).toBe(true);
+    expect(restored.getJSON().content?.[0].attrs).toMatchObject({
+      reversed: true,
+      start: 3,
+      startExplicit: false
+    });
+
+    expect(restored.commands.setContent(
+      '<ol reversed><li><p>Three</p></li><li><p>Two</p></li><li><p>One</p></li></ol>'
+    )).toBe(true);
+    expect(restored.getJSON().content?.[0].attrs).toMatchObject({
+      reversed: true,
+      start: 3,
+      startExplicit: false
+    });
+
+    expect(restored.commands.setContent(
+      '<ol reversed start="3"><li><p>Three</p></li><li><p>Two</p></li><li><p>One</p></li></ol>'
+    )).toBe(true);
+    expect(restored.getJSON().content?.[0].attrs).toMatchObject({
+      reversed: true,
+      start: 3,
+      startExplicit: true
+    });
+  });
+
+  test.each([
+    {attrs: {start: 5, startExplicit: true, reversed: true}, itemAttrs: {value: 20}, expected: '5. First\n20. Second'},
+    {attrs: {reversed: true, startExplicit: false}, itemAttrs: {}, expected: '2. First\n1. Second'},
+    {attrs: {start: 26, startExplicit: true, type: 'upper-alpha'}, itemAttrs: {}, expected: 'Z. First\nAA. Second'},
+    {attrs: {start: 4, startExplicit: true, type: 'lower-roman'}, itemAttrs: {value: 9, type: 'upper-roman'}, expected: 'iv. First\nIX. Second'}
+  ])('copies the visible numbering: $expected', ({attrs, itemAttrs, expected}) => {
+    const {editor, tiptap} = mountEditor();
+    editor.setExpanded(true);
+    editor.setDocument({type: 'doc', content: [{type: 'orderedList', attrs, content: [item('First'), item('Second', itemAttrs)]}]});
+    tiptap.commands.selectAll();
+    const copied = tiptap.view.someProp('clipboardTextSerializer', (serialize) => serialize(tiptap.state.selection.content(), tiptap.view));
+    expect(copied).toBe(expected);
+  });
+
+  test.each([
+    [0, 'upper-alpha', '0'], [-1, 'lower-roman', '-1'], [4000, 'I', '4000'],
+    [3999, 'I', 'MMMCMXCIX'], [27, 'a', 'aa'], [52, 'A', 'AZ'], [1, 'unknown', '1']
+  ] as const)('formats counter %s with type %s as %s', (value, type, expected) => {
+    expect(formatOrderedListMarker(value, type)).toBe(expected);
+  });
+
+  test.each(['1. Paris\nFrance', '- Paris\nFrance', '- [x] Paris\nFrance', '4414. Paris\n\nFrance\n'])(
+    'keeps a list-looking caption literal with formatting: %s',
+    (text) => {
+      const {editor} = mountEditor();
+      editor.setExpanded(true);
+      const offset = text.indexOf('Paris');
+      expect(editor.insertMap({
+        latitude: 20,
+        longitude: 0,
+        zoom: 2,
+        caption: text,
+        captionEntities: [{_: 'messageEntityBold', offset, length: 5}]
+      })).toBe(true);
+      const block = editor.getRichMessage({draft: true}).input.blocks[0];
+      if(block._ !== 'inputPageBlockMap') throw new Error('Expected a map');
+      expect(richTextPlainText(block.caption.text)).toBe(text);
+      expect(JSON.stringify(block.caption.text)).toContain('"_":"textBold","text":{"_":"textPlain","text":"Paris"}');
+      expect(editor.undo()).toBe(true);
+      expect(editor.redo()).toBe(true);
+      expect(editor.getRichMessage({draft: true}).input.blocks[0]).toEqual(block);
+    }
+  );
+
+  test.each(['photo', 'map'] as const)('a link in a %s credit is drawn as a link that goes nowhere, and is kept', (kind) => {
+    const {editor, input} = mountEditor();
+    editor.setExpanded(true);
+    const caption: PageCaption = {
+      _: 'pageCaption',
+      text: {_: 'textPlain', text: 'Caption'},
+      credit: {_: 'textUrl', text: {_: 'textPlain', text: 'https://telegram.org'}, url: 'https://example.com/credit', webpage_id: '0'}
+    };
+    const block: PageBlock = kind === 'map' ?
+      {_: 'pageBlockMap', geo: {_: 'geoPoint', access_hash: '0', lat: 20, long: 0}, w: 400, h: 200, zoom: 2, caption} :
+      {_: 'pageBlockPhoto', pFlags: {}, photo_id: '123', caption};
+    const message: RichMessage.richMessage = {_: 'richMessage', pFlags: {}, blocks: [block], photos: [], documents: []};
+    editor.setRichMessage(message);
+
+    const links = [...input.querySelectorAll<HTMLAnchorElement>(`.${instantViewStyles.CaptionCredit} a`)];
+    expect(links.map((link) => link.textContent)).toEqual(['https://telegram.org']);
+    expect(links.filter((link) => link.hasAttribute('href'))).toEqual([]);
+    expect((editor.getRichMessage().input.blocks[0] as PageBlock.pageBlockPhoto).caption.credit).toMatchObject({
+      _: 'textUrl',
+      text: {_: 'textPlain', text: 'https://telegram.org'},
+      url: 'https://example.com/credit'
+    });
+  });
 });

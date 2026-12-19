@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, beforeEach, describe, expect, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 

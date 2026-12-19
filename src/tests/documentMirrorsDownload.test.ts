@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixture';
 import deferredPromise from '@helpers/cancellablePromise';

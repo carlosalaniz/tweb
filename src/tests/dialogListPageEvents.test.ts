@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/workersAndSidebars';
 import '@helpers/peerIdPolyfill';
 import setupDialogList from '@/tests/helpers/dialogList';

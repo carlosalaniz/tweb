@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {FOLDER_ID_ALL} from '@appManagers/constants';
 import {NOTIFICATION_ICON_PATH} from '@config/notifications';

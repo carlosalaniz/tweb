@@ -1,4 +1,4 @@
-import '@/tests/mocks/sidebars';
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
 import deferredPromise from '@helpers/cancellablePromise';
@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+import '@/tests/mocks/sidebars';
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: mocks.getChat, getUser: mocks.getUser}}));
 vi.mock('@components/autonomousDialogList/forumTopics', () => ({AutonomousForumTopicList: mocks.FakeList}));
 vi.mock('@components/autonomousDialogList/botforumTopics', () => ({AutonomousBotforumTopicList: mocks.FakeList}));

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, test, vi} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 

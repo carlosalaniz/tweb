@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {createRequire} from 'node:module';
 import type {BootSnapshotApi, BootSnapshotEnv, BootSnapshotRecord} from '@lib/bootSnapshot';
@@ -45,6 +46,11 @@ type PageOptions = {
   kept?: boolean
 };
 
+const openDoms: any[] = [];
+afterEach(() => {
+  while(openDoms.length) openDoms.pop().window.close();
+});
+
 function openPage({
   url = 'http://localhost/',
   storage = {},
@@ -65,6 +71,7 @@ function openPage({
     runScripts: 'dangerously',
     pretendToBeVisual: true
   });
+  openDoms.push(dom);
   const window = dom.window as unknown as Window & typeof globalThis;
   kept && window.localStorage.setItem(KEPT_FLAGS_KEY, JSON.stringify(['snapshot']));
   for(const key in storage) window.localStorage.setItem(key, storage[key]);
@@ -79,6 +86,19 @@ function openPage({
   window.document.body.append(script);
   return {window, api: window.tgBootSnapshot, host: () => window.document.querySelector('.boot-snapshot')};
 }
+
+// jsdom does not fetch stylesheets, so dispatch `load` on the shadow links instead of waiting out REVEAL_TIMEOUT.
+const loadStyles = (page: Page) => {
+  page.host()?.shadowRoot?.querySelectorAll('link').forEach((link) => link.dispatchEvent(new page.window.Event('load')));
+};
+const revealed = (page: Page) => {
+  loadStyles(page);
+  return vi.waitFor(() => expect(page.host().style.opacity).toBe(''), {timeout: 3000});
+};
+const goneFrom = (page: Page) => {
+  loadStyles(page);
+  return vi.waitFor(() => expect(page.host()).toBeNull(), {timeout: 3000});
+};
 
 function mountLiveColumn(page: Page, markup: string) {
   const document = page.window.document;
@@ -489,10 +509,10 @@ describe('boot snapshot: when the reader shows it', () => {
     const before = openPage({storage: stored()});
     expect(before.host().style.opacity).toBe('0');
     before.window.innerWidth = 1000;
-    await vi.waitFor(() => expect(before.host()).toBeNull(), {timeout: 3000});
+    await goneFrom(before);
 
     const after = openPage({storage: stored()});
-    await vi.waitFor(() => expect(after.host().style.opacity).toBe(''), {timeout: 3000});
+    await revealed(after);
     after.window.dispatchEvent(new after.window.Event('resize'));
     expect(after.host()).toBeTruthy();
     after.window.innerWidth = 1000;
@@ -541,7 +561,7 @@ describe('boot snapshot: when the reader shows it', () => {
 
   test('deleted by this tab itself (no storage event of its own): taken away', async() => {
     const page = openPage({storage: stored()});
-    await vi.waitFor(() => expect(page.host().style.opacity).toBe(''), {timeout: 3000});
+    await revealed(page);
     page.api.recheck();
     expect(page.host()).toBeTruthy();
     page.window.localStorage.removeItem(KEY);
@@ -590,8 +610,6 @@ describe('boot snapshot: when the reader shows it', () => {
 });
 
 const PASSCODE_MARK = 'tweb-boot-snapshot-passcode';
-const revealed = (page: Page) => vi.waitFor(() => expect(page.host().style.opacity).toBe(''), {timeout: 3000});
-const goneFrom = (page: Page) => vi.waitFor(() => expect(page.host()).toBeNull(), {timeout: 3000});
 
 describe('boot snapshot: never shown while a passcode is set or being set', () => {
   afterEach(async() => {
@@ -748,6 +766,8 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     expect(await startingAgain).toBe(false);
     expect(isPasscodeMarked()).toBe(true);
     expect(localStorage.getItem(KEY)).toBeNull();
+    // Wait for deleteBootSnapshots' fire-and-forget lock before opening the next page.
+    await locks.request(BOOT_SNAPSHOT_LOCK, () => {});
     localStorage.removeItem(PASSCODE_MARK);
 
     page = openPage({storage: stored(), locks});

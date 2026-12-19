@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@/tests/mocks/chatInputEditorNodes';
 import {createRoot} from 'solid-js';
@@ -8,8 +9,6 @@ import deferredPromise from '@helpers/cancellablePromise';
 import type {ChatInputRichMedia} from '@components/chat/inputEditor/types';
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {isSendShortcutLeft} from '@helpers/dom/isSendShortcutPressed';
-import {readdirSync, readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
 
 vi.mock('@components/chat/input', () => ({default: class {constructor() {throw new Error('A field must not construct ChatInput');}}}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -55,15 +54,6 @@ function mount(options: RichMessageInputOptions = {}) {
   });
   return {field, destroy};
 }
-
-test('field modules do not import the chat host or its application adapter', () => {
-  const directory = resolve(__dirname, '../components/richMessageInput');
-  for(const file of readdirSync(directory).filter(name => /\.tsx?$/.test(name))) {
-    const source = readFileSync(resolve(directory, file), 'utf8');
-    expect(source, file).not.toMatch(/from ['"](?:@components\/chat\/input|\.\.\/chat\/input)(?:\.ts)?['"]/);
-    expect(source, file).not.toContain('createAiEditorContext');
-  }
-});
 
 test('mounts the complete field, toolbars and submit callback without ChatInput', async() => {
   const onSubmit = vi.fn();

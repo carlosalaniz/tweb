@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {beforeAll, describe, expect, test} from 'vitest';
 import {

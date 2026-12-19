@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {vi, beforeEach, describe, test, expect} from 'vitest';
 
 const transcription = vi.hoisted(() => ({

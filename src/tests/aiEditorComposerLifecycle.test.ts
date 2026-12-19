@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createRoot} from 'solid-js';
 import {useAiEditorButton} from '@components/richMessageInput/ai';
 import createAiEditorContext from '@components/chat/inputState/createAiEditorContext';

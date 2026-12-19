@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import AiRewriteEffect from '@components/chat/aiRewriteEffect';
 import composerLightStyles from '@components/chat/composerLight.module.scss';
 import {textRevealStyles} from '@components/chat/textReveal';

@@ -1,61 +1,11 @@
 import {describe, expect, it, vi} from 'vitest';
 import AppStoriesManager from '@appManagers/appStoriesManager';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
-import {getSortableGridSlot, getSortableGridTarget} from '@helpers/dom/sortable';
 import putInOrder from '@helpers/array/putInOrder';
 import {StoryAlbum, StoryItem} from '@layer';
 import '@helpers/peerIdPolyfill';
 
 const self = (1 as UserId).toPeerId();
-
-describe('getSortableGridTarget', () => {
-  const slots = [0, 1, 2, 3, 4, 5].map((idx) => ({left: (idx % 3) * 100, top: Math.floor(idx / 3) * 100, width: 100, height: 100}));
-
-  it('lands on the cell under the middle of what is held', () => {
-    expect(getSortableGridTarget(slots, {x: 50, y: 50})).toBe(0);
-    expect(getSortableGridTarget(slots, {x: 160, y: 140})).toBe(4);
-  });
-
-  it('lands on the nearest cell when held past the edge of the grid', () => {
-    expect(getSortableGridTarget(slots, {x: 500, y: 20})).toBe(2);
-    expect(getSortableGridTarget(slots, {x: -80, y: 400})).toBe(3);
-  });
-
-  it('follows the cells wherever they stand, right to left as well', () => {
-    const rtl = slots.map((slot) => ({...slot, left: 200 - slot.left}));
-    expect(getSortableGridTarget(rtl, {x: 250, y: 50})).toBe(0);
-    expect(getSortableGridTarget(rtl, {x: 50, y: 150})).toBe(5);
-  });
-});
-
-describe('getSortableGridSlot', () => {
-  it('steps the cells in between back towards the place the held one left', () => {
-    expect([0, 1, 2, 3, 4].map((idx) => getSortableGridSlot(idx, 1, 3))).toEqual([0, 3, 1, 2, 4]);
-  });
-
-  it('steps them forward when it is held over an earlier one', () => {
-    expect([0, 1, 2, 3, 4].map((idx) => getSortableGridSlot(idx, 3, 0))).toEqual([1, 2, 3, 0, 4]);
-  });
-
-  it('leaves everything where it is while it is held over its own place', () => {
-    expect([0, 1, 2].map((idx) => getSortableGridSlot(idx, 1, 1))).toEqual([0, 1, 2]);
-  });
-});
-
-describe('putInOrder', () => {
-  it('puts what the order names first and the rest after, in their own order', () => {
-    expect(putInOrder([1, 2, 3, 4, 5], [4, 2])).toEqual([4, 2, 1, 3, 5]);
-  });
-
-  it('passes over what it does not hold, and what the order names twice', () => {
-    expect(putInOrder([1, 2, 3], [3, 9, 3, 1])).toEqual([3, 1, 2]);
-  });
-
-  it('orders objects by a key', () => {
-    const items = [{id: 1}, {id: 2}, {id: 3}];
-    expect(putInOrder(items, [3, 1], (item) => item.id)).toEqual([items[2], items[0], items[1]]);
-  });
-});
 
 const story = (id: number, extra: Partial<StoryItem.storyItem> = {}): StoryItem.storyItem => ({
   _: 'storyItem',

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import confirmOpenUrl from '@components/popups/confirmOpenUrl';
 

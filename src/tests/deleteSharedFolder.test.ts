@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {DialogFilter} from '@layer';
 import type showSharedFolderInvitePopup from '@components/popups/sharedFolderInvite';

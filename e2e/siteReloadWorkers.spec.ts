@@ -1,5 +1,7 @@
 import {test, expect, type CDPSession, type Page, type Route} from '@playwright/test';
-import {broadcastReload, MTPROTO_WORKER, mtprotoWorkers, onTwoWorkers, workerAnswers} from './siteWorkers.helpers';
+import {broadcastReload, MTPROTO_WORKER, mtprotoWorkers, onTwoWorkers, WITHOUT_TELEGRAM, workerAnswers} from './siteWorkers.helpers';
+
+test.use(WITHOUT_TELEGRAM);
 
 const holdNextPage = async(page: Page, held: Route[]) => {
   await page.route('**/*', (route) => {

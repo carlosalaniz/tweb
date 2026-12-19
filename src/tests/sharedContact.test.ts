@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import parseVcard, {sortVcardItems} from '@helpers/parseVcard';
 import {getFakeUserIdForJustName} from '@appManagers/utils/peers/getPeerColorById';
 import {makeContactPhoneFormatter} from '@components/wrappers/formatUserPhone';

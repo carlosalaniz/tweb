@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
 import {getAiSendStyleKey, keepAiSendStyle} from '@components/chat/aiSendStyles';
 

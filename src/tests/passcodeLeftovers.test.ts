@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {LocalStorage} from '@lib/localStorage';
 import {decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB, startWithPasscode} from '@/tests/helpers/fakeLocalEncryption';
 import withTimeout from '@helpers/schedulers/withTimeout';

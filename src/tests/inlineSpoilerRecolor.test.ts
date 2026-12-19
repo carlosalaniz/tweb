@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import {setAppWindow} from '@helpers/appWindow';
 import {appendFrame, moveAppWith} from '@/tests/helpers/appWindowFrame';

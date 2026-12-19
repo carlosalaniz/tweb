@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {Message, MessageAction, StarsAmount} from '@layer';
 import {getStarGiftActionLangParams} from '@lib/lang';

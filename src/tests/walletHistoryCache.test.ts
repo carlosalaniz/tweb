@@ -1,3 +1,14 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import {createRoot, createSignal} from 'solid-js';
+import fakeAppWindowObservers, {FakeAppWindowObserver} from '@/tests/helpers/fakeAppWindowObservers';
+
+vi.mock('@helpers/dom/createAppWindowIntersectionObserver', () => ({
+  default: (...args: Parameters<typeof listFakes.create>) => listFakes.create(...args)
+}));
+const listFakes = fakeAppWindowObservers();
+const {observers: listObservers, live: liveListObservers} = listFakes;
+
+import watchListEnd from '@helpers/solid/watchListEnd';
 import type {WalletTransaction} from '@layer';
 import type {WalletStatus} from '@appManagers/appWalletManager';
 import AppWalletManager from '@appManagers/appWalletManager';
@@ -501,5 +512,91 @@ describe('the provider\'s stream, as data', () => {
     expect(transactions([external], 'confirmed')).toMatchObject({outgoing: true, incoming: []});
     expect(parseWalletStreamFrame(frame({type: 'trace_invalidated', trace_external_hash_norm: 'trace'}), WALLET)).toEqual({type: 'invalidated', traceId: 'trace'});
     expect(parseWalletStreamFrame(frame({type: 'trace_invalidated'}), WALLET)).toBeUndefined();
+  });
+});
+
+describe('wallet list end', () => {
+  let dispose: () => void;
+
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    listObservers.length = 0;
+  });
+
+  const answer = (observer: FakeAppWindowObserver, near: boolean) => {
+    observer.callback([{isIntersecting: near, target: [...observer.observed][0]}]);
+  };
+
+  function setup(options: {canLoad?: boolean, withElements?: boolean} = {}) {
+    const root = document.createElement('div'), end = document.createElement('div');
+    const [loading, setLoading] = createSignal(false);
+    const [ended, setEnded] = createSignal(false);
+    const [blocked, setBlocked] = createSignal(options.canLoad === false);
+    const loadMore = vi.fn(() => setLoading(true));
+    createRoot((d) => {
+      dispose = d;
+      watchListEnd({
+        root: () => options.withElements === false ? undefined : root,
+        end: () => options.withElements === false ? undefined : end,
+        canLoad: () => !blocked() && !loading() && !ended(),
+        loadMore,
+        margin: 400
+      });
+    });
+
+    return {root, end, loadMore, finish: (last?: boolean) => {
+      if(last) setEnded(true);
+      setLoading(false);
+    }, setBlocked};
+  }
+
+  test('the end within the margin below the view asks for a page; farther, nothing is asked', () => {
+    const {root, end, loadMore} = setup();
+    expect(liveListObservers()).toHaveLength(1);
+    const [observer] = liveListObservers();
+    expect(observer.options).toMatchObject({root, rootMargin: '0px 0px 400px'});
+    expect([...observer.observed]).toEqual([end]);
+
+    answer(observer, false);
+    expect(loadMore).not.toHaveBeenCalled();
+    answer(observer, true);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  test('a page that leaves the end in sight asks for the next one without a scroll, until the view is full', () => {
+    const {loadMore, finish} = setup();
+    answer(liveListObservers()[0], true);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(liveListObservers()).toHaveLength(0);
+
+    finish();
+    expect(liveListObservers()).toHaveLength(1);
+    answer(liveListObservers()[0], true);
+    expect(loadMore).toHaveBeenCalledTimes(2);
+
+    finish();
+    answer(liveListObservers()[0], false);
+    expect(loadMore).toHaveBeenCalledTimes(2);
+  });
+
+  test('nothing is watched once the list ended, while it cannot load, or before its elements are there', () => {
+    const {loadMore, finish} = setup();
+    answer(liveListObservers()[0], true);
+    finish(true);
+    expect(liveListObservers()).toHaveLength(0);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    dispose();
+
+    listObservers.length = 0;
+    const blocked = setup({canLoad: false});
+    expect(liveListObservers()).toHaveLength(0);
+    blocked.setBlocked(false);
+    expect(liveListObservers()).toHaveLength(1);
+    dispose();
+
+    listObservers.length = 0;
+    setup({withElements: false});
+    expect(liveListObservers()).toHaveLength(0);
   });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {Message, MessagePeerReaction, Reaction} from '@layer';
 import ListenerSetter from '@helpers/listenerSetter';
 import '@helpers/peerIdPolyfill';

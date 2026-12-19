@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputEditorNodes';
 import type {PageBlock, RichText} from '@layer';
 import {useMountedChatInputEditors} from '@/tests/helpers/chatInputEditor';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {Message, MessageEntity, MessageMedia, PageBlock, PageTableCell, RichText} from '@layer';
 import {countFirstScreen, estimateBubbleHeight, getBubbleHeightAtLeast, joinHistories, keepFrom, keepRange} from '@components/chat/firstScreenHistory';
 import {makeWidgetMedia} from '@/tests/helpers/widgetFixtures';

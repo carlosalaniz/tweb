@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const {invoke} = vi.hoisted(() => ({
   invoke: vi.fn((..._args: any[]): Promise<any> => Promise.resolve('ok'))
 }));

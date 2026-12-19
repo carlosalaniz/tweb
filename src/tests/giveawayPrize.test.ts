@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Message} from '@layer';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import showGiftLinkPopup from '@components/popups/giftLink';

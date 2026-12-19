@@ -1,4 +1,5 @@
-import '@/tests/mocks/chatInputEditorEngineUi';
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/chatInputEditorNodes';
 import getMarkupInSelection from '@helpers/dom/getMarkupInSelection';
 
 afterEach(() => {

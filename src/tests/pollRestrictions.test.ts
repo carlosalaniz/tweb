@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AppPollsManager} from '@appManagers/appPollsManager';
 import {CreatePollContextValue, CreatePollStore} from '@components/popups/createPoll/storeContext';
 import {canSubmitPoll, getFinalPayload, validateCountryRestriction} from '@components/popups/createPoll/utils';

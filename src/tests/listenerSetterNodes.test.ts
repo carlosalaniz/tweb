@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 import ListenerSetter from '@helpers/listenerSetter';
 import EventListenerBase from '@helpers/eventListenerBase';

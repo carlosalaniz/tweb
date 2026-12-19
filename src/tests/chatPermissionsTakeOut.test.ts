@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import type {Chat, ChatBannedRights, ChannelParticipant} from '@layer';
 import ListenerSetter from '@helpers/listenerSetter';

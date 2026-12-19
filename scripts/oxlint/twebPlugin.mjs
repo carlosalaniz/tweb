@@ -188,9 +188,74 @@ const managersBeforeAwait = {
   }
 };
 
+function jsxElementName(name) {
+  if(!name) return '';
+  if(name.type === 'JSXIdentifier') return name.name;
+  if(name.type === 'JSXMemberExpression') return `${jsxElementName(name.object)}.${jsxElementName(name.property)}`;
+  return '';
+}
+
+const radioFieldInsideRow = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'RadioFieldTsx must be mounted inside Row.RadioField or RowTsx.RadioField'
+    },
+    schema: []
+  },
+  create(context) {
+    return {
+      JSXOpeningElement(node) {
+        if(jsxElementName(node.name) !== 'RadioFieldTsx') return;
+        for(let parent = node.parent; parent; parent = parent.parent) {
+          if(parent.type === 'JSXElement') {
+            const name = jsxElementName(parent.openingElement?.name);
+            if(name === 'Row.RadioField' || name === 'RowTsx.RadioField') return;
+          }
+        }
+        context.report({
+          node,
+          message: 'Mount RadioFieldTsx inside <Row.RadioField> (or <RowTsx.RadioField>).'
+        });
+      }
+    };
+  }
+};
+
+const walletAvailableOnlyInRelease = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Read wallet_available only through src/lib/wallet/release.ts'
+    },
+    schema: []
+  },
+  create(context) {
+    const message = 'Read wallet availability through @lib/wallet/release instead of referencing wallet_available directly.';
+    return {
+      Identifier(node) {
+        if(node.name !== 'wallet_available') return;
+        context.report({node, message});
+      },
+      Literal(node) {
+        if(node.value === 'wallet_available') {
+          context.report({node, message});
+        }
+      },
+      TemplateLiteral(node) {
+        if(node.expressions.length === 0 && node.quasis[0]?.value?.cooked === 'wallet_available') {
+          context.report({node, message});
+        }
+      }
+    };
+  }
+};
+
 export default {
   meta: {name: 'tweb'},
   rules: {
-    'managers-before-await': managersBeforeAwait
+    'managers-before-await': managersBeforeAwait,
+    'radio-field-inside-row': radioFieldInsideRow,
+    'wallet-available-only-in-release': walletAvailableOnlyInRelease
   }
 };

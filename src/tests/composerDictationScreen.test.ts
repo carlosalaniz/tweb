@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {useComposerDictation, installDeferredPunctuation, installFakeMicrophone, type ComposerDictationMountOptions} from '@/tests/helpers/composerDictation';
 import {FakeSpeechRecognition, useFakeSpeechRecognition} from '@/tests/helpers/fakeSpeechRecognition';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';

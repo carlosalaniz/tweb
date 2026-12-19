@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import {MediaTsx} from '@components/wrappers/mediaTsx';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createRoot} from 'solid-js';
 import {createButtonMenuSelect} from '@components/buttonMenuSelect';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';

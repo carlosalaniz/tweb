@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import animateSomethingWithScroll from '@helpers/animateSomethingWithScroll';
 import {cancelAnimationByKey, getAnimationInstance} from '@helpers/animation';
 import deferredPromise from '@helpers/cancellablePromise';

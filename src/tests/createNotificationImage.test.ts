@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const mocks = vi.hoisted(() => ({
   readBlobAsDataURL: vi.fn()
 }));

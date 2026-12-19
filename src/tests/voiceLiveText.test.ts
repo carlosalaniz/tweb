@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import VoiceLiveText, {prewarmLiveText, type LiveTextSource} from '@components/chat/dictation/liveText';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import liteMode from '@helpers/liteMode';

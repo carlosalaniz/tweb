@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
@@ -5,6 +6,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import AppChatInvitesManager from '@appManagers/appChatInvitesManager';
 import {ExportedChatInvite, MessagesExportedChatInvites} from '@layer';
 import type {ChatInvite} from '@components/sidebarRight/tabs/chatInviteLinkShared';
+import {ManualIntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
@@ -220,29 +222,8 @@ describe('getChatInvitesLoader', () => {
   });
 });
 
-class IntersectionObserverMock {
-  public static instances: IntersectionObserverMock[] = [];
-  public targets: Set<Element> = new Set();
-
-  constructor(public callback: IntersectionObserverCallback, public options: IntersectionObserverInit) {
-    IntersectionObserverMock.instances.push(this);
-  }
-
-  public observe(target: Element) {
-    this.targets.add(target);
-  }
-
-  public unobserve(target: Element) {
-    this.targets.delete(target);
-  }
-
-  public disconnect() {
-    this.targets.clear();
-  }
-
-  public fire(isIntersecting: boolean) {
-    this.targets.forEach((target) => this.callback([{target, isIntersecting} as IntersectionObserverEntry], this as any));
-  }
+function fireObserver(observer: ManualIntersectionObserverMock, isIntersecting: boolean) {
+  observer.targets.forEach((target) => observer.trigger(target, isIntersecting));
 }
 
 describe('the invite links tab', () => {
@@ -250,7 +231,7 @@ describe('the invite links tab', () => {
   // * the rows' graph wants the browser APIs jsdom lacks on import
   beforeAll(async() => {
     stubBrowserGlobals();
-    vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
+    vi.stubGlobal('IntersectionObserver', ManualIntersectionObserverMock);
     ChatInviteLinks = (await import('@components/sidebarRight/tabs/chatInviteLinks')).default;
   }, 60_000);
 
@@ -276,7 +257,7 @@ describe('the invite links tab', () => {
       onScrollOffset: 300
     };
     pages = pagesOnDemand();
-    IntersectionObserverMock.instances = [];
+    ManualIntersectionObserverMock.reset();
     mocks.tab = {
       payload: {
         chatId: CHAT_ID,
@@ -317,16 +298,16 @@ describe('the invite links tab', () => {
     expect(sectionLinks('RevokedLinks')).toEqual(links([invite(1001), invite(1002)]));
     expect(scrollable.onScrolledBottom).toBeUndefined();
 
-    const [observer] = IntersectionObserverMock.instances;
+    const [observer] = ManualIntersectionObserverMock.instances;
     expect(observer.options).toMatchObject({root: container, rootMargin: '0px 0px 300px'});
     const [end] = observer.targets;
     expect(getSection('InviteLinks.Additional').contains(end)).toBe(true);
     expect(pages.getExportedChatInvites).not.toHaveBeenCalled();
 
-    observer.fire(false);
+    fireObserver(observer, false);
     expect(pages.getExportedChatInvites).not.toHaveBeenCalled();
-    observer.fire(true);
-    observer.fire(true);
+    fireObserver(observer, true);
+    fireObserver(observer, true);
     expect(pages.getExportedChatInvites).toHaveBeenCalledOnce();
     expect(pages.getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({
       chatId: CHAT_ID,
@@ -341,7 +322,7 @@ describe('the invite links tab', () => {
     expect(observe).toHaveBeenCalledExactlyOnceWith(end);
     expect(end.previousElementSibling.lastElementChild.querySelector('.link-title').textContent).toBe('t.me/+' + (PAGE * 2 - 3));
 
-    observer.fire(true);
+    fireObserver(observer, true);
     expect(pages.getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({
       revoked: false,
       offsetLink: invite(PAGE * 2 - 3).link
@@ -356,7 +337,7 @@ describe('the invite links tab', () => {
 
   test('the revoked links go on as the end of the tab comes near', async() => {
     await open(page([invite(0), ...range(1, 3)]), page(range(1001, 1000 + PAGE, true), 60));
-    expect(IntersectionObserverMock.instances).toEqual([]);
+    expect(ManualIntersectionObserverMock.instances).toEqual([]);
 
     scrollable.onScrolledBottom();
     scrollable.onScrolledBottom();
@@ -375,6 +356,6 @@ describe('the invite links tab', () => {
   test('lists that fit their first pages ask for nothing more', async() => {
     await open(page([invite(0), ...range(1, 3)]), page(range(1001, 1002, true)));
     expect(scrollable.onScrolledBottom).toBeUndefined();
-    expect(IntersectionObserverMock.instances).toEqual([]);
+    expect(ManualIntersectionObserverMock.instances).toEqual([]);
   });
 });

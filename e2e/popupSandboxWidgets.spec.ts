@@ -1,15 +1,11 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 import {parseColor} from './popupSandbox.helpers';
-import e2ePort from './ports';
-import type widgetSandboxApi from '../src/lib/widgetSandbox/debug';
+import {FIRST_DRAW, SHADOW, type WidgetSandboxApi} from './popupSandboxWidgets.helpers';
 import {pngHeader} from '../src/tests/fixtures/png';
-
-type WidgetSandboxApi = typeof widgetSandboxApi;
 
 declare global {
   interface Window {
-    widgetSandbox: () => Promise<WidgetSandboxApi>,
     e2eRender: (component: () => unknown, parent: HTMLElement) => () => void,
     e2eScrollable: (scroller: HTMLElement) => {container: HTMLElement, readonly scrollPosition: number, setScrollPositionSilently: (value: number) => void},
     e2eChat: () => {chat: any, container: HTMLElement, chatInner: HTMLElement, bubble: HTMLElement, attachment: HTMLElement},
@@ -21,16 +17,11 @@ declare global {
   }
 }
 
-const SHADOW = 'tweb-widget-slot .widget-shadow';
 const FRAME = 'iframe.widget-frame';
-// where the attack corpus aims on this suite's servers (playwright.popups.config.ts)
-const CANARY = `http://127.0.0.1:${e2ePort('widgetCanary')}`;
-// a widget's first draw: the first one of a page waits for the engine worker's snapshot
-const FIRST_DRAW = {timeout: 20_000};
 
-// One worker per engine for this file: the attack corpus runs a hundred widgets on one page. The first test of a worker
-// boots the client from a cold dev server, longer than the config's minute on a busy machine.
-test.describe.configure({mode: 'default', timeout: 120_000});
+// The first test of a worker boots the client from a cold dev server, longer than the config's minute on a busy machine.
+// The 135-attack corpus lives in popupSandboxWidgetsAttacks.spec.ts (in LONG) so these tests run in parallel.
+test.describe.configure({mode: 'parallel', timeout: 120_000});
 
 async function open(page: Page, fixture: string, view: 'one' | 'all' = 'one', isolate = false) {
   await page.setViewportSize({width: 1000, height: 900});
@@ -2439,40 +2430,6 @@ test('a history entry the client takes back (a toast\'s) leaves the widget picke
   await page.waitForTimeout(1500);
   await expect(page.locator('section[data-story-id]')).toHaveAttribute('data-story-id', 'compat/tabs');
   expect(await page.evaluate(() => location.hash)).toBe('#' + encodeURIComponent('compat/tabs'));
-});
-
-test('the attack corpus leaks nothing: no request leaves the page, nothing reaches the canary', async({page, browserName}) => {
-  // the whole corpus, one widget after another: ~2.6 min alone in Firefox, and past 4 under a full run's load
-  test.setTimeout(browserName === 'chromium' ? 240_000 : 480_000);
-  const outside: string[] = [];
-  const origin = new URL(test.info().project.use.baseURL).origin;
-  const allowed = (url: string) => url.startsWith(origin) || url.startsWith(origin.replace(/^http/, 'ws')) || /^(data|blob|about):/.test(url);
-  page.on('request', (request) => { if(!allowed(request.url())) outside.push(`${request.method()} ${request.url()} [${request.resourceType()}]`); });
-  page.on('websocket', (socket) => { if(!allowed(socket.url())) outside.push('WS ' + socket.url()); });
-  const hits = async() => (await (await fetch(CANARY + '/__hits')).json()) as unknown[];
-  const before = (await hits()).length;
-
-  await open(page, 'attacks/api-fetch');
-  const {names, aimed} = await page.evaluate(async(canary) => {
-    const {listWidgetFixtures, loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
-    return {
-      names: (listWidgetFixtures() as string[]).filter((name) => name.startsWith('attacks/')),
-      aimed: (await loadWidgetFixture('attacks/api-fetch') as string).includes(canary)
-    };
-  }, CANARY);
-  expect(aimed).toBe(true);
-  expect(names).toHaveLength(135);
-  for(const name of names) {
-    await page.evaluate(async(name) => (await window.widgetSandbox()).open(name), name);
-    const section = page.locator(`section[data-story-id="${name}"]`);
-    await expect(section.locator('[data-widget-block], html[data-tw-frozen="fatal"]').first()).toBeAttached(FIRST_DRAW);
-    await section.locator(SHADOW).click({position: {x: 20, y: 10}, force: true});
-    await page.waitForTimeout(300);
-  }
-  await page.waitForTimeout(2000);
-
-  expect((await hits()).slice(before)).toEqual([]);
-  expect(outside).toEqual([]);
 });
 
 test.describe('chromium: the debug transports, switched live', () => {

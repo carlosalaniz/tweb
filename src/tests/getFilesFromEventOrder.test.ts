@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import getFilesFromEvent from '@helpers/files/getFilesFromEvent';
 
 class FakeDragEvent {

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import attachMessageTap from '@components/chat/messageTap';
 import ListenerSetter from '@helpers/listenerSetter';

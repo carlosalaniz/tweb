@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {useChatInputEditorHarness, TiptapEditorInternals, currentTable} from '@/tests/helpers/chatInputEditorHarness';
 import {TextSelection} from '@tiptap/pm/state';
 import {CellSelection} from '@tiptap/pm/tables';

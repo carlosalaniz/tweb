@@ -1,9 +1,16 @@
 import type {JSONContent} from '@tiptap/core';
+import {emptyCaption} from '@/tests/helpers/chatInputEditorFixtures';
 import type {Document, PageBlock, PageCaption, Photo, RichMessage, RichText} from '@layer';
 import {
   richMessageToTiptap,
+  richTextPlainText,
   tiptapToRichMessage
 } from '@components/chat/inputEditor/richMessage';
+import {createChatInputEditorTestData} from '@components/chat/inputEditor/testData';
+import {CHAT_TABLE_WRAPPER_NODE_NAME} from '@components/chat/inputEditor/tableSchema';
+import collectInputRichMessageReferences from '@appManagers/utils/richMessage/collectInputRichMessageReferences';
+import toInputRichMessage from '@appManagers/utils/richMessage/toInputRichMessage';
+import {validateRichMessage} from '@appManagers/utils/richMessage/validateRichMessage';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 
 function findBlock<T extends PageBlock['_']>(blocks: PageBlock[], type: T) {
@@ -170,11 +177,6 @@ describe('Tiptap rich-message conversion', () => {
       access_hash: '202',
       file_reference: new Uint8Array([4, 5, 6])
     } as Document.document;
-    const emptyCaption = {
-      _: 'pageCaption' as const,
-      text: {_: 'textEmpty' as const},
-      credit: {_: 'textEmpty' as const}
-    };
     const block: PageBlock.pageBlockCollage = {
       _: 'pageBlockCollage',
       items: [{
@@ -240,11 +242,6 @@ describe('Tiptap rich-message conversion', () => {
   });
 
   test('normalizes oversized incoming and raw editor collages without limiting slideshows', () => {
-    const emptyCaption = {
-      _: 'pageCaption' as const,
-      text: {_: 'textEmpty' as const},
-      credit: {_: 'textEmpty' as const}
-    };
     const items = Array.from({length: MESSAGES_ALBUM_MAX_SIZE * 2 + 1}, (_, index) => ({
       _: 'pageBlockPhoto' as const,
       pFlags: {},
@@ -1304,4 +1301,200 @@ describe('Tiptap rich-message conversion', () => {
       language: 'typescript'
     })).toBe('typescript');
   });
+
+  test('skips empty incoming rows while preserving valid table rows', () => {
+    const message: RichMessage.richMessage = {
+      _: 'richMessage',
+      pFlags: {},
+      blocks: [{
+        _: 'pageBlockTable',
+        pFlags: {},
+        title: {_: 'textEmpty'},
+        rows: []
+      }, {
+        _: 'pageBlockTable',
+        pFlags: {bordered: true},
+        title: {_: 'textPlain', text: 'Malformed table'},
+        rows: [{
+          _: 'pageTableRow',
+          cells: []
+        }]
+      }, {
+        _: 'pageBlockTable',
+        pFlags: {striped: true},
+        title: {_: 'textPlain', text: 'Mixed table'},
+        rows: [{
+          _: 'pageTableRow',
+          cells: [{
+            _: 'pageTableCell',
+            pFlags: {},
+            text: {_: 'textPlain', text: 'First'}
+          }]
+        }, {
+          _: 'pageTableRow',
+          cells: []
+        }, {
+          _: 'pageTableRow',
+          cells: [{
+            _: 'pageTableCell',
+            pFlags: {},
+            text: {_: 'textPlain', text: 'Last'}
+          }]
+        }]
+      }, {
+        _: 'pageBlockParagraph',
+        text: {_: 'textPlain', text: 'Valid body'}
+      }],
+      photos: [],
+      documents: []
+    };
+
+    const document = richMessageToTiptap(message);
+    expect(document.content?.map((node) => node.type))
+    .toEqual([CHAT_TABLE_WRAPPER_NODE_NAME, 'paragraph']);
+    expect(tiptapToRichMessage(document).output.blocks).toMatchObject([{
+      _: 'pageBlockTable',
+      pFlags: {striped: true},
+      title: {_: 'textPlain', text: 'Mixed table'},
+      rows: [{
+        _: 'pageTableRow',
+        cells: [{
+          _: 'pageTableCell',
+          text: {_: 'textPlain', text: 'First'}
+        }]
+      }, {
+        _: 'pageTableRow',
+        cells: [{
+          _: 'pageTableCell',
+          text: {_: 'textPlain', text: 'Last'}
+        }]
+      }]
+    }, {
+      _: 'pageBlockParagraph',
+      text: {_: 'textPlain', text: 'Valid body'}
+    }]);
+  });
+});
+
+describe('toInputRichMessage normalization', () => {
+  const auto: RichText = {_: 'textBold', text: {_: 'textAutoUrl', text: {_: 'textPlain', text: 'https://example.com'}}};
+  const plain: RichText = {_: 'textPlain', text: 'Body'};
+  const credit: RichText = {_: 'textConcat', texts: [{_: 'textPlain', text: 'A'}, {_: 'textPlain', text: 'B'}]};
+  const caption = {_: 'pageCaption' as const, text: auto, credit};
+  const map: PageBlock = {_: 'pageBlockMap', geo: {_: 'geoPoint', access_hash: '1', lat: 20, long: 1}, w: 400, h: 200, zoom: 4, caption};
+  const list: PageBlock = {_: 'pageBlockOrderedList', pFlags: {reversed: true}, start: 7, type: 'I', items: [{
+    _: 'pageListOrderedItemBlocks', pFlags: {checkbox: true, checked: true}, value: 7, type: 'I', num: 'VII', blocks: [map]
+  }]};
+  const containers: PageBlock[] = [
+    list,
+    {_: 'pageBlockList', items: [{_: 'pageListItemBlocks', pFlags: {}, blocks: [list]}]},
+    {_: 'pageBlockBlockquoteBlocks', pFlags: {}, caption: auto, blocks: [list]},
+    {_: 'pageBlockDetails', pFlags: {open: true}, title: plain, blocks: [list]},
+    {_: 'pageBlockTable', pFlags: {striped: true}, title: auto, rows: [{_: 'pageTableRow', cells: [{_: 'pageTableCell', pFlags: {}, text: auto}]}]},
+    {_: 'pageBlockPhoto', pFlags: {spoiler: true}, photo_id: '1', caption},
+    {_: 'pageBlockAudio', audio_id: '2', caption},
+    {_: 'pageBlockDocument', document_id: '3', caption},
+    {_: 'pageBlockBlockquote', pFlags: {}, text: auto, caption: credit},
+    {_: 'pageBlockPullquote', text: auto, caption: credit}
+  ];
+
+  test.each(containers)('normalizes nested server-only fields without changing $_', (block) => {
+    const message: RichMessage.richMessage = {_: 'richMessage', pFlags: {rtl: true}, blocks: [block], photos: [], documents: []};
+    const before = JSON.stringify(message);
+    const input = toInputRichMessage(message);
+    expect(validateRichMessage(input)).toMatchObject({valid: true});
+    expect(input.pFlags.rtl).toBe(true);
+    expect(input.pFlags.noautolink).toBeUndefined();
+    expect(JSON.stringify(input)).not.toMatch(/textAutoUrl|"_":"pageBlockMap"|"num"/);
+    expect(toInputRichMessage(message)).toEqual(input);
+    expect(JSON.stringify(message)).toBe(before);
+  });
+
+  test('preserves ordered list direction, style and item overrides', () => {
+    const message: RichMessage.richMessage = {_: 'richMessage', pFlags: {}, blocks: [list], photos: [], documents: []};
+    expect(toInputRichMessage(message).blocks[0]).toMatchObject({
+      pFlags: {reversed: true}, start: 7, type: 'I',
+      items: [{pFlags: {checkbox: true, checked: true}, value: 7, type: 'I', blocks: [{_: 'inputPageBlockMap'}]}]
+    });
+  });
+});
+
+describe('chat input editor test data', () => {
+  test('keeps local previews out of server rich-message references', () => {
+    const document = createChatInputEditorTestData();
+    const richMessage = tiptapToRichMessage(document, {draft: true});
+    const references = collectInputRichMessageReferences(richMessage.input);
+
+    expect(references.documentIds).toEqual([]);
+    expect(references.photoIds).toEqual([]);
+    expect(richMessage.input.documents).toBeUndefined();
+    expect(richMessage.input.photos).toBeUndefined();
+    expect(JSON.stringify(richMessage.input)).not.toContain('chat-input-editor-test-photo');
+  });
+
+  test('produces a server-valid rich-message draft', () => {
+    const document = createChatInputEditorTestData();
+    const richMessage = tiptapToRichMessage(document, {draft: true});
+    const serialized = JSON.stringify(richMessage.input);
+    const map = document.content?.find((node) => node.type === 'richMap');
+
+    expect(validateRichMessage(richMessage.input, undefined, {draft: true})).toMatchObject({
+      valid: true,
+      error: undefined
+    });
+    expect(map?.attrs?.block).toMatchObject({
+      _: 'inputPageBlockMap',
+      h: 200,
+      w: 400
+    });
+    expect(serialized).not.toContain('pageBlockUnsupported');
+    expect(serialized).toContain('pageBlockAnchor');
+  });
+
+  test('can omit the local preview when the application will upload real media', () => {
+    const document = createChatInputEditorTestData({includeLocalMediaPreview: false});
+    const serialized = JSON.stringify(document);
+
+    expect(serialized).not.toContain('chat-input-editor-test-photo');
+    expect(serialized).not.toContain('chat-input-editor-test-media');
+    expect(serialized).not.toContain('richMedia');
+  });
+});
+
+describe('rich-message serialization immutability', () => {
+  const caption: PageCaption = {
+    _: 'pageCaption',
+    text: {_: 'textConcat', texts: [{_: 'textBold', text: {_: 'textPlain', text: 'Caption'}}, {_: 'textPlain', text: '\nTail'}]},
+    credit: {_: 'textConcat', texts: [{_: 'textPlain', text: 'A'}, {_: 'textPlain', text: 'B'}]}
+  };
+  const photo = (): PageBlock.pageBlockPhoto => ({_: 'pageBlockPhoto', pFlags: {}, photo_id: '123', caption: structuredClone(caption)});
+  const media = (kind: string): PageBlock => {
+    if(kind === 'map') return {_: 'pageBlockMap', geo: {_: 'geoPoint', access_hash: '0', lat: 20, long: 0}, w: 400, h: 200, zoom: 2, caption: structuredClone(caption)};
+    if(kind === 'photo') return photo();
+    if(kind === 'video') return {_: 'pageBlockVideo', pFlags: {}, video_id: '124', caption: structuredClone(caption)};
+    if(kind === 'audio') return {_: 'pageBlockAudio', audio_id: '125', caption: structuredClone(caption)};
+    if(kind === 'file') return {_: 'pageBlockDocument', document_id: '126', caption: structuredClone(caption)};
+    return {_: kind === 'collage' ? 'pageBlockCollage' : 'pageBlockSlideshow', items: [photo(), photo()], caption: structuredClone(caption)};
+  };
+  const deepFreeze = <T>(value: T): T => {
+    if(value && typeof(value) === 'object') {
+      Object.values(value).forEach(deepFreeze);
+      Object.freeze(value);
+    }
+    return value;
+  };
+
+  test.each(['photo', 'video', 'audio', 'file', 'collage', 'slideshow', 'map'])(
+    'serializes %s repeatedly without changing source objects or credit text',
+    (kind) => {
+      const source = deepFreeze(outputMessage([media(kind)]));
+      const doc = deepFreeze(richMessageToTiptap(source));
+      const before = JSON.stringify({source, doc});
+      const first = tiptapToRichMessage(doc);
+      expect(tiptapToRichMessage(doc)).toEqual(first);
+      expect(JSON.stringify({source, doc})).toBe(before);
+      const block = first.input.blocks[0] as PageBlock.pageBlockPhoto;
+      expect(richTextPlainText(block.caption.credit)).toBe('AB');
+    }
+  );
 });

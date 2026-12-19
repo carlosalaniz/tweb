@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {gzipSync} from 'zlib';
 import {Blob as NodeBlob} from 'buffer';
 import {DecompressionStream as NodeDecompressionStream} from 'stream/web';

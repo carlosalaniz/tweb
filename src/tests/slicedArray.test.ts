@@ -1,4 +1,5 @@
 import SlicedArray, {Slice, SliceEnd} from '@helpers/slicedArray';
+import sliceValues from '@/tests/helpers/sliceValues';
 
 test('Slicing returns new Slice', () => {
   const sliced = new SlicedArray();
@@ -227,5 +228,66 @@ describe('offsetIdOffset', () => {
       expect(result.offsetIdOffset).toEqual(0);
       expect([...result.slice]).toEqual(values.slice(0, 0 + 1));
     });
+  });
+});
+
+describe('SlicedArray joins an overlapping slice by value', () => {
+  function joined(...slices: number[][]) {
+    const sliced = new SlicedArray<number>();
+    slices.forEach((slice) => sliced.insertSlice(slice));
+    return sliceValues(sliced);
+  }
+
+  test('older messages below a stored slice with a local message in the overlap', () => {
+    expect(joined([10, 9, 8.0001, 8, 7], [10, 9, 8, 7, 6, 5])).toEqual([[10, 9, 8.0001, 8, 7, 6, 5]]);
+  });
+
+  test('newer messages above a stored slice with a local message in the overlap', () => {
+    expect(joined([10, 9.0001, 9, 8, 7], [13, 12, 11, 10, 9, 8])).toEqual([[13, 12, 11, 10, 9.0001, 9, 8, 7]]);
+  });
+
+  test('a stored slice that lacks a message of the page takes the page\'s part beyond it once', () => {
+    expect(joined([10, 8, 7], [10, 9, 8, 7, 6, 5])).toEqual([[10, 8, 7, 6, 5]]);
+    expect(joined([10, 9, 7], [13, 12, 11, 10, 9, 8, 7])).toEqual([[13, 12, 11, 10, 9, 7]]);
+  });
+
+  test('two slices joined by a third that overlaps both', () => {
+    expect(joined([20, 19, 18.0001, 18, 17], [12, 11, 10], [19, 18, 17, 16, 15, 14, 13, 12]))
+    .toEqual([[20, 19, 18.0001, 18, 17, 16, 15, 14, 13, 12, 11, 10]]);
+  });
+});
+
+describe('a slice deleted in the worker', () => {
+  function mirrored() {
+    const worker = new SlicedArray<number>();
+    const tab = new SlicedArray<number>();
+    const both = (call: (sliced: SlicedArray<number>) => void) => {
+      call(worker);
+      call(tab);
+    };
+
+    return {worker, tab, both};
+  }
+
+  test('goes from the tab\'s copy', () => {
+    const {worker, tab, both} = mirrored();
+    both((sliced) => sliced.insertSlice([105, 104]));
+    both((sliced) => sliced.insertSlice([100, 99, 98]));
+
+    const stale = worker.first;
+    worker.deleteSlice(stale);
+    tab.deleteSlice(structuredClone([...stale]) as any);
+
+    expect(sliceValues(tab)).toEqual(sliceValues(worker));
+    expect(sliceValues(tab)).toEqual([[100, 99, 98]]);
+  });
+
+  test('takes nothing else when the tab has no such slice', () => {
+    const {tab, both} = mirrored();
+    both((sliced) => sliced.insertSlice([100, 99, 98]));
+
+    tab.deleteSlice([100, 99] as any);
+
+    expect(sliceValues(tab)).toEqual([[100, 99, 98]]);
   });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import SendingStatusIcon, {getSendingStatusIconDrawing, getSendingStatusIconState, setSendingStatusIconState} from '@components/sendingStatusIcon';
 import {getIconContent} from '@components/icon';
 

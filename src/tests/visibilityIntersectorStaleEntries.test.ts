@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi, type Mock} from 'vitest';
 
 import VisibilityIntersector, {type OnVisibilityChange} from '@components/visibilityIntersector';

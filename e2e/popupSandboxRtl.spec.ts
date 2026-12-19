@@ -1,5 +1,5 @@
 import {expect, Page} from '@playwright/test';
-import {closeStory, fontsLoaded, openStory, preparePopupSandbox, takeStoryPart} from './popupSandbox.helpers';
+import {closeStory, fontsLoaded, openStory, preparePopupSandbox, selectSweepStories, takeStoryPart} from './popupSandbox.helpers';
 import {test} from './workerContext';
 
 const SHOWN_TIMEOUT = 10_000;
@@ -112,7 +112,7 @@ for(let part = 0; part < PARTS; ++part) test(`every popup story is mirrored in R
   const matches = (entry: string, id: string) => entry.endsWith('*') ? id.startsWith(entry.slice(0, -1)) : id === entry;
   const all = await page.evaluate(() => window.popupSandbox.list());
   expect(filter?.filter((entry) => !all.some(({id}) => matches(entry, id))) ?? [], 'RTL_STORIES names no such story').toEqual([]);
-  const stories = takeStoryPart(filter ? all.filter(({id}) => filter.some((entry) => matches(entry, id))) : all, part, PARTS)
+  const stories = takeStoryPart(filter ? all.filter(({id}) => filter.some((entry) => matches(entry, id))) : selectSweepStories(all), part, PARTS)
   .filter((story) => !story.surface);
   test.skip(!!filter && !stories.length, 'none of RTL_STORIES falls in this part');
   expect(stories.length).toBeGreaterThan(0);

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {hotEffect, sweepHotEffects} from '@helpers/hotModule';
 import {keepClasses, keepExports, keepValue, setReloadHandler} from '@helpers/hotRegistry';

@@ -1,3 +1,5 @@
+import {afterAll, beforeAll} from 'vitest';
+import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {installNodeEnv} from './nodeEnv';
 import {registerInlineCrypto} from './inlineCrypto';
 
@@ -13,10 +15,57 @@ export type AccountSeed = {
 };
 
 export type CreateTestClientOpts = {
-  accountNumber?: 1 | 2 | 3 | 4;
+  accountNumber?: ActiveAccountNumber;
   seed: AccountSeed;
   testDc?: boolean;
+  offline?: boolean;
 };
+
+export async function createOfflineTestClient(opts: {
+  accountNumber?: ActiveAccountNumber,
+  userId?: number
+} = {}) {
+  const userId = opts.userId ?? 100001;
+  const seed: AccountSeed = {
+    userId,
+    dcId: 2,
+    authKeys: {2: {key: '00'.repeat(256), salt: '00'.repeat(8)}}
+  };
+  const client = await createTestClient({
+    accountNumber: opts.accountNumber,
+    seed,
+    testDc: false,
+    offline: true
+  });
+  // Keep background startup RPCs (help.getConfig, updates.getState, etc.) pending instead of
+  // opening real sockets or rejecting unhandled inside manager timers; tests override invokeApi
+  // for the methods they exercise.
+  const never = () => new Promise<never>(() => {});
+  (client.apiManager as any).invokeApi = never;
+  (client.apiManager as any).invokeApiSingle = never;
+  (client.apiManager as any).getNetworker = never;
+  client.managers.appUsersManager.saveApiUsers([{
+    _: 'user',
+    id: userId,
+    access_hash: '1',
+    first_name: 'Self',
+    pFlags: {self: true}
+  } as any]);
+  return client;
+}
+
+export type OfflineTestClient = Awaited<ReturnType<typeof createOfflineTestClient>>;
+
+export function useOfflineTestClient(opts?: Parameters<typeof createOfflineTestClient>[0]) {
+  let client: OfflineTestClient;
+  beforeAll(async() => {
+    client = await createOfflineTestClient(opts);
+  }, 60_000);
+  afterAll(() => {
+    client?.dispose();
+  });
+  return () => client;
+}
 
 export async function createTestClient(opts: CreateTestClientOpts) {
   const debug = process.env.TG_API_DEBUG === '1';
@@ -31,16 +80,19 @@ export async function createTestClient(opts: CreateTestClientOpts) {
   if(opts.testDc) {
     Modes.test = true;
   }
+  if(opts.offline) {
+    Modes.pfs = false;
+  }
 
   step('import @config/app');
   const App = (await import('@config/app')).default;
-  if(!Number.isFinite(App.id) || !App.hash) {
+  if(!opts.offline && (!Number.isFinite(App.id) || !App.hash)) {
     throw new Error(
       'createTestClient: VITE_API_ID / VITE_API_HASH are not set. Define them in .env.local before running api tests.'
     );
   }
 
-  const accountNumber = (opts.accountNumber ?? 1) as 1 | 2 | 3 | 4;
+  const accountNumber: ActiveAccountNumber = opts.accountNumber ?? 1;
   step('polyfills + DeferredIsUsingPasscode');
   await import('@lib/polyfill');
   await import('@helpers/peerIdPolyfill');

@@ -2,6 +2,7 @@ import {devices, expect, Locator, Page, test} from '@playwright/test';
 import {findMessage, openMessage} from './chatMedia.helpers';
 import {clickVisible, expectNoA11yViolations} from './accessibility.helpers';
 import {layoutCounter} from './performance.helpers';
+import {hasSourceModules} from './sourceModules.helpers';
 
 /*
  * Needs a signed-in account with a chat of three photos or more; skips without an authorized preview rather than reporting a pass it never made:
@@ -343,8 +344,9 @@ test.describe('the media viewer', () => {
 
   async function renderRichVideos(page: Page, {spoiler = false, a11y = true} = {}) {
     const source = await findVideo(page, {a11y});
-    test.skip(!await page.locator('script[src*="src/index.ts"]').count(), 'the rich bubble fixture needs a dev preview with source modules');
+    test.skip(!await hasSourceModules(page), 'the rich bubble fixture needs a dev preview with source modules');
     await page.evaluate(async({peerId, mid, spoiler}) => {
+      const load = window.__e2eLoadModule!;
       const {appImManager, rootScope} = window as any;
       const {media: {document: doc}} = await appImManager.managers.appMessagesManager.getMessageByPeer(peerId, mid);
       await appImManager.setInnerPeer({peerId: rootScope.myId});
@@ -359,14 +361,12 @@ test.describe('the media viewer', () => {
           }]
         }
       };
-      const path = '/src/components/news/bubbleHost.ts';
-      const {default: NewsBubbleHost} = await import(/* @vite-ignore */ path);
+      const {default: NewsBubbleHost} = await load('/src/components/news/bubbleHost.ts');
       const news = new NewsBubbleHost(chat.managers, {animationGroup: chat.animationGroup, lazyLoadQueue: chat.bubbles.lazyLoadQueue});
       const post = await news.render({message}, {}, 'whole');
       post.element.id = 'news-sample';
       const {bubble} = await chat.bubbles.renderPreviewBubble(message, chat.bubbles.getMiddleware().create());
-      const accessibility = '/src/helpers/dom/mediaPreviewAccessibility.ts';
-      (await import(/* @vite-ignore */ accessibility)).default(bubble);
+      (await load('/src/helpers/dom/mediaPreviewAccessibility.ts')).default(bubble);
       bubble.id = 'chat-sample';
       chat.bubbles.chatInner.append(post.element, bubble);
     }, {peerId: source.peerId, mid: source.mid, spoiler});
@@ -546,11 +546,11 @@ test.describe('the media viewer', () => {
 
   async function findSubtitleVideo(page: Page, single = false) {
     const message = await findVideo(page, {a11y: true, download: !single, withSound: true, single});
+    test.skip(!await hasSourceModules(page), 'subtitle availability check needs a dev preview with source modules');
     const available = await page.evaluate(async() => {
-      const path = '/src/lib/dictation/speechAvailability.ts';
-      const catalog = '/src/lib/dictation/tinyasr/serverCatalog.ts';
-      const {isOnDeviceSpeechAvailable} = await import(/* @vite-ignore */ path);
-      await (await import(/* @vite-ignore */ catalog)).whenTinyAsrCatalogReady();
+      const load = window.__e2eLoadModule!;
+      const {isOnDeviceSpeechAvailable} = await load('/src/lib/dictation/speechAvailability.ts');
+      await (await load('/src/lib/dictation/tinyasr/serverCatalog.ts')).whenTinyAsrCatalogReady();
       return typeof AudioDecoder !== 'undefined' && isOnDeviceSpeechAvailable();
     });
     test.skip(!available, 'no on-device speech models for this browser or account');
@@ -740,6 +740,7 @@ test.describe('the media viewer', () => {
   // still be a thumbnail (an <img> of the file is broken).
   test('stands a video\'s thumbnail in for it, not the video file', async({page}) => {
     const message = await findVideo(page, {download: true});
+    const openedPoint = !await hasSourceModules(page) ? await openMessage(page, message) : undefined;
     await page.evaluate(async({viewer, message}) => {
       const managers = (window as any).appImManager.managers;
       const doc = message.media.document;
@@ -762,7 +763,7 @@ test.describe('the media viewer', () => {
         return [...seen];
       })();
     }, {viewer: VIEWER, message});
-    await openInViewer(page, message);
+    await openInViewer(page, message, openedPoint);
     const opened = await page.evaluate(() => window.viewerPictures);
     expect(opened, 'what the slide shows until the video plays').toEqual(['a picture']);
   });
@@ -933,14 +934,29 @@ async function findVideo(page: Page, {a11y = false, single = false, download = f
   return message;
 }
 
-function openInViewer(page: Page, message: any) {
-  return page.evaluate(async(message) => {
-    const path = '/src/components/mediaViewer/index.ts';
-    const {default: AppMediaViewer} = await import(/* @vite-ignore */ path);
-    new AppMediaViewer()
-    .setSearchContext({peerId: message.peerId, inputFilter: {_: 'inputMessagesFilterVideo'}, useSearch: false})
-    .openMedia({message});
-  }, message);
+async function openInViewer(page: Page, message: any, openedPoint?: {x: number, y: number}) {
+  if(await hasSourceModules(page)) {
+    return page.evaluate(async(message) => {
+      const {default: AppMediaViewer} = await window.__e2eLoadModule!('/src/components/mediaViewer/index.ts');
+      new AppMediaViewer()
+      .setSearchContext({peerId: message.peerId, inputFilter: {_: 'inputMessagesFilterVideo'}, useSearch: false})
+      .openMedia({message});
+    }, message);
+  }
+
+  const bubble = page.locator(`#column-center [data-mid="${message.mid}"]`).first();
+  let point = openedPoint;
+  if(!point && !await bubble.isVisible().catch(() => false)) {
+    point = await openMessage(page, message);
+  }
+  const host = bubble.locator('.media-video-mini').first();
+  if(await host.count()) {
+    await startInlineVideo(host);
+    await host.click();
+  } else {
+    point ??= await openMessage(page, message);
+    await page.mouse.click(point.x, point.y);
+  }
 }
 
 async function recordHeader(page: Page) {

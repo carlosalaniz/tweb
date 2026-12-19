@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import I18n from '@lib/langPack';
 import lang from '@/lang';
 import langSign from '@/langSign';

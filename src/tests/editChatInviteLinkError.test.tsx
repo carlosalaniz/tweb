@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
@@ -26,6 +27,17 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({
 }));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/popups/datePicker', () => ({default: mocks.showDatePickerPopup}));
+vi.mock('@components/popups/makePaid', async() => {
+  const {default: InputField} = await import('@components/inputField');
+  return {InputStarsField: () => new InputField({})};
+});
+vi.mock('@components/popups/payment', () => ({
+  InputRightNumber: class {
+    public input = document.createElement('input');
+    public get value() {return this.input.value;}
+    public set value(v: string) {this.input.value = v;}
+  }
+}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {
   managers: {apiManager: {getServerTimeOffset: async() => mocks.serverTimeOffset}},

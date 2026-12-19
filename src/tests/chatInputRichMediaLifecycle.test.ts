@@ -1,8 +1,10 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import RichMediaUploads from '@components/richMessageInput/media';
 import editRichMediaItem from '@components/richMessageInput/editMedia';
 import {createImageSource} from '@components/chat/editMessageMedia';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
+import type {SendFileDetails, UploadedRichMessageMedia} from '@appManagers/appMessagesManager';
 import ChatInput from '@components/chat/input';
 import deferredPromise from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
@@ -10,13 +12,15 @@ import {getMiddleware} from '@helpers/middleware';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
+vi.mock('@components/richMessageInput/mediaPreview', () => ({loadRichMediaPreview: async() => {}}));
 const mediaEditor = vi.hoisted(() => ({open: vi.fn()}));
 vi.mock('@components/mediaEditor', () => ({
   openMediaEditorFromMedia: mediaEditor.open,
   openMediaEditorFromMediaNoAnimation: mediaEditor.open
 }));
 // an audio's row is prepared before it goes in: jsdom never loads its metadata
-vi.mock('@components/chat/inputEditor/prepareRichMediaUpload', () => ({default: async(file: File) => ({file})}));
+const prepare = vi.hoisted(() => vi.fn<(file: File) => Promise<SendFileDetails>>(async(file) => ({file})));
+vi.mock('@components/chat/inputEditor/prepareRichMediaUpload', () => ({default: prepare}));
 vi.mock('@components/chat/editMessageMedia', async(importOriginal) => ({
   ...await importOriginal<typeof import('@components/chat/editMessageMedia')>(),
   createImageSource: vi.fn()
@@ -32,7 +36,10 @@ function createSource() {
   return source;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  prepare.mockReset().mockImplementation(async(file) => ({file}));
+  vi.restoreAllMocks();
+});
 
 // an audio inserted through the composer's own services, its upload work stubbed
 function mountAudioInsert({canSend, prepareRichMessageMedia = async() => ({document: {_: 'document', id: 'local'}})}: {
@@ -310,4 +317,129 @@ test('a jump within the chat keeps the uploads of the field going', () => {
     bubbles.destroy();
     chat.destroy();
   }
+});
+
+describe('rich-message media retry and cancel history', () => {
+  const details = (file: File): SendFileDetails => ({file, duration: 0, height: 1, width: 1});
+  const image = (name: string) => new File([name], name, {type: 'image/jpeg'});
+
+  function setupRetry() {
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:rich-media-retry');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+
+    const uploadIds: string[] = [];
+    const document = {pending: [] as string[], history: [] as string[]};
+    const editor = {
+      captureSelection: () => ({revision: 0}),
+      beginRichMediaUploads: vi.fn((options: {id: string}[]) => {
+        options.forEach(({id}) => uploadIds.push(id));
+        document.pending.push(...options.map(({id}) => id));
+        return true;
+      }),
+      cancelRichMediaUpload: vi.fn((id: string) => {
+        document.pending = document.pending.filter((pending) => pending !== id);
+        document.history.push(id);
+        return true;
+      }),
+      completeRichMediaUpload: vi.fn(() => true),
+      getPendingRichMediaUploadIds: () => document.pending,
+      getReferencedRichMediaUploadIds: () => [...document.pending, ...document.history],
+      removeRichMediaUpload: vi.fn(() => true),
+      updateRichMediaUpload: vi.fn(() => true)
+    };
+
+    const upload = vi.fn(async(): Promise<UploadedRichMessageMedia> => {throw new Error('upload rejected');});
+    const cancel = vi.fn();
+    const uploads = new RichMediaUploads({
+      getEditor: () => editor as unknown as ChatInputEditor,
+      isExpanded: () => true,
+      services: {
+        capture: () => ({
+          authorize: async() => true,
+          cancel,
+          isCurrent: () => true,
+          prepare: vi.fn(),
+          upload
+        })
+      }
+    });
+
+    const insert = (files: File[]) => uploads.insert(files, {
+      type: 'text', from: 1, to: 1, revision: 0
+    } as unknown as Parameters<RichMediaUploads['insert']>[1]);
+
+    const preparedNames = () => prepare.mock.calls.map(([file]) => file.name);
+
+    return {cancel, document, editor, insert, preparedNames, upload, uploadIds, uploads};
+  }
+
+  test('a retry leaves an item that is still preparing to its own run', async() => {
+    const {insert, preparedNames, upload, uploadIds, uploads} = setupRetry();
+    const slow = deferredPromise<SendFileDetails>();
+    prepare.mockImplementation(async(file) => file.name === 'slow.jpg' ? slow : details(file));
+
+    expect(await insert([image('fast.jpg'), image('slow.jpg')])).toBe(true);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+    expect(preparedNames()).toEqual(['fast.jpg', 'slow.jpg']);
+
+    uploads.handleAction('retry', uploadIds[0]);
+    await Promise.resolve();
+
+    expect(preparedNames().filter((name) => name === 'slow.jpg')).toHaveLength(1);
+    expect(preparedNames().filter((name) => name === 'fast.jpg')).toHaveLength(2);
+
+    slow.resolve(details(image('slow.jpg')));
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledTimes(3));
+    expect(preparedNames().filter((name) => name === 'slow.jpg')).toHaveLength(1);
+
+    uploads.destroy();
+  });
+
+  test('a cancelled upload waits in history and starts over when Undo brings it back', async() => {
+    const {cancel, document, editor, insert, upload, uploadIds, uploads} = setupRetry();
+    const photo = (id: string) => ({type: 'photo', photo: {_: 'photo', id}}) as UploadedRichMessageMedia;
+    const cancelled = deferredPromise<UploadedRichMessageMedia>();
+    prepare.mockImplementation(async(file) => details(file));
+    upload.mockReturnValueOnce(cancelled).mockResolvedValueOnce(photo('2'));
+
+    expect(await insert([image('photo.jpg')])).toBe(true);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    const [uploadId] = uploadIds;
+
+    uploads.handleAction('remove', uploadId);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(editor.cancelRichMediaUpload).toHaveBeenCalledWith(uploadId);
+    expect(editor.removeRichMediaUpload).not.toHaveBeenCalled();
+    uploads.reconcile();
+    expect(uploads.pendingTasks).toBe(1);
+
+    cancelled.resolve(photo('1'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    document.pending.push(uploadId);
+    document.history = [];
+    uploads.reconcile();
+    await vi.waitFor(() => expect(editor.completeRichMediaUpload).toHaveBeenCalledOnce());
+    expect(editor.completeRichMediaUpload).toHaveBeenCalledWith(uploadId, [photo('2')]);
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(uploads.pendingTasks).toBe(0);
+  });
+
+  test('a cancelled upload is released once history no longer holds it', async() => {
+    const {cancel, document, insert, upload, uploadIds, uploads} = setupRetry();
+    prepare.mockImplementation(async(file) => details(file));
+    upload.mockReturnValueOnce(new Promise(() => {}));
+
+    expect(await insert([image('photo.jpg')])).toBe(true);
+    await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
+    uploads.handleAction('remove', uploadIds[0]);
+    uploads.reconcile();
+    expect(uploads.pendingTasks).toBe(1);
+
+    document.history = [];
+    uploads.reconcile();
+    expect(uploads.pendingTasks).toBe(0);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Component} from 'solid-js';
 import '@helpers/peerIdPolyfill';
 import type {GlobalPrivacySettings} from '@layer';

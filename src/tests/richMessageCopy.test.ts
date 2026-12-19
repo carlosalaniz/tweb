@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it} from 'vitest';
 import type {JSONContent} from '@tiptap/core';
 import {TextSelection} from '@tiptap/pm/state';

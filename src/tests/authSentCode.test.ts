@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it} from 'vitest';
 
 import {AuthSentCode, AuthSentCodeType} from '@layer';

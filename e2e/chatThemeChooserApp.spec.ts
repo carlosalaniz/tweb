@@ -31,7 +31,7 @@ test.describe('the chat theme picker', () => {
     await expect(composer).toBeVisible();
 
     await page.locator('#column-center .chat.active .chat-utils .btn-menu-toggle').last().click();
-    await page.getByRole('menuitem', {name: 'Set Wallpaper'}).click();
+    await page.getByRole('menuitem', {name: 'Change Wallpaper'}).click();
 
     const panel = page.getByRole('region', {name: 'Select theme'});
     await expect(panel).toBeVisible();
@@ -59,7 +59,7 @@ test.describe('the chat theme picker', () => {
     await expect.poll(() => currentTheme(page), {timeout: 10_000}).toBe(ownTheme);
 
     await page.locator('#column-center .chat.active .chat-utils .btn-menu-toggle').last().click();
-    await page.getByRole('menuitem', {name: 'Set Wallpaper'}).click();
+    await page.getByRole('menuitem', {name: 'Change Wallpaper'}).click();
     await expect(panel).toBeVisible();
     await panel.getByRole('button', {name: 'Change Wallpaper'}).click();
 

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {FakeTrack, installFakeMicrophone, openDictationLanguageMenu, useComposerDictation, type ComposerDictationMountOptions} from '@/tests/helpers/composerDictation';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import {FakeSpeechRecognition, useFakeSpeechRecognition} from '@/tests/helpers/fakeSpeechRecognition';

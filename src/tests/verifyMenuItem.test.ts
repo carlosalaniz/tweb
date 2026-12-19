@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 

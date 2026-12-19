@@ -434,7 +434,6 @@ for(const direction of ['ltr', 'rtl'] as const) for(const level of [0, 1, 2]) {
     else expect(frames.some((transform) => typeof transform === 'string' && transform.includes('rotate'))).toBe(true);
     await popupSettled(page, POPUP);
     await expectPaintedCard(page);
-    if(level === 2) await page.screenshot({path: `tmp/wallet-profile-card-${direction}.png`});
     const bounds = await page.locator(CARD).boundingBox();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.y).toBeGreaterThanOrEqual(0);

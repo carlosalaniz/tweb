@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {VideoTimestamp} from '@components/mediaViewer/base';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 

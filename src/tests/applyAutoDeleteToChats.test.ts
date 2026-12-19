@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import applyAutoDeleteToChats from '@components/applyAutoDeleteToChats';
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@components/popups/pickUser', () => ({default: mocks.showPickUserPopup}));
 vi.mock('@components/toast', () => ({toast: mocks.toast}));
 vi.mock('@lib/langPack', async(importOriginal) => {
-  const {default: i18nKey, langPackWithKeys} = await import('@/tests/helpers/i18nKey');
+  const {i18nKey, langPackWithKeys} = await import('@/tests/mocks/langPack');
   return langPackWithKeys(importOriginal, (key, args = []) => {
     const span = i18nKey(key);
     span.append(...args.map((arg) => arg instanceof Node ? arg : '' + arg));

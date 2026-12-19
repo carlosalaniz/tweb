@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import setExternalToAnchor from '@helpers/electronHelpers';
 

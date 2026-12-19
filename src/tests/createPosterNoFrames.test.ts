@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import withTimeout from '@helpers/schedulers/withTimeout';
 
 vi.mock('@helpers/canvas/scaleMediaElement', () => ({

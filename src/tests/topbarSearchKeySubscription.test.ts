@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {createRoot} from 'solid-js';
@@ -5,29 +6,12 @@ import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-import {createParticipantsLoader, createSearchLoader} from '@components/chat/topbarSearch';
+import {createParticipantsLoader, createSearchLoader} from '@components/chat/topbarSearchLoaders';
 import messagePage from '@/tests/helpers/messagePage';
 
-vi.mock('@components/chat/chat', () => ({default: {}}));
-vi.mock('@components/chat/reactions', () => ({default: {}}));
-vi.mock('@components/chat/reaction', () => ({default: {}}));
-vi.mock('@components/appSelectPeers', () => ({default: {}}));
-vi.mock('@components/stories/openStoriesSearch', () => ({default: {}}));
-vi.mock('@components/popups/datePicker', () => ({default: {}}));
 vi.mock('@components/avatarNew', () => ({default: {}}));
-vi.mock('@components/stackedAvatars', () => ({default: {}}));
-vi.mock('@components/peerTitle', () => ({default: {}}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: {}}));
-vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: {}}));
-vi.mock('@components/inputSearch', () => ({default: {}}));
-vi.mock('@components/scrollable2', () => ({default: {}}));
 vi.mock('@components/rowTsx', () => ({default: {}}));
-vi.mock('@components/buttonIconTsx', () => ({default: {}}));
-vi.mock('@components/buttonCorner', () => ({default: {}}));
-vi.mock('@components/a11yButton', () => ({default: {}}));
-vi.mock('@components/icon', () => ({default: {}}));
-vi.mock('@helpers/solid/animations', () => ({default: {}}));
-vi.mock('@stores/premium', () => ({default: {}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 
 registerHotReloadGuard({

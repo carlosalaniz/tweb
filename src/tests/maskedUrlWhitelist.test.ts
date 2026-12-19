@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {MessageEntity} from '@layer';
 import {setAppStateSilent} from '@stores/appState';

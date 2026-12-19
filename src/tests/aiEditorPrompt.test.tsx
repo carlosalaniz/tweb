@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import {createEffect, createSignal, JSX, onMount, Show} from 'solid-js';
 import {afterEach, describe, expect, test, vi} from 'vitest';

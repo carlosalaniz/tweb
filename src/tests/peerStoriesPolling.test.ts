@@ -1,37 +1,14 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {AppManagers} from '@lib/managers';
 import canPollPeerStories, {PEER_STORIES_POLL_INTERVAL} from '@appManagers/utils/stories/canPollPeerStories';
 import {User, Chat} from '@layer';
+import {ManualIntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import '@helpers/peerIdPolyfill';
 
-class FakeIntersectionObserver {
-  public static instances: FakeIntersectionObserver[] = [];
-  public observed: Set<Element> = new Set();
-
-  constructor(private callback: IntersectionObserverCallback) {
-    FakeIntersectionObserver.instances.push(this);
-  }
-
-  public observe(element: Element) {
-    this.observed.add(element);
-  }
-
-  public unobserve(element: Element) {
-    this.observed.delete(element);
-  }
-
-  public disconnect() {
-    this.observed.clear();
-  }
-
-  public report(elements: Element[], isIntersecting: boolean) {
-    this.callback(elements.map((target) => ({target, isIntersecting} as IntersectionObserverEntry)), this as any);
-  }
-}
-
-const observer = () => FakeIntersectionObserver.instances[FakeIntersectionObserver.instances.length - 1];
-const see = (...elements: Element[]) => observer().report(elements, true);
-const lose = (...elements: Element[]) => observer().report(elements, false);
+const observer = () => ManualIntersectionObserverMock.instances[ManualIntersectionObserverMock.instances.length - 1];
+const see = (...elements: Element[]) => observer().emit(elements.map((target) => ({target, isIntersecting: true})));
+const lose = (...elements: Element[]) => observer().emit(elements.map((target) => ({target, isIntersecting: false})));
 
 function managersMock() {
   const pollPeersStories = vi.fn((_peerIds: PeerId[]) => Promise.resolve());
@@ -54,8 +31,8 @@ function avatar() {
 describe('the stories of the peers on screen the feed does not follow', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    FakeIntersectionObserver.instances = [];
-    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    ManualIntersectionObserverMock.reset();
+    vi.stubGlobal('IntersectionObserver', ManualIntersectionObserverMock);
     hidden = false;
     Object.defineProperty(document, 'hidden', {configurable: true, get: () => hidden});
   });
@@ -74,7 +51,7 @@ describe('the stories of the peers on screen the feed does not follow', () => {
     watchPeerStories(b, 2 as PeerId, managers);
     watchPeerStories(c, 3 as PeerId, managers);
     watchPeerStories(a, 1 as PeerId, managers);
-    expect(observer().observed.size).toBe(3);
+    expect(observer().targets.size).toBe(3);
 
     see(a);
     see(b);
@@ -127,7 +104,7 @@ describe('the stories of the peers on screen the feed does not follow', () => {
     const a = document.createElement('div');
     watchPeerStories(a, 1 as PeerId, managers);
     lose(a);
-    expect(observer().observed.has(a)).toBe(true);
+    expect(observer().targets.has(a)).toBe(true);
 
     document.body.append(a);
     see(a);
@@ -145,7 +122,7 @@ describe('the stories of the peers on screen the feed does not follow', () => {
 
     a.remove();
     lose(a);
-    expect(observer().observed.has(a)).toBe(true);
+    expect(observer().targets.has(a)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
 
     document.body.append(a);
@@ -154,7 +131,7 @@ describe('the stories of the peers on screen the feed does not follow', () => {
     expect(pollPeersStories.mock.calls).toEqual([[[1]], [[1]]]);
 
     unwatchPeerStories(a);
-    expect(observer().observed.size).toBe(0);
+    expect(observer().targets.size).toBe(0);
   });
 
   it('go through the managers of the session each came from', async() => {

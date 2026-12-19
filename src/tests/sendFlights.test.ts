@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import SendFlights, {SendFlight} from '@components/chat/sendFlights';
 
 vi.mock('@components/animationIntersector', () => ({default: {}}));

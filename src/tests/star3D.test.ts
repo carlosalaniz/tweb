@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {getStar3DFieldWidth, getStar3DLook, getStar3DMotion} from '@components/star3D/policy';
 import {resolveOptions} from '@vendor/telegram-3d-star/src/options';
 import {computeFinalBackgroundColor} from '@components/messageSpoilerOverlay/utils';

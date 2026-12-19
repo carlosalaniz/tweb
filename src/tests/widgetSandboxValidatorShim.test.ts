@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it} from 'vitest';
 import {Validator} from 'widget-sandbox/host/validator';
 import {loadShim, shimHost} from '@/tests/helpers/widgetSandboxShim';

@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
+import '@/tests/mocks/downloadStorage';
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';

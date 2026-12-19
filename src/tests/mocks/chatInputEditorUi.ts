@@ -4,6 +4,10 @@ if(typeof(window.IntersectionObserver) !== 'function') {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 }
 
+vi.mock('@lib/apiManagerProxy', () => ({default: {
+  addEventListener: vi.fn(), addSharedObjectURLUpdateListener: vi.fn(), getState: vi.fn(async() => ({})), invoke: vi.fn(), invokeVoid: vi.fn()
+}}));
+
 vi.mock('@components/buttonMenu', async() => (
   import('../../../e2e/fixtures/stubs/buttonMenu')
 ));

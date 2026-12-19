@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import type SidebarSlider from '@components/slider';

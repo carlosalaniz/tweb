@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {storage, clearStorage} from '@/tests/helpers/sessionStorageFake';
 import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';

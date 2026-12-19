@@ -1,5 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Editor, JSONContent} from '@tiptap/core';
-import {Fragment, Schema, type Node as ProseMirrorNode} from '@tiptap/pm/model';
+import {Fragment, Schema, Slice, type Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {CellSelection, TableMap} from '@tiptap/pm/tables';
 import '@/tests/mocks/chatInputEditorTableUi';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
@@ -8,6 +9,7 @@ import {
   normalizeChatTableClipboardHTML,
   parseChatTableClipboardRows,
   parseChatTableClipboardText,
+  replaceChatTableClipboardEmojiNodes,
   serializeChatTableClipboardText,
   TABLE_CLIPBOARD_CELL_TEXT_LIMIT,
   TABLE_CLIPBOARD_TITLE_HTML_ATTRIBUTE
@@ -41,6 +43,22 @@ const schema = new Schema({
       toDOM: () => ['p', 0]
     },
     text: {group: 'inline'},
+    customEmoji: {
+      atom: true,
+      attrs: {
+        documentId: {default: ''},
+        emoji: {default: ''}
+      },
+      group: 'inline',
+      inline: true,
+      toDOM: (node) => [
+        'span',
+        {
+          'data-doc-id': node.attrs.documentId,
+          'data-sticker-emoji': node.attrs.emoji
+        }
+      ]
+    },
     hardBreak: {
       group: 'inline',
       inline: true,
@@ -331,6 +349,51 @@ describe('chat input table clipboard', () => {
     expect(serializeChatTableClipboardText(Fragment.fromArray([before, table, after]))).toBe(
       'Before\nStats\nA\tB1\nB2\nC\tD\nAfter'
     );
+  });
+
+  test('serializes custom emoji in a semantic table as its Unicode fallback', () => {
+    const wrapper = schema.nodeFromJSON({
+      type: CHAT_TABLE_WRAPPER_NODE_NAME,
+      content: [{
+        type: CHAT_TABLE_TITLE_NODE_NAME,
+        content: [
+          {type: 'text', text: 'Mood '},
+          {
+            type: 'customEmoji',
+            attrs: {documentId: '101', emoji: '🦊'}
+          }
+        ]
+      }, {
+        type: 'table',
+        content: [{
+          type: 'tableRow',
+          content: [{
+            type: 'tableCell',
+            content: [{
+              type: 'paragraph',
+              content: [
+                {type: 'text', text: 'Result '},
+                {
+                  type: 'customEmoji',
+                  attrs: {documentId: '202', emoji: '🧪'}
+                }
+              ]
+            }]
+          }]
+        }]
+      }]
+    });
+    const copied = replaceChatTableClipboardEmojiNodes(
+      new Slice(Fragment.from(wrapper), 0, 0)
+    );
+    const serializer = buildChatTableClipboardSerializer(schema);
+    const container = document.createElement('div');
+    container.append(serializer.serializeNode(copied.content.firstChild!, {document}));
+
+    const table = container.querySelector('table')!;
+    expect(table.querySelector('caption')?.textContent).toBe('Mood 🦊');
+    expect(table.querySelector('td')?.textContent).toBe('Result 🧪');
+    expect(table.querySelector('[data-doc-id], [data-sticker-emoji], span, img')).toBeNull();
   });
 });
 

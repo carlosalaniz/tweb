@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import deferred from '@/tests/helpers/deferred';
 

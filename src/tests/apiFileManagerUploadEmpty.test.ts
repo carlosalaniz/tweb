@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import makeUploadFileManager from '@/tests/helpers/uploadFileManager';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 import withTimeout from '@helpers/schedulers/withTimeout';

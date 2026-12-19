@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createPeakRecorder, MemoryEvent} from '@lib/debug/memoryStats';
 
 const report = vi.hoisted(() => ({events: [] as MemoryEvent[], calls: 0}));

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import ListenerSetter from '@helpers/listenerSetter';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';

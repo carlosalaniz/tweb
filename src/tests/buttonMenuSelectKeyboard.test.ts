@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/helpers/a11yLayer';
 import {createRoot} from 'solid-js';
 import {createButtonMenuSelect} from '@components/buttonMenuSelect';

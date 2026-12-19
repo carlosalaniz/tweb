@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {SETTINGS_INIT} from '@config/state';
 import {getCloudThemeWallpaper} from '@config/themePresets';
 import themeController from '@helpers/themeController';

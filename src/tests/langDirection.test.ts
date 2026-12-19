@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createRoot, createMemo} from 'solid-js';
 import I18n, {isRTLLangCode} from '@lib/langPack';
 import Icon from '@components/icon';

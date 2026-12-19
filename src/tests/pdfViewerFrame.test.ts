@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {readFileSync} from 'node:fs';
 import {parseAst, transformWithOxc} from 'vite';
 import getPdfJailHtml from '@components/pdfViewer/jail';

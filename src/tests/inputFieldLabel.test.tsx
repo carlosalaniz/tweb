@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputEditorUi';
 import '@helpers/peerIdPolyfill';
 import {render} from 'solid-js/web';

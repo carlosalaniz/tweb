@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import type {Message, PeerSettings} from '@layer';

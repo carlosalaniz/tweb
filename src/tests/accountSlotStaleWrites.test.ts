@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {LocalStorage} from '@lib/localStorage';
 import type IDBStorage from '@lib/files/idb';
 import type {StoredTempAuthKey} from '@lib/mtproto/tempAuthKeys';

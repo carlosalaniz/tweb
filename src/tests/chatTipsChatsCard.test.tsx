@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createSignal, type JSX} from 'solid-js';
 import {createStore} from 'solid-js/store';

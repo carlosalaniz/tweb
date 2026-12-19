@@ -1,8 +1,30 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Message} from '@layer';
 import filterMessagesByInputFilter from '@appManagers/utils/messages/filterMessagesByInputFilter';
 import {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFromMessage';
 import {getMessageWithRichMedia} from '@appManagers/utils/richMessage/getRichMessageMedia';
+import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {makeSharedMediaMessages, photo, video} from '@/tests/helpers/richMessages';
+
+// Heavy UI dependencies of @components/mediaPeek are unused by getMessageMediaPeekSource;
+// mocking them avoids transforming the full media-viewer / sticker graph in jsdom.
+vi.mock('@lib/apiManagerProxy', () => ({default: {addEventListener: () => {}, getState: () => Promise.resolve({})}}));
+vi.mock('@lib/rootScope', () => ({default: {}}));
+vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: () => document.createDocumentFragment()}));
+vi.mock('@components/animationIntersector', () => ({default: {}}));
+vi.mock('@components/appMediaPlaybackController', () => ({default: {}}));
+vi.mock('@components/mediaPeek/renderMedia', () => ({default: () => {}}));
+vi.mock('@components/mediaViewer/mediaFlight', () => ({}));
+vi.mock('@components/mediaViewer/snapshotRenderedMedia', () => ({default: () => {}, cloneRenderedMediaSnapshot: () => {}}));
+vi.mock('@components/mediaViewer/sourceFloatings', () => ({default: () => {}}));
+vi.mock('@components/wrappers/sticker', () => ({STICKER_EFFECT_MULTIPLIER: 1}));
+
+let getMessageMediaPeekSource: typeof import('@components/mediaPeek').getMessageMediaPeekSource;
+
+beforeAll(async() => {
+  stubBrowserGlobals();
+  ({getMessageMediaPeekSource} = await import('@components/mediaPeek'));
+});
 
 const {richPhoto, richVideoAfterPhoto, richText, plainPhoto} = makeSharedMediaMessages();
 
@@ -38,5 +60,19 @@ describe('a rich message in the shared media', () => {
     expect(richPhoto.media, 'the message itself is left as it is').toBeUndefined();
     expect(getMessageWithRichMedia(richText)).toBe(richText);
     expect(getMessageWithRichMedia(plainPhoto)).toBe(plainPhoto);
+  });
+
+  it('peeks at the photo or video its tile shows', () => {
+    expect(getMessageMediaPeekSource(richVideoAfterPhoto, undefined, true)?.media).toBe(video);
+    expect(getMessageMediaPeekSource(richPhoto, undefined, true)?.media).toBe(photo);
+    expect(getMessageMediaPeekSource(richText, undefined, true)).toBeUndefined();
+    expect(getMessageMediaPeekSource(plainPhoto, undefined, true)?.media).toBe(photo);
+  });
+
+  it('keeps out what a peek never shows', () => {
+    const outgoing = makeSharedMediaMessages().richPhoto;
+    outgoing.pFlags.is_outgoing = true;
+    expect(getMessageMediaPeekSource(outgoing, undefined, true)).toBeUndefined();
+    expect(getMessageMediaPeekSource(richPhoto)).toBeUndefined();
   });
 });

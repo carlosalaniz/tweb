@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {MessageEntity} from '@layer';
 

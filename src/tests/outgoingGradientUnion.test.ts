@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {makeOutgoingGradientPath, movePath, OutgoingGradientShape} from '@components/chat/outgoingGradientUnion';
 import {getRadii, Radii} from '@components/chat/bubbleShape';
 

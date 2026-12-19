@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {getMiddleware} from '@helpers/middleware';
 import generateEmptyThumb from '@lib/storages/utils/thumbs/generateEmptyThumb';

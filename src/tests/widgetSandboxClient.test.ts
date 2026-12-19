@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const showPeerPopup = vi.hoisted(() => vi.fn());
 const openUrl = vi.hoisted(() => vi.fn());
 const widgetsManager = vi.hoisted(() => ({getWidgetStorage: vi.fn(), setWidgetStorage: vi.fn(async() => {})}));

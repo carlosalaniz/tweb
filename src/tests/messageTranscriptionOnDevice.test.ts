@@ -1,8 +1,16 @@
-import {vi, beforeEach, describe, test, expect} from 'vitest';
+// @vitest-environment ./src/tests/domEnv.ts
+import {beforeEach, describe, expect, test, vi} from 'vitest';
 import {getMiddleware} from '@helpers/middleware';
 import {TinyAsrFileError} from '@lib/dictation/tinyasr/fileTranscription';
 
 const storeListeners = vi.hoisted(() => new Set<() => void>());
+const device = vi.hoisted(() => ({
+  installed: ['en'] as string[],
+  manual: [] as string[],
+  candidates: ['en-US'] as string[],
+  installedBases: ['en'] as string[],
+  spoken: ''
+}));
 const tinyasr = vi.hoisted(() => ({
   onTinyAsrStoreChange: (listener: () => void) => {
     storeListeners.add(listener);
@@ -10,52 +18,42 @@ const tinyasr = vi.hoisted(() => ({
   },
   ensureTinyAsrModels: vi.fn(),
   transcribeTinyAsrFile: vi.fn(),
-  getInstalledTinyAsrModels: vi.fn(async(): Promise<string[]> => ['en']),
-  getLastSpokenLanguage: () => '',
+  getInstalledTinyAsrModels: vi.fn(async(): Promise<string[]> => device.installed),
+  getManualTinyAsrModels: () => device.manual,
+  getLastSpokenLanguage: () => device.spoken,
   isTinyAsrSupported: vi.fn(() => true),
   whenTinyAsrCatalogReady: vi.fn(async() => {}),
-  getTinyAsrBases: () => ['en', 'de'],
-  hasTinyAsrModels: () => true,
-  getTinyAsrVariants: (): string[] => []
+  startTinyAsr: vi.fn()
 }));
-const installedBases = vi.hoisted(() => ({value: ['en']}));
 const availability = vi.hoisted(() => ({allowed: true, catalog: true, known: true}));
 const decode = vi.hoisted(() => ({fn: vi.fn(async() => new Float32Array(16000))}));
+const containerDuration = vi.hoisted(() => ({fn: vi.fn(async(): Promise<number> => undefined)}));
+const opus = vi.hoisted(() => ({supported: true}));
 const dispatched = vi.hoisted(() => [] as any[]);
 
-vi.mock('@lib/dictation/tinyasr', () => tinyasr);
+vi.mock('@lib/dictation/tinyasr', async() => {
+  const catalog = await vi.importActual<typeof import('@lib/dictation/tinyasr/catalog')>('@lib/dictation/tinyasr/catalog');
+  return {
+    getTinyAsrBases: catalog.getTinyAsrBases,
+    getTinyAsrModel: catalog.getTinyAsrModel,
+    getTinyAsrModels: catalog.getTinyAsrModels,
+    hasTinyAsrModels: catalog.hasTinyAsrModels,
+    getTinyAsrVariants: catalog.getTinyAsrVariants,
+    ...tinyasr
+  };
+});
 vi.mock('@lib/dictation/speechAvailability', () => ({
   isSpeechToTextAllowed: () => availability.allowed,
   hasTinyAsrCatalog: () => availability.catalog,
   isTinyAsrCatalogKnown: () => availability.known,
   isOnDeviceSpeechAvailable: () => availability.allowed && availability.catalog && tinyasr.isTinyAsrSupported()
 }));
-vi.mock('@lib/dictation/dictationEngine', () => {
-  const planAutomaticDictation = async(_?: string[]) => ({engine: 'tinyasr', lang: 'en', model: {id: 'en'}, languages: ['en']});
-  const planChosenDictation = async(chosen: string[], _?: string[]) => {
-    const lang = chosen.find((lang) => lang.startsWith('en')) ?? chosen[0] ?? 'en';
-    return {engine: 'tinyasr', lang, model: {id: lang.startsWith('de') ? 'de' : 'en'}, languages: [lang]};
-  };
-  return {
-    getDictationModel: () => ({id: 'en'}),
-    getModelServedLanguages: (languages: string[]) => languages,
-    pickDictationModel: (lang: string) => ({id: lang.startsWith('de') ? 'de' : 'en'}),
-    planAutomaticDictation,
-    planChosenDictation,
-    planOnDeviceDictation: async(candidates: string[], picked: string[]) => ({
-      plan: await planChosenDictation(picked, candidates),
-      chosen: picked
-    })
-  };
-});
 vi.mock('@lib/dictation/dictationLanguages', () => ({
-  getDictationCandidates: () => ['en-US'],
-  getInstalledBases: () => installedBases.value
+  getDictationCandidates: () => device.candidates,
+  getInstalledBases: () => device.installedBases
 }));
 vi.mock('@lib/dictation/decodeMessageAudio', () => ({default: decode.fn}));
-const containerDuration = vi.hoisted(() => ({fn: vi.fn(async(): Promise<number> => undefined)}));
 vi.mock('@lib/dictation/messageAudioDuration', () => ({default: containerDuration.fn}));
-const opus = vi.hoisted(() => ({supported: true}));
 vi.mock('@environment/opusSupport', () => ({get default() {
   return opus.supported;
 }}));
@@ -68,16 +66,31 @@ vi.mock('@lib/rootScope', () => ({
 }));
 vi.mock('@lib/accounts/getCurrentAccount', () => ({getManagersSession: () => ({accountNumber: 1, ended: false})}));
 
+import {planAutomaticDictation, planChosenDictation} from '@lib/dictation/dictationEngine';
+import {
+  selectDictationLanguage,
+  setDictationAutoDetect,
+  setDictationLanguageEnabled,
+  setVoiceTranscriptionMode
+} from '@lib/dictation/dictationPreferences';
 import {
   getStoredLocalTranscription,
   getTranscriptionRoute,
-  resolveTranscriptionRoute,
   isTranscriptionCancelled,
   MAX_DEVICE_TRANSCRIPTION_DURATION,
+  planFileTranscription,
+  resolveTranscriptionRoute,
   transcribeMessageOnDevice
 } from '@lib/dictation/messageTranscription';
-import {selectDictationLanguage, setDictationAutoDetect, setDictationLanguageEnabled, setVoiceTranscriptionMode} from '@lib/dictation/dictationPreferences';
-import {canRetryTranscription, getTranscriptionSettingsVersion, isTranscriptionUpdateFor, type TranscriptionFailure} from '@lib/dictation/transcriptionTypes';
+import {setTinyAsrCatalog} from '@lib/dictation/tinyasr/catalog';
+import {
+  canRetryTranscription,
+  getTranscriptionSettingsVersion,
+  isTranscriptionUpdateFor,
+  type TranscriptionFailure
+} from '@lib/dictation/transcriptionTypes';
+
+const catalogEntry = (id: string, documentId: string) => ({documentId, languages: [id], bytes: 1, version: 0});
 
 let nextMid = 1;
 function voiceMessage(duration = 5): any {
@@ -99,6 +112,12 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 beforeEach(() => {
   availability.allowed = availability.catalog = true;
   availability.known = true;
+  device.installed = ['en'];
+  device.manual = [];
+  device.candidates = ['en-US'];
+  device.installedBases = ['en'];
+  device.spoken = '';
+  tinyasr.getInstalledTinyAsrModels.mockReset().mockImplementation(async() => device.installed);
   tinyasr.whenTinyAsrCatalogReady.mockReset().mockResolvedValue(undefined);
   tinyasr.isTinyAsrSupported.mockReturnValue(true);
   tinyasr.ensureTinyAsrModels.mockReset().mockResolvedValue('ready');
@@ -106,8 +125,9 @@ beforeEach(() => {
   decode.fn.mockReset().mockResolvedValue(new Float32Array(16000));
   containerDuration.fn.mockReset().mockResolvedValue(undefined);
   dispatched.length = 0;
-  installedBases.value = ['en'];
   localStorage.clear();
+  setDictationAutoDetect(true);
+  setTinyAsrCatalog([catalogEntry('en', '1'), catalogEntry('de', '2'), catalogEntry('silero-vad', '9')], 1);
   opus.supported = true;
 });
 
@@ -438,16 +458,12 @@ describe('transcribing a message on the device', () => {
 
   test('the plan made again over models all on the device is taken', async() => {
     selectDictationLanguage('en');
-    tinyasr.getInstalledTinyAsrModels.mockResolvedValue(['en', 'de']);
+    device.installed = ['en', 'de'];
     tinyasr.ensureTinyAsrModels.mockImplementation(async() => {
       selectDictationLanguage('de');
       return 'ready';
     });
-    try {
-      await transcribeMessageOnDevice(voiceMessage(), {managers: makeManagers(), middleware: getMiddleware().get()});
-    } finally {
-      tinyasr.getInstalledTinyAsrModels.mockResolvedValue(['en']);
-    }
+    await transcribeMessageOnDevice(voiceMessage(), {managers: makeManagers(), middleware: getMiddleware().get()});
     expect(tinyasr.transcribeTinyAsrFile.mock.calls[0][1]).toMatchObject({modelId: 'de'});
   });
 
@@ -733,5 +749,148 @@ describe('one at a time, and called off with its chat', () => {
     await a;
     await flush();
     expect(second.apiFileManager.downloadMediaWaiting).not.toHaveBeenCalled();
+  });
+});
+
+describe('transcription language planning and fallbacks', () => {
+  beforeEach(() => {
+    setTinyAsrCatalog([catalogEntry('en', '1'), catalogEntry('de', '2'), catalogEntry('fr', '3'), catalogEntry('silero-vad', '9')], 1);
+    device.installed = [];
+    device.manual = [];
+    device.candidates = ['ja-JP'];
+    device.installedBases = [];
+    device.spoken = '';
+  });
+
+  describe('Auto-Detect with none of the person\'s languages served', () => {
+    test('nothing on the device: the first pack of the list', async() => {
+      const plan = await planFileTranscription();
+      expect(plan?.languages).toEqual(['en']);
+      expect(plan?.lid?.modelIds).toEqual(['en']);
+      expect(plan?.autoDetect).toBe(true);
+    });
+
+    test('a pack on the device: that one, not the first of the list', async() => {
+      device.installed = ['fr'];
+      expect((await planFileTranscription())?.languages).toEqual(['fr']);
+    });
+
+    test('several on the device: the one asked for by hand before one that came by itself', async() => {
+      device.installed = ['de', 'fr'];
+      device.manual = ['fr'];
+      expect((await planFileTranscription())?.languages).toEqual(['fr']);
+    });
+
+    test('several on the device, none asked for by hand: the first of them in the list', async() => {
+      device.installed = ['fr', 'de'];
+      expect((await planFileTranscription())?.languages).toEqual(['de']);
+    });
+
+    test('one asked for by hand but no longer on the device does not count', async() => {
+      device.installed = ['de'];
+      device.manual = ['fr'];
+      expect((await planFileTranscription())?.languages).toEqual(['de']);
+    });
+
+    test('one of the person\'s languages served: that one, as before', async() => {
+      device.candidates = ['ja-JP', 'de-DE'];
+      device.installed = ['fr'];
+      device.manual = ['fr'];
+      expect((await planFileTranscription())?.languages).toEqual(['de']);
+    });
+  });
+
+  describe('Auto-Detect for an English person with packs of other languages', () => {
+    beforeEach(() => {
+      setTinyAsrCatalog([
+        {documentId: '1', languages: ['en', 'ru', 'uk'], bytes: 1, version: 0},
+        catalogEntry('fr', '3'),
+        catalogEntry('silero-vad', '9')
+      ], 1);
+      device.candidates = ['en-US'];
+      device.installed = ['en-ru-uk', 'fr'];
+    });
+
+    test('a voice message: tinylid chooses among English and the packs\' languages, of one pack too', async() => {
+      const plan = await planFileTranscription();
+      expect(plan.languages).toEqual(['en', 'ru', 'uk', 'fr']);
+      expect(plan.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en']});
+      expect(plan.modelIds).toEqual(['en-ru-uk']);
+    });
+
+    test('a video can force one language of a multilingual pack or detect it without changing dictation', async() => {
+      selectDictationLanguage('fr');
+      const fixed = await planFileTranscription('uk');
+      expect(fixed.languages).toEqual(['uk']);
+      expect(fixed.modelId).toBe('en-ru-uk');
+      expect(fixed.lid).toBeUndefined();
+      expect((await planFileTranscription('')).lid.candidates).toEqual(['en']);
+      expect((await planFileTranscription()).languages).toEqual(['fr']);
+    });
+
+    test('two languages picked in one pack: detect only between them and default to the preferred one', async() => {
+      device.candidates = ['uk-UA'];
+      selectDictationLanguage('ru');
+      setDictationLanguageEnabled('uk', true, ['ru']);
+      const expected = {
+        languages: ['uk', 'ru'],
+        lid: {modelIds: ['en-ru-uk'], allowed: ['uk', 'ru']}
+      };
+      expect(await planFileTranscription()).toMatchObject(expected);
+      expect(await planChosenDictation(['ru', 'uk'], device.candidates)).toMatchObject(expected);
+    });
+
+    test('a voice message with several packs: the pack it starts in is the last-heard language\'s, carried apart from the candidates', async() => {
+      device.spoken = 'fr';
+      const plan = await planFileTranscription();
+      expect(plan.lid.modelIds).toEqual(['en-ru-uk', 'fr']);
+      expect(plan.modelId).toBe('fr');
+    });
+
+    test('the dictation: the same, starting in the language tinylid was last sure of', async() => {
+      device.spoken = 'ru';
+      const plan = await planAutomaticDictation(['en-US']);
+      expect(plan).toMatchObject({engine: 'tinyasr', lang: 'ru', languages: ['ru', 'en', 'uk', 'fr']});
+      expect(plan.engine === 'tinyasr' && plan.model.id).toBe('en-ru-uk');
+      expect(plan.engine === 'tinyasr' && plan.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en']});
+    });
+  });
+
+  describe('Auto-Detect off, the languages switched on taking several packs', () => {
+    test('live dictation follows locale priority and detects across installed packs, only among the picks', async() => {
+      device.installed = ['en', 'fr'];
+      expect(await planChosenDictation(['en', 'de', 'fr'], ['fr-FR', 'en-US'])).toMatchObject({
+        lang: 'fr',
+        languages: ['fr', 'en'],
+        lid: {modelIds: ['fr', 'en'], allowed: ['fr', 'en']}
+      });
+    });
+
+    test('a voice message starts in the person\'s own language\'s pack, not the first switched on; the others stay candidates', async() => {
+      device.installed = ['en', 'fr'];
+      device.candidates = ['fr-FR'];
+      setDictationLanguageEnabled('en', true, []);
+      setDictationLanguageEnabled('fr', true, ['en']);
+      setDictationAutoDetect(false);
+
+      const plan = await planFileTranscription();
+      expect(plan.modelId).toBe('fr');
+      expect([...plan.modelIds].sort()).toEqual(['en', 'fr']);
+      expect([...plan.lid.modelIds].sort()).toEqual(['en', 'fr']);
+      expect(plan.autoDetect).toBe(false);
+    });
+  });
+
+  describe('Auto-Detect off, the languages switched on served by no pack', () => {
+    test('a voice message gets no plan: never one in a language the person did not pick', async() => {
+      device.installed = ['fr'];
+      selectDictationLanguage('ja');
+      expect(await planFileTranscription()).toBeUndefined();
+    });
+
+    test('none switched on: planned as under Auto-Detect', async() => {
+      setDictationAutoDetect(false);
+      expect((await planFileTranscription())?.languages).toEqual(['en']);
+    });
   });
 });

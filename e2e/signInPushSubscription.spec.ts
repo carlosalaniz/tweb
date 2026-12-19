@@ -1,5 +1,8 @@
 import {test, expect, type Browser, type Page} from '@playwright/test';
 import {AUTH_KEY} from '../src/tests/fixtures/authKey';
+import {WITHOUT_TELEGRAM} from './siteWorkers.helpers';
+
+test.use(WITHOUT_TELEGRAM);
 
 const UNSUBSCRIBED_KEY = 'e2e_push_unsubscribed';
 const fakePushSubscription = (key: string) => {

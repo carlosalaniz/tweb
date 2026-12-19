@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import rootScope from '@lib/rootScope';
 import {seedBootSnapshots, storedBootSnapshots} from '@/tests/helpers/bootSnapshots';

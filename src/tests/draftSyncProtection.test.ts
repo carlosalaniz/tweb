@@ -3,15 +3,35 @@ import {AppDraftsManager} from '@appManagers/appDraftsManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import deferredPromise from '@helpers/cancellablePromise';
 import tsNow from '@helpers/tsNow';
-import type {InputRichMessage, Peer} from '@layer';
-import {captureDraftUpdates} from '@/tests/helpers/draftUpdates';
+import type {InputRichMessage, Peer, Update} from '@layer';
 import {draftMessage} from '@/tests/helpers/drafts';
+
+type DraftUpdateListener = (update: Update.updateDraftMessage) => void;
+
+function captureDraftUpdates() {
+  let listener: DraftUpdateListener;
+  return {
+    apiUpdatesManager: {
+      addMultipleEventsListeners: (listeners: {updateDraftMessage: DraftUpdateListener}) => {
+        listener = listeners.updateDraftMessage;
+      },
+      // Forward the original update objects because AppDraftsManager tracks draft reads by object identity.
+      processUpdateMessage: vi.fn((message: {updates?: Update[]}) => {
+        message?.updates?.forEach((update) => {
+          if(update._ === 'updateDraftMessage') listener(update);
+        });
+      }),
+      updatesState: {}
+    },
+    receive: (update: Omit<Update.updateDraftMessage, '_'>) => listener({_: 'updateDraftMessage', ...update} as Update.updateDraftMessage)
+  };
+}
 
 const PEER_ID = (42 as UserId).toPeerId(false);
 const PEER = {_: 'peerUser', user_id: 42} as const;
 const RECONCILE_DELAY = 2000;
 
-async function setup({serverTimeLag = 0} = {}) {
+async function setup({serverTimeLag = 0, monoforumId}: {serverTimeLag?: number, monoforumId?: PeerId} = {}) {
   const manager = new AppDraftsManager();
   const invokeApi = vi.fn(async(_method: string, _params?: unknown): Promise<unknown> => true);
   const updates = captureDraftUpdates();
@@ -20,6 +40,8 @@ async function setup({serverTimeLag = 0} = {}) {
   Object.assign(manager, {
     apiManager: {invokeApi},
     apiUpdatesManager: updates.apiUpdatesManager,
+    appDocsManager: {saveDoc: (document: unknown) => document},
+    appPhotosManager: {savePhoto: (photo: unknown) => photo},
     appMessagesManager: {
       getDialogOnly: () => ({}),
       assertRichMessage: async() => {},
@@ -31,7 +53,7 @@ async function setup({serverTimeLag = 0} = {}) {
       getInputPeerById: () => ({_: 'inputPeerUser', user_id: 42, access_hash: '1'}),
       getPeerId: (peer: Peer) => peer._ === 'peerChannel' ? peer.channel_id.toPeerId(true) : (peer as Peer.peerUser).user_id.toPeerId(false),
       isChannel: (peerId: PeerId) => peerId.isAnyChat(),
-      isMonoforum: () => false
+      isMonoforum: (peerId: PeerId) => peerId === monoforumId
     },
     monoforumDialogsStorage: {checkPreloadedDraft: () => {}},
     appStateManager: {storage: {get: async() => ({}), set: () => {}}},
@@ -379,4 +401,31 @@ test('a draft put back only over none: a newer one stays, an empty one takes it'
   await manager.syncDraft({peerId: PEER_ID, localDraft: {_: 'draftMessageEmpty'}});
   await putBack();
   expect(text()).toBe('Taken');
+});
+
+test('clears a monoforum thread\'s draft when the server says it is gone', async() => {
+  const monoforumId = (200 as ChatId).toPeerId(true);
+  const threadId = (7 as UserId).toPeerId(false);
+  const {manager, dispatchEvent, updates} = await setup({monoforumId});
+
+  updates.receive({
+    peer: {_: 'peerChannel', channel_id: 200},
+    saved_peer_id: {_: 'peerUser', user_id: 7},
+    draft: {_: 'draftMessage', pFlags: {}, date: 1, message: 'Hello'}
+  });
+  expect(manager.getDraft(monoforumId, threadId as number)?.message).toBe('Hello');
+  dispatchEvent.mockClear();
+
+  updates.receive({
+    peer: {_: 'peerChannel', channel_id: 200},
+    saved_peer_id: {_: 'peerUser', user_id: 7},
+    draft: {_: 'draftMessageEmpty', date: 2}
+  });
+
+  expect(manager.getDraft(monoforumId, threadId as number)).toBeUndefined();
+  expect(dispatchEvent).toHaveBeenCalledWith('draft_updated', expect.objectContaining({
+    peerId: monoforumId,
+    monoforumThreadId: threadId,
+    draft: undefined
+  }));
 });

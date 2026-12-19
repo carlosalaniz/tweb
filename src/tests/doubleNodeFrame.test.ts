@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test} from 'vitest';
 import {doubleNodeFrame, setAppWindow} from '@helpers/appWindow';
 import {doubleRaf, fastRaf} from '@helpers/schedulers';

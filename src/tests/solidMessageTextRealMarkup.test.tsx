@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test} from 'vitest';
 import type {MessageEntity, TextWithEntities} from '@layer';
 import type {SolidInlineText as SolidInlineTextType} from '@components/chat/bubbleParts/solidMessageText';

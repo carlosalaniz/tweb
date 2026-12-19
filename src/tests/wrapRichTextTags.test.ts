@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/richTextDom';
 import {describe, expect, test, vi} from 'vitest';
 import {MessageEntity} from '@layer';

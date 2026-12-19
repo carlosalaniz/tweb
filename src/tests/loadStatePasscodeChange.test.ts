@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AUTH_KEY, SIGNED_IN, storage, states, harness, load, resetLoadState, resetOf, tabTakesPasscode} from '@/tests/helpers/loadStateHarness';
 import {keptAsJSON} from '@/tests/helpers/sessionStorageFake';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';

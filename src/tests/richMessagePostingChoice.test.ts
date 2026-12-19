@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/popups/premium', () => ({default: {show: vi.fn()}}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));

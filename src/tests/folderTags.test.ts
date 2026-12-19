@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 import type {DialogFilter} from '@layer';
 import FiltersStorage, {MyDialogFilter} from '@lib/storages/filters';

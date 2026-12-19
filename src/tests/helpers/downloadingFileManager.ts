@@ -1,8 +1,10 @@
+import '@/tests/mocks/downloadStorage';
 import deferredPromise from '@helpers/cancellablePromise';
 import makeError from '@helpers/makeError';
 import noop from '@helpers/noop';
-import {ApiFileManager} from '@appManagers/apiFileManager';
 import MemoryWriter from '@lib/files/memoryWriter';
+
+import {ApiFileManager} from '@appManagers/apiFileManager';
 
 export default function makeDownloadingFileManager({cached, kept, ...overrides}: {
   cached?: Blob,

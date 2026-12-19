@@ -42,7 +42,71 @@
     "rules": {"jsx-a11y/control-has-associated-label": "off"}
   }, {
     "files": ["src/**/*.ts", "src/**/*.tsx"],
-    "rules": {"tweb/managers-before-await": "error"}
+    "rules": {
+      "tweb/managers-before-await": "error",
+      "tweb/radio-field-inside-row": "error",
+      "tweb/wallet-available-only-in-release": "error",
+      "no-restricted-imports": ["error", {
+        "paths": [{
+          "name": "@components/rowTsxController",
+          "message": "Use RowTsx directly; rowTsxController is limited to dialogElement.ts."
+        }, {
+          "name": "@components/radioField",
+          "message": "Use <Row.RadioField><RadioFieldTsx /></Row.RadioField> instead of imperative RadioField."
+        }]
+      }]
+    }
+  }, {
+    "files": ["src/components/dialogElement.ts"],
+    "rules": {
+      "no-restricted-imports": ["error", {
+        "paths": [{
+          "name": "@components/radioField",
+          "message": "Use <Row.RadioField><RadioFieldTsx /></Row.RadioField> instead of imperative RadioField."
+        }]
+      }]
+    }
+  }, {
+    "files": ["src/components/radioFieldTsx.tsx"],
+    "rules": {
+      "no-restricted-imports": ["error", {
+        "paths": [{
+          "name": "@components/rowTsxController",
+          "message": "Use RowTsx directly; rowTsxController is limited to dialogElement.ts."
+        }]
+      }]
+    }
+  }, {
+    "files": ["src/components/richMessageInput/**/*.ts", "src/components/richMessageInput/**/*.tsx"],
+    "rules": {
+      "no-restricted-imports": ["error", {
+        "paths": [{
+          "name": "@components/rowTsxController",
+          "message": "Use RowTsx directly; rowTsxController is limited to dialogElement.ts."
+        }, {
+          "name": "@components/radioField",
+          "message": "Use <Row.RadioField><RadioFieldTsx /></Row.RadioField> instead of imperative RadioField."
+        }],
+        "patterns": [{
+          "group": ["**/chat/input", "@components/chat/input"],
+          "message": "Standalone richMessageInput modules must not import ChatInput."
+        }, {
+          "group": ["**/createAiEditorContext", "@components/chat/inputState/createAiEditorContext"],
+          "message": "Standalone richMessageInput modules must not depend on ChatInput's AI editor adapter."
+        }]
+      }]
+    }
+  }, {
+    "files": ["src/lib/wallet/release.ts", "src/appConfig.d.ts", "src/layer.d.ts", "src/tests/**"],
+    "rules": {
+      "tweb/wallet-available-only-in-release": "off"
+    }
+  }, {
+    "files": ["src/tests/**"],
+    "rules": {
+      "no-restricted-imports": "off",
+      "tweb/radio-field-inside-row": "off"
+    }
   }, {
     "files": [
       "src/components/chat/bubbles.ts",

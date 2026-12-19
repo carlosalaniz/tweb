@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {AppStickersManager} from '@appManagers/appStickersManager';
 import type {MyDocument} from '@appManagers/appDocsManager';

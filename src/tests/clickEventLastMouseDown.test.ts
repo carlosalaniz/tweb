@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it} from 'vitest';
 import {hasMouseMovedSinceDown} from '@helpers/dom/clickEvent';
 import isCollected from '@/tests/helpers/collectGarbage';

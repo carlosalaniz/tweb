@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createComponent, render} from 'solid-js/web';
 import I18n, {LangPackKey} from '@lib/langPack';
 import commonStateStorage from '@lib/commonStateStorage';

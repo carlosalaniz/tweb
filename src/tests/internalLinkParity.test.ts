@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, beforeEach, describe, expect, test, vi, type Mock} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';

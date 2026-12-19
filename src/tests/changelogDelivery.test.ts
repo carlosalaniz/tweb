@@ -138,18 +138,23 @@ describe('a database upgrade an older version holds back', () => {
     const blocked = vi.fn();
     IDB.onUpgradeBlocked = blocked;
 
-    const idb = new IDB({name, version: 2, stores: [{name: 'session'}, {name: 'widgets'}]} as any);
-    const opening = Promise.resolve(idb.openDatabase());
-    const state = settle(opening);
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
+    try {
+      const idb = new IDB({name, version: 2, stores: [{name: 'session'}, {name: 'widgets'}]} as any);
+      const opening = Promise.resolve(idb.openDatabase());
+      const state = settle(opening);
 
-    await pause(PAST_THE_OLD_TIMEOUT);
-    expect(blocked).toHaveBeenCalledTimes(1);
-    expect(state.settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(PAST_THE_OLD_TIMEOUT);
+      expect(blocked).toHaveBeenCalledTimes(1);
+      expect(state.settled).toBe(false);
 
-    older.close();
-    const db = await opening;
-    expect(db.version).toBe(2);
-    expect([...db.objectStoreNames].sort()).toEqual(['session', 'widgets']);
+      older.close();
+      const db = await opening;
+      expect(db.version).toBe(2);
+      expect([...db.objectStoreNames].sort()).toEqual(['session', 'widgets']);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 15e3);
 
   test('queued behind another context\'s upgrade, it waits too, though it hears nothing of the block', async() => {
@@ -159,29 +164,38 @@ describe('a database upgrade an older version holds back', () => {
     IDB.onUpgradeBlocked = blocked;
 
     const workers = openAt(name, 2, 'widgets');
-    await pause(100);
+    await pause(10);
 
-    const idb = new IDB({name, version: 2, stores: [{name: 'session'}, {name: 'widgets'}]} as any);
-    const opening = Promise.resolve(idb.openDatabase());
-    const state = settle(opening);
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
+    try {
+      const idb = new IDB({name, version: 2, stores: [{name: 'session'}, {name: 'widgets'}]} as any);
+      const opening = Promise.resolve(idb.openDatabase());
+      const state = settle(opening);
 
-    await pause(PAST_THE_OLD_TIMEOUT);
-    expect(state.settled).toBe(false);
-    expect(blocked).toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(PAST_THE_OLD_TIMEOUT);
+      expect(state.settled).toBe(false);
+      expect(blocked).toHaveBeenCalled();
 
-    older.close();
-    (await workers).close();
-    const db = await opening;
-    expect(db.version).toBe(2);
+      older.close();
+      (await workers).close();
+      const db = await opening;
+      expect(db.version).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   }, 15e3);
 
   test('gives up all the same when the storage answers neither the open nor the question of its version', async() => {
     const open = vi.spyOn(indexedDB, 'open').mockReturnValue({} as IDBOpenDBRequest);
     const databases = vi.spyOn(indexedDB, 'databases').mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
     try {
       const idb = new IDB({name: 'stalled-' + Math.random().toString(36).slice(2), version: 1, stores: [{name: 'session'}]} as any);
-      await expect(Promise.resolve(idb.openDatabase())).rejects.toMatchObject({type: 'IDB_CREATE_TIMEOUT'});
+      const opening = expect(Promise.resolve(idb.openDatabase())).rejects.toMatchObject({type: 'IDB_CREATE_TIMEOUT'});
+      await vi.advanceTimersByTimeAsync(5000);
+      await opening;
     } finally {
+      vi.useRealTimers();
       open.mockRestore();
       databases.mockRestore();
     }

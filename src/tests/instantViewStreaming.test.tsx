@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {batch, createSignal, onMount} from 'solid-js';
 import {createStore, reconcile} from 'solid-js/store';
 import {render} from 'solid-js/web';

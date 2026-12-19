@@ -28,6 +28,62 @@ declare global {
 
 const OPEN_TIMEOUT = 30_000;
 
+const SWEEP_TRANSACTION_REPS = new Set([
+  'transaction/stars/media',
+  'transaction/gram/media',
+  'transaction/stars/reaction',
+  'transaction/stars/upgrade',
+  'transaction/history-stars-self',
+  'transaction/history-gram-channel',
+  'transaction/subscription-minute',
+  'transaction/subscription-list'
+]);
+
+const SWEEP_WALLET_REPS = new Set([
+  'wallet/main',
+  'wallet/profileCard',
+  'wallet/earnings',
+  'wallet/empty',
+  'wallet/receiveAddress',
+  'wallet/recipient',
+  'wallet/sendToUser',
+  'wallet/transaction/chat',
+  'wallet/amount',
+  'wallet/confirm',
+  'wallet/collectibles',
+  'wallet/collectible',
+  'wallet/vault/create',
+  'wallet/backup/phrase',
+  'wallet/tonConnect/connect'
+]);
+
+/**
+ * Keeps every normal story and a diverse representative sample of the combinatorial `transaction/*`
+ * and `wallet/*` sub-state suites; pass `FULL_SWEEP=1` to walk every single story.
+ */
+export function selectSweepStories<T extends string | {id: string}>(stories: T[], full = !!process.env.FULL_SWEEP): T[] {
+  if(full) return stories;
+  return stories.filter((story) => {
+    const id = typeof story === 'string' ? story : story.id;
+    if(id.startsWith('transaction/')) return SWEEP_TRANSACTION_REPS.has(id);
+    if(id.startsWith('wallet/')) return SWEEP_WALLET_REPS.has(id);
+    return true;
+  });
+}
+
+export function trackBrowserErrors(page: Page) {
+  const pageErrors: string[] = [];
+  const renderErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.stack || error.message || String(error)));
+  // Our Solid fork reports render failures separately from window.onerror.
+  page.on('console', (message) => {
+    if(message.type() === 'error' && message.text().startsWith('solid error')) {
+      renderErrors.push(message.text().split('\n')[0]);
+    }
+  });
+  return {pageErrors, renderErrors};
+}
+
 /** One part of a story sweep split to run in parallel: every Nth story, so the heavy groups (transactions, calls) spread over all of them. */
 export function takeStoryPart<T>(stories: T[], part: number, parts: number) {
   return stories.filter((_, index) => index % parts === part);
@@ -165,13 +221,17 @@ export async function closeStory(page: Page, story: Pick<Story, 'surface'>, {tim
   return true;
 }
 
-export async function openNewMediaStory(page: Page, id: string, {a11y = false}: {a11y?: boolean} = {}) {
-  await preparePopupSandbox(page, false, {a11y});
+export async function openNewMediaPopup(page: Page, id: string) {
   expect(await openStory(page, id)).toBeNull();
   const popup = page.locator('.popup-new-media.active');
   await expect(popup).toBeVisible();
   await popupSettled(page, '.popup-new-media.active');
   return popup;
+}
+
+export async function openNewMediaStory(page: Page, id: string, {a11y = false}: {a11y?: boolean} = {}) {
+  await preparePopupSandbox(page, false, {a11y});
+  return openNewMediaPopup(page, id);
 }
 
 /**

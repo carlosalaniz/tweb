@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import addLeftSidebarShortcuts from '@components/sidebarLeft/shortcuts';
 import focusInput from '@helpers/dom/focusInput';

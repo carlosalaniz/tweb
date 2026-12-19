@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createSignal, For} from 'solid-js';
 import {render} from 'solid-js/web';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';

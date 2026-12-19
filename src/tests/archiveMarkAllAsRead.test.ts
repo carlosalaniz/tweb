@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 

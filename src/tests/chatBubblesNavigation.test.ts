@@ -1,0 +1,1327 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock, makeMessageBubble, useMockAppMediaViewer} from '@/tests/helpers/chatBubbles';
+import '@helpers/peerIdPolyfill';
+import deferred from '@/tests/helpers/deferred';
+import deferredPromise from '@helpers/cancellablePromise';
+import {getMiddleware} from '@helpers/middleware';
+import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
+import windowSize from '@helpers/windowSize';
+import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
+import {EPHEMERAL_MESSAGE_ID_OFFSET, NULL_PEER_ID} from '@appManagers/constants';
+import {ChatType} from '@components/chat/chatType';
+import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import rootScope from '@lib/rootScope';
+import apiManagerProxy from '@lib/apiManagerProxy';
+import type {Message, MessagesSponsoredMessages, PeerSettings} from '@layer';
+
+let ChatBubbles: typeof import('@components/chat/bubbles').default;
+let idleController: typeof import('@helpers/idleController').default;
+let AppProfileManager: typeof import('@appManagers/appProfileManager').AppProfileManager;
+let AppMessagesManager: typeof import('@appManagers/appMessagesManager').AppMessagesManager;
+
+beforeAll(async() => {
+  const loaded = await loadChatBubbles();
+  ChatBubbles = loaded.bubbles.default;
+  idleController = (await import('@helpers/idleController')).default;
+  AppProfileManager = (await import('@appManagers/appProfileManager')).AppProfileManager;
+  AppMessagesManager = (await import('@appManagers/appMessagesManager')).AppMessagesManager;
+}, LOAD_CHAT_BUBBLES_TIMEOUT);
+
+describe('chat go-down', () => {
+  describe('chat go-down follow stack', () => {
+    const PEER_ID = 10;
+
+    function makeBubble(mid: number, top?: number) {
+      const bubble = makeMessageBubble(PEER_ID, mid);
+      bubble.getBoundingClientRect = () => ({top} as DOMRect);
+      return bubble;
+    }
+
+    function makeHarness({followed, rendered, onScreen}: {
+      followed: number[],
+      rendered: {[mid: number]: number},
+      onScreen: (number | {mid: number, position?: number})[]
+    }) {
+      const setMessageId = vi.fn();
+      const bubbles: {[fullMid: string]: HTMLElement} = {};
+      for(const mid in rendered) {
+        bubbles[makeFullMid(PEER_ID, +mid)] = makeBubble(+mid, rendered[mid]);
+      }
+
+      const items = new Map<typeof onScreen[0], {element: HTMLElement}>();
+      const elements = new Map<HTMLElement, {timelineKey: {position: number}}>();
+      for(const bubble of onScreen) {
+        const {mid, position} = typeof(bubble) === 'number' ? {mid: bubble, position: bubble} : bubble;
+        const element = makeBubble(mid);
+        items.set(bubble, {element});
+        if(position !== undefined) elements.set(element, {timelineKey: {position}});
+      }
+
+      const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+        chat: {
+          getMessage: (fullMid: FullMid) => ({_: 'message', mid: splitFullMid(fullMid).mid}),
+          setMessageId
+        },
+        middlewareHelper: getMiddleware(),
+        followStack: followed.map((mid) => makeFullMid(PEER_ID, mid)),
+        bubbles,
+        getViewportSlice: () => ({visible: onScreen.map((bubble) => ({element: items.get(bubble)?.element ?? makeBubble(-1)}))}),
+        bubbleGroups: {getItemByBubble: (element: HTMLElement) => elements.get(element)}
+      });
+
+      return {harness, setMessageId};
+    }
+
+    const below = () => windowSize.height - 10;
+    const above = () => -100;
+
+    test('a reply still below is gone back to', async() => {
+      const {harness, setMessageId} = makeHarness({followed: [50], rendered: {50: below()}, onScreen: [48, 49]});
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 50});
+    });
+
+    test('a reply scrolled past: the press goes down to the end', async() => {
+      const {harness, setMessageId} = makeHarness({followed: [50], rendered: {50: above()}, onScreen: [59, 60]});
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledTimes(1);
+      expect(setMessageId).toHaveBeenCalledWith();
+      expect(harness.followStack).toEqual([]);
+    });
+
+    test('of two replies the one still below is gone back to', async() => {
+      const {harness, setMessageId} = makeHarness({followed: [50, 70], rendered: {50: above(), 70: below()}, onScreen: [68, 69]});
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 70});
+    });
+
+    test('a reply not rendered, newer than the screen (the list jumped to stands above it), is gone back to', async() => {
+      const {harness, setMessageId} = makeHarness({followed: [50], rendered: {}, onScreen: [19, 20]});
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 50});
+    });
+
+    test('a reply not rendered, older than the screen (sliced away above), is not gone back up to', async() => {
+      const {harness, setMessageId} = makeHarness({followed: [50], rendered: {}, onScreen: [89, 90]});
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith();
+    });
+
+    test('an ephemeral message or an ad at the bottom of the screen is told by where it stands, not by its id', async() => {
+      const {harness, setMessageId} = makeHarness({
+        followed: [50],
+        rendered: {},
+        onScreen: [20, {mid: EPHEMERAL_MESSAGE_ID_OFFSET + 1, position: 20}, {mid: -1}]
+      });
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith({lastMsgId: 50});
+    });
+
+    test('a screen of ephemeral messages only, past a reply sliced away above: down is the end', async() => {
+      const {harness, setMessageId} = makeHarness({
+        followed: [50],
+        rendered: {},
+        onScreen: [{mid: EPHEMERAL_MESSAGE_ID_OFFSET + 1, position: 90}, {mid: EPHEMERAL_MESSAGE_ID_OFFSET + 2, position: 90}]
+      });
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith();
+    });
+
+    test('nothing followed back to: down is the end', async() => {
+      const {harness, setMessageId} = makeHarness({followed: [], rendered: {}, onScreen: [20]});
+      await harness.onGoDownClick();
+      expect(setMessageId).toHaveBeenCalledWith();
+    });
+  });
+
+  describe('chat go-down unread', () => {
+    const PEER_ID = 10;
+    const VIEWPORT_BOTTOM = 800;
+    const BUBBLE_HEIGHT = 100;
+
+    function makeHarness({rendered, firstOnScreen, anchor}: {
+      rendered: number[],
+      firstOnScreen: number,
+      anchor?: number
+    }) {
+      let scrolledTo = rendered.indexOf(firstOnScreen);
+      const bubbles: {[fullMid: string]: HTMLElement} = {};
+      const elements = new Map<HTMLElement, {timelineKey: {position: number}}>();
+      rendered.forEach((mid, idx) => {
+        const bubble = makeMessageBubble(PEER_ID, mid);
+        bubble.getBoundingClientRect = () => ({top: (idx - scrolledTo) * BUBBLE_HEIGHT + BUBBLE_HEIGHT / 2} as DOMRect);
+        bubbles[makeFullMid(PEER_ID, mid)] = bubble;
+        elements.set(bubble, {timelineKey: {position: mid}});
+      });
+
+      const getBubbleByMid = (mid: number) => bubbles[makeFullMid(PEER_ID, mid)];
+      const onScreen = () => rendered.filter((mid) => {
+        const {top} = getBubbleByMid(mid).getBoundingClientRect();
+        return top >= 0 && top < VIEWPORT_BOTTOM;
+      });
+
+      const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+        chat: {
+          bubblesViewport: {getBoundingClientRect: () => ({bottom: VIEWPORT_BOTTOM} as DOMRect)}
+        },
+        bubbles,
+        firstUnreadBubble: null as HTMLElement,
+        attachedUnreadBubble: anchor !== undefined,
+        firstUnreadFullMid: anchor !== undefined ? makeFullMid(PEER_ID, anchor) : undefined,
+        getRenderedHistory: () => rendered.map((mid) => makeFullMid(PEER_ID, mid)),
+        getViewportSlice: () => ({visible: onScreen().map((mid) => ({element: getBubbleByMid(mid)}))}),
+        bubbleGroups: {getItemByBubble: (element: HTMLElement) => elements.get(element)},
+        scrollToBubble: vi.fn((bubble: HTMLElement) => {
+          scrolledTo = rendered.indexOf(+bubble.dataset.mid);
+          return Promise.resolve();
+        })
+      });
+
+      const readMaxId = () => onScreen().pop();
+      return {harness, readMaxId, getBubbleByMid};
+    }
+
+    test('the delimiter sliced away above the screen: down is the end, not the next screen', () => {
+      const {harness, readMaxId} = makeHarness({rendered: [52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62], firstOnScreen: 52, anchor: 20});
+      expect(readMaxId()).toBe(59);
+      expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(true);
+    });
+
+    test('the delimiter sliced away below the screen (scrolled up past it): the press goes back down to it first', () => {
+      const {harness, readMaxId} = makeHarness({rendered: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39], firstOnScreen: 30, anchor: 100});
+      expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(false);
+    });
+
+    test('the delimiter rendered again below the screen: it is the one gone to', () => {
+      const {harness, readMaxId, getBubbleByMid} = makeHarness({rendered: [30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41], firstOnScreen: 30, anchor: 40});
+      expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(false);
+      expect(harness.getFirstUnreadBubble(readMaxId())).toBe(getBubbleByMid(40));
+    });
+
+    test('no delimiter drawn: the first press goes to the first unread, the second to the end', () => {
+      const rendered = Array.from({length: 40}, (_, idx) => 50 + idx);
+      const {harness, readMaxId, getBubbleByMid} = makeHarness({rendered, firstOnScreen: 50});
+      expect(readMaxId()).toBe(57);
+
+      expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(false);
+      const first = harness.getFirstUnreadBubble(readMaxId());
+      expect(first).toBe(getBubbleByMid(58));
+      harness.scrollToFirstUnread(first);
+      expect(readMaxId()).toBe(65);
+
+      expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(true);
+    });
+
+    test('nothing unread rendered and no delimiter: the press that lands on the read cursor is the last one short of the end', () => {
+      const {harness, readMaxId, getBubbleByMid} = makeHarness({rendered: [50, 51, 52, 53, 54, 55, 56, 57], firstOnScreen: 50});
+      expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(false);
+      harness.scrollToFirstUnread(getBubbleByMid(readMaxId()));
+      expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(true);
+    });
+  });
+
+  describe('the chat go-down button', () => {
+    function createHarness(scrolledDown: boolean, bottomLoaded: boolean, searching = false) {
+      const container = document.createElement('div');
+      container.classList.toggle('search-results-active', searching);
+      return Object.assign(Object.create(ChatBubbles.prototype), {
+        container,
+        chat: {container: document.createElement('div')},
+        scrolledDown,
+        scrollable: {
+          loadedAll: {top: false, bottom: bottomLoaded},
+          onScroll: vi.fn()
+        },
+        log: {bindPrefix: () => vi.fn()},
+        loadEphemeralHistory: vi.fn()
+      });
+    }
+
+    function isVisible(harness: ReturnType<typeof createHarness>) {
+      return harness.chat.container.classList.contains('is-go-down-visible');
+    }
+
+    it('stays visible at the bottom of a loaded history slice that has newer messages', () => {
+      const harness = createHarness(true, false);
+
+      harness.updateGoDownVisibility();
+
+      expect(isVisible(harness)).toBe(true);
+    });
+
+    it('hides at the actual end of the chat', () => {
+      const harness = createHarness(true, true);
+
+      harness.updateGoDownVisibility();
+
+      expect(isVisible(harness)).toBe(false);
+    });
+
+    it('stays visible above the end even when the newest messages are loaded', () => {
+      const harness = createHarness(false, true);
+
+      harness.updateGoDownVisibility();
+
+      expect(isVisible(harness)).toBe(true);
+    });
+
+    it('stays hidden while displaying search results', () => {
+      const harness = createHarness(true, false, true);
+
+      harness.updateGoDownVisibility();
+
+      expect(isVisible(harness)).toBe(false);
+    });
+
+    it('updates when the history bottom is sliced out or loaded during an animation', async() => {
+      const harness = createHarness(true, true);
+      harness.updateGoDownVisibility();
+      expect(isVisible(harness)).toBe(false);
+
+      await harness.setLoaded('bottom', false, false);
+      expect(isVisible(harness)).toBe(true);
+
+      await harness.setLoaded('bottom', true, false);
+      expect(isVisible(harness)).toBe(false);
+    });
+  });
+});
+
+describe('chat join refreshes input', () => {
+  const CHAT_ID = 100 as ChatId;
+
+  function openChannel(pFlags: {broadcast?: true, left?: true}) {
+    const channel = {_: 'channel', id: CHAT_ID, pFlags};
+    const listeners = new Map<string, (...args: any[]) => any>();
+    const input = {
+      canSendPlain: () => false,
+      willSendWebPage: false,
+      layOut: vi.fn(),
+      finishPeerChange: vi.fn(async(_options: {middleware: () => boolean}): Promise<VoidFunction> => input.layOut)
+    };
+    // * the bubbles' own layout put up: their resize observer is made then
+    const createResizeObserver = vi.fn();
+    const peerMiddleware = getMiddleware();
+    let listAlive = true;
+    const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+      chat: {
+        peerId: CHAT_ID.toPeerId(true),
+        peer: channel,
+        type: ChatType.Chat,
+        isForum: false,
+        isBroadcast: !!pFlags.broadcast,
+        appConfig: {},
+        input,
+        middlewareHelper: peerMiddleware,
+        canSend: async() => false,
+        hasMessages: () => true
+      },
+      chatInner: document.createElement('div'),
+      container: document.createElement('div'),
+      remover: document.createElement('div'),
+      scrollable: {container: document.createElement('div')},
+      listenerSetter: {add: () => (event: string, callback: (...args: any[]) => any) => listeners.set(event, callback)},
+      getMiddleware: () => () => listAlive,
+      setupReadMetrics: () => {},
+      createResizeObserver
+    });
+
+    harness.constructPeerHelpers();
+    return {
+      channel,
+      input,
+      createResizeObserver,
+      layOut: async() => (await harness.finishPeerChange())(),
+      chatUpdate: () => listeners.get('chat_update')(CHAT_ID),
+      leave: () => {
+        peerMiddleware.clean();
+        listAlive = false;
+      },
+      jump: () => listAlive = false
+    };
+  }
+
+  test('joining a channel lays its input out again, though nothing more may be sent there', async() => {
+    const {channel, input, layOut, chatUpdate} = openChannel({broadcast: true, left: true});
+    await layOut();
+
+    delete channel.pFlags.left;
+    await chatUpdate();
+    expect(input.finishPeerChange).toHaveBeenCalledOnce();
+    expect(input.layOut).toHaveBeenCalledOnce();
+  });
+
+  test('leaving one does too', async() => {
+    const {channel, input, layOut, chatUpdate} = openChannel({broadcast: true});
+    await layOut();
+
+    channel.pFlags.left = true;
+    await chatUpdate();
+    expect(input.finishPeerChange).toHaveBeenCalledOnce();
+  });
+
+  test('an update that changes neither leaves the input as it is', async() => {
+    const {input, layOut, chatUpdate} = openChannel({broadcast: true, left: true});
+    await layOut();
+
+    await chatUpdate();
+    expect(input.finishPeerChange).not.toHaveBeenCalled();
+  });
+
+  async function laidOutWhile(action: 'leave' | 'jump') {
+    const opened = openChannel({broadcast: true, left: true});
+    await opened.layOut();
+
+    const laidOut = deferred<VoidFunction>();
+    opened.input.finishPeerChange.mockReturnValueOnce(laidOut.promise);
+    delete opened.channel.pFlags.left;
+    const updated = opened.chatUpdate();
+    await vi.waitFor(() => expect(opened.input.finishPeerChange).toHaveBeenCalledOnce());
+
+    opened[action]();
+    laidOut.resolve(opened.input.layOut);
+    await updated;
+    const [{middleware}] = opened.input.finishPeerChange.mock.calls[0];
+    return {
+      inputLaidOutForThePeer: middleware(),
+      bubblesLaidOut: opened.createResizeObserver.mock.calls.length === 2
+    };
+  }
+
+  test('a chat gone to another peer while its input is laid out again puts none of the old one\'s layout up', async() => {
+    expect(await laidOutWhile('leave')).toEqual({inputLaidOutForThePeer: false, bubblesLaidOut: false});
+  });
+
+  test('a jump to a message within the chat meanwhile keeps the layout', async() => {
+    expect(await laidOutWhile('jump')).toEqual({inputLaidOutForThePeer: true, bubblesLaidOut: true});
+  });
+
+  test('a join and a leave before the first layout goes up: the chat is laid out for the leave, not for the join', async() => {
+    const {channel, input, createResizeObserver, layOut, chatUpdate} = openChannel({broadcast: true, left: true});
+    await layOut();
+
+    const forJoin = deferred<VoidFunction>(), forLeave = deferred<VoidFunction>();
+    input.finishPeerChange.mockReturnValueOnce(forJoin.promise).mockReturnValueOnce(forLeave.promise);
+    delete channel.pFlags.left;
+    const joined = chatUpdate();
+    await vi.waitFor(() => expect(input.finishPeerChange).toHaveBeenCalledOnce());
+
+    channel.pFlags.left = true;
+    const left = chatUpdate();
+    await vi.waitFor(() => expect(input.finishPeerChange).toHaveBeenCalledTimes(2));
+
+    forLeave.resolve(input.layOut);
+    await left;
+    forJoin.resolve(input.layOut);
+    await joined;
+
+    const [[{middleware: forJoinMiddleware}], [{middleware: forLeaveMiddleware}]] = input.finishPeerChange.mock.calls;
+    expect({forJoin: forJoinMiddleware(), forLeave: forLeaveMiddleware()}).toEqual({forJoin: false, forLeave: true});
+    expect(createResizeObserver).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('chat other chats search bubbles', () => {
+  const {openMedia, setSearchContext} = useMockAppMediaViewer();
+  const OPEN_CHANNEL_ID = (10 as ChatId).toPeerId(true);
+  const OTHER_CHANNEL_ID = (20 as ChatId).toPeerId(true);
+
+  afterEach(() => {
+    document.body.replaceChildren();
+    openMedia.mockClear();
+    setSearchContext.mockClear();
+  });
+
+  function photoPost(peerId: PeerId, mid: number) {
+    return {
+      _: 'message',
+      mid,
+      peerId,
+      date: 0,
+      message: '#sale',
+      pFlags: {},
+      media: {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photo', id: '' + mid, sizes: []}}
+    } as any as Message.message;
+  }
+
+  function createHarness(isOtherChatsSearch: boolean) {
+    const messages = [photoPost(OPEN_CHANNEL_ID, 310), photoPost(OTHER_CHANNEL_ID, 7)];
+    const bubbles = new Map(messages.map((message) => {
+      const bubble = makeMessageBubble(message.peerId, message.mid);
+      const attachment = document.createElement('div');
+      attachment.className = 'attachment';
+      attachment.append(document.createElement('img'));
+      bubble.append(attachment);
+      document.body.append(bubble);
+      return [makeFullMid(message), bubble];
+    }));
+
+    const getMessage = (fullMid: string) => messages.find((message) => makeFullMid(message) === fullMid);
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      chat: {
+        type: isOtherChatsSearch ? ChatType.Search : ChatType.Chat,
+        peerId: OPEN_CHANNEL_ID,
+        isOtherChatsSearch,
+        getMessage
+      },
+      skippedMids: new Set(),
+      getRenderedHistory: () => [...bubbles.keys()],
+      getBubble: (fullMid: FullMid) => bubbles.get(fullMid),
+      log: makeChatLogMock()
+    });
+
+    return {harness, bubbleOf: (message: Message.message) => bubbles.get(makeFullMid(message)), messages};
+  }
+
+  test('the media viewer pages from a found post to the next one in that one\'s own chat, not around it in the open chat', () => {
+    const {harness, bubbleOf, messages: [ownPost, otherPost]} = createHarness(true);
+    const img = bubbleOf(ownPost).querySelector('img');
+    expect(harness.checkTargetForMediaViewer(img, new MouseEvent('click', {cancelable: true}))).toBe(true);
+
+    const [{nextTargets}] = openMedia.mock.lastCall;
+    expect(nextTargets.map(({peerId, mid}: {peerId: PeerId, mid: number}) => ({peerId, mid}))).toEqual([
+      {peerId: OTHER_CHANNEL_ID, mid: otherPost.mid}
+    ]);
+    expect(setSearchContext).toHaveBeenCalledWith(expect.objectContaining({useSearch: false, peerId: NULL_PEER_ID}));
+  });
+
+  test('the media viewer of a chat still pages through the chat\'s own media', () => {
+    const {harness, bubbleOf, messages: [ownPost]} = createHarness(false);
+    harness.checkTargetForMediaViewer(bubbleOf(ownPost).querySelector('img'), new MouseEvent('click', {cancelable: true}));
+    expect(setSearchContext).toHaveBeenCalledWith(expect.objectContaining({useSearch: true, peerId: OPEN_CHANNEL_ID}));
+  });
+
+  test('a found post of another chat is not replied to by a gesture, a post of the open chat is', () => {
+    const {harness, bubbleOf, messages: [ownPost, otherPost]} = createHarness(true);
+    expect(harness.canReplyToBubble(bubbleOf(ownPost))).toBe(true);
+    expect(harness.canReplyToBubble(bubbleOf(otherPost))).toBe(false);
+  });
+});
+
+describe('chat preview unread mark', () => {
+  const PEER_ID = 2003;
+  const TOP_MESSAGE = 42;
+
+  async function openMarkedChat(isPreview: boolean) {
+    const dialog = {_: 'dialog', pFlags: {unread_mark: true}, top_message: TOP_MESSAGE, unread_count: 1};
+
+    const appMessagesManager: {[method: string]: any} = {
+      getDialogOnly: vi.fn(async() => dialog),
+      getReadMaxIdIfUnread: vi.fn(async() => 0),
+      markDialogUnread: vi.fn(),
+      readHistory: vi.fn()
+    };
+    const managers = {
+      appMessagesManager,
+      apiFileManager: {setQueueId: noop},
+      acknowledged: {appProfileManager: {getPeerSettings: async() => ({cached: false, result: Promise.resolve()})}}
+    };
+
+    const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+      chat: {
+        type: ChatType.Chat,
+        peerId: PEER_ID,
+        animationGroup: 'chat',
+        appImManager: {getChatSavedPosition: noop, chats: []},
+        getHistoryStorage: () => ({maxId: TOP_MESSAGE}),
+        getHistoryMaxId: () => TOP_MESSAGE,
+        getDialogOrTopic: async() => dialog,
+        getMessage: () => ({}),
+        isPinnedMessagesNeeded: () => false,
+        onChangePeer: async() => {},
+        prepareFinishPeerChange: async() => noop,
+        revealPreparedBackground: noop,
+        dispatchEvent: noop,
+        isPreview
+      },
+      managers,
+      log: makeChatLogMock(),
+      setPeerTempId: 0,
+      followStack: [],
+      unreaded: new Map(),
+      dateMessages: {},
+      chatInner: document.createElement('div'),
+      container: document.createElement('div'),
+      scrollable: {loadedAll: {bottom: true}, replaceChildren: noop, setScrollPositionSilently: noop, updateThumb: noop, onScroll: noop},
+      getHistory1: async(...args: any[]) => {
+        args[6]?.();
+        return {promise: Promise.resolve(), cached: true, waitPromise: Promise.resolve()};
+      },
+      getFirstScreen: noop,
+      requestEphemeralHistory: noop,
+      loadEphemeralHistory: async() => {},
+      gradientUnion: {setInner: noop},
+      preloader: {attach: noop, detach: noop},
+      lazyLoadQueue: {lock: noop, unlock: noop},
+      cleanup: noop,
+      createChatInner: () => document.createElement('div'),
+      destroyResizeObserver: noop,
+      startHeldLadder: noop,
+      onRenderScrollSet: noop,
+      onScroll: noop,
+      rememberLayout: noop,
+      setFetchReactionsInterval: async() => {},
+      setFetchHistoryInterval: async() => {},
+      requestMissingPeerSettings: noop,
+      refreshTestPeerNonContactState: noop,
+      settleBotStart: noop
+    });
+    harness.chat.bubbles = harness;
+
+    await (await harness.setPeer({peerId: PEER_ID, samePeer: false, sameSearch: false})).promise;
+    await pause(0);
+    return appMessagesManager;
+  }
+
+  test('a chat marked as unread is unmarked and read once it is opened', async() => {
+    const appMessagesManager = await openMarkedChat(false);
+    expect(appMessagesManager.markDialogUnread).toHaveBeenCalledWith({peerId: PEER_ID, monoforumThreadId: undefined, read: true});
+    expect(appMessagesManager.readHistory).toHaveBeenCalledWith(expect.objectContaining({peerId: PEER_ID, maxId: TOP_MESSAGE}));
+  });
+
+  test('a preview of a chat marked as unread leaves the mark and reads nothing', async() => {
+    const appMessagesManager = await openMarkedChat(true);
+    expect(appMessagesManager.markDialogUnread).not.toHaveBeenCalled();
+    expect(appMessagesManager.readHistory).not.toHaveBeenCalled();
+  });
+});
+
+describe('chat sponsored messages', () => {
+  function makeSponsoredHarness(
+    peerId: PeerId,
+    ads: MessagesSponsoredMessages,
+    overrides: Record<string, any> = {}
+  ) {
+    return Object.assign(Object.create(ChatBubbles.prototype), {
+      chat: {peerId},
+      log: {bindPrefix: () => vi.fn()},
+      managers: {appMessagesManager: {getSponsoredMessage: vi.fn(async() => ads)}},
+      sponsoredMessagesMids: [],
+      sponsoredMessages: [],
+      sponsoredMessagesAvailable: [],
+      sponsoredMessageEvery: 0,
+      messagesSinceLastSponsored: 0,
+      sponsoredAfterMids: new Map(),
+      sponsoredMessagesLoaded: false,
+      liveSponsoredMessages: new WeakSet(),
+      scrollable: {loadedAll: {bottom: true}},
+      getMiddleware: (check?: () => boolean) => () => !check || check(),
+      ...overrides
+    });
+  }
+
+  describe('sponsored message views', () => {
+    const PEER_ID = -100;
+
+    function makeAd(randomId: number) {
+      return {_: 'sponsoredMessage', random_id: new Uint8Array([randomId]), message: 'ad', url: 'https://t.me/x', title: 'x', button_text: 'Open'};
+    }
+
+    function makeHarness(sponsoredMessages: any) {
+      const viewSponsoredMessage = vi.fn((randomId: Uint8Array) => Promise.resolve(true));
+      const renderNewMessage = vi.fn();
+      const harness: any = makeSponsoredHarness(PEER_ID, sponsoredMessages, {
+        managers: {appMessagesManager: {
+          getSponsoredMessage: () => Promise.resolve(sponsoredMessages),
+          viewSponsoredMessage
+        }},
+        batchProcessor: {},
+        generateLocalFirstMessage: async(service: boolean, fill: (message: any) => void, addOffset: number) => {
+          const message = {_: 'message', id: -addOffset, mid: -addOffset, peerId: PEER_ID, date: 0, pFlags: {local: true}};
+          fill(message);
+          return message;
+        },
+        renderNewMessage
+      });
+
+      const load = async() => {
+        harness.loadSponsoredMessages();
+        await harness.getSponsoredMessagePromise;
+      };
+
+      const show = (message: {mid: number}) => {
+        const bubble = document.createElement('div');
+        bubble.classList.add('bubble', 'is-sponsored');
+        bubble.dataset.mid = '' + message.mid;
+        bubble.dataset.peerId = '' + PEER_ID;
+        const button = document.createElement('div');
+        button.classList.add('webpage-footer');
+        bubble.append(button);
+        harness.onViewed(button);
+      };
+
+      return {harness, load, show, renderNewMessage, viewSponsoredMessage};
+    }
+
+    test('an ad of a channel that shows one is reported once it is seen', async() => {
+      const ad = makeAd(1);
+      const {load, show, renderNewMessage, viewSponsoredMessage} = makeHarness({_: 'messages.sponsoredMessages', messages: [ad]});
+      await load();
+
+      expect(renderNewMessage).toHaveBeenCalledTimes(1);
+      show(renderNewMessage.mock.calls[0][0]);
+      expect(viewSponsoredMessage).toHaveBeenCalledTimes(1);
+      expect(viewSponsoredMessage).toHaveBeenCalledWith(ad.random_id);
+    });
+
+    test('the ads of a channel that shows them between its posts are reported, each one as it is seen', async() => {
+      const ads = [makeAd(1), makeAd(2), makeAd(3)];
+      const {harness, load, show, renderNewMessage, viewSponsoredMessage} = makeHarness({_: 'messages.sponsoredMessages', posts_between: 3, messages: ads});
+      await load();
+
+      expect(renderNewMessage).toHaveBeenCalledTimes(1);
+      show(renderNewMessage.mock.calls[0][0]);
+      expect(viewSponsoredMessage).toHaveBeenLastCalledWith(ads[0].random_id);
+
+      const next = harness.sponsoredMessagesAvailable.shift();
+      show(next);
+      expect(viewSponsoredMessage).toHaveBeenLastCalledWith(ads[1].random_id);
+      expect(viewSponsoredMessage).toHaveBeenCalledTimes(2);
+    });
+
+    test('an ad seen again is not reported again', async() => {
+      const {load, show, renderNewMessage, viewSponsoredMessage} = makeHarness({_: 'messages.sponsoredMessages', messages: [makeAd(1)]});
+      await load();
+
+      const message = renderNewMessage.mock.calls[0][0];
+      show(message);
+      show(message);
+      expect(viewSponsoredMessage).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe.each([false, true])('a message appended at the bottom (short history: %s)', (shortHistory) => {
+    it.each([false, true])('follows a new post, but leaves an ad below the viewport (sponsored: %s)', async(sponsored) => {
+      const message = {
+        _: 'message',
+        pFlags: {sponsored},
+        peerId: 10,
+        mid: 100,
+        date: 1,
+        message: ''
+      } as unknown as Message.message;
+      const render = vi.fn(async() => {});
+      const scrollToEnd = vi.fn(async() => {});
+      const cancelPreservePaddingScroll = vi.fn();
+      const chatInner = document.createElement('div');
+      const setScrollPositionSilently = vi.fn();
+      const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+        chat: {type: ChatType.Chat, cancelPreservePaddingScroll},
+        chatInner,
+        scrollable: {
+          loadedAll: {bottom: true},
+          container: {clientHeight: 500, scrollHeight: shortHistory ? 500 : 1000},
+          setScrollPositionSilently
+        },
+        scrolledDown: true,
+        getBubble: (): HTMLElement => undefined,
+        renderGroupedItem: (): Promise<void> => undefined,
+        getMiddleware: () => () => true,
+        performHistoryResult: render,
+        scrollToEnd
+      });
+
+      await (harness as any)._renderNewMessage(message);
+
+      expect(render).toHaveBeenCalledWith({history: [message]}, false, undefined, sponsored ? expect.objectContaining({isOutOfSight: expect.any(Function)}) : undefined);
+      expect(scrollToEnd).toHaveBeenCalledTimes(sponsored ? 0 : 1);
+      expect(cancelPreservePaddingScroll).toHaveBeenCalledTimes(sponsored ? 0 : 2);
+      expect(setScrollPositionSilently).toHaveBeenCalledTimes(shortHistory && !sponsored ? 1 : 0);
+      expect(chatInner.style.paddingTop).toBe('');
+    });
+  });
+
+  describe('Do Not Hide Ads in an open channel', () => {
+    const PEER_ID = -10;
+
+    const ADS: MessagesSponsoredMessages = {
+      _: 'messages.sponsoredMessages',
+      posts_between: 3,
+      messages: [{_: 'sponsoredMessage'} as any],
+      chats: [],
+      users: []
+    };
+
+    function makeHarness(overrides: Record<string, any> = {}) {
+      return makeSponsoredHarness(PEER_ID, ADS, {
+        generateSponsoredMessage: vi.fn(async(_: unknown, idx: number) => ({mid: -1 - idx})),
+        deleteMessagesByIds: vi.fn(),
+        renderNewMessage: vi.fn(),
+        ...overrides
+      });
+    }
+
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    test('turned off, the shown ads and the queued ones go at once, and no load asks again', () => {
+      const shown = [makeFullMid(PEER_ID, -1), makeFullMid(PEER_ID, -2)];
+      const harness = makeHarness({
+        sponsoredMessagesMids: shown.slice(),
+        sponsoredMessagesAvailable: [{mid: -3}],
+        sponsoredMessageEvery: 3,
+        sponsoredMessagesLoaded: true
+      });
+      harness.sponsoredAfterMids.set(5, {mid: -4});
+
+      harness.onSponsoredMessagesToggle(false);
+
+      expect(harness.deleteMessagesByIds).toHaveBeenCalledWith(shown);
+      expect(harness.sponsoredMessagesMids).toEqual([]);
+      expect(harness.sponsoredMessagesAvailable).toEqual([]);
+      expect(harness.sponsoredAfterMids.size).toBe(0);
+      expect(harness.sponsoredMessageEvery).toBe(0);
+      expect(harness.sponsoredMessagesLoaded).toBe(true);
+    });
+
+    test('turned back on, the next load asks for them again', async() => {
+      const harness = makeHarness({sponsoredMessagesLoaded: true});
+
+      harness.onSponsoredMessagesToggle(true);
+      expect(harness.sponsoredMessagesLoaded).toBe(false);
+
+      await harness.loadSponsoredMessages();
+      await harness.getSponsoredMessagePromise;
+      expect(harness.managers.appMessagesManager.getSponsoredMessage).toHaveBeenCalledWith(PEER_ID);
+    });
+
+    test('a load left alone puts its ads in place', async() => {
+      const harness = makeHarness();
+
+      harness.loadSponsoredMessages();
+      await harness.getSponsoredMessagePromise;
+
+      expect(harness.renderNewMessage).toHaveBeenCalledWith({mid: -1});
+      expect(harness.sponsoredMessageEvery).toBe(3);
+      expect(harness.sponsoredMessagesLoaded).toBe(true);
+    });
+
+    test('an answer that comes after the ads were turned off shows nothing', async() => {
+      const answer = deferredPromise<MessagesSponsoredMessages>();
+      const harness = makeHarness({
+        managers: {appMessagesManager: {getSponsoredMessage: vi.fn(() => answer)}}
+      });
+
+      harness.loadSponsoredMessages();
+      harness.onSponsoredMessagesToggle(false);
+      answer.resolve(ADS);
+      await flush();
+
+      expect(harness.generateSponsoredMessage).not.toHaveBeenCalled();
+      expect(harness.renderNewMessage).not.toHaveBeenCalled();
+      expect(harness.sponsoredMessageEvery).toBe(0);
+      expect(harness.sponsoredMessagesLoaded).toBe(true);
+    });
+
+    test('ads still being made when they were turned off are never queued', async() => {
+      const made = deferredPromise<{mid: number}>();
+      const harness = makeHarness({generateSponsoredMessage: vi.fn(() => made)});
+
+      harness.loadSponsoredMessages();
+      await vi.waitFor(() => expect(harness.generateSponsoredMessage).toHaveBeenCalled());
+      harness.onSponsoredMessagesToggle(false);
+      made.resolve({mid: -1});
+      await flush();
+
+      expect(harness.sponsoredMessagesAvailable).toEqual([]);
+      expect(harness.renderNewMessage).not.toHaveBeenCalled();
+      expect(harness.sponsoredMessagesLoaded).toBe(true);
+    });
+
+    test('ads turned off and on while the first ones were made register their ids once', async() => {
+      const made: ReturnType<typeof deferredPromise<{mid: number}>>[] = [];
+      const harness = makeHarness({
+        generateSponsoredMessage: (ChatBubbles.prototype as any).generateSponsoredMessage,
+        generateLocalFirstMessage: vi.fn(() => {
+          const deferred = deferredPromise<{mid: number}>();
+          made.push(deferred);
+          return deferred;
+        })
+      });
+
+      harness.loadSponsoredMessages();
+      await vi.waitFor(() => expect(made).toHaveLength(1));
+      harness.onSponsoredMessagesToggle(false);
+      harness.onSponsoredMessagesToggle(true);
+      harness.loadSponsoredMessages();
+      await vi.waitFor(() => expect(made).toHaveLength(2));
+
+      made[0].resolve({mid: -1});
+      made[1].resolve({mid: -1});
+      await harness.getSponsoredMessagePromise;
+      await flush();
+
+      const fullMid = makeFullMid(PEER_ID, -1);
+      expect(harness.sponsoredMessagesMids).toEqual([fullMid]);
+      expect(harness.renderNewMessage).toHaveBeenCalledTimes(1);
+
+      harness.onSponsoredMessagesToggle(false);
+      expect(harness.deleteMessagesByIds).toHaveBeenLastCalledWith([fullMid]);
+    });
+
+    test('an id held twice is taken away once', () => {
+      const fullMid = makeFullMid(PEER_ID, -1);
+      const harness = makeHarness({sponsoredMessagesMids: [fullMid, fullMid]});
+
+      harness.onSponsoredMessagesToggle(false);
+
+      expect(harness.deleteMessagesByIds).toHaveBeenCalledWith([fullMid]);
+    });
+
+    test('an ad whose render still waited when they were turned off is not put in', async() => {
+      const harness = makeHarness({
+        generateSponsoredMessage: (ChatBubbles.prototype as any).generateSponsoredMessage,
+        generateLocalFirstMessage: vi.fn(async() => ({_: 'message', mid: -1, pFlags: {local: true, sponsored: true}})),
+        safeRenderMessage: vi.fn()
+      });
+      const ad = await harness.generateSponsoredMessage({_: 'sponsoredMessage'}, 0, () => true);
+
+      harness.processLocalMessageRender(ad);
+      expect(harness.safeRenderMessage).toHaveBeenCalledTimes(1);
+
+      harness.onSponsoredMessagesToggle(false);
+      harness.processLocalMessageRender(ad);
+      expect(harness.safeRenderMessage).toHaveBeenCalledTimes(1);
+    });
+
+    test('an ad made for a load that was dropped is never rendered', async() => {
+      const harness = makeHarness({
+        generateSponsoredMessage: (ChatBubbles.prototype as any).generateSponsoredMessage,
+        generateLocalFirstMessage: vi.fn(async() => ({_: 'message', mid: -1, pFlags: {local: true, sponsored: true}})),
+        safeRenderMessage: vi.fn()
+      });
+      const ad = await harness.generateSponsoredMessage({_: 'sponsoredMessage'}, 0, () => false);
+
+      harness.processLocalMessageRender(ad);
+      expect(harness.safeRenderMessage).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('chat unread read guards', () => {
+  const PEER_ID = -100;
+  let focusSpy: ReturnType<typeof vi.spyOn>;
+
+  function makeHarness({historyMaxId = (): number => 4} = {}) {
+    let focus: () => void;
+    focusSpy?.mockRestore();
+    focusSpy = vi.spyOn(idleController, 'getFocusPromise').mockImplementation(() => {
+      const focused = deferred();
+      focus = focused.resolve;
+      return focused.promise;
+    });
+
+    const messages = new Map<number, Message.message | Message.messageService>();
+    const readHistory = vi.fn((options: {peerId: PeerId, maxId: number}) => Promise.resolve());
+    const readMessages = vi.fn((peerId: PeerId, mids: number[]) => Promise.resolve());
+    const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
+      chat: {
+        type: ChatType.Chat,
+        peerId: PEER_ID,
+        isPreview: false,
+        getHistoryMaxId: historyMaxId,
+        getMessage: (mid: number) => messages.get(mid)
+      },
+      managers: {appMessagesManager: {readHistory, readMessages}},
+      log: Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn()}),
+      scrollable: {loadedAll: {bottom: true}},
+      bubbleGroups: {groups: []},
+      observer: {observe: vi.fn(), unobserve: vi.fn()},
+      unreaded: new Map(),
+      unreadedContent: new Map(),
+      unreadedSeen: new Set(),
+      unreadedContentSeen: new Set(),
+      getMiddleware: () => () => true
+    });
+
+    const see = (mid: number) => {
+      const bubble = document.createElement('div');
+      harness.setUnreadObserver('history', bubble, mid);
+      harness.onUnreadedInViewport('history', bubble, mid);
+    };
+
+    return {harness, messages, readHistory, readMessages, see, focus: () => focus()};
+  }
+
+  afterEach(() => {
+    focusSpy?.mockRestore();
+    focusSpy = undefined;
+  });
+
+  describe('a message seen reads the chat', () => {
+    test('when the list has no message of the chat left by the focus, the chat is read up to it', async() => {
+      const {harness, readHistory, see, focus} = makeHarness();
+      see(5);
+      focus();
+      await pause(0);
+
+      expect(readHistory).toHaveBeenCalledTimes(1);
+      expect(readHistory.mock.calls[0][0]).toMatchObject({peerId: PEER_ID, maxId: 5});
+      expect(harness.readPromise).toBeUndefined();
+      expect(harness.log.error).not.toHaveBeenCalled();
+    });
+
+    test('a read that fails to be worked out leaves the next message seen to read the chat', async() => {
+      const historyMaxId = vi.fn((): number => {
+        throw new Error('history is gone');
+      });
+      const {harness, readHistory, see, focus} = makeHarness({historyMaxId});
+      see(5);
+      focus();
+      await pause(0);
+      expect(readHistory).not.toHaveBeenCalled();
+      expect(harness.readPromise).toBeUndefined();
+
+      historyMaxId.mockImplementation(() => 4);
+      see(6);
+      focus();
+      await pause(0);
+
+      expect(readHistory).toHaveBeenCalledTimes(1);
+      expect(readHistory.mock.calls[0][0]).toMatchObject({peerId: PEER_ID, maxId: 6});
+      expect(harness.readPromise).toBeUndefined();
+    });
+  });
+
+  describe('a mention seen reads its message', () => {
+    const service = (pFlags: Message.messageService['pFlags']): Message.messageService => ({
+      _: 'messageService',
+      id: 10,
+      mid: 10,
+      peerId: PEER_ID,
+      peer_id: {_: 'peerChannel', channel_id: 100},
+      date: 0,
+      action: {_: 'messageActionPinMessage'},
+      pFlags
+    });
+
+    test('a service message that takes no reactions is watched, and read once seen', async() => {
+      const {harness, messages, readMessages, focus} = makeHarness();
+      const message = service({mentioned: true, media_unread: true});
+      messages.set(message.mid, message);
+      const bubble = document.createElement('div');
+
+      harness.observeUnreadContent(bubble, message);
+      expect(harness.unreadedContent.get(bubble)).toBe(10);
+
+      harness.onUnreadedInViewport('content', bubble, harness.unreadedContent.get(bubble));
+      focus();
+      await pause(0);
+      expect(readMessages).toHaveBeenCalledWith(PEER_ID, [10]);
+    });
+
+    test('a mention already read, and one of an ephemeral message, are not watched', () => {
+      const {harness} = makeHarness();
+      const read = service({mentioned: true});
+      const ephemeral = {
+        _: 'message',
+        id: 11,
+        mid: 11,
+        peerId: PEER_ID,
+        peer_id: {_: 'peerChannel', channel_id: 100},
+        date: 0,
+        message: '@me',
+        ephemeral_id: 1,
+        ephemeral_receiver_id: 1,
+        pFlags: {ephemeral: true, mentioned: true, media_unread: true}
+      } as Message.message;
+
+      for(const message of [read, ephemeral]) {
+        harness.observeUnreadContent(document.createElement('div'), message);
+      }
+
+      expect(harness.unreadedContent.size).toBe(0);
+      expect(harness.observer.observe).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('discussion reply target', () => {
+  const DISCUSSION_PEER_ID = -20 as PeerId;
+  const THREAD_ID = 5;
+  const POST_MID = 77;
+
+  function getTarget(options: {history: number[], messages?: {[mid: number]: any}}, mid = POST_MID) {
+    const getHistory = vi.fn(async() => ({count: options.history.length, history: options.history, isEnd: {}}));
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      chat: {
+        threadId: THREAD_ID,
+        getMessageByPeer: (peerId: PeerId, mid: number) => options.messages?.[mid]
+      },
+      managers: {appMessagesManager: {getHistory}}
+    });
+
+    const promise: Promise<{peerId: PeerId, mid: number}> = harness.getDiscussionReplyTarget(DISCUSSION_PEER_ID, mid);
+    return {promise, getHistory};
+  }
+
+  test('asks the thread for its first message', async() => {
+    const {promise, getHistory} = getTarget({history: []});
+    await promise;
+    expect(getHistory).toHaveBeenCalledWith({
+      peerId: DISCUSSION_PEER_ID,
+      threadId: THREAD_ID,
+      limit: 1,
+      offsetId: 1,
+      addOffset: -1
+    });
+  });
+
+  test('a reply to the post goes to its copy that starts the thread', async() => {
+    const {promise} = getTarget({
+      history: [THREAD_ID],
+      messages: {[THREAD_ID]: {_: 'message', mid: THREAD_ID, peerId: DISCUSSION_PEER_ID, fwd_from: {channel_post: POST_MID}}}
+    });
+    await expect(promise).resolves.toEqual({peerId: DISCUSSION_PEER_ID, mid: THREAD_ID});
+  });
+
+  test('an empty history: the reply goes where it points', async() => {
+    await expect(getTarget({history: []}).promise).resolves.toEqual({peerId: DISCUSSION_PEER_ID, mid: POST_MID});
+  });
+
+  test('a first message that is not at hand: the reply goes where it points', async() => {
+    await expect(getTarget({history: [THREAD_ID]}).promise).resolves.toEqual({peerId: DISCUSSION_PEER_ID, mid: POST_MID});
+  });
+
+  test('a first message that is no copy of this post: the reply goes where it points', async() => {
+    const messages = {
+      [THREAD_ID]: {_: 'message', mid: THREAD_ID, peerId: DISCUSSION_PEER_ID, fwd_from: {channel_post: POST_MID + 1}}
+    };
+    await expect(getTarget({history: [THREAD_ID], messages}).promise).resolves.toEqual({peerId: DISCUSSION_PEER_ID, mid: POST_MID});
+    await expect(getTarget({history: [THREAD_ID], messages: {[THREAD_ID]: {_: 'messageService', mid: THREAD_ID}}}).promise)
+    .resolves.toEqual({peerId: DISCUSSION_PEER_ID, mid: POST_MID});
+  });
+});
+
+describe('suspicious peer', () => {
+  const MY_ID = 7 as PeerId;
+  const USER_ID = 42 as PeerId;
+  const SUSPICIOUS: PeerSettings = {_: 'peerSettings', pFlags: {report_spam: true, block_contact: true, add_contact: true}};
+
+  let prevMyId: PeerId;
+  let prevIsIdle: boolean;
+
+  beforeEach(() => {
+    prevMyId = rootScope.myId;
+    prevIsIdle = idleController.isIdle;
+    rootScope.myId = MY_ID;
+    // * the user is at the window: jsdom's document never has the focus, so the chat would wait for it
+    idleController.isIdle = false;
+  });
+
+  afterEach(() => {
+    rootScope.myId = prevMyId;
+    idleController.isIdle = prevIsIdle;
+    vi.mocked(apiManagerProxy.getUser).mockReset();
+  });
+
+  function createHarness(peerId: PeerId, peerSettings?: PeerSettings) {
+    const readHistory = vi.fn(() => Promise.resolve());
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      chat: {
+        peerId,
+        type: ChatType.Chat,
+        isPreview: false,
+        getHistoryMaxId: () => 150
+      },
+      managers: {
+        appMessagesManager: {readHistory},
+        appProfileManager: {getPeerSettings: vi.fn(() => Promise.resolve(SUSPICIOUS))}
+      },
+      unreaded: new Map<HTMLElement, number>(),
+      unreadedSeen: new Set<number>(),
+      unreadedChat: {peerId},
+      observer: {unobserve: vi.fn()},
+      scrollable: {loadedAll: {top: false, bottom: false}},
+      getRenderedHistory: (): string[] => undefined,
+      getMiddleware: () => () => true,
+      log: Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn()}),
+      messageLinkPolicyStates: new Set(),
+      hiddenLinksPendingBubbles: new Set(),
+      handleMessageLinkPolicyChange: vi.fn()
+    }) as any;
+
+    if(peerSettings) {
+      harness.setPeerSettings(peerId, peerSettings);
+    }
+
+    return {harness, readHistory};
+  }
+
+  const see = (harness: any, mid: number) => {
+    const element = document.createElement('div');
+    harness.unreaded.set(element, mid);
+    harness.onUnreadedInViewport('history', element, mid);
+  };
+
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  describe('reads in the chat of a user the bar may offer to report', () => {
+    test.each([
+      {name: 'while it offers to', peerSettings: SUSPICIOUS},
+      {name: 'before their settings say whether it does', peerSettings: undefined as PeerSettings}
+    ])('are sent at once $name', async({peerSettings}) => {
+      const {harness, readHistory} = createHarness(USER_ID, peerSettings);
+      see(harness, 100);
+      await settle();
+      expect(readHistory).toHaveBeenCalledOnce();
+      expect(readHistory).toHaveBeenLastCalledWith(expect.objectContaining({peerId: USER_ID, maxId: 100}));
+
+      harness.onScrolledAllDown();
+      expect(readHistory).toHaveBeenLastCalledWith(expect.objectContaining({peerId: USER_ID, maxId: 150, force: true}));
+    });
+  });
+
+  describe('the settings of a sender who is not a contact', () => {
+    test('the plate never brought, after a jump cut it off, are asked for by the chat itself', async() => {
+      vi.mocked(apiManagerProxy.getUser).mockReturnValue({_: 'user', id: USER_ID, pFlags: {}} as any);
+      const {harness} = createHarness(USER_ID);
+      harness.requestMissingPeerSettings(USER_ID);
+      await settle();
+      expect(harness.managers.appProfileManager.getPeerSettings).toHaveBeenCalledWith(USER_ID);
+      expect(harness.handleMessageLinkPolicyChange).toHaveBeenCalledWith(false, true);
+
+      const known = createHarness(USER_ID, SUSPICIOUS);
+      known.harness.requestMissingPeerSettings(USER_ID);
+      expect(known.harness.managers.appProfileManager.getPeerSettings).not.toHaveBeenCalled();
+
+      vi.mocked(apiManagerProxy.getUser).mockReturnValue({_: 'user', id: USER_ID, pFlags: {contact: true}} as any);
+      const contact = createHarness(USER_ID);
+      contact.harness.requestMissingPeerSettings(USER_ID);
+      expect(contact.harness.managers.appProfileManager.getPeerSettings).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a message sent to a suspicious user', () => {
+    function createProfileManager(peerSettings: {[peerId: PeerId]: PeerSettings} = {}) {
+      const processLocalUpdate = vi.fn();
+      let answer: (settings: PeerSettings) => void;
+      const manager = Object.assign(Object.create(AppProfileManager.prototype), {
+        peerSettings,
+        peerSettingsLoading: new Map(),
+        apiUpdatesManager: {processLocalUpdate},
+        appPeersManager: {
+          getOutputPeer: (peerId: PeerId) => ({_: 'peerUser', user_id: peerId}),
+          getInputPeerById: (peerId: PeerId) => ({_: 'inputPeerUser', user_id: peerId}),
+          isMonoforum: () => false
+        },
+        appChatsManager: {saveApiChats: vi.fn()},
+        appUsersManager: {saveApiUsers: vi.fn()},
+        apiManager: {
+          invokeApiSingleProcess: ({processResult}: any) => new Promise((resolve) => {
+            answer = (settings) => resolve(processResult({_: 'messages.peerSettings', settings, chats: [], users: []}));
+          })
+        }
+      });
+      return {manager, processLocalUpdate, answer: (settings: PeerSettings) => answer(settings)};
+    }
+
+    test('ends the report and block offers, and only them', () => {
+      const settings: PeerSettings = structuredClone(SUSPICIOUS);
+      const {manager, processLocalUpdate} = createProfileManager({[USER_ID]: settings});
+
+      manager.endSuspiciousPeer(USER_ID);
+      expect(settings.pFlags).toEqual({add_contact: true});
+      expect(processLocalUpdate).toHaveBeenCalledOnce();
+
+      manager.endSuspiciousPeer(USER_ID);
+      expect(processLocalUpdate).toHaveBeenCalledOnce();
+    });
+
+    test('a send answered while the settings are on the way ends the settings that come', async() => {
+      const {manager, answer} = createProfileManager();
+      const promise = manager.getPeerSettings(USER_ID);
+      manager.endSuspiciousPeer(USER_ID);
+      answer(structuredClone(SUSPICIOUS));
+      expect((await promise).pFlags).toEqual({add_contact: true});
+      expect(manager.peerSettingsLoading.size).toBe(0);
+
+      const next = createProfileManager();
+      const nextPromise = next.manager.getPeerSettings(USER_ID);
+      next.answer(structuredClone(SUSPICIOUS));
+      expect((await nextPromise).pFlags).toEqual(SUSPICIOUS.pFlags);
+    });
+
+    function createSending(peerId = USER_ID) {
+      const {manager: appProfileManager} = createProfileManager();
+      const endSuspiciousPeer = vi.spyOn(appProfileManager, 'endSuspiciousPeer');
+      const manager = Object.assign(Object.create(AppMessagesManager.prototype), {
+        appProfileManager,
+        appPeersManager: {peerId: MY_ID},
+        tempFinalizeCallbacks: {},
+        pendingByRandomId: {},
+        pendingTopMsgs: {},
+        getMessagePeer: () => peerId,
+        getHistoryMessagesStorage: () => ({key: 'history'}),
+        getScheduledMessagesStorage: () => ({key: 'scheduled'}),
+        getMonoforumThreadId: (): undefined => undefined,
+        getHistoryStorage: () => ({history: {unshift: vi.fn()}}),
+        saveMessages: vi.fn(),
+        setDialogTopMessage: vi.fn(),
+        updateMessageContextForInserting: vi.fn()
+      }) as any;
+
+      const send = (options: {isScheduled?: boolean, noOutgoingMessage?: boolean} = {}, promise?: Promise<void>) => {
+        const message = {_: 'message', id: 0.0001, mid: 0.0001, random_id: '1', peerId, pFlags: {out: true}, promise};
+        manager.beforeMessageSending(message, {...options, processAfter: () => {}});
+        return message.id;
+      };
+
+      const confirm = (tempId: number) => manager.takeTempFinalizeCallbacks(peerId, tempId)?.endSuspiciousPeer?.callback({});
+      const waits = (tempId: number) => manager.tempFinalizeCallbacks[makeFullMid(peerId, tempId)];
+
+      return {manager, appProfileManager, endSuspiciousPeer, send, confirm, waits};
+    }
+
+    test('ends it once the server has the message, not before', async() => {
+      const {appProfileManager, endSuspiciousPeer, send, confirm} = createSending();
+      appProfileManager.peerSettings[USER_ID] = structuredClone(SUSPICIOUS);
+      const tempId = send();
+      expect(endSuspiciousPeer).not.toHaveBeenCalled();
+
+      await confirm(tempId);
+      expect(appProfileManager.peerSettings[USER_ID].pFlags).toEqual({add_contact: true});
+    });
+
+    test('settings that come between the send and the answer are ended too', async() => {
+      const {appProfileManager, send, confirm} = createSending();
+      const tempId = send();
+      appProfileManager.peerSettings[USER_ID] = structuredClone(SUSPICIOUS);
+
+      await confirm(tempId);
+      expect(appProfileManager.peerSettings[USER_ID].pFlags).toEqual({add_contact: true});
+    });
+
+    test('a send that makes no message of its own ends it once it is answered', async() => {
+      const {appProfileManager, send} = createSending();
+      appProfileManager.peerSettings[USER_ID] = structuredClone(SUSPICIOUS);
+      let answer: () => void;
+      send({noOutgoingMessage: true}, new Promise<void>((resolve) => answer = resolve));
+      await settle();
+      expect(appProfileManager.peerSettings[USER_ID].pFlags).toEqual(SUSPICIOUS.pFlags);
+
+      answer();
+      await settle();
+      expect(appProfileManager.peerSettings[USER_ID].pFlags).toEqual({add_contact: true});
+
+      const refused = createSending();
+      refused.send({noOutgoingMessage: true}, Promise.reject(new Error('PEER_FLOOD')));
+      await settle();
+      expect(refused.endSuspiciousPeer).not.toHaveBeenCalled();
+    });
+
+    test('a refused one, a scheduled one, or one to a group or to Saved Messages changes nothing', () => {
+      const refused = createSending();
+      refused.manager.rejectPendingMessageCallbacks(USER_ID, refused.send(), {type: 'PEER_FLOOD'});
+      expect(refused.endSuspiciousPeer).not.toHaveBeenCalled();
+
+      const scheduled = createSending();
+      expect(scheduled.waits(scheduled.send({isScheduled: true}))).toBeUndefined();
+
+      for(const peerId of [-USER_ID as PeerId, MY_ID]) {
+        const other = createSending(peerId);
+        expect(other.waits(other.send())).toBeUndefined();
+      }
+    });
+  });
+});

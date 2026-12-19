@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import ListenerSetter from '@helpers/listenerSetter';
 import {CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';

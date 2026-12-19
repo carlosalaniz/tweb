@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import StickerType from '@config/stickerType';
 import {getMiddleware} from '@helpers/middleware';

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {PageToWorker, TinyAsrStartOptions, WorkerToPage} from '@lib/dictation/tinyasr/protocol';
 import type {TinyAsrEvent} from '@lib/dictation/tinyasr/events';
 import {ACCURACY_KEY} from '@lib/dictation/tinyasr/accuracy';

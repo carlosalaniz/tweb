@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {createRoot, createSignal} from 'solid-js';
 import {StarGiftCollection} from '@layer';

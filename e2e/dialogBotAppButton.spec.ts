@@ -77,16 +77,19 @@ test.describe('the main mini app button of a bot row', () => {
   // the chat list is a column beside the conversation only on a desktop-sized window
   test.use({viewport: {width: 1280, height: 800}});
 
-  test('opens the app and swaps with the unread badge in place', async({page}) => {
+  let peerId: number;
+
+  test.beforeEach(async({page}, testInfo) => {
     test.setTimeout(5 * 60_000);
-    await openChatList(page);
-
-    const peerId = await findBotRow(page);
+    await openChatList(page, testInfo.title.includes('a11y') ? {query: '?a11y=1'} : undefined);
+    peerId = await findBotRow(page);
     test.skip(!peerId, 'no bot with a main mini app in the chat list of this account');
+    await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
+  });
 
+  test('opens the app and swaps with the unread badge in place', async({page}) => {
     const row = page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
     const button = row.locator(BUTTON);
-    await row.scrollIntoViewIfNeeded();
 
     try {
       await renderDialog(page, peerId, READ);
@@ -137,13 +140,6 @@ test.describe('the main mini app button of a bot row', () => {
   });
 
   test('comes back into its row however fast it is called back', async({page}) => {
-    test.setTimeout(5 * 60_000);
-    await openChatList(page);
-
-    const peerId = await findBotRow(page);
-    test.skip(!peerId, 'no bot with a main mini app in the chat list of this account');
-    await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
-
     try {
       const inRow = await page.evaluate(async(peerId) => {
         const w = window as any;
@@ -183,13 +179,6 @@ test.describe('the main mini app button of a bot row', () => {
   });
 
   test('stays where it stands as the count comes back on its way out', async({page}) => {
-    test.setTimeout(5 * 60_000);
-    await openChatList(page);
-
-    const peerId = await findBotRow(page);
-    test.skip(!peerId, 'no bot with a main mini app in the chat list of this account');
-    await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
-
     try {
       const positions = await page.evaluate(async(peerId) => {
         const w = window as any;
@@ -239,13 +228,6 @@ test.describe('the main mini app button of a bot row', () => {
   });
 
   test('is not pushed aside by a badge that comes in before it is lifted', async({page}) => {
-    test.setTimeout(5 * 60_000);
-    await openChatList(page);
-
-    const peerId = await findBotRow(page);
-    test.skip(!peerId, 'no bot with a main mini app in the chat list of this account');
-    await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
-
     try {
       const positions = await page.evaluate(async(peerId) => {
         const w = window as any;
@@ -293,14 +275,7 @@ test.describe('the main mini app button of a bot row', () => {
   });
 
   test('is a named control of its own with the a11y layer', async({page}) => {
-    test.setTimeout(5 * 60_000);
-    await openChatList(page, {query: '?a11y=1'});
-
-    const peerId = await findBotRow(page);
-    test.skip(!peerId, 'no bot with a main mini app in the chat list of this account');
-
     const row = page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
-    await row.scrollIntoViewIfNeeded();
     await renderDialog(page, peerId, READ);
 
     const button = row.locator(`${BUTTON}.is-visible`);
