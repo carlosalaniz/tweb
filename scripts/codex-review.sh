@@ -337,11 +337,38 @@ EOF
 [ $duplicates = 0 ] || printf '%s\n' "${duplicates_prompt//@SHA@/$sha}" > "$OUT/duplicates-prompt.md"
 
 run_pass() {
-  local pass=$1 dir=$scratch/$1 pass_effort=$2 how=$2 failures=() model log task input code reason subreason
+  local pass=$1 dir=$scratch/$1 pass_effort=$2 how=$2 failures=() model log task input code reason subreason tree_dir=
   if [ "$fast" = 1 ]; then how="$pass_effort, fast"; fi
   mkdir "$dir" || { printf '%s\n' failed "cannot create $dir" > "$OUT/$pass.status"; return; }
-  if [ "$pass" = review ] && [ -f "$ROOT/tmp/.tsbuildinfo" ]; then
-    node "$SCRIPT_DIR/codex-review-history.mjs" relocate-tsbuildinfo "$ROOT/tmp/.tsbuildinfo" "$dir/tsbuildinfo" 2>/dev/null || true
+  if [ "$pass" = review ]; then
+    case "$mode" in
+      --patch|--paths|--commit)
+        # Pre-extract the exact commit tree so Codex does not spend turns running `git archive`
+        # to test changes whose tree differs from the working checkout.
+        tree_dir=$dir/tree
+        if mkdir "$tree_dir"; then
+          local archive_paths=(.) link_flags=(--no-link-public)
+          # Only link the checkout's public/ when it matches the reviewed commit's tree with no untracked files.
+          if git diff --quiet "$sha" -- public 2>/dev/null &&
+             [ -z "$(git ls-files --others --exclude-standard -- public 2>/dev/null)" ]; then
+            archive_paths+=(":!public")
+            link_flags=()
+          fi
+          if git archive "$sha" -- "${archive_paths[@]}" | tar -x -C "$tree_dir"; then
+            node "$SCRIPT_DIR/codex-review-history.mjs" link-snapshot "$ROOT" "$tree_dir" "${link_flags[@]}" 2>/dev/null || true
+          else
+            rm -rf "$tree_dir"
+            tree_dir=
+          fi
+        else
+          tree_dir=
+        fi;;
+    esac
+    if [ -f "$ROOT/tmp/.tsbuildinfo" ]; then
+      local reloc_roots=()
+      [ -z "$tree_dir" ] || reloc_roots=("$ROOT" "$tree_dir")
+      node "$SCRIPT_DIR/codex-review-history.mjs" relocate-tsbuildinfo "$ROOT/tmp/.tsbuildinfo" "$dir/tsbuildinfo" "${reloc_roots[@]}" 2>/dev/null || true
+    fi
   fi
   # AGENTS.md is larger than Codex's default 32 KiB budget, past which it drops the rest
   local sandbox=(-c 'project_doc_max_bytes=262144' -c 'default_permissions="tweb_review"' -c "permissions.tweb_review.filesystem={\":root\"=\"read\", \"$dir\"=\"write\"}")
@@ -355,7 +382,7 @@ run_pass() {
         say "$model ($how) checks $what for duplicated code…"
         task=(--json -o "$log.md" -) input=$OUT/duplicates-prompt.md;;
     esac
-    TMPDIR=$dir pnpm_config_verify_deps_before_run=false \
+    TMPDIR=$dir CODEX_REVIEW_TREE=$tree_dir pnpm_config_verify_deps_before_run=false \
     "${limit[@]}" codex exec -m "$model" -c "model_reasoning_effort=\"$pass_effort\"" "${tier[@]}" "${sandbox[@]}" --ephemeral \
       "${task[@]}" > "$log.jsonl" 2> "$log.stderr" < "$input"
     code=$?

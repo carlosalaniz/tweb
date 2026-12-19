@@ -1,6 +1,6 @@
 // Shared process-liveness check and mkdir-based directory locking with safe stale-lock recovery.
 import {lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 
 export function processAlive(pid) {
   // kill(0) would signal our own process group, and answer for it
@@ -56,4 +56,22 @@ export function tryAcquireDirLock(lockPath, staleWithoutPidMs = 60_000) {
     return undefined;
   }
   return undefined;
+}
+
+export async function acquireDirLock(lockPath, {
+  staleWithoutPidMs = 60_000,
+  waitMs = 180_000,
+  pollMs = 100,
+  label = 'lock'
+} = {}) {
+  mkdirSync(dirname(lockPath), {recursive: true});
+  const deadline = Date.now() + waitMs;
+  for(;;) {
+    const release = tryAcquireDirLock(lockPath, staleWithoutPidMs);
+    if(release) return release;
+    if(Date.now() >= deadline) {
+      throw new Error(`timed out waiting for ${label}: ${lockPath}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
 }

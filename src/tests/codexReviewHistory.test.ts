@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 // @ts-ignore — plain node helper
-import {countFindings, evaluateGate, formatFindings, formatPostRunSummary, isTestPath, loadPriorRounds, parseNumstatZ, relocateTsBuildInfo} from '../../scripts/codex-review-history.mjs';
+import {countFindings, evaluateGate, formatFindings, formatPostRunSummary, isTestPath, loadPriorRounds, parseNumstatZ, prepareSnapshotLinks, relocateTsBuildInfo} from '../../scripts/codex-review-history.mjs';
 import {useTempDir} from './helpers/tempDir';
 
 const SCRIPT = path.resolve(__dirname, '../../scripts/codex-review.sh');
@@ -234,7 +234,10 @@ describe('codex-review.sh review gate integration', () => {
       '  shift',
       'done',
       'ts_seeded=0; [ -f "${TMPDIR:-}/tsbuildinfo" ] && ts_seeded=1',
-      `echo "\${pass}:\${effort//\\"/}:\${ts_seeded}" >> "${callsLog}"`,
+      'tree_seeded=0; [ -n "${CODEX_REVIEW_TREE:-}" ] && [ -d "${TMPDIR:-}/tree" ] && [ "${CODEX_REVIEW_TREE}" = "${TMPDIR}/tree" ] && tree_seeded=1',
+      'pub_state="none"',
+      'if [ -L "${TMPDIR:-}/tree/public" ]; then pub_state="link"; elif [ -d "${TMPDIR:-}/tree/public" ]; then pub_state="dir:$(cat "${TMPDIR:-}/tree/public/manifest.txt" 2>/dev/null || true)"; fi',
+      `echo "\${pass}:\${effort//\\"/}:\${ts_seeded}:\${tree_seeded}:\${pub_state}" >> "${callsLog}"`,
       'printf "%s\\n" "- [P2] Synthetic finding — src/a.ts:1" > "$out"',
       'echo \'{"type":"turn.completed"}\'',
       'exit 0'
@@ -306,12 +309,12 @@ describe('codex-review.sh review gate integration', () => {
       options: {tsBuildInfoFile: './.tsbuildinfo'}
     }));
 
-    // R1 without flags: runs review (xhigh + seeded tsbuildinfo) and duplicates (high)
+    // R1 without flags: runs review (xhigh + seeded tsbuildinfo + pre-extracted tree) and duplicates (high)
     fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(20, 'y'));
     const r1 = runReview(['--about', 'small fix', '--paths', 'src/a.ts']);
     expect(r1.status).toBe(0);
     expect(callCount()).toBe(2);
-    expect(readCalls().sort()).toEqual(['duplicates:high:0', 'review:xhigh:1']);
+    expect(readCalls().sort()).toEqual(['duplicates:high:0:0:none', 'review:xhigh:1:1:none']);
 
     // R2 without flags: skips duplicates automatically and runs review at high effort
     fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(25, 'y'));
@@ -319,7 +322,7 @@ describe('codex-review.sh review gate integration', () => {
     expect(r2.status).toBe(0);
     expect(r2.stderr).toContain('round 2 (>1): skipping duplicates pass');
     expect(callCount()).toBe(3);
-    expect(readCalls().slice(2)).toEqual(['review:high:1']);
+    expect(readCalls().slice(2)).toEqual(['review:high:1:1:none']);
 
     // R3 with explicit --duplicates and CODEX_REVIEW_EFFORT override: runs both passes at the overridden effort
     fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(26, 'y'));
@@ -327,11 +330,34 @@ describe('codex-review.sh review gate integration', () => {
     expect(r3.status).toBe(0);
     expect(r3.stderr).not.toContain('skipping duplicates pass');
     expect(callCount()).toBe(5);
-    expect(readCalls().slice(3).sort()).toEqual(['duplicates:medium:0', 'review:medium:1']);
+    expect(readCalls().slice(3).sort()).toEqual(['duplicates:medium:0:0:none', 'review:medium:1:1:none']);
+
+    // --uncommitted uses the dedicated checkout directly (no snapshot tree extraction needed)
+    execFileSync('git', ['checkout', '--', 'src/a.ts'], {cwd: repo});
+    fs.writeFileSync(path.join(repo, 'src/b.ts'), makeLines(15, 'z'));
+    const rUncommitted = runReview(['--no-duplicates', '--about', 'uncommitted', '--uncommitted']);
+    expect(rUncommitted.status).toBe(0);
+    expect(readCalls().slice(5)).toEqual(['review:xhigh:1:0:none']);
+
+    // Local edits under public/ must prevent symlinking the dirty checkout's public/ into a --paths snapshot
+    fs.mkdirSync(path.join(repo, 'public'), {recursive: true});
+    fs.writeFileSync(path.join(repo, 'public/manifest.txt'), 'committed');
+    execFileSync('git', ['add', 'public/manifest.txt'], {cwd: repo});
+    execFileSync('git', ['commit', '-m', 'add public'], {cwd: repo, stdio: 'ignore'});
+
+    fs.writeFileSync(path.join(repo, 'src/a.ts'), makeLines(10, 'p'));
+    const rCleanPub = runReview(['--no-duplicates', '--about', 'clean pub', '--paths', 'src/a.ts']);
+    expect(rCleanPub.status).toBe(0);
+    expect(readCalls().slice(6)).toEqual(['review:xhigh:1:1:link']);
+
+    fs.writeFileSync(path.join(repo, 'public/manifest.txt'), 'dirty-local');
+    const rDirtyPub = runReview(['--no-duplicates', '--about', 'dirty pub', '--paths', 'src/a.ts']);
+    expect(rDirtyPub.status).toBe(0);
+    expect(readCalls().slice(7)).toEqual(['review:high:1:1:dir:committed']);
   });
 });
 
-describe('relocateTsBuildInfo', () => {
+describe('relocateTsBuildInfo and prepareSnapshotLinks', () => {
   it('rewrites relative paths for both TS 7 top-level and classic program layouts and fails closed on invalid input', () => {
     const root = makeTempDir('tsbuildinfo-reloc-');
     const srcDir = path.join(root, 'repo/tmp');
@@ -343,7 +369,7 @@ describe('relocateTsBuildInfo', () => {
     const dst = path.join(dstDir, 'tsbuildinfo');
     fs.writeFileSync(src, JSON.stringify({
       version: '7.0.2',
-      fileNames: ['lib.es5.d.ts', '../src/index.ts'],
+      fileNames: ['lib.es5.d.ts', '../src/index.ts', '../node_modules/pkg/index.d.ts', '../public/sw.js'],
       packageJsons: ['../node_modules/pkg/package.json'],
       options: {tsBuildInfoFile: './.tsbuildinfo', rootDir: '../src'},
       program: {
@@ -354,16 +380,128 @@ describe('relocateTsBuildInfo', () => {
 
     expect(relocateTsBuildInfo(src, dst)).toBe(true);
     const out = JSON.parse(fs.readFileSync(dst, 'utf8'));
-    expect(out.fileNames).toEqual(['lib.es5.d.ts', '../../repo/src/index.ts']);
+    expect(out.fileNames).toEqual(['lib.es5.d.ts', '../../repo/src/index.ts', '../../repo/node_modules/pkg/index.d.ts', '../../repo/public/sw.js']);
     expect(out.packageJsons).toEqual(['../../repo/node_modules/pkg/package.json']);
     expect(out.options.tsBuildInfoFile).toBe('./tsbuildinfo');
     expect(out.options.rootDir).toBe('../../repo/src');
     expect(out.program.fileNames).toEqual(['../../repo/src/old.ts']);
     expect(out.program.options.tsBuildInfoFile).toBe('./tsbuildinfo');
 
+    // Snapshot root remapping maps source files into treeDir while keeping symlinked node_modules/public on srcRoot.
+    const treeDst = path.join(dstDir, 'tsbuildinfo-tree');
+    expect(relocateTsBuildInfo(src, treeDst, path.join(root, 'repo'), path.join(dstDir, 'tree'))).toBe(true);
+    const treeOut = JSON.parse(fs.readFileSync(treeDst, 'utf8'));
+    expect(treeOut.fileNames).toEqual([
+      'lib.es5.d.ts',
+      './tree/src/index.ts',
+      '../../repo/node_modules/pkg/index.d.ts',
+      '../../repo/public/sw.js'
+    ]);
+    expect(treeOut.packageJsons).toEqual(['../../repo/node_modules/pkg/package.json']);
+    expect(treeOut.options.rootDir).toBe('./tree/src');
+
     expect(relocateTsBuildInfo(path.join(root, 'missing'), dst)).toBe(false);
     const bad = path.join(srcDir, 'bad.json');
     fs.writeFileSync(bad, '{not json');
     expect(relocateTsBuildInfo(bad, dst)).toBe(false);
+  });
+
+  it('links heavy dirs and copies only fresh, matching generated files without following symlinked parents', () => {
+    const base = makeTempDir('snapshot-links-');
+    const rootDir = path.join(base, 'repo');
+    const treeDir = path.join(base, 'tree');
+    const escapeDir = path.join(base, 'outside');
+    fs.mkdirSync(path.join(rootDir, 'node_modules/pkg'), {recursive: true});
+    fs.mkdirSync(path.join(rootDir, 'public'), {recursive: true});
+    fs.mkdirSync(path.join(rootDir, 'src/a'), {recursive: true});
+    fs.mkdirSync(path.join(rootDir, 'src/sym'), {recursive: true});
+    fs.mkdirSync(path.join(treeDir, 'src/a'), {recursive: true});
+    fs.mkdirSync(escapeDir, {recursive: true});
+    fs.symlinkSync(escapeDir, path.join(treeDir, 'src/sym'));
+
+    const oldTime = new Date(Date.now() - 10_000);
+    const freshDtsTime = new Date(Date.now() - 5_000);
+    const staleScssTime = new Date(Date.now() + 5_000);
+    const writeTimed = (filePath: string, content: string, time: Date) => {
+      fs.writeFileSync(filePath, content);
+      fs.utimesSync(filePath, time, time);
+    };
+
+    fs.writeFileSync(path.join(rootDir, '.env.local'), 'VITE_TEST=1\n');
+    fs.writeFileSync(path.join(rootDir, 'src/langPackLocalVersion.ts'), 'export default 7;\n');
+
+    // Fresh unchanged module + matching partial: .d.scss.ts should be copied
+    writeTimed(path.join(rootDir, 'src/a/_p.scss'), '$x: 1;\n', oldTime);
+    writeTimed(path.join(treeDir, 'src/a/_p.scss'), '$x: 1;\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/same.module.scss'), '@use "p" as *;\n.box { color: red; }\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/same.module.d.scss.ts'), 'declare const s: { readonly box: string }; export default s;\n', freshDtsTime);
+    writeTimed(path.join(treeDir, 'src/a/same.module.scss'), '@use "p" as *;\n.box { color: red; }\n', oldTime);
+
+    // Module matches host, but imported partial differs in snapshot: must NOT copy
+    writeTimed(path.join(rootDir, 'src/a/_diff.scss'), '$y: 1;\n', oldTime);
+    writeTimed(path.join(treeDir, 'src/a/_diff.scss'), '$y: 2;\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/partialDiff.module.scss'), '@use "diff" as *;\n.box { color: red; }\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/partialDiff.module.d.scss.ts'), 'declare const s: { readonly box: string }; export default s;\n', freshDtsTime);
+    writeTimed(path.join(treeDir, 'src/a/partialDiff.module.scss'), '@use "diff" as *;\n.box { color: red; }\n', oldTime);
+
+    // Module matches host, but host .d.scss.ts is stale relative to host .module.scss: must NOT copy
+    writeTimed(path.join(rootDir, 'src/a/staleHost.module.scss'), '.box { color: red; }\n', staleScssTime);
+    writeTimed(path.join(rootDir, 'src/a/staleHost.module.d.scss.ts'), 'declare const s: { readonly old: string }; export default s;\n', freshDtsTime);
+    writeTimed(path.join(treeDir, 'src/a/staleHost.module.scss'), '.box { color: red; }\n', staleScssTime);
+
+    // Changed .module.scss in snapshot: must NOT copy
+    writeTimed(path.join(rootDir, 'src/a/changed.module.scss'), '.old { color: red; }\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/changed.module.d.scss.ts'), 'declare const s: { readonly old: string }; export default s;\n', freshDtsTime);
+    writeTimed(path.join(treeDir, 'src/a/changed.module.scss'), '.new { color: blue; }\n', oldTime);
+
+    // Deleted .module.scss in snapshot: must NOT copy
+    writeTimed(path.join(rootDir, 'src/a/deleted.module.scss'), '.gone { color: red; }\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/deleted.module.d.scss.ts'), 'declare const s: { readonly gone: string }; export default s;\n', freshDtsTime);
+
+    // Snapshot adds a higher-priority partial shadowing the host's index partial: must NOT copy
+    fs.mkdirSync(path.join(rootDir, 'src/a/styles'), {recursive: true});
+    fs.mkdirSync(path.join(treeDir, 'src/a/styles'), {recursive: true});
+    writeTimed(path.join(rootDir, 'src/a/styles/_index.scss'), '.fromIdx { color: red; }\n', oldTime);
+    writeTimed(path.join(treeDir, 'src/a/styles/_index.scss'), '.fromIdx { color: red; }\n', oldTime);
+    writeTimed(path.join(treeDir, 'src/a/_styles.scss'), '.fromShadow { color: green; }\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/shadow.module.scss'), '@use "styles" as *;\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/a/shadow.module.d.scss.ts'), 'declare const s: { readonly fromIdx: string }; export default s;\n', freshDtsTime);
+    writeTimed(path.join(treeDir, 'src/a/shadow.module.scss'), '@use "styles" as *;\n', oldTime);
+
+    // Symlinked parent dir in snapshot: must NEVER write through it outside treeDir
+    writeTimed(path.join(rootDir, 'src/sym/trap.module.scss'), '.t { color: red; }\n', oldTime);
+    writeTimed(path.join(rootDir, 'src/sym/trap.module.d.scss.ts'), 'declare const s: { readonly t: string }; export default s;\n', freshDtsTime);
+    writeTimed(path.join(escapeDir, 'trap.module.scss'), '.t { color: red; }\n', oldTime);
+
+    // Backdate fixture directories so freshly created sibling files do not look like post-declaration deletions.
+    fs.utimesSync(path.join(rootDir, 'src/a'), oldTime, oldTime);
+    fs.utimesSync(path.join(rootDir, 'src/a/styles'), oldTime, oldTime);
+
+    prepareSnapshotLinks(rootDir, treeDir, {linkPublic: false});
+
+    expect(fs.lstatSync(path.join(treeDir, 'node_modules')).isSymbolicLink()).toBe(true);
+    expect(fs.existsSync(path.join(treeDir, 'public'))).toBe(false);
+    expect(fs.lstatSync(path.join(treeDir, '.env.local')).isFile()).toBe(true);
+    expect(fs.lstatSync(path.join(treeDir, 'src/langPackLocalVersion.ts')).isFile()).toBe(true);
+    expect(fs.lstatSync(path.join(treeDir, 'src/a/same.module.d.scss.ts')).isFile()).toBe(true);
+    expect(fs.existsSync(path.join(treeDir, 'src/a/partialDiff.module.d.scss.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(treeDir, 'src/a/staleHost.module.d.scss.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(treeDir, 'src/a/changed.module.d.scss.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(treeDir, 'src/a/deleted.module.d.scss.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(treeDir, 'src/a/shadow.module.d.scss.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(escapeDir, 'trap.module.d.scss.ts'))).toBe(false);
+  });
+
+  it('keeps review-history CLI runnable without node_modules installed', () => {
+    const bare = makeTempDir('bare-scripts-');
+    fs.mkdirSync(path.join(bare, 'scripts'), {recursive: true});
+    fs.copyFileSync(path.resolve(__dirname, '../../scripts/codex-review-history.mjs'), path.join(bare, 'scripts/codex-review-history.mjs'));
+    fs.copyFileSync(path.resolve(__dirname, '../../scss-types.js'), path.join(bare, 'scss-types.js'));
+
+    const res = spawnSync(process.execPath, [path.join(bare, 'scripts/codex-review-history.mjs'), 'summary', bare, bare], {
+      cwd: bare,
+      encoding: 'utf8'
+    });
+    expect(res.status).toBe(0);
   });
 });

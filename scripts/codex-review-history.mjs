@@ -1,9 +1,14 @@
 import fs from 'node:fs';
+import {createRequire} from 'node:module';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+const require = createRequire(import.meta.url);
+const {MODULE_DTS_SUFFIX, MODULE_SCSS_SUFFIX, findStaleModuleScss} = require('../scss-types.js');
+
 const TEST_PATH_RE = /^(?:src\/tests\/|e2e\/)|(?:^|\/)__tests__\/|\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const FINDING_RE = /^(?:\s*[-*]\s+|\s*\d+\.\s+)(?:\*\*)?\[(P[0-3])\](?:\*\*)?/gm;
+const SNAPSHOT_LINKED_DIRS = ['node_modules', 'public'];
 
 const SMALL_CHANGE_LINE_LIMIT = 150;
 const SMALL_CHANGE_MAX_ROUNDS = 3;
@@ -251,15 +256,24 @@ export function formatPostRunSummary(priorRounds, currentMeta, currentFindings, 
   return `Review trend: ${trend} | prod +${r1.prodAdded} -> +${currentMeta.prodAdded}${ratio} | R${round}: ${formatFindings(currentFindings)}${dup}`;
 }
 
-export function relocateTsBuildInfo(srcPath, dstPath) {
+export function relocateTsBuildInfo(srcPath, dstPath, srcRoot, dstRoot) {
   if(!fs.existsSync(srcPath)) return false;
   try {
     const data = JSON.parse(fs.readFileSync(srcPath, 'utf8'));
     const srcDir = path.dirname(path.resolve(srcPath));
     const dstDir = path.dirname(path.resolve(dstPath));
+    const absSrcRoot = srcRoot ? path.resolve(srcRoot) : '';
+    const absDstRoot = dstRoot ? path.resolve(dstRoot) : '';
     const rewrite = (p) => {
       if(typeof p !== 'string' || (!p.startsWith('./') && !p.startsWith('../'))) return p;
-      const abs = path.resolve(srcDir, p);
+      let abs = path.resolve(srcDir, p);
+      if(absSrcRoot && absDstRoot && (abs === absSrcRoot || abs.startsWith(absSrcRoot + path.sep))) {
+        const sub = path.relative(absSrcRoot, abs).split(path.sep).join('/');
+        // Symlinked directories stay anchored to the source repo (tsgo resolves node_modules through realpath).
+        if(!SNAPSHOT_LINKED_DIRS.some((dir) => sub === dir || sub.startsWith(dir + '/'))) {
+          abs = path.join(absDstRoot, sub);
+        }
+      }
       let rel = path.relative(dstDir, abs).replace(/\\/g, '/');
       if(!rel.startsWith('.')) rel = './' + rel;
       return rel;
@@ -283,6 +297,145 @@ export function relocateTsBuildInfo(srcPath, dstPath) {
     return true;
   } catch{
     return false;
+  }
+}
+
+/** Ensures every parent component under `baseDir` is a real directory (never a symlink). */
+function hasRealParentsWithin(baseDir, relPath) {
+  if(!relPath || path.isAbsolute(relPath)) return false;
+  const parts = relPath.split(path.sep);
+  if(parts.some((part) => !part || part === '.' || part === '..')) return false;
+  let cur = baseDir;
+  for(let i = 0; i < parts.length - 1; ++i) {
+    cur = path.join(cur, parts[i]);
+    const st = fs.lstatSync(cur, {throwIfNoEntry: false});
+    if(!st || !st.isDirectory()) return false;
+  }
+  return true;
+}
+
+/**
+ * Links heavy read-only dirs (`node_modules`, and `public` when it matches the snapshot commit)
+ * and copies tiny gitignored runtime files (`.env.local`, `src/langPackLocalVersion.ts`, fresh
+ * `*.module.d.scss.ts` whose module and transitive partials resolve identically and match) into
+ * `treeDir` without executing any snapshot code or following symlinked directories.
+ */
+export function prepareSnapshotLinks(rootDir, treeDir, {linkPublic = true} = {}) {
+  const absRoot = path.resolve(rootDir);
+  const absTree = path.resolve(treeDir);
+  const existsInTree = (rel) => !!fs.lstatSync(path.join(absTree, rel), {throwIfNoEntry: false});
+
+  const dirsToLink = linkPublic ? SNAPSHOT_LINKED_DIRS : SNAPSHOT_LINKED_DIRS.filter((dir) => dir !== 'public');
+  for(const dirName of dirsToLink) {
+    const src = path.join(absRoot, dirName);
+    if(!existsInTree(dirName) && fs.existsSync(src)) {
+      fs.symlinkSync(src, path.join(absTree, dirName));
+    }
+  }
+
+  for(const relFile of ['.env.local', 'src/langPackLocalVersion.ts']) {
+    const normalizedRel = relFile.split('/').join(path.sep);
+    const src = path.join(absRoot, normalizedRel);
+    if(hasRealParentsWithin(absTree, normalizedRel) && !existsInTree(normalizedRel) && fs.existsSync(src)) {
+      fs.copyFileSync(src, path.join(absTree, normalizedRel));
+    }
+  }
+
+  const treeSrcStat = fs.lstatSync(path.join(absTree, 'src'), {throwIfNoEntry: false});
+  if(!treeSrcStat?.isDirectory()) {
+    return;
+  }
+
+  const treeInfo = findStaleModuleScss(absTree, {collectDeps: true});
+  if(!treeInfo.all.length) {
+    return;
+  }
+
+  if(!fs.existsSync(path.join(absRoot, 'src'))) {
+    return;
+  }
+
+  // Reuse scss-types's dependency/freshness analysis on both trees: only copy declarations that
+  // are fresh on the host AND whose module and transitive partials resolve to the same files and
+  // match byte-for-byte inside the snapshot.
+  const hostInfo = findStaleModuleScss(absRoot, {collectDeps: true});
+  const hostStale = new Set(hostInfo.stale);
+  const matchesHostCache = new Map();
+
+  const matchesHostFile = (hostAbs) => {
+    if(matchesHostCache.has(hostAbs)) return matchesHostCache.get(hostAbs);
+    let ok = false;
+    if(hostAbs.startsWith(absRoot + path.sep)) {
+      const rel = path.relative(absRoot, hostAbs);
+      if(hasRealParentsWithin(absTree, rel)) {
+        const treeFile = path.join(absTree, rel);
+        const treeStat = fs.lstatSync(treeFile, {throwIfNoEntry: false});
+        if(treeStat?.isFile()) {
+          try {
+            ok = fs.readFileSync(hostAbs).equals(fs.readFileSync(treeFile));
+          } catch{}
+        }
+      }
+    }
+    matchesHostCache.set(hostAbs, ok);
+    return ok;
+  };
+
+  const sameResolvedDeps = (hostDeps, treeDeps) => {
+    if(!hostDeps || !treeDeps || hostDeps.size !== treeDeps.size) return false;
+    const treeRels = new Set();
+    for(const depAbs of treeDeps) {
+      if(!depAbs.startsWith(absTree + path.sep)) return false;
+      treeRels.add(path.relative(absTree, depAbs));
+    }
+    for(const depAbs of hostDeps) {
+      if(!depAbs.startsWith(absRoot + path.sep)) return false;
+      if(!treeRels.has(path.relative(absRoot, depAbs))) return false;
+    }
+    return true;
+  };
+
+  const copiedDts = [];
+  let maxCopiedSrcMtime = 0;
+  for(const treeScssAbs of treeInfo.all) {
+    const scssRel = path.relative(absTree, treeScssAbs);
+    const dtsRel = scssRel.slice(0, -MODULE_SCSS_SUFFIX.length) + MODULE_DTS_SUFFIX;
+    if(!hasRealParentsWithin(absTree, dtsRel) || existsInTree(dtsRel)) continue;
+
+    const hostScssAbs = path.join(absRoot, scssRel);
+    const hostDtsAbs = path.join(absRoot, dtsRel);
+    if(!hostInfo.dtsFiles.has(hostDtsAbs) || hostStale.has(hostScssAbs)) continue;
+
+    const hostDeps = hostInfo.depsByModule.get(hostScssAbs);
+    const treeDeps = treeInfo.depsByModule.get(treeScssAbs);
+    if(!sameResolvedDeps(hostDeps, treeDeps)) continue;
+    if(!matchesHostFile(hostScssAbs)) continue;
+
+    let depsMatch = true;
+    for(const depAbs of hostDeps) {
+      if(!matchesHostFile(depAbs)) {
+        depsMatch = false;
+        break;
+      }
+    }
+    if(depsMatch) {
+      const dst = path.join(absTree, dtsRel);
+      fs.copyFileSync(hostDtsAbs, dst);
+      copiedDts.push(dst);
+      maxCopiedSrcMtime = Math.max(maxCopiedSrcMtime, fs.statSync(treeScssAbs).mtimeMs);
+      for(const depAbs of treeDeps) {
+        maxCopiedSrcMtime = Math.max(maxCopiedSrcMtime, fs.statSync(depAbs).mtimeMs);
+      }
+    }
+  }
+
+  // Stamp copied declarations after all writes finish so directory mtimes from copyFileSync do not
+  // make a sandboxed `node scss-types.js` recompile unchanged modules.
+  if(copiedDts.length) {
+    const freshTime = new Date(Math.max(Date.now(), maxCopiedSrcMtime) + 20);
+    for(const dst of copiedDts) {
+      fs.utimesSync(dst, freshTime, freshTime);
+    }
   }
 }
 
@@ -331,15 +484,25 @@ function runCli(argv) {
   }
 
   if(cmd === 'relocate-tsbuildinfo') {
-    const [srcPath, dstPath] = args;
+    const [srcPath, dstPath, srcRoot, dstRoot] = args;
     if(!srcPath || !dstPath) {
-      process.stderr.write('usage: codex-review-history.mjs relocate-tsbuildinfo <src> <dst>\n');
+      process.stderr.write('usage: codex-review-history.mjs relocate-tsbuildinfo <src> <dst> [srcRoot dstRoot]\n');
       process.exit(2);
     }
-    process.exit(relocateTsBuildInfo(srcPath, dstPath) ? 0 : 1);
+    process.exit(relocateTsBuildInfo(srcPath, dstPath, srcRoot, dstRoot) ? 0 : 1);
   }
 
-  process.stderr.write(`usage: codex-review-history.mjs <check|summary|relocate-tsbuildinfo> ...\n`);
+  if(cmd === 'link-snapshot') {
+    const [rootDir, treeDir, ...rest] = args;
+    if(!rootDir || !treeDir) {
+      process.stderr.write('usage: codex-review-history.mjs link-snapshot <rootDir> <treeDir> [--no-link-public]\n');
+      process.exit(2);
+    }
+    prepareSnapshotLinks(rootDir, treeDir, {linkPublic: !rest.includes('--no-link-public')});
+    return;
+  }
+
+  process.stderr.write('usage: codex-review-history.mjs <check|summary|relocate-tsbuildinfo|link-snapshot> ...\n');
   process.exit(2);
 }
 

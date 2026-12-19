@@ -13,9 +13,14 @@
  *     pnpm test src/tests/api/previewAuth
  */
 
-import {readFileSync, writeFileSync, mkdirSync} from 'fs';
-import {dirname} from 'path';
+import {execFileSync} from 'child_process';
+import {readFileSync, mkdirSync} from 'fs';
+import {dirname, join, resolve} from 'path';
+import {DC_IDS} from '@lib/accounts/constants';
+import writeAtomic from '../helpers/writeAtomic';
 import {createTestClient, AccountSeed, TrueDcSeed} from './harness';
+// @ts-ignore — plain node helper
+import {acquireDirLock} from '../../../scripts/lock-utils.mjs';
 
 const ENABLED = process.env.TG_API_TEST === '1';
 const seedPath = process.env.TG_API_SEED;
@@ -24,9 +29,36 @@ const describeOrSkip = ENABLED && seedPath ? describe : describe.skip;
 // cloud (2FA) password for the seed accounts is a single space
 const CLOUD_PASSWORD = ' ';
 const TELEGRAM_SERVICE_ID = 777000;
+const CODE_LOCK_TIMEOUT_MS = 180_000;
 
 function delay(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
+
+function defaultAccountLockDir(): string {
+  if(process.env.PREVIEW_MINT_CODE_LOCK_DIR) return process.env.PREVIEW_MINT_CODE_LOCK_DIR;
+  try {
+    const commonDir = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      cwd: __dirname,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    if(commonDir) return join(dirname(commonDir), 'tmp');
+  } catch{}
+  return resolve(__dirname, '../../../tmp');
+}
+
+function stopClient(client: Awaited<ReturnType<typeof createTestClient>> | undefined) {
+  if(!client) return;
+  const networkerFactory: any = client.managers.networkerFactory;
+  networkerFactory.stopAll();
+  for(const networker of [...(networkerFactory.networkers || [])]) {
+    try {
+      networker.changeTransport();
+      networker.destroy();
+    } catch{}
+  }
+  client.dispose();
 }
 
 /**
@@ -104,77 +136,109 @@ describeOrSkip('preview auth', () => {
 
     const restoreApi = await muteManagerStorm();
 
+    let fresh: Awaited<ReturnType<typeof createTestClient>> | undefined;
     try {
-      const probe = await createTestClient({seed, testDc, accountNumber: 1});
-
-      const probeSelf: any = await probe.apiManager.invokeApi('users.getUsers', {
-        id: [{_: 'inputUserSelf'}]
-      });
-      const phone: string = String(probeSelf?.[0]?.phone || '').replace(/\D/g, '');
-      console.log(`[previewAuth] seed account: userId=${seed.userId} dc=${homeDc} phone=${phone}`);
-      expect(phone.length).toBeGreaterThan(0);
-
-      const servicePeer = {_: 'inputPeerUser', user_id: TELEGRAM_SERVICE_ID, access_hash: '0'};
-      const serviceHistory = (limit: number) => probe.apiManager.invokeApi('messages.getHistory', {
-        peer: servicePeer as any,
-        offset_id: 0,
-        offset_date: 0,
-        add_offset: 0,
-        limit,
-        max_id: 0,
-        min_id: 0,
-        hash: '0'
-      });
-
-      const beforeHistory: any = await serviceHistory(1);
-      const beforeTopId: number = beforeHistory?.messages?.[0]?.id || 0;
-
       const freshSeed: AccountSeed = {userId: seed.userId, dcId: seed.dcId, authKeys: {}};
-      const fresh = await createTestClient({seed: freshSeed, testDc, accountNumber: 2});
+      fresh = await createTestClient({seed: freshSeed, testDc, accountNumber: 2});
+
+      // Pre-warm fresh's brand-new home DC auth key while waiting for the per-account master lock.
+      const freshReady = fresh.apiManager.getNetworker(homeDc);
+      freshReady.catch(() => {});
 
       const App = (await import('@config/app')).default;
-      const sentCode: any = await fresh.apiManager.invokeApi('auth.sendCode', {
-        phone_number: phone,
-        api_id: App.id,
-        api_hash: App.hash,
-        settings: {_: 'codeSettings', pFlags: {}}
-      });
-      expect(sentCode?.phone_code_hash).toBeTruthy();
-      const codeLength: number = sentCode?.type?.length || 5;
-      console.log(`[previewAuth] auth.sendCode ok — type=${sentCode?.type?._} length=${codeLength}`);
-
-      let code: string | undefined = testDc ? getTestNumberLoginCode(phone, codeLength) : undefined;
-      for(let attempt = 0; attempt < 20 && !code; attempt++) {
-        await delay(1500);
-        const history: any = await serviceHistory(5);
-        for(const message of history?.messages || []) {
-          if(message.id <= beforeTopId || typeof message.message !== 'string') continue;
-          const candidate = extractLoginCode(message.message, codeLength);
-          if(candidate) {
-            code = candidate;
-            break;
-          }
-        }
-      }
-      if(!code) {
-        throw new Error(
-          `[previewAuth] login code not found (sendCode type=${sentCode?.type?._}). ` +
-          'A production account with an active session should receive it in-app (777000).'
-        );
-      }
-      console.log(`[previewAuth] login code received: ${code}`);
+      // Reuse the shared `.preview-mint.lock` path under the main checkout's `tmp/` so concurrent
+      // mints stay mutually exclusive with older worktree scripts and archive.sh while only holding
+      // the lock across `probe`'s master-key / 777000 login-code window (not Vitest boot or DC 1..5 keygen).
+      // Use a 240s stale threshold without PID because older shell scripts create this dir without a pid file.
+      const mintLockPath = process.env.PREVIEW_MINT_CODE_LOCK ||
+        join(defaultAccountLockDir(), '.preview-mint.lock');
 
       let auth: any;
       let needsPassword = false;
+      let probe: Awaited<ReturnType<typeof createTestClient>> | undefined;
+      const releaseAccountLock = await acquireDirLock(mintLockPath, {
+        staleWithoutPidMs: 240_000,
+        waitMs: CODE_LOCK_TIMEOUT_MS,
+        pollMs: 200,
+        label: 'previewAuth mint lock'
+      });
       try {
-        auth = await fresh.apiManager.invokeApi('auth.signIn', {
+        probe = await createTestClient({seed, testDc, accountNumber: 1});
+        const servicePeer = {_: 'inputPeerUser', user_id: TELEGRAM_SERVICE_ID, access_hash: '0'};
+        const serviceHistory = (limit: number) => probe!.apiManager.invokeApi('messages.getHistory', {
+          peer: servicePeer as any,
+          offset_id: 0,
+          offset_date: 0,
+          add_offset: 0,
+          limit,
+          max_id: 0,
+          min_id: 0,
+          hash: '0'
+        });
+
+        const [probeSelf]: [any, any] = await Promise.all([
+          probe.apiManager.invokeApi('users.getUsers', {
+            id: [{_: 'inputUserSelf'}]
+          }),
+          freshReady
+        ]);
+        const phone: string = String(probeSelf?.[0]?.phone || '').replace(/\D/g, '');
+        console.log(`[previewAuth] seed account: userId=${seed.userId} dc=${homeDc} phone=${phone}`);
+        expect(phone.length).toBeGreaterThan(0);
+
+        const isDeterministicTestPhone = !!(testDc && getTestNumberLoginCode(phone, 5));
+        const beforeHistory: any = isDeterministicTestPhone ? undefined : await serviceHistory(1);
+        const beforeTopId: number = beforeHistory?.messages?.[0]?.id || 0;
+
+        const sentCode: any = await fresh.apiManager.invokeApi('auth.sendCode', {
           phone_number: phone,
-          phone_code_hash: sentCode.phone_code_hash,
-          phone_code: code
-        }, {ignoreErrors: true});
-      } catch(err: any) {
-        if(err?.type === 'SESSION_PASSWORD_NEEDED') needsPassword = true;
-        else throw err;
+          api_id: App.id,
+          api_hash: App.hash,
+          settings: {_: 'codeSettings', pFlags: {}}
+        });
+        expect(sentCode?.phone_code_hash).toBeTruthy();
+        const codeLength: number = sentCode?.type?.length || 5;
+        console.log(`[previewAuth] auth.sendCode ok — type=${sentCode?.type?._} length=${codeLength}`);
+
+        let code: string | undefined = testDc ? getTestNumberLoginCode(phone, codeLength) : undefined;
+        for(let attempt = 0; attempt < 60 && !code; attempt++) {
+          await delay(500);
+          const history: any = await serviceHistory(5);
+          for(const message of history?.messages || []) {
+            if(message.id <= beforeTopId || typeof message.message !== 'string') continue;
+            const candidate = extractLoginCode(message.message, codeLength);
+            if(candidate) {
+              code = candidate;
+              break;
+            }
+          }
+        }
+        if(!code) {
+          throw new Error(
+            `[previewAuth] login code not found (sendCode type=${sentCode?.type?._}). ` +
+            'A production account with an active session should receive it in-app (777000).'
+          );
+        }
+        console.log(`[previewAuth] login code received: ${code}`);
+
+        try {
+          auth = await fresh.apiManager.invokeApi('auth.signIn', {
+            phone_number: phone,
+            phone_code_hash: sentCode.phone_code_hash,
+            phone_code: code
+          }, {ignoreErrors: true});
+        } catch(err: any) {
+          if(err?.type === 'SESSION_PASSWORD_NEEDED') needsPassword = true;
+          else throw err;
+        }
+
+        const probeSelfAgain: any = await probe.apiManager.invokeApi('users.getUsers', {
+          id: [{_: 'inputUserSelf'}]
+        });
+        expect(String(probeSelfAgain?.[0]?.id)).toBe(String(seed.userId));
+      } finally {
+        stopClient(probe);
+        releaseAccountLock();
       }
 
       if(needsPassword) {
@@ -186,7 +250,9 @@ describeOrSkip('preview auth', () => {
       expect(auth?._).toBe('auth.authorization');
       expect(String(auth.user?.id)).toBe(String(seed.userId));
 
+      const AccountController = (await import('@lib/accounts/accountController')).default;
       const sessionStorage = (await import('@lib/sessionStorage')).default;
+      await AccountController.whenUpdated(2);
       const account2: any = await sessionStorage.get('account2' as any);
       const newKey: string = account2?.[`dc${homeDc}_auth_key`];
       const seedKey = seed.authKeys[homeDc]?.key;
@@ -199,16 +265,11 @@ describeOrSkip('preview auth', () => {
       });
       expect(String(freshSelf?.[0]?.id)).toBe(String(seed.userId));
 
-      const probeSelfAgain: any = await probe.apiManager.invokeApi('users.getUsers', {
-        id: [{_: 'inputUserSelf'}]
-      });
-      expect(String(probeSelfAgain?.[0]?.id)).toBe(String(seed.userId));
-
       // a fresh login only touches the home DC, but the browser boots on App.baseDcId (2): an authorized call to every other DC makes tweb export/import
       // the auth and persist each dc{n}_auth_key into account2
       const lastDcId = testDc ? 3 : 5;
-      for(let dcId = 1 as TrueDcSeed; dcId <= lastDcId; dcId = (dcId + 1) as TrueDcSeed) {
-        if(dcId === homeDc) continue;
+      const otherDcs = DC_IDS.filter((dcId) => dcId <= lastDcId && dcId !== homeDc);
+      await Promise.all(otherDcs.map(async(dcId) => {
         try {
           await fresh.apiManager.invokeApi('users.getUsers', {
             id: [{_: 'inputUserSelf'}]
@@ -217,7 +278,8 @@ describeOrSkip('preview auth', () => {
         } catch(err: any) {
           console.log(`[previewAuth] dc${dcId} authorize skipped: ${err?.type || err}`);
         }
-      }
+      }));
+      await AccountController.whenUpdated(2);
 
       let timeOffset: number;
       try {
@@ -231,22 +293,23 @@ describeOrSkip('preview auth', () => {
         isTest: testDc || undefined
       };
       const account2Final: any = await sessionStorage.get('account2' as any);
-      for(let i = 1 as TrueDcSeed; i <= 5; i = (i + 1) as TrueDcSeed) {
-        const key = account2Final?.[`dc${i}_auth_key`];
-        const salt = account2Final?.[`dc${i}_server_salt`];
-        if(key && salt) previewSeed.authKeys[i] = {key, salt};
+      for(const dcId of DC_IDS) {
+        const key = account2Final?.[`dc${dcId}_auth_key`];
+        const salt = account2Final?.[`dc${dcId}_server_salt`];
+        if(key && salt) previewSeed.authKeys[dcId] = {key, salt};
       }
 
       const outPath = process.env.PREVIEW_SEED_OUT || './tmp/seed-preview.json';
       mkdirSync(dirname(outPath), {recursive: true});
-      writeFileSync(outPath, JSON.stringify(previewSeed, null, 2));
+      writeAtomic(outPath, JSON.stringify(previewSeed, null, 2), {
+        tmpPath: `${outPath}.tmp.${process.pid}`,
+        mode: 0o600
+      });
       console.log(`[previewAuth] OK — fresh preview authorization written to ${outPath}`);
       console.log(`[previewAuth] seed key dc${homeDc}: ${seedKey?.slice(0, 16)}…`);
       console.log(`[previewAuth] new  key dc${homeDc}: ${newKey.slice(0, 16)}… (independent)`);
-
-      probe.dispose();
-      fresh.dispose();
     } finally {
+      stopClient(fresh);
       restoreApi();
     }
   }, 240_000);

@@ -56,10 +56,13 @@ if(isDEV) {
   // A Playwright suite's server (TWEB_E2E) only serves the tree: the lang watcher would rewrite files under the run.
   if(!process.env.TWEB_E2E) {
     const {watchLangFile} = require('./watch-lang.js') as typeof import('./watch-lang.js');
-    const {watchScssTypes} = require('./scss-types.js') as typeof import('./scss-types.js');
     watchLangFile();
-    // the generated `*.module.d.scss.ts` is kept in step here, or the editor reports a renamed class as missing
-    watchScssTypes();
+    // Preview servers only serve to the browser; skipping the SCSS type watcher avoids spawning an extra Dart Sass / chokidar child per preview.
+    if(!process.env.TWEB_PREVIEW) {
+      const {watchScssTypes} = require('./scss-types.js') as typeof import('./scss-types.js');
+      // the generated `*.module.d.scss.ts` is kept in step here, or the editor reports a renamed class as missing
+      watchScssTypes();
+    }
   }
 }
 

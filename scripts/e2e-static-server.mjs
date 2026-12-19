@@ -7,21 +7,13 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import express from 'express';
 import {computeE2eHash} from './e2e-hash.mjs';
-import {processAlive, tryAcquireDirLock} from './lock-utils.mjs';
+import {acquireDirLock, processAlive} from './lock-utils.mjs';
 import {widgetIsolationMiddleware} from './widget-sandbox-plugin.mjs';
 
 const KEEP_RECENT_BUILDS = 2;
 const LOCK_WAIT_MS = 180_000;
-
-async function acquireDirLock(lockPath, staleWithoutPidMs, waitMs) {
-  const deadline = Date.now() + waitMs;
-  while(Date.now() < deadline) {
-    const release = tryAcquireDirLock(lockPath, staleWithoutPidMs);
-    if(release) return release;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`timed out waiting for E2E lock ${lockPath}`);
-}
+const acquireE2eLock = (lockPath, staleWithoutPidMs, waitMs) =>
+  acquireDirLock(lockPath, {staleWithoutPidMs, waitMs, pollMs: 100, label: 'E2E lock'});
 
 function dirInUse(dir) {
   let active = false;
@@ -198,7 +190,7 @@ async function main() {
     let serveDir = buildDir;
 
     const acquireLeaseIfReady = async() => {
-      const releasePrune = await acquireDirLock(path.join(cacheRoot, '.prune.lock'), 10_000, 30_000);
+      const releasePrune = await acquireE2eLock(path.join(cacheRoot, '.prune.lock'), 10_000, 30_000);
       try {
         if(!fs.existsSync(readyMarker)) return false;
         const candidate = path.join(buildDir, `.pid-${process.pid}`);
@@ -223,7 +215,7 @@ async function main() {
         throw new Error(`${reason}; re-run to reserve cold build memory`);
       }
 
-      releaseLock = await acquireDirLock(path.join(cacheRoot, '.lock'), 5000, LOCK_WAIT_MS);
+      releaseLock = await acquireE2eLock(path.join(cacheRoot, '.lock'), 5000, LOCK_WAIT_MS);
       try {
         if(!(await acquireLeaseIfReady())) {
           const stagingDir = path.join(cacheRoot, `.staging-${hash}-${process.pid}`);
@@ -263,7 +255,7 @@ async function main() {
           // Recheck inputs before publishing: an edit made during the build must not poison `hash`.
           if(computeE2eHash(rootDir, canaryPort) === hash) {
             fs.writeFileSync(path.join(stagingDir, '.ready'), `${hash}\n`);
-            const releasePrune = await acquireDirLock(path.join(cacheRoot, '.prune.lock'), 10_000, 30_000);
+            const releasePrune = await acquireE2eLock(path.join(cacheRoot, '.prune.lock'), 10_000, 30_000);
             try {
               if(!fs.existsSync(readyMarker)) {
                 // Replace any incomplete cache directory left behind without `.ready`.

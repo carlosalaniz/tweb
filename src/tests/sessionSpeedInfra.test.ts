@@ -10,9 +10,14 @@ import {needsModulesServer} from '../../playwright.popups.config';
 import {computeE2eHash, namedE2eModules} from '../../scripts/e2e-hash.mjs';
 // @ts-ignore — plain node helper
 import {pruneOldBuilds} from '../../scripts/e2e-static-server.mjs';
+// @ts-ignore — plain node helper
+import {acquireDirLock, tryAcquireDirLock} from '../../scripts/lock-utils.mjs';
+// @ts-ignore — plain CJS helper
+import scssTypes from '../../scss-types.js';
 import {processAlive} from '../../scripts/preview-dist';
 import {startDeferredWebServers} from '../../scripts/testQueue';
 import {useTempDir} from './helpers/tempDir';
+import writeAtomic from './helpers/writeAtomic';
 
 const RUN_WITH_PARENT = path.resolve(__dirname, '../../scripts/run-with-parent.mjs');
 const makeTempDir = useTempDir();
@@ -270,5 +275,157 @@ describe('e2e-static-server helpers', () => {
     expect(fs.existsSync(inUse)).toBe(true);
     expect(fs.existsSync(stale)).toBe(false);
     expect(fs.existsSync(deadStaging)).toBe(false);
+  });
+});
+
+describe('scss-types incremental mtime filter', () => {
+  it('compiles only missing/stale modules, tracks transitive @use partials, and removes orphan declarations', () => {
+    const root = makeTempDir('scss-types-');
+    const srcDir = path.join(root, 'src');
+    const stylesDir = path.join(srcDir, 'styles');
+    fs.mkdirSync(stylesDir, {recursive: true});
+
+    const basePartial = path.join(stylesDir, '_base.scss');
+    const midPartial = path.join(stylesDir, '_mid.scss');
+    const depModule = path.join(srcDir, 'dep.module.scss');
+    const soloModule = path.join(srcDir, 'solo.module.scss');
+    const depDts = path.join(srcDir, 'dep.module.d.scss.ts');
+    const soloDts = path.join(srcDir, 'solo.module.d.scss.ts');
+    const orphanDts = path.join(srcDir, 'removed.module.d.scss.ts');
+
+    fs.writeFileSync(basePartial, '$c: red;\n');
+    fs.writeFileSync(midPartial, '@use "base" as *;\n@mixin paint { color: $c; }\n');
+    fs.writeFileSync(depModule, '@use "./styles/mid" as *;\n.card { @include paint; }\n');
+    fs.writeFileSync(soloModule, '.pill { display: flex; }\n');
+    fs.writeFileSync(orphanDts, 'declare const s: {}; export default s;\n');
+
+    // Initial run compiles both modules and cleans the orphan declaration
+    expect(scssTypes.generateScssTypes({rootDir: root})).toEqual({compiled: 2, removed: 1});
+    expect(fs.existsSync(orphanDts)).toBe(false);
+    expect(fs.readFileSync(depDts, 'utf8')).toContain('\'card\'');
+    expect(fs.readFileSync(soloDts, 'utf8')).toContain('\'pill\'');
+
+    // Warm run skips Sass completely
+    expect(scssTypes.findStaleModuleScss(root).stale).toEqual([]);
+    expect(scssTypes.generateScssTypes({rootDir: root})).toEqual({compiled: 0, removed: 0});
+
+    // Updating a transitive partial marks ONLY the dependent module stale
+    const future = new Date(Date.now() + 5_000);
+    fs.utimesSync(basePartial, future, future);
+    expect(scssTypes.findStaleModuleScss(root).stale).toEqual([depModule]);
+
+    // Updating a module directly marks ONLY that module stale and updates its exported types
+    const past = new Date(Date.now() - 10_000);
+    fs.utimesSync(basePartial, past, past);
+    fs.writeFileSync(soloModule, '.pill { display: flex; }\n.badge { color: blue; }\n');
+    const newer = new Date(Date.now() + 10_000);
+    fs.utimesSync(soloModule, newer, newer);
+    expect(scssTypes.findStaleModuleScss(root).stale).toEqual([soloModule]);
+    expect(scssTypes.generateScssTypes({rootDir: root})).toEqual({compiled: 1, removed: 0});
+    expect(fs.readFileSync(soloDts, 'utf8')).toContain('\'badge\'');
+
+    // Deleting an imported partial marks ONLY the dependent module stale even on an otherwise warm tree
+    const oldDts = new Date(Date.now() - 2_000);
+    fs.utimesSync(depModule, past, past);
+    fs.utimesSync(soloModule, past, past);
+    fs.utimesSync(midPartial, past, past);
+    fs.utimesSync(stylesDir, past, past);
+    fs.utimesSync(depDts, oldDts, oldDts);
+    fs.utimesSync(soloDts, oldDts, oldDts);
+
+    // Equal timestamps between source and declaration are treated conservatively as stale
+    fs.utimesSync(soloModule, oldDts, oldDts);
+    expect(scssTypes.findStaleModuleScss(root).stale).toEqual([soloModule]);
+    fs.utimesSync(soloModule, past, past);
+
+    fs.unlinkSync(basePartial);
+    expect(scssTypes.findStaleModuleScss(root).stale).toEqual([depModule]);
+
+    // Deleting a higher-priority shadowing partial invalidates the module even when the fallback predates its .d.scss.ts
+    const shadowDir = path.join(srcDir, 'shadow');
+    fs.mkdirSync(path.join(shadowDir, 'theme'), {recursive: true});
+    const fallbackIdx = path.join(shadowDir, 'theme', '_index.scss');
+    const shadowPartial = path.join(shadowDir, '_theme.scss');
+    const shadowMod = path.join(shadowDir, 'view.module.scss');
+    const shadowDts = path.join(shadowDir, 'view.module.d.scss.ts');
+    fs.writeFileSync(fallbackIdx, '.fallback { color: gray; }\n');
+    fs.writeFileSync(shadowPartial, '.shadow { color: green; }\n');
+    fs.writeFileSync(shadowMod, '@use "theme" as *;\n');
+    fs.utimesSync(fallbackIdx, past, past);
+    fs.utimesSync(shadowPartial, past, past);
+    fs.utimesSync(shadowMod, past, past);
+    fs.writeFileSync(shadowDts, 'declare const s: { readonly shadow: string }; export default s;\n');
+    fs.utimesSync(shadowDts, oldDts, oldDts);
+    fs.utimesSync(shadowDir, past, past);
+    expect(scssTypes.findStaleModuleScss(root).stale).toEqual([depModule]);
+
+    fs.unlinkSync(shadowPartial);
+    expect(scssTypes.findStaleModuleScss(root).stale).toContain(shadowMod);
+
+    // Legacy `@import`, indented `.sass` dependencies, and local `@use "*.css"` conservatively
+    // mark dependent modules stale so Dart Sass handles their resolution rules.
+    const edgeDir = path.join(srcDir, 'edge');
+    fs.mkdirSync(path.join(edgeDir, 'kit'), {recursive: true});
+    const impMod = path.join(edgeDir, 'imp.module.scss');
+    const impDts = path.join(edgeDir, 'imp.module.d.scss.ts');
+    const sassMod = path.join(edgeDir, 'kit.module.scss');
+    const sassDts = path.join(edgeDir, 'kit.module.d.scss.ts');
+    const cssMod = path.join(edgeDir, 'css.module.scss');
+    const cssDts = path.join(edgeDir, 'css.module.d.scss.ts');
+    fs.writeFileSync(path.join(edgeDir, 'theme.scss'), '.reg { color: red; }\n');
+    fs.writeFileSync(path.join(edgeDir, '_theme.import.scss'), '.impOnly { color: blue; }\n');
+    fs.writeFileSync(path.join(edgeDir, 'kit', '_index.scss'), '.fromIdx { color: gray; }\n');
+    fs.writeFileSync(path.join(edgeDir, 'kit.sass'), '.fromSass\n  color: green\n');
+    fs.writeFileSync(path.join(edgeDir, 'extra.css'), '.fromCss { color: purple; }\n');
+    fs.writeFileSync(impMod, '@import "theme.scss";\n');
+    fs.writeFileSync(sassMod, '@use "kit" as *;\n');
+    fs.writeFileSync(cssMod, '@use "extra.css" as *;\n');
+    for(const f of [impMod, sassMod, cssMod]) fs.utimesSync(f, past, past);
+    for(const f of [impDts, sassDts, cssDts]) {
+      fs.writeFileSync(f, 'declare const s: {}; export default s;\n');
+      fs.utimesSync(f, oldDts, oldDts);
+    }
+    fs.utimesSync(edgeDir, past, past);
+    fs.utimesSync(path.join(edgeDir, 'kit'), past, past);
+    fs.utimesSync(path.join(edgeDir, 'extra.css'), future, future);
+    const edgeStale = scssTypes.findStaleModuleScss(root).stale;
+    expect(edgeStale).toContain(impMod);
+    expect(edgeStale).toContain(sassMod);
+    expect(edgeStale).toContain(cssMod);
+  });
+});
+
+describe('lock-utils and writeAtomic', () => {
+  it('enforces mutual exclusion, waits with acquireDirLock, and breaks locks held by dead PIDs', async() => {
+    const dir = makeTempDir('dir-lock-');
+    const lockPath = path.join(dir, 'mint.lock');
+
+    const release = tryAcquireDirLock(lockPath);
+    expect(typeof release).toBe('function');
+    expect(tryAcquireDirLock(lockPath)).toBeUndefined();
+    await expect(acquireDirLock(lockPath, {waitMs: 40, pollMs: 10, label: 'test lock'})).rejects.toThrow(/timed out waiting for test lock/);
+
+    setTimeout(() => release!(), 30);
+    const acquired = await acquireDirLock(lockPath, {waitMs: 500, pollMs: 10, label: 'test lock'});
+    acquired();
+    expect(fs.existsSync(lockPath)).toBe(false);
+
+    // Dead PID lock is recovered automatically
+    fs.mkdirSync(lockPath);
+    fs.writeFileSync(path.join(lockPath, 'pid'), '999999');
+    const recovered = tryAcquireDirLock(lockPath);
+    expect(typeof recovered).toBe('function');
+    recovered!();
+    expect(fs.existsSync(lockPath)).toBe(false);
+  });
+
+  it('publishes owner-only files atomically when mode is specified', () => {
+    const dir = makeTempDir('write-atomic-');
+    const target = path.join(dir, 'seed.json');
+    fs.writeFileSync(target, '{"old":true}', {mode: 0o644});
+    writeAtomic(target, '{"fresh":true}', {tmpPath: `${target}.tmp.${process.pid}`, mode: 0o600});
+    expect(fs.readFileSync(target, 'utf8')).toBe('{"fresh":true}');
+    expect(fs.statSync(target).mode & 0o777).toBe(0o600);
+    expect(fs.existsSync(`${target}.tmp.${process.pid}`)).toBe(false);
   });
 });

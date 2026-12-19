@@ -806,15 +806,15 @@ else
     }
     say "starting a preview of $REPO on :$PORT in the background (log: $LOG_FILE)"
     READY=0
-    for i in $(seq 1 900); do
+    for i in $(seq 1 4500); do
       pid=$(kv "$OWN_ENTRY/meta" PID); pst=$(kv "$OWN_ENTRY/meta" PSTART)
       if [ -n "$pid" ] && [ "$pid" != "$$" ]; then
-        proc_alive "$pid" "$pst" || break
         if port_open "$PORT"; then READY=1; break; fi
-      elif ! child_running || [ "$i" -gt 60 ]; then
+        if [ $((i % 5)) -eq 1 ]; then proc_alive "$pid" "$pst" || break; fi
+      elif [ $((i % 5)) -eq 1 ] && { ! child_running || [ "$i" -gt 300 ]; }; then
         break
       fi
-      sleep 1
+      sleep 0.2
     done
     if [ "$READY" = 0 ]; then
       echo "[start-preview] the preview did not come up — tail of $LOG_FILE:" >&2
@@ -832,6 +832,24 @@ else
 fi
 
 # --- serve (a foreground run, or the background half of --detach) -------------
+# Invoke local binaries directly when available (skips pnpm startup overhead and avoids pnpm's
+# verify-deps-before-run check aborting on a worktree's symlinked node_modules).
+bin_cmd() {
+  local name=$1
+  if [ -x "$REPO/node_modules/.bin/$name" ]; then BIN_CMD=("$REPO/node_modules/.bin/$name")
+  elif [ -x "$MAIN/node_modules/.bin/$name" ]; then BIN_CMD=("$MAIN/node_modules/.bin/$name")
+  else BIN_CMD=(pnpm --config.verify-deps-before-run=false exec "$name"); fi
+}
+
+lock_tag() {
+  if command -v sha1sum >/dev/null 2>&1; then printf '%s' "$1" | sha1sum | awk '{print substr($1, 1, 12)}'
+  elif command -v shasum >/dev/null 2>&1; then printf '%s' "$1" | shasum | awk '{print substr($1, 1, 12)}'
+  else printf '%s' "$1" | cksum | awk '{print $1 "-" $2}'; fi
+}
+
+bin_cmd vite
+VITE_CMD=("${BIN_CMD[@]}")
+
 if [ "$SHARE" = 1 ]; then
   print_url "$PORT"
   echo "[start-preview] share: the dev server with no account in the page, serving only what the app loads (vite.share.config.ts)"
@@ -840,7 +858,7 @@ if [ "$SHARE" = 1 ]; then
   # watchers its vite.config.ts starts (lang pack, SCSS types) work in the current directory.
   cd "$REPO"
   exec env TWEB_PREVIEW=1 TWEB_SHARE_PORT="$PORT" TWEB_SHARE_CHECKOUT="$REPO" \
-    pnpm --config.verify-deps-before-run=false exec vite --config "$SCRIPT_REPO/vite.share.config.ts" \
+    "${VITE_CMD[@]}" --config "$SCRIPT_REPO/vite.share.config.ts" \
     --host 127.0.0.1 --port "$PORT" --strictPort
 fi
 
@@ -854,21 +872,38 @@ mint() {
     echo "[start-preview] set TWEB_MASTER_SEED or place tmp/seed.json in the main repo" >&2
     exit 1
   fi
-  MINT_LOCK="$MAIN/tmp/.preview-mint.lock"
-  echo "[start-preview] minting a fresh authorization: $(basename "$2")..."
-  for i in $(seq 1 180); do
-    if mkdir "$MINT_LOCK" 2>/dev/null; then MINT_LOCKED=1; break; fi
-    if [ "$i" = 180 ]; then echo "[start-preview] timed out waiting for mint lock" >&2; exit 1; fi
-    sleep 1
-  done
-  # vitest can exit non-zero on a harmless transport-teardown race even when the
-  # test passed; the real success signal is whether the seed file was written.
-  # `verify-deps-before-run` off for the same reason as the vite run below: in a worktree
-  # node_modules is a symlink and pnpm's pre-run check aborts on it without a TTY.
-  TG_API_TEST=1 TG_API_PROD_DC=1 TG_API_SEED="$1" PREVIEW_SEED_OUT="$2" \
-    pnpm --config.verify-deps-before-run=false test --run src/tests/api/previewAuth || true
-  rmdir "$MINT_LOCK" 2>/dev/null || true
-  MINT_LOCKED=0
+  local out_tag use_flock=0 i
+  out_tag=$(lock_tag "$2")
+  # Per-output lock prevents duplicate writes to the same seed file; serialization of the probe
+  # master-key / 777000 login-code window (including with older worktrees) happens inside
+  # previewAuth.test.ts via .preview-mint.lock under PREVIEW_MINT_CODE_LOCK_DIR.
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>"$MAIN/tmp/.preview-mint-out-$out_tag.lock"
+    flock -w 180 8 || { exec 8>&-; echo "[start-preview] timed out waiting for mint lock" >&2; exit 1; }
+    use_flock=1
+  else
+    MINT_LOCK="$MAIN/tmp/.preview-mint-out-$out_tag.lock.d"
+    for i in $(seq 1 900); do
+      if mkdir "$MINT_LOCK" 2>/dev/null; then MINT_LOCKED=1; break; fi
+      if [ "$i" = 900 ]; then echo "[start-preview] timed out waiting for mint lock" >&2; exit 1; fi
+      sleep 0.2
+    done
+  fi
+  if [ ! -f "$2" ]; then
+    echo "[start-preview] minting a fresh authorization: $(basename "$2")..."
+    # vitest can exit non-zero on a harmless transport-teardown race even when the
+    # test passed; the real success signal is whether the seed file was written.
+    bin_cmd vitest
+    TG_API_TEST=1 TG_API_PROD_DC=1 TG_API_SEED="$1" PREVIEW_SEED_OUT="$2" PREVIEW_MINT_CODE_LOCK_DIR="$MAIN/tmp" \
+      "${BIN_CMD[@]}" run src/tests/api/previewAuth 8>&- || true
+  fi
+  if [ "$use_flock" = 1 ]; then
+    flock -u 8
+    exec 8>&-
+  else
+    rmdir "$MINT_LOCK" 2>/dev/null || true
+    MINT_LOCKED=0
+  fi
   if [ ! -f "$2" ]; then echo "[start-preview] mint failed — $2 not produced" >&2; exit 1; fi
 }
 mint "$MASTER_SEED" "$SEED"
@@ -880,17 +915,13 @@ elif [ "$WATCH" = 1 ]; then MODE_TEXT="static + watch";
 else MODE_TEXT="static"; fi
 echo "[start-preview] id=$ID  port=$PORT  seed=$SEED  no-worker=$NO_WORKER  mode=$MODE_TEXT"
 print_url "$PORT"
-# `verify-deps-before-run` is off on purpose: in a git worktree node_modules is
-# a symlink into the main checkout, and pnpm's pre-run check would try to
-# purge + reinstall it (aborting without a TTY, or wiping the main checkout's
-# modules with one).
 # `--host 127.0.0.1` pins the bind to IPv4 loopback. Vite's default (`localhost`)
 # binds [::1] ONLY on macOS, which made every preview unreachable to anything
 # that dialled the IPv4 literal — a proxy in front of it, for one. Keep the flag
 # and a preview answers whichever form the caller uses, by name or by literal.
 # Still loopback: not exposed to the LAN.
 VITE=(env PREVIEW_SEED="$SEED" PREVIEW_SEED_2="${SECOND_SEED:+$SEED_2}" TWEB_PREVIEW=1 TWEB_NO_WORKER="$NO_WORKER"
-      pnpm --config.verify-deps-before-run=false exec vite --config vite.preview.config.ts)
+      "${VITE_CMD[@]}" --config vite.preview.config.ts)
 
 if [ "$BUNDLED" = 1 ]; then
   echo "[start-preview] full bundle mode: one in-memory bundle for local and remote requests, hot-patched on edit"
@@ -915,13 +946,13 @@ if [ "$WATCH" = 1 ]; then
   "${VITE[@]}" build --outDir "$OUT" --watch >"$LOG" 2>&1 &
   BUILD_PID=$!
   echo "[start-preview] building (watch) -> $OUT   log: $LOG"
-  for i in $(seq 1 600); do
+  for i in $(seq 1 3000); do
     if grep -q 'built in' "$LOG" 2>/dev/null; then break; fi
     if ! kill -0 "$BUILD_PID" 2>/dev/null; then
       echo "[start-preview] build failed — tail of $LOG:" >&2; tail -30 "$LOG" >&2; exit 1
     fi
-    if [ "$i" = 600 ]; then echo "[start-preview] build timed out — see $LOG" >&2; exit 1; fi
-    sleep 1
+    if [ "$i" = 3000 ]; then echo "[start-preview] build timed out — see $LOG" >&2; exit 1; fi
+    sleep 0.2
   done
   echo "[start-preview] first build done — every rebuild reloads the open pages (?autoreload=0 keeps a tab as it is)"
 else

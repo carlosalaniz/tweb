@@ -67,18 +67,11 @@ if [ -z "$SEED" ]; then
   SEED="$MAIN/tmp/preview-sessions/tg-archive-$USER_ID.json"
   if [ ! -f "$SEED" ]; then
     mkdir -p "$MAIN/tmp/preview-sessions"
-    LOCK="$MAIN/tmp/.preview-mint.lock"
     echo "[tg-archive] minting a session of its own ($SEED)…"
-    for i in $(seq 1 180); do
-      if mkdir "$LOCK" 2>/dev/null; then break; fi
-      if [ "$i" = 180 ]; then echo "[tg-archive] timed out waiting for the mint lock" >&2; exit 1; fi
-      sleep 1
-    done
-    trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
+    # previewAuth.test.ts serializes master-seed / 777000 usage via $MAIN/tmp/.preview-mint.lock.
     TG_API_TEST=1 TG_API_PROD_DC=1 TG_API_SEED="$MASTER" PREVIEW_SEED_OUT="$SEED" \
+      PREVIEW_MINT_CODE_LOCK_DIR="$MAIN/tmp" \
       pnpm --config.verify-deps-before-run=false test --run src/tests/api/previewAuth || true
-    rmdir "$LOCK" 2>/dev/null || true
-    trap - EXIT
     if [ ! -f "$SEED" ]; then
       echo "[tg-archive] mint failed — $SEED not produced." >&2
       echo "[tg-archive] AUTH_KEY_DUPLICATED above = a live tab holds $MASTER; mint from another" >&2
