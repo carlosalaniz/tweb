@@ -573,7 +573,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
       } else {
         const key = `Stars.TopUp.Label_`;
         // @ts-ignore
-        if(I18n.strings.get(key + options.purpose)) {
+        if(I18n.strings.get(key + options.purpose)) { // oxlint-disable-line tweb/no-direct-lang-strings -- dynamic Stars.TopUp.Label_<purpose> lookup
           // @ts-ignore
           langPackKey = key + options.purpose;
         } else {

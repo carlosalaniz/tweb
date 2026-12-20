@@ -3,6 +3,21 @@ const SAME_TIME_CALLBACKS = new Set(['forEach', 'map', 'filter', 'find', 'findIn
 
 const isLoop = (node) => /^(For|ForIn|ForOf|While|DoWhile)Statement$/.test(node.type);
 
+function getStaticPropertyName(node, computed) {
+  if(!computed && node.type === 'Identifier') return node.name;
+  if(node.type === 'Literal' && typeof node.value === 'string') return node.value;
+  if(node.type === 'TemplateLiteral' && node.expressions.length === 0) return node.quasis[0]?.value?.cooked;
+}
+
+function isNamedMember(node, name) {
+  return getStaticPropertyName(node.property, node.computed) === name;
+}
+
+function findDestructuredProperty(pattern, name) {
+  return pattern.properties.find((property) => property.type === 'Property' &&
+    getStaticPropertyName(property.key, property.computed) === name);
+}
+
 function getCalleeName(call) {
   const {callee} = call;
   if(callee.type === 'Identifier') return callee.name;
@@ -29,7 +44,7 @@ function getCallbackKind(node) {
 function isAccountRead(node) {
   const {parent} = node;
   return !(parent.type === 'AssignmentExpression' && parent.left === node) &&
-    !(parent.type === 'MemberExpression' && parent.object === node && !parent.computed && parent.property.name === 'all');
+    !(parent.type === 'MemberExpression' && parent.object === node && isNamedMember(parent, 'all'));
 }
 
 function isKeptUnbound(node) {
@@ -96,8 +111,7 @@ const managersBeforeAwait = {
 
     const isManagersOwner = (node) => (node.type === 'Identifier' && node.name === 'rootScope') ||
       (node.type === 'ThisExpression' && !allowThis);
-    const isManagers = (node) => !node.computed && node.property.type === 'Identifier' &&
-      node.property.name === 'managers' && isManagersOwner(node.object);
+    const isManagers = (node) => isNamedMember(node, 'managers') && isManagersOwner(node.object);
 
     const enter = (node) => {
       const kind = getCallbackKind(node);
@@ -180,9 +194,7 @@ const managersBeforeAwait = {
       },
       VariableDeclarator(node) {
         if(node.id.type !== 'ObjectPattern' || !node.init || !isManagersOwner(node.init)) return;
-        const keepsManagers = node.id.properties.some((property) => property.type === 'Property' &&
-          !property.computed && property.key.type === 'Identifier' && property.key.name === 'managers');
-        if(keepsManagers) frames[frames.length - 1]?.kept.push(node);
+        if(findDestructuredProperty(node.id, 'managers')) frames[frames.length - 1]?.kept.push(node);
       }
     };
   }
@@ -251,11 +263,44 @@ const walletAvailableOnlyInRelease = {
   }
 };
 
+const noDirectLangStrings = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description: 'Use i18n()/I18n.IntlElement/I18n.format() directly instead of reading I18n.strings for fallbacks'
+    },
+    schema: []
+  },
+  create(context) {
+    const message = 'Use i18n(), I18n.IntlElement, or I18n.format() directly instead of reading I18n.strings. ' +
+      'Never add runtime fallbacks for static keys from src/lang.ts.';
+    const checkDestructuring = (pattern, source) => {
+      if(pattern.type !== 'ObjectPattern' || !source || source.type !== 'Identifier' || source.name !== 'I18n') return;
+      const prop = findDestructuredProperty(pattern, 'strings');
+      if(prop) context.report({node: prop, message});
+    };
+    return {
+      MemberExpression(node) {
+        if(node.object.type === 'Identifier' && node.object.name === 'I18n' && isNamedMember(node, 'strings')) {
+          context.report({node, message});
+        }
+      },
+      VariableDeclarator(node) {
+        checkDestructuring(node.id, node.init);
+      },
+      AssignmentExpression(node) {
+        checkDestructuring(node.left, node.right);
+      }
+    };
+  }
+};
+
 export default {
   meta: {name: 'tweb'},
   rules: {
     'managers-before-await': managersBeforeAwait,
     'radio-field-inside-row': radioFieldInsideRow,
-    'wallet-available-only-in-release': walletAvailableOnlyInRelease
+    'wallet-available-only-in-release': walletAvailableOnlyInRelease,
+    'no-direct-lang-strings': noDirectLangStrings
   }
 };

@@ -1,35 +1,7 @@
-import {execFileSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
-import {afterAll, describe, expect, test} from 'vitest';
+import {describe, expect, test} from 'vitest';
+import {createOxlintRuleTester, markedLines} from '@/tests/helpers/oxlintRule';
 
-const ROOT = path.resolve(__dirname, '../..');
-const dir = mkdtempSync(path.join(tmpdir(), 'tweb-managers-rule-'));
-afterAll(() => rmSync(dir, {recursive: true, force: true}));
-
-function reportedLines(source: string, options?: {allowThis?: boolean}) {
-  const file = path.join(dir, 'fixture.tsx');
-  const config = path.join(dir, '.oxlintrc.json');
-  writeFileSync(file, source);
-  writeFileSync(config, JSON.stringify({
-    jsPlugins: [{name: 'tweb', specifier: path.join(ROOT, 'scripts/oxlint/twebPlugin.mjs')}],
-    categories: {correctness: 'off'},
-    rules: {'tweb/managers-before-await': options ? ['error', options] : 'error'}
-  }));
-
-  let output: string;
-  try {
-    output = execFileSync(path.join(ROOT, 'node_modules/.bin/oxlint'), ['-c', config, '-f', 'unix', file], {encoding: 'utf8', stdio: 'pipe'});
-  } catch(err) {
-    output = (err as {stdout: string}).stdout;
-  }
-
-  return [...output.matchAll(/fixture\.tsx:(\d+):\d+:.*managers-before-await/g)].map((match) => +match[1]);
-}
-
-// * the lines a fixture marks with `// reported` (`{/* reported */}` in JSX)
-const markedLines = (source: string) => source.split('\n').flatMap((line, index) => /\/\/ reported|\/\* reported \*\//.test(line) ? [index + 1] : []);
+const reportedLines = createOxlintRuleTester('managers-before-await', '.tsx');
 
 describe('tweb/managers-before-await', () => {
   test('reports managers read after a wait, and kept as they are for after one', () => {
@@ -127,6 +99,7 @@ export async function readBeforeTheWait() {
 export async function everyAccount() {
   await wait();
   rootScope.managers.all.a.stop();
+  rootScope['managers']['all'].a.stop();
 }
 export async function setsThem(managers: any) {
   await wait();

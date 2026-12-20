@@ -46,6 +46,7 @@
       "tweb/managers-before-await": "error",
       "tweb/radio-field-inside-row": "error",
       "tweb/wallet-available-only-in-release": "error",
+      "tweb/no-direct-lang-strings": "error",
       "no-restricted-imports": ["error", {
         "paths": [{
           "name": "@components/rowTsxController",
@@ -100,6 +101,18 @@
     "files": ["src/lib/wallet/release.ts", "src/appConfig.d.ts", "src/layer.d.ts", "src/tests/**"],
     "rules": {
       "tweb/wallet-available-only-in-release": "off"
+    }
+  }, {
+    "files": [
+      "src/lib/langPack.ts",
+      "src/pages/deactivatedScreen.ts",
+      "src/lib/settingsSearch/index.ts",
+      "src/components/chat/dictation/enhance/styles.ts",
+      "src/components/languageChangeButton.tsx",
+      "src/tests/**"
+    ],
+    "rules": {
+      "tweb/no-direct-lang-strings": "off"
     }
   }, {
     "files": ["src/tests/**"],
