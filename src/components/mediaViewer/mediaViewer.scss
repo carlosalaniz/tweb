@@ -301,6 +301,7 @@ $inactive-opacity: .4;
   }
 
   &-mover/* , &-canvas */ {
+    --media-viewer-center-translate: translate3d(-50%, -50%, 0);
     position: fixed!important;
     display: flex;
     justify-content: center;
@@ -309,7 +310,8 @@ $inactive-opacity: .4;
     left: 0;
     top: 0;
     transform-origin: center;
-    overflow: hidden;
+    // flight clips via clip-path and settled narrow videos need visible controls; toggling overflow hidden -> visible on a composited mover triggers Chromium image re-rasterization on settle
+    overflow: visible;
     // pre-promote the mover to its own layer: browsers that promote lazily (Safari, Firefox) drop frames at the start of the first open
     will-change: transform;
     backface-visibility: hidden;
@@ -367,10 +369,7 @@ $inactive-opacity: .4;
     }
 
     &.center {
-      // position is applied inline by applyCenterStyles; this class carries visual rules only. Fully open needs overflow visible, or
-      // narrow portrait videos chop off the player controls' right edge; during open/close .center is removed and overflow is hidden again
-      overflow: visible;
-
+      // position is applied inline by applyCenterStyles; this class carries visual rules only
       @include respond-to(handhelds) {
         .ckin__player:not(.ckin__fullscreen) {
           .default__controls {
@@ -382,16 +381,24 @@ $inactive-opacity: .4;
             display: none;
           }
         }
+
+        // handhelds expand the mover to 100% × 100% for edge-anchored controls, so images letterbox inside it; desktop sizes the mover to the media box and keeps cover to match the flight
+        img,
+        .canvas-thumbnail {
+          object-fit: contain;
+        }
       }
 
-      img:not(.thumbnail),
-      video,
-      .canvas-thumbnail {
+      // video streams (portrait RTMP in a 16:9 box or non-square SAR) can differ from the container's aspect ratio
+      video {
         object-fit: contain;
       }
+    }
 
-      img.thumbnail {
-        width: auto;
+    // image documents keep original file bytes (EXIF orientation or missing metadata can disagree with the mover box) and must not crop
+    &.is-contain {
+      img,
+      .canvas-thumbnail {
         object-fit: contain;
       }
     }
@@ -629,7 +636,7 @@ $inactive-opacity: .4;
       > .media-viewer-mover {
         opacity: 0;
         pointer-events: none;
-        @include media-flight-transform($with-rotation: true);
+        @include media-flight-transform($with-rotation: true, $base-translate: var(--media-viewer-center-translate));
         @include media-flight-crop;
       }
 

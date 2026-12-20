@@ -53,6 +53,7 @@ export default function setAttachmentSize({
     );
   }
 
+  const originalSize = size;
   let boxSize = makeMediaSize(boxWidth, boxHeight);
 
   boxSize = size = size.aspect(boxSize, noZoom);
@@ -87,5 +88,5 @@ export default function setAttachmentSize({
   element.style.width = boxSize.width + 'px';
   element.style.height = boxSize.height + 'px';
 
-  return {photoSize, size, isFit};
+  return {photoSize, size, originalSize, isFit};
 }

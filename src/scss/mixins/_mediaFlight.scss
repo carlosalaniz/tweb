@@ -15,16 +15,16 @@
   mask-image: ground-fade-mask(var(--media-flight-fade-top), var(--fade-size, 0px));
 }
 
-@mixin media-flight-transform($with-rotation: false) {
+@mixin media-flight-transform($with-rotation: false, $base-translate: null) {
   $translate: translate(
     calc(var(--origin-x, 0px) * var(--media-flight-rest) + var(--target-x, 0px) * var(--media-flight-progress)),
     calc(var(--origin-y, 0px) * var(--media-flight-rest) + var(--target-y, 0px) * var(--media-flight-progress))
   );
   $scale: scale(calc(var(--origin-scale, 1) * var(--media-flight-rest) + var(--target-scale, 1) * var(--media-flight-progress)));
   @if $with-rotation {
-    transform: $translate rotate(calc(var(--origin-rot, 0deg) * var(--media-flight-rest) + var(--target-rot, 0deg) * var(--media-flight-progress))) $scale;
+    transform: $base-translate $translate rotate(calc(var(--origin-rot, 0deg) * var(--media-flight-rest) + var(--target-rot, 0deg) * var(--media-flight-progress))) $scale;
   } @else {
-    transform: $translate $scale;
+    transform: $base-translate $translate $scale;
   }
 }
 

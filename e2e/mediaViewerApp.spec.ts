@@ -801,6 +801,11 @@ test.describe('the media viewer', () => {
       progress: number,
       opacity: number,
       imgReady: boolean,
+      decoding: string,
+      objectFit: string,
+      overflow: string,
+      left: string,
+      top: string,
       cx: number,
       cy: number
     };
@@ -821,14 +826,20 @@ test.describe('the media viewer', () => {
         const mover = wrapper?.querySelector<HTMLElement>('.media-viewer-mover');
         if(whole && wrapper && mover) {
           const media = mover.querySelector<HTMLImageElement | HTMLCanvasElement>('img, canvas');
+          const moverStyle = getComputedStyle(mover);
           const rect = mover.getBoundingClientRect();
           state.__flightFrames.push({
             active: whole.classList.contains('active'),
             centered: mover.classList.contains('center'),
             closing: wrapper.classList.contains('is-closing'),
             progress: parseFloat(getComputedStyle(wrapper).getPropertyValue('--media-flight-progress')),
-            opacity: parseFloat(getComputedStyle(mover).opacity),
+            opacity: parseFloat(moverStyle.opacity),
             imgReady: media ? (media instanceof HTMLCanvasElement ? media.width > 0 : media.complete && media.naturalWidth > 0) : false,
+            decoding: media instanceof HTMLImageElement ? media.decoding : '',
+            objectFit: media ? getComputedStyle(media).objectFit : '',
+            overflow: moverStyle.overflow,
+            left: mover.style.left,
+            top: mover.style.top,
             cx: rect.left + rect.width / 2,
             cy: rect.top + rect.height / 2
           });
@@ -864,10 +875,19 @@ test.describe('the media viewer', () => {
       const expectedY = photo.y * (1 - frame.progress) + firstCentered.cy * frame.progress;
       expect(Math.hypot(frame.cx - expectedX, frame.cy - expectedY), label).toBeLessThan(15);
     };
+    const expectSettledStyles = (frame: FlightFrame, phase: string) => {
+      expect(frame.decoding, `${phase} avoids async image decoding flashes`).not.toBe('async');
+      expect(frame.objectFit, `${phase} keeps the settled object-fit`).toBe(firstCentered.objectFit);
+      expect(frame.overflow, `${phase} keeps the settled overflow`).toBe(firstCentered.overflow);
+      expect(frame.left, `${phase} shares the settled left anchor`).toBe(firstCentered.left);
+      expect(frame.top, `${phase} shares the settled top anchor`).toBe(firstCentered.top);
+    };
+    expect(firstCentered.decoding, 'settled viewer image avoids async decoding flashes').not.toBe('async');
     const openInFlight = activeFrames.filter((frame) => !frame.centered);
     for(const frame of openInFlight) {
       expect(frame.imgReady, 'every opening flight frame shows a decoded picture').toBe(true);
       expect(frame.opacity, 'every opening flight frame is opaque').toBe(1);
+      expectSettledStyles(frame, 'opening flight');
       expectOnPath(frame, 'every opening flight frame tracks its flight progress');
     }
 
@@ -880,6 +900,7 @@ test.describe('the media viewer', () => {
     expect(closeFrames.length, 'closing sampled flight frames').toBeGreaterThan(0);
     for(const frame of closeFrames) {
       expect(frame.opacity, 'every closing flight frame stays opaque').toBe(1);
+      expectSettledStyles(frame, 'closing flight');
       expectOnPath(frame, 'every closing flight frame tracks its flight progress');
     }
   });

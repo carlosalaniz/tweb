@@ -47,7 +47,7 @@ import createVideo from '@helpers/dom/createVideo';
 import {AppManagers} from '@lib/managers';
 import getMediaThumbIfNeeded from '@helpers/getStrippedThumbIfNeeded';
 import {THUMB_TYPE_FULL} from '@appManagers/constants';
-import setAttachmentSize from '@helpers/setAttachmentSize';
+import setAttachmentSize, {MIN_SIDE_SIZE} from '@helpers/setAttachmentSize';
 import wrapEmojiText from '@richTextProcessor/wrapEmojiText';
 import LazyLoadQueueBase from '@components/lazyLoadQueueBase';
 import overlayCounter from '@helpers/overlayCounter';
@@ -80,7 +80,7 @@ import getQualityLevels, {playsOverHls} from '@lib/hls/getQualityLevels';
 import {snapQualityHeight} from '@lib/hls/snapQualityHeight';
 import {ButtonMenuItemWithAuxiliaryText} from '@lib/mediaPlayer/qualityLevelsSwitchButton';
 import formatBytes from '@helpers/formatBytes';
-import {centerX, centerY, layOut} from '@helpers/dom/boxGeometry';
+import {centerX, centerY} from '@helpers/dom/boxGeometry';
 import {applyMediaFlightStyle, getMediaFlightOrigin, HAS_REGISTERED_MEDIA_FLIGHT, MEDIA_FLIGHT_PROGRESS_PROPERTY, MediaFlightTarget} from '@components/mediaViewer/mediaFlight';
 import snapshotRenderedMedia, {cloneRenderedMediaSnapshot, copyUsableRenderedImage} from '@components/mediaViewer/snapshotRenderedMedia';
 import createViewerFocusTrap from '@components/mediaViewer/viewerFocusTrap';
@@ -279,6 +279,7 @@ export default class AppMediaViewerBase<
   protected isZoomingNow: boolean;
   protected draggingType: 'wheel' | 'touchmove' | 'mousemove';
   protected initialContentRect: DOMRect;
+  protected mediaRefitSize?: MediaSize;
   protected live: boolean;
 
   protected ctrlKeyDown: boolean;
@@ -1329,7 +1330,10 @@ export default class AppMediaViewerBase<
     }
 
     mover.classList.add('center');
-    applyWithoutTransition([mover], () => this.applyCenterStyles(mover));
+    applyWithoutTransition([mover], () => {
+      this.refitMediaToViewport();
+      this.applyCenterStyles(mover);
+    });
     wrapper.classList.add('is-open');
   }
 
@@ -1412,7 +1416,7 @@ export default class AppMediaViewerBase<
           mover.classList.remove('center', 'moving', 'opening');
           this.clearCenterStyles(mover);
           mover.style.transform = '';
-          layOut(mover, baseRect);
+          this.applyFlightTargetBox(mover, baseRect);
           wrapper.classList.add('is-flying', 'is-open');
           wrapper.classList.remove('is-in-place', 'is-closing');
           if(zoomedClose || rotatedClose) {
@@ -1462,8 +1466,7 @@ export default class AppMediaViewerBase<
         this.sourceFloatings.hide(sourceTarget);
       }
 
-      mover.style.width = containerRect.width + 'px';
-      mover.style.height = containerRect.height + 'px';
+      this.setMoverSize(mover, containerRect);
 
       if(animationLevel < 2) {
         mover.style.visibility = '';
@@ -1507,7 +1510,7 @@ export default class AppMediaViewerBase<
       undefined;
     let inPlace = !origin;
 
-    layOut(mover, containerRect);
+    this.applyFlightTargetBox(mover, containerRect);
     mover.style.transform = '';
     applyMediaFlightStyle(wrapper, origin);
     wrapper.classList.add('is-flying');
@@ -1532,7 +1535,7 @@ export default class AppMediaViewerBase<
     this.applyLayoutPadding();
     this.refitMediaToViewport();
     const freshContainerRect = this.content.media.getBoundingClientRect();
-    layOut(mover, freshContainerRect);
+    this.applyFlightTargetBox(mover, freshContainerRect);
 
     if(!inPlace) {
       const freshSource = this.resolveSourceTarget(target, false);
@@ -1568,7 +1571,7 @@ export default class AppMediaViewerBase<
     wrapper.classList.add('is-open');
 
     void openTransitionPromise.then((completed) => {
-      if(!completed) {
+      if(!completed && (this.closing || this.content.mover !== mover || !mover.isConnected)) {
         this.clearFlightState(wrapper, mover);
         deferred.resolve();
         return;
@@ -1649,8 +1652,7 @@ export default class AppMediaViewerBase<
       mover.classList.remove('center');
       this.clearCenterStyles(mover);
       if(mediaSizes.isMobile) {
-        mover.style.width = `${rect.width}px`;
-        mover.style.height = `${rect.height}px`;
+        this.setMoverSize(mover, rect);
       }
       void mover.offsetLeft;
       mover.style.transition = '';
@@ -1842,27 +1844,41 @@ export default class AppMediaViewerBase<
 
   protected refitMediaToViewport() {
     const media = this.content.media;
-    const w = parseFloat(media.style.width);
-    const h = parseFloat(media.style.height);
+    const w = this.mediaRefitSize?.width || parseFloat(media.style.width);
+    const h = this.mediaRefitSize?.height || parseFloat(media.style.height);
     if(!w || !h) return;
     const {width: boxW, height: boxH} = this.mediaBoxSize;
     const noZoom = !mediaSizes.isMobile;
     const fit = calcImageInBox(w, h, boxW, boxH, noZoom);
-    media.style.width = `${fit.width}px`;
-    media.style.height = `${fit.height}px`;
+    this.setMoverSize(media, fit);
     const mover = this.content.mover;
     if(mover) {
-      mover.style.width = `${fit.width}px`;
-      mover.style.height = `${fit.height}px`;
+      this.setMoverSize(mover, fit);
     }
   }
 
-  protected applyCenterStyles(mover: HTMLElement) {
+  private setMoverSize(element: HTMLElement, size: {width: number, height: number}) {
+    element.style.width = `${size.width}px`;
+    element.style.height = `${size.height}px`;
+  }
+
+  private applyCenterOrigin(mover: HTMLElement) {
     const {top, bottom} = this.getLayoutReserves();
+    mover.style.left = '50%';
+    mover.style.top = `calc(50% + ${(top - bottom) / 2}px)`;
+    return {top, bottom};
+  }
+
+  private applyFlightTargetBox(mover: HTMLElement, rect: DOMRectEditable) {
+    // same anchor as applyCenterStyles so Chromium doesn't round fractional left/top to integer CSS px during flight and half-px once settled
+    this.applyCenterOrigin(mover);
+    this.setMoverSize(mover, rect);
+  }
+
+  protected applyCenterStyles(mover: HTMLElement) {
+    const {top, bottom} = this.applyCenterOrigin(mover);
     const s = mover.style;
-    s.left = '50%';
-    s.top = `calc(50% + ${(top - bottom) / 2}px)`;
-    s.transform = 'translate3d(-50%, -50%, 0)';
+    s.transform = 'var(--media-viewer-center-translate)';
     s.maxWidth = '100vw';
     s.maxHeight = `calc(100vh - ${top + bottom}px)`;
     if(mediaSizes.isMobile) {
@@ -2082,7 +2098,7 @@ export default class AppMediaViewerBase<
       true
     ) : undefined;
     let thumbPromise: Promise<any> = Promise.resolve();
-    const size = setAttachmentSize(isLiveStream ? {
+    const {photoSize: size, originalSize} = setAttachmentSize(isLiveStream ? {
       boxWidth: mediaBoxSize.width,
       boxHeight: mediaBoxSize.height,
       element: container,
@@ -2096,7 +2112,9 @@ export default class AppMediaViewerBase<
       pushDocumentSize: !!(isDocument && media.w && media.h),
       photoSize: documentPhotoSize,
       size: documentSize
-    }).photoSize;
+    });
+
+    mover.classList.toggle('is-contain', isDocument && !isVideo);
 
     const isVideoWithPlayer = isLiveStream || (isVideo && (media as MyDocument).type !== 'gif');
     if(isVideoWithPlayer) {
@@ -2114,6 +2132,15 @@ export default class AppMediaViewerBase<
         container.style.height = newHeight + 'px';
       }
     }
+
+    // preserve the unrounded aspect ratio across repeated resize refits so calcImageInBox's integer truncation doesn't compound and crop desktop cover media
+    const maxRawSide = Math.max(originalSize.width, originalSize.height);
+    const minScale = Math.max(
+      1,
+      isVideoWithPlayer && originalSize.width > 0 ? VIDEO_MIN_WIDTH / originalSize.width : 1,
+      (!isDocument || isVideo) && maxRawSide > 0 && maxRawSide < MIN_SIDE_SIZE ? MIN_SIDE_SIZE / maxRawSide : 1
+    );
+    this.mediaRefitSize = new MediaSize(originalSize.width * minScale, originalSize.height * minScale);
     if(useContainerAsTarget && !isLiveStream) {
       const cacheContext = await this.managers.thumbsStorage.getCacheContext(media, size?.type);
       if(this.closing) return;
@@ -2487,9 +2514,17 @@ export default class AppMediaViewerBase<
           onLoad: (url: string) => void,
           retried?: boolean
         ) => {
+          // painted in the frame it goes in: with async decoding, replacing a lower-res photo flashed the dark backdrop while the new bitmap uploaded
+          image.decoding = 'sync';
           renderImageFromUrl(image, url, () => {
             if(image.naturalWidth) {
-              onLoad(url);
+              fastRaf(() => {
+                if(this.tempId !== tempId || !mover.isConnected) {
+                  return;
+                }
+
+                onLoad(url);
+              });
               return;
             }
 
@@ -2517,12 +2552,13 @@ export default class AppMediaViewerBase<
           const cancellableFullPromise = !isDocument && fullPhotoSize !== size && appDownloadManager.downloadMediaURL({media, thumb: fullPhotoSize});
 
           onAnimationEnd.then(async() => {
-            if(!(await getCacheContext()).url) {
+            if(!cancellablePromise.isFulfilled && !cancellablePromise.isRejected && this.tempId === tempId && !(await getCacheContext()).url) {
               this.preloader.attachPromise(cancellablePromise);
             }
           });
 
-          Promise.all([onAnimationEnd, cancellablePromise]).then(async() => {
+          // decode and swap as soon as the higher-res image is ready instead of waiting for onAnimationEnd, which caused a visible post-settle snap
+          cancellablePromise.then(async() => {
             if(this.tempId !== tempId) {
               this.log.warn('media viewer changed photo');
               return;
@@ -2536,40 +2572,46 @@ export default class AppMediaViewerBase<
               image.classList.add('thumbnail');
               const fullImage = cancellableFullPromise && new Image();
               if(fullImage) fullImage.alt = '';
+              const swapShownImage = (next: HTMLImageElement, current?: HTMLElement | null) => {
+                if(current?.isConnected) current.replaceWith(next);
+                else mover.append(next);
+              };
 
               renderPicture(image, url, isDocument ? undefined : size, (url) => {
-                fastRaf(() => {
-                  if(fullImage?.isConnected) {
-                    return;
+                if(fullImage?.isConnected) {
+                  return;
+                }
+
+                onAnimationEnd.then(() => {
+                  if(this.tempId === tempId) {
+                    this.updateMediaSource(target, url, 'img');
                   }
-
-                  this.updateMediaSource(target, url, 'img');
-
-                  if(haveImage) {
-                    fastRaf(() => {
-                      haveImage.remove();
-                    });
-                  }
-
-                  mover.append(image);
                 });
+
+                swapShownImage(image, haveImage);
               });
 
               cancellableFullPromise && cancellableFullPromise.then((url) => {
+                if(this.tempId !== tempId) {
+                  return;
+                }
+
                 fullImage.classList.add('thumbnail');
                 renderPicture(fullImage, url, fullPhotoSize, () => {
-                  fastRaf(() => {
-                    const shown = image.isConnected ? image : haveImage;
-                    if(shown?.isConnected) shown.replaceWith(fullImage);
-                    else mover.append(fullImage);
-                  });
+                  swapShownImage(fullImage, image.isConnected ? image : haveImage);
                 });
-              });
+              }, noop);
             }
           }).catch((err) => {
-            this.log.error(err);
-            this.preloader.attach(mover);
-            this.preloader.setManual();
+            onAnimationEnd.then(() => {
+              if(this.tempId !== tempId) {
+                return;
+              }
+
+              this.log.error(err);
+              this.preloader.attach(mover);
+              this.preloader.setManual();
+            });
           });
 
           return cancellablePromise;
