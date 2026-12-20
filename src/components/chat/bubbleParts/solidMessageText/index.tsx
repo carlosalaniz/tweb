@@ -108,6 +108,7 @@ export type SolidMessageTextController = {
 
 export type MessageTextRevealLeaf = {
   visibleGraphemes: Accessor<number | undefined>,
+  reached?: Accessor<boolean>,
   appliedGeneration: Accessor<number>,
   update: (value: TextWithEntities, element?: HTMLElement) => number,
   setElement: (element?: HTMLElement) => void,
@@ -115,7 +116,7 @@ export type MessageTextRevealLeaf = {
 };
 
 export type MessageTextRevealCoordinator = {
-  registerLeaf: () => MessageTextRevealLeaf,
+  registerLeaf: (trackReached?: boolean) => MessageTextRevealLeaf,
   state: Accessor<TextRevealState>,
   phase: Accessor<MessageTextPhase>,
   showTail: Accessor<boolean>
@@ -187,6 +188,8 @@ export function createMessageTextRevealCoordinator(
     element?: HTMLElement,
     setVisibleGraphemes: (value?: number) => void,
     visibleGraphemes: Accessor<number | undefined>,
+    setReached?: (value: boolean) => void,
+    reached?: Accessor<boolean>,
     updateGeneration: number,
     setAppliedGeneration: (generation: number) => void,
     appliedGeneration: Accessor<number>
@@ -246,6 +249,7 @@ export function createMessageTextRevealCoordinator(
       previousState.totalGraphemes !== nextState.totalGraphemes ||
       previousState.caughtUp !== nextState.caughtUp;
     let remaining = nextState.visibleGraphemes;
+    let reached = true;
     batch(() => {
       if(changed) setState(nextState);
       setPhase(nextState.phase);
@@ -253,7 +257,12 @@ export function createMessageTextRevealCoordinator(
         const length = leaf.graphemeLength;
         const visible = Math.max(0, Math.min(length, remaining));
         leaf.setVisibleGraphemes(visible);
+        // Empty leaves (e.g. authored blank paragraphs) become visible once all preceding leaves have revealed.
+        if(leaf.setReached) {
+          leaf.setReached(nextState.phase === 'final' || (length > 0 ? visible > 0 : reached));
+        }
         remaining -= visible;
+        if(visible < length) reached = false;
       }
       orderedLeaves.forEach((leaf) => leaf.setAppliedGeneration(leaf.updateGeneration));
       setShowTail(active && nextState.phase === 'streaming' && nextState.caughtUp);
@@ -376,8 +385,13 @@ export function createMessageTextRevealCoordinator(
   });
 
   return {
-    registerLeaf: () => {
+    registerLeaf: (trackReached?: boolean) => {
       const [visibleGraphemes, setVisibleGraphemes] = createSignal<number | undefined>(0);
+      let reached: Accessor<boolean> | undefined;
+      let setReached: ((value: boolean) => void) | undefined;
+      if(trackReached) {
+        [reached, setReached] = createSignal(false);
+      }
       const [appliedGeneration, setAppliedGeneration] = createSignal(0);
       const leaf: Leaf = {
         sequence: ++nextSequence,
@@ -387,6 +401,8 @@ export function createMessageTextRevealCoordinator(
         changedFrom: 0,
         setVisibleGraphemes,
         visibleGraphemes,
+        setReached,
+        reached,
         updateGeneration: 0,
         setAppliedGeneration,
         appliedGeneration
@@ -402,6 +418,7 @@ export function createMessageTextRevealCoordinator(
       };
       return {
         visibleGraphemes,
+        reached,
         appliedGeneration,
         update: (value, element) => {
           if(leafDisposed || disposed) return leaf.updateGeneration;

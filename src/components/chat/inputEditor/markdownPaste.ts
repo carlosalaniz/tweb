@@ -16,6 +16,7 @@ import {
   validateRichMessage,
   type RichMessageLimits
 } from '@appManagers/utils/richMessage/validateRichMessage';
+import {findBacktickRun, forEachCodeSpan, isEscaped, matchPairs} from '@lib/richTextProcessor/inlineMarkdownToRichText';
 import {
   blockquoteOf,
   isTableSeparatorLine,
@@ -81,38 +82,6 @@ function linkUrl(inside: string) {
   return /^[a-z][a-z\d+.-]*:\/\//i.test(target) && isRichTextUrl(target) && !target.startsWith('tg://user?') ? target : undefined;
 }
 
-// a character after an odd run of backslashes is escaped
-function isEscaped(text: string, at: number) {
-  let slashes = 0;
-  while(text[at - 1 - slashes] === '\\') ++slashes;
-  return slashes % 2 === 1;
-}
-
-// each opening bracket with the one that closes it, escapes skipped: a link's text runs to the `]` of its `[`, as
-// CommonMark has it (`[Note] see [docs](…)` links `docs`), its URL to the `)` of the `(` after it
-function matchPairs(text: string, opening: string, closing: string, inCode?: (at: number) => boolean) {
-  const closes = new Map<number, number>();
-  const open: number[] = [];
-  for(let i = 0; i < text.length; ++i) {
-    const ch = text[i];
-    if(ch === '\\') ++i;
-    else if(inCode?.(i)) continue;
-    else if(ch === opening) open.push(i);
-    else if(ch === closing && open.length) closes.set(open.pop(), i);
-  }
-  return closes;
-}
-
-function findBacktickRun(text: string, from: number, length: number) {
-  for(let i = text.indexOf('`', from); i !== -1; i = text.indexOf('`', i)) {
-    let end = i;
-    while(text[end] === '`') ++end;
-    if(end - i === length) return i;
-    i = end;
-  }
-  return -1;
-}
-
 /**
  * A line's inline marks. A search finds the first place from a position on, which is the same for any later position
  * up to it: each is remembered, and a line of openers is not read again for each (tdesktop's scan is quadratic there).
@@ -139,19 +108,7 @@ function parseInline(text: string, parse: Parse, into: LocalTextWithEntities = {
   const inCode = (at: number) => (codeMask ??= codeSpans())[at] === 1;
   const codeSpans = () => {
     const mask = new Uint8Array(text.length);
-    for(let i = text.indexOf('`'); i !== -1;) {
-      // an escaped backtick is text, as the scan reads it
-      if(isEscaped(text, i)) {
-        i = text.indexOf('`', i + 1);
-        continue;
-      }
-      let run = i;
-      while(text[run] === '`') ++run;
-      const length = run - i;
-      const closer = search('`' + length, run, (from) => findBacktickRun(text, from, length));
-      if(closer > run) mask.fill(1, i, closer + length);
-      i = text.indexOf('`', closer > run ? closer + length : run);
-    }
+    forEachCodeSpan(text, (start, end) => mask.fill(1, start, end));
     return mask;
   };
   const formatted = (inner: string, entities: MessageEntity[]) => {

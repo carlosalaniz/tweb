@@ -207,8 +207,10 @@ export default class SidebarSlider {
   private async closeTabsNaturallyUntil(
     target?: SliderSuperTab
   ): Promise<boolean> {
+    const hasTarget = () => !target || this.historyTabIds.includes(target);
     while(
       this.historyTabIds.length &&
+      hasTarget() &&
       this.historyTabIds[this.historyTabIds.length - 1] !== target
     ) {
       const tabId = this.historyTabIds[this.historyTabIds.length - 1];
@@ -217,7 +219,7 @@ export default class SidebarSlider {
       const confirmation = tab?.isConfirmationNeededOnClose?.();
       if(confirmation) {
         const confirmed = await Promise.resolve(confirmation).then(() => true, () => false);
-        if(!confirmed) {
+        if(!confirmed || !hasTarget()) {
           return false;
         }
 
@@ -229,7 +231,7 @@ export default class SidebarSlider {
       this.closeTab(tabId, undefined, false);
     }
 
-    return !target || this.historyTabIds.includes(target);
+    return hasTarget();
   }
 
   public closeAllTabsNaturally(): Promise<boolean> {
@@ -237,7 +239,7 @@ export default class SidebarSlider {
   }
 
   public closeTabsUntilTab(target: SliderSuperTab): Promise<boolean> {
-    if(!this.historyTabIds.includes(target)) {
+    if(!target) {
       return Promise.resolve(false);
     }
 

@@ -1306,3 +1306,7 @@
     }
   }
 }
+
+.Blocks [data-reveal-hidden] {
+  display: none !important;
+}

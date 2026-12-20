@@ -4,7 +4,7 @@ import {createStore, reconcile} from 'solid-js/store';
 import {render} from 'solid-js/web';
 import {Message, Page, PageBlock, PageListOrderedItem, RichText} from '@layer';
 import styles from '@components/instantViewStyles';
-import type {TextRevealFrameScheduler} from '@components/chat/bubbleParts/solidMessageText';
+import type {MessageTextPhase, TextRevealFrameScheduler} from '@components/chat/bubbleParts/solidMessageText';
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 import {RICH_QUOTE_SOURCE_ATTRIBUTE, getRichQuoteSource} from '@components/chat/richQuoteSources';
 import {getRichQuoteNodes} from '@lib/richQuote';
@@ -176,6 +176,18 @@ function makeMediaPage(ids: number[], collage = false): Page.page {
     blocks: collage ? [{_: 'pageBlockCollage', items: blocks, caption}] : blocks,
     photos: ids.map((id) => ({_: 'photo', id, date: id}) as any),
     documents: [],
+    views: 0
+  };
+}
+
+function makeBlocksPage(blocks: PageBlock[], documents: Page.page['documents'] = []): Page.page {
+  return {
+    _: 'page',
+    pFlags: {},
+    url: '',
+    blocks,
+    photos: [],
+    documents,
     views: 0
   };
 }
@@ -385,16 +397,6 @@ describe('InstantViewBlocks streaming updates', () => {
   });
 
   test('renders the layer 229 page blocks', async() => {
-    const makeBlocksPage = (blocks: PageBlock[], documents: Page.page['documents'] = []): Page.page => ({
-      _: 'page',
-      pFlags: {},
-      url: '',
-      blocks,
-      photos: [],
-      documents,
-      views: 0
-    });
-
     const renderPage = (page: Page.page) => {
       const container = document.createElement('div');
       const dispose = render(() => (
@@ -496,6 +498,45 @@ describe('InstantViewBlocks streaming updates', () => {
       />
     ), container);
     return {container, dispose};
+  };
+
+  const renderRevealPage = <T extends {revision: number, phase: MessageTextPhase}>(
+    snapshot: () => T,
+    makeBlocks: (current: T) => PageBlock[],
+    speed = 1000
+  ) => {
+    const scheduler = new ManualFrameScheduler();
+    const container = document.createElement('div');
+    document.body.append(container);
+    const dispose = render(() => {
+      const coordinator = createMessageTextRevealCoordinator({
+        sourceRevision: () => snapshot().revision,
+        phase: () => snapshot().phase,
+        frameScheduler: scheduler,
+        graphemesPerSecond: speed,
+        finalizingGraphemesPerSecond: speed,
+        maxRevealFramesPerSecond: speed
+      });
+      return (
+        <InstantViewBlocks
+          webPageId={1}
+          page={() => makeBlocksPage(makeBlocks(snapshot()))}
+          sourceRevision={() => snapshot().revision}
+          phase={() => snapshot().phase}
+          revealCoordinator={coordinator}
+          openNewPage={() => {}}
+          collapse={() => {}}
+        />
+      );
+    }, container);
+    return {
+      scheduler,
+      container,
+      dispose: () => {
+        dispose();
+        container.remove();
+      }
+    };
   };
 
   test('preserves table row and cell owners while cell text streams', async() => {
@@ -962,42 +1003,10 @@ describe('InstantViewBlocks streaming updates', () => {
       revision: number,
       phase: 'streaming' | 'finalizing'
     }>({source: 'x', revision: 1, phase: 'streaming'});
-    const scheduler = new ManualFrameScheduler();
-    const container = document.createElement('div');
-    document.body.append(container);
-    const dispose = render(() => {
-      const coordinator = createMessageTextRevealCoordinator({
-        sourceRevision: () => snapshot().revision,
-        phase: () => snapshot().phase,
-        frameScheduler: scheduler,
-        graphemesPerSecond: 1000,
-        finalizingGraphemesPerSecond: 1000,
-        maxRevealFramesPerSecond: 1000
-      });
-      const page = (): Page.page => ({
-        _: 'page',
-        pFlags: {},
-        url: '',
-        blocks: [{
-          _: 'pageBlockParagraph',
-          text: {_: 'textMath', source: snapshot().source}
-        }],
-        photos: [],
-        documents: [],
-        views: 0
-      });
-      return (
-        <InstantViewBlocks
-          webPageId={1}
-          page={page}
-          sourceRevision={() => snapshot().revision}
-          phase={() => snapshot().phase}
-          revealCoordinator={coordinator}
-          openNewPage={() => {}}
-          collapse={() => {}}
-        />
-      );
-    }, container);
+    const {scheduler, container, dispose} = renderRevealPage(
+      snapshot,
+      (current) => [{_: 'pageBlockParagraph', text: {_: 'textMath', source: current.source}}]
+    );
 
     const revealCurrentToken = async(time: number) => {
       await Promise.resolve();
@@ -1732,5 +1741,124 @@ describe('InstantViewBlocks streaming updates', () => {
     expect(ids[0].slice(0, -'3x'.length)).not.toBe(ids[1].slice(0, -'x'.length));
     first.dispose();
     second.dispose();
+  });
+
+  test('does not duplicate ordered list markers when streaming adds items', async() => {
+    const makeOrdered = (items: string[]): Page.page => makeBlocksPage([{
+      _: 'pageBlockOrderedList',
+      pFlags: {},
+      items: items.map((value, index) => ({
+        _: 'pageListOrderedItemText',
+        pFlags: {},
+        num: String(index + 1),
+        text: text(value)
+      }))
+    }]);
+    const [state, setState] = createStore({page: makeOrdered(['First']), revision: 1});
+    const {container, dispose} = renderStreamingPage(state);
+    await Promise.resolve();
+
+    batch(() => {
+      setState('page', reconcile(makeOrdered(['First', 'Second'])));
+      setState('revision', 2);
+    });
+    await Promise.resolve();
+
+    batch(() => {
+      setState('page', reconcile(makeOrdered(['First', 'Second', 'Third'])));
+      setState('revision', 3);
+    });
+    await Promise.resolve();
+
+    const markers = [...container.querySelectorAll(`.${styles.ListItemNumber}`)].map((el) => el.textContent);
+    expect(markers).toEqual(['1. ', '2. ', '3. ']);
+    dispose();
+  });
+
+  test('hides unrevealed streaming list items, preserves visibility across class updates, and reveals blank paragraphs in order', async() => {
+    const [snapshot, setSnapshot] = createSignal<{
+      items: Array<{text: string, num?: string}>,
+      withBlank: boolean,
+      tail: string,
+      revision: number,
+      phase: MessageTextPhase
+    }>({
+      items: [{text: 'Alpha'}, {text: 'Beta'}],
+      withBlank: true,
+      tail: 'After',
+      revision: 1,
+      phase: 'streaming'
+    });
+    const {scheduler, container, dispose} = renderRevealPage(
+      snapshot,
+      (current) => [
+        {
+          _: 'pageBlockOrderedList',
+          pFlags: {},
+          items: current.items.map((item) => ({
+            _: 'pageListOrderedItemText',
+            pFlags: {},
+            ...(item.num && {num: item.num}),
+            text: text(item.text)
+          }))
+        },
+        ...(current.withBlank ? [{_: 'pageBlockParagraph' as const, text: {_: 'textEmpty' as const}}] : []),
+        {_: 'pageBlockParagraph', text: text(current.tail)}
+      ],
+      100
+    );
+    await Promise.resolve();
+
+    const isHidden = (el: Element) => el.hasAttribute('data-reveal-hidden');
+    const list = () => container.querySelector('ol');
+    const items = () => [...container.querySelectorAll('li')];
+    const paragraphs = () => [...container.querySelectorAll('p')];
+    expect(isHidden(list())).toBe(true);
+    expect(isHidden(items()[0])).toBe(true);
+    expect(isHidden(items()[1])).toBe(true);
+    expect(isHidden(paragraphs()[0])).toBe(true);
+    expect(isHidden(paragraphs()[1])).toBe(true);
+
+    // Turning on explicit `num` updates `li`'s reactive `class` binding before reveal; item 2 must stay hidden.
+    setSnapshot((prev) => ({
+      ...prev,
+      items: [{text: 'Alpha', num: '1'}, {text: 'Beta', num: '2'}],
+      revision: 2
+    }));
+    await Promise.resolve();
+    expect(isHidden(items()[1])).toBe(true);
+
+    // Reveal 2 graphemes inside item 1 ("Alpha"): item 1 and list unhide; item 2 and paragraphs stay hidden.
+    scheduler.step(0);
+    scheduler.step(20);
+    await Promise.resolve();
+    expect(isHidden(list())).toBe(false);
+    expect(isHidden(items()[0])).toBe(false);
+    expect(isHidden(items()[1])).toBe(true);
+    expect(isHidden(paragraphs()[0])).toBe(true);
+    expect(isHidden(paragraphs()[1])).toBe(true);
+
+    // Reveal through item 2 ("Beta", 5 + 4 = 9 graphemes): item 2 and the authored blank paragraph reveal
+    // before phase becomes 'final', while the trailing paragraph ("After") stays hidden until grapheme 10.
+    scheduler.step(90);
+    await Promise.resolve();
+    expect(isHidden(items()[1])).toBe(false);
+    expect(isHidden(paragraphs()[0])).toBe(false);
+    expect(isHidden(paragraphs()[1])).toBe(true);
+
+    // Finalizing reveals every remaining block.
+    setSnapshot((prev) => ({...prev, phase: 'final'}));
+    await Promise.resolve();
+    expect(isHidden(paragraphs()[1])).toBe(false);
+    dispose();
+
+    // Already finalized rich messages skip reveal visibility tracking completely.
+    const [finalSnap] = createSignal<{revision: number, phase: MessageTextPhase}>({revision: 1, phase: 'final'});
+    const finalized = renderRevealPage(
+      finalSnap,
+      () => [{_: 'pageBlockParagraph', text: text('Done')}]
+    );
+    expect(finalized.container.querySelector('[data-reveal-hidden]')).toBeNull();
+    finalized.dispose();
   });
 });

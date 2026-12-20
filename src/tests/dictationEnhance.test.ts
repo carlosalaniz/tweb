@@ -682,7 +682,7 @@ describe('the send button\'s menu: Dictation', () => {
     document.body.replaceChildren();
   });
 
-  function setup(options: {sendOptions: boolean, canDictate: boolean, canSendWhenOnline?: () => Promise<boolean>, target?: {current: number}}) {
+  function setup(options: {sendOptions: boolean, canDictate: boolean, canSendWhenOnline?: () => Promise<boolean>, target?: {current: number}, skipPeerParams?: boolean}) {
     const button = document.createElement('button');
     document.body.append(button);
     const helper = getMiddleware();
@@ -703,7 +703,7 @@ describe('the send button\'s menu: Dictation', () => {
         return () => options.target.current === target;
       })
     });
-    menu.setPeerParams({peerId: 2 as PeerId, isPaid: false});
+    if(!options.skipPeerParams) menu.setPeerParams({peerId: 2 as PeerId, isPaid: false});
 
     const open = async() => {
       button.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
@@ -827,6 +827,11 @@ describe('the send button\'s menu: Dictation', () => {
       expect(element.classList.contains('active')).toBe(true);
       host.sendMenu.close();
       expect(element.classList.contains('active')).toBe(false);
+    });
+
+    test('does not open an empty menu when every button fails verification', async() => {
+      const host = setup({sendOptions: true, canDictate: false, skipPeerParams: true});
+      expect(await host.open()).toBeNull();
     });
   });
 });

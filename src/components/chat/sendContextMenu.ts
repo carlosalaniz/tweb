@@ -228,6 +228,7 @@ export default class SendMenu {
           opening !== this.openings ||
           !menuMiddleware() ||
           !isTargetCurrent() ||
+          !shown.some(Boolean) ||
           (!sendOptionsNow && !this.options.canDictate?.()) ||
           (sendOptionsNow && !sendOptions)
         ) {
@@ -243,6 +244,10 @@ export default class SendMenu {
           buttons.forEach((button) => button.element.classList.toggle('hide', button.verify?.() !== true));
           reactionsMiddlewareHelper.destroy();
           reactionsMenu = undefined;
+        }
+        if(buttons.every((button) => button.element.classList.contains('hide'))) {
+          middlewareHelper.destroy();
+          return;
         }
 
         const trigger = this.options.onContextElement;

@@ -10167,7 +10167,7 @@ export default class ChatBubbles {
     }
 
     const isOut = context.isOut = this.chat.isOutMessage(message);
-    const isBubblelessIncoming = this.chat.isBubbleless && !isOut && !isSponsored;
+    const isBubblelessIncoming = this.chat.isBubbleless && !isOut && !isSponsored && !message.pFlags.local;
     const hasBubblelessHeader = isBubblelessIncoming && this.chat.type !== ChatType.News;
 
     // no message-info block: a call bubble prints the time itself (tdesktop's `customInfoLayout`), a welcome template's own date means nothing, and a message this client cannot show is a plate and nothing else, as on Android

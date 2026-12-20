@@ -1,4 +1,4 @@
-import {For, createEffect, createContext, useContext, Show, createSignal, createUniqueId, onCleanup, createMemo, on, Accessor, batch, children, untrack} from 'solid-js';
+import {For, createEffect, createRenderEffect, createContext, useContext, Show, createSignal, createUniqueId, onCleanup, createMemo, on, Accessor, batch, children, untrack} from 'solid-js';
 import type {JSX} from 'solid-js';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyPhoto} from '@appManagers/appPhotosManager';
@@ -95,6 +95,10 @@ import {
   MessageTextRevealCoordinator,
   SolidInlineText
 } from '@components/chat/bubbleParts/solidMessageText';
+import {
+  createRevealVisibilityScope,
+  RevealVisibilityContext
+} from '@components/chat/bubbleParts/solidMessageText/revealLeafBinding';
 import copy from '@helpers/object/copy';
 import deepEqual from '@helpers/object/deepEqual';
 import filterDisabledEntities, {
@@ -113,6 +117,7 @@ import {
   createUrlButtonAnchor
 } from '@components/wrappers/urlButtonAnchor';
 import {getRichTextButton, isRichTextButtonLink, RICH_TEXT_BUTTON_SELECTOR} from '@lib/richTextProcessor/richTextButtons';
+import {EmojiTextTsx} from '@lib/richTextProcessor/wrapEmojiText';
 import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 import type Chat from '@components/chat/chat';
 import {setRichQuoteSource} from '@components/chat/richQuoteSources';
@@ -976,6 +981,28 @@ export function TimeHostParagraph(props: {
   );
 }
 
+function RevealVisibility(props: {keepVisible?: Accessor<boolean>, children: JSX.Element}) {
+  const context = useContext(InstantViewContext);
+  const scope = createRevealVisibilityScope(context.revealCoordinator, props.keepVisible);
+  if(!scope) return props.children;
+
+  const resolved = children(() => (
+    <RevealVisibilityContext.Provider value={scope.tracker}>
+      {props.children}
+    </RevealVisibilityContext.Provider>
+  ));
+
+  createRenderEffect(() => {
+    const hidden = scope.hidden();
+    // Use an attribute instead of a class so reactive `class={...}` bindings on list items cannot clear it.
+    for(const node of resolved.toArray()) {
+      if(node instanceof HTMLElement) node.toggleAttribute('data-reveal-hidden', hidden);
+    }
+  });
+
+  return resolved as unknown as JSX.Element;
+}
+
 function StablePageBlocks(props: {
   blocks: PageBlock[],
   paddings: number,
@@ -983,6 +1010,7 @@ function StablePageBlocks(props: {
   path?: number[],
   render?: (block: PageBlock) => JSX.Element
 }) {
+  const context = useContext(InstantViewContext);
   const entries = createStablePageBlockEntries(() => props.blocks);
 
   return (
@@ -992,10 +1020,13 @@ function StablePageBlocks(props: {
       }
 
       const path = createChildPath(() => props.path, index);
+      const keepVisible = () => !!context.message && !props.path?.length && context.bubbleEdges?.edges().lastParagraph === index();
       return (
-        <BlockEmojiCanvas block={entry.block}>
-          <Block block={entry.block} paddings={props.paddings} noCaption={props.noCaption} path={path()} />
-        </BlockEmojiCanvas>
+        <RevealVisibility keepVisible={keepVisible}>
+          <BlockEmojiCanvas block={entry.block}>
+            <Block block={entry.block} paddings={props.paddings} noCaption={props.noCaption} path={path()} />
+          </BlockEmojiCanvas>
+        </RevealVisibility>
       );
     }}</For>
   );
@@ -1382,7 +1413,7 @@ function Block(props: {
         !!orderedBlock.pFlags.reversed,
         (index) => orderedBlock.items[index].value
       )] : []);
-      const {i18n, wrapEmojiText} = useHotReloadGuard();
+      const {i18n} = useHotReloadGuard();
       const context = useContext(InstantViewContext);
       return (
         <Dynamic
@@ -1409,66 +1440,68 @@ function Block(props: {
             const orderedItem = isOrdered ? item as PageListOrderedItem : undefined;
             const path = createChildPath(() => props.path, idx);
             return (
-              <li
-                class={classNames(styles.ListItem, shouldHaveOwnNumbers() && styles.ListItemHasNumber)}
-                data-checkbox={item.pFlags?.checkbox ? 'true' : undefined}
-                value={orderedItem?.value}
-                type={getOrderedListType(orderedItem?.type)}
-                style={isOrdered ? orderedListItemStyle(orderedItem.value, orderedItem.type) : undefined}
-              >
-                {shouldHaveOwnNumbers() && (
-                  <span class={styles.ListItemNumber}>
-                    {wrapEmojiText(getOrderedListMarker(orderedBlock!, orderedItem!, orderedValues()[idx()]))}
-                    {`. `}
-                  </span>
-                )}
-                <Show when={item.pFlags?.checkbox}>
-                  <Show
-                    when={context.onChecklistToggle && props.path}
-                    fallback={
-                      <span class={styles.TaskCheckboxButton}>
-                        <StaticCheckbox class={styles.TaskCheckbox} checked={item.pFlags?.checked} />
-                      </span>
-                    }
-                  >
-                    <button
-                      type="button"
-                      class={styles.TaskCheckboxButton}
-                      role="checkbox"
-                      aria-checked={!!item.pFlags?.checked}
-                      aria-label={i18n(
-                        item.pFlags?.checked ? 'ChecklistUncheck' : 'ChecklistCheck'
-                      ).textContent || undefined}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        context.onChecklistToggle!(
-                          [...props.path!, idx()],
-                          !item.pFlags?.checked
-                        );
-                      }}
-                    >
-                      <StaticCheckbox
-                        class={styles.TaskCheckbox}
-                        checked={item.pFlags?.checked}
-                      />
-                    </button>
-                  </Show>
-                </Show>
-                <div class={styles.ListItemContent}>
-                  {item._ === 'pageListItemText' || item._ === 'pageListOrderedItemText' ? (
-                    <RichTextRenderer
-                      text={item.text}
-                      quote={path() && (() => getRichQuoteNodeId(path(), 'text'))}
-                    />
-                  ) : (
-                    <StablePageBlocks
-                      blocks={item.blocks}
-                      paddings={props.paddings + 1}
-                      path={path()}
-                    />
+              <RevealVisibility>
+                <li
+                  class={classNames(styles.ListItem, shouldHaveOwnNumbers() && styles.ListItemHasNumber)}
+                  data-checkbox={item.pFlags?.checkbox ? 'true' : undefined}
+                  value={orderedItem?.value}
+                  type={getOrderedListType(orderedItem?.type)}
+                  style={isOrdered ? orderedListItemStyle(orderedItem.value, orderedItem.type) : undefined}
+                >
+                  {shouldHaveOwnNumbers() && (
+                    <span class={styles.ListItemNumber}>
+                      <EmojiTextTsx text={getOrderedListMarker(orderedBlock!, orderedItem!, orderedValues()[idx()])} />
+                      {`. `}
+                    </span>
                   )}
-                </div>
-              </li>
+                  <Show when={item.pFlags?.checkbox}>
+                    <Show
+                      when={context.onChecklistToggle && props.path}
+                      fallback={
+                        <span class={styles.TaskCheckboxButton}>
+                          <StaticCheckbox class={styles.TaskCheckbox} checked={item.pFlags?.checked} />
+                        </span>
+                      }
+                    >
+                      <button
+                        type="button"
+                        class={styles.TaskCheckboxButton}
+                        role="checkbox"
+                        aria-checked={!!item.pFlags?.checked}
+                        aria-label={i18n(
+                          item.pFlags?.checked ? 'ChecklistUncheck' : 'ChecklistCheck'
+                        ).textContent || undefined}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          context.onChecklistToggle!(
+                            [...props.path!, idx()],
+                            !item.pFlags?.checked
+                          );
+                        }}
+                      >
+                        <StaticCheckbox
+                          class={styles.TaskCheckbox}
+                          checked={item.pFlags?.checked}
+                        />
+                      </button>
+                    </Show>
+                  </Show>
+                  <div class={styles.ListItemContent}>
+                    {item._ === 'pageListItemText' || item._ === 'pageListOrderedItemText' ? (
+                      <RichTextRenderer
+                        text={item.text}
+                        quote={path() && (() => getRichQuoteNodeId(path(), 'text'))}
+                      />
+                    ) : (
+                      <StablePageBlocks
+                        blocks={item.blocks}
+                        paddings={props.paddings + 1}
+                        path={path()}
+                      />
+                    )}
+                  </div>
+                </li>
+              </RevealVisibility>
             );
           }}</For>
         </Dynamic>

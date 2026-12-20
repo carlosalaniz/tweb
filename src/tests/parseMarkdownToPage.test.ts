@@ -1,6 +1,6 @@
 import {readFileSync} from 'fs';
 import {resolve} from 'path';
-import {PageBlock, PageListItem, PageTableCell, RichText} from '@layer';
+import {PageBlock, PageListItem, PageListOrderedItem, PageTableCell, RichText} from '@layer';
 import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
 import parseMarkdownToPage from '@lib/richTextProcessor/parseMarkdownToPage';
 import findRichText from '@lib/richTextProcessor/findRichText';
@@ -883,6 +883,360 @@ describe('regression: parseMarkdownToPage fenced code with an info string', () =
     expect(pre).toBeTruthy();
     expect(pre.language).toEqual('js');
     expect(richTextToPlain(pre.text)).toEqual('code();');
+  });
+
+  test('0-3 space indented fenced code blocks strip up to the fence indent while 4-space stays indented code', () => {
+    const page = parseMarkdownToPage('   ```bash\n   echo hi\n     nested\n   ```');
+    expect(page.blocks).toEqual([{
+      _: 'pageBlockPreformatted',
+      language: 'bash',
+      text: {_: 'textPlain', text: 'echo hi\n  nested'}
+    }]);
+
+    const fourSpaces = parseMarkdownToPage('    ```js\n    x\n    ```');
+    expect(fourSpaces.blocks).toEqual([{
+      _: 'pageBlockPreformatted',
+      language: '',
+      text: {_: 'textPlain', text: '```js\nx\n```'}
+    }]);
+
+    const inlineBackticks = parseMarkdownToPage('```x```');
+    expect(inlineBackticks.blocks).toEqual([{
+      _: 'pageBlockParagraph',
+      text: {_: 'textFixed', text: {_: 'textPlain', text: 'x'}}
+    }]);
+  });
+
+  test('indented fenced code blocks nest inside ordered and unordered list items', () => {
+    const md = [
+      '1. Open app.',
+      '2. Quit app.',
+      '3. Clear caches:',
+      '',
+      '   ```bash',
+      '   D="$(getconf DARWIN_USER_CACHE_DIR)"',
+      '   for p in DawnGraphiteCache; do rm -rf "$HOME/Library/Application Support/Web K Prod/$p"; done',
+      '   for b in org.telegram.webk.prod; do rm -rf "$D/$b/$m"; done',
+      '   ```',
+      '',
+      '4. Reopen app.'
+    ].join('\n');
+    const page = parseMarkdownToPage(md);
+    expect(page.blocks.length).toBe(1);
+    const list = page.blocks[0] as PageBlock.pageBlockOrderedList;
+    expect(list._).toBe('pageBlockOrderedList');
+    expect(list.items.length).toBe(4);
+    const item3 = list.items[2] as PageListOrderedItem.pageListOrderedItemBlocks;
+    expect(item3._).toBe('pageListOrderedItemBlocks');
+    expect(item3.num).toBe('3');
+    expect(item3.blocks.map((b) => b._)).toEqual(['pageBlockParagraph', 'pageBlockPreformatted']);
+    const pre = item3.blocks[1] as PageBlock.pageBlockPreformatted;
+    expect(pre.language).toBe('bash');
+    expect(richTextToPlain(pre.text)).toBe([
+      'D="$(getconf DARWIN_USER_CACHE_DIR)"',
+      'for p in DawnGraphiteCache; do rm -rf "$HOME/Library/Application Support/Web K Prod/$p"; done',
+      'for b in org.telegram.webk.prod; do rm -rf "$D/$b/$m"; done'
+    ].join('\n'));
+    expect(JSON.stringify(page.blocks)).not.toMatch(MATH_MARKER_RE);
+
+    const fourSpaceItem = parseMarkdownToPage('10. Run:\n\n    ```sh\n    echo "$HOME/$p"\n    ```');
+    const list10 = fourSpaceItem.blocks[0] as PageBlock.pageBlockOrderedList;
+    const item10 = list10.items[0] as PageListOrderedItem.pageListOrderedItemBlocks;
+    expect(item10._).toBe('pageListOrderedItemBlocks');
+    expect(item10.blocks[1]).toEqual({
+      _: 'pageBlockPreformatted',
+      language: 'sh',
+      text: {_: 'textPlain', text: 'echo "$HOME/$p"'}
+    });
+  });
+
+  test('code fences immediately after list markers, indented closing fences, and unclosed nested fences respect list boundaries', () => {
+    const inlineFence = parseMarkdownToPage('- ~~~js\n  log(1);\n  ~~~\n- second\n\nDone');
+    expect(inlineFence.blocks).toHaveLength(2);
+    const bulletList = inlineFence.blocks[0] as PageBlock.pageBlockList;
+    expect(bulletList._).toBe('pageBlockList');
+    expect(bulletList.items).toEqual([
+      {
+        _: 'pageListItemBlocks',
+        pFlags: {},
+        blocks: [{_: 'pageBlockPreformatted', language: 'js', text: {_: 'textPlain', text: 'log(1);'}}]
+      },
+      {_: 'pageListItemText', pFlags: {}, text: {_: 'textPlain', text: 'second'}}
+    ]);
+    expect(inlineFence.blocks[1]).toEqual({_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'Done'}});
+
+    const fourSpaceClose = parseMarkdownToPage('1. Run\n   ~~~sh\n   echo hi\n    ~~~\n2. Done');
+    const ordList = fourSpaceClose.blocks[0] as PageBlock.pageBlockOrderedList;
+    expect(ordList._).toBe('pageBlockOrderedList');
+    expect(ordList.items).toHaveLength(2);
+    expect((ordList.items[0] as PageListOrderedItem.pageListOrderedItemBlocks).blocks[1]).toEqual({
+      _: 'pageBlockPreformatted',
+      language: 'sh',
+      text: {_: 'textPlain', text: 'echo hi'}
+    });
+    expect(ordList.items[1]).toEqual({_: 'pageListOrderedItemText', pFlags: {}, num: '2', text: {_: 'textPlain', text: 'Done'}});
+
+    const unclosedNested = parseMarkdownToPage('1. Run\n   ```sh\n   echo hi\n2. Done');
+    const unclosedList = unclosedNested.blocks[0] as PageBlock.pageBlockOrderedList;
+    expect(unclosedList.items).toHaveLength(2);
+    expect((unclosedList.items[0] as PageListOrderedItem.pageListOrderedItemBlocks).blocks[1]).toEqual({
+      _: 'pageBlockPreformatted',
+      language: 'sh',
+      text: {_: 'textPlain', text: 'echo hi'}
+    });
+    expect(unclosedList.items[1]).toEqual({_: 'pageListOrderedItemText', pFlags: {}, num: '2', text: {_: 'textPlain', text: 'Done'}});
+
+    // Fence indented less than the list item's content column ends the list as a top-level fence.
+    const shallowFence = parseMarkdownToPage('1. item\n\n  ~~~js\nhello\n  ~~~\n\n## Next');
+    expect(shallowFence.blocks.map((b) => b._)).toEqual([
+      'pageBlockOrderedList',
+      'pageBlockPreformatted',
+      'pageBlockAnchor',
+      'pageBlockHeader'
+    ]);
+    expect(shallowFence.blocks[1]).toEqual({
+      _: 'pageBlockPreformatted',
+      language: 'js',
+      text: {_: 'textPlain', text: 'hello'}
+    });
+
+    // Tab-separated list marker uses four-column tab stops (column 4), matching `\tx` / `\t~~~`.
+    const tabFence = parseMarkdownToPage('-\t~~~js\n\tx\n\t~~~\n- y');
+    expect(tabFence.blocks).toHaveLength(1);
+    expect((tabFence.blocks[0] as PageBlock.pageBlockList).items).toEqual([
+      {
+        _: 'pageListItemBlocks',
+        pFlags: {},
+        blocks: [{_: 'pageBlockPreformatted', language: 'js', text: {_: 'textPlain', text: 'x'}}]
+      },
+      {_: 'pageListItemText', pFlags: {}, text: {_: 'textPlain', text: 'y'}}
+    ]);
+
+    // After a blank line, a list marker shallower than the parent's content column stays at the outer level.
+    const shallowAfterBlank = parseMarkdownToPage('1. One\n\n  2. Two\n\n3. Three');
+    expect(shallowAfterBlank.blocks).toHaveLength(3);
+    expect(shallowAfterBlank.blocks.every((b) => b._ === 'pageBlockOrderedList')).toBe(true);
+
+    // At or past the parent's content column after a blank line, it still nests inside the item.
+    const nestedAfterBlank = parseMarkdownToPage('1. One\n\n   - sub\n\n2. Two');
+    expect(nestedAfterBlank.blocks).toHaveLength(1);
+    const nestedList = nestedAfterBlank.blocks[0] as PageBlock.pageBlockOrderedList;
+    expect(nestedList.items).toHaveLength(2);
+    expect((nestedList.items[0] as PageListOrderedItem.pageListOrderedItemBlocks).blocks.map((b) => b._)).toEqual([
+      'pageBlockParagraph',
+      'pageBlockList'
+    ]);
+
+    // Different ordered-list delimiters (`.` vs `)`) stay separate lists across tight lines and blank lines.
+    const mixedDelimiters = parseMarkdownToPage('1. A\n   - child\n\n1) B');
+    expect(mixedDelimiters.blocks.map((b) => b._)).toEqual(['pageBlockOrderedList', 'pageBlockOrderedList']);
+    const mixedAcrossTightAndBlank = parseMarkdownToPage('1. A\n2) B\n   - child\n\n3. C');
+    expect(mixedAcrossTightAndBlank.blocks.map((b) => b._)).toEqual([
+      'pageBlockOrderedList',
+      'pageBlockOrderedList',
+      'pageBlockOrderedList'
+    ]);
+
+    // After a nested fence (closed or unclosed), a marker shallower than contentIndent stays outside the item.
+    const afterClosedFence = parseMarkdownToPage('1. Run\n   ~~~sh\n   echo hi\n   ~~~\n  2. Next');
+    expect(afterClosedFence.blocks.map((b) => b._)).toEqual(['pageBlockOrderedList', 'pageBlockOrderedList']);
+    const afterUnclosedFence = parseMarkdownToPage('1. Run\n   ~~~sh\n   echo hi\n\n  2. Next');
+    expect(afterUnclosedFence.blocks.map((b) => b._)).toEqual(['pageBlockOrderedList', 'pageBlockOrderedList']);
+
+    // Adjacent sublists of different marker types at the same indent stay nested inside the parent item.
+    const adjacentSublists = parseMarkdownToPage('1. A\n  - x\n  1. y\n2. B');
+    expect(adjacentSublists.blocks).toHaveLength(1);
+    const outerAdjacent = adjacentSublists.blocks[0] as PageBlock.pageBlockOrderedList;
+    expect(outerAdjacent.items).toHaveLength(2);
+    expect((outerAdjacent.items[0] as PageListOrderedItem.pageListOrderedItemBlocks).blocks.map((b) => b._)).toEqual([
+      'pageBlockParagraph',
+      'pageBlockList',
+      'pageBlockOrderedList'
+    ]);
+
+    // Five or more spaces after a list marker introduce an indented code block inside the item.
+    const fiveSpaceFence = parseMarkdownToPage('-     ~~~js\n      echo\n      ~~~');
+    expect(fiveSpaceFence.blocks).toEqual([{
+      _: 'pageBlockList',
+      items: [{
+        _: 'pageListItemBlocks',
+        pFlags: {},
+        blocks: [{_: 'pageBlockPreformatted', language: '', text: {_: 'textPlain', text: '~~~js\necho\n~~~'}}]
+      }]
+    }]);
+    const fiveSpaceEchoThenFence = parseMarkdownToPage('-     echo\n      ~~~js\n      x\n      ~~~');
+    expect(fiveSpaceEchoThenFence.blocks).toEqual([{
+      _: 'pageBlockList',
+      items: [{
+        _: 'pageListItemBlocks',
+        pFlags: {},
+        blocks: [{_: 'pageBlockPreformatted', language: '', text: {_: 'textPlain', text: 'echo\n~~~js\nx\n~~~'}}]
+      }]
+    }]);
+
+    // A fence inside a nested list enforces the outer boundary on dedent while keeping same-indent sibling sublists nested.
+    const nestedListWithClosedFence = parseMarkdownToPage('1. A\n   - ~~~js\n     x\n     ~~~\n  2. B');
+    expect(nestedListWithClosedFence.blocks.map((b) => b._)).toEqual(['pageBlockOrderedList', 'pageBlockOrderedList']);
+    const nestedListWithUnclosedFence = parseMarkdownToPage('1. A\n   - ~~~js\n     x\n  2. B');
+    expect(nestedListWithUnclosedFence.blocks.map((b) => b._)).toEqual(['pageBlockOrderedList', 'pageBlockOrderedList']);
+    const adjacentSublistAfterNestedFence = parseMarkdownToPage('1. A\n  - ~~~js\n    x\n    ~~~\n  1. y\n2. B');
+    expect(adjacentSublistAfterNestedFence.blocks).toHaveLength(1);
+    const outerAfterFence = adjacentSublistAfterNestedFence.blocks[0] as PageBlock.pageBlockOrderedList;
+    expect(outerAfterFence.items).toHaveLength(2);
+    expect((outerAfterFence.items[0] as PageListOrderedItem.pageListOrderedItemBlocks).blocks.map((b) => b._)).toEqual([
+      'pageBlockParagraph',
+      'pageBlockList',
+      'pageBlockOrderedList'
+    ]);
+  });
+});
+
+describe('regression: inlineMarkdownToRichText inline LaTeX and code spans', () => {
+  test('backtick code spans are never parsed as LaTeX', () => {
+    const samples = [
+      'Run `rm -rf "$HOME/Library/Application Support/Web K Prod/$p"` here.',
+      'Run `echo "$a$"` and ``$b$`` here.'
+    ];
+    for(const sample of samples) {
+      const rt = inlineMarkdownToRichText(sample);
+      expect(decodeFirstInlineMath(rt)).toBeUndefined();
+      expect(richTextToPlain(rt)).not.toMatch(MATH_MARKER_RE);
+    }
+    expect(inlineMarkdownToRichText('`$a$`')).toEqual({
+      _: 'textFixed',
+      text: {_: 'textPlain', text: '$a$'}
+    });
+    expect(inlineMarkdownToRichText('<mark>`code`</mark>')).toEqual({
+      _: 'textMarked',
+      text: {_: 'textFixed', text: {_: 'textPlain', text: 'code'}}
+    });
+    expect(inlineMarkdownToRichText('<sub>`x`</sub> and <sup>`y`</sup>')).toEqual({
+      _: 'textConcat',
+      texts: [
+        {_: 'textSubscript', text: {_: 'textFixed', text: {_: 'textPlain', text: 'x'}}},
+        {_: 'textPlain', text: ' and '},
+        {_: 'textSuperscript', text: {_: 'textFixed', text: {_: 'textPlain', text: 'y'}}}
+      ]
+    });
+    expect(inlineMarkdownToRichText('[one](https://example.com/`one`)')).toEqual({
+      _: 'textUrl',
+      url: 'https://example.com/`one`',
+      webpage_id: 0,
+      text: {_: 'textPlain', text: 'one'}
+    });
+    expect(inlineMarkdownToRichText('[a](https://one.test/a`) and [b](https://two.test/b`)')).toEqual({
+      _: 'textConcat',
+      texts: [
+        {_: 'textUrl', url: 'https://one.test/a`', webpage_id: 0, text: {_: 'textPlain', text: 'a'}},
+        {_: 'textPlain', text: ' and '},
+        {_: 'textUrl', url: 'https://two.test/b`', webpage_id: 0, text: {_: 'textPlain', text: 'b'}}
+      ]
+    });
+    const backtickDestBeforeCode = inlineMarkdownToRichText('[Func](Func`1.md). For $x>0$ run `echo $a$`.') as RichText.textConcat;
+    expect(findNode(backtickDestBeforeCode, 'textUrl')).toEqual({
+      _: 'textUrl',
+      url: 'Func`1.md',
+      webpage_id: 0,
+      text: {_: 'textPlain', text: 'Func'}
+    });
+    expect(decodeFirstInlineMath(backtickDestBeforeCode)).toBe('x>0');
+    expect(findNode(backtickDestBeforeCode, 'textFixed')).toEqual({
+      _: 'textFixed',
+      text: {_: 'textPlain', text: 'echo $a$'}
+    });
+    const twoLinksWithMath = inlineMarkdownToRichText('[a](https://one.test/a`) and $x$ and [b](https://two.test/b`)') as RichText.textConcat;
+    expect(twoLinksWithMath.texts.filter((t) => t._ === 'textUrl')).toHaveLength(2);
+    expect(decodeFirstInlineMath(twoLinksWithMath)).toBe('x');
+
+    const labelBacktickBeforeUrlBacktick = inlineMarkdownToRichText('[List`1](List.md) for $x$ and [T](T`1.md)') as RichText.textConcat;
+    expect(labelBacktickBeforeUrlBacktick.texts.filter((t) => t._ === 'textUrl')).toHaveLength(2);
+    expect(decodeFirstInlineMath(labelBacktickBeforeUrlBacktick)).toBe('x');
+
+    const labelBacktickBeforeCode = inlineMarkdownToRichText('[List`1](List.md) for $x$ run `echo $a$`.') as RichText.textConcat;
+    expect(findNode(labelBacktickBeforeCode, 'textUrl')).toEqual({
+      _: 'textUrl',
+      url: 'List.md',
+      webpage_id: 0,
+      text: {_: 'textPlain', text: 'List`1'}
+    });
+    expect(decodeFirstInlineMath(labelBacktickBeforeCode)).toBe('x');
+    expect(findNode(labelBacktickBeforeCode, 'textFixed')).toEqual({
+      _: 'textFixed',
+      text: {_: 'textPlain', text: 'echo $a$'}
+    });
+
+    const codeInsideLinkLabel = inlineMarkdownToRichText('[`echo $a$`](List.md) for $x$') as RichText.textConcat;
+    expect(findNode(codeInsideLinkLabel, 'textFixed')).toEqual({
+      _: 'textFixed',
+      text: {_: 'textPlain', text: 'echo $a$'}
+    });
+    expect(decodeFirstInlineMath(codeInsideLinkLabel)).toBe('x');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('`a\\` and $x$ [l](u)'))).toBe('x');
+    expect(inlineMarkdownToRichText('$`E=mc^2`$')).toEqual({
+      _: 'textPlain',
+      text: '$`E=mc^2`$'
+    });
+
+    // Reference links and footnotes whose identifiers contain backticks keep resolving.
+    const backtickRefPage = parseMarkdownToPage('Call [function][`get()`].[^`k`]\n\n[`get()`]: https://example.com\n[^`k`]: First note.');
+    const refPara = backtickRefPage.blocks[0] as PageBlock.pageBlockParagraph;
+    expect(findNode(refPara.text, 'textUrl')).toEqual({
+      _: 'textUrl',
+      url: 'https://example.com',
+      webpage_id: 0,
+      text: {_: 'textPlain', text: 'function'}
+    });
+    expect(JSON.stringify(refPara.text)).toMatch(/textAnchor[\s\S]*?"url":"#fn-1"/);
+  });
+
+  test('valid inline LaTeX still encodes outside code spans', () => {
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('($x$) and `$y$`'))).toBe('x');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('$x$-axis'))).toBe('x');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('the $n$th term'))).toBe('n');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('$\\sqrt{2}$cm'))).toBe('\\sqrt{2}');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('H$_2$O'))).toBe('_2');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('20 m$^2$'))).toBe('^2');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('90$^\\circ$C'))).toBe('^\\circ');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('50$\\mu$m'))).toBe('\\mu');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('5$\\pm$0.1'))).toBe('\\pm');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('$\\approx$42'))).toBe('\\approx');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('A $2\\times$2 matrix'))).toBe('2\\times');
+    const sci = richTextToPlain(inlineMarkdownToRichText('3$\\times$10$^{-3}$'));
+    MATH_MARKER_RE.lastIndex = 0;
+    expect([...sci.matchAll(MATH_MARKER_RE)].map((m) => decodeInlineMath(m[1]))).toEqual(['\\times', '^{-3}']);
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('$\\mathcal{F}[f](\\omega)$'))).toBe('\\mathcal{F}[f](\\omega)');
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('$[x^n](1+x)^m$'))).toBe('[x^n](1+x)^m');
+    expect(findNode(inlineMarkdownToRichText('$\\mathcal{F}[f](\\omega)$'), 'textUrl')).toBeUndefined();
+    expect(decodeFirstInlineMath(inlineMarkdownToRichText('\\`not code\\` $a+b$'))).toBe('a+b');
+
+    const tickets = inlineMarkdownToRichText('Tickets $5-$10 [info](https://example.org) ($\\approx 9$)') as RichText.textConcat;
+    expect(findNode(tickets, 'textUrl')).toEqual({
+      _: 'textUrl',
+      url: 'https://example.org',
+      webpage_id: 0,
+      text: {_: 'textPlain', text: 'info'}
+    });
+
+    const emphasized = inlineMarkdownToRichText('_See $x_1$_') as RichText.textItalic;
+    expect(emphasized._).toBe('textItalic');
+    expect(decodeFirstInlineMath(emphasized)).toBe('x_1');
+    const italicFormula = inlineMarkdownToRichText('_$x_1$_') as RichText.textItalic;
+    expect(italicFormula._).toBe('textItalic');
+    expect(decodeFirstInlineMath(italicFormula)).toBe('x_1');
+    const boldFormula = inlineMarkdownToRichText('__See $x_1$__') as RichText.textBold;
+    expect(boldFormula._).toBe('textBold');
+    expect(decodeFirstInlineMath(boldFormula)).toBe('x_1');
+
+    const two = richTextToPlain(inlineMarkdownToRichText('$a$+$b$'));
+    MATH_MARKER_RE.lastIndex = 0;
+    expect([...two.matchAll(MATH_MARKER_RE)].map((m) => decodeInlineMath(m[1]))).toEqual(['a', 'b']);
+
+    // Distinct unmatched backtick run lengths stay linear when `$` is present.
+    const distinctRuns = Array.from({length: 600}, (_, n) => '`'.repeat(n + 1)).join(' ') + ' $x$';
+    const started = performance.now();
+    const linearRt = inlineMarkdownToRichText(distinctRuns);
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(decodeFirstInlineMath(linearRt)).toBe('x');
   });
 });
 
