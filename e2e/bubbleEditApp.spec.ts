@@ -1,5 +1,6 @@
 import {expect, Page, test} from '@playwright/test';
 import {PNG} from 'pngjs';
+import {trackLayerTree} from './performance.helpers';
 import {openSavedMessages as openSavedMessagesOf, sendSavedText} from './savedMessages.helpers';
 
 /*
@@ -308,12 +309,9 @@ test.describe('a message edited where it stands', () => {
 
       expect(different / (cut.data.length / 4), `the same pixels (${different} differ)`).toBeLessThan(.002);
 
-      const cdp = await page.context().newCDPSession(page);
-      let tree: unknown[] = [];
-      cdp.on('LayerTree.layerTreeDidChange', (event: {layers?: unknown[]}) => event.layers && (tree = event.layers));
-      await cdp.send('LayerTree.enable');
+      const layerTree = await trackLayerTree(page);
       const countLayers = async() => {
-        tree = [];
+        layerTree.clear();
         await page.evaluate(async() => {
           const probe = document.createElement('div');
           probe.style.cssText = 'position: fixed; width: 1px; height: 1px; will-change: transform; top: 0; left: 0';
@@ -323,7 +321,7 @@ test.describe('a message edited where it stands', () => {
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         });
         await page.waitForTimeout(300);
-        return tree.length;
+        return layerTree.getLayers().length;
       };
       const held = await page.evaluate(() => {
         const bubbles = Array.from(document.querySelectorAll('#column-center .bubbles-inner .bubble.is-gradient-joined'));
@@ -337,7 +335,7 @@ test.describe('a message edited where it stands', () => {
       });
       await frames(3);
       const cutLayers = await countLayers();
-      await cdp.detach();
+      await layerTree.detach();
       expect(held).toBeGreaterThan(0);
       expect(ownLayers - cutLayers, `no layer for each bubble (${cutLayers} vs ${ownLayers} with their own pieces)`).toBeGreaterThanOrEqual(Math.min(held, now.inSight));
 

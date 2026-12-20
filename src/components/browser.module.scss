@@ -2,6 +2,7 @@
 @use "../scss/variables" as *;
 
 $transition: .2s var(--transition-standard-easing);
+$header-height: 3rem;
 $tab-icon-size: 1.6875rem;
 
 @property --browser-icon-cutout {
@@ -11,15 +12,31 @@ $tab-icon-size: 1.6875rem;
 }
 
 .Browser {
+  --browser-backdrop-filter: var(--blur-off, blur(20px));
   position: fixed;
   width: 480px;
   height: 688px;
   border-radius: $border-radius-big;
   z-index: 4;
-  backdrop-filter: var(--blur-off, blur(20px));
-  background-color: rgba(var(--body-background-color-rgb), .65);
   box-shadow: 0px 0px 16px 0px rgba(0, 0, 0, .15);
   overflow: hidden;
+
+  // Keep backdrop-filter off the panel itself: wrapping the opaque body and nested
+  // PDF iframes/canvases in a full-panel BackdropFilter render pass causes Chromium on
+  // macOS to drop the whole panel or Metal tiles for a frame during compositor commits.
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: calc(#{$header-height} + #{$border-radius-big});
+    max-height: 100%;
+    border-top-left-radius: inherit;
+    border-top-right-radius: inherit;
+    backdrop-filter: var(--browser-backdrop-filter);
+    background-color: rgba(var(--body-background-color-rgb), .65);
+    pointer-events: none;
+  }
 
   @include animation-level-global(2) {
     transition: width $transition, height $transition;
@@ -29,7 +46,7 @@ $tab-icon-size: 1.6875rem;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    height: 3rem;
+    height: $header-height;
     width: 100%;
     padding-inline: .5625rem .8125rem;
     position: relative;
@@ -278,6 +295,8 @@ $tab-icon-size: 1.6875rem;
     border-top-right-radius: $border-radius-big;
     overflow: hidden;
     position: relative;
+    min-width: 100%;
+    min-height: calc(100% - #{$header-height});
     box-shadow: 0px 0px 5px rgba(0, 0, 0, .08);
   }
 
@@ -321,7 +340,7 @@ $tab-icon-size: 1.6875rem;
 
   &.collapsed {
     width: 328px !important;
-    height: 3rem !important;
+    height: $header-height !important;
   }
 
   &.collapsed &HeaderSelector,

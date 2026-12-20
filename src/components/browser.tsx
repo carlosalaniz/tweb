@@ -24,7 +24,7 @@ import contextMenuController from '@helpers/contextMenuController';
 import positionMenu, {getMenuPointUnder} from '@helpers/positionMenu';
 import copy from '@helpers/object/copy';
 import {filterButtonMenuItems} from '@components/buttonMenuToggle';
-import Animated from '@helpers/solid/animations';
+import Animated, {SimpleAnimation} from '@helpers/solid/animations';
 import WebApp, {WebAppLaunchOptions} from '@components/webApp';
 import deferredPromise from '@helpers/cancellablePromise';
 import documentFragmentToNodes from '@helpers/dom/documentFragmentToNodes';
@@ -588,6 +588,13 @@ function getDocumentState(): MovableState {
   };
 }
 
+// While fading, opacity < 1 makes .Browser a backdrop root so ::before cannot blur behind it;
+// carrying the filter on .Browser only for the fade preserves the header blur and drops it at rest.
+const BROWSER_FADE_KEYFRAMES: Keyframe[] = [
+  {opacity: 0, backdropFilter: 'var(--browser-backdrop-filter)'},
+  {opacity: 1, backdropFilter: 'var(--browser-backdrop-filter)'}
+];
+
 const BrowserContext = createContext<BrowserContextValue>();
 function Browser(props: {
   onExit: () => void
@@ -852,9 +859,9 @@ function Browser(props: {
   );
 
   const animated = (
-    <Animated type="cross-fade" mode="add-remove" appear>
+    <SimpleAnimation keyframes={BROWSER_FADE_KEYFRAMES} mode="add-remove" appear>
       {!state.destroyed && main}
-    </Animated>
+    </SimpleAnimation>
   );
 
   const child = resolveFirst(() => animated);
