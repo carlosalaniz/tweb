@@ -1,16 +1,20 @@
 export type IntersectionTarget = Element;
 export type IntersectionCallback = (entry: IntersectionObserverEntry) => void;
 
+const DEFAULT_FREEZE_KEY = Symbol('default');
+
 export default class SuperIntersectionObserver {
   private observing: Map<IntersectionTarget, Set<IntersectionCallback>>;
   private observingQueue: SuperIntersectionObserver['observing'];
   private observer: IntersectionObserver;
   private freezedObservingNew: boolean;
+  private freezeKeys: Set<symbol>;
 
   constructor(init?: IntersectionObserverInit) {
     this.observing = new Map();
     this.observingQueue = new Map();
     this.freezedObservingNew = false;
+    this.freezeKeys = new Set();
 
     this.observer = new IntersectionObserver((entries) => {
       const observing = this.observing;
@@ -40,15 +44,22 @@ export default class SuperIntersectionObserver {
     this.observer.disconnect();
   }
 
-  public toggleObservingNew(value: boolean) {
-    if(this.freezedObservingNew === value) {
+  public toggleObservingNew(value: boolean, key = DEFAULT_FREEZE_KEY) {
+    if(value) {
+      this.freezeKeys.add(key);
+    } else {
+      this.freezeKeys.delete(key);
+    }
+
+    const next = this.freezeKeys.size > 0;
+    if(this.freezedObservingNew === next) {
       return;
     }
 
-    this.freezedObservingNew = value;
+    this.freezedObservingNew = next;
 
     const queue = this.observingQueue;
-    if(!value && queue.size) {
+    if(!next && queue.size) {
       for(const [target, callbacks] of queue) {
         for(const callback of callbacks) {
           this.observe(target, callback);

@@ -273,6 +273,10 @@ export class ScrollableBase {
     return this.getDistanceToEnd() <= 1;
   }
 
+  get isDraggingThumb() {
+    return !!this.thumb?.classList.contains('is-focused');
+  }
+
   get scrollPosition() {
     return this.container[this.scrollPositionProperty];
   }

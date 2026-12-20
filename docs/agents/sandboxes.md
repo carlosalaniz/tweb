@@ -218,7 +218,10 @@ a voice message's text — a change of a new kind is a new axis or option there)
 and showing one hands the chat the events the worker would hand it for that
 change, in that tab only (`dispatchEventSingle`): nothing reaches Telegram.
 Stream has a bot's answer come in pieces at the chat's end the same way, and go
-when pressed again. After every
+when pressed again. Skeleton previews the chat loading skeleton (Overlay, Above
+cached message, and Top pagination, with variant, bubbleless overrides, and a
+Transition replay into `animateAsLadder`) over the open chat without network
+traffic. After every
 change it says whether the chat changed the bubble in place or rendered it
 anew, and for what. Shuffle and Auto go through the ticked axes, Back returns
 to the state before (Space on a focused button repeats it); the animation

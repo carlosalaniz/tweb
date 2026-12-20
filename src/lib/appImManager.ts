@@ -3002,6 +3002,7 @@ export class AppImManager extends EventListenerBase<{
 
     tab.classList.add('active');
     this.prevTab = tab;
+    chat.bubbles?.updateLoadingSkeletonLayout?.();
   }
 
   /**

@@ -15,7 +15,13 @@ import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
 import {clearHistoryDaysWithConfirmation} from '@components/clearHistory';
 import showStickersPopup from '@components/popups/stickers';
-import ProgressivePreloader from '@components/preloader';
+import ChatLoadingSkeleton, {
+  ChatSkeletonOptions,
+  ChatSkeletonVariant,
+  measureAboveAnchorBottomPadding,
+  SKELETON_OVERLAY_PADDING
+} from '@components/chat/loadingSkeleton';
+import applyWithoutTransition from '@helpers/dom/applyWithoutTransition';
 import Scrollable, {SliceSides} from '@components/scrollable';
 import StickyIntersector from '@components/stickyIntersector';
 import animationIntersector from '@components/animationIntersector';
@@ -931,7 +937,7 @@ export default class ChatBubbles {
 
   private bubbleGroups: BubbleGroups;
 
-  private preloader: ProgressivePreloader = null;
+  private loadingSkeleton: ChatLoadingSkeleton = null;
 
   private messagesQueueOnRenderAdditional: () => void = null;
 
@@ -966,6 +972,8 @@ export default class ChatBubbles {
   private ladderAppearance: CancellablePromise<void>;
   private resolveLadderAnimation: () => Promise<any>;
   private ladderMountedIn: Promise<void>;
+  private finishActiveLadder: () => void;
+  private onLadderGroupsMounted: () => void;
   private emptyPlaceholderBubble: HTMLElement;
 
   private viewsMids: Set<FullMid> = new Set();
@@ -1093,7 +1101,10 @@ export default class ChatBubbles {
 
     this.saveReflowScrollDebounced = afterQuietPeriod(this.saveReflowScroll, 200);
     this.disposeDirectionEffect = createRoot((dispose) => {
-      createEffect(on(I18n.isRTL, this.placeBubbleTimesAnew, {defer: true}));
+      createEffect(on(I18n.isRTL, () => {
+        this.placeBubbleTimesAnew();
+        this.loadingSkeleton?.updateLayout();
+      }, {defer: true}));
       return dispose;
     });
     // snapshot the scroll before the window flips (the DOM is still at the old size), then re-pin once it has settled
@@ -1132,9 +1143,27 @@ export default class ChatBubbles {
       process: (...args) => this.processBatch(...args),
       possibleError: PEER_CHANGED_ERROR
     });
-    this.preloader = new ProgressivePreloader({
-      cancelable: false
-    });
+    this.loadingSkeleton = new ChatLoadingSkeleton(
+      this.chat.isPreview ? undefined : this.chat.appImManager?.appChatBackground
+    );
+    if(!this.chat.isPreview && this.chat.appImManager) {
+      const onNavTransformEnd = (e: TransitionEvent) => {
+        if(e.target === e.currentTarget && e.propertyName === 'transform') {
+          this.loadingSkeleton?.updateLayout();
+        }
+      };
+      if(this.chat.container) {
+        this.listenerSetter.add(this.chat.container)('transitionend', onNavTransformEnd);
+      }
+      if(this.chat.appImManager.columnEl) {
+        this.listenerSetter.add(this.chat.appImManager.columnEl)('transitionend', onNavTransformEnd);
+      }
+      if(typeof this.chat.appImManager.addEventListener === 'function') {
+        this.listenerSetter.add(this.chat.appImManager)('tab_changing', () => {
+          this.loadingSkeleton?.updateLayout();
+        });
+      }
+    }
     this.lazyLoadQueue = new LazyLoadQueue(undefined, true);
     this.lazyLoadQueue.queueId = ++queueId;
 
@@ -1758,6 +1787,7 @@ export default class ChatBubbles {
       if(middleware?.()) {
         this.lazyLoadQueue.unlockAndRefresh();
       }
+      this.loadingSkeleton?.updateLayout();
 
       middleware = null;
     }, this.listenerSetter);
@@ -6132,6 +6162,8 @@ export default class ChatBubbles {
     this.sendFlights.abortAll();
     dropReactionFlights(this.scrollable.container);
     this.gradientUnion.destroy();
+    this.finishActiveLadder?.();
+    this.loadingSkeleton?.destroy();
 
     this.destroyScrollable();
 
@@ -6163,6 +6195,7 @@ export default class ChatBubbles {
     const bottom = this.chat.chatPaddingBottom[0]();
     this.stickyIntersector?.setRootMargin(`-${top}px 0px -${bottom}px 0px`);
     this.separatorIntersectorRoot?.setTopOffset(top);
+    this.loadingSkeleton?.updateLayout();
   };
 
   public updateGoDownVisibility() {
@@ -6215,7 +6248,11 @@ export default class ChatBubbles {
     this.renderNewPromises.clear();
     this.changedMids.clear();
 
+    this.finishActiveLadder?.();
+    this.loadingSkeleton?.hideTopPagination(!bubblesToo);
+
     if(bubblesToo) {
+      this.loadingSkeleton?.hide(false);
       this.scrollable.replaceChildren(this.paddingTop, this.paddingBottom);
       this.chatInner.replaceChildren();
       this.cleanupPlaceholders();
@@ -6372,7 +6409,6 @@ export default class ChatBubbles {
 
     if(!peerId) {
       this.cleanup(true);
-      this.preloader.detach();
       return null;
     }
 
@@ -6769,12 +6805,14 @@ export default class ChatBubbles {
     const {promise, cached} = result;
     if(cached) prepareCachedPeerChange?.();
 
-    if(!cached && !samePeer) {
-      (await m(this.chat.prepareFinishPeerChange(finishPeerChangeOptions, true)))?.();
-      // flip the staging-slot wallpaper in the same sync block as clearing the old bubbles, or the bg swap can paint a frame ahead of them
-      this.chat.revealPreparedBackground();
+    if(!cached && (!samePeer || !this.scrollable.container?.querySelector('.bubbles-inner'))) {
+      if(!samePeer) {
+        (await m(this.chat.prepareFinishPeerChange(finishPeerChangeOptions, true)))?.();
+        // flip the staging-slot wallpaper in the same sync block as clearing the old bubbles, or the bg swap can paint a frame ahead of them
+        this.chat.revealPreparedBackground();
+      }
       this.scrollable.replaceChildren(this.paddingTop, this.paddingBottom);
-      this.preloader.attach(this.container);
+      this.showOverlaySkeleton(() => this.chat.chatPaddingBottom[0]() + SKELETON_OVERLAY_PADDING);
     }
 
     animationIntersector.lockGroup(this.chat.animationGroup);
@@ -6792,7 +6830,7 @@ export default class ChatBubbles {
         log.warn('finished peer change');
       }
 
-      this.preloader.detach();
+      this.loadingSkeleton?.hide();
       this.startHeldLadder();
       this.setPeerCached = undefined;
 
@@ -6905,6 +6943,10 @@ export default class ChatBubbles {
 
       this.onRenderScrollSet();
 
+      if(result.hasPendingHistory && !scrollable.loadedAll.top && !this.chat.isRestricted) {
+        this.showAboveMessagesSkeleton(result.waitPromise);
+      }
+
       this.onScroll();
       void this.loadEphemeralHistory();
 
@@ -6973,14 +7015,103 @@ export default class ChatBubbles {
     }).catch((err) => {
       dropOpeningReadMaxId();
       log.error('setPeer promise error:', err);
-      if(!middleware()) {
-        this.preloader.detach();
+      if(middleware()) {
+        this.loadingSkeleton?.hide();
       }
 
       throw err;
     });
 
     return {cached, promise: setPeerPromise};
+  }
+
+  public updateLoadingSkeletonLayout() {
+    this.loadingSkeleton?.updateLayout();
+  }
+
+  public getLoadingSkeletonOptions(bubblelessOverride?: boolean): ChatSkeletonOptions {
+    const {isBroadcast, isLikeGroup, isBubbleless, type, peerId, threadId} = this.chat;
+    const bubbleless = bubblelessOverride ?? !!isBubbleless;
+    const isSavedThread = type === ChatType.Saved && !!threadId;
+    let variant: ChatSkeletonVariant;
+    if(isBroadcast) {
+      variant = 'channel';
+    } else if(isSavedThread) {
+      variant = threadId === peerId ? 'outgoing' : 'group';
+    } else if(peerId === rootScope.myId) {
+      variant = 'dm';
+    } else if(isLikeGroup) {
+      variant = 'group';
+    } else {
+      variant = 'dm';
+    }
+
+    const hasAvatar = isLikeGroup || isVerificationBot(peerId) || this.hasBubblelessPeerAvatars(bubbleless);
+    return {
+      variant,
+      hasAvatar: variant === 'outgoing' || isSavedThread ? false : hasAvatar,
+      bubbleless
+    };
+  }
+
+  private showOverlaySkeleton(getBottomPadding: () => number) {
+    this.loadingSkeleton?.show(
+      this.container,
+      this.scrollable.container,
+      {
+        ...this.getLoadingSkeletonOptions(),
+        getTopPadding: () => this.chat.chatPaddingTop[0]() + SKELETON_OVERLAY_PADDING,
+        getBottomPadding
+      },
+      this.scrollable.container
+    );
+  }
+
+  private showAboveMessagesSkeleton(waitPromise: Promise<any>) {
+    const mountedChatInner = this.chatInner;
+    let settled = false;
+    // Tie teardown to the mounted history list rather than `setPeerTempId` so a fast-path
+    // re-select or in-view jump on the same chat does not orphan the partial skeleton.
+    const onDone = () => {
+      settled = true;
+      if(this.chatInner === mountedChatInner) {
+        this.loadingSkeleton?.hide();
+      }
+    };
+    waitPromise.then(onDone, onDone);
+
+    const measureBottomPadding = () => measureAboveAnchorBottomPadding(
+      this.container,
+      mountedChatInner.querySelector<HTMLElement>('.bubbles-date-group'),
+      this.chat.chatPaddingTop[0](),
+      this.chat.chatPaddingBottom[0]()
+    );
+
+    let initialBottom = -1;
+    sequentialDom.measure(() => {
+      if(settled || this.chatInner !== mountedChatInner || this.scrollable.loadedAll.top) {
+        return;
+      }
+
+      initialBottom = measureBottomPadding();
+    });
+    sequentialDom.mutate(() => {
+      if(initialBottom < 0 || settled || this.chatInner !== mountedChatInner || this.scrollable.loadedAll.top) {
+        return;
+      }
+
+      let cachedInitial: number | undefined = initialBottom;
+      this.showOverlaySkeleton(() => {
+        if(cachedInitial !== undefined) {
+          const value = cachedInitial;
+          cachedInitial = undefined;
+          return value;
+        }
+
+        const next = measureBottomPadding();
+        return next < 0 ? this.container.clientHeight : next;
+      });
+    });
   }
 
   public playMediaWithTimestampAndMid({
@@ -7301,13 +7432,31 @@ export default class ChatBubbles {
     });
 
     this.bubbleGroups.mountUnmountGroups(groups);
+    if(this.onLadderGroupsMounted) {
+      const cb = this.onLadderGroupsMounted;
+      this.onLadderGroupsMounted = undefined;
+      cb();
+    }
     if(this.chat.selection.isSelecting) {
       this.chat.selection.refreshSelectionGroup();
     }
 
     this.updatePlaceholderPosition?.();
 
+    if(reverse && changedTop && this.loadingSkeleton?.hasTopPagination) {
+      this.loadingSkeleton.hideTopPagination(false);
+    }
+
     restoreScroll?.();
+    if(this.loadingSkeleton?.isVisible) {
+      if(reverse && changedTop && this.chatInner.isConnected) {
+        // Start the crossfade once the visible partial-history batch mounts instead of recalculating
+        // bottomPadding against the prepended messages (which would snap `surface.hidden = true`).
+        this.loadingSkeleton.hide();
+      } else {
+        this.loadingSkeleton.updateLayout();
+      }
+    }
     this.showBubbleTransition(replacementTransition);
     if(replacedSources.length) {
       (this.bubbleTransitionPromise || Promise.resolve()).then(() => {
@@ -12967,7 +13116,7 @@ export default class ChatBubbles {
   private onRenderScrollSet(state?: {scrollHeight: number, clientHeight: number}) {
     const className = 'has-sticky-dates';
     if(!this.container.classList.contains(className)) {
-      const isLoading = !this.preloader.detached;
+      const isLoading = !!this.loadingSkeleton?.isVisible;
 
       if(isLoading ||
         (
@@ -13134,7 +13283,55 @@ export default class ChatBubbles {
     }
   }
 
-  private async animateAsLadder(additionalFullMid: FullMid, additionalFullMids: FullMid[], isAdditionalRender: boolean, backLimit: number, maxId: FullMid) {
+  private getLadderDateContents(excludeGroup?: Element | null, visibleBounds?: {top: number, bottom: number}) {
+    const selector = visibleBounds ?
+      (this.container?.classList.contains('has-sticky-dates') ?
+        ':scope > .bubble.is-date:not(.is-fake) > .bubble-content' :
+        ':scope > .bubble.is-date.is-fake > .bubble-content') :
+      ':scope > .bubble.is-date > .bubble-content';
+    const contents: HTMLElement[] = [];
+    for(const group of Array.from(this.chatInner.children)) {
+      if(excludeGroup && group === excludeGroup) {
+        break;
+      }
+      const dateContents = group.querySelectorAll<HTMLElement>(selector);
+      for(const content of dateContents) {
+        if(visibleBounds) {
+          const rect = content.getBoundingClientRect();
+          if(rect.bottom <= visibleBounds.top || rect.top >= visibleBounds.bottom) {
+            continue;
+          }
+        }
+        contents.push(content);
+      }
+    }
+    return contents.reverse();
+  }
+
+  public playLadderAppearance(anchorFullMid?: FullMid, isAdditionalRender = false) {
+    if(!liteMode.isAvailable('motion')) {
+      return;
+    }
+
+    const additionalFullMids = isAdditionalRender && anchorFullMid ? [anchorFullMid] : [];
+    return this.animateAsLadder(
+      anchorFullMid,
+      additionalFullMids,
+      isAdditionalRender,
+      0,
+      EMPTY_FULL_MID,
+      true
+    );
+  }
+
+  private async animateAsLadder(
+    additionalFullMid: FullMid,
+    additionalFullMids: FullMid[],
+    isAdditionalRender: boolean,
+    backLimit: number,
+    maxId: FullMid,
+    primeMounted = false
+  ) {
     const log = this.log.bindPrefix('ladder');
     const {setPeerPromise} = this.chat;
     if(setPeerPromise && setPeerPromise !== this.ladderMountedIn && !this.resolveLadderAnimation) {
@@ -13144,8 +13341,10 @@ export default class ChatBubbles {
       return;
     }
 
+    this.finishActiveLadder?.();
+
     const appearance = this.ladderAppearance;
-    const fullMids = this.getRenderedHistory('desc');
+    let fullMids = this.getRenderedHistory('desc');
 
     if(!fullMids.length) {
       log.warn('no bubbles');
@@ -13153,47 +13352,112 @@ export default class ChatBubbles {
       return;
     }
 
-    let sortedFullMids = fullMids.slice();
-
-    if(isAdditionalRender && additionalFullMids.length) {
-      sortedFullMids = sortedFullMids.filter((fullMid) => !additionalFullMids.includes(fullMid));
-    }
-
-    let targetMid: FullMid;
-    if(backLimit) {
-      targetMid = maxId || sortedFullMids[0];
-    } else {
-      if(additionalFullMid) {
-        targetMid = additionalFullMid;
-      } else {
-        targetMid = sortedFullMids[0];
+    let visibleBounds: {top: number, bottom: number};
+    if(primeMounted) {
+      const view = this.scrollable?.container?.getBoundingClientRect();
+      if(view && view.height > 0) {
+        visibleBounds = {top: view.top, bottom: view.bottom};
+        const visibleMids = fullMids.filter((fullMid) => {
+          const rect = this.getBubble(fullMid)?.getBoundingClientRect();
+          return !!rect && rect.bottom > view.top && rect.top < view.bottom;
+        });
+        if(visibleMids.length) {
+          fullMids = visibleMids;
+        }
       }
     }
 
-    const topIds = sortedFullMids.slice(sortedFullMids.findIndex((mid) => targetMid > mid));
-    const middleIds = isAdditionalRender ? [] : [targetMid];
-    const bottomIds = isAdditionalRender ? [] : sortedFullMids.slice(0, sortedFullMids.findIndex((mid) => targetMid >= mid)).reverse();
+    const excluded = isAdditionalRender && additionalFullMids.length ? new Set(additionalFullMids) : undefined;
+    let targetMid: FullMid;
+    if(backLimit) {
+      targetMid = maxId || fullMids[0];
+    } else if(additionalFullMid) {
+      targetMid = additionalFullMid;
+    } else {
+      targetMid = fullMids[0];
+    }
+
+    // Prefer an exact rendered match (migrated groups can mix peer IDs in timeline order),
+    // falling back to a numeric partition for non-primary album jumps or local placeholders.
+    let splitIdx = fullMids.indexOf(targetMid);
+    if(splitIdx === -1) {
+      const targetParts = splitFullMid(targetMid);
+      splitIdx = fullMids.findIndex((mid) => {
+        const parts = splitFullMid(mid);
+        return parts.peerId === targetParts.peerId ? parts.mid <= targetParts.mid : targetMid >= mid;
+      });
+    }
+    const hasTargetBubble = !isAdditionalRender && !!this.getBubble(targetMid);
+    let topIds: FullMid[];
+    let middleIds: FullMid[];
+    let bottomIds: FullMid[];
+    if(splitIdx === -1) {
+      topIds = [];
+      middleIds = hasTargetBubble ? [targetMid] : [];
+      bottomIds = isAdditionalRender ? [] : fullMids.slice().reverse();
+    } else if(fullMids[splitIdx] === targetMid) {
+      topIds = fullMids.slice(splitIdx + 1);
+      middleIds = isAdditionalRender ? [] : [targetMid];
+      bottomIds = isAdditionalRender ? [] : fullMids.slice(0, splitIdx).reverse();
+    } else if(hasTargetBubble) {
+      topIds = fullMids.slice(splitIdx);
+      middleIds = [targetMid];
+      bottomIds = fullMids.slice(0, splitIdx).reverse();
+    } else {
+      topIds = fullMids.slice(splitIdx + (isAdditionalRender ? 0 : 1));
+      middleIds = isAdditionalRender ? [] : [fullMids[splitIdx]];
+      bottomIds = isAdditionalRender ? [] : fullMids.slice(0, splitIdx).reverse();
+    }
+
+    if(excluded) {
+      topIds = topIds.filter((mid) => !excluded.has(mid));
+    }
 
     if(DEBUG) {
       log('targeting mid:', targetMid, maxId, additionalFullMid, topIds, bottomIds);
     }
 
-    const setBubbles: HTMLElement[] = [];
+    if(!topIds.length && !middleIds.length && !bottomIds.length) {
+      appearance?.resolve();
+      return;
+    }
 
-    this.chatInner.classList.add('zoom-fading');
     const delay = isAdditionalRender ? 10 : 40;
     const offsetIndex = isAdditionalRender ? 0 : 1;
-    const animateAsLadder = (fullMids: string[], offsetIndex = 0) => {
+    const excludeDateGroup = isAdditionalRender && additionalFullMid ?
+      this.getBubble(additionalFullMid)?.closest('.bubbles-date-group') :
+      undefined;
+
+    const scheduled: Array<{element: HTMLElement, delayMs: number}> = [];
+    const seen = new Set<HTMLElement>();
+    const groupDisposers: VoidFunction[] = [];
+    const addDateContents = (applyImmediately: boolean) => {
+      this.getLadderDateContents(excludeDateGroup, visibleBounds).forEach((content, idx) => {
+        if(seen.has(content)) return;
+        seen.add(content);
+        const delayMs = Math.min((idx + offsetIndex) * delay, 160);
+        if(applyImmediately) {
+          content.classList.add('zoom-fade', 'can-zoom-fade');
+          content.style.setProperty('transition-delay', delayMs + 'ms', 'important');
+          setBubbles.push(content);
+        } else {
+          scheduled.push({element: content, delayMs});
+        }
+      });
+    };
+
+    const collectGroup = (groupMids: string[], groupOffset = 0) => {
       const animationPromise = deferredPromise<void>();
       let lastMsDelay = 0;
-      fullMids.forEach((fullMid, idx) => {
+      let lastWrapper: HTMLElement;
+      groupMids.forEach((fullMid, idx) => {
         const bubble = this.getBubble(fullMid);
         if(!bubble || this.skippedMids.has(fullMid)) {
           log.warn('no bubble by mid:', fullMid);
           return;
         }
 
-        lastMsDelay = ((idx + offsetIndex) || 0.1) * delay;
+        lastMsDelay = ((idx + groupOffset) || 0.1) * delay;
 
         const contentWrapper = bubble.lastElementChild as HTMLElement;
         if(!contentWrapper) {
@@ -13201,6 +13465,7 @@ export default class ChatBubbles {
           return;
         }
 
+        lastWrapper = contentWrapper;
         const elementsToAnimate: HTMLElement[] = [contentWrapper];
         const item = this.bubbleGroups.getItemByBubble(bubble);
         if(item && item.group.avatar && item.group.lastItem === item) {
@@ -13208,42 +13473,60 @@ export default class ChatBubbles {
         }
 
         elementsToAnimate.forEach((element) => {
-          element.classList.add('zoom-fade', 'can-zoom-fade');
-          element.style.setProperty('transition-delay', lastMsDelay + 'ms', 'important');
+          if(seen.has(element)) return;
+          seen.add(element);
+          scheduled.push({element, delayMs: lastMsDelay});
         });
-
-        if(idx === (fullMids.length - 1)) {
-          const onTransitionEnd = (e: TransitionEvent) => {
-            if(e.target !== contentWrapper) {
-              return;
-            }
-
-            animationPromise.resolve();
-            contentWrapper.removeEventListener('transitionend', onTransitionEnd);
-          };
-
-          contentWrapper.addEventListener('transitionend', onTransitionEnd);
-        }
-
-        setBubbles.push(...elementsToAnimate);
       });
 
-      if(!fullMids.length) {
+      if(lastWrapper) {
+        const disposeListener = () => {
+          lastWrapper.removeEventListener('transitionend', onTransitionEnd);
+          animationPromise.resolve();
+        };
+        const onTransitionEnd = (e: TransitionEvent) => {
+          if(e.target !== lastWrapper) {
+            return;
+          }
+
+          disposeListener();
+        };
+        lastWrapper.addEventListener('transitionend', onTransitionEnd);
+        groupDisposers.push(disposeListener);
+      } else {
         animationPromise.resolve();
       }
 
       return {lastMsDelay, animationPromise};
     };
 
-    const topRes = animateAsLadder(topIds, offsetIndex);
-    const middleRes = animateAsLadder(middleIds);
-    const bottomRes = animateAsLadder(bottomIds, offsetIndex);
+    const setBubbles: HTMLElement[] = [];
+    addDateContents(false);
+    const topRes = collectGroup(topIds, offsetIndex);
+    const middleRes = collectGroup(middleIds);
+    const bottomRes = collectGroup(bottomIds, offsetIndex);
     const promises = [topRes.animationPromise, middleRes.animationPromise, bottomRes.animationPromise];
     const delays: number[] = [topRes.lastMsDelay, middleRes.lastMsDelay, bottomRes.lastMsDelay];
 
-    if(this.onAnimateLadder) {
-      await this.onAnimateLadder();
+    scheduled.forEach(({element}) => setBubbles.push(element));
+
+    this.chatInner.classList.add('zoom-fading');
+    const applyZoomFade = () => {
+      scheduled.forEach(({element}) => {
+        element.classList.add('zoom-fade', 'can-zoom-fade');
+      });
+    };
+    if(primeMounted) {
+      // Already-mounted bubbles are at opacity 1; commit `zoom-fade` without transitioning so
+      // removing it on the next frame zooms in from 0.8/0 instead of reversing from 1.
+      applyWithoutTransition(setBubbles, applyZoomFade, 'important');
+    } else {
+      applyZoomFade();
     }
+    // Set stagger delays after `applyWithoutTransition`, which clears the `transition` shorthand.
+    scheduled.forEach(({element, delayMs}) => {
+      element.style.setProperty('transition-delay', delayMs + 'ms', 'important');
+    });
 
     let hold: VoidFunction;
     const onScroll = throttleWith((measure: VoidFunction) => {
@@ -13251,8 +13534,44 @@ export default class ChatBubbles {
       sequentialDom.mutate(() => hold?.());
     }, () => hold = measureOutgoingMessageGradientHold(setBubbles));
     const {container: scrollContainer} = this.scrollable;
+    let active = true;
+
+    const finish = () => {
+      if(!active) return;
+      active = false;
+      if(this.finishActiveLadder === finish) {
+        this.finishActiveLadder = undefined;
+        this.onLadderGroupsMounted = undefined;
+      }
+
+      scrollContainer.removeEventListener('scroll', onScroll);
+      groupDisposers.forEach((dispose) => dispose());
+      setBubbles.forEach((element) => {
+        element.style.transitionDelay = '';
+        element.classList.remove('zoom-fade', 'can-zoom-fade');
+      });
+
+      this.chatInner.classList.remove('zoom-fading');
+      appearance?.resolve();
+    };
+    this.finishActiveLadder = finish;
+
+    if(!primeMounted && isAdditionalRender) {
+      // `processBatch` mounts newly created date groups synchronously right after invoking this hook,
+      // before `restoreScroll()` flushes layout.
+      this.onLadderGroupsMounted = () => {
+        if(this.finishActiveLadder === finish) {
+          addDateContents(true);
+        }
+      };
+    }
+
+    if(this.onAnimateLadder) {
+      await this.onAnimateLadder();
+    }
 
     fastRaf(() => {
+      if(!active) return;
       holdOutgoingMessageGradient(setBubbles);
       if(setBubbles.length) scrollContainer.addEventListener('scroll', onScroll, {passive: true});
       this.setStickyDateManually();
@@ -13262,28 +13581,12 @@ export default class ChatBubbles {
       });
     });
 
-    let promise: Promise<any>;
-    if(topIds.length || middleIds.length || bottomIds.length) {
-      promise = Promise.all(promises);
-
-      const TRANSITION_TIME = 300;
-      const timeout = Math.max(...delays) + TRANSITION_TIME;
-      dispatchHeavyAnimationEvent(promise, timeout)
-      .then(() => {
-        fastRaf(() => {
-          scrollContainer.removeEventListener('scroll', onScroll);
-          setBubbles.forEach((element) => {
-            element.style.transitionDelay = '';
-            element.classList.remove('can-zoom-fade');
-          });
-
-          this.chatInner.classList.remove('zoom-fading');
-          appearance?.resolve();
-        });
-      });
-    } else {
-      appearance?.resolve();
-    }
+    const promise = Promise.all(promises);
+    const TRANSITION_TIME = 300;
+    const timeout = Math.max(...delays) + TRANSITION_TIME;
+    dispatchHeavyAnimationEvent(promise, timeout).then(() => {
+      fastRaf(finish);
+    });
 
     return promise;
   }
@@ -14245,7 +14548,7 @@ export default class ChatBubbles {
     firstScreen?: FirstScreen,
     onCachedHistoryReady?: () => void,
     outOfSight?: boolean
-  ): Promise<{cached: boolean, promise: Promise<void>, waitPromise: Promise<any>}> {
+  ): Promise<{cached: boolean, promise: Promise<void>, waitPromise: Promise<any>, hasPendingHistory?: boolean}> {
     const peerId = this.peerId;
 
     const isBroadcast = this.chat.isBroadcast;
@@ -14380,6 +14683,32 @@ export default class ChatBubbles {
       ).then(() => restPromise) :
       promise.then(() => restPromise);
 
+    if(
+      !cached &&
+      reverse &&
+      !justLoad &&
+      !firstScreen &&
+      (!middleware || middleware()) &&
+      !this.scrollable.loadedAll.top &&
+      !this.scrollable.isDraggingThumb &&
+      this.loadingSkeleton &&
+      !this.loadingSkeleton.isVisible &&
+      this.chatInner.isConnected
+    ) {
+      const topToken = this.loadingSkeleton.showTopPagination(
+        this.scrollable,
+        this.paddingTop,
+        this.getLoadingSkeletonOptions(),
+        this.scrollable.container
+      );
+      const releaseTop = () => {
+        if(this.loadingSkeleton?.hideTopPagination(true, topToken)) {
+          this.updateScrolledDown();
+        }
+      };
+      waitPromise.then(releaseTop, releaseTop);
+    }
+
     if(isFirstMessageRender && liteMode.isAvailable('motion')) {
       let times = isAdditionRender ? 2 : 1;
       this.ladderAppearance?.resolve();
@@ -14415,7 +14744,7 @@ export default class ChatBubbles {
       return null;
     }
 
-    return {cached, promise, waitPromise};
+    return {cached, promise, waitPromise, hasPendingHistory: isAdditionRender};
   }
 
   private findFirstUnreadFullMid(readMaxId: number) {
@@ -15055,9 +15384,9 @@ export default class ChatBubbles {
     });
   }
 
-  private hasBubblelessPeerAvatars() {
+  private hasBubblelessPeerAvatars(bubbleless = !!this.chat.isBubbleless) {
     const {chat} = this;
-    return !!chat.isBubbleless && chat.peerId.isUser() && !chat.isBot && chat.peerId !== rootScope.myId;
+    return bubbleless && chat.peerId.isUser() && !chat.isBot && chat.peerId !== rootScope.myId;
   }
 
   public reload(savedPosition?: ChatSavedPosition) {

@@ -3,6 +3,7 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock, makeMessage
 import '@helpers/peerIdPolyfill';
 import deferred from '@/tests/helpers/deferred';
 import deferredPromise from '@helpers/cancellablePromise';
+import liteMode from '@helpers/liteMode';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
@@ -552,7 +553,7 @@ describe('chat preview unread mark', () => {
       requestEphemeralHistory: noop,
       loadEphemeralHistory: async() => {},
       gradientUnion: {setInner: noop},
-      preloader: {attach: noop, detach: noop},
+      loadingSkeleton: {show: noop, hide: noop, hideTopPagination: noop, updateLayout: noop, isVisible: false, hasTopPagination: false},
       lazyLoadQueue: {lock: noop, unlock: noop},
       cleanup: noop,
       createChatInner: () => document.createElement('div'),
@@ -1323,5 +1324,348 @@ describe('suspicious peer', () => {
         expect(other.waits(other.send())).toBeUndefined();
       }
     });
+  });
+});
+
+describe('chat loading skeleton integration', () => {
+  test('picks outgoing variant for Saved Messages My Notes even when isLikeGroup is true', () => {
+    const myId = 100 as PeerId;
+    const prevMyId = rootScope.myId;
+    rootScope.myId = myId;
+    try {
+      const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+        chat: {
+          peerId: myId,
+          threadId: myId,
+          type: ChatType.Saved,
+          isBroadcast: false,
+          isLikeGroup: true,
+          isBubbleless: false
+        }
+      });
+
+      expect((harness as any).getLoadingSkeletonOptions()).toEqual({
+        variant: 'outgoing',
+        hasAvatar: false,
+        bubbleless: false
+      });
+
+      harness.chat.threadId = 200 as PeerId;
+      expect((harness as any).getLoadingSkeletonOptions()).toEqual({
+        variant: 'group',
+        hasAvatar: false,
+        bubbleless: false
+      });
+
+      harness.chat.type = ChatType.Chat;
+      harness.chat.threadId = undefined;
+      expect((harness as any).getLoadingSkeletonOptions()).toEqual({
+        variant: 'dm',
+        hasAvatar: true,
+        bubbleless: false
+      });
+    } finally {
+      rootScope.myId = prevMyId;
+    }
+  });
+
+  function makeAboveSkeletonHarness() {
+    const container = document.createElement('div');
+    const scrollable = document.createElement('div');
+    const chatInner = document.createElement('div');
+    const group = document.createElement('div');
+    group.className = 'bubbles-date-group';
+    chatInner.append(group);
+    scrollable.append(chatInner);
+    container.append(scrollable);
+
+    const show = vi.fn();
+    const hide = vi.fn();
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      container,
+      chatInner,
+      scrollable: {container: scrollable, loadedAll: {top: false, bottom: true}},
+      loadingSkeleton: {show, hide},
+      setPeerTempId: 1,
+      chat: {
+        peerId: 123 as PeerId,
+        type: ChatType.Chat,
+        isBroadcast: false,
+        isLikeGroup: false,
+        isBubbleless: false,
+        chatPaddingTop: [() => 72],
+        chatPaddingBottom: [() => 64]
+      }
+    });
+
+    return {harness, container, group, show, hide};
+  }
+
+  test('hides the above-messages skeleton after a same-chat fast-path re-select increments setPeerTempId', async() => {
+    const {harness, container, group, show, hide} = makeAboveSkeletonHarness();
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 800, left: 0, right: 600, width: 600, height: 800} as DOMRect);
+    vi.spyOn(group, 'getBoundingClientRect').mockReturnValue({top: 640, bottom: 720, left: 0, right: 600, width: 600, height: 80} as DOMRect);
+
+    const wait = deferred<void>();
+    (harness as any).showAboveMessagesSkeleton(wait.promise);
+    await pause(30);
+    expect(show).toHaveBeenCalledTimes(1);
+
+    // Simulate same-chat fast-path re-select incrementing setPeerTempId without replacing chatInner.
+    harness.setPeerTempId = 2;
+    wait.resolve();
+    await pause(0);
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not mount the above-messages skeleton when waitPromise already settled', async() => {
+    const {harness, show} = makeAboveSkeletonHarness();
+    (harness as any).showAboveMessagesSkeleton(Promise.resolve());
+    await pause(30);
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  test('playLadderAppearance primes only animated targets and cleans up superseded replays', async() => {
+    const liteSpy = vi.spyOn(liteMode, 'isAvailable').mockReturnValue(true);
+    const container = document.createElement('div');
+    const chatInner = document.createElement('div');
+    const scrollable = document.createElement('div');
+    scrollable.append(chatInner);
+    container.append(scrollable);
+    document.body.append(container);
+
+    const makeBubble = (fullMid: string) => {
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      const wrapper = document.createElement('div');
+      wrapper.className = 'bubble-content-wrapper';
+      bubble.append(wrapper);
+      return {fullMid, bubble, wrapper};
+    };
+
+    const g1 = document.createElement('section');
+    g1.className = 'bubbles-date-group';
+    const b98 = makeBubble('10_98');
+    const b99 = makeBubble('10_99');
+    g1.append(b98.bubble, b99.bubble);
+
+    const g2 = document.createElement('section');
+    g2.className = 'bubbles-date-group';
+    const d2 = document.createElement('div');
+    d2.className = 'bubble service is-date';
+    const d2Content = document.createElement('div');
+    d2Content.className = 'bubble-content';
+    d2.append(d2Content);
+    const d2Fake = document.createElement('div');
+    d2Fake.className = 'bubble service is-date is-fake';
+    const d2FakeContent = document.createElement('div');
+    d2FakeContent.className = 'bubble-content';
+    d2Fake.append(d2FakeContent);
+    const b100 = makeBubble('10_100');
+    g2.append(d2, d2Fake, b100.bubble);
+
+    chatInner.append(g1, g2);
+
+    const byMid: Record<string, HTMLElement> = {
+      '10_100': b100.bubble,
+      '10_99': b99.bubble,
+      '10_98': b98.bubble
+    };
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      container,
+      chat: {},
+      chatInner,
+      scrollable: {container: scrollable},
+      skippedMids: new Set(),
+      bubbleGroups: {getItemByBubble: (): any => undefined},
+      getRenderedHistory: () => ['10_100', '10_99', '10_98'],
+      getBubble: (fullMid: string) => byMid[fullMid],
+      setStickyDateManually: vi.fn(),
+      log: Object.assign(vi.fn(), {bindPrefix: () => Object.assign(vi.fn(), {warn: vi.fn()})})
+    });
+
+    try {
+      // 1. Numeric descending order across digit boundaries ("10_100" -> "10_99" -> "10_98") must include all bubbles and preserve stagger delays.
+      const firstReplay = (harness as any).playLadderAppearance('10_100', false);
+      expect(b100.wrapper.classList.contains('zoom-fade')).toBe(true);
+      expect(b99.wrapper.classList.contains('zoom-fade')).toBe(true);
+      expect(b98.wrapper.classList.contains('zoom-fade')).toBe(true);
+      expect(b100.wrapper.style.transitionDelay).toBe('4ms');
+      expect(b99.wrapper.style.transitionDelay).toBe('40ms');
+      expect(b98.wrapper.style.transitionDelay).toBe('80ms');
+      expect(d2Content.classList.contains('can-zoom-fade')).toBe(true);
+
+      // 2. Starting an Above replay before the Overlay replay finishes must settle the superseded promise and clean up omitted anchor/date elements.
+      const secondReplay = (harness as any).playLadderAppearance('10_100', true);
+      await expect(firstReplay).resolves.toBeDefined();
+      expect(b100.wrapper.classList.contains('can-zoom-fade')).toBe(false);
+      expect(b100.wrapper.classList.contains('zoom-fade')).toBe(false);
+      expect(d2Content.classList.contains('can-zoom-fade')).toBe(false);
+      expect(b99.wrapper.classList.contains('zoom-fade')).toBe(true);
+      expect(b98.wrapper.classList.contains('zoom-fade')).toBe(true);
+      expect(b99.wrapper.style.transitionDelay).toBe('1ms');
+      expect(b98.wrapper.style.transitionDelay).toBe('10ms');
+
+      // 3. Jumping to a non-primary album item ("10_99.5" / missing mid) anchors outward from the nearest rendered bubble ("10_99").
+      const albumReplay = (harness as any).playLadderAppearance('10_99.5', false);
+      await expect(secondReplay).resolves.toBeDefined();
+      expect(b99.wrapper.style.transitionDelay).toBe('4ms');
+      expect(b100.wrapper.style.transitionDelay).toBe('40ms');
+      expect(b98.wrapper.style.transitionDelay).toBe('40ms');
+
+      // 4. When viewport rects are available, sandbox replays animate only the displayed date copy
+      // (`.is-fake` when sticky dates are off, regular when `has-sticky-dates` is set) and skip offscreen nodes.
+      vi.spyOn(scrollable, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 500, height: 500} as DOMRect);
+      vi.spyOn(b100.bubble, 'getBoundingClientRect').mockReturnValue({top: 400, bottom: 460, height: 60} as DOMRect);
+      vi.spyOn(b99.bubble, 'getBoundingClientRect').mockReturnValue({top: 300, bottom: 360, height: 60} as DOMRect);
+      vi.spyOn(b98.bubble, 'getBoundingClientRect').mockReturnValue({top: -200, bottom: -140, height: 60} as DOMRect);
+      vi.spyOn(d2Content, 'getBoundingClientRect').mockReturnValue({top: 20, bottom: 50, height: 30} as DOMRect);
+      vi.spyOn(d2FakeContent, 'getBoundingClientRect').mockReturnValue({top: 20, bottom: 50, height: 30} as DOMRect);
+
+      const nonStickyReplay = (harness as any).playLadderAppearance('10_100', false);
+      await expect(albumReplay).resolves.toBeDefined();
+      expect(b98.wrapper.classList.contains('zoom-fade')).toBe(false);
+      expect(b99.wrapper.classList.contains('zoom-fade')).toBe(true);
+      expect(d2FakeContent.classList.contains('can-zoom-fade')).toBe(true);
+      expect(d2Content.classList.contains('can-zoom-fade')).toBe(false);
+
+      container.classList.add('has-sticky-dates');
+      vi.spyOn(d2Content, 'getBoundingClientRect').mockReturnValue({top: -100, bottom: -70, height: 30} as DOMRect);
+      (harness as any).playLadderAppearance('10_100', false);
+      await expect(nonStickyReplay).resolves.toBeDefined();
+      expect(d2Content.classList.contains('can-zoom-fade')).toBe(false);
+      expect(d2FakeContent.classList.contains('can-zoom-fade')).toBe(false);
+
+      // 5. Broadcast channels with author profiles (`signature_profiles` -> `isLikeGroup`) keep avatars in skeleton options.
+      const makeChannelOpts = (isLikeGroup: boolean) => (ChatBubbles.prototype as any).getLoadingSkeletonOptions.call({
+        chat: {
+          isBroadcast: true,
+          isLikeGroup,
+          isBubbleless: false,
+          type: ChatType.Chat,
+          peerId: -100 as PeerId,
+          threadId: undefined
+        },
+        hasBubblelessPeerAvatars: () => false
+      });
+      expect(makeChannelOpts(false)).toEqual({variant: 'channel', hasAvatar: false, bubbleless: false});
+      expect(makeChannelOpts(true)).toEqual({variant: 'channel', hasAvatar: true, bubbleless: false});
+      // 6. Local placeholder bubbles (e.g. bot description mid 0, outside grouped history) keep their ladder animation.
+      const localBubble = makeBubble('10_0');
+      byMid['10_0'] = localBubble.bubble;
+      const localReplay = (harness as any).animateAsLadder('10_0', ['10_98', '10_99', '10_100'], false, 0, '');
+      expect(localBubble.wrapper.classList.contains('zoom-fade')).toBe(true);
+      expect(localBubble.wrapper.style.transitionDelay).toBe('4ms');
+      (harness as any).finishActiveLadder?.();
+      await expect(localReplay).resolves.toBeDefined();
+
+      // 7. Migrated-group mixed-peer history prefers the exact target mid over lexicographic peer comparison.
+      const migratedNew = makeBubble('-100_1');
+      const migratedTarget = makeBubble('-200_4');
+      const migratedOld = makeBubble('-200_3');
+      byMid['-100_1'] = migratedNew.bubble;
+      byMid['-200_4'] = migratedTarget.bubble;
+      byMid['-200_3'] = migratedOld.bubble;
+      (harness as any).getRenderedHistory = () => ['-100_1', '-200_4', '-200_3'];
+      const migratedReplay = (harness as any).animateAsLadder('-200_4', [], false, 0, '');
+      expect(migratedTarget.wrapper.style.transitionDelay).toBe('4ms');
+      expect(migratedNew.wrapper.style.transitionDelay).toBe('40ms');
+      expect(migratedOld.wrapper.style.transitionDelay).toBe('40ms');
+      (harness as any).finishActiveLadder?.();
+      await expect(migratedReplay).resolves.toBeDefined();
+    } finally {
+      (harness as any).finishActiveLadder?.();
+      container.remove();
+      liteSpy.mockRestore();
+    }
+  });
+
+  test('keeps mounted history visible when an uncached same-peer jump supersedes another jump', async() => {
+    const peerId = 42 as PeerId;
+    const container = document.createElement('div');
+    const scrollContainer = document.createElement('div');
+    const mountedInner = document.createElement('div');
+    mountedInner.className = 'bubbles-inner';
+    const detachedStaging = document.createElement('div');
+    detachedStaging.className = 'bubbles-inner';
+    const paddingTop = document.createElement('div');
+    const paddingBottom = document.createElement('div');
+    scrollContainer.append(paddingTop, mountedInner, paddingBottom);
+    container.append(scrollContainer);
+
+    const show = vi.fn();
+    const replaceChildren = vi.fn();
+    const historyStorage: any = {
+      maxId: 500,
+      history: {first: [], last: [], findSliceOffset: (): any => null}
+    };
+
+    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+      container,
+      chatInner: detachedStaging,
+      paddingTop,
+      paddingBottom,
+      scrollable: {
+        container: scrollContainer,
+        loadedAll: {top: false, bottom: false},
+        replaceChildren,
+        setScrollPositionSilently: noop,
+        updateThumb: noop,
+        onScroll: noop
+      },
+      chat: {
+        peerId,
+        type: ChatType.Chat,
+        isBroadcast: false,
+        isLikeGroup: false,
+        isBubbleless: false,
+        isBot: false,
+        animationGroup: 'chat',
+        getHistoryStorage: () => historyStorage,
+        getMessage: (): any => undefined,
+        getDialogOrTopic: async(): Promise<any> => undefined,
+        appImManager: {getChatSavedPosition: (): any => undefined},
+        prepareFinishPeerChange: async() => noop,
+        revealPreparedBackground: noop,
+        chatPaddingTop: [() => 72],
+        chatPaddingBottom: [() => 64]
+      },
+      managers: {
+        appMessagesManager: {
+          getReadMaxIdIfUnread: async() => 0,
+          getInboxReadMaxId: async() => 0
+        }
+      },
+      log: makeChatLogMock(),
+      setPeerTempId: 0,
+      followStack: [],
+      unreaded: new Map(),
+      dateMessages: {},
+      getMountedBubble: async(): Promise<any> => undefined,
+      skippedMids: new Set(),
+      getBubbleByPoint: (): any => undefined,
+      getRenderedHistory: (): any[] => [],
+      cleanupKeepingPeer: noop,
+      refreshTestPeerNonContactState: noop,
+      createChatInner: () => {
+        const el = document.createElement('div');
+        el.className = 'bubbles-inner';
+        return el;
+      },
+      gradientUnion: {setInner: noop},
+      lazyLoadQueue: {lock: noop, unlock: noop},
+      getFirstScreen: noop,
+      getHistory1: async() => ({
+        cached: false,
+        promise: new Promise<void>(() => {}),
+        waitPromise: new Promise<void>(() => {})
+      }),
+      loadingSkeleton: {show, hide: noop, hideTopPagination: noop}
+    });
+
+    await harness.setPeer({peerId, lastMsgId: 10, samePeer: true, sameSearch: true});
+    expect(show).not.toHaveBeenCalled();
+    expect(replaceChildren).not.toHaveBeenCalled();
+    expect(mountedInner.parentElement).toBe(scrollContainer);
   });
 });
