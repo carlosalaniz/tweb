@@ -12,7 +12,7 @@
     "check-bundle": "node scripts/check-bundle-mangling.mjs dist",
     "test": "vitest",
     "test:api": "TG_API_TEST=1 vitest run --project api",
-    "test:tooling": "TWEB_TOOLING_TESTS=1 vitest run scripts/tiptap-audit/manifest.test.mjs src/tests/fixtures/ephemeralBot src/tests/testQueue.test.ts src/tests/codexReviewHistory.test.ts src/tests/previewDist.test.ts",
+    "test:tooling": "TWEB_TOOLING_TESTS=1 vitest run scripts/tiptap-audit/manifest.test.mjs src/tests/fixtures/ephemeralBot src/tests/testQueue.test.ts src/tests/codexReviewHistory.test.ts src/tests/previewDist.test.ts src/tests/nonInteractiveShellHook.test.ts",
     "test:a11y": "playwright test --config playwright.a11y.config.ts",
     "test:a11y:full": "A11Y_ALL_THEMES=1 playwright test --config playwright.a11y.config.ts",
     "test:ephemeral-bot": "node ./src/tests/fixtures/ephemeralBot/bot.mjs",

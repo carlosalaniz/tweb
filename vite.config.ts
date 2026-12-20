@@ -442,7 +442,8 @@ function excludedToolingTests() {
   const candidates = [
     'src/tests/testQueue.test.ts',
     'src/tests/codexReviewHistory.test.ts',
-    'src/tests/previewDist.test.ts'
+    'src/tests/previewDist.test.ts',
+    'src/tests/nonInteractiveShellHook.test.ts'
   ];
   for(const dir of ['scripts', 'src/tests/fixtures']) {
     const abs = path.join(rootDir, dir);
@@ -489,7 +490,8 @@ const HARD_ISOLATE = new Set([
   'importGraphBudget.test.ts',
   'testQueue.test.ts',
   'codexReviewHistory.test.ts',
-  'previewDist.test.ts'
+  'previewDist.test.ts',
+  'nonInteractiveShellHook.test.ts'
 ]);
 
 // Group specs into contiguous project blocks (`isolated` -> `node` -> `dom`) so Vitest 4's Pool keeps
