@@ -30,7 +30,9 @@ const ResultRow = (props: {
   const link = createMemo(() => getSettingsLink(props.item));
 
   const copyLink = () => {
-    copyTextToClipboard(link());
+    const value = link();
+    if(!value) return;
+    copyTextToClipboard(value);
     toastNew({langPackKey: 'LinkCopied'});
   };
 
@@ -51,7 +53,7 @@ const ResultRow = (props: {
       havePadding
     >
       <Show when={props.startsCategory && props.item.categoryIcon}>
-        <Row.Icon icon={props.item.categoryIcon} />
+        {(icon) => <Row.Icon icon={icon()} />}
       </Show>
       <Row.Title>{getSettingsSearchTitle(props.item)}</Row.Title>
       <Show when={path()}>

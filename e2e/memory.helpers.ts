@@ -79,7 +79,7 @@ export class TargetLink {
 
   public async send<T = any>(targetId: string, method: string, params: object = {}, timeout = 15000): Promise<T> {
     const id = ++this.lastId;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer!: ReturnType<typeof setTimeout>;
     const expired = new Promise<never>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error(`${method} on ${targetId}: no answer in ${timeout} ms`)), timeout);
     });
@@ -158,14 +158,14 @@ export class MemoryProbe {
   // crypto and lottie pools but the first runs from a blob the MTProto worker minted).
   private async targets() {
     const {targetInfos} = await this.link.cdp.send('Target.getTargets');
-    const origin = new URL(targetInfos.find(({targetId}) => targetId === this.pageTargetId).url).origin;
+    const origin = new URL(targetInfos.find(({targetId}) => targetId === this.pageTargetId)!.url).origin;
     return targetInfos.filter((target) => {
       return ['page', 'shared_worker', 'worker', 'service_worker'].includes(target.type) &&
         (target.url.startsWith(origin + '/') || target.url.startsWith('blob:' + origin + '/'));
     });
   }
 
-  private async kindOfTarget(target: {targetId: string, type: string, url: string}) {
+  private async kindOfTarget(target: {targetId: string, type: string, url: string}): Promise<string> {
     if(!target.url.startsWith('blob:')) {
       return kindOf(target.type, target.url);
     }
@@ -176,7 +176,8 @@ export class MemoryProbe {
         expression: `self.lottieMessagePort ? 'lottie' : self.cryptoMessagePort ? 'crypto' : 'blob'`,
         returnByValue: true
       });
-      this.blobKinds.set(target.targetId, kind = result.value);
+      kind = result.value as string;
+      this.blobKinds.set(target.targetId, kind);
     }
 
     return kind;
@@ -222,7 +223,7 @@ export class MemoryProbe {
     });
   }
 
-  public async processMemory(): Promise<ProcessMemory> {
+  public async processMemory(): Promise<ProcessMemory | undefined> {
     const events: any[] = [];
     const onData = ({value}: {value: any[]}) => events.push(...value);
     const complete = new Promise<void>((resolve) => this.link.cdp.once('Tracing.tracingComplete', () => resolve()));
@@ -260,22 +261,23 @@ export class MemoryProbe {
 
     const hex = (value: string) => value ? parseInt(value, 16) : 0;
     const footprintOf = (pid: number) => hex(dumps.get(pid)?.totals?.private_footprint_bytes);
-    const renderers = [...dumps.keys()].filter((pid) => dumps.get(pid).allocators?.blink_gc);
+    const renderers = [...dumps.keys()].filter((pid) => dumps.get(pid)?.allocators?.blink_gc);
     const pid = renderers.find((pid) => title && labels.get(pid)?.includes(title)) ??
       renderers.sort((a, b) => footprintOf(b) - footprintOf(a))[0];
     if(pid === undefined) {
       return undefined;
     }
 
+    const dump = dumps.get(pid)!;
     const allocators: Record<string, number> = {};
     for(const name of ALLOCATORS) {
-      const attrs = dumps.get(pid).allocators?.[name]?.attrs;
+      const attrs = dump.allocators?.[name]?.attrs;
       const size = hex(attrs?.effective_size?.value) || hex(attrs?.size?.value);
       if(size) allocators[name] = size;
     }
 
     let inspectorRecords = 0;
-    for(const [name, node] of Object.entries<any>(dumps.get(pid).allocators || {})) {
+    for(const [name, node] of Object.entries<any>(dump.allocators || {})) {
       if(INSPECTOR_RECORD.test(name)) inspectorRecords += hex(node.attrs?.object_count?.value);
     }
 
@@ -372,7 +374,7 @@ export class BarePage {
     return this.evaluateWithin(pageFunction, arg);
   }
 
-  private async evaluateWithin<R, A>(pageFunction: (arg: A) => R | Promise<R>, arg: A, timeout?: number): Promise<R> {
+  private async evaluateWithin<R, A>(pageFunction: (arg: A) => R | Promise<R>, arg?: A, timeout?: number): Promise<R> {
     const {result, exceptionDetails} = await this.send('Runtime.evaluate', {
       expression: `(${pageFunction.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`,
       awaitPromise: true,
@@ -390,7 +392,7 @@ export class BarePage {
   private async poll<T>(read: (timeout: number) => Promise<T>, timeout: number, what: string) {
     const end = Date.now() + timeout;
     for(;;) {
-      const value = await read(Math.max(end - Date.now(), 1)).catch((err: unknown): T => {
+      const value = await read(Math.max(end - Date.now(), 1)).catch((err: unknown): T | undefined => {
         if(err instanceof TargetGoneError) throw err;
         return undefined;
       });
@@ -418,7 +420,7 @@ export class BarePage {
     return this.evaluateWithin((selector) => {
       const element = document.querySelector(selector);
       const rect = element?.getBoundingClientRect();
-      if(!rect?.width || !rect.height || !element.checkVisibility({visibilityProperty: true})) {
+      if(!element || !rect?.width || !rect.height || !element.checkVisibility({visibilityProperty: true})) {
         return undefined;
       }
 
@@ -435,7 +437,7 @@ export class BarePage {
       click: async({trial = false, timeout = 30_000}: {trial?: boolean, timeout?: number} = {}) => {
         const aim = await this.poll(async(within) => {
           const aim = await this.aim(selector, within);
-          return aim?.receives && aim;
+          return aim?.receives ? aim : undefined;
         }, timeout, `click ${selector}`);
         if(trial) {
           return;
@@ -470,7 +472,7 @@ export async function pickPeers(page: BarePage, count: number) {
   return page.evaluate((count) => {
     const ids = [...document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]')]
     .map((row) => row.dataset.peerId)
-    .filter((peerId) => peerId && peerId !== '0');
+    .filter((peerId): peerId is string => !!peerId && peerId !== '0');
     return [...new Set(ids)].slice(0, count);
   }, count);
 }

@@ -70,16 +70,15 @@ export function simulateLiveDrop(options: {width: number, height: number, gap: n
   let vx = 0, vy = -LAUNCH_SPEED * pt;
   const apexX = (target.left + target.right) / 2;
   const apexY = (target.top + target.bottom) / 2 - APEX_ABOVE * pt;
-  let opening = false;
-  let openAt: number;
-  let edges: number[], edgeVelocities: number[];
+  let openAt: number | undefined;
+  let edges: number[] | undefined, edgeVelocities: number[] | undefined;
   const goals = [target.left, target.top, target.right, target.bottom];
   const springs = [SIDE_SPRING, TOP_SPRING, SIDE_SPRING, BOTTOM_SPRING];
   let t = SWELL_DURATION;
   let nextFrame = t;
   let flyingFrame = {x: originX - DROP_SIDE * pt / 2, y: y - DROP_SIDE * pt / 2, w: DROP_SIDE * pt, h: DROP_SIDE * pt};
   while(t < MAX_DURATION) {
-    if(!opening) {
+    if(!edges || !edgeVelocities) {
       vy += springForce(y, vy, apexY, FLIGHT_SPRING) * STEP;
       vx += springForce(x, vx, apexX, FLIGHT_SPRING) * STEP;
       x += vx * STEP;
@@ -88,26 +87,26 @@ export function simulateLiveDrop(options: {width: number, height: number, gap: n
       const w = DROP_SIDE * pt * (1 - stretch / 2), h = DROP_SIDE * pt * (1 + stretch);
       flyingFrame = {x: x - w / 2, y: y - h / 2, w, h};
       if(vy > -60 * pt || t > SWELL_DURATION + .4) {
-        opening = true;
         openAt = t;
         edges = [flyingFrame.x, flyingFrame.y, flyingFrame.x + flyingFrame.w, flyingFrame.y + flyingFrame.h];
         const spread = 200 * pt;
         edgeVelocities = [vx - spread, vy, vx + spread, vy];
       }
     } else {
+      const velocities = edgeVelocities;
       for(let i = 0; i < 4; ++i) {
-        edgeVelocities[i] += springForce(edges[i], edgeVelocities[i], goals[i], springs[i]) * STEP;
-        edges[i] += edgeVelocities[i] * STEP;
+        velocities[i] += springForce(edges[i], velocities[i], goals[i], springs[i]) * STEP;
+        edges[i] += velocities[i] * STEP;
       }
 
-      const settled = edges.every((edge, i) => Math.abs(edge - goals[i]) <= .3 * pt &&Math.abs(edgeVelocities[i]) <= 10 * pt);
+      const settled = edges.every((edge, i) => Math.abs(edge - goals[i]) <= .3 * pt && Math.abs(velocities[i]) <= 10 * pt);
       if(settled) break;
     }
 
     t += STEP;
     if(t >= nextFrame) {
       nextFrame += FRAME;
-      if(opening) push(t, edges[0], edges[1], Math.max(2, edges[2] - edges[0]), Math.max(2, edges[3] - edges[1]));
+      if(edges) push(t, edges[0], edges[1], Math.max(2, edges[2] - edges[0]), Math.max(2, edges[3] - edges[1]));
       else push(t, flyingFrame.x, flyingFrame.y, flyingFrame.w, flyingFrame.h);
     }
   }
@@ -145,6 +144,8 @@ export function playLiveDrop(drop: HTMLElement, path: LiveDropPath, field?: HTML
   Object.assign(drop.style, {left: `${left}px`, top: `${top}px`, width: `${right - left}px`, height: `${bottom - top}px`});
   const timing: KeyframeAnimationOptions = {duration: duration * 1000, easing: 'linear', fill: 'both'};
   const animations = [drop.animate(liveDropKeyframes(path, {left, top, right, bottom}), timing)];
-  if(field) animations.push(field.animate(liveDropKeyframes(path, {left: 0, top: 0, right: width, bottom: height}), timing));
+  if(field && width !== undefined && height !== undefined) {
+    animations.push(field.animate(liveDropKeyframes(path, {left: 0, top: 0, right: width, bottom: height}), timing));
+  }
   return {animations, finished: animations[0].finished.then(() => true, () => false)};
 }

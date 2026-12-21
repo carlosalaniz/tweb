@@ -9,7 +9,7 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 const mocks = vi.hoisted(() => ({
   exportLoginToken: vi.fn(),
   paintQrCode: vi.fn(),
-  library: undefined as Promise<unknown>,
+  library: undefined as Promise<unknown> | undefined,
   offsetDelay: 0
 }));
 
@@ -143,7 +143,7 @@ test('a token that runs out while the clock\'s offset is asked for is not shown:
   document.body.append(container);
   dispose = render(() => <SignQRCard spec={{name: 'signQR'} as any}/>, container);
 
-  const revealed = new Set<string>();
+  const revealed = new Set<string | undefined>();
   const observer = new MutationObserver(() => container.querySelectorAll('canvas').forEach((canvas) => {
     if(canvas.style.visibility !== 'hidden') revealed.add(canvas.dataset.token);
   }));

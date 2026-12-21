@@ -1,6 +1,6 @@
 // @vitest-environment ./src/tests/domEnv.ts
 const mocks = vi.hoisted(() => ({
-  overlay: undefined as HTMLElement,
+  overlay: undefined as HTMLElement | undefined,
   screens: 0,
   dispatchEventSingle: vi.fn()
 }));
@@ -30,7 +30,8 @@ describe('PasscodeLockScreenController.lock', () => {
       PasscodeLockScreenController.lock()
     ]);
 
-    expect(mocks.overlay.querySelectorAll('.passcode-lock-screen').length).toBe(1);
+    expect(mocks.overlay).toBeDefined();
+    expect(mocks.overlay!.querySelectorAll('.passcode-lock-screen').length).toBe(1);
     expect(mocks.dispatchEventSingle.mock.calls).toEqual([['app_locked']]);
   });
 });

@@ -85,10 +85,11 @@ export const CreateWithAiPopupBody = () => {
 
   const applyOrGenerate = () => {
     const richMessage = resultRichMessage();
+    const text = resultText();
     if(richMessage) {
       context.onApplyRichMessage?.(richMessage);
-    } else if(resultText()) {
-      context.onApply(resultText());
+    } else if(text) {
+      context.onApply(text);
     } else {
       generate();
     }

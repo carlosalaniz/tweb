@@ -68,7 +68,7 @@ import PasskeysTab from '@components/sidebarLeft/tabs/passkeys';
 
 const passkey = (id: string, name: string): Passkey => ({_: 'passkey', id, name, date: 1_700_000_000} as Passkey);
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 function mount(list: Passkey[]) {
   const [passkeys, setPasskeys] = createStore(list);
@@ -83,7 +83,8 @@ const titles = (container: HTMLElement) => Array.from(container.querySelectorAll
 
 async function deleteRow(index: number) {
   const button = mocks.rows[index].contextMenu.buttons.find((button) => button.text === 'Delete');
-  await button.onClick();
+  expect(button).toBeDefined();
+  await button!.onClick();
   await pause(0);
 }
 

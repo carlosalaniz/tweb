@@ -9,7 +9,7 @@ import {freshFrame, thousandNodes, useMathMLStyle} from '@/tests/helpers/temml';
 
 // Real Temml typesetting for frame-budget and cancellation scheduling tests (helpers/temml).
 vi.mock('@helpers/math/loadTemml', async() => ({default: (await import('@/tests/helpers/temml')).loadRealTemml}));
-const dialog = vi.hoisted(() => ({open: undefined as {content: Node[], inputField: InputField}, close: undefined as () => void}));
+const dialog = vi.hoisted(() => ({open: undefined as {content: Node[], inputField: InputField} | undefined, close: undefined as (() => void) | undefined}));
 vi.mock('@components/confirmationPopup', () => ({default: (options: typeof dialog.open) => new Promise<void>((_, reject) => {
   dialog.open = options;
   dialog.close = () => reject(new Error('closed'));
@@ -74,18 +74,18 @@ describe('chat input editor math typesetting scheduling', () => {
     const toolbar = new EditorToolbar({getEditor: () => editor, captureContext: () => () => true});
     const inserted = toolbar.insertMath();
     await vi.waitFor(() => expect(dialog.open).toBeTruthy());
-    const preview = (dialog.open.content[1] as HTMLElement).lastElementChild as HTMLElement;
+    const preview = (dialog.open!.content[1] as HTMLElement).lastElementChild as HTMLElement;
     const shown = [preview.firstElementChild];
-    const input = dialog.open.inputField.input;
+    const input = dialog.open!.inputField.input;
     for(const source of ['a^2', 'b^2']) {
       input.textContent = source;
       input.dispatchEvent(new Event('input'));
       shown.push(preview.firstElementChild);
     }
-    dialog.close();
+    dialog.close!();
     await inserted;
     await freshFrame();
     await freshFrame();
-    expect(shown.filter((element) => element.querySelector('math'))).toEqual([]);
+    expect(shown.filter((element) => element!.querySelector('math'))).toEqual([]);
   });
 });

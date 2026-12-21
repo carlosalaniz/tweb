@@ -140,7 +140,7 @@ export async function composeConferenceInviteToast(
       i18n(manyKey, [peerIds.length]);
   }));
 
-  const elements = lines.filter(Boolean);
+  const elements = lines.filter((line): line is HTMLElement => !!line);
   if(!elements.length) {
     return;
   }

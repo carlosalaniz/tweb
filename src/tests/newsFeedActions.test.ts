@@ -58,7 +58,7 @@ const track = (message: any) => ({message, media: {paused: true} as HTMLMediaEle
 const play = (playing: ReturnType<typeof track>, paused = false) => {
   (playing.media as any).paused = paused;
   vi.spyOn(appMediaPlaybackController, 'getPlayingDetails').mockReturnValue({...playing, doc: {_: 'document', type: 'voice'}} as any);
-  if(!paused) appMediaPlaybackController.dispatchEvent('play', appMediaPlaybackController.getPlayingDetails());
+  if(!paused) appMediaPlaybackController.dispatchEvent('play', appMediaPlaybackController.getPlayingDetails()!);
 };
 
 beforeEach(() => {

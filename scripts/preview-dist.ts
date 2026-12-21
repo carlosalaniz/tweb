@@ -27,6 +27,8 @@ const stat = (path: string) => lstatSync(path, {throwIfNoEntry: false});
 // remove the lock the faster took (start-preview.sh's registry lock does the same).
 const LOCK_WAIT_MS = 60 * 1000;
 
+function lockDir(dir: string, wait: true): () => void;
+function lockDir(dir: string, wait: false): (() => void) | undefined;
 function lockDir(dir: string, wait: boolean): (() => void) | undefined {
   const path = join(dir, '.lock');
   const started = Date.now();
@@ -70,7 +72,7 @@ export function publishBuild(from: string, to: string, time: number) {
     writeFileSync(list + '.tmp', JSON.stringify(paths.filter((path) => dirname(path) === '.')));
     for(const path of paths) {
       const existing = HASHED_ASSET.test(path) && stat(join(to, path));
-      if(existing && existing.isFile() && existing.size === stat(join(from, path)).size) {
+      if(existing && existing.isFile() && existing.size === stat(join(from, path))?.size) {
         utimesSync(join(to, path), stamp, stamp);
         unlinkSync(join(from, path));
         continue;
@@ -112,9 +114,9 @@ export function pruneBuilds(dir: string, {graceMs = PRUNE_GRACE_MS, now = Date.n
 function prune(dir: string, current: number, graceMs: number, now: number) {
   const listed = stat(join(dir, BUILDS_DIR)) ? readdirSync(join(dir, BUILDS_DIR)) : [];
   const builds = listed.filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b);
-  const publishedAt = new Map(builds.map((time) => [time, Math.round(stat(buildPath(dir, time)).mtimeMs)]));
-  const marks = listed.map((name) => /^(\d+)\.(open|kept)$/.exec(name)).filter(Boolean).map(([name, time, kind]) => {
-    return {name, time: +time, fresh: now - stat(join(dir, BUILDS_DIR, name)).mtimeMs < IN_USE_MS[kind as 'open' | 'kept']};
+  const publishedAt = new Map(builds.map((time) => [time, Math.round(stat(buildPath(dir, time))!.mtimeMs)]));
+  const marks = listed.map((name) => /^(\d+)\.(open|kept)$/.exec(name)).filter((match): match is RegExpExecArray => Boolean(match)).map(([name, time, kind]) => {
+    return {name, time: +time, fresh: now - stat(join(dir, BUILDS_DIR, name))!.mtimeMs < IN_USE_MS[kind as 'open' | 'kept']};
   });
   const inUse = new Set(marks.filter((mark) => mark.fresh).map((mark) => mark.time));
   const kept = new Set<string>();
@@ -134,7 +136,9 @@ function prune(dir: string, current: number, graceMs: number, now: number) {
   const supersededAt = new Map<number, number>();
   for(let i = 0, j = 0; i < times.length; i++) {
     while(j < history.length && history[j] <= times[i]) j++;
-    supersededAt.set(times[i], j < history.length ? publishedAt.get(history[j]) ?? history[j] : undefined);
+    if(j < history.length) {
+      supersededAt.set(times[i], publishedAt.get(history[j]) ?? history[j]);
+    }
   }
 
   let removed = 0;

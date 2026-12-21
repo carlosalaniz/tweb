@@ -57,7 +57,7 @@ describe('Tiptap chat input editor: CustomEmoji', () => {
     expect(editor.getRichValue(false, false).value).toBe('A🥳B');
 
     const copied = document.createDocumentFragment();
-    copied.append(customEmoji.cloneNode(true));
+    copied.append(customEmoji!.cloneNode(true));
     expect(getRichValueWithCaret(copied, true, false)).toEqual({
       value: '🥳',
       entities: [{
@@ -89,9 +89,9 @@ describe('Tiptap chat input editor: CustomEmoji', () => {
     expect(customEmoji?.type.name).toBe('customEmoji');
     expect(customEmoji?.nodeSize).toBe(1);
     expect(customEmoji?.isAtom).toBe(true);
-    expect(NodeSelection.isSelectable(customEmoji)).toBe(false);
+    expect(NodeSelection.isSelectable(customEmoji!)).toBe(false);
 
-    const customEmojiElement = editor.input.querySelector<HTMLElement>('[data-doc-id="123456789"]');
+    const customEmojiElement = editor.input.querySelector<HTMLElement>('[data-doc-id="123456789"]')!;
     tiptap.view.dispatch(
       tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, 2, 3))
     );
@@ -168,6 +168,6 @@ describe('Tiptap chat input editor: what a custom emoji stands for', () => {
       ]}}]
     } as any);
     expect(JSON.stringify(doc)).not.toContain('"emoji":"hidden words"');
-    expect(doc.content[0].content.map((node) => node.type === 'text' ? node.text : node.attrs.emoji)).toEqual(['hidden words', '🎨']);
+    expect(doc.content![0].content!.map((node) => node.type === 'text' ? node.text : node.attrs!.emoji)).toEqual(['hidden words', '🎨']);
   });
 });

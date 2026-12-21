@@ -19,12 +19,14 @@ type AvatarObjectUrlCacheKey = {
   size: PeerPhotoSize
 };
 
+export type SavedAvatarURLs = {
+  [peerId: PeerId]: {
+    [size in PeerPhotoSize]?: string | Promise<string | undefined>
+  }
+};
+
 export class AppAvatarsManager extends AppManager {
-  private savedAvatarURLs: {
-    [peerId: PeerId]: {
-      [size in PeerPhotoSize]?: string | Promise<string>
-    }
-  } = {};
+  private savedAvatarURLs: SavedAvatarURLs = {};
   private objectURLCache: SharedObjectUrlCache<AvatarObjectUrlCacheKey>;
 
   protected after() {
@@ -51,7 +53,7 @@ export class AppAvatarsManager extends AppManager {
   private deleteSavedAvatar(
     peerId: PeerId,
     size: PeerPhotoSize,
-    expected: string | Promise<string>
+    expected: string | Promise<string | undefined>
   ) {
     const saved = this.savedAvatarURLs[peerId];
     if(saved?.[size] !== expected) {
@@ -135,11 +137,12 @@ export class AppAvatarsManager extends AppManager {
     size: PeerPhotoSize
   ) {
     const saved = this.savedAvatarURLs[peerId] ??= {};
-    if(saved[size]) {
-      if(!(saved[size] instanceof Promise)) {
+    const cached = saved[size];
+    if(cached) {
+      if(!(cached instanceof Promise)) {
         this.objectURLCache.touch({peerId, size});
       }
-      return saved[size];
+      return cached;
     }
 
     return this.cacheAvatarBlob(

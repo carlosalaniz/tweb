@@ -156,8 +156,8 @@ describe('Tiptap chat input editor: Formatting', () => {
     expect(selected).toBeDefined();
 
     expect(editor.updateLinkRange(
-      selected.from,
-      selected.to,
+      selected!.from,
+      selected!.to,
       'https://telegram.org'
     )).toBe(true);
     const value = editor.getRichValue();
@@ -589,7 +589,7 @@ describe('chat input editor link mark', () => {
       new Event('paste') as ClipboardEvent
     );
 
-    const anchor = editor.view.dom.querySelector('a');
+    const anchor = editor.view.dom.querySelector('a')!;
     expect(anchor.getAttributeNames().sort()).toEqual(['href', 'rel', 'target']);
     expect(anchor.getAttribute('href')).toBe('https://telegram.org/');
     expect(anchor.getAttribute('target')).toBe('_blank');

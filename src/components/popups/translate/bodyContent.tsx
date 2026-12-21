@@ -42,19 +42,18 @@ export function TranslatePopupBodyContent(props: {
 
   const [isAppearing, setIsAppearing] = createSignal(true);
 
-  let originalTextWithEntities: TextWithEntities = options.textWithEntities;
-  if(options.message) {
-    // A rich message keeps its content out of `message`, so reading that field alone would
-    // preview an empty original. This card is a compact side-by-side, not an Instant View
-    // surface, so the blocks are flattened the same way the translation source is.
-    originalTextWithEntities = options.message.rich_message ?
+  // A rich message keeps its content out of `message`, so reading that field alone would
+  // preview an empty original. This card is a compact side-by-side, not an Instant View
+  // surface, so the blocks are flattened the same way the translation source is.
+  const originalTextWithEntities: TextWithEntities = options.message ? (
+    options.message.rich_message ?
       flattenRichMessageContent(options.message.rich_message) :
       {
         _: 'textWithEntities',
         text: options.message.message,
-        entities: options.message.totalEntities
-      };
-  }
+        entities: options.message.totalEntities ?? []
+      }
+  ) : options.textWithEntities ?? {_: 'textWithEntities', text: '', entities: []};
 
   const wireCaptionClick = (div: HTMLElement) => {
     const onClick = (e: MouseEvent) => {
@@ -65,7 +64,7 @@ export function TranslatePopupBodyContent(props: {
 
       div.removeEventListener('click', onClick, {capture: true});
       deferredCloseCallbacks.push(callback);
-      context.hide();
+      context?.hide();
     };
 
     div.addEventListener('click', onClick, {capture: true});
@@ -85,7 +84,7 @@ export function TranslatePopupBodyContent(props: {
       if(!isSelectionEmpty(div.ownerDocument.getSelection(), div, true)) refuse(e);
     };
     const onCodeCopy = (e: MouseEvent) => {
-      const codeTarget = getCodeBlockClickTarget(e.target);
+      const codeTarget = e.target && getCodeBlockClickTarget(e.target);
       if(codeTarget && !codeTarget.isWrapToggle) refuse(e);
     };
 
@@ -114,8 +113,8 @@ export function TranslatePopupBodyContent(props: {
     scrollableContextRef?.onSizeChange();
   }, 100, false, true);
 
-  useObserveResize(scrollableContentEl, updateScrollable);
-  useObserveResize(scrollableEl, updateScrollable);
+  useObserveResize(() => scrollableContentEl()!, updateScrollable);
+  useObserveResize(() => scrollableEl()!, updateScrollable);
 
   return (
     <div class={styles.bodyContent} ref={keepFromCopying}>
@@ -177,7 +176,7 @@ export function TranslatePopupBodyContent(props: {
         <Button
           class={styles.okButton}
           primaryFilled
-          onClick={() => context.hide()}
+          onClick={() => context?.hide()}
         >
           <I18nTsx key='OK' />
         </Button>

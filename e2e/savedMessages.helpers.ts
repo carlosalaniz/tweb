@@ -23,6 +23,7 @@ export async function sendSavedText(page: Page, text: string): Promise<number> {
   return page.waitForFunction((text) => {
     const bubble = Array.from(document.querySelectorAll<HTMLElement>('#column-center .bubbles-inner .bubble'))
     .find((bubble) => bubble.querySelector('.message')?.textContent.startsWith(text));
-    return bubble && !bubble.classList.contains('is-sending') && Number.isInteger(+bubble.dataset.mid) && +bubble.dataset.mid;
+    const mid = Number(bubble?.dataset.mid);
+    return bubble && !bubble.classList.contains('is-sending') && Number.isInteger(mid) && mid;
   }, text, {timeout: 15_000}).then((handle) => handle.jsonValue() as Promise<number>);
 }

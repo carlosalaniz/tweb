@@ -7,7 +7,7 @@ import Modes from '@config/modes';
 
 // * weakly: a strong reference kept the last pressed element - and the whole detached tree it was
 // * removed with, a closed chat's bubbles - alive until the next press anywhere
-let lastMouseDownElement: WeakRef<HTMLElement>;
+let lastMouseDownElement: WeakRef<HTMLElement> | undefined;
 const onGlobalMouseDown = (e: MouseEvent) => {
   const target = e.target as HTMLElement;
   lastMouseDownElement = target ? new WeakRef(target) : undefined;

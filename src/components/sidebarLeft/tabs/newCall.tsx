@@ -47,7 +47,7 @@ function CallModeButtons(props: {
 const NewCall = () => {
   const [tab] = useSuperTab();
 
-  const [modes, setModes] = createStore<Record<string, boolean>>({});
+  const [modes, setModes] = createStore<Record<string, boolean | undefined>>({});
   let lastPickedVideo = false;
   let selector: AppSelectPeers;
 

@@ -15,7 +15,7 @@ import singleInstance from '@lib/singleInstance';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
 import appSidebarLeft from '@components/sidebarLeft';
 import appSidebarRight from '@components/sidebarRight';
-import appNavigationController from '@components/appNavigationController';
+import appNavigationController, {NavigationItem} from '@components/appNavigationController';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import {hasCallInTab} from '@lib/calls/callAccount';
 import PopupElement from '@components/popups/indexTsx';
@@ -46,8 +46,8 @@ export type SwitchAccountOptions = {
   underCover?: boolean
 };
 
-let switching: Promise<boolean>;
-let lastRequestedTo: ActiveAccountNumber;
+let switching: Promise<boolean> | undefined;
+let lastRequestedTo: ActiveAccountNumber | undefined;
 
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.switchAccount = (accountNumber: ActiveAccountNumber) => switchAccount(accountNumber));
 
@@ -151,7 +151,7 @@ async function switchInPlace(from: ActiveAccountNumber, to: ActiveAccountNumber,
   appNavigationController.resetForAccountSwitch(createAppURLForAccount(to), [
     ...PopupElement.POPUPS.filter((popup) => popup.keepOnAccountSwitch).map((popup) => popup.navigationItem),
     AppMediaViewerRtmp.activeInstance?.getNavigationItem()
-  ].filter(Boolean));
+  ].filter((item): item is NavigationItem => !!item));
   rootScope.dispatchEventSingle('account_switched', {from, to});
   rootScope.dispatchEventSingle('premium_toggle', rootScope.premium);
   rootScope.dispatchEventSingle('notification_count_update');
@@ -185,6 +185,10 @@ async function reloadIntoAccount(accountNumber: ActiveAccountNumber) {
 
 async function toggleChatListShown(shown: boolean) {
   const element = appSidebarLeft.sidebarEl.querySelector<HTMLElement>('.sidebar-slider');
+  if(!element) {
+    return;
+  }
+
   if(!liteMode.isAvailable('animations')) {
     element.classList.remove('chatlist-exit', 'chatlist-exiting');
     return;

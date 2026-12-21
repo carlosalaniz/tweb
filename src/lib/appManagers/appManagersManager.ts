@@ -41,8 +41,8 @@ type ThreadedSharedWorker = {
   members: Map<number, MessagePort>,
   // how many members the tabs were last asked to have
   askedFor: number,
-  promise: CancellablePromise<void>,
-  superMessagePort?: SuperMessagePort<any, any, any>,
+  promise: CancellablePromise<void> | undefined,
+  superMessagePort: SuperMessagePort<any, any, any>,
   threads: number
 };
 
@@ -58,39 +58,39 @@ export class AppManagersManager {
   private storagesManagers: Partial<Record<ActiveAccountNumber, AppStoragesManager>> = {};
   private log = logger('MANAGERS');
   public readonly stateManagersByAccount: StateManagersByAccount;
-  private threadedSharedWorkers: {[type in ThreadedWorkerType]?: ThreadedSharedWorker};
+  private threadedSharedWorkers: Record<ThreadedWorkerType, ThreadedSharedWorker>;
 
   private _isServiceWorkerOnline: boolean;
 
   private serviceMessagePort: ServiceMessagePort<true>;
-  private _serviceMessagePort: MessagePort
+  private _serviceMessagePort: MessagePort | undefined;
 
   constructor() {
     this._isServiceWorkerOnline = CAN_USE_SERVICE_WORKER;
 
-    this.threadedSharedWorkers = {};
-    for(
-      const {type, superMessagePort, threads} of THREADED_WORKER_TYPES.map((type) => {
-        return {
-          type,
-          superMessagePort: type === 'crypto' ? cryptoMessagePort : lottieMessagePort,
-          threads: type === 'crypto' ? App.cryptoWorkers : App.lottieWorkers
-        };
-      })
-    ) {
-      this.threadedSharedWorkers[type] = {
+    const makeThreadedSharedWorker = (
+      superMessagePort: SuperMessagePort<any, any, any>,
+      threads: number
+    ): ThreadedSharedWorker => {
+      const promise = deferredPromise<void>();
+      const worker: ThreadedSharedWorker = {
         urls: [],
         members: new Map(),
         askedFor: 0,
-        promise: deferredPromise(),
+        promise,
         superMessagePort,
         threads
       };
-
-      this.threadedSharedWorkers[type].promise.then(() => {
-        this.threadedSharedWorkers[type].promise = undefined;
+      promise.then(() => {
+        worker.promise = undefined;
       });
-    }
+      return worker;
+    };
+
+    this.threadedSharedWorkers = {
+      crypto: makeThreadedSharedWorker(cryptoMessagePort, App.cryptoWorkers),
+      lottie: makeThreadedSharedWorker(lottieMessagePort, App.lottieWorkers)
+    };
 
     this.stateManagersByAccount = {
       1: new AppStateManager(1),
@@ -279,7 +279,7 @@ export class AppManagersManager {
   }
 
   /** One snapshot per slot: managers made later start as the user of the first tab's state; if someone signed in since, `apiManager.servesSlot` fails and tabs restart the worker. */
-  public setAccountState(accountNumber: ActiveAccountNumber, userId: UserId, reset: ResetStorages) {
+  public setAccountState(accountNumber: ActiveAccountNumber, userId: UserId | undefined, reset: ResetStorages) {
     const stateManager = this.stateManagersByAccount[accountNumber];
     if(stateManager.resetStoragesPromise.isFulfilled) {
       return;
@@ -304,7 +304,7 @@ export class AppManagersManager {
     }
   }
 
-  public setSharedSettings(common: CommonState, settingsChange: SettingsChange) {
+  public setSharedSettings(common: CommonState, settingsChange?: SettingsChange) {
     if(this.sharedSettingsTaken) {
       return;
     }
@@ -337,7 +337,7 @@ export class AppManagersManager {
 
     const results = this.getMadeAccounts().map((accountNumber) => {
       const managers = this.managersByAccount[accountNumber];
-      return managers ? callManager(managers, call) : this.managersPromises[accountNumber].then(noop);
+      return managers ? callManager(managers, call) : this.managersPromises[accountNumber]?.then(noop);
     });
 
     return callbackifyAll(results, (results) => results);

@@ -10,7 +10,7 @@ import {MessagesPrivacyOption, MessagesTabStateStore} from '@components/sidebarL
 
 type UseStateStoreArgs = {
   isReady: Accessor<boolean>;
-  globalPrivacy: Accessor<GlobalPrivacySettings>;
+  globalPrivacy: Accessor<GlobalPrivacySettings | undefined>;
   currentOption: Accessor<MessagesPrivacyOption>;
   currentAllowedUsers: Accessor<PeerId[]>;
   currentAllowedChats: Accessor<PeerId[]>;
@@ -34,7 +34,7 @@ const useStateStore = ({
 
     initialState = {
       option: currentOption(),
-      stars: Number(globalPrivacy().noncontact_peers_paid_stars) || undefined,
+      stars: Number(globalPrivacy()?.noncontact_peers_paid_stars) || undefined,
       chosenPeers: [...currentAllowedUsers(), ...currentAllowedChats()]
     };
 
@@ -49,10 +49,13 @@ const useStateStore = ({
     return !deepEqual(store, initialState, ignoreKeys);
   });
 
-  const chosenPeersByType = (): ChosenPeersByType => ({
-    chats: store.chosenPeers.filter(peer => peer.isAnyChat()).map(peer => peer.toChatId()),
-    users: store.chosenPeers.filter(peer => peer.isUser())
-  });
+  const chosenPeersByType = (): ChosenPeersByType => {
+    const chosenPeers = store.chosenPeers ?? [];
+    return {
+      chats: chosenPeers.filter(peer => peer.isAnyChat()).map(peer => peer.toChatId()),
+      users: chosenPeers.filter(peer => peer.isUser())
+    };
+  };
 
 
   return [

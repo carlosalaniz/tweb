@@ -231,7 +231,7 @@ describe('forum topic list paging', () => {
     const draftedTopic = storage.getForumTopic(
       peerId,
       managers.appMessagesIdsManager.generateMessageId(fixture.topicIdAt(topicIndex), CHANNEL_ID)
-    );
+    )!;
     expect(draftedTopic.draft?._).toBe('draftMessage');
     const position = storage.getFolderDialogs(peerId, false).indexOf(draftedTopic);
     expect(position).toBeGreaterThanOrEqual(positionIndex - 1);

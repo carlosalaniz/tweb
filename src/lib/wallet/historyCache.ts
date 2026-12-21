@@ -149,7 +149,7 @@ export function getWalletHistoryUserIds(cache: WalletHistoryCache) {
 }
 
 // * a list is never cut short: what lay between the cut and the server's next page would be skipped
-const fitList = <T>(head: WalletListHead<T>) => head && head.items.length <= LIST_LIMIT ? head : undefined;
+const fitList = <T>(head: WalletListHead<T> | undefined) => head && head.items.length <= LIST_LIMIT ? head : undefined;
 
 /** No comment of a "Sending" row goes to disk: one sent private went out encrypted, its text stays in memory (as tdesktop's stored projection) and returns from the transfer once the server lists it. */
 export function toStoredWalletHistory(cache: WalletHistoryCache, users: User[]): WalletStoredHistory {
@@ -177,7 +177,7 @@ function isTransaction(value: any): value is WalletTransaction {
 }
 
 /** The state of the cache's own wallet only; a storage written as JSON (the passcode lock's encrypted one) gives its key back as an object of the bytes. */
-function readState(value: any, address: string): WalletState.walletState {
+function readState(value: any, address: string): WalletState.walletState | undefined {
   if(
     value?._ !== 'walletState' ||
     !isString(value.address) ||
@@ -208,7 +208,7 @@ function isPending(value: any): value is WalletPendingTransfer {
     (value.nft === undefined || isNft(value.nft));
 }
 
-function readList<T>(value: any, isItem: (item: any) => item is T): WalletListHead<T> {
+function readList<T>(value: any, isItem: (item: any) => item is T): WalletListHead<T> | undefined {
   if(!value || !Array.isArray(value.items) || !isString(value.nextOffset)) {
     return;
   }
@@ -216,7 +216,7 @@ function readList<T>(value: any, isItem: (item: any) => item is T): WalletListHe
   return {items: value.items.filter(isItem), nextOffset: value.nextOffset, ended: !!value.ended};
 }
 
-export function readStoredWalletHistory(value: any, now: number): {cache: WalletHistoryCache, users: User[]} {
+export function readStoredWalletHistory(value: any, now: number): {cache: WalletHistoryCache, users: User[]} | undefined {
   if(!value || value.version !== STORED_VERSION || !isString(value.address) || !value.address || !Array.isArray(value.pending)) {
     return;
   }

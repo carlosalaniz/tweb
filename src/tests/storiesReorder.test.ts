@@ -127,7 +127,7 @@ describe('the order of an album', () => {
   it('takes the stories in their new order at once, the ones left out after them, and sends it whole', async() => {
     const {manager, cache, control} = withServer({albums: [1], stories: {1: [5, 4, 3, 2, 1]}});
     const promise = manager.reorderAlbumStories(self, 1, [2, 5]);
-    expect(cache.albums.get(1).ids).toEqual([2, 5, 4, 3, 1]);
+    expect(cache.albums.get(1)?.ids).toEqual([2, 5, 4, 3, 1]);
     await promise;
     expect(control.sent).toEqual([{method: 'stories.updateAlbum', params: {peer: {_: 'inputPeerSelf'}, album_id: 1, order: [2, 5, 4, 3, 1]}}]);
   });
@@ -138,7 +138,7 @@ describe('the order of an album', () => {
     await expect(manager.reorderAlbumStories(self, 1, [1, 2, 3])).rejects.toBeTruthy();
     await settled(manager);
     expect(control.sent.map((request) => request.method)).toEqual(['stories.updateAlbum', 'stories.getAlbumStories']);
-    expect(cache.albums.get(1).ids).toEqual([3, 2, 1]);
+    expect(cache.albums.get(1)?.ids).toEqual([3, 2, 1]);
   });
 
   it('sends its writes one after another', async() => {
@@ -162,7 +162,7 @@ describe('the order of an album', () => {
     control.refuse = ({params}) => !!params.order;
     const reordered = manager.reorderAlbumStories(self, 1, [1, 2, 3]);
     const added = manager.updateAlbum(self, 1, {addStories: [4]});
-    expect(cache.albums.get(1).ids).toEqual([4, 1, 2, 3]);
+    expect(cache.albums.get(1)?.ids).toEqual([4, 1, 2, 3]);
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
     control.answer();
     await expect(reordered).rejects.toBeTruthy();
@@ -173,7 +173,7 @@ describe('the order of an album', () => {
     expect(control.sent[2].method).toBe('stories.getAlbumStories');
     control.answer();
     await settled(manager);
-    expect(cache.albums.get(1).ids).toEqual([4, 3, 2, 1]);
+    expect(cache.albums.get(1)?.ids).toEqual([4, 3, 2, 1]);
   });
 
   it('reads the album again after a write that came while it was being read', async() => {
@@ -188,7 +188,7 @@ describe('the order of an album', () => {
     const taken = manager.reorderAlbumStories(self, 1, [2, 3, 1]);
     control.answer();
     await vi.waitFor(() => expect(control.sent).toHaveLength(3));
-    expect(cache.albums.get(1).ids).toEqual([2, 3, 1]);
+    expect(cache.albums.get(1)?.ids).toEqual([2, 3, 1]);
     control.answer();
     await taken;
     await vi.waitFor(() => expect(control.sent).toHaveLength(4));
@@ -197,7 +197,7 @@ describe('the order of an album', () => {
     expect(control.sent.map((request) => request.method)).toEqual([
       'stories.updateAlbum', 'stories.getAlbumStories', 'stories.updateAlbum', 'stories.getAlbumStories'
     ]);
-    expect(cache.albums.get(1).ids).toEqual([2, 3, 1]);
+    expect(cache.albums.get(1)?.ids).toEqual([2, 3, 1]);
   });
 
   it('is read with the next write, or anew from its top, when it could not be read again', async() => {
@@ -205,7 +205,7 @@ describe('the order of an album', () => {
     control.refuse = ({method, params}) => !!params.order || method === 'stories.getAlbumStories';
     await expect(manager.reorderAlbumStories(self, 1, [1, 2, 3])).rejects.toBeTruthy();
     await settled(manager);
-    expect(cache.albums.get(1).stale).toBe(true);
+    expect(cache.albums.get(1)?.stale).toBe(true);
     control.refuse = ({params}) => !!params.order;
     cache.storiesMap.set(4, story(4));
     await manager.updateAlbum(self, 1, {addStories: [4]});
@@ -223,12 +223,12 @@ describe('the order of an album', () => {
     const {manager, cache} = withServer({albums: [1], stories: {1: [3, 2]}});
     [10, 12, 11].forEach((id) => cache.storiesMap.set(id, story(id)));
     await manager.updateAlbum(self, 1, {addStories: [10, 12, 11]});
-    expect(cache.albums.get(1).ids).toEqual([11, 12, 10, 3, 2]);
+    expect(cache.albums.get(1)?.ids).toEqual([11, 12, 10, 3, 2]);
   });
 
   it('gives the page it was asked for even when the album is rearranged while it loads', async() => {
     const {manager, cache, control} = withServer({albums: [1], stories: {1: [4, 3, 2, 1]}});
-    Object.assign(cache.albums.get(1), {ids: [4, 3], loadedAll: false});
+    Object.assign(cache.albums.get(1)!, {ids: [4, 3], loadedAll: false});
     control.hold = true;
     const page = manager.getAlbumStories(self, 1, 2, 3) as Promise<{stories: StoryItem.storyItem[]}>;
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
@@ -242,7 +242,7 @@ describe('the order of an album', () => {
 
   it('keeps a story added to it in the first page that was loading meanwhile', async() => {
     const {manager, cache, control} = withServer({albums: [1], stories: {1: []}});
-    Object.assign(cache.albums.get(1), {loadedAll: false});
+    Object.assign(cache.albums.get(1)!, {loadedAll: false});
     cache.storiesMap.set(9, story(9));
     control.hold = true;
     const page = manager.getAlbumStories(self, 1, 30) as Promise<{stories: StoryItem.storyItem[]}>;
@@ -253,13 +253,13 @@ describe('the order of an album', () => {
     await added;
     control.answer();
     expect((await page).stories.map((story) => story.id)).toEqual([9]);
-    expect(cache.albums.get(1).ids).toEqual([9]);
+    expect(cache.albums.get(1)?.ids).toEqual([9]);
   });
 
   it('gives the page it was asked for when another read has loaded those stories meanwhile', async() => {
     const stories = Array.from({length: 60}, (_, idx) => 60 - idx);
     const {manager, cache, control} = withServer({albums: [1], stories: {1: stories.slice()}});
-    Object.assign(cache.albums.get(1), {ids: stories.slice(0, 30), loadedAll: false});
+    Object.assign(cache.albums.get(1)!, {ids: stories.slice(0, 30), loadedAll: false});
     control.hold = true;
     const longer = manager.getAlbumStories(self, 1, 30, stories[29]) as Promise<{stories: StoryItem.storyItem[]}>;
     const shorter = manager.getAlbumStories(self, 1, 1, stories[29]) as Promise<{stories: StoryItem.storyItem[]}>;
@@ -273,12 +273,12 @@ describe('the order of an album', () => {
   it('fills up a page that the server cut short by repeating a story added meanwhile', async() => {
     const server = {albums: [1], stories: {1: [5, 4, 3, 2, 1]}};
     const {manager, cache, control} = withServer(server);
-    Object.assign(cache.albums.get(1), {ids: [5, 4], loadedAll: false});
+    Object.assign(cache.albums.get(1)!, {ids: [5, 4], loadedAll: false});
     control.hold = true;
     const page = manager.getAlbumStories(self, 1, 2, 4) as Promise<{stories: StoryItem.storyItem[]}>;
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
     server.stories[1].unshift(6);
-    cache.albums.get(1).ids.unshift(6);
+    cache.albums.get(1)!.ids.unshift(6);
     control.answer();
     await vi.waitFor(() => expect(control.sent).toHaveLength(2));
     control.answer();
@@ -288,12 +288,12 @@ describe('the order of an album', () => {
   it('goes on past a page of nothing but stories it has, when stories were added on top meanwhile', async() => {
     const server = {albums: [1], stories: {1: [6, 5, 4, 3, 2, 1]}};
     const {manager, cache, control} = withServer(server);
-    Object.assign(cache.albums.get(1), {ids: [6, 5, 4, 3], loadedAll: false});
+    Object.assign(cache.albums.get(1)!, {ids: [6, 5, 4, 3], loadedAll: false});
     control.hold = true;
     const page = manager.getAlbumStories(self, 1, 2, 3) as Promise<{stories: StoryItem.storyItem[]}>;
     await vi.waitFor(() => expect(control.sent).toHaveLength(1));
     server.stories[1].unshift(7, 8);
-    cache.albums.get(1).ids.unshift(7, 8);
+    cache.albums.get(1)!.ids.unshift(7, 8);
     control.answer();
     await vi.waitFor(() => expect(control.sent).toHaveLength(2));
     control.answer();
@@ -328,7 +328,7 @@ describe('the order of the albums', () => {
     await expect(second).rejects.toBeTruthy();
     await settled(manager);
     expect(cache.albumsOrder).toEqual([1, 2, 3]);
-    expect(cache.albums.get(1).ids).toEqual([5]);
+    expect(cache.albums.get(1)?.ids).toEqual([5]);
   });
 });
 
@@ -336,7 +336,7 @@ describe('an album read again', () => {
   it('reads as much of it as was loaded, and the pages asked for before land in the new list', async() => {
     const stories = Array.from({length: 160}, (_, idx) => 160 - idx);
     const {manager, cache, control} = withServer({albums: [1], stories: {1: stories.slice()}});
-    Object.assign(cache.albums.get(1), {ids: stories.slice(0, 150), loadedAll: false});
+    Object.assign(cache.albums.get(1)!, {ids: stories.slice(0, 150), loadedAll: false});
     control.hold = true;
     control.refuse = ({params}) => !!params.order;
     const page = manager.getAlbumStories(self, 1, 30, stories[149]) as Promise<{stories: StoryItem.storyItem[]}>;
@@ -350,11 +350,11 @@ describe('an album read again', () => {
     await vi.waitFor(() => expect(control.sent).toHaveLength(4));
     control.answer(1);
     await settled(manager);
-    expect(cache.albums.get(1).ids).toEqual(stories.slice(0, 150));
+    expect(cache.albums.get(1)?.ids).toEqual(stories.slice(0, 150));
     control.hold = false;
     control.answer();
     expect((await page).stories.map((story) => story.id)).toEqual(stories.slice(150));
-    expect(cache.albums.get(1).ids).toEqual(stories);
+    expect(cache.albums.get(1)?.ids).toEqual(stories);
   });
 });
 
@@ -378,7 +378,7 @@ describe('the albums read again', () => {
     read();
     await renamed;
     await settled(manager);
-    expect(cache.albums.get(1).info.title).toBe('renamed');
+    expect(cache.albums.get(1)?.info.title).toBe('renamed');
     const updates = dispatchEvent.mock.calls.filter(([name]) => name === 'story_albums_updated');
     expect(updates[updates.length - 1][1].albums.map((album: StoryAlbum) => album.title)).toEqual(['renamed', 'album 2']);
   };
@@ -407,7 +407,7 @@ describe('the stories pinned to the top', () => {
     cache.pinnedStories = [1, 2, 3];
     await expect(manager.togglePinnedToTop(self, [2, 3], true)).resolves.not.toThrow();
     const request = control.sent.find((sent) => sent.method === 'stories.togglePinnedToTop');
-    expect(request.params.id).toEqual([1, 2, 3]);
+    expect(request?.params.id).toEqual([1, 2, 3]);
     expect([...cache.pinnedToTop.entries()]).toEqual([[1, 0], [2, 1], [3, 2]]);
   });
 });

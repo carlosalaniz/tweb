@@ -378,7 +378,7 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
       type: 'default' as const,
       message: action.new_message,
       colorPeerId: peerId,
-      originalMessage: isMessage(action.prev_message) ? action.prev_message : null,
+      originalMessage: isMessage(action.prev_message) ? action.prev_message : undefined,
       ServiceContent: () => i18n(key, [makePeerTitle(peerId)]),
       getCopyText: () => createMessageWithPreviousCopyText(
         event.date,
@@ -422,7 +422,7 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
 
       const channel = apiManagerProxy.getChat(channelId);
 
-      const removeDefaultRights = (rights: ChatBannedRights.chatBannedRights) =>
+      const removeDefaultRights = (rights: ChatBannedRights.chatBannedRights | undefined) =>
         channel?._ === 'channel' && rights ?
           removeChatBannedRightsFromParticipant(channel, rights) :
           rights;
@@ -439,10 +439,10 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
 
       // yes, they need to be inversed here
       const removed = diff.new.map(key => participantRightsMap[key])
-      .filter(Boolean).map(key => i18n(key))
+      .filter((key): key is LangPackKey => !!key).map(key => i18n(key));
 
       const added = diff.old.map(key => participantRightsMap[key])
-      .filter(Boolean).map(key => i18n(key))
+      .filter((key): key is LangPackKey => !!key).map(key => i18n(key));
 
 
       return (
@@ -560,10 +560,10 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
       const diff = diffFlags(action.prev_banned_rights?.pFlags, action.new_banned_rights?.pFlags);
 
       const added = diff.old.map(key => participantRightsMap[key])
-      .filter(Boolean).map(key => i18n(key))
+      .filter((key): key is LangPackKey => !!key).map(key => i18n(key));
 
       const removed = diff.new.map(key => participantRightsMap[key])
-      .filter(Boolean).map(key => i18n(key))
+      .filter((key): key is LangPackKey => !!key).map(key => i18n(key));
 
       return (
         <>
@@ -690,6 +690,7 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
     const pinned = !!action.new_topic;
     const key: LangPackKey = pinned ? 'AdminLog.TopicPinned' : 'AdminLog.TopicUnpinned';
     const topic = action.new_topic ? action.new_topic : action.prev_topic;
+    if(!topic) return null;
     return makeTopicServiceEntry(key, topic, peerId, event, makePeerTitle);
   },
   'channelAdminLogEventActionToggleAntiSpam': ({action, peerId, makePeerTitle, event}) =>

@@ -29,7 +29,7 @@ describe('useIsConfirmationNeededOnClose', () => {
   });
 
   test('does not resolve a confirmed close before deferred saving succeeds', async() => {
-    let resolveSave: () => void;
+    let resolveSave!: () => void;
     mocks.confirmationPopup.mockResolvedValue(undefined);
     const saveAllSettings = vi.fn(() => new Promise<void>((resolve) => resolveSave = resolve));
     const confirmClose = useIsConfirmationNeededOnClose({

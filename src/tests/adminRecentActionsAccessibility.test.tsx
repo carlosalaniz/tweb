@@ -31,16 +31,16 @@ it('keeps filter selection separate from expanding its group and labels the nati
       items={[{checked, label: 'Joined', onClick: select}]}
     />
   ), document.body);
-  const groupCheckbox = document.querySelector<HTMLInputElement>('input');
-  const expand = document.querySelector('button');
-  expect(document.getElementById(groupCheckbox.getAttribute('aria-labelledby')).textContent).toBe('Members');
+  const groupCheckbox = document.querySelector<HTMLInputElement>('input')!;
+  const expand = document.querySelector('button')!;
+  expect(document.getElementById(groupCheckbox.getAttribute('aria-labelledby')!)!.textContent).toBe('Members');
   groupCheckbox.click();
   expect(select).toHaveBeenCalledOnce();
   expect(expand.getAttribute('aria-expanded')).toBe('false');
   expand.click();
   expect(expand.getAttribute('aria-expanded')).toBe('true');
   const item = document.querySelectorAll<HTMLInputElement>('input')[1];
-  const label = document.querySelector<HTMLLabelElement>(`label[for="${item.id}"]`);
+  const label = document.querySelector<HTMLLabelElement>(`label[for="${item.id}"]`)!;
   expect(label.textContent).toBe('Joined');
   label.click();
   expect(select).toHaveBeenCalledTimes(2);

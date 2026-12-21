@@ -13,7 +13,7 @@ import {stubIdleResizeObserver} from '@/tests/helpers/widgetSandboxRenderer';
 
 const hoisted = vi.hoisted(() => ({
   observers: [] as {callback: (entries: any[]) => void, disconnected: boolean}[],
-  frameMade: [] as {colorScheme?: string, reducedMotion?: boolean}[],
+  frameMade: [] as ({colorScheme?: string, reducedMotion?: boolean} | undefined)[],
   selection: undefined as unknown
 }));
 
@@ -25,7 +25,7 @@ vi.mock('widget-sandbox/host/validator', async(importOriginal) => {
       constructor(diag: (kind: string, detail: string) => void, env?: {colorScheme?: string, reducedMotion?: boolean}) {
         super(diag);
         hoisted.frameMade.push(env);
-        (this as unknown as {env: object}).env = env;
+        (this as unknown as {env?: object}).env = env;
       }
     }
   };
@@ -69,7 +69,7 @@ describe('the staging layer of a chat', () => {
   });
 
   it('is let go with a start let go before the chat\'s scrollable has a width', async() => {
-    let cancel: () => void;
+    let cancel!: () => void;
     const cancelled = new Promise<void>((resolve) => cancel = resolve);
     const staged = stageInChat(chat, block, undefined, cancelled);
     expect(chat.bubbles.container.childElementCount).toBe(2);
@@ -83,7 +83,7 @@ describe('the staging layer of a chat', () => {
   it('stages once the width comes, and goes with the last copy', async() => {
     const staged = stageInChat(chat, block, undefined, new Promise(() => {}));
     hoisted.observers[0].callback([{contentRect: {width: 300}}]);
-    const stage = await staged;
+    const stage = (await staged)!;
     expect(stage.container).toBeDefined();
     stage.dispose();
     expect(hoisted.observers[0].disconnected).toBe(true);
@@ -188,8 +188,8 @@ describe('the text selected in a widget', () => {
   });
 
   it('is not the caption\'s, which the composed ranges put outside the widget', () => {
-    const inCaption = new StaticRange({startContainer: caption.firstChild, startOffset: 0, endContainer: caption.firstChild, endOffset: 3});
-    hoisted.selection = makeSelection(collapsedAt(caption.firstChild, 0), () => [inCaption]);
+    const inCaption = new StaticRange({startContainer: caption.firstChild!, startOffset: 0, endContainer: caption.firstChild!, endOffset: 3});
+    hoisted.selection = makeSelection(collapsedAt(caption.firstChild!, 0), () => [inCaption]);
     expect(getWidgetSelectedText(bubble)).toBe('');
   });
 
@@ -222,17 +222,17 @@ describe('the text selected in a widget', () => {
     });
 
     it('is found by the composed ranges', () => {
-      const into = new StaticRange({startContainer: above.firstChild, startOffset: 2, endContainer: text, endOffset: 5});
-      hoisted.selection = makeSelection(collapsedAt(above.firstChild, 2), () => [into]);
+      const into = new StaticRange({startContainer: above.firstChild!, startOffset: 2, endContainer: text, endOffset: 5});
+      hoisted.selection = makeSelection(collapsedAt(above.firstChild!, 2), () => [into]);
       expect(getWidgetSelectedText(bubble)).toBe(TEXT);
-      const captionRange = new StaticRange({startContainer: above.firstChild, startOffset: 0, endContainer: above.firstChild, endOffset: 5});
-      hoisted.selection = makeSelection(collapsedAt(above.firstChild, 0), () => [captionRange]);
+      const captionRange = new StaticRange({startContainer: above.firstChild!, startOffset: 0, endContainer: above.firstChild!, endOffset: 5});
+      hoisted.selection = makeSelection(collapsedAt(above.firstChild!, 0), () => [captionRange]);
       expect(getWidgetSelectedText(bubble)).toBe('');
     });
 
     it('is found without composed ranges by the document\'s range ending at the widget (Chromium, WebKit)', () => {
       const range = document.createRange();
-      range.setStart(above.firstChild, 2);
+      range.setStart(above.firstChild!, 2);
       range.setEnd(frame, 0);
       hoisted.selection = makeSelection(range);
       expect(getWidgetSelectedText(bubble)).toBe(TEXT);
@@ -246,8 +246,8 @@ describe('the text selected in a widget', () => {
 
     it('is found where the selection goes over all of it, from the caption above to the one below', () => {
       const range = document.createRange();
-      range.setStart(above.firstChild, 2);
-      range.setEnd(caption.firstChild, 3);
+      range.setStart(above.firstChild!, 2);
+      range.setEnd(caption.firstChild!, 3);
       hoisted.selection = makeSelection(range);
       expect(getWidgetSelectedText(bubble)).toBe(TEXT);
     });
@@ -258,7 +258,7 @@ describe('the text selected in a widget', () => {
     range.selectNodeContents(caption);
     hoisted.selection = makeSelection(range);
     expect(getWidgetSelectedText(bubble)).toBe('');
-    hoisted.selection = makeSelection(collapsedAt(caption.firstChild, 2));
+    hoisted.selection = makeSelection(collapsedAt(caption.firstChild!, 2));
     expect(getWidgetSelectedText(bubble)).toBe('');
   });
 });

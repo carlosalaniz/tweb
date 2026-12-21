@@ -13,9 +13,9 @@ import {setURLAccount} from '@lib/accounts/constants';
 
 const tab = vi.hoisted(() => ({
   reloadTurnsTaken: new Set<string>(),
-  startsAgainAt: undefined as {url: string, session: AccountSession},
+  startsAgainAt: undefined as {url: string, session: AccountSession} | undefined,
   startingAgain: false,
-  reloads: [] as string[],
+  reloads: [] as (string | undefined)[],
   passcodeUnread: false
 }));
 
@@ -91,7 +91,7 @@ async function managersOfAliceSignedOut() {
   return alices;
 }
 
-const wentFromSlot = (managers: {startedAgain: object[], userId: number}, accountNumber = SLOT) => vi.waitFor(() => {
+const wentFromSlot = (managers: {startedAgain: object[], userId: number | undefined}, accountNumber = SLOT) => vi.waitFor(() => {
   expect(managers.startedAgain).toEqual([{accountNumber, userId: managers.userId, slotsStay: true, slotLeft: true}]);
 });
 
@@ -109,6 +109,7 @@ function nothingAfterStart() {
 }
 
 const write = storage.set.getMockImplementation();
+if(!write) throw new Error('missing storage.set mock implementation');
 
 beforeEach(() => {
   vi.resetModules();
@@ -259,7 +260,7 @@ describe('a tab', () => {
   });
 
   test('letting go of managers another tab of the worker lets go of meanwhile, starts again with the rest where it was going', async() => {
-    const managers = {apiManager: {servesSlot: async(go?: boolean): Promise<boolean> => go ? undefined : false}};
+    const managers = {apiManager: {servesSlot: async(go?: boolean): Promise<boolean | undefined> => go ? undefined : false}};
 
     expect(await isSlotServed(SLOT, managers as any, {addAccount: STILL_ADDING, url: new URL(SLOT_URL)})).toBe(false);
     expect(tab.startsAgainAt?.url).toBe(SLOT_URL);
@@ -275,7 +276,7 @@ describe('a tab', () => {
     answer.resolve(false);
 
     expect(await served).toBe(false);
-    expect(tab.startsAgainAt.session.ended).toBe(true);
+    expect(tab.startsAgainAt?.session.ended).toBe(true);
     expect(takeAddAccountAfterStart()).toBe(false);
   });
 
@@ -366,7 +367,7 @@ describe('a tab', () => {
       let letGo = 0;
       const managers = {apiManager: {servesSlot: (go?: boolean) => go ? Promise.resolve(!++letGo) : servesSlot}};
 
-      let served: boolean;
+      let served: boolean | undefined;
       isSlotServed(SLOT, managers as any, {starting: true}).then((value) => served = value);
       await vi.advanceTimersByTimeAsync(10e3);
       expect(served).toBe(true);
@@ -380,7 +381,7 @@ describe('a tab', () => {
       const servesAfterAll = deferredPromise<boolean>();
       const managers = {apiManager: {servesSlot: (go?: boolean) => go ? servesAfterAll : Promise.resolve(false)}};
 
-      let served: boolean;
+      let served: boolean | undefined;
       isSlotServed(SLOT, managers as any, {addAccount: STILL_ADDING, url: new URL(SLOT_URL)}).then((value) => served = value);
       await vi.advanceTimersByTimeAsync(5e3);
       expect(served).toBe(false);
@@ -391,14 +392,14 @@ describe('a tab', () => {
     });
 
     test('starting, waits for the restart of every tab its managers go with a while - then starts again itself, where it was going, once within a minute: then it goes on as before', async() => {
-      const going = {apiManager: {servesSlot: async(): Promise<boolean> => undefined}};
+      const going = {apiManager: {servesSlot: async(): Promise<boolean | undefined> => undefined}};
       const letGo = {apiManager: {servesSlot: async() => false}};
       const silent = {apiManager: {servesSlot: (go?: boolean) => go ? new Promise<boolean>(noop) : Promise.resolve(false)}};
 
       for(const managers of [going, letGo, silent]) {
         tab.reloadTurnsTaken.clear();
         tab.reloads.length = 0;
-        let served: boolean;
+        let served: boolean | undefined;
         const starting = () => isSlotServed(SLOT, managers as any, {url: new URL(SLOT_URL), starting: true}).then((value) => served = value);
 
         starting();
@@ -427,7 +428,7 @@ describe('a tab', () => {
       tab.startingAgain = false;
       const answer = deferredPromise<boolean>();
       const late = {apiManager: {servesSlot: (go?: boolean) => go ? Promise.resolve(false) : answer}};
-      let served: boolean;
+      let served: boolean | undefined;
       isSlotServed(SLOT, late as any, {url: new URL(SLOT_URL), starting: true}).then((value) => served = value);
       await vi.advanceTimersByTimeAsync(5e3);
       expect(served).toBe(true);
@@ -441,7 +442,7 @@ describe('a tab', () => {
       const servesAfterAll = deferredPromise<boolean>();
       const found = {apiManager: {servesSlot: (go?: boolean) => go ? servesAfterAll : Promise.resolve(false)}};
 
-      let served: boolean;
+      let served: boolean | undefined;
       isSlotServed(SLOT, found as any, {url: new URL(SLOT_URL), starting: true}).then((value) => served = value);
       await vi.advanceTimersByTimeAsync(20e3);
       expect(served).toBeUndefined();

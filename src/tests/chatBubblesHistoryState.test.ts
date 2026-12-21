@@ -315,7 +315,7 @@ describe('chat unread delimiter', () => {
   function makeHarness() {
     let current = true;
     const bubble = document.createElement('div');
-    const historyStorage = {type: 'history', readMaxId, maxId};
+    const historyStorage: {type: string, readMaxId: number | undefined, maxId: number} = {type: 'history', readMaxId, maxId};
     const getReadMaxIdIfUnread = vi.fn(async() => readMaxId);
     const harness = Object.assign(Object.create(ChatBubbles.prototype), {
       chat: {
@@ -639,7 +639,7 @@ describe('bot start param', () => {
   }
 
   async function forceStartParam(
-    startParam: string,
+    startParam: string | undefined,
     isStartButtonNeeded: boolean,
     options: {startAtOnce?: boolean, isUserBlocked?: boolean, isBot?: boolean, blocked?: Promise<boolean>} = {}
   ) {

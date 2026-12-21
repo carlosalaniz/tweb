@@ -201,10 +201,10 @@ describe('parseMarkdownToPage: <details> blocks', () => {
     const page = parseMarkdownToPage('<details>\n  <summary>More info</summary>\n\n  Hidden **content** here.\n</details>');
     const details = page.blocks.find((b): b is PageBlock.pageBlockDetails => b._ === 'pageBlockDetails');
     expect(details).toBeTruthy();
-    expect(details.pFlags.open).toBeFalsy();
-    expect(JSON.stringify(details.title)).toContain('More info');
-    expect(details.blocks.some((b) => b._ === 'pageBlockParagraph')).toBe(true);
-    expect(JSON.stringify(details.blocks)).toContain('textBold');
+    expect(details!.pFlags.open).toBeFalsy();
+    expect(JSON.stringify(details!.title)).toContain('More info');
+    expect(details!.blocks.some((b) => b._ === 'pageBlockParagraph')).toBe(true);
+    expect(JSON.stringify(details!.blocks)).toContain('textBold');
   });
 
   test('raw <details>/<summary> tags never leak as literal text', () => {
@@ -342,8 +342,8 @@ describe('parseMarkdownToPage: blocks', () => {
     expect(block._).toEqual('pageBlockBlockquoteBlocks');
     const pre = block.blocks.find((b): b is PageBlock.pageBlockPreformatted => b._ === 'pageBlockPreformatted');
     expect(pre).toBeTruthy();
-    expect(pre.language).toEqual('js');
-    expect(pre.text).toEqual({_: 'textPlain', text: 'console.log(1);'});
+    expect(pre!.language).toEqual('js');
+    expect(pre!.text).toEqual({_: 'textPlain', text: 'console.log(1);'});
   });
 
   test('trailing “— Author” attribution becomes the blockquote caption', () => {
@@ -736,7 +736,7 @@ function richTextToPlain(rt: RichText): string {
   }
 }
 
-function decodeFirstInlineMath(rt: RichText): string {
+function decodeFirstInlineMath(rt: RichText): string | undefined {
   const s = richTextToPlain(rt);
   MATH_MARKER_RE.lastIndex = 0;
   const m = MATH_MARKER_RE.exec(s);

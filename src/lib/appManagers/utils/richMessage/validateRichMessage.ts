@@ -57,7 +57,7 @@ export type RichMessageBlocksSource =
   PageBlock[] |
   Pick<InputRichMessage.inputRichMessage, 'blocks'>;
 
-function configLimit(value: number, fallback: number) {
+function configLimit(value: number | undefined, fallback: number) {
   return typeof(value) === 'number' && Number.isFinite(value) ? Math.trunc(value) : fallback;
 }
 
@@ -321,7 +321,7 @@ const DATE_FORMAT_FLAGS = new Set([
 ]);
 
 function richTextContentLength(text?: RichText): number {
-  return getRichTextFlatText(text).length;
+  return text ? getRichTextFlatText(text).length : 0;
 }
 
 /** A link target a rich message may carry: a web, tg: or tonsite: address, or a place on the page */
@@ -686,7 +686,7 @@ export function validateRichMessage(
   const metrics = measureRichMessage(source, limits);
   const structureError = !options.draft && !blocks.length ? 'empty' :
     validateBlocksStructure(blocks, options);
-  const error: RichMessageLimitError = metrics.textLength > limits.lengthLimit ? 'length' :
+  const error: RichMessageLimitError | undefined = metrics.textLength > limits.lengthLimit ? 'length' :
     metrics.blockCount > limits.maxBlocks ? 'blocks' :
     metrics.maxDepth > limits.maxDepth ? 'depth' :
     metrics.mediaCount > limits.maxMedia ? 'media' :

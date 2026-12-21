@@ -48,15 +48,15 @@ describe('blurred thumbnails', () => {
   });
 
   it('does not keep the canvas a caller put into the DOM', async() => {
-    let tree = document.createElement('div');
-    const result = blur('data:image/png;base64,second');
+    let tree: HTMLDivElement | undefined = document.createElement('div');
+    let result: ReturnType<typeof blur> | undefined = blur('data:image/png;base64,second');
     tree.append(result.canvas);
     document.body.append(tree);
     await result.promise;
     const ref = new WeakRef(tree);
     tree.remove();
     tree = undefined;
-    result.canvas = undefined;
+    result = undefined;
 
     expect(await isCollected(ref)).toBe(true);
   });

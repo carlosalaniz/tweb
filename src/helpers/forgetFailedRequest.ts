@@ -13,7 +13,7 @@ export default function forgetFailedRequest<T>(
   promise: Promise<T>,
   kept: () => unknown,
   forget: () => void,
-  retryAfter?: (error: unknown) => number
+  retryAfter?: (error: unknown) => number | undefined
 ): Promise<T> {
   promise.catch((error) => {
     const forgetIfKept = () => {
@@ -21,7 +21,7 @@ export default function forgetFailedRequest<T>(
     };
 
     const wait = retryAfter?.(error);
-    if(wait > 0) setTimeout(forgetIfKept, Math.min(wait, MAX_TIMEOUT));
+    if(wait && wait > 0) setTimeout(forgetIfKept, Math.min(wait, MAX_TIMEOUT));
     else forgetIfKept();
   });
 

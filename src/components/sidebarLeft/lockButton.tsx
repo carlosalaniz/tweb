@@ -15,10 +15,10 @@ const LockIcon = () => {
 };
 
 const LockButton = () => {
-  let button: HTMLButtonElement;
-  let iconWrapper: HTMLSpanElement;
+  let button!: HTMLButtonElement;
+  let iconWrapper!: HTMLSpanElement;
 
-  let tooltipShowTimeout: number;
+  let tooltipShowTimeout: number | undefined;
 
   const [isTooltipVisible, setIsTooltipVisible] = createSignal(false);
 
@@ -33,7 +33,7 @@ const LockButton = () => {
 
     const {close} = showTooltip({
       element: button,
-      mountOn: button.parentElement,
+      mountOn: button.parentElement ?? undefined,
       vertical: 'bottom',
       textElement: i18n('PasscodeLock.TapToLock'),
       onClose: () => {},
@@ -74,7 +74,7 @@ const LockButton = () => {
 };
 
 const createLockButton = () => {
-  let dispose: () => void;
+  let dispose!: () => void;
 
   const element = createRoot((_dispose) => {
     dispose = _dispose;

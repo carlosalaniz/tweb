@@ -72,7 +72,7 @@ const load = async(element: HTMLElement, options: Partial<Parameters<typeof wrap
     ...options
   });
 
-  return load() as ReturnType<typeof lottieLoader.loadAnimationWorker>;
+  return load!() as ReturnType<typeof lottieLoader.loadAnimationWorker>;
 };
 
 describe('the player of a custom emoji', () => {

@@ -179,7 +179,7 @@ describe('CommunityPendingRequestRow', () => {
     date: 1
   });
 
-  let dispose: () => void;
+  let dispose: (() => void) | undefined;
 
   beforeEach(() => {
     mocks.useRealRow = true;
@@ -217,8 +217,8 @@ describe('CommunityPendingRequestRow', () => {
       />
     ), container);
 
-    const subtitle = container.querySelector('[data-testid="subtitle"]');
-    const titleRight = container.querySelector('[data-testid="title-right"]');
+    const subtitle = container.querySelector('[data-testid="subtitle"]')!;
+    const titleRight = container.querySelector('[data-testid="title-right"]')!;
     expect(titleRight.textContent).toContain('42');
     expect(titleRight.querySelector('[data-icon="group_filled"]')).not.toBeNull();
     expect(subtitle.textContent).toContain('Community.SuggestedGroup');
@@ -237,7 +237,7 @@ describe('CommunityPendingRequestRow', () => {
       />
     ), container);
 
-    const titleRight = container.querySelector('[data-testid="title-right"]');
+    const titleRight = container.querySelector('[data-testid="title-right"]')!;
     expect(titleRight.querySelector('[data-icon="group_filled"]')).not.toBeNull();
     expect(titleRight.querySelector('[data-icon="eye2_filled"]')).not.toBeNull();
   });
@@ -253,9 +253,9 @@ describe('CommunityPendingRequestRow', () => {
       />
     ), container);
 
-    const subtitle = container.querySelector('[data-testid="subtitle"]');
-    const add = container.querySelector<HTMLButtonElement>('[data-testid="Add"]');
-    const decline = container.querySelector<HTMLButtonElement>('[data-testid="Decline"]');
+    const subtitle = container.querySelector('[data-testid="subtitle"]')!;
+    const add = container.querySelector<HTMLButtonElement>('[data-testid="Add"]')!;
+    const decline = container.querySelector<HTMLButtonElement>('[data-testid="Decline"]')!;
     expect(subtitle.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
 
@@ -324,7 +324,7 @@ describe('CommunityPendingRequests', () => {
   }
 
   let container: HTMLDivElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
   let toggleAllPeerLinkRequestApproval: ReturnType<typeof vi.fn>;
   let togglePeerLinkRequestApproval: ReturnType<typeof vi.fn>;
   const requests = [
@@ -410,7 +410,7 @@ describe('CommunityPendingRequests', () => {
 
     document.querySelector<HTMLButtonElement>(
       '[data-testid="Community.AddAll"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(toggleAllPeerLinkRequestApproval).toHaveBeenCalledOnce();
@@ -441,7 +441,7 @@ describe('CommunityPendingRequests', () => {
 
     document.querySelector<HTMLButtonElement>(
       '[data-testid="Community.DeclineAll"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(mocks.showCommunityRequestError).toHaveBeenCalledOnce();
@@ -471,7 +471,7 @@ describe('CommunityPendingRequests', () => {
 
     container.querySelector<HTMLButtonElement>(
       '[data-testid="stage-decline"]'
-    ).click();
+    )!.click();
 
     expect(mocks.actions.stage).toHaveBeenCalledWith(firstRequest, true);
 
@@ -503,7 +503,7 @@ describe('CommunityPendingRequests', () => {
     .filter((button) => [
       'Community.DeclineAll',
       'Community.AddAll'
-    ].includes(button.dataset.testid));
+    ].includes(button.dataset.testid ?? ''));
     expect(buttons.map((button) => button.dataset.testid)).toEqual([
       'Community.DeclineAll',
       'Community.AddAll'
@@ -518,14 +518,14 @@ describe('CommunityPendingRequests', () => {
     };
     dispose = render(() => <CommunityPendingRequests />, container);
 
-    const caption = container.querySelector('[data-testid="section-caption"]');
-    const firstRequest = container.querySelector('[data-testid="request-row"]');
+    const caption = container.querySelector('[data-testid="section-caption"]')!;
+    const firstRequest = container.querySelector('[data-testid="request-row"]')!;
     expect(caption.compareDocumentPosition(firstRequest) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
 
     const decline = document.querySelector<HTMLButtonElement>(
       '[data-testid="Community.DeclineAll"]'
-    );
+    )!;
     expect(mocks.tab.content.contains(decline)).toBe(true);
     expect(decline.classList).toContain('text-bold');
   });
@@ -541,7 +541,7 @@ describe('CommunityPendingRequests', () => {
     dispose = render(() => <CommunityPendingRequests />, container);
 
     [...container.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => button.textContent === 'Community.ChangeSettings')
+    .find((button) => button.textContent === 'Community.ChangeSettings')!
     .click();
 
     expect(mocks.closeTabsUntilTab).toHaveBeenCalledWith(existingTab);
@@ -557,7 +557,7 @@ describe('CommunityPendingRequests', () => {
     dispose = render(() => <CommunityPendingRequests />, container);
 
     [...container.querySelectorAll<HTMLButtonElement>('button')]
-    .find((button) => button.textContent === 'Community.ChangeSettings')
+    .find((button) => button.textContent === 'Community.ChangeSettings')!
     .click();
 
     expect(mocks.tab.slider.createTab).toHaveBeenCalledOnce();

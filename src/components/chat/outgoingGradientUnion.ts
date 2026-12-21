@@ -98,7 +98,7 @@ export function makeOutgoingGradientPath(shapes: OutgoingGradientShape[]) {
     const moved = tail && movePath(tail.path, tail.left, tail.top);
     const arc = (r: number, toX: number, toY: number, way: number) => `A${r} ${r} 0 0 ${way > 0 ? 1 : 0} ${round(toX)} ${round(toY)}`;
     const start = `M${round(x + tl)} ${round(y)}`;
-    const rect = moved?.way < 0 ?
+    const rect = moved && moved.way < 0 ?
       `${start}${arc(tl, x, y + tl, -1)}V${round(y + h - bl)}${arc(bl, x + bl, y + h, -1)}H${round(x + w - br)}` +
         `${arc(br, x + w, y + h - br, -1)}V${round(y + tr)}${arc(tr, x + w - tr, y, -1)}Z` :
       `${start}H${round(x + w - tr)}${arc(tr, x + w, y + tr, 1)}V${round(y + h - br)}${arc(br, x + w - br, y + h, 1)}` +
@@ -108,7 +108,7 @@ export function makeOutgoingGradientPath(shapes: OutgoingGradientShape[]) {
 }
 
 const hasClass = (element: Element, classes: string[]) => classes.some((name) => element.classList?.contains(name));
-const changedClasses = (was: string, is: string) => {
+const changedClasses = (was: string | null, is: string | null) => {
   const [before, after] = [was, is].map((className) => new Set((className || '').split(/\s+/).filter(Boolean)));
   return [...before, ...after].filter((name) => before.has(name) !== after.has(name));
 };
@@ -118,7 +118,7 @@ export default class OutgoingGradientUnion {
   // * what is resized to have the shapes read after the next layout, which a change of a class or a style does not
   // * resize anything for
   private sentinel: HTMLDivElement;
-  private inner: HTMLElement;
+  private inner: HTMLElement | undefined;
   private resizeObserver: ResizeObserver;
   private mutationObserver: MutationObserver;
   private sized = new Set<Element>();
@@ -127,7 +127,7 @@ export default class OutgoingGradientUnion {
   private path = '';
   private requested = false;
   private flip = false;
-  private cancelNextFrame: VoidFunction;
+  private cancelNextFrame: VoidFunction | undefined;
   private unsubscribes: VoidFunction[];
 
   constructor() {
@@ -303,14 +303,18 @@ export default class OutgoingGradientUnion {
     const parts = new Set<Element>(inner.children);
     parts.delete(element);
     for(const sized of this.sized) {
-      if(sized !== inner && !parts.has(sized) && !(sized.parentElement && joined.has(sized.closest('.bubble')))) {
+      const bubble = sized.parentElement && sized.closest<HTMLElement>('.bubble');
+      if(sized !== inner && !parts.has(sized) && !(bubble && joined.has(bubble))) {
         this.sized.delete(sized);
         this.resizeObserver.unobserve(sized);
       }
     }
 
     parts.forEach((part) => this.observeSize(part));
-    joined.forEach((bubble) => this.observeSize(this.getContent(bubble)));
+    joined.forEach((bubble) => {
+      const content = this.getContent(bubble);
+      if(content) this.observeSize(content);
+    });
 
     const path = makeOutgoingGradientPath(shapes);
     if(path !== this.path) {
@@ -324,13 +328,13 @@ export default class OutgoingGradientUnion {
     return bubble.querySelector<HTMLElement>(':scope > .bubble-content-wrapper > .bubble-content.has-gradient');
   }
 
-  private getShape(bubble: HTMLElement, box: DOMRect, unscale: number, shared: Map<HTMLElement, boolean>): OutgoingGradientShape {
+  private getShape(bubble: HTMLElement, box: DOMRect, unscale: number, shared: Map<HTMLElement, boolean>): OutgoingGradientShape | undefined {
     const {inner} = this;
     const content = this.getContent(bubble);
     const piece = content?.querySelector<HTMLElement>(':scope > .bubble-gradient');
     const own = content?.closest(OWN_SELECTOR);
     // * a copy of a bubble in one (what a change is drawn with) is not one of the list's
-    if(!piece || (own && inner.contains(own)) || content.querySelector(OWN_PART_SELECTOR) || bubble.parentElement.closest('.bubble')) {
+    if(!inner || !content || !piece || (own && inner.contains(own)) || content.querySelector(OWN_PART_SELECTOR) || bubble.parentElement?.closest('.bubble')) {
       return;
     }
 
@@ -344,7 +348,7 @@ export default class OutgoingGradientUnion {
       return;
     }
 
-    for(let element: HTMLElement = content; element && element !== inner; element = element.parentElement) {
+    for(let element: HTMLElement | null = content; element && element !== inner; element = element.parentElement) {
       const isShared = element !== content && !element.classList.contains('bubble-content-wrapper') && element !== bubble;
       const known = isShared ? shared.get(element) : undefined;
       if(known === false) return;
@@ -371,15 +375,17 @@ export default class OutgoingGradientUnion {
     };
 
     const tail = content.querySelector<HTMLElement>(':scope > .bubble-tail');
-    const tailStyle = tail && getComputedStyle(tail);
-    if(tailStyle && tailStyle.display !== 'none') {
-      const path = tailStyle.clipPath.match(/^path\("([^"]+)"\)$/)?.[1];
-      if(!path || tailStyle.transform !== 'none') {
-        return;
-      }
+    if(tail) {
+      const tailStyle = getComputedStyle(tail);
+      if(tailStyle.display !== 'none') {
+        const path = tailStyle.clipPath.match(/^path\("([^"]+)"\)$/)?.[1];
+        if(!path || tailStyle.transform !== 'none') {
+          return;
+        }
 
-      const tailRect = tail.getBoundingClientRect();
-      shape.tail = {left: (tailRect.left - box.left) * unscale, top: (tailRect.top - box.top) * unscale, path};
+        const tailRect = tail.getBoundingClientRect();
+        shape.tail = {left: (tailRect.left - box.left) * unscale, top: (tailRect.top - box.top) * unscale, path};
+      }
     }
 
     return shape;

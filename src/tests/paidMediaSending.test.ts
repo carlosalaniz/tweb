@@ -36,7 +36,7 @@ describe('sending an album', () => {
     Object.assign(manager as any, {
       log: Object.assign(vi.fn(), {bindPrefix: () => Object.assign(vi.fn(), {error: vi.fn()})}),
       appPeersManager: {
-        getPeerMigratedTo: (): PeerId => undefined,
+        getPeerMigratedTo: (): PeerId | undefined => undefined,
         getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: 77, access_hash: '0'})
       },
       mediaTempMap: {}
@@ -187,7 +187,7 @@ describe('a paid file that can be undone', () => {
     Object.assign(manager as any, {
       log: Object.assign(vi.fn(), {error: vi.fn()}),
       appPeersManager: {
-        getPeerMigratedTo: (): PeerId => undefined,
+        getPeerMigratedTo: (): PeerId | undefined => undefined,
         getInputPeerById: () => ({_: 'inputPeerUser', user_id: 42, access_hash: '0'})
       },
       appDocsManager: {getDoc: (): undefined => undefined},
@@ -275,7 +275,7 @@ describe('a video with a thumbnail and a cover', () => {
 
   async function getSentMedia(invokeApi: ReturnType<typeof setup>['invokeApi']) {
     await vi.waitFor(() => expect(invokeApi).toHaveBeenCalledWith('messages.sendMedia', expect.anything()));
-    return invokeApi.mock.calls.find(([method]) => method === 'messages.sendMedia')[1].media as InputMedia;
+    return invokeApi.mock.calls.find(([method]) => method === 'messages.sendMedia')![1].media as InputMedia;
   }
 
   test('sent for Stars, carries both in the paid media\'s document', async() => {
@@ -315,7 +315,7 @@ describe('A paid poll', () => {
     const beforeMessageSending = vi.fn();
     const polls = new AppPollsManager() as any;
     Object.assign(polls, {
-      appPeersManager: {getPeerMigratedTo: (): PeerId => undefined},
+      appPeersManager: {getPeerMigratedTo: (): PeerId | undefined => undefined},
       appMessagesManager: {
         stripEphemeralReply: vi.fn(),
         checkSendOptions: vi.fn(),

@@ -15,6 +15,10 @@ export function wrapAdaptiveCustomEmoji(options: {
 
   const loadPromise = (async() => {
     const doc = await rootScope.managers.appEmojiManager.getCustomEmojiDocument(docId);
+    if(!doc) {
+      return;
+    }
+
     const isTextColor = markTextColorEmoji(container, doc);
 
     await wrapSticker({

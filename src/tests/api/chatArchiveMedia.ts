@@ -50,9 +50,9 @@ export function mediaFiles(message: Message.message, noForwards?: boolean): Medi
     files.push({name, ...file});
   };
 
-  const addPhoto = (photo: Photo) => {
+  const addPhoto = (photo?: Photo) => {
     if(photo?._ !== 'photo') return;
-    let best: PhotoSize.photoSize | PhotoSize.photoSizeProgressive;
+    let best: PhotoSize.photoSize | PhotoSize.photoSizeProgressive | undefined;
     for(const size of photo.sizes) {
       if((size._ === 'photoSize' || size._ === 'photoSizeProgressive') && (!best || size.w * size.h > best.w * best.h)) {
         best = size;
@@ -68,12 +68,12 @@ export function mediaFiles(message: Message.message, noForwards?: boolean): Medi
     });
   };
 
-  const addDocument = (doc: Document) => {
+  const addDocument = (doc?: Document) => {
     if(doc?._ !== 'document') return;
     const {kind, fileName} = documentInfo(doc);
     add((fileName && safeFileName(fileName)) || `${kind.toLowerCase().replace(/ /g, '-')}.${MIME_TYPE_EXTENSION_MAP[getFileMimeType(doc) as MTMimeType] ?? 'bin'}`, {
       dcId: doc.dc_id,
-      size: +doc.size || undefined,
+      size: Number(doc.size) || undefined,
       location: getDocumentInputFileLocation(doc, '')
     });
   };

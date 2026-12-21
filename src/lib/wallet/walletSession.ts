@@ -60,7 +60,7 @@ import bigInt from 'big-integer';
 
 type EngineModule = typeof import('@ton/wallet-engine');
 
-let enginePromise: Promise<EngineModule>;
+let enginePromise: Promise<EngineModule> | undefined;
 
 export function loadWalletEngine() {
   // * a failed download or init is not remembered: the next use tries again
@@ -78,7 +78,7 @@ const ENGINE_WARM_DELAY = 600;
 const ENGINE_WARM_TIMEOUT = 3000;
 
 function whenWarmable(run: () => void): () => void {
-  let waiting = true, unlistenSight: () => void;
+  let waiting = true, unlistenSight: (() => void) | undefined;
   // * calls off what waits, on the window it waits on
   let cancelScheduled = noop;
   const unschedule = () => {
@@ -142,7 +142,7 @@ function whenWarmable(run: () => void): () => void {
   };
 }
 
-let engineWarm: {holders: number, cancel: () => void};
+let engineWarm: {holders: number, cancel: () => void} | undefined;
 
 /** The load holds the page while the WebAssembly compiles and keeps ~30 MB: never ask for it on mere sight of the wallet */
 export function warmWalletEngine(load?: () => Promise<unknown>): () => void {
@@ -232,12 +232,12 @@ export type WalletTonConnectSigner = {
 };
 
 export type WalletSendOutcome = {
-  result: SendResult,
+  result: Omit<SendResult, 'messageHash' | 'signedBoc'> & Partial<Pick<SendResult, 'messageHash' | 'signedBoc'>>,
   answer?: WalletSubmissionAnswer,
   draftRandomId?: string
 };
 
-function getTransferDraft(params: WalletSendParams): GramTransferDraftContent {
+function getTransferDraft(params: WalletSendParams): GramTransferDraftContent | undefined {
   const address = params.userId && toFriendlyTonAddress(params.destination, params.bounce);
   if(!address) {
     return;
@@ -316,8 +316,9 @@ async function recipientKeyHint(client: WalletClient, destination: string, publi
   }
 }
 
-function closeClient(client: {promise: Promise<WalletClient>, host: WalletStatuslessHostImpl}) {
-  client?.promise.then((client) => client.close()).catch(() => {}).finally(() => client.host.close());
+function closeClient(client?: {promise: Promise<WalletClient>, host: WalletStatuslessHostImpl}) {
+  if(!client) return;
+  client.promise.then((client) => client.close()).catch(() => {}).finally(() => client.host.close());
 }
 
 export default class WalletSession {
@@ -334,21 +335,21 @@ export default class WalletSession {
   public ui: WalletSessionUi;
   public readonly managers: AppManagers;
 
-  private platformHost: BrowserPlatformHost;
-  private lifecycle: Promise<WalletLifecycle>;
+  private platformHost: BrowserPlatformHost | undefined;
+  private lifecycle: Promise<WalletLifecycle> | undefined;
   /** its own host: a client numbers its requests from the start, and a closed one's late answers stay its own */
-  private client: {key: string, promise: Promise<WalletClient>, host: WalletStatuslessHostImpl};
-  private submission: WalletSubmission;
+  private client: {key: string, promise: Promise<WalletClient>, host: WalletStatuslessHostImpl} | undefined;
+  private submission: WalletSubmission | undefined;
   private clientQueue = createSerializedQueue();
   private sending: boolean;
   private sendSettled: Promise<void>;
-  private unlocking: Promise<void>;
-  private preparedRotation: PreparedRotation;
+  private unlocking: Promise<void> | undefined;
+  private preparedRotation: PreparedRotation | undefined;
   private rotationBusy: boolean;
   private rotationSubmitting: boolean;
-  private rotationResume: Promise<void>;
+  private rotationResume: Promise<void> | undefined;
   private rotationResumedAt = 0;
-  private rotationPromotion: Promise<WalletCustodyRecord>;
+  private rotationPromotion: Promise<WalletCustodyRecord> | undefined;
   private parkedFunds: Map<string, Promise<WalletAddressFunds | undefined>> = new Map();
   private custodyQueue = createSerializedQueue();
 
@@ -436,29 +437,30 @@ export default class WalletSession {
     return this.clientQueue.enqueue(() => this.getClientUnqueued(status, wanted));
   }
 
-  private async getClientUnqueued(status: WalletStatus, wanted?: () => boolean): Promise<WalletClient> {
-    const ahead = !!wanted;
+  private getClientUnqueued(status: WalletStatus): Promise<WalletClient>;
+  private getClientUnqueued(status: WalletStatus, wanted: () => boolean): Promise<WalletClient | undefined>;
+  private async getClientUnqueued(status: WalletStatus, wanted?: () => boolean): Promise<WalletClient | undefined> {
     const state = status.state;
     if(!state) {
-      if(ahead) return;
+      if(wanted) return;
       throw walletError('WALLET_NOT_READY');
     }
 
-    if(ahead && !wanted()) return;
-    const record = await this.getMatchingRecord(status, ahead);
+    if(wanted && !wanted()) return;
+    const record = await this.getMatchingRecord(status, !!wanted);
     const key = record ? 'record:' + record.recordId : 'preview:' + state.address + ':' + bytesToHex(state.public_key);
-    if(ahead && (!wanted() || !record || (this.client && this.client.key !== key))) {
+    if(wanted && (!wanted() || !record || (this.client && this.client.key !== key))) {
       return;
     }
 
-    if(this.client?.key === key) {
+    if(this.client && this.client.key === key) {
       return this.client.promise;
     }
 
     const previous = this.client;
     const engine = await this.getEngine();
     // * the engine is the page's, kept; the client is the account's
-    if(ahead && !wanted()) return;
+    if(wanted && !wanted()) return;
     const config: WalletClientConfig = {
       recordId: record ? record.recordId : PREVIEW_RECORD_ID,
       address: record ? record.address : state.address,
@@ -483,7 +485,7 @@ export default class WalletSession {
     };
 
     let promise: Promise<WalletClient>;
-    if(ahead) {
+    if(wanted) {
       // * nothing is made for an account the tab has left meanwhile
       const platformHost = await this.getPlatformHost();
       if(!wanted()) return;
@@ -500,7 +502,7 @@ export default class WalletSession {
     });
 
     closeClient(previous);
-    if(!ahead) return promise;
+    if(!wanted) return promise;
 
     // * nor kept, when the account is left while it is made
     const client = await promise;
@@ -926,7 +928,7 @@ export default class WalletSession {
     if(!promise || refresh) {
       promise = this.friendlyAddress(record.address)
       .then((address) => this.managers.appWalletManager.getAddressFunds(address))
-      .catch((): WalletAddressFunds => undefined);
+      .catch((): WalletAddressFunds | undefined => undefined);
       this.parkedFunds.set(record.address, promise);
     }
 
@@ -973,7 +975,7 @@ export default class WalletSession {
       return record;
     }
 
-    let chainKey: string, now: number;
+    let chainKey: string | undefined, now: number;
     try {
       [chainKey, now] = await Promise.all([
         this.friendlyAddress(record.address).then((address) => this.managers.appWalletManager.getAddressSigningKey(address)),
@@ -1001,7 +1003,7 @@ export default class WalletSession {
       }
 
       // * the old record is replaced before the phrase it no longer needs goes: a failure in between keeps both
-      const settled = landed ? promoteRotationRecord(stored, pending.newSigningKey) : {...stored, pendingRotation: undefined as WalletPendingRotation};
+      const settled: WalletCustodyRecord = landed ? promoteRotationRecord(stored, pending.newSigningKey) : {...stored, pendingRotation: undefined};
       if(isCurrent) {
         await this.vault.saveCustody(settled);
       } else {
@@ -1119,7 +1121,7 @@ export default class WalletSession {
       // * a resend after a lost answer is refused for its used proof: the backup the server keeps then tells
       const served = await this.refetchStatus();
       const state = served?.state;
-      if(!state?.pFlags.backup_enabled || bytesToHex(state.public_key) !== record.signingKey) {
+      if(!served || !state?.pFlags.backup_enabled || bytesToHex(state.public_key) !== record.signingKey) {
         throw err;
       }
 
@@ -1153,7 +1155,7 @@ export default class WalletSession {
     } catch(err) {
       const served = await this.refetchStatus();
       const state = served?.state;
-      if(!state || state.pFlags.backup_enabled || bytesToHex(state.public_key) !== record.signingKey) {
+      if(!served || !state || state.pFlags.backup_enabled || bytesToHex(state.public_key) !== record.signingKey) {
         throw err;
       }
 
@@ -1177,7 +1179,7 @@ export default class WalletSession {
   }
 
   private refetchStatus() {
-    return this.managers.appWalletManager.getStatus(true).catch((): WalletStatus => undefined);
+    return this.managers.appWalletManager.getStatus(true).catch((): WalletStatus | undefined => undefined);
   }
 
   private async waitForServedKey(key: string, status: WalletStatus) {
@@ -1229,6 +1231,11 @@ export default class WalletSession {
   public quoteRotationFee(status: WalletStatus): Promise<WalletRotationQuote> {
     return this.runRotationStep(async() => {
       const record = await this.getRotatableRecord(status);
+      const state = status.state;
+      if(!state) {
+        throw walletError('ROTATION_NO_CUSTODY');
+      }
+
       const client = await this.getClient(status);
       const validUntil = await this.managers.timeManager.getServerTime() + ROTATION_QUOTE_VALIDITY_SECONDS;
       const prepared = await client.prepareKeyRotation({validUntil, messageKind: 'external'});
@@ -1243,7 +1250,7 @@ export default class WalletSession {
         throw walletError('ROTATION_QUOTE_FAILED');
       }
 
-      return makeRotationQuote(trace.fee, status.state.balance);
+      return makeRotationQuote(trace.fee, state.balance);
     });
   }
 
@@ -1330,7 +1337,8 @@ export default class WalletSession {
       throw walletError('ROTATION_EXPIRED');
     }
 
-    if(!isRotationFeeCovered(prepared.fee, status.state?.balance)) {
+    const state = status.state;
+    if(!state || !isRotationFeeCovered(prepared.fee, state.balance)) {
       throw walletError('ROTATION_FEES');
     }
 
@@ -1361,7 +1369,7 @@ export default class WalletSession {
       }
     }
 
-    let servedKey = bytesToHex(status.state.public_key);
+    let servedKey = bytesToHex(state.public_key);
     if(verdict === 'wait') {
       const watched = await this.watchRotation(client, pending, false);
       verdict = watched.verdict;
@@ -1468,7 +1476,7 @@ export default class WalletSession {
     const startedAt = Date.now();
     const serverNow = () => now + (Date.now() - startedAt) / 1000;
     const deadline = startedAt + (Math.max(0, pending.validUntil - now) + RESOLUTION_MARGIN_SECONDS) * 1000 + ROTATION_WATCH_MARGIN;
-    let servedKey: string;
+    let servedKey: string | undefined;
     for(let round = 0; ; ++round) {
       // * settled meanwhile by another path: promoted once the server served the new key, or dropped
       const record = await this.vault.getCustody();
@@ -1488,7 +1496,7 @@ export default class WalletSession {
         }
       }
 
-      const snapshot = await client.resolvePending().catch((): SendSnapshot => undefined);
+      const snapshot = await client.resolvePending().catch((): SendSnapshot | undefined => undefined);
       if(snapshot) {
         const authoritative = resumed && isRotationJournalAuthoritative(pending.validUntil, serverNow(), RESOLUTION_MARGIN_SECONDS);
         const verdict = rotationSnapshotVerdict(pending.operationId, snapshot, authoritative);
@@ -1524,7 +1532,12 @@ export default class WalletSession {
   }
 
   private async reconcileRotation(record: WalletCustodyRecord, status: WalletStatus) {
-    const servedKey = bytesToHex(status.state.public_key);
+    const state = status.state;
+    if(!state) {
+      return record;
+    }
+
+    const servedKey = bytesToHex(state.public_key);
     if(record.pendingRotation) {
       if(record.pendingRotation.newSigningKey === servedKey) {
         return await this.promotePendingRotation(servedKey) || record;
@@ -1561,7 +1574,8 @@ export default class WalletSession {
           const client = await this.getClient(status);
           const {verdict, servedKey} = await this.watchRotation(client, pending, true);
           if(verdict !== 'pending' && !this.rotationSubmitting) {
-            await this.settleRotation(pending, verdict, servedKey || bytesToHex(status.state.public_key)).catch(() => {});
+            const fallbackKey = status.state ? bytesToHex(status.state.public_key) : '';
+            await this.settleRotation(pending, verdict, servedKey || fallbackKey).catch(() => {});
           }
         });
       } catch(err) {
@@ -1639,7 +1653,12 @@ export default class WalletSession {
       if(!params.encryptComment) {
         body = {kind: 'comment', text: comment};
       } else if(forFee) {
-        body = {kind: 'rawPayload', boc: encryptedCommentFeeBody(comment)};
+        const boc = encryptedCommentFeeBody(comment);
+        if(!boc) {
+          throw walletError('WALLET_COMMENT_TOO_LONG');
+        }
+
+        body = {kind: 'rawPayload', boc};
       } else {
         const client = await this.getClient(status);
         const boc = await client.createEncryptedComment({
@@ -1747,9 +1766,9 @@ export default class WalletSession {
     }
 
     this.sending = true;
-    let settle: () => void;
+    let settle!: () => void;
     this.sendSettled = new Promise<void>((resolve) => settle = resolve);
-    let answer: WalletSubmissionAnswer;
+    const observed: {answer?: WalletSubmissionAnswer} = {};
     try {
       const record = await this.getMatchingRecord(status);
       if(!record) {
@@ -1773,7 +1792,7 @@ export default class WalletSession {
         draft: params.draft,
         // * the server may answer after the engine stopped waiting: that answer still belongs to this transfer
         onAnswer: (value: WalletSubmissionAnswer) => {
-          answer = value;
+          observed.answer = value;
           params.onAnswer?.(value);
         }
       };
@@ -1786,6 +1805,7 @@ export default class WalletSession {
         this.submission = submission;
         result = await sign(client, submission);
       } catch(err) {
+        const answer = observed.answer;
         // * the server took it: whatever the engine thinks afterwards, the money moved
         if(answer?.outcome === 'accepted') {
           return {result: {operationId, messageHash: undefined, signedBoc: submission.signedBoc, phase: 'submitted'}, answer, draftRandomId: draftRandomId()};
@@ -1800,6 +1820,7 @@ export default class WalletSession {
         throw err;
       }
 
+      const answer = observed.answer;
       // * the engine's last word on a broadcast the server gave no clear answer to: the chat's draft fails with it
       const failure = submission.rpcStarted && answer?.outcome !== 'accepted' && getGramTransferFailure(result.phase, !!submission.gasless);
       if(failure && submission.draft) {

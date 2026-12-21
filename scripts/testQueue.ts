@@ -161,7 +161,7 @@ function take(label: string, need: number, mayBackfill = true, partial = false, 
     // The ticket goes with its holder (detached, so its own process group): left waiting at the head of the
     // queue, it would hold up every run behind it.
     try {
-      process.kill(-holder.pid);
+      if(holder.pid) process.kill(-holder.pid);
     } catch{}
     // Ctrl-C or a kill that reached the wait is meant for the whole run
     const signal = (err as {signal?: string}).signal;
@@ -307,7 +307,9 @@ export default async function waitForTestQueue(config: FullConfig) {
     if(granted) {
       // the dispatcher reads them only once the tests are loaded, after globalSetup
       if(partial) config.workers = granted;
-      queueTeardown = giveBackUnused(config, process.env.TWEB_TEST_QUEUE_HELD);
+      if(process.env.TWEB_TEST_QUEUE_HELD) {
+        queueTeardown = giveBackUnused(config, process.env.TWEB_TEST_QUEUE_HELD);
+      }
     }
   }
 

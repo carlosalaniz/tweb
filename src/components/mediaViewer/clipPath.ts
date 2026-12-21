@@ -40,7 +40,7 @@ export default function getMediaViewerClipPath(options: Parameters<typeof getMed
 }
 
 function isClippedAway(element: HTMLElement, rect: DOMRectMinified, boundary: HTMLElement) {
-  for(let ancestor = element; ancestor && ancestor !== boundary; ancestor = ancestor.parentElement) {
+  for(let ancestor: HTMLElement | null = element; ancestor && ancestor !== boundary; ancestor = ancestor.parentElement) {
     // * a box clips at its padding edge, inside the borders: a slideshow's next slide starts on its border
     const {left, top} = ancestor.getBoundingClientRect();
     const clipLeft = left + ancestor.clientLeft;
@@ -78,11 +78,16 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
     return {};
   }
 
-  let overflowRect: DOMRectMinified, fadeFrom: number;
+  let overflowRect: DOMRectMinified | undefined;
+  let fadeFrom: number | undefined;
+  let fadeSize: number | undefined;
   const viewportRect = sourceViewports.get(overflowElement)?.();
   if(viewportRect) {
     const baseRect = overflowElement.getBoundingClientRect();
-    if(viewportRect.fade && viewportRect.top >= baseRect.top) fadeFrom = viewportRect.top;
+    if(viewportRect.fade && viewportRect.top >= baseRect.top) {
+      fadeFrom = viewportRect.top;
+      fadeSize = viewportRect.fade;
+    }
     overflowRect = {
       top: Math.max(baseRect.top, viewportRect.top),
       right: Math.min(baseRect.right, viewportRect.right),
@@ -96,8 +101,8 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
     visibleRect = null;
   }
 
-  const fade = visibleRect && fadeFrom !== undefined && rect.top < fadeFrom + viewportRect.fade ?
-    {top: fadeFrom, size: viewportRect.fade} :
+  const fade = visibleRect && fadeFrom !== undefined && fadeSize !== undefined && rect.top < fadeFrom + fadeSize ?
+    {top: fadeFrom, size: fadeSize} :
     undefined;
   const insets = visibleRect && (fade || visibleRect.overflow.vertical || visibleRect.overflow.horizontal) ?
     getMediaViewerClipInsets({visibleRect, viewportWidth: windowSize.width, viewportHeight: windowSize.height}) :

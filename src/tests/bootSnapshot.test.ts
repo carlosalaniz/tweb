@@ -30,7 +30,7 @@ const VERSION = './index-AAAA.js|./index-BBBB.css';
 const HEAD = '<script type="module" src="./index-AAAA.js"></script><link rel="stylesheet" href="./index-BBBB.css">';
 const BOOT_THEME = JSON.stringify({scheme: 'dark', system: false, dark: {background: '#181818'}});
 
-type Page = {window: Window & typeof globalThis, api: BootSnapshotApi, host: () => HTMLElement};
+type Page = {window: Window & typeof globalThis, api: BootSnapshotApi, host: () => HTMLElement | null};
 
 type PageOptions = {
   url?: string,
@@ -84,7 +84,7 @@ function openPage({
   script.id = 'boot-snapshot';
   script.textContent = reader;
   window.document.body.append(script);
-  return {window, api: window.tgBootSnapshot, host: () => window.document.querySelector('.boot-snapshot')};
+  return {window, api: window.tgBootSnapshot!, host: () => window.document.querySelector<HTMLElement>('.boot-snapshot')};
 }
 
 // jsdom does not fetch stylesheets, so dispatch `load` on the shadow links instead of waiting out REVEAL_TIMEOUT.
@@ -93,7 +93,7 @@ const loadStyles = (page: Page) => {
 };
 const revealed = (page: Page) => {
   loadStyles(page);
-  return vi.waitFor(() => expect(page.host().style.opacity).toBe(''), {timeout: 3000});
+  return vi.waitFor(() => expect(page.host()!.style.opacity).toBe(''), {timeout: 3000});
 };
 const goneFrom = (page: Page) => {
   loadStyles(page);
@@ -105,8 +105,8 @@ function mountLiveColumn(page: Page, markup: string) {
   const column = document.createElement('div');
   column.id = 'column-left';
   column.innerHTML = markup;
-  document.getElementById('main-columns').append(column);
-  document.getElementById('page-chats').style.display = '';
+  document.getElementById('main-columns')!.append(column);
+  document.getElementById('page-chats')!.style.display = '';
   return column;
 }
 
@@ -117,7 +117,7 @@ function hiddenUnderHide(window: Window & typeof globalThis) {
   const checkVisibility = prototype.checkVisibility;
   prototype.checkVisibility = function(this: Element, options?: CheckVisibilityOptions) {
     if(this.closest('.hide')) return false;
-    for(let element = this as HTMLElement; options?.visibilityProperty && element; element = element.parentElement) {
+    for(let element: HTMLElement | null = this as HTMLElement; options?.visibilityProperty && element; element = element.parentElement) {
       if(element.style?.visibility === 'hidden') return false;
     }
 
@@ -271,20 +271,22 @@ describe('boot snapshot: when the reader shows it', () => {
     const page = openPage({storage: stored()});
     const host = page.host();
     expect(host).toBeTruthy();
+    if(!host) throw new Error('Expected boot snapshot host');
     expect(host.getAttribute('aria-hidden')).toBe('true');
     expect(host.style.left).toBe('16px');
     expect(host.style.width).toBe('360px');
-    const root = host.shadowRoot.querySelector('html');
+    const shadowRoot = host.shadowRoot!;
+    const root = shadowRoot.querySelector('html')!;
     expect(root.inert).toBe(true);
     expect(root.className).toBe('no-touch night');
     expect(root.style.getPropertyValue('--surface-color')).toBe('#212121');
-    expect(host.shadowRoot.querySelector('body').className).toBe('animation-level-2 is-left-column-shown');
-    expect(host.shadowRoot.querySelector('.chatlist-chat .user-title').textContent).toBe('Telegram');
+    expect(shadowRoot.querySelector('body')!.className).toBe('animation-level-2 is-left-column-shown');
+    expect(shadowRoot.querySelector('.chatlist-chat .user-title')!.textContent).toBe('Telegram');
     const document = page.window.document;
     expect(document.querySelectorAll('[id="page-chats"]').length).toBe(1);
     expect(document.getElementById('column-left')).toBeNull();
-    expect(host.shadowRoot.getElementById('column-left')).toBeTruthy();
-    expect(host.shadowRoot.querySelector('link[href="http://localhost/appDialogsManager-CCCC.css"]')).toBeTruthy();
+    expect(shadowRoot.getElementById('column-left')).toBeTruthy();
+    expect(shadowRoot.querySelector('link[href="http://localhost/appDialogsManager-CCCC.css"]')).toBeTruthy();
     page.api.remove('test');
     expect(page.host()).toBeNull();
   });
@@ -295,7 +297,7 @@ describe('boot snapshot: when the reader shows it', () => {
       account2: JSON.stringify({userId: '7'}),
       ...stored()
     }});
-    expect(page.host().shadowRoot.querySelector('.user-title')).toBeTruthy();
+    expect(page.host()!.shadowRoot!.querySelector('.user-title')).toBeTruthy();
   });
 
   test('a build for the test servers, as one opened with ?test=1: the production servers\' snapshots are left be', () => {
@@ -396,7 +398,7 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.committed(0);
     await frames(page, 3);
     expect(page.host()).toBeTruthy();
-    page.window.document.getElementById('page-chats').style.display = '';
+    page.window.document.getElementById('page-chats')!.style.display = '';
     await frames(page, 2);
     expect(page.host()).toBeNull();
     expect(gone).toHaveBeenCalledWith('handoff');
@@ -425,7 +427,7 @@ describe('boot snapshot: when the reader shows it', () => {
 
     const photo = document.createElement('img');
     photo.className = 'avatar-photo';
-    column.querySelector('.avatar').append(photo);
+    column.querySelector('.avatar')!.append(photo);
     await frames(page, 2);
     expect(page.host()).toBeNull();
   });
@@ -441,7 +443,7 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.committed(1);
     await frames(page, 3);
     expect(page.host()).toBeTruthy();
-    column.querySelector('.hide').classList.remove('hide');
+    column.querySelector('.hide')!.classList.remove('hide');
     await frames(page, 2);
     expect(page.host()).toBeNull();
   });
@@ -475,7 +477,7 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.committed(undefined);
     await frames(page, 3);
     expect(page.host()).toBeTruthy();
-    column.querySelector('.shown').innerHTML = '<a class="chatlist-chat" data-peer-id="2"><span class="user-title">Work</span></a>';
+    column.querySelector('.shown')!.innerHTML = '<a class="chatlist-chat" data-peer-id="2"><span class="user-title">Work</span></a>';
     page.api.committed(1);
     await frames(page, 2);
     expect(page.host()).toBeNull();
@@ -489,7 +491,7 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.committed(1);
     await frames(page, 3);
     expect(page.host()).toBeTruthy();
-    column.querySelector('.shown').insertAdjacentHTML('beforeend', '<a class="chatlist-chat" data-peer-id="2"><span class="user-title">Work</span></a>');
+    column.querySelector('.shown')!.insertAdjacentHTML('beforeend', '<a class="chatlist-chat" data-peer-id="2"><span class="user-title">Work</span></a>');
     await frames(page, 2);
     expect(page.host()).toBeNull();
   });
@@ -500,14 +502,14 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.committed(0);
     await frames(page, 3);
     expect(page.host()).toBeTruthy();
-    column.firstElementChild.classList.remove('is-list-held');
+    column.firstElementChild!.classList.remove('is-list-held');
     await frames(page, 2);
     expect(page.host()).toBeNull();
   });
 
   test('a window resized before it is revealed or while it is up: taken away, not left laid out for another', async() => {
     const before = openPage({storage: stored()});
-    expect(before.host().style.opacity).toBe('0');
+    expect(before.host()!.style.opacity).toBe('0');
     before.window.innerWidth = 1000;
     await goneFrom(before);
 
@@ -536,7 +538,7 @@ describe('boot snapshot: when the reader shows it', () => {
 
   test('the list\'s skeleton gives way to it only once it is revealed; its going is told of while it waits unseen too', async() => {
     const page = openPage({storage: stored()});
-    expect(page.host().style.opacity).toBe('0');
+    expect(page.host()!.style.opacity).toBe('0');
     expect(page.api.isShown()).toBe(false);
     await revealed(page);
     expect(page.api.isShown()).toBe(true);
@@ -551,7 +553,7 @@ describe('boot snapshot: when the reader shows it', () => {
 
   test('until it is revealed the whole of it is transparent, which no style inside can undo (as `visible` undoes `visibility: hidden`), and lets presses through', async() => {
     const page = openPage({storage: stored()});
-    const host = page.host();
+    const host = page.host()!;
     expect(host.style.opacity).toBe('0');
     expect(host.style.visibility).toBe('');
     expect(host.style.pointerEvents).toBe('none');
@@ -573,7 +575,7 @@ describe('boot snapshot: when the reader shows it', () => {
     const html = '<div id="column-left"><a class="chatlist-chat active" data-snapshot-peer="777"><span class="user-title">Telegram</span></a></div>';
     const marked = (hash: string) => {
       const page = openPage({url: 'http://localhost/' + hash, storage: stored({html})});
-      return !!page.host().shadowRoot.querySelector('.chatlist-chat.active');
+      return !!page.host()!.shadowRoot!.querySelector('.chatlist-chat.active');
     };
 
     expect(marked('')).toBe(false);
@@ -589,7 +591,7 @@ describe('boot snapshot: when the reader shows it', () => {
 
   test('markup that got in somehow is sanitized on the way in too', () => {
     const page = openPage({storage: stored({html: '<div id="column-left" onclick="x()"><img src="https://evil/x.png"><script>x()</script><span>ok</span></div>'})});
-    expect(page.host().shadowRoot.querySelector('#column-left').outerHTML).toBe('<div id="column-left"><span>ok</span></div>');
+    expect(page.host()!.shadowRoot!.querySelector('#column-left')!.outerHTML).toBe('<div id="column-left"><span>ok</span></div>');
   });
 
   test('the classes, the language and the variables it is given are checked too', () => {
@@ -599,13 +601,14 @@ describe('boot snapshot: when the reader shows it', () => {
       lang: 'en"><x',
       htmlStyle: '--a: 1; --b: url(https://evil/x.png); color: red'
     })});
-    const root = page.host().shadowRoot.querySelector('html');
+    const shadowRoot = page.host()!.shadowRoot!;
+    const root = shadowRoot.querySelector('html')!;
     expect(root.className).toBe('night');
     expect(root.hasAttribute('lang')).toBe(false);
     expect(root.style.getPropertyValue('--a')).toBe('1');
     expect(root.style.getPropertyValue('--b')).toBe('');
     expect(root.style.color).toBe('');
-    expect(page.host().shadowRoot.querySelector('body').className).toBe('a');
+    expect(shadowRoot.querySelector('body')!.className).toBe('a');
   });
 });
 
@@ -623,7 +626,7 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     const written = deferred<void>();
     const writing = locks.request(BOOT_SNAPSHOT_LOCK, {mode: 'shared'}, () => written.promise);
     const page = openPage({storage: stored(), locks});
-    expect(page.host().style.opacity).toBe('0');
+    expect(page.host()!.style.opacity).toBe('0');
     await revealed(page);
     written.resolve();
     await writing;
@@ -643,7 +646,7 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
       const done = deferred<void>();
       const holding = hold(locks, done.promise);
       const page = openPage({storage: stored(), locks});
-      expect(page.host().style.opacity).toBe('0');
+      expect(page.host()!.style.opacity).toBe('0');
       await goneFrom(page);
       done.resolve();
       await holding;
@@ -670,11 +673,11 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     for(const [name, change] of changes) {
       const locks = createWebLocks();
       const page = openPage({storage: stored(), locks});
-      expect(page.host().style.opacity, name).toBe('0');
+      expect(page.host()!.style.opacity, name).toBe('0');
       // A same-tab storage change fires no storage event, so only the check before reveal can catch it.
       change(page, locks);
       const shown = vi.fn();
-      new page.window.MutationObserver(() => page.host()?.style.opacity === '' && shown()).observe(page.host(), {attributes: true});
+      new page.window.MutationObserver(() => page.host()?.style.opacity === '' && shown()).observe(page.host()!, {attributes: true});
       await goneFrom(page);
       expect(shown, name).not.toHaveBeenCalled();
     }
@@ -688,7 +691,8 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
   });
 
   test('another tab marks the passcode on, or deletes the snapshots, while it is up: gone at once', async() => {
-    for(const change of [{key: PASSCODE_MARK, newValue: '1'}, {key: KEY, newValue: null as string}, {key: null as string}]) {
+    const changes: StorageEventInit[] = [{key: PASSCODE_MARK, newValue: '1'}, {key: KEY, newValue: null}, {key: null}];
+    for(const change of changes) {
       const page = openPage({storage: stored()});
       await revealed(page);
       if(change.key === PASSCODE_MARK) page.window.localStorage.setItem(PASSCODE_MARK, '1');
@@ -712,8 +716,8 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
       const column = document.createElement('div');
       column.id = 'column-left';
       column.innerHTML = '<button></button>';
-      document.getElementById('main-columns').append(column);
-      const button = column.firstElementChild;
+      document.getElementById('main-columns')!.append(column);
+      const button = column.firstElementChild!;
       button.matches = ((selector: string) => selector === ':focus-visible' ? visible : false) as any;
       button.dispatchEvent(new page.window.FocusEvent('focusin', {bubbles: true}));
     };
@@ -825,7 +829,7 @@ describe('boot snapshot: what the writer takes of the column', () => {
     withColumn('<div class="sidebar-slider-item item-main active"><div id="chatlist-container" class="active">' +
       '<div id="folders-container" class="is-list-held"></div></div></div>', (column) => {
       expect(isColumnAsAtStart(column)).toBe(false);
-      column.querySelector('#folders-container').classList.remove('is-list-held');
+      column.querySelector('#folders-container')!.classList.remove('is-list-held');
       expect(isColumnAsAtStart(column)).toBe(true);
     });
   });
@@ -836,7 +840,7 @@ describe('boot snapshot: what the writer takes of the column', () => {
       '<div class="sidebar-header chatlist-selection-header"></div><div id="chatlist-container" class="active">' +
       '<div id="folders-container"><a class="chatlist-chat has-select-checkbox"></a></div></div></div>', (column) => {
       expect(isColumnAsAtStart(column)).toBe(false);
-      column.querySelector('.chatlist-selection-header').remove();
+      column.querySelector('.chatlist-selection-header')!.remove();
       expect(isColumnAsAtStart(column)).toBe(true);
     });
   });
@@ -847,7 +851,7 @@ describe('boot snapshot: what the writer takes of the column', () => {
     const restore = hiddenUnderHide(window);
     try {
       expect(getShownFolderTab(column)).toBeUndefined();
-      column.firstElementChild.classList.remove('hide');
+      column.firstElementChild!.classList.remove('hide');
       expect(getShownFolderTab(column)?.textContent).toBe('All');
       expect(getShownFolderTab(document.createElement('div'))).toBeUndefined();
       expect(getShownFolderTab(null)).toBeUndefined();
@@ -872,7 +876,7 @@ describe('boot snapshot: what the writer takes of the column', () => {
     const idle: (() => void)[] = [];
     const runIdle = async() => {
       while(idle.length) {
-        idle.shift()();
+        idle.shift()!();
         await vi.advanceTimersByTimeAsync(0);
       }
     };
@@ -904,12 +908,12 @@ describe('boot snapshot: what the writer takes of the column', () => {
     const {startBootSnapshotWriter} = await import('@lib/bootSnapshot/writer');
     startBootSnapshotWriter({version: VERSION} as BootSnapshotApi);
     await vi.advanceTimersByTimeAsync(3000);
-    idle.shift()();
+    idle.shift()!();
     await vi.advanceTimersByTimeAsync(0);
     expect(captures).toHaveBeenCalledTimes(1);
     expect(idle).toHaveLength(1);
 
-    column.querySelector('.user-title').textContent = 'Saved Messages';
+    column.querySelector('.user-title')!.textContent = 'Saved Messages';
     await vi.advanceTimersByTimeAsync(3000);
     expect(idle).toHaveLength(1);
     await runIdle();
@@ -924,7 +928,7 @@ describe('boot snapshot: what the writer takes of the column', () => {
     expect(captures).toHaveBeenCalledTimes(2);
     expect(writes).toHaveBeenCalledTimes(1);
 
-    column.querySelector('.user-title').textContent = 'Saved';
+    column.querySelector('.user-title')!.textContent = 'Saved';
     await vi.advanceTimersByTimeAsync(3000);
     await runIdle();
     expect(captures).toHaveBeenCalledTimes(2);
@@ -953,10 +957,10 @@ describe('boot snapshot: nothing the list conceals', () => {
     const {isDeletedPreviewShown} = await import('@lib/bootSnapshot/writer');
     const {default: rootScope} = await import('@lib/rootScope');
     const {registerHotReloadGuard} = await import('@lib/solidjs/hotReloadGuardProvider');
-    const doms = new Map<number, {listEl: HTMLElement, lastMessageRenderKey?: string}>();
+    const doms = new Map<number, {listEl?: HTMLElement, lastMessageRenderKey?: string}>();
     const renderKey = (peerId: number, mid: number) => [peerId, false, '', '', '', false, false, '', '', '', '', 'message', peerId, mid, 1700000000].join('\x01');
     registerHotReloadGuard({appDialogsManager: {xd: {
-      getDialogKeyFromElement: (element: HTMLElement) => +element.dataset.peerId,
+      getDialogKeyFromElement: (element: HTMLElement) => +element.dataset.peerId!,
       getDialogDom: (key: number) => doms.get(key)
     }} as any});
     const markup = '<a class="chatlist-chat" data-peer-id="7"><span class="dialog-subtitle">deleted one</span></a>' +
@@ -967,7 +971,7 @@ describe('boot snapshot: nothing the list conceals', () => {
       document.body.append(column);
       try {
         for(const row of column.querySelectorAll<HTMLElement>('.chatlist-chat')) {
-          const peerId = +row.dataset.peerId;
+          const peerId = +row.dataset.peerId!;
           doms.set(peerId, {...doms.get(peerId), listEl: row});
         }
 
@@ -986,14 +990,14 @@ describe('boot snapshot: nothing the list conceals', () => {
     expect(html).not.toContain('deleted one');
     expect(html).toContain('data-snapshot-peer="8"');
 
-    doms.get(7).lastMessageRenderKey = undefined;
+    doms.get(7)!.lastMessageRenderKey = undefined;
     expect(serialize().rows).toBe(1);
 
-    doms.get(7).lastMessageRenderKey = renderKey(7, 69);
+    doms.get(7)!.lastMessageRenderKey = renderKey(7, 69);
     ({html, rows} = serialize());
     expect(rows).toBe(2);
     expect(html).toContain('data-snapshot-peer="7"');
-    doms.get(7).lastMessageRenderKey = renderKey(7, 70);
+    doms.get(7)!.lastMessageRenderKey = renderKey(7, 70);
     expect(serialize().rows).toBe(2);
   });
 
@@ -1037,7 +1041,7 @@ describe('boot snapshot: nothing the list conceals', () => {
     expect(html).not.toContain('secret');
     expect(html).toContain('Hi ');
     expect(html).toContain(' bye');
-    expect(html.match(/<span class="bluff-spoiler-letter">([^<]*)<\/span>/)[1]).toHaveLength(secret.length);
+    expect(html.match(/<span class="bluff-spoiler-letter">([^<]*)<\/span>/)![1]).toHaveLength(secret.length);
   });
 });
 
@@ -1198,7 +1202,7 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
   test('written once nothing holds them off, for the account in the slot only, its record in the clear', async() => {
     const tab = await openTab();
     expect(await tab.storeBootSnapshot(1, '42', value(), getBootSnapshotEpoch())).toBe(true);
-    expect(JSON.parse(localStorage.getItem(KEY)).userId).toBe('42');
+    expect(JSON.parse(localStorage.getItem(KEY)!).userId).toBe('42');
     const made = getBootSnapshotEpoch();
     deleteBootSnapshots();
     expect(await tab.storeBootSnapshot(1, '42', value(), made)).toBe(false);

@@ -22,7 +22,7 @@ export default function snapshotRenderedMedia(target: HTMLElement, {
   devicePixelRatio?: number,
   alwaysCopy?: boolean,
   processCanvas?: (context: CanvasRenderingContext2D, canvas: HTMLCanvasElement) => void
-}): RenderedMedia {
+}): RenderedMedia | undefined {
   const queryFrom = target.matches(RENDERED_MEDIA_SELECTOR) ? target.parentElement : target;
   const rendered = queryFrom ? Array.from(queryFrom.querySelectorAll<RenderedMedia>(RENDERED_MEDIA_SELECTOR)) : [];
   // * a video that has a frame is drawn over its poster (`.media-video` sits above `.media-photo`), even

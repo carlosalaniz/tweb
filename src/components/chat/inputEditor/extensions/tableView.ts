@@ -910,11 +910,11 @@ class ChatTableView extends TableView {
       clientPosition > (segment.clientStart + segment.clientEnd) / 2 :
       clientPosition < (segment.clientStart + segment.clientEnd) / 2;
     const insertionIndex = before ? segment.index : segment.index + 1;
-    let closest: number;
-    drag.legalTargets.forEach((target) => {
+    let closest: number | undefined;
+    for(const target of drag.legalTargets) {
       if(closest === undefined) {
         closest = target;
-        return;
+        continue;
       }
       const insertion = target <= drag.fromIndex ?
         target :
@@ -926,7 +926,7 @@ class ChatTableView extends TableView {
         Math.abs(insertion - insertionIndex) <
         Math.abs(closestInsertion - insertionIndex)
       ) closest = target;
-    });
+    }
     if(closest === undefined || closest === drag.fromIndex) return;
 
     const targetInsertion = closest <= drag.fromIndex ?

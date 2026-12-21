@@ -39,6 +39,7 @@ export default function exportImage(input: ExportInput): Promise<Blob> {
   canvas.width = Math.round(crop.width * SCALE);
   canvas.height = Math.round(crop.height * SCALE);
   const ctx = canvas.getContext('2d');
+  if(!ctx) return Promise.reject(new Error('Canvas 2D context unavailable'));
   ctx.scale(SCALE, SCALE);
   ctx.translate(-crop.left, -crop.top);
 
@@ -57,7 +58,7 @@ export default function exportImage(input: ExportInput): Promise<Blob> {
   ctx.drawImage(qr, cardLeft + card.qrLeft, surface.cardTop + card.qrTop, card.qrSide, card.qrSide);
 
   const placement = captionPlacement(card, caption);
-  if(placement) {
+  if(placement && caption) {
     ctx.fillStyle = ink;
     ctx.font = captionFont(placement.fontSize);
     ctx.textAlign = 'center';

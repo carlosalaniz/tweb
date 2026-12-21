@@ -16,12 +16,12 @@ function setup() {
     attributes: []
   } as any);
   vi.spyOn(manager, 'beforeMessageSending').mockImplementation((message) => {
-    pendingByRandomId[message.random_id] = {peerId, tempId: message.mid};
-    void message.send();
+    pendingByRandomId[message.random_id!] = {peerId, tempId: message.mid};
+    void message.send!();
     return undefined;
   });
-  const cancelPendingMessage = vi.spyOn(manager, 'cancelPendingMessage').mockImplementation((randomId: string) => {
-    delete pendingByRandomId[randomId];
+  const cancelPendingMessage = vi.spyOn(manager, 'cancelPendingMessage').mockImplementation((randomId) => {
+    if(randomId !== undefined) delete pendingByRandomId[randomId];
     return true;
   });
   const onMessagesSendError = vi.spyOn(manager as any, 'onMessagesSendError');

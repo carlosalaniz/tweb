@@ -102,11 +102,11 @@ export class AutonomousForumTopicList extends AutonomousDialogListBase<ForumTopi
   }
 
   public getDialogKeyFromElement(element: HTMLElement) {
-    return +element.dataset.threadId;
+    return +element.dataset.threadId!;
   }
 
   public getDialogFromElement(element: HTMLElement) {
-    return this.managers.dialogsStorage.getForumTopic(+element.dataset.peerId, +element.dataset.threadId);
+    return this.managers.dialogsStorage.getForumTopic(+element.dataset.peerId!, +element.dataset.threadId!);
   }
 
   protected getFilterId() {

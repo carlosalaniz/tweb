@@ -81,7 +81,7 @@ describe('an encrypted push that starts the worker', () => {
     (window as any).registration = {showNotification};
     (window as any).clients = {matchAll: async(): Promise<any[]> => []};
 
-    let handled: Promise<unknown>;
+    let handled: Promise<unknown> | undefined;
     window.dispatchEvent(Object.assign(new Event('push'), {
       data: {json: () => ({p: 'AAAAencrypted'})},
       waitUntil: (promise: Promise<unknown>) => handled = promise
@@ -109,7 +109,7 @@ describe('an encrypted push', () => {
     (window as any).registration = {showNotification};
     (window as any).clients = {matchAll: async(): Promise<any[]> => []};
 
-    let handled: Promise<unknown>;
+    let handled: Promise<unknown> | undefined;
     window.dispatchEvent(Object.assign(new Event('push'), {
       data: {json: () => ({p: 'CCCCencrypted'})},
       waitUntil: (promise: Promise<unknown>) => handled = promise

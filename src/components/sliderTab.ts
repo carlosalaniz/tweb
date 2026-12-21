@@ -12,11 +12,11 @@ import SidebarSlider from '@components/slider';
 import updateScrollRegionFocusable from '@helpers/dom/scrollRegion';
 
 export interface SliderSuperTabConstructable<T extends SliderSuperTab = any> {
-  new(slider: SidebarSlider, destroyable: boolean): T;
+  new(slider?: SidebarSlider, destroyable?: boolean): T;
 }
 
 export interface SliderSuperTabEventableConstructable {
-  new(slider: SidebarSlider, destroyable: boolean): SliderSuperTabEventable;
+  new(slider?: SidebarSlider, destroyable?: boolean): SliderSuperTabEventable;
 }
 
 export default class SliderSuperTab {
@@ -35,12 +35,13 @@ export default class SliderSuperTab {
   public slider: SidebarSlider;
   public destroyable: boolean;
   public listenerSetter: ListenerSetter;
+  protected inited = false;
 
   public managers: AppManagers;
   public middlewareHelper: MiddlewareHelper;
   public openMiddleware?: Middleware;
 
-  public isConfirmationNeededOnClose: () => void | boolean | Promise<any>;
+  public isConfirmationNeededOnClose?: () => void | boolean | Promise<any>;
 
   public shown: CancellablePromise<void> = deferredPromise<void>();
 
@@ -50,12 +51,12 @@ export default class SliderSuperTab {
     }
   }
 
-  constructor(slider: SidebarSlider, destroyable?: boolean) {
+  constructor(slider?: SidebarSlider, destroyable?: boolean) {
     this._constructor(slider, destroyable);
   }
 
-  public _constructor(slider: SidebarSlider, destroyable = true): any {
-    this.slider = slider;
+  public _constructor(slider?: SidebarSlider, destroyable = true): any {
+    this.slider = slider!;
     this.middlewareHelper = slider ? slider.getMiddleware().create() : getMiddleware();
     this.destroyable = destroyable;
 
@@ -89,10 +90,10 @@ export default class SliderSuperTab {
 
   public async open(...args: Parameters<typeof this['init']>) {
     const session = getManagersSession(this.managers);
-    if(this.init) {
+    if(this.init && !this.inited) {
       try {
         const result = this.init(...args);
-        this.init = null;
+        this.inited = true;
 
         if(result instanceof Promise) {
           await result;
@@ -142,7 +143,7 @@ export class SliderSuperTabEventable<T extends EventListenerListeners = {}> exte
     close: () => void
   } & T>;
 
-  constructor(slider: SidebarSlider) {
+  constructor(slider?: SidebarSlider) {
     super(slider);
     this.eventListener = new EventListenerBase();
   }

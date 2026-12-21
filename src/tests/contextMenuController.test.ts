@@ -117,12 +117,12 @@ describe('contextMenuController.isInMenuOpenedFrom', () => {
     menuFrom(trigger);
     const backdrop = document.querySelector<HTMLElement>('.btn-menu-overlay');
     expect(backdrop).not.toBeNull();
-    expect(contextMenuController.isInMenuOpenedFrom(backdrop, part)).toBe(true);
+    expect(contextMenuController.isInMenuOpenedFrom(backdrop!, part)).toBe(true);
     contextMenuController.close();
-    expect(contextMenuController.isInMenuOpenedFrom(backdrop, part)).toBe(false);
+    expect(contextMenuController.isInMenuOpenedFrom(backdrop!, part)).toBe(false);
 
     menuFrom(outside);
-    expect(contextMenuController.isInMenuOpenedFrom(document.querySelector('.btn-menu-overlay'), part)).toBe(false);
+    expect(contextMenuController.isInMenuOpenedFrom(document.querySelector('.btn-menu-overlay')!, part)).toBe(false);
   });
 
   test('no menu open: no', () => {

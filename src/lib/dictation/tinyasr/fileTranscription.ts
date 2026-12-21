@@ -49,18 +49,20 @@ type Job = {
 };
 
 const queue: Job[] = [];
-let running: Job;
+let running: Job | undefined;
 let holds = 0;
 
 function settle(job: Job) {
-  job.signal?.removeEventListener('abort', job.onAbort);
+  if(job.onAbort) job.signal?.removeEventListener('abort', job.onAbort);
   if(running === job) running = undefined;
   next();
 }
 
 function next() {
   if(running || holds || !queue.length) return;
-  const job = running = queue.shift();
+  const job = queue.shift();
+  if(!job) return;
+  running = job;
   const controller = job.controller = new AbortController();
   job.work(controller.signal).then((value) => {
     if(controller.signal.aborted) return;
@@ -99,7 +101,7 @@ export function holdFileJobs() {
   const job = running;
   if(job) {
     running = undefined;
-    job.controller.abort();
+    job.controller?.abort();
     queue.unshift(job);
   }
 

@@ -10,12 +10,15 @@ import {JSX} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 
 export const TopbarLive = (props: {
-  watching: number,
+  watching: number | undefined,
   actionButton: JSX.Element
 }) => {
-  const watching = () => props.watching > 0 ?
-    i18n('Rtmp.Watching', [numberThousandSplitterForWatching(Math.max(0, props.watching))]) :
-    i18n('Rtmp.Topbar.NoViewers');
+  const watching = () => {
+    const count = props.watching ?? 0;
+    return count > 0 ?
+      i18n('Rtmp.Watching', [numberThousandSplitterForWatching(Math.max(0, count))]) :
+      i18n('Rtmp.Topbar.NoViewers');
+  };
 
   const subtitle = (
     <div>

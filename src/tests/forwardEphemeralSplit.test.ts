@@ -19,7 +19,7 @@ function makeManager() {
   Object.assign(manager, {
     appPeersManager: {
       isChannel: (peerId: PeerId) => peerId === FROM_PEER_ID,
-      getPeerMigratedTo: (): PeerId => undefined
+      getPeerMigratedTo: (): PeerId | undefined => undefined
     },
     appMessagesIdsManager: new AppMessagesIdsManager(),
     rootScope: {premium: false},
@@ -74,8 +74,8 @@ describe('layer 229 forwarding of ephemeral messages', () => {
     expect(innerCalls).toHaveLength(2);
     const ephemeralCall = innerCalls.find((c) => c.fromEphemeral);
     const regularCall = innerCalls.find((c) => !c.fromEphemeral);
-    expect(ephemeralCall.mids).toEqual(ephemeral);
-    expect(regularCall.mids).toEqual(regular);
+    expect(ephemeralCall?.mids).toEqual(ephemeral);
+    expect(regularCall?.mids).toEqual(regular);
   });
 
   it('forwards an ephemeral-only selection', async() => {

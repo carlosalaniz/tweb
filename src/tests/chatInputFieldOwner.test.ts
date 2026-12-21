@@ -97,7 +97,7 @@ function useComposersOverDrafts() {
       draftSaveRevision: 0,
       ownSends: [],
       managers: {appDraftsManager},
-      effect: (): DocId => undefined,
+      effect: (): DocId | undefined => undefined,
       setEffect: noop,
       setMessageInputEditable: noop,
       updateMessageInputPlaceholder: () => ({oldKey: 'Message', oldArgs: [] as any[]}),
@@ -118,7 +118,7 @@ function useComposersOverDrafts() {
 
     // Chat.setPeer changes the chat IDs before the old list is cleaned, so keep go and jump separate.
     const go = (target: ChatTarget) => {
-      listeners.get('peer_changing')(host.chat);
+      listeners.get('peer_changing')!(host.chat);
       Object.assign(host.chat, {threadId: undefined, monoforumThreadId: undefined}, target);
     };
     const jump = () => listMiddleware.clean();
@@ -139,7 +139,7 @@ function useComposersOverDrafts() {
     };
     const fromElsewhere = (target: ChatTarget, value: string | DraftMessage.draftMessage) => {
       const draft = drafts[draftKey(target)] = typeof(value) === 'string' ? draftMessage({message: value}) : value;
-      listeners.get('draft_updated')({...target, draft});
+      listeners.get('draft_updated')!({...target, draft});
     };
     return {host, editor, syncDraft: appDraftsManager.syncDraft, holdDrafts, go, jump, clean, layOut, open, type, fromElsewhere};
   }

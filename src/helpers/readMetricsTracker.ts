@@ -78,7 +78,7 @@ export default class ReadMetricsTracker {
   private screenActive = true;
   private paused = false;
   private pausedSince = 0;
-  private timeout: number;
+  private timeout: number | undefined;
   private timeoutAt: number;
 
   constructor(private onFinalize: (finalized: FinalizedReadMetric) => void) {}

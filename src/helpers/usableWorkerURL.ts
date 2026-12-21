@@ -2,7 +2,7 @@
 const PROBE_TIMEOUT = 3000;
 
 async function canLoad(url: string) {
-  let timeout: ReturnType<typeof setTimeout>;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const response = await Promise.race([
       fetch(url),

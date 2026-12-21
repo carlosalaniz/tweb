@@ -83,10 +83,8 @@ export function pinThemeToBase(theme: Theme, base: BaseTheme['_']): Theme {
   } as unknown as Theme;
 }
 
-export type ChatThemesPickerProps = {
+type ChatThemesPickerBaseProps = {
   selectedId: () => string;
-  onSelect: (theme: Theme, item: ChatThemesPickerItem) => void;
-  items?: Accessor<ChatThemesPickerItem[]>;
   blendTinted?: boolean;
   loadMoreAfter?: () => string | undefined;
   onLoadMore?: () => void;
@@ -97,6 +95,16 @@ export type ChatThemesPickerProps = {
   onReady?: () => void;
   shownWhenReady?: boolean;
 };
+
+export type ChatThemesPickerProps = ChatThemesPickerBaseProps & (
+  {
+    items: Accessor<ChatThemesPickerItem[] | undefined>;
+    onSelect: (theme: Theme | undefined, item: ChatThemesPickerItem) => void;
+  } | {
+    items?: undefined;
+    onSelect: (theme: Theme, item: ChatThemesPickerItem) => void;
+  }
+);
 
 export default function ChatThemesPicker(props: ChatThemesPickerProps) {
   const middleware = createMiddleware().get();
@@ -129,7 +137,8 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
     }
   };
 
-  const scrollable = new ScrollableX(null);
+  const root = (<div class={props.class} />) as HTMLDivElement;
+  const scrollable = new ScrollableX(root);
   scrollable.container.classList.add('themes-container');
   scrollable.container.setAttribute('role', 'toolbar');
   scrollable.container.setAttribute('aria-label', I18n.format('ColorTheme', true));
@@ -149,7 +158,7 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
   }
 
   const [themesPromise] = createResource(() => props.items ? undefined : managers.appThemesManager.getThemes());
-  const items = (): ChatThemesPickerItem[] => {
+  const items = (): ChatThemesPickerItem[] | undefined => {
     if(props.items) {
       return props.items();
     }
@@ -175,27 +184,31 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
     const isCurated = themeId === '' || themeId.startsWith('preset:');
     const blend = props.blendTinted !== false && !isCurated;
 
-    // * a tile does not wait for its wallpaper: the colours show at once, and a pattern comes over them once it is
-    // * downloaded (`addWallPaper`) - right after signing in, the strip waited seconds for the patterns
-    theme?.settings
-    .filter((themeSettings) => AVAILABLE_BASE_THEMES.has(themeSettings.base_theme._))
-    .forEach((themeSettings) => {
-      const shouldBlend = themeSettings.base_theme._ === 'baseThemeTinted' && blend && themeSettings.wallpaper;
-      const wp = shouldBlend ? blendWallpaperForTinted(themeSettings.wallpaper, themeSettings.accent_color) : getCloudThemeWallpaper(theme, themeSettings);
-      const result = AppBackgroundTab.addWallPaper(wp, undefined, themeSettings.base_theme._);
-      if(!result) return;
-      themeItem.wallPaperContainers[themeSettings.base_theme._] = result.container;
-      themeItem.disposers.push(result.dispose);
-    });
+    if(theme) {
+      // * a tile does not wait for its wallpaper: the colours show at once, and a pattern comes over them once it is
+      // * downloaded (`addWallPaper`) - right after signing in, the strip waited seconds for the patterns
+      theme.settings
+      ?.filter((themeSettings) => AVAILABLE_BASE_THEMES.has(themeSettings.base_theme._))
+      .forEach((themeSettings) => {
+        const wp = themeSettings.base_theme._ === 'baseThemeTinted' && blend && themeSettings.wallpaper ?
+          blendWallpaperForTinted(themeSettings.wallpaper, themeSettings.accent_color) :
+          getCloudThemeWallpaper(theme, themeSettings);
+        if(!wp) return;
+        const result = AppBackgroundTab.addWallPaper(wp, undefined, themeSettings.base_theme._);
+        if(!result) return;
+        themeItem.wallPaperContainers[themeSettings.base_theme._] = result.container;
+        themeItem.disposers.push(result.dispose);
+      });
 
-    if(theme && !themeItem.wallPaperContainers['baseThemeTinted'] && blend) {
-      const nightEntry = theme.settings.find((s) => s.base_theme._ === 'baseThemeNight');
-      if(nightEntry?.wallpaper) {
-        const blendedWp = blendWallpaperForTinted(nightEntry.wallpaper, nightEntry.accent_color);
-        const result = AppBackgroundTab.addWallPaper(blendedWp, undefined, 'baseThemeTinted');
-        if(result) {
-          themeItem.wallPaperContainers['baseThemeTinted'] = result.container;
-          themeItem.disposers.push(result.dispose);
+      if(!themeItem.wallPaperContainers['baseThemeTinted'] && blend) {
+        const nightEntry = theme.settings?.find((s) => s.base_theme._ === 'baseThemeNight');
+        if(nightEntry?.wallpaper) {
+          const blendedWp = blendWallpaperForTinted(nightEntry.wallpaper, nightEntry.accent_color);
+          const result = AppBackgroundTab.addWallPaper(blendedWp, undefined, 'baseThemeTinted');
+          if(result) {
+            themeItem.wallPaperContainers['baseThemeTinted'] = result.container;
+            themeItem.disposers.push(result.dispose);
+          }
         }
       }
     }
@@ -205,11 +218,11 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
     setActive(container, item.id === props.selectedId());
 
     const loadPromises: Promise<any>[] = [];
-    let emoticonContainer: HTMLElement;
+    let emoticonContainer: HTMLElement | undefined;
     const emoticon = item.emoticon ?? theme?.emoticon;
     if(item.sticker || emoticon) {
-      emoticonContainer = document.createElement('div');
-      emoticonContainer.classList.add('theme-emoticon');
+      const containerEl = emoticonContainer = document.createElement('div');
+      containerEl.classList.add('theme-emoticon');
       const setPlayer = (player: unknown) => {
         themeItem.player = player as LottiePlayer;
       };
@@ -217,7 +230,7 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
       if(item.sticker) {
         wrapSticker({
           doc: item.sticker,
-          div: emoticonContainer,
+          div: containerEl,
           width: EMOTICON_SIZE,
           height: EMOTICON_SIZE,
           middleware,
@@ -226,9 +239,9 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
           loop: false,
           group: 'none'
         }).then(({render}) => render).then(setPlayer, noop);
-      } else {
+      } else if(emoticon) {
         wrapStickerEmoji({
-          div: emoticonContainer,
+          div: containerEl,
           width: EMOTICON_SIZE,
           height: EMOTICON_SIZE,
           emoji: emoticon,
@@ -238,8 +251,8 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
           play: false,
           group: 'none'
         }).then(({render}) => render).then(setPlayer, () => {
-          emoticonContainer.classList.add('is-static');
-          emoticonContainer.replaceChildren(wrapEmojiText(emoticon));
+          containerEl.classList.add('is-static');
+          containerEl.replaceChildren(wrapEmojiText(emoticon));
         });
       }
     }
@@ -295,7 +308,7 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
 
   const checkLoadMore = () => {
     const id = props.loadMoreAfter?.();
-    const container = id !== undefined && tilesById.get(id)?.container;
+    const container = id !== undefined ? tilesById.get(id)?.container : undefined;
     if(!container?.isConnected) {
       return;
     }
@@ -329,9 +342,11 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
       }
     });
 
-    let previous: Element;
+    let previous: Element | undefined;
     for(const item of list) {
-      const {container} = tilesById.get(item.id);
+      const themeItem = tilesById.get(item.id);
+      if(!themeItem) continue;
+      const {container} = themeItem;
       const next = previous ? previous.nextElementSibling : parent.firstElementChild;
       if(next !== container) {
         parent.insertBefore(container, next);
@@ -389,7 +404,11 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
     const themeItem = themesMap.get(container);
     if(!themeItem) return;
 
-    props.onSelect(themeItem.item.theme, themeItem.item);
+    if(props.items) {
+      props.onSelect(themeItem.item.theme, themeItem.item);
+    } else if(themeItem.item.theme) {
+      props.onSelect(themeItem.item.theme, themeItem.item);
+    }
     lastOnFrameNo?.(-1);
 
     const {player} = themeItem;
@@ -425,14 +444,8 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
     tilesById.forEach(disposeTile);
   });
 
-  return (
-    <div
-      class={props.class}
-      ref={(el) => {
-        el.append(scrollable.container);
-        const ref = props.ref;
-        if(typeof ref === 'function') (ref as (el: HTMLDivElement) => void)(el);
-      }}
-    />
-  );
+  const ref = props.ref;
+  if(typeof ref === 'function') (ref as (el: HTMLDivElement) => void)(root);
+
+  return root;
 }

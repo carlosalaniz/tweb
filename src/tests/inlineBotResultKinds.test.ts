@@ -16,7 +16,7 @@ function makeManagers() {
   Object.assign(messagesManager, {
     pendingAfterMsgs: {},
     appPeersManager: {
-      getPeerMigratedTo: (): PeerId => undefined,
+      getPeerMigratedTo: (): PeerId | undefined => undefined,
       getInputPeerById: () => ({_: 'inputPeerUser', user_id: 42, access_hash: '1'})
     },
     apiManager: {invokeApiAfter},

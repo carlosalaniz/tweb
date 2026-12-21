@@ -97,7 +97,7 @@ describe('bubble sender name ready', () => {
       ...changes
     } as any as Message.message;
 
-    const bubble = makeMessageBubble(PEER_ID, message.mid);
+    const bubble = makeMessageBubble(PEER_ID, message.mid!);
     const result = await makeHarness().renderMessage({
       message,
       bubble,
@@ -112,12 +112,12 @@ describe('bubble sender name ready', () => {
 
     const name = bubble.querySelector<HTMLElement>('.name .peer-title');
     expect(name).not.toBeNull();
-    expect(name.textContent).toBe('');
+    expect(name!.textContent).toBe('');
     expect(await loads()).toBe('pending');
 
-    pendingTitles.get(SENDER_ID).resolve('Alice');
+    pendingTitles.get(SENDER_ID)!.resolve('Alice');
     expect(await loads()).toBe('fulfilled');
-    expect(bubble.querySelector('.name').textContent).toContain('Alice');
+    expect(bubble.querySelector('.name')!.textContent).toContain('Alice');
   });
 
   test('a name that fails to render does not end the wait for the bubble\'s other loads', async() => {
@@ -126,7 +126,7 @@ describe('bubble sender name ready', () => {
       const {loads} = await renderGroupMessage();
       expect(await loads()).toBe('pending');
 
-      pendingTitles.get(SENDER_ID).reject(new Error('no title'));
+      pendingTitles.get(SENDER_ID)!.reject(new Error('no title'));
       expect(await loads()).toBe('fulfilled');
       expect(consoleError).toHaveBeenCalled();
     } finally {
@@ -147,12 +147,12 @@ describe('bubble sender name ready', () => {
 
     const reply = bubble.querySelector<HTMLElement>('.reply');
     expect(reply).not.toBeNull();
-    pendingTitles.get(SENDER_ID).resolve('Alice');
+    pendingTitles.get(SENDER_ID)!.resolve('Alice');
     expect(await loads()).toBe('pending');
 
-    pendingTitles.get(REPLIED_ID).resolve('Bob');
+    pendingTitles.get(REPLIED_ID)!.resolve('Bob');
     expect(await loads()).toBe('fulfilled');
-    expect(reply.textContent).toContain('Bob');
+    expect(reply!.textContent).toContain('Bob');
   });
 });
 
@@ -200,7 +200,7 @@ describe('bubbleless broadcast unread', () => {
       message: 'a post'
     } as any as Message.message;
 
-    const bubble = makeMessageBubble(PEER_ID, message.mid);
+    const bubble = makeMessageBubble(PEER_ID, message.mid!);
     const harness = makeHarness(isBubbleless);
     await harness.renderMessage({message, bubble, middleware: getMiddleware().get()});
     const [watched] = [...harness.unreaded.keys()] as HTMLElement[];
@@ -265,14 +265,14 @@ describe('hidden links game card', () => {
     } as any as Message.message;
 
     const {harness, playGame} = makeHarness(peerSettings);
-    const bubble = makeMessageBubble(PEER_ID, message.mid);
+    const bubble = makeMessageBubble(PEER_ID, message.mid!);
     await harness.renderMessage({
       message,
       bubble,
       middleware: getMiddleware().get()
     });
 
-    const card = bubble.querySelector<HTMLElement>('.webpage');
+    const card = bubble.querySelector<HTMLElement>('.webpage')!;
     const press = () => harness.dispatchWebPageClick(card, new MouseEvent('click', {bubbles: true, cancelable: true}));
     return {bubble, card, press, playGame, message};
   }
@@ -325,7 +325,7 @@ describe('hidden links game card', () => {
       message: 'Beat me',
       media: {_: 'messageMediaGame', game: {_: 'game', pFlags: {}, id: '1', access_hash: '1', short_name: 'lumber', title: 'Lumberjack'}}
     } as any as Message.message;
-    const bubble = makeMessageBubble(PEER_ID, message.mid);
+    const bubble = makeMessageBubble(PEER_ID, message.mid!);
     document.body.append(bubble);
     const entry = {message, refreshPolicy: vi.fn()};
     const {harness, safeRenderMessage} = makeHiddenLinksRefreshHarness(ChatBubbles, {
@@ -357,7 +357,7 @@ describe('poll chosen options', () => {
   const POLL = {
     _: 'poll',
     id: '9',
-    pFlags: {multiple_choice: true, open_answers: true, revoting_disabled: true},
+    pFlags: {multiple_choice: true as boolean | undefined, open_answers: true, revoting_disabled: true},
     question: text('Who should moderate this group?'),
     answers: [
       answer('Nobody', 1),
@@ -392,7 +392,7 @@ describe('poll chosen options', () => {
   const click = (element: Element) => element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
   // * a deleted answer's row stays, fading out, until a transitionend that jsdom never fires
   const rows = (bubble: Element) => Array.from(bubble.querySelectorAll('[data-poll-option-idx]:not(.fade-2-exit-active)'));
-  const labelOf = (row: Element) => row.querySelector('.translatable-message').textContent;
+  const labelOf = (row: Element) => row.querySelector('.translatable-message')!.textContent;
   const fadingRow = (bubble: Element, label: string) => Array.from(bubble.querySelectorAll('[data-poll-option-idx].fade-2-exit-active'))
   .find((row) => labelOf(row) === label);
   const shown = (bubble: Element) => rows(bubble).map(labelOf);
@@ -469,11 +469,11 @@ describe('poll chosen options', () => {
     await vi.waitFor(() => expect(shown(bubble)).toContain('Alice'));
 
     const receiveUpdate = (update: any) => updateHandlers[update._](overPort(update));
-    const tick = (label: string) => click(rows(bubble).find((row) => labelOf(row) === label).querySelector('.' + pollStyles.clickableArea));
+    const tick = (label: string) => click(rows(bubble).find((row) => labelOf(row) === label)!.querySelector('.' + pollStyles.clickableArea)!);
     const vote = async() => {
-      click(bubble.querySelector('.' + pollStyles.footerButton));
+      click(bubble.querySelector('.' + pollStyles.footerButton)!);
       await vi.waitFor(() => expect(requests.map(({method}) => method)).toContain('messages.sendVote'));
-      return requests.find(({method}) => method === 'messages.sendVote').params.options.map(labelOfBytes);
+      return requests.find(({method}) => method === 'messages.sendVote')!.params.options.map(labelOfBytes);
     };
 
     const votes = () => requests.filter(({method}) => method === 'messages.sendVote').map(({params}) => params.options.map(labelOfBytes));
@@ -519,7 +519,7 @@ describe('poll chosen options', () => {
 
     receiveUpdate(pollWithAnswers(poll.answers.filter((answer) => answer.text.text !== 'First'), poll));
     await vi.waitFor(() => expect(fadingRow(bubble, 'First')).toBeTruthy());
-    click(fadingRow(bubble, 'First').querySelector('.' + pollStyles.clickableArea));
+    click(fadingRow(bubble, 'First')!.querySelector('.' + pollStyles.clickableArea)!);
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(ticked(bubble)).toEqual([]);

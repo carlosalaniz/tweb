@@ -222,6 +222,9 @@ export async function generateFmp4Segment(params: Fmp4SegmentOptions) {
     trun.data_offset = 0;
 
     if(opusTrackId === tfhd.track_ID) {
+      if(!decodeOpus) {
+        throw new Error('Missing decodeOpus');
+      }
       const flacFrames = await reencodeOpusToFlac({
         decodeOpus,
         samples,

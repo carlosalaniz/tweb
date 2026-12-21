@@ -8,7 +8,7 @@ export {like, heart} from '@/tests/helpers/reactions';
 
 export function chosenOf(reactions: MessageReactions) {
   return (reactions?.results || [])
-  .filter((reactionCount) => reactionCount.chosen_order >= 0)
+  .filter((reactionCount) => reactionCount.chosen_order !== undefined && reactionCount.chosen_order >= 0)
   .map((reactionCount) => [(reactionCount.reaction as Reaction.reactionEmoji).emoticon, reactionCount.count]);
 }
 
@@ -35,7 +35,7 @@ export default function makeChannelPostReactions(limit: number, results: Reactio
       isEphemeralMessage: () => false,
       isEphemeralMessageId: () => false,
       getMessageByPeer: () => message,
-      generateFromId: (): Peer => undefined
+      generateFromId: (): Peer | undefined => undefined
     },
     appPeersManager: {
       peerId: (1 as UserId).toPeerId(false),

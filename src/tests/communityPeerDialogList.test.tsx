@@ -99,7 +99,7 @@ type Item = {
   }
 };
 
-let dispose: VoidFunction;
+let dispose: VoidFunction | undefined;
 
 function createFakeDialog(peerId: PeerId, avatarElement?: HTMLElement) {
   const element = document.createElement('a');
@@ -271,9 +271,9 @@ describe('CommunityPeerDialogList', () => {
         getPeerId={(item) => item.peerId}
         getSubtitle={(item) => item.subtitle}
         getTitleAccessory={(item) => `${item.peerId} accessory`}
-        getAvatarOverlayPeerId={(item) => item.overlayPeerId}
+        getAvatarOverlayPeerId={(item) => item.overlayPeerId as PeerId}
         getCommunity={(item) => item.community as any}
-        getClass={(item) => item.class}
+        getClass={(item) => item.class || ''}
       />
     ), container);
 
@@ -296,7 +296,7 @@ describe('CommunityPeerDialogList', () => {
         peerId: firstPeerId
       })
     );
-    const list = container.querySelector('ul');
+    const list = container.querySelector('ul')!;
     expect(list.classList.contains('community-peer-list')).toBe(true);
     expect(list.children).toHaveLength(2);
 
@@ -325,7 +325,7 @@ describe('CommunityPeerDialogList', () => {
       subtitle: 'Updated subtitle',
       class: 'updated-row',
       community: {
-        ...items()[0].community,
+        ...items()[0].community!,
         title: 'Community Updated'
       }
     }]);
@@ -366,7 +366,7 @@ describe('CommunityPeerDialogList', () => {
         getRight={(value) => (
           <button type="button">{value.subtitle} action</button>
         )}
-        isRightInteractive={(value) => value.rightInteractive}
+        isRightInteractive={(value) => !!value.rightInteractive}
         onClick={onClick}
         getContextMenu={() => ({
           buttons: []
@@ -396,7 +396,7 @@ describe('CommunityPeerDialogList', () => {
     expect(onClick).toHaveBeenCalledOnce();
     expect(onClick).toHaveBeenCalledWith(item, expect.any(MouseEvent));
 
-    const action = row.querySelector('button');
+    const action = row.querySelector('button')!;
     expect(action.closest('[data-dialog-list-action]')).not.toBeNull();
     action.dispatchEvent(new MouseEvent('mousedown', {
       bubbles: true,
@@ -486,7 +486,7 @@ describe('CommunityPeerDialogList', () => {
 
   it('hands rows to the shared dialog menu with what it reads off them', () => {
     const peerId = (7 as ChatId).toPeerId(true);
-    const [items, setItems] = createSignal<Item[]>([{
+    const [items, setItems] = createSignal<(Item & {kind: string})[]>([{
       peerId,
       subtitle: 'Chat',
       kind: 'requestable'

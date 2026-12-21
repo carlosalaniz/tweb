@@ -2,7 +2,7 @@ import {expect} from '@playwright/test';
 import {test as base} from './workerContext';
 import {recordModules, rerunLoadedModules} from './hotRerun.helpers';
 
-const test = base.extend<{modulesURL: string}>({modulesURL: [undefined, {option: true}]});
+const test = base.extend<{modulesURL: string | undefined}>({modulesURL: [undefined, {option: true}]});
 
 test('a module run again with its code unchanged keeps the page', async({page, modulesURL}) => {
   test.setTimeout(240_000);

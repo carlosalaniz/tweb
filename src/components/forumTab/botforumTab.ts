@@ -57,7 +57,7 @@ export class BotforumTab extends ForumTab {
         return;
       }
 
-      this.xd.fullReset();
+      this.xd?.fullReset();
     });
 
     this.listenerSetter.add(rootScope)('user_update', (userId) => {
@@ -73,7 +73,7 @@ export class BotforumTab extends ForumTab {
 
     this.listenerSetter.add(rootScope)('dialogs_multiupdate', (dialogs) => {
       for(const [peerId, {dialog, topics}] of dialogs) {
-        if(isDialog(dialog) && dialog.peerId === this.peerId) {
+        if(dialog && isDialog(dialog) && dialog.peerId === this.peerId) {
           this.updateAllChatsDialog(dialog);
         }
         if(peerId === this.peerId && topics?.size) {
@@ -94,7 +94,7 @@ export class BotforumTab extends ForumTab {
   }
 
   private updateAllChatsDialog(dialog: Dialog.dialog) {
-    const dialogElement = this.xd.getDialogElement(this.peerId);
+    const dialogElement = this.xd?.getDialogElement(this.peerId);
     if(!dialogElement) {
       return;
     }

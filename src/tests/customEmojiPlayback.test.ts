@@ -118,7 +118,7 @@ async function loadAfterBlur(selectable: boolean, frameFirst: boolean) {
   const {default: Player} = await import('@lib/lottie/lottiePlayer');
   const draw = await captureDraws();
   const port = {} as MessagePort;
-  compositor.dispatchEvent('decodePort', {workerId: 0}, null, new MessageEvent('message', {ports: [port]}));
+  compositor.dispatchEvent('decodePort', {workerId: 0}, null as unknown as MessageEventSource, new MessageEvent('message', {ports: [port]}));
   const ready = deferredPromise<LottiePlayer>();
   wrap.mockImplementationOnce(async({play, group, width, height, compositorDelivery}) => {
     const container = document.createElement('div');
@@ -131,7 +131,7 @@ async function loadAfterBlur(selectable: boolean, frameFirst: boolean) {
   const place = await mount(selectable);
   place.renderer.setDimensionsFromRect(canvasSize);
   const frame = Object.assign(document.createElement('canvas'), {width: 20, height: 20});
-  const deliver = () => port.onmessage(new MessageEvent('message', {data: {reqId: player.reqId, frame}}));
+  const deliver = () => port.onmessage!(new MessageEvent('message', {data: {reqId: player.reqId, frame}}));
   const request = vi.spyOn(player, 'requestFrame').mockImplementation((frameNo) => {
     queueMicrotask(() => {
       if(!selectable) deliver();
@@ -359,7 +359,7 @@ describe('shared emoji clock', () => {
     vi.advanceTimersToNextFrame();
     expect(drawnOnPage()).toBe(held ? 2 : 0);
     emitResize(renderer, {contentRect: {width: 60, height: 30}});
-    expect(renderer.canvas.width).toBe(60 * renderer.canvas.dpr);
+    expect(renderer.canvas.width).toBe(60 * renderer.canvas.dpr!);
     vi.advanceTimersToNextFrame();
     expect(drawnOnPage()).toBe(held ? 3 : 0);
     expect(player.paused).toBe(true);
@@ -425,7 +425,7 @@ describe('shared emoji clock', () => {
   async function compositorWithGroup(tiles?: {top: number, width: number, height: number, canvas?: OffscreenCanvas}[]) {
     const draw = await captureDraws();
     const port = {} as MessagePort;
-    compositor.dispatchEvent('decodePort', {workerId: 1}, null, new MessageEvent('message', {ports: [port]}));
+    compositor.dispatchEvent('decodePort', {workerId: 1}, null as unknown as MessageEventSource, new MessageEvent('message', {ports: [port]}));
     const rendererId = 9001, playerReqId = 7001;
     const canvas = Object.assign(document.createElement('canvas'), canvasSize);
     compositor.dispatchEvent('attachRenderer', {rendererId, canvas: canvas as unknown as OffscreenCanvas, dpr: 1, fadeEnabled: false});
@@ -439,7 +439,7 @@ describe('shared emoji clock', () => {
     compositor.addEventListener('groupPainted', onPainted);
     const sendFrame = () => {
       const frame = Object.assign(document.createElement('canvas'), {width: 20, height: 20});
-      port.onmessage(new MessageEvent('message', {data: {reqId: playerReqId, frame}}));
+      port.onmessage!(new MessageEvent('message', {data: {reqId: playerReqId, frame}}));
       return frame;
     };
     const suspend = (suspended: boolean) => compositor.dispatchEvent('suspendRenderer', {rendererId, suspended});
@@ -705,7 +705,7 @@ describe('shared emoji clock', () => {
 
   it('uses the visible window for both ticks and pending measurements when the app moves into PiP and back', async() => {
     const {row, ticks, intersect} = await mount();
-    const pip = appendFrame().contentWindow;
+    const pip = appendFrame().contentWindow!;
     Object.assign(pip, {IntersectionObserver: ManualIntersectionObserverMock});
     const draw = drawnByHand(pip);
     const start = vi.spyOn(pip, 'setInterval').mockReturnValue(123);

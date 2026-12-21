@@ -88,15 +88,17 @@ test('the last list held back shows in its own place among the events held back'
 });
 
 describe('the GIF tab, when the saved GIFs could not be had', () => {
-  let tab: InstanceType<typeof GifsTab>;
+  let tab: InstanceType<typeof GifsTab> | undefined;
   const openTab = (getGifs: () => Promise<never>) => {
-    tab = new GifsTab({managers: {appGifsManager: {getGifs}} as any});
-    tab.emoticonsDropdown = Object.assign(new EventListenerBase(), {
+    const current = new GifsTab({managers: {appGifsManager: {getGifs}} as any});
+    tab = current;
+    current.emoticonsDropdown = Object.assign(new EventListenerBase(), {
       onMediaClick: noop,
       addLazyLoadQueueRepeat: noop,
       isDisplayed: () => true
     }) as any;
-    tab.init();
+    current.init();
+    return current;
   };
 
   beforeEach(() => {
@@ -110,20 +112,20 @@ describe('the GIF tab, when the saved GIFs could not be had', () => {
 
   test('takes its spinner away, and says why', async() => {
     const gifs = deferred<never>();
-    openTab(() => gifs.promise);
-    expect(tab.content.querySelector('.preloader')).not.toBeNull();
+    const current = openTab(() => gifs.promise);
+    expect(current.content.querySelector('.preloader')).not.toBeNull();
 
     gifs.reject({type: 'FLOOD_WAIT_5'});
     await pause(0);
-    expect(tab.content.querySelector('.preloader')).toBeNull();
+    expect(current.content.querySelector('.preloader')).toBeNull();
     expect(console.error).toHaveBeenCalledTimes(1);
   });
 
   test('says nothing of GIFs dropped by an account switched away from, and takes its spinner away', async() => {
-    openTab(() => Promise.reject({type: 'MIDDLEWARE'}));
+    const current = openTab(() => Promise.reject({type: 'MIDDLEWARE'}));
     await pause(0);
 
-    expect(tab.content.querySelector('.preloader')).toBeNull();
+    expect(current.content.querySelector('.preloader')).toBeNull();
     expect(console.error).not.toHaveBeenCalled();
   });
 });

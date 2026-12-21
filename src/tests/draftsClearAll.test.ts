@@ -56,7 +56,7 @@ test('tells a topic\'s and a monoforum thread\'s drafts apart when it says they 
 
 test('keeps a draft saved while the clear was on its way', async() => {
   const {manager} = await setup();
-  let answer: (bool: boolean) => void;
+  let answer!: (bool: boolean) => void;
   (manager as any).apiManager.invokeApi = vi.fn(() => new Promise<boolean>((resolve) => answer = resolve));
 
   const clearing = manager.clearAllDrafts();

@@ -27,14 +27,14 @@ function topLevelBlockElement(view: EditorView, index: number) {
   if(index < 0 || index >= topLevelContentCount(view.state.doc)) return;
   const nodeDOM = view.nodeDOM(topLevelBoundaryPosition(view.state.doc, index));
   const appWindow = view.dom.ownerDocument.defaultView;
-  return nodeDOM instanceof appWindow.HTMLElement ?
+  return appWindow && nodeDOM instanceof appWindow.HTMLElement ?
     nodeDOM :
-    nodeDOM?.parentElement;
+    nodeDOM?.parentElement ?? undefined;
 }
 
 function topLevelBlockIndexAtTarget(view: EditorView, target: EventTarget | null) {
   const appWindow = view.dom.ownerDocument.defaultView;
-  if(!(target instanceof appWindow.Node)) return -1;
+  if(!appWindow || !(target instanceof appWindow.Node)) return -1;
   for(let index = 0; index < topLevelContentCount(view.state.doc); ++index) {
     if(topLevelBlockElement(view, index)?.contains(target)) return index;
   }
@@ -54,9 +54,9 @@ export function structuralBlockElement(
   const position = structuralBoundaryPosition(view.state.doc, parentPosition, index);
   const nodeDOM = view.nodeDOM(position);
   const appWindow = view.dom.ownerDocument.defaultView;
-  return nodeDOM instanceof appWindow.HTMLElement ?
+  return appWindow && nodeDOM instanceof appWindow.HTMLElement ?
     nodeDOM :
-    nodeDOM?.parentElement;
+    nodeDOM?.parentElement ?? undefined;
 }
 
 function listItemTargetAtTarget(
@@ -65,10 +65,10 @@ function listItemTargetAtTarget(
   requiredParentPosition?: number
 ) {
   const appWindow = view.dom.ownerDocument.defaultView;
-  if(!(target instanceof appWindow.Node)) return;
+  if(!appWindow || !(target instanceof appWindow.Node)) return;
   let result: ChatBlockTarget | undefined;
   view.state.doc.descendants((node, position, parent, index) => {
-    if(!isListItemNode(node) || !isListContainerNode(parent)) return;
+    if(!parent || !isListItemNode(node) || !isListContainerNode(parent)) return;
     let offset = 0;
     for(let current = 0; current < index; ++current) {
       offset += parent.child(current).nodeSize;
@@ -93,7 +93,7 @@ function blockChildTargetAtTarget(
   frame?: {clientX: number, clientY: number, hitSize: number}
 ) {
   const appWindow = view.dom.ownerDocument.defaultView;
-  if(!(target instanceof appWindow.Node)) return;
+  if(!appWindow || !(target instanceof appWindow.Node)) return;
   let result: ChatBlockTarget | undefined;
   const inspect = (parent: ProseMirrorNode, parentPosition: number) => {
     if(
@@ -141,7 +141,7 @@ export function structuralBlockTargetAtTarget(
   if(listItem) return listItem;
   const index = topLevelBlockIndexAtTarget(view, target);
   const element = topLevelBlockElement(view, index);
-  return element && {element, index};
+  return element ? {element, index} : undefined;
 }
 
 export function structuralBlockTargetForParent(
@@ -157,7 +157,7 @@ export function structuralBlockTargetForParent(
   }
   const index = topLevelBlockIndexAtTarget(view, target);
   const element = topLevelBlockElement(view, index);
-  return element && {element, index} as ChatBlockTarget;
+  return element ? {element, index} as ChatBlockTarget : undefined;
 }
 
 export function pointIsOnBlockFrame(
@@ -197,7 +197,7 @@ export function pointerElementAtPoint(
     return ownerDocument.elementFromPoint(clientX, clientY);
   }
   const appWindow = ownerDocument.defaultView;
-  if(!(fallbackTarget instanceof appWindow.Node)) return null;
+  if(!appWindow || !(fallbackTarget instanceof appWindow.Node)) return null;
   return fallbackTarget instanceof appWindow.Element ?
     fallbackTarget :
     fallbackTarget.parentElement;
@@ -209,6 +209,7 @@ function blockContainerTargetAtTarget(
 ) {
   const appWindow = view.dom.ownerDocument.defaultView;
   if(
+    !appWindow ||
     !(target instanceof appWindow.Node) ||
     !view.dom.contains(target)
   ) return;
@@ -235,6 +236,7 @@ function listContainerTargetAtTarget(
 ) {
   const appWindow = view.dom.ownerDocument.defaultView;
   if(
+    !appWindow ||
     !(target instanceof appWindow.Node) ||
     !view.dom.contains(target)
   ) return;

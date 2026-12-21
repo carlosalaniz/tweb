@@ -63,7 +63,7 @@ export function subtitleLines(words: TinyAsrWord[], start: number, end: number) 
     const text = joinWords(sentence);
     const target = text.length / Math.ceil(text.length / LINE_LENGTH);
     let boundary = 0, offset = 0, from = 0;
-    let line: SubtitleLine;
+    let line: SubtitleLine | undefined;
     for(const word of sentence) {
       if(offset && !word.join) ++offset;
       if(!line || offset + word.text.length / 2 > boundary) {

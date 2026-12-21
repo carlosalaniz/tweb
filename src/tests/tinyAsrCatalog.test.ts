@@ -279,7 +279,7 @@ describe('the server\'s list of speech models', () => {
     expect(server.getTranscriptionModels).toHaveBeenCalledWith(9, true);
     expect(catalog.hasTinyAsrModels()).toBe(true);
     expect(catalog.getTinyAsrModel('ru')?.documentId).toBe('5467792662604066006');
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toEqual({version: 9, checkedAt: Date.now(), entries: SERVER_LIST});
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual({version: 9, checkedAt: Date.now(), entries: SERVER_LIST});
   });
 
   test('a kept list is there for the synchronous getters from the start, without a request', async() => {
@@ -337,7 +337,7 @@ describe('the server\'s list of speech models', () => {
   });
 
   test('callers while it is on its way share the request', async() => {
-    let answer: (models: any[]) => void;
+    let answer!: (models: any[]) => void;
     server.getTranscriptionModels.mockImplementation(() => new Promise((resolve) => answer = resolve));
     const catalog = await load();
     const first = catalog.refreshTinyAsrCatalog({force: true});
@@ -356,7 +356,7 @@ describe('the server\'s list of speech models', () => {
     const catalog = await load();
     await expect(catalog.refreshTinyAsrCatalog()).resolves.toBeUndefined();
     expect(catalog.getTinyAsrModel('fr')?.id).toBe('fr-de');
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)).checkedAt).toBe(checkedAt);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).checkedAt).toBe(checkedAt);
     await catalog.refreshTinyAsrCatalog();
     expect(server.getTranscriptionModels).toHaveBeenCalledTimes(1);
     vi.setSystemTime(Date.now() + MINUTE);
@@ -397,7 +397,7 @@ describe('the server\'s list of speech models', () => {
     await catalog.whenTinyAsrCatalogReady();
     vi.advanceTimersByTime(HOUR);
     keep(Date.now(), SERVER_LIST.filter((item) => !item.languages.includes('ru')), 8);
-    expect(catalog.getCurrentTinyAsrDocument(catalog.getTinyAsrModel('ru').id)).toBe('5467792662604066006');
+    expect(catalog.getCurrentTinyAsrDocument(catalog.getTinyAsrModel('ru')!.id)).toBe('5467792662604066006');
   });
 
   test('a successful empty answer replaces the list: the on-device features are offered no more', async() => {
@@ -432,7 +432,7 @@ describe('the server\'s list of speech models', () => {
 
   test('an older version\'s empty list is not known while this version\'s is asked for: it never sends to the server', async() => {
     keep(Date.now(), [], 6);
-    let answer: (models: any[]) => void;
+    let answer!: (models: any[]) => void;
     server.getTranscriptionModels.mockImplementation(() => new Promise((resolve) => answer = resolve));
     const catalog = await load();
     expect(catalog.isTinyAsrCatalogKnown()).toBe(false);

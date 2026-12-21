@@ -24,7 +24,7 @@ export default function swipe(element: HTMLElement, args: Accessor<SwipeDirectiv
   const isCleaned = useIsCleaned();
 
   let isDragging = false;
-  let initialX: number, initialY: number;
+  let initialX = 0, initialY = 0;
 
   const getDiffPointer = (e: PointerEvent) => [
     e.clientX - initialX,
@@ -45,9 +45,10 @@ export default function swipe(element: HTMLElement, args: Accessor<SwipeDirectiv
     const {onStart, globalCursor} = args();
     onStart?.(e);
 
-    if(globalCursor) {
-      element.ownerDocument.body.style.setProperty('cursor', globalCursor(), 'important');
-      element.style.setProperty('cursor', globalCursor(), 'important');
+    const cursor = globalCursor?.();
+    if(cursor) {
+      element.ownerDocument.body.style.setProperty('cursor', cursor, 'important');
+      element.style.setProperty('cursor', cursor, 'important');
     }
   }
 
@@ -85,7 +86,7 @@ export default function swipe(element: HTMLElement, args: Accessor<SwipeDirectiv
 
     isDragging = false;
     isRAFing = false;
-    initialX = initialY = undefined;
+    initialX = initialY = 0;
   }
 
   element.addEventListener('pointerdown', (e) => {

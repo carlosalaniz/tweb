@@ -7,9 +7,9 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 const mocks = vi.hoisted(() => ({
   decode: vi.fn(),
   setKeepAlive: vi.fn(),
-  recorder: undefined as {ondataavailable?: (bytes: Uint8Array) => Promise<void>, onstop?: () => void},
+  recorder: undefined as {ondataavailable?: (bytes: Uint8Array) => Promise<void>, onstop?: () => void} | undefined,
   video: false,
-  videoRecorder: undefined as {ondataavailable?: (blob: Blob) => Promise<void>}
+  videoRecorder: undefined as {ondataavailable?: (blob: Blob) => Promise<void>} | undefined
 }));
 
 vi.mock('@lib/opusDecodeController', () => ({
@@ -67,8 +67,8 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
     isInputEmpty: () => true,
     getDictationTurn: () => DICTATION_TURN,
     isDictationNewerThan: (turn: number) => turn !== undefined && turn !== DICTATION_TURN,
-    helperType: undefined as string,
-    replyToMsgId: undefined as number,
+    helperType: undefined as string | undefined,
+    replyToMsgId: undefined as number | undefined,
     isSendingConfirmed: async() => true,
     paidMessageInterceptor: {prepareStarsForPayment: vi.fn(prepareStarsForPayment)},
     managers: {appMessagesManager: {sendFile}},
@@ -78,7 +78,7 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
   const recording = Object.create(ChatRecording.prototype);
   Object.assign(recording, {input, recordAccumulatedMs: 3000, recordPaused: true});
   recording.constructRecorder();
-  const recorded = () => mocks.recorder.ondataavailable(new Uint8Array([1, 2, 3]));
+  const recorded = () => mocks.recorder!.ondataavailable!(new Uint8Array([1, 2, 3]));
   const sendRecording = async() => {
     await recorded();
     await vi.waitFor(() => expect(sendFile).toHaveBeenCalledOnce());
@@ -118,12 +118,12 @@ describe('a recorded voice message', () => {
 
   test('paid for with an Undo is in the queue Undo cancels before the Undo is over, though the decoder took 10 s to fail', async() => {
     vi.useFakeTimers();
-    let undoEndsAt: number;
+    let undoEndsAt!: number;
     const {recorded, sendFile} = setup(async() => {
       undoEndsAt = Date.now() + SEND_PAID_WITH_STARS_DELAY;
       return {starsAmount: 100, canUndo: true};
     });
-    let queuedAt: number;
+    let queuedAt!: number;
     sendFile.mockImplementation(() => queuedAt = Date.now());
     mocks.decode.mockImplementation(() => new Promise((resolve, reject) => setTimeout(() => reject('timeout'), 10e3)));
 
@@ -142,7 +142,7 @@ describe('a recorded voice message', () => {
   ] as const)('to a chat that charges for messages is neither paid for nor sent when %s while it was decoded', async(_, how) => {
     const {recorded, sendFile, onMessageSent, input, leave} = setup(undefined, 10);
     const byPeersPrice = vi.spyOn(PaidMessagesInterceptor, 'prepareStarsForPayment');
-    let fail: (reason: string) => void;
+    let fail!: (reason: string) => void;
     mocks.decode.mockReturnValue(new Promise((resolve, reject) => fail = reject));
 
     const sending = recorded();
@@ -161,7 +161,7 @@ describe('a recorded voice message', () => {
     ['the account was switched', 'switchAccount']
   ] as const)('to a chat that does not charge goes to that chat all the same when %s while it was decoded', async(_, how) => {
     const {recorded, sendFile, onMessageSent, input, leave} = setup();
-    let fail: (reason: string) => void;
+    let fail!: (reason: string) => void;
     mocks.decode.mockReturnValue(new Promise((resolve, reject) => fail = reject));
 
     const sending = recorded();
@@ -180,7 +180,7 @@ describe('a recorded voice message', () => {
     ['a reply picked', 'reply']
   ] as const)('leaves %s while it was decoded to the next message', async(_, what) => {
     const {recorded, sendFile, onMessageSent, begin} = setup();
-    let fail: (reason: string) => void;
+    let fail!: (reason: string) => void;
     mocks.decode.mockReturnValue(new Promise((resolve, reject) => fail = reject));
 
     const sending = recorded();
@@ -213,7 +213,7 @@ describe('a recorded voice message', () => {
 
   test('a dictation begun while it was decoded: no clear asked for, none expected', async() => {
     const {recorded, sendFile, expectOwnDraftClears, input} = setup();
-    let fail: (reason: string) => void;
+    let fail!: (reason: string) => void;
     mocks.decode.mockReturnValue(new Promise((resolve, reject) => fail = reject));
 
     const sending = recorded();
@@ -227,7 +227,7 @@ describe('a recorded voice message', () => {
 
   test('sent after another chat was opened: what that chat\'s composer expects is untouched', async() => {
     const {recorded, sendFile, expectOwnDraftClears, leave} = setup();
-    let fail: (reason: string) => void;
+    let fail!: (reason: string) => void;
     mocks.decode.mockReturnValue(new Promise((resolve, reject) => fail = reject));
 
     const sending = recorded();
@@ -253,7 +253,7 @@ describe('a recorded round video', () => {
     const {sendFile, expectOwnDraftClears, input} = setup();
     input.isDictationNewerThan = () => newerDictation;
 
-    await mocks.videoRecorder.ondataavailable(new Blob(['round'], {type: 'video/mp4'}));
+    await mocks.videoRecorder!.ondataavailable!(new Blob(['round'], {type: 'video/mp4'}));
 
     expect(sendFile).toHaveBeenCalledOnce();
     expect(sendFile.mock.calls[0][0]).toMatchObject({isRoundMessage: true, clearDraft: !newerDictation});

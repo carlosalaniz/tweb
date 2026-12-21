@@ -14,7 +14,7 @@ const tooltipOverlayClickHandler = new OverlayClickHandler(undefined, true);
 export default function showTooltip({
   element,
   class: className,
-  container = element.parentElement,
+  container: _container,
   vertical,
   textElement,
   subtitleElement,
@@ -34,7 +34,7 @@ export default function showTooltip({
 }: {
   element: HTMLElement,
   class?: string,
-  container?: HTMLElement,
+  container?: HTMLElement | null,
   vertical: 'top' | 'bottom',
   textElement?: HTMLElement | DocumentFragment,
   subtitleElement?: HTMLElement | DocumentFragment,
@@ -52,23 +52,28 @@ export default function showTooltip({
   lighter?: boolean,
   useOverlay?: boolean
 }) {
-  const containerRect = !relative && container.getBoundingClientRect();
-  const elementRect = !relative &&  element.getBoundingClientRect();
-  const mountRect = absolute && mountOn.getBoundingClientRect();
+  const container = _container ?? element.parentElement;
+  const containerRect = !relative ? container?.getBoundingClientRect() : undefined;
+  const elementRect = !relative ? element.getBoundingClientRect() : undefined;
+  const mountRect = absolute ? mountOn.getBoundingClientRect() : undefined;
 
-  let close: () => void;
+  let close!: () => void;
   createRoot((dispose) => {
     let unregisterTooltip = () => false;
     const [getRect, setRect] = createSignal<DOMRect>();
 
     const verticalOffset = 12;
-    const getTopAbove = (rect: DOMRect) => (centerVertically ? elementRect.top + elementRect.height / 2 : elementRect.top) - rect.height - verticalOffset + offsetY;
+    const getTopAbove = (rect: DOMRect, elRect: DOMRect) => (centerVertically ? elRect.top + elRect.height / 2 : elRect.top) - rect.height - verticalOffset + offsetY;
     const placement = createMemo(() => {
       const rect = getRect();
-      return vertical === 'top' && rect && !relative && getTopAbove(rect) < 0 ? 'bottom' : vertical;
+      return vertical === 'top' && rect && elementRect && getTopAbove(rect, elementRect) < 0 ? 'bottom' : vertical;
     });
 
-    const getStyle = (): JSX.CSSProperties => {
+    const getStyle = (): JSX.CSSProperties | undefined => {
+      if(!containerRect || !elementRect) {
+        return undefined;
+      }
+
       const css: JSX.CSSProperties = {
         'max-width': Math.min(containerRect.width - paddingX * 2, 320) + 'px'
       };
@@ -80,8 +85,8 @@ export default function showTooltip({
         return css;
       }
 
-      const mountLeft = absolute ? mountRect.left : 0;
-      const mountTop = absolute ? mountRect.top : 0;
+      const mountLeft = mountRect ? mountRect.left : 0;
+      const mountTop = mountRect ? mountRect.top : 0;
 
       const minX = Math.min(containerRect.left + paddingX, containerRect.right);
       const maxX = Math.max(containerRect.left, containerRect.right - Math.min(containerRect.width, rect.width) - paddingX);
@@ -89,7 +94,7 @@ export default function showTooltip({
       // Snap the seam to a device pixel. Two translucent edges sharing a pixel leave a lighter line.
       const centerX = elementRect.left + (elementRect.width - rect.width) / 2;
       const left = snap(clamp(centerX, minX, maxX));
-      if(placement() === 'top') css.top = snap(getTopAbove(rect)) - mountTop + 'px';
+      if(placement() === 'top') css.top = snap(getTopAbove(rect, elementRect)) - mountTop + 'px';
       else css.top = snap(elementRect.bottom + verticalOffset) - mountTop + 'px';
       css.left = left - mountLeft + 'px';
 
@@ -99,12 +104,12 @@ export default function showTooltip({
       return css;
     };
 
-    let div: HTMLDivElement;
+    let div!: HTMLDivElement;
     const tooltip = (
       <div
         ref={div}
         class={classNames('tooltip', 'tooltip-' + placement(), icon && 'tooltip-with-icon', className, lighter && 'tooltip-lighter')}
-        style={!relative && getStyle()}
+        style={!relative ? getStyle() : undefined}
       >
         <div class="tooltip-part tooltip-background"></div>
         <span class="tooltip-part tooltip-notch"></span>

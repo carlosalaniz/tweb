@@ -63,7 +63,7 @@ const OWN_EVENTS = ['pointerdown', 'mousedown', 'click', 'dblclick'] as const;
 
 // Move the staged frame in during connection so the chat measures the bubble with the widget's rendered height.
 class WidgetSlotElement extends HTMLElement {
-  public onConnect: () => void;
+  public onConnect?: () => void;
 
   public connectedCallback() {
     this.onConnect?.();
@@ -142,17 +142,17 @@ export default function WidgetBlock(props: {
   scrollable?: WidgetScroller,
   timeOver?: () => HTMLElement | undefined
 }) {
-  let element: HTMLDivElement;
-  let host: WidgetHost;
-  let frame: HTMLDivElement;
-  let next: {host: WidgetHost, frame: HTMLDivElement, stage: WidgetStage, loaded: boolean};
+  let element!: HTMLDivElement;
+  let host: WidgetHost | undefined;
+  let frame: HTMLDivElement | undefined;
+  let next: {host: WidgetHost, frame: HTMLDivElement, stage: WidgetStage, loaded: boolean} | undefined;
   const dropNext = () => {
     next?.host.destroy();
     next?.stage.dispose();
     next = undefined;
   };
-  let unregisterLive: () => void;
-  let releaseHold: () => void;
+  let unregisterLive: (() => void) | undefined;
+  let releaseHold: (() => void) | undefined;
   // Release the selection hold when the widget goes away because touchend may still target the removed frame.
   const endHold = () => {
     releaseHold?.();
@@ -183,7 +183,7 @@ export default function WidgetBlock(props: {
       remember: (target: WidgetHost, value: T) => sent.set(target, JSON.stringify(value))
     };
   };
-  const theme = (from: HTMLElement = element) => getWidgetTheme(from, themeController.isNight() ? 'dark' : 'light');
+  const theme = (from?: HTMLElement) => getWidgetTheme(from ?? element, themeController.isNight() ? 'dark' : 'light');
   const themes = sendChanged<ReturnType<typeof getWidgetTheme>>((target, value) => target.setTheme(value));
   const applyTheme = (target: WidgetHost, from?: HTMLElement) => themes.send(target, theme(from));
   const isProtected = () => !!props.isProtected;
@@ -236,7 +236,7 @@ export default function WidgetBlock(props: {
   };
   const onEntered = (fn: () => void) => entered ? fn() : whenEntered.push(fn);
 
-  let markComplete: () => void;
+  let markComplete!: () => void;
   const bubbleComplete = new Promise<void>((resolve) => markComplete = resolve);
 
   const crashCount = () => {
@@ -285,10 +285,10 @@ export default function WidgetBlock(props: {
   };
 
   const measureBlock = () => {
-    const scrollable: WidgetScroller = props.scrollable ?? props.chat?.bubbles?.scrollable;
+    const scrollable: WidgetScroller | undefined = props.scrollable ?? props.chat?.bubbles?.scrollable;
     if(!scrollable || !element.isConnected) return;
     // Use the bubbles viewport because the chat scroller extends beneath the topbar and input field.
-    const view = (props.scrollable ? scrollable.container : props.chat.bubblesViewport ?? scrollable.container).getBoundingClientRect();
+    const view = (props.scrollable ? scrollable.container : props.chat?.bubblesViewport ?? scrollable.container).getBoundingClientRect();
     return {scrollable, view, rect: element.getBoundingClientRect()};
   };
   const getAnchoredEdge = (measured: ReturnType<typeof measureBlock>, anchor: ResizeAnchor) => {
@@ -380,7 +380,7 @@ export default function WidgetBlock(props: {
         const {gesture, x, y} = taken;
         const bubble = element.closest<HTMLElement>('.bubble');
         if(gesture === 'hold') {
-          releaseHold = bubble && props.chat?.selection.holdOn(bubble);
+          releaseHold = bubble ? props.chat?.selection.holdOn(bubble) : undefined;
           return;
         }
 
@@ -504,7 +504,7 @@ export default function WidgetBlock(props: {
       };
       const created = createHost(prepared, newFrame, stage.container, safeArea, {
         onLoaded: () => {
-          if(next?.frame === newFrame) next.loaded = true;
+          if(next && next.frame === newFrame) next.loaded = true;
           take();
         },
         onDead: () => {
@@ -515,7 +515,7 @@ export default function WidgetBlock(props: {
       dropNext();
       next = {host: created, frame: newFrame, stage, loaded: false};
       onEntered(() => {
-        if(next?.frame === newFrame && !next.loaded && !host && untrack(state) === 'idle') setState('starting');
+        if(next && next.frame === newFrame && !next.loaded && !host && untrack(state) === 'idle') setState('starting');
       });
     });
   };
@@ -532,7 +532,7 @@ export default function WidgetBlock(props: {
   };
 
   // A destroyed host may never report its first draw. Resolve the superseded start so the bubble can finish mounting.
-  let starting: Promise<void>, supersede: () => void;
+  let starting: Promise<void>, supersede: (() => void) | undefined;
   const start = (): Promise<void> => {
     const current = ++generation;
     supersede?.();
@@ -555,7 +555,7 @@ export default function WidgetBlock(props: {
     start();
   };
 
-  let stopWaiting: () => void;
+  let stopWaiting: (() => void) | undefined;
   const startWaiting = () => {
     stopWaiting?.();
     stopWaiting = undefined;
@@ -571,7 +571,7 @@ export default function WidgetBlock(props: {
       stopWaiting = whenNear(element, (props.scrollable ?? props.chat?.bubbles?.scrollable)?.container, startWaiting);
     });
   };
-  let stopWatchingSight: () => void;
+  let stopWatchingSight: (() => void) | undefined;
 
   if(supported && crashCount() >= MAX_CRASHES) {
     setState('crashed');
@@ -613,8 +613,9 @@ export default function WidgetBlock(props: {
   createEffect(() => element.toggleAttribute(WIDGET_ATTRIBUTE, ownsInput()));
 
   createEffect(on(() => props.data, (data) => {
-    host?.setData(data);
-    next?.host.setData(data);
+    const nextData = data ?? {};
+    host?.setData(nextData);
+    next?.host.setData(nextData);
   }, {defer: true}));
 
   createEffect(on(isProtected, (value) => {
@@ -634,7 +635,7 @@ export default function WidgetBlock(props: {
     next?.host.setBubbleGestures({rtl});
   }, {defer: true}));
 
-  let timeObserver: ResizeObserver;
+  let timeObserver: ResizeObserver | undefined;
   onEntered(() => {
     const time = untrack(() => props.timeOver?.());
     if(!time || disposed) return;
@@ -694,7 +695,7 @@ export default function WidgetBlock(props: {
   // In a chat its colours come a moment after `theme_changed`, once it has painted its wallpaper (watchChatTheme):
   // the widget gets the theme then, in one change — not the new scheme with the old colours first. It gets it
   // anyway after CHAT_THEME_WAIT_MS, for a chat whose colours stay.
-  let unwatchChatTheme: () => void, themeFallback: number;
+  let unwatchChatTheme: (() => void) | undefined, themeFallback: number | undefined;
   const onThemeChanged = () => {
     if(!unwatchChatTheme) return applyThemes();
     clearTimeout(themeFallback);
@@ -732,7 +733,7 @@ export default function WidgetBlock(props: {
       ref={element}
       class={classNames(
         styles.Widget,
-        fixedHeight() && styles.IsFixedHeight,
+        !!fixedHeight() && styles.IsFixedHeight,
         !fixedHeight() && showsPlaceholder() && styles.IsWaiting,
         state() === 'starting' && styles.IsStarting,
         props.class

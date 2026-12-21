@@ -15,7 +15,7 @@ function fileItem(name: string, delay: number) {
     isDirectory: false,
     file: (resolve: (file: File) => void) => setTimeout(() => resolve(file), delay)
   };
-  return {kind: 'file', webkitGetAsEntry: () => entry, getAsFile: (): File => null};
+  return {kind: 'file', webkitGetAsEntry: () => entry, getAsFile: (): File | null => null};
 }
 
 describe('getFilesFromEvent order', () => {

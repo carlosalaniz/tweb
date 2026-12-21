@@ -64,7 +64,7 @@ async function setup({create, getDialogKey = (dialog) => dialog.peerId, isMainLi
         has: (key: PeerId) => items.has(key),
         get: (key: PeerId) => items.get(key)?.value,
         addItems: (added: Item[]) => added.forEach((item) => items.set(item.id, item)),
-        updateItem: (key: PeerId, index: number) => items.get(key).index = index,
+        updateItem: (key: PeerId, index: number) => items.get(key)!.index = index,
         removeItem: (key: PeerId) => items.delete(key),
         removePinnedItem: (): boolean => false,
         sortedItems: () => [...items.values()].sort((a, b) => b.index - a.index),
@@ -73,11 +73,11 @@ async function setup({create, getDialogKey = (dialog) => dialog.peerId, isMainLi
         itemsLength: () => items.size
       },
       createItemForKey: async(key: PeerId, dialog?: Dialog) => {
-        dialog ??= workerDialogs.get(key);
+        const resolved = dialog ?? workerDialogs.get(key)!;
         await buildGates.get(key);
-        const row: Row = {peerId: key, painted: dialog, destroy: vi.fn(), dom: {avatarEl: {setAutoDeletePeriod: vi.fn()}}};
+        const row: Row = {peerId: key, painted: resolved, destroy: vi.fn(), dom: {avatarEl: {setAutoDeletePeriod: vi.fn()}}};
         rows.push(row);
-        return {id: key, index: dialog.index_0, value: {type: 'dialog', value: row}};
+        return {id: key, index: resolved.index_0, value: {type: 'dialog', value: row}};
       }
     },
     list: {
@@ -85,7 +85,7 @@ async function setup({create, getDialogKey = (dialog) => dialog.peerId, isMainLi
       appDialogsManager,
       getDialogKey,
       dialogsFetcher: async() => {
-        const page = pages.shift();
+        const page = pages.shift()!;
         await page.fetched;
         return {dialogs: page.dialogs, count: page.dialogs.length, isEnd: page.isEnd ?? true};
       }
@@ -132,7 +132,7 @@ async function setupLoaded(options?: ListOptions, dialogs = cached()) {
 describe('chat lists: an event while a page is on its way', () => {
   test('to a row the list holds: the row keeps what the event painted', async() => {
     const {list, items, row, loadPage, setLastMessageN, workerDialogs} = await setupLoaded();
-    const held = row(peerIds[0]);
+    const held = row(peerIds[0])!;
 
     const fresh = dialogOf(peerIds[0], {unread_count: 7, top_message: 12, index_0: 200});
     workerDialogs.set(peerIds[0], fresh);
@@ -142,7 +142,7 @@ describe('chat lists: an event while a page is on its way', () => {
     expect(setLastMessageN).toHaveBeenCalledTimes(1);
     expect(row(peerIds[0])).toBe(held);
     expect(held.painted).toBe(fresh);
-    await vi.waitFor(() => expect(items.get(peerIds[0]).index).toBe(200));
+    await vi.waitFor(() => expect(items.get(peerIds[0])!.index).toBe(200));
   });
 
   test('to a chat the first page brings: its new row is built with what the event brought, in its place', async() => {
@@ -157,9 +157,9 @@ describe('chat lists: an event while a page is on its way', () => {
     expect(add, 'no row goes in before the page').not.toHaveBeenCalled();
     expect(rows).toHaveLength(3);
     expect([...items.keys()].sort()).toEqual([...peerIds].sort());
-    expect(row(peerIds[2]).painted).toBe(fresh);
-    expect(items.get(peerIds[2]).index).toBe(300);
-    expect(row(peerIds[0]).painted).toBe(page[0]);
+    expect(row(peerIds[2])!.painted).toBe(fresh);
+    expect(items.get(peerIds[2])!.index).toBe(300);
+    expect(row(peerIds[0])!.painted).toBe(page[0]);
   });
 
   test('to a chat of a page whose rows are being built: the event wins over the page\'s copy', async() => {
@@ -175,8 +175,8 @@ describe('chat lists: an event while a page is on its way', () => {
     expect(items.has(p4)).toBe(false);
 
     await page.release();
-    expect(row(p4).painted).toBe(fresh);
-    expect(row(p5).painted.unread_count).toBe(5);
+    expect(row(p4)!.painted).toBe(fresh);
+    expect(row(p5)!.painted.unread_count).toBe(5);
   });
 
   test('to a chat of a page whose rows are being built: the row goes in only once the event\'s preview is painted', async() => {
@@ -201,9 +201,9 @@ describe('chat lists: an event while a page is on its way', () => {
 
     painted.resolve();
     await loading;
-    expect(row(p4).painted).toBe(fresh);
-    expect(items.get(p4).index).toBe(0.4);
-    expect(row(p5).painted.unread_count).toBe(5);
+    expect(row(p4)!.painted).toBe(fresh);
+    expect(items.get(p4)!.index).toBe(0.4);
+    expect(row(p5)!.painted.unread_count).toBe(5);
   });
 
   test('to a chat of a page whose rows are being built, twice: the row goes in with the latest preview', async() => {
@@ -229,7 +229,7 @@ describe('chat lists: an event while a page is on its way', () => {
 
     painted.resolve();
     await loading;
-    expect(row(p4).painted).toBe(latest);
+    expect(row(p4)!.painted).toBe(latest);
   });
 
   test('to a chat of a page whose rows are painted already, right before the page goes in: the row goes in painted with it', async() => {
@@ -247,7 +247,7 @@ describe('chat lists: an event while a page is on its way', () => {
 
     const page = askHeldPage(context, [dialogOf(p4, {index_0: 0.4})], p4);
     await page.release();
-    expect(row(p4).painted, 'what it shows is what it is said to show').toBe(fresh);
+    expect(row(p4)!.painted, 'what it shows is what it is said to show').toBe(fresh);
   });
 
   test('that moves a row the page has under the list\'s last row: the row comes back once the page reaches its place', async() => {
@@ -266,8 +266,8 @@ describe('chat lists: an event while a page is on its way', () => {
 
     await page.release();
     await vi.waitFor(() => expect(items.has(peerIds[2])).toBe(true));
-    expect(items.get(peerIds[2]).index).toBe(0.45);
-    expect(row(peerIds[2]).painted).toEqual(moved);
+    expect(items.get(peerIds[2])!.index).toBe(0.45);
+    expect(row(peerIds[2])!.painted).toEqual(moved);
   });
 
   test('that takes a chat away: the page does not bring it back', async() => {
@@ -285,7 +285,7 @@ describe('chat lists: an event while a page is on its way', () => {
     await loadPage(cached(), () => list.dropDialog(peerIds[1]));
 
     expect([...items.keys()].sort()).toEqual([peerIds[0], peerIds[2]].sort());
-    const discarded = rows.find((row) => row.peerId === peerIds[1]);
+    const discarded = rows.find((row) => row.peerId === peerIds[1])!;
     expect(discarded.destroy).toHaveBeenCalledTimes(1);
   });
 
@@ -298,7 +298,7 @@ describe('chat lists: an event while a page is on its way', () => {
     await loadPage(cached(), () => list.updateDialog(fresh));
 
     await vi.waitFor(() => expect(items.has(p4)).toBe(true));
-    expect(row(p4).painted).toEqual(fresh);
+    expect(row(p4)!.painted).toEqual(fresh);
     expect(items.size).toBe(4);
   });
 
@@ -336,12 +336,12 @@ describe('chat lists: an event while a page is on its way', () => {
     list.updateDialog(fresh);
 
     await page.release();
-    const pageRow = row(p4);
+    const pageRow = row(p4)!;
     expect(pageRow.painted).toBe(fresh);
 
     eventGate.resolve();
     await vi.waitFor(() => expect(rows.filter((row) => row.peerId === p4)).toHaveLength(2));
-    const eventRow = rows.find((row) => row.peerId === p4 && row !== pageRow);
+    const eventRow = rows.find((row) => row.peerId === p4 && row !== pageRow)!;
     await vi.waitFor(() => expect(eventRow.destroy).toHaveBeenCalledTimes(1));
     expect(row(p4)).toBe(pageRow);
   });
@@ -363,7 +363,7 @@ describe('chat lists: an event while a page is on its way', () => {
 
     await vi.waitFor(() => expect(rows.filter((row) => row.peerId === p4)).toHaveLength(2));
     await vi.waitFor(() => expect(items.has(p4)).toBe(true));
-    expect(row(p4).painted).toEqual(second);
+    expect(row(p4)!.painted).toEqual(second);
     expect(rows.filter((row) => row.peerId === p4 && row.destroy.mock.calls.length)).toHaveLength(1);
   });
 });
@@ -371,7 +371,7 @@ describe('chat lists: an event while a page is on its way', () => {
 describe('chat lists: a page newer than a row', () => {
   test('paints it in place - what an event painted before the page was asked for included', async() => {
     const {list, items, row, loadPage, setLastMessageN, rows} = await setupLoaded();
-    const held = row(peerIds[0]);
+    const held = row(peerIds[0])!;
 
     list.updateDialog(dialogOf(peerIds[0], {unread_count: 7, top_message: 11}));
     expect(held.painted.unread_count).toBe(7);
@@ -385,13 +385,13 @@ describe('chat lists: a page newer than a row', () => {
     expect(row(peerIds[0])).toBe(held);
     expect(held.painted).toBe(page[0]);
     expect(setLastMessageN, 'the rows the page has as they are painted are left alone').toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(items.get(peerIds[0]).index).toBe(100));
+    await vi.waitFor(() => expect(items.get(peerIds[0])!.index).toBe(100));
     rows.forEach((row) => expect(row.destroy).not.toHaveBeenCalled());
   });
 
   test('asked for later and come first: a page asked for before it, coming after it, does not paint over it', async() => {
     const {items, row, askPage} = await setupLoaded();
-    const held = row(peerIds[0]);
+    const held = row(peerIds[0])!;
 
     const olderDialogs = cached();
     olderDialogs[0] = dialogOf(peerIds[0], {unread_count: 6, top_message: 11, index_0: 100});
@@ -406,7 +406,7 @@ describe('chat lists: a page newer than a row', () => {
 
     expect(row(peerIds[0])).toBe(held);
     expect(held.painted, 'the unread count does not go back').toBe(newerDialogs[0]);
-    await vi.waitFor(() => expect(items.get(peerIds[0]).index).toBe(200));
+    await vi.waitFor(() => expect(items.get(peerIds[0])!.index).toBe(200));
   });
 });
 
@@ -441,9 +441,9 @@ describe('chat lists: the refetch of the first page', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(rows, 'no row is built again').toHaveLength(3);
-    expect(row(peerIds[0]).painted, 'the event is newer than the refetch').toBe(fresh);
-    expect(row(peerIds[1]).painted, 'the refetch is newer than the cached page').toBe(refetch[1]);
-    expect(row(peerIds[2]).painted).toEqual(cached()[2]);
+    expect(row(peerIds[0])!.painted, 'the event is newer than the refetch').toBe(fresh);
+    expect(row(peerIds[1])!.painted, 'the refetch is newer than the cached page').toBe(refetch[1]);
+    expect(row(peerIds[2])!.painted).toEqual(cached()[2]);
     expect(setLastMessageN).toHaveBeenCalledTimes(2);
   });
 });
@@ -483,7 +483,7 @@ describe('chat lists: what an event changes of a row being built', () => {
     rootScope.dispatchEventSingle('dialog_unread', {peerId: forumPeerId, dialog: read as any});
     await page.release();
 
-    expect(row(1).painted).toBe(read);
+    expect(row(1)!.painted).toBe(read);
     list.listenerSetter.removeAll();
   });
 
@@ -500,8 +500,8 @@ describe('chat lists: what an event changes of a row being built', () => {
     list.updateDialog(read);
     await page.release();
 
-    expect(row(p4).painted).toBe(read);
-    expect(active.has(row(p4))).toBe(true);
+    expect(row(p4)!.painted).toBe(read);
+    expect(active.has(row(p4)!)).toBe(true);
   });
 
   test('a forum muted: a topic row being built takes the mute', async() => {
@@ -514,7 +514,7 @@ describe('chat lists: what an event changes of a row being built', () => {
     rootScope.dispatchEventSingle('dialog_notify_settings', {_: 'dialog', peerId: forumPeerId} as any);
     await page.release();
 
-    await vi.waitFor(() => expect(row(1).painted).toBe(muted));
+    await vi.waitFor(() => expect(row(1)!.painted).toBe(muted));
     expect(setUnreadMessagesN.mock.calls.map(([{dialogElement}]) => dialogElement.peerId)).toContain(1);
     list.listenerSetter.removeAll();
   });
@@ -562,7 +562,7 @@ describe('chat lists: what an event changes of a row being built', () => {
     rootScope.dispatchEventSingle('auto_delete_period_update', {peerId: p4, period: 0});
     await page.release();
 
-    const {setAutoDeletePeriod} = row(p4).dom.avatarEl;
+    const {setAutoDeletePeriod} = row(p4)!.dom.avatarEl;
     expect(setAutoDeletePeriod.mock.lastCall).toEqual([undefined]);
     list.listenerSetter.removeAll();
   });
@@ -588,11 +588,11 @@ describe('chat lists: what an event changes of a row being built', () => {
     const {rootScope, row, list, page, painting} = await paintWithTimerKept();
 
     rootScope.dispatchEventSingle('auto_delete_period_update', {peerId: peerIds[0], period: 0});
-    const {setAutoDeletePeriod} = row(peerIds[0]).dom.avatarEl;
+    const {setAutoDeletePeriod} = row(peerIds[0])!.dom.avatarEl;
     expect(setAutoDeletePeriod.mock.lastCall).toEqual([undefined]);
 
     painting.resolve();
-    await vi.waitFor(() => expect(row(peerIds[0]).painted).toBe(page[0]));
+    await vi.waitFor(() => expect(row(peerIds[0])!.painted).toBe(page[0]));
     await Promise.resolve();
     expect(setAutoDeletePeriod.mock.lastCall).toEqual([undefined]);
     list.listenerSetter.removeAll();
@@ -604,7 +604,7 @@ describe('chat lists: what an event changes of a row being built', () => {
     const newer: Dialog[] = cached().map((dialog) => ({...dialog, _: 'dialog'}));
     newer[0] = dialogOf(peerIds[0], {_: 'dialog', top_message: 13, ttl_period: 7200});
     await loadPage(newer);
-    const {setAutoDeletePeriod} = row(peerIds[0]).dom.avatarEl;
+    const {setAutoDeletePeriod} = row(peerIds[0])!.dom.avatarEl;
     expect(setAutoDeletePeriod.mock.lastCall).toEqual([7200]);
 
     painting.resolve();
@@ -620,7 +620,7 @@ describe('chat lists: what an event changes of a row being built', () => {
       context.list.clear();
     }],
     ['the row replaced by another of the same chat', (context: Awaited<ReturnType<typeof paintWithTimerKept>>) => {
-      const item = context.items.get(peerIds[0]);
+      const item = context.items.get(peerIds[0])!;
       context.items.set(peerIds[0], {...item, value: {...item.value, value: {...item.value.value}}});
     }],
     ['the tab switching to another account', async() => {
@@ -631,7 +631,7 @@ describe('chat lists: what an event changes of a row being built', () => {
   ])('the auto-delete timer kept for a row being painted, %s meanwhile: not replayed', async(_, letGo) => {
     const context = await paintWithTimerKept();
     const {row, list, painting} = context;
-    const painted = row(peerIds[0]);
+    const painted = row(peerIds[0])!;
     const {setAutoDeletePeriod} = painted.dom.avatarEl;
     const calls = setAutoDeletePeriod.mock.calls.length;
 
@@ -648,7 +648,7 @@ describe('chat lists: what an event changes of a row being built', () => {
     painting.resolve();
     await painting;
     await Promise.resolve();
-    expect(row(peerIds[0]).dom.avatarEl.setAutoDeletePeriod.mock.lastCall).toEqual([3600]);
+    expect(row(peerIds[0])!.dom.avatarEl.setAutoDeletePeriod.mock.lastCall).toEqual([3600]);
     list.listenerSetter.removeAll();
   });
 
@@ -658,7 +658,7 @@ describe('chat lists: what an event changes of a row being built', () => {
     page[0] = dialogOf(peerIds[0], {_: 'dialog', ttl_period: 3600, top_message: 12});
     await loadPage(page);
 
-    expect(row(peerIds[0]).dom.avatarEl.setAutoDeletePeriod.mock.lastCall).toEqual([3600]);
+    expect(row(peerIds[0])!.dom.avatarEl.setAutoDeletePeriod.mock.lastCall).toEqual([3600]);
     list.listenerSetter.removeAll();
   });
 });

@@ -10,14 +10,17 @@ import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 
 const mocks = vi.hoisted(() => {
-  const mocks = {
-    composedArgs: undefined as Record<string, unknown>,
-    toneOfInput: undefined as Promise<unknown>,
-    aiTonesManager: undefined as {getTones: () => Promise<unknown[]>, getToneOfInput: () => Promise<unknown>}
-  };
-  mocks.aiTonesManager = {
-    getTones: async() => [],
-    getToneOfInput: () => mocks.toneOfInput
+  const mocks: {
+    composedArgs: Record<string, unknown> | undefined,
+    toneOfInput: Promise<unknown> | undefined,
+    aiTonesManager: {getTones: () => Promise<unknown[]>, getToneOfInput: () => Promise<unknown> | undefined}
+  } = {
+    composedArgs: undefined,
+    toneOfInput: undefined,
+    aiTonesManager: {
+      getTones: async() => [],
+      getToneOfInput: () => mocks.toneOfInput
+    }
   };
   return mocks;
 });
@@ -264,8 +267,12 @@ describe('the tone a chat keeps, out of the account\'s list', () => {
     const context = createContext();
     context.savedSendStyle = {tone: {_: 'inputAiComposeToneID', id: 9, access_hash: 1}, toneNameOrId: '9', toneTitle: 'Pirate'};
     const container = mountStyleTab(context);
-    const button = (name: string) => [...container.querySelectorAll<HTMLButtonElement>('[data-ai-tone]')]
-    .find((element) => element.textContent === name);
+    const button = (name: string) => {
+      const element = [...container.querySelectorAll<HTMLButtonElement>('[data-ai-tone]')]
+      .find((element) => element.textContent === name);
+      if(!element) throw new Error(`missing button ${name}`);
+      return element;
+    };
 
     button('AiEditor.Prompt').click();
     found.resolve({_: 'aiComposeTone', pFlags: {}, id: 9, access_hash: 1, slug: 'pirate', title: 'Pirate', emoji_id: '1'});
@@ -287,7 +294,7 @@ describe('AI editor custom prompt', () => {
     promptTone.click();
     inputPrompt(container, 'Be concise');
 
-    const action = context.primaryActionSignal[0]();
+    const action = context.primaryActionSignal[0]()!;
     expect(action.langKey).toBe('AiEditor.Generate');
     expect(action.disabled()).toBe(false);
     action.onClick();
@@ -367,12 +374,12 @@ describe('AI editor custom prompt', () => {
     container.querySelector<HTMLButtonElement>('[data-ai-tone]')!.click();
 
     inputPrompt(container, '   ');
-    expect(context.primaryActionSignal[0]().disabled()).toBe(true);
+    expect(context.primaryActionSignal[0]()!.disabled()).toBe(true);
 
     inputPrompt(container, '1234567890123');
-    expect(context.primaryActionSignal[0]().disabled()).toBe(true);
+    expect(context.primaryActionSignal[0]()!.disabled()).toBe(true);
 
     inputPrompt(container, 'Within limit');
-    expect(context.primaryActionSignal[0]().disabled()).toBe(false);
+    expect(context.primaryActionSignal[0]()!.disabled()).toBe(false);
   });
 });

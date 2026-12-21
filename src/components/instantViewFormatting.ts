@@ -64,8 +64,11 @@ export const INSTANT_VIEW_MEDIA_MAX_HEIGHT = 360;
 export function getPageMediaSize(media: Photo.photo | Document.document | undefined): {w: number, h: number} {
   if(media?._ === 'photo') {
     const size = choosePhotoSize(media, 480, 480);
-    if(size && 'w' in size && 'h' in size && size.w > 0 && size.h > 0) {
-      return {w: size.w, h: size.h};
+    if(size && 'w' in size && 'h' in size) {
+      const {w, h} = size;
+      if(w && h && w > 0 && h > 0) {
+        return {w, h};
+      }
     }
   } else if(media?._ === 'document') {
     const attribute = media.attributes?.find((candidate) => candidate._ === 'documentAttributeVideo');
@@ -96,7 +99,7 @@ export type InstantViewMediaSize = {
 export function getMaximumHeightMediaSize(
   sizes: readonly InstantViewMediaSize[]
 ): InstantViewMediaSize | undefined {
-  let result: InstantViewMediaSize;
+  let result: InstantViewMediaSize | undefined;
   let maximumRelativeHeight = 0;
   sizes.forEach((size) => {
     if(

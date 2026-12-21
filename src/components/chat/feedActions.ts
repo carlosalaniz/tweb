@@ -48,14 +48,17 @@ type PlayingDetails = ReturnType<typeof appMediaPlaybackController['getPlayingDe
 
 // The last press on a play control anywhere: only its own play is an open, once, within `PLAY_PRESS_WAIT`, and a
 // later press supersedes it. It goes when its time is up: nothing of a chat left is held on to.
-let playPress: {owner: unknown, media?: HTMLMediaElement, peerId: PeerId, mid: number, wasLive: boolean};
-let playPressExpiry: number;
-const isPressedTrack = (press: typeof playPress, details: PlayingDetails) => isSameMessage(press, details?.message) &&
+type PlayPress = {owner: unknown, media?: HTMLMediaElement, peerId: PeerId, mid: number, wasLive: boolean};
+let playPress: PlayPress | undefined;
+let playPressExpiry: number | undefined;
+const isPressedTrack = (press: PlayPress, details: PlayingDetails) => !!details && isSameMessage(press, details.message) &&
   (!press.media || press.media === details.media);
 
 /** A press on `element`, a voice message's or a track's row or a round, in `owner`'s bubbles. */
 export function notePlayPress(owner: unknown, element: HTMLElement & {audio?: HTMLMediaElement}) {
-  const press = {owner, media: element.audio, peerId: element.dataset.peerId.toPeerId(), mid: +element.dataset.mid, wasLive: false};
+  const {peerId, mid} = element.dataset;
+  if(!peerId || !mid) return;
+  const press: PlayPress = {owner, media: element.audio, peerId: peerId.toPeerId(), mid: +mid, wasLive: false};
   // A press on the track playing or paused goes on with it: no new open (tdesktop).
   press.wasLive = isPressedTrack(press, appMediaPlaybackController.getPlayingDetails());
   playPress = press;
@@ -68,7 +71,7 @@ export function notePlayPress(owner: unknown, element: HTMLElement & {audio?: HT
 /** Whether `details` is the play `owner`'s last press asked for, and a new one: it is taken. */
 export function takePlayPress(owner: unknown, details: PlayingDetails) {
   const press = playPress;
-  if(press?.owner !== owner || !isPressedTrack(press, details)) return false;
+  if(!press || press.owner !== owner || !isPressedTrack(press, details)) return false;
   playPress = undefined;
   clearTimeout(playPressExpiry);
   return !press.wasLive;
@@ -84,7 +87,8 @@ export function getBubbleOpenTarget(target: HTMLElement): PeerId | undefined {
   }
 
   const named = target.closest<HTMLElement>('.peer-title[data-peer-id], .name[data-peer-id], .bubble-name-forwarded-avatar[data-peer-id]');
-  return named ? named.dataset.peerId.toPeerId() : undefined;
+  const peerId = named?.dataset.peerId;
+  return peerId ? peerId.toPeerId() : undefined;
 }
 
 /** A post's place in the visit a recommendation began: the opened post's parts with their own rank. */
@@ -108,7 +112,7 @@ export function isChannelToOpen(peerId: PeerId) {
  */
 export function getFeedNamedAction(message: Message.message, peerId: PeerId) {
   if(message.fwdFromId !== peerId) return {action: 'open_link', kind: 'in_app'} as const;
-  if(isChannelToOpen(peerId)) return {action: 'open_channel', peerId, mid: message.fwd_from.channel_post ?? 0} as const;
+  if(isChannelToOpen(peerId)) return {action: 'open_channel', peerId, mid: message.fwd_from?.channel_post ?? 0} as const;
 }
 
 type FeedEventsSender = {
@@ -137,7 +141,7 @@ export function reportFeedEvent(options: {
   const id = Promise.resolve(options.holder.reportEvent(event, true));
   const release = (duration?: number): void => void id.then((id) => options.holder.releaseEvent(id, duration));
   if(timing === 'away') away.begin(release);
-  else watchPlayedTime(played, release);
+  else if(played) watchPlayedTime(played, release);
 }
 
 /**
@@ -145,7 +149,7 @@ export function reportFeedEvent(options: {
  * or a pause of a minute. `done` gets nothing when it never played.
  */
 export function watchPlayedTime(track: FeedPlayedTrack, done: (duration?: number) => void) {
-  let elapsed = 0, startedAt = 0, played = false, timeout: number;
+  let elapsed = 0, startedAt = 0, played = false, timeout: number | undefined;
   const stopClock = () => {
     if(startedAt) elapsed += Date.now() - startedAt;
     startedAt = 0;
@@ -187,7 +191,7 @@ export function watchPlayedTime(track: FeedPlayedTrack, done: (duration?: number
  * Not left within `AWAY_WAIT`, it was done in place and goes untimed; the next action ends it untimed.
  */
 export class FeedAwayTimer {
-  private current: {release: (duration?: number) => void, at: number, away: boolean, timeout: number};
+  private current: {release: (duration?: number) => void, at: number, away: boolean, timeout: number} | undefined;
 
   /** Begun as the action is taken, on its screen: a popup asking first (a masked link's) is not being away. */
   public begin(release: (duration?: number) => void) {
@@ -225,8 +229,9 @@ const LOCAL_LINK_HANDLERS = new Set(['setMediaTimestamp', 'onBankCardClick', 'se
  */
 const isNotAVisit = (target: HTMLElement, anchor: HTMLAnchorElement) => {
   const href = anchor.getAttribute('href');
-  return (anchor.dataset.follow === undefined && (href === '#' || !!getFragmentOfHref(href))) ||
-    LOCAL_LINK_HANDLERS.has(getAnchorCallbackName(anchor)) ||
+  const callbackName = getAnchorCallbackName(anchor);
+  return (anchor.dataset.follow === undefined && (href === '#' || (!!href && !!getFragmentOfHref(href)))) ||
+    (!!callbackName && LOCAL_LINK_HANDLERS.has(callbackName)) ||
     !!target.closest('.webpage-preview-resizer, .webpage-name-tip, .media-spoiler');
 };
 
@@ -306,9 +311,9 @@ export class ChatFeedActions implements ChatFeedSink {
     if(peerId && mid && isChannelToOpen(peerId)) return {peerId, mid};
   }
 
-  private eventOf(message: Message.message, action: string, kind?: string): NewsFeedEvent | undefined {
+  private eventOf(message: Message.message | undefined, action: string, kind?: string): NewsFeedEvent | undefined {
     const surface = this.getSurface();
-    if(!surface || !message || message.mid <= 0 || message.pending) return;
+    if(!surface || !message || !message.mid || message.mid <= 0 || message.pending) return;
     if(surface !== 'channel') {
       const post = this.getForwardedPost(message);
       return post && {...post, action, surface, kind};
@@ -358,16 +363,17 @@ export class ChatFeedActions implements ChatFeedSink {
       const bubble = target.closest<HTMLElement>('.bubble');
       if(!bubble) return;
       const part = target.closest<HTMLElement>('.grouped-item[data-mid]')?.dataset.mid ?? bubble.dataset.textMid;
-      const fullMid = part ? makeFullMid(bubble.dataset.peerId.toPeerId(), +part) : getBubbleFullMid(bubble);
-      return this.chat.getMessage(fullMid) as Message.message;
+      const peerId = bubble.dataset.peerId;
+      const fullMid = part ? (peerId ? makeFullMid(peerId.toPeerId(), +part) : undefined) : getBubbleFullMid(bubble);
+      return fullMid ? this.chat.getMessage(fullMid) as Message.message : undefined;
     };
 
     listenFeedPresses(listen, {
       named: (target, peerId) => {
-        const message = !target.closest('.reply') && messageOf(target);
+        const message = !target.closest('.reply') ? messageOf(target) : undefined;
         const named = message && getFeedNamedAction(message, peerId);
         // A channel's repost of its own post only scrolls to it (iOS).
-        if(!named || (named.action === 'open_channel' && peerId === this.chat.peerId)) return;
+        if(!message || !named || (named.action === 'open_channel' && peerId === this.chat.peerId)) return;
         const event = this.eventOf(message, named.action, named.action === 'open_link' ? named.kind : undefined);
         if(!event) return;
         if(named.action === 'open_link') this.report(event, 'away');

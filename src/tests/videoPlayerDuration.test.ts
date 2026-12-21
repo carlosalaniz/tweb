@@ -23,8 +23,8 @@ function createPlayer(videoDuration: number, messageDuration?: number, videoTime
   parent.append(video);
 
   const player = new VideoPlayer({video, duration: messageDuration, videoTimestamps}) as any;
-  const label = parent.querySelector('.ckin__time-duration');
-  const seek = parent.querySelector<HTMLInputElement>('input[type="range"]');
+  const label = parent.querySelector('.ckin__time-duration')!;
+  const seek = parent.querySelector<HTMLInputElement>('input[type="range"]')!;
   return {
     video,
     label,

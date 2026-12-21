@@ -45,13 +45,13 @@ export const Original = (props: {
   const [originalContentHeight, setOriginalContentHeight] = createSignal<number>();
   const [hasOnEmojifyRaffed, setHasOnEmojifyRaffed] = createSignal(!!props.onEmojify);
 
-  const isCollapsible = createMemo(() => originalContentHeight() > shouldBeCollapsibleFrom);
+  const isCollapsible = createMemo(() => (originalContentHeight() ?? 0) > shouldBeCollapsibleFrom);
   const isActuallyCollapsible = createMemo(() => isCollapsible() && !hasOnEmojifyRaffed());
 
   const isActuallyCollapsed = createMemo(() => isCollapsed() && !props.onEmojify);
 
-  let originalContentRef: HTMLDivElement;
-  let originalScrollableRef: HTMLDivElement;
+  let originalContentRef!: HTMLDivElement;
+  let originalScrollableRef!: HTMLDivElement;
 
   onMount(() => {
     if(!originalContentRef) return;

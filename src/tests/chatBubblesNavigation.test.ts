@@ -167,14 +167,14 @@ describe('chat go-down', () => {
           bubblesViewport: {getBoundingClientRect: () => ({bottom: VIEWPORT_BOTTOM} as DOMRect)}
         },
         bubbles,
-        firstUnreadBubble: null as HTMLElement,
+        firstUnreadBubble: null as HTMLElement | null,
         attachedUnreadBubble: anchor !== undefined,
         firstUnreadFullMid: anchor !== undefined ? makeFullMid(PEER_ID, anchor) : undefined,
         getRenderedHistory: () => rendered.map((mid) => makeFullMid(PEER_ID, mid)),
         getViewportSlice: () => ({visible: onScreen().map((mid) => ({element: getBubbleByMid(mid)}))}),
         bubbleGroups: {getItemByBubble: (element: HTMLElement) => elements.get(element)},
         scrollToBubble: vi.fn((bubble: HTMLElement) => {
-          scrolledTo = rendered.indexOf(+bubble.dataset.mid);
+          scrolledTo = rendered.indexOf(+bubble.dataset.mid!);
           return Promise.resolve();
         })
       });
@@ -217,7 +217,7 @@ describe('chat go-down', () => {
     test('nothing unread rendered and no delimiter: the press that lands on the read cursor is the last one short of the end', () => {
       const {harness, readMaxId, getBubbleByMid} = makeHarness({rendered: [50, 51, 52, 53, 54, 55, 56, 57], firstOnScreen: 50});
       expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(false);
-      harness.scrollToFirstUnread(getBubbleByMid(readMaxId()));
+      harness.scrollToFirstUnread(getBubbleByMid(readMaxId()!));
       expect(harness.shouldJumpToEndInsteadOfUnread(readMaxId())).toBe(true);
     });
   });
@@ -334,7 +334,7 @@ describe('chat join refreshes input', () => {
       input,
       createResizeObserver,
       layOut: async() => (await harness.finishPeerChange())(),
-      chatUpdate: () => listeners.get('chat_update')(CHAT_ID),
+      chatUpdate: () => listeners.get('chat_update')!(CHAT_ID),
       leave: () => {
         peerMiddleware.clean();
         listAlive = false;
@@ -449,7 +449,7 @@ describe('chat other chats search bubbles', () => {
   function createHarness(isOtherChatsSearch: boolean) {
     const messages = [photoPost(OPEN_CHANNEL_ID, 310), photoPost(OTHER_CHANNEL_ID, 7)];
     const bubbles = new Map(messages.map((message) => {
-      const bubble = makeMessageBubble(message.peerId, message.mid);
+      const bubble = makeMessageBubble(message.peerId!, message.mid!);
       const attachment = document.createElement('div');
       attachment.className = 'attachment';
       attachment.append(document.createElement('img'));
@@ -472,7 +472,7 @@ describe('chat other chats search bubbles', () => {
       log: makeChatLogMock()
     });
 
-    return {harness, bubbleOf: (message: Message.message) => bubbles.get(makeFullMid(message)), messages};
+    return {harness, bubbleOf: (message: Message.message) => bubbles.get(makeFullMid(message))!, messages};
   }
 
   test('the media viewer pages from a found post to the next one in that one\'s own chat, not around it in the open chat', () => {
@@ -480,7 +480,7 @@ describe('chat other chats search bubbles', () => {
     const img = bubbleOf(ownPost).querySelector('img');
     expect(harness.checkTargetForMediaViewer(img, new MouseEvent('click', {cancelable: true}))).toBe(true);
 
-    const [{nextTargets}] = openMedia.mock.lastCall;
+    const [{nextTargets}] = openMedia.mock.lastCall!;
     expect(nextTargets.map(({peerId, mid}: {peerId: PeerId, mid: number}) => ({peerId, mid}))).toEqual([
       {peerId: OTHER_CHANNEL_ID, mid: otherPost.mid}
     ]);
@@ -716,8 +716,8 @@ describe('chat sponsored messages', () => {
           setScrollPositionSilently
         },
         scrolledDown: true,
-        getBubble: (): HTMLElement => undefined,
-        renderGroupedItem: (): Promise<void> => undefined,
+        getBubble: (): HTMLElement | undefined => undefined,
+        renderGroupedItem: (): Promise<void> | undefined => undefined,
         getMiddleware: () => () => true,
         performHistoryResult: render,
         scrollToEnd
@@ -999,7 +999,7 @@ describe('chat unread read guards', () => {
     test('a service message that takes no reactions is watched, and read once seen', async() => {
       const {harness, messages, readMessages, focus} = makeHarness();
       const message = service({mentioned: true, media_unread: true});
-      messages.set(message.mid, message);
+      messages.set(message.mid!, message);
       const bubble = document.createElement('div');
 
       harness.observeUnreadContent(bubble, message);
@@ -1134,7 +1134,7 @@ describe('suspicious peer', () => {
       unreadedChat: {peerId},
       observer: {unobserve: vi.fn()},
       scrollable: {loadedAll: {top: false, bottom: false}},
-      getRenderedHistory: (): string[] => undefined,
+      getRenderedHistory: (): string[] | undefined => undefined,
       getMiddleware: () => () => true,
       log: Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn()}),
       messageLinkPolicyStates: new Set(),
@@ -1160,7 +1160,7 @@ describe('suspicious peer', () => {
   describe('reads in the chat of a user the bar may offer to report', () => {
     test.each([
       {name: 'while it offers to', peerSettings: SUSPICIOUS},
-      {name: 'before their settings say whether it does', peerSettings: undefined as PeerSettings}
+      {name: 'before their settings say whether it does', peerSettings: undefined as PeerSettings | undefined}
     ])('are sent at once $name', async({peerSettings}) => {
       const {harness, readHistory} = createHarness(USER_ID, peerSettings);
       see(harness, 100);
@@ -1296,7 +1296,7 @@ describe('suspicious peer', () => {
     test('a send that makes no message of its own ends it once it is answered', async() => {
       const {appProfileManager, send} = createSending();
       appProfileManager.peerSettings[USER_ID] = structuredClone(SUSPICIOUS);
-      let answer: () => void;
+      let answer!: () => void;
       send({noOutgoingMessage: true}, new Promise<void>((resolve) => answer = resolve));
       await settle();
       expect(appProfileManager.peerSettings[USER_ID].pFlags).toEqual(SUSPICIOUS.pFlags);

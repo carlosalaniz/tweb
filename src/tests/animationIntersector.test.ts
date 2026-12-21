@@ -2,7 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const state = vi.hoisted(() => ({
-  observe: undefined as (entries: any[]) => void,
+  observe: undefined as ((entries: any[]) => void) | undefined,
   observed: new Set<Element>(),
   idle: false,
   appSettings: {stickers: {loop: true}} as any
@@ -46,7 +46,7 @@ const add = (el: HTMLElement, animation: any) => animationIntersector.addAnimati
 // a real observer only reports elements it is observing
 const intersect = (el: HTMLElement, isIntersecting: boolean) => {
   if(state.observed.has(el)) {
-    state.observe([{target: el, isIntersecting}]);
+    state.observe!([{target: el, isIntersecting}]);
   }
 };
 

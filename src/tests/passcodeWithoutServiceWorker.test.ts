@@ -6,7 +6,7 @@ const fakes = vi.hoisted(() => ({
     changePasscodeInWorker: <T>(invoke: () => Promise<T>) => invoke(),
     serviceMessagePort: undefined as any,
     isServiceWorkerAttached: false,
-    tellServiceWorker: (type: any, payload: any): Promise<unknown> => undefined
+    tellServiceWorker: (type: any, payload: any): Promise<unknown> => Promise.resolve()
   },
   rootScope: {dispatchEvent: vi.fn()},
   stored: {} as Record<string, any>,
@@ -87,7 +87,9 @@ describe('the passcode without a service worker', () => {
     await expect(usePasscodeActions().enablePasscode('1234')).rejects.toMatchObject({type: 'CANCELED'});
 
     expect(fakes.stored.passcode).toBeUndefined();
-    const [, payload] = fakes.apiManagerProxy.invoke.mock.calls.find(([type]) => type === 'toggleUsingPasscode');
+    const call = fakes.apiManagerProxy.invoke.mock.calls.find(([type]) => type === 'toggleUsingPasscode');
+    expect(call).toBeDefined();
+    const [, payload] = call!;
     expect(payload.toStore).toEqual({
       verificationHash: expect.any(Uint8Array),
       verificationSalt: expect.any(Uint8Array),

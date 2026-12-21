@@ -21,7 +21,7 @@ const KINDS: Array<[string, (node: HTMLElement) => Made]> = [
   ['a Solid scrollable', (node) => {
     const onScroll = vi.fn();
     const dispose = render(() => <Scrollable2 onScroll={onScroll}>{'text'}</Scrollable2>, node);
-    return {element: node.querySelector('.scrollable'), measured: () => onScroll.mock.calls.length > 0, letGo: dispose};
+    return {element: node.querySelector('.scrollable')!, measured: () => onScroll.mock.calls.length > 0, letGo: dispose};
   }]
 ];
 

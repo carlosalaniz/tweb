@@ -11,7 +11,7 @@ import {Document, Photo} from '@layer';
 vi.mock('@components/dotRenderer', () => ({default: {}}));
 vi.mock('@components/animationIntersector', () => ({default: {}}));
 
-const photo = {_: 'photo', id: '1', sizes: []} as Photo.photo;
+const photo = {_: 'photo', id: '1', sizes: []} as unknown as Photo.photo;
 const video = {_: 'document', id: '2', type: 'video'} as Document.document;
 const gif = {_: 'document', id: '3', type: 'gif'} as Document.document;
 

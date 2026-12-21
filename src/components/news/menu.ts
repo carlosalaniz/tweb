@@ -45,7 +45,7 @@ export function createNewsMenu(options: {
   onHidden?: () => void,
   middleware: Middleware
 }) {
-  let item: NewsItem;
+  let item: NewsItem | undefined;
   let session: AccountSession;
 
   const getButtons = (): ButtonMenuItemOptionsVerifiable[] => {
@@ -58,7 +58,7 @@ export function createNewsMenu(options: {
     }
 
     const post = item;
-    const translation = options.getTranslationState(post).catch((): NewsPostTranslationState => undefined);
+    const translation = options.getTranslationState(post).catch((): NewsPostTranslationState | undefined => undefined);
     const canVote = options.canVote(post);
     const link = options.getLinkPath(post);
     return [{
@@ -92,6 +92,7 @@ export function createNewsMenu(options: {
       icon: 'link',
       text: 'CopyLink',
       onClick: () => {
+        if(!link) return;
         copyTmeLink(link);
         options.onLinkCopied(post);
       },
@@ -106,21 +107,24 @@ export function createNewsMenu(options: {
     }];
   };
 
-  let target: HTMLElement;
+  let target: HTMLElement | undefined;
   return createContextMenu({
     listenTo: options.listenTo,
     // Preserve the browser's Copy menu for mouse selections.
     findElement: (e) => {
       const target = e.target as HTMLElement;
       const selection = !IS_TOUCH_SUPPORTED && target.ownerDocument.getSelection();
-      if(selection && !selection.isCollapsed && selection.containsNode(target, true)) return;
-      return target.closest<HTMLElement>('[data-news-key]');
+      const card = selection && !selection.isCollapsed && selection.containsNode(target, true) ?
+        null :
+        target.closest<HTMLElement>('[data-news-key]');
+      return card as HTMLElement;
     },
     buttons: [],
     filterButtons: async() => {
       const asked = item, card = target;
-      const buttons = await filterAsync(getButtons(), verifyMenuItem);
-      const still = asked === item && card?.isConnected && options.canOpen() && options.findItem(card.dataset.newsKey) === asked &&
+      const buttons = (await filterAsync(getButtons(), verifyMenuItem)).filter((button): button is ButtonMenuItemOptionsVerifiable => !!button);
+      const key = card?.dataset.newsKey;
+      const still = asked === item && card?.isConnected && key !== undefined && options.canOpen() && options.findItem(key) === asked &&
         !isSessionLeaving(session);
       return still ? buttons : [];
     },
@@ -129,7 +133,8 @@ export function createNewsMenu(options: {
     onOpen: (e, element) => {
       target = element;
       session = getAccountSession();
-      item = options.canOpen() ? options.findItem(element.dataset.newsKey) : undefined;
+      const key = element.dataset.newsKey;
+      item = options.canOpen() && key !== undefined ? options.findItem(key) : undefined;
       if(!item) {
         return false;
       }

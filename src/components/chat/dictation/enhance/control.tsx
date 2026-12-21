@@ -221,7 +221,7 @@ export default function createEnhanceControl(target: EnhanceTarget): EnhanceCont
     ];
   };
 
-  const getTranslateRow = (applied: EnhanceStyle) => {
+  const getTranslateRow = (applied?: EnhanceStyle) => {
     const [appSettings] = useAppSettings();
     const current = translateLang ||
       appSettings.translations?.peers?.[peerId] ||
@@ -257,7 +257,7 @@ export default function createEnhanceControl(target: EnhanceTarget): EnhanceCont
     const {text, richMessage, isUnchanged} = controller.take();
     const {openAiEditorPopup} = await import('@components/popups/aiEditorPopup');
     if(isGone()) return;
-    const apply = async(result: TextWithEntities, request: ComposeMessageWithAiArgs, resultRich?: RichMessage) => {
+    const apply = async(result: TextWithEntities, request?: ComposeMessageWithAiArgs, resultRich?: RichMessage) => {
       if(isGone() || (isUnchanged && !isUnchanged())) return;
       if(request?.toneNameOrId && !getEnhanceStyleOfRequest(request, tones)) await loadTones();
       if(isGone()) return;
@@ -265,7 +265,7 @@ export default function createEnhanceControl(target: EnhanceTarget): EnhanceCont
         source: {text, richMessage},
         isUnchanged,
         richMessage: resultRich,
-        style: getEnhanceStyleOfRequest(request, tones)
+        style: request ? getEnhanceStyleOfRequest(request, tones) : undefined
       });
     };
     const release = target.onPopupOpen?.();

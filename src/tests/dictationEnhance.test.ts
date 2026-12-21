@@ -227,7 +227,7 @@ describe('Enhance after a dictation (Telegram for Android\'s styles island)', ()
 
   test('reset drops the answer under way and ends the busy state', async() => {
     const {controller, compose, busy, applied} = makeTarget(text('hello'));
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     compose.mockReturnValue(new Promise((resolve) => answer = resolve));
     const done = controller.apply(controller.lastStyle);
     controller.reset();
@@ -240,7 +240,7 @@ describe('Enhance after a dictation (Telegram for Android\'s styles island)', ()
 
   test('a style made for a text edited meanwhile is dropped: the edit stays, nothing is said, nothing to revert', async() => {
     const {controller, compose, applied, failures, edit, busy} = makeTarget(text('hello there'));
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     compose.mockReturnValue(new Promise((resolve) => answer = resolve));
     const done = controller.apply({kind: 'tone', tone: formal});
     edit('hello there, friend');
@@ -276,7 +276,7 @@ describe('Enhance after a dictation (Telegram for Android\'s styles island)', ()
 
     compose.mockResolvedValue({ok: true, data: {resultText: text('Photo Hola.'), resultRichMessage: answer}});
     await settle(controller.apply({kind: 'translate', lang: 'es'}));
-    expect(compose.mock.lastCall[0]).toMatchObject({richMessage: input, translateTo: 'es'});
+    expect(compose.mock.lastCall![0]).toMatchObject({richMessage: input, translateTo: 'es'});
 
     await controller.revert();
     expect(applied[applied.length - 1]).toEqual(['Photo hello there', 'revert']);
@@ -294,7 +294,7 @@ describe('Enhance after a dictation (Telegram for Android\'s styles island)', ()
 
   test('All Styles\' Apply for a text edited since it opened writes nothing', async() => {
     const {controller, applied, edit, target} = makeTarget(text('hello'));
-    const isUnchanged = target.capture();
+    const isUnchanged = target.capture!();
     edit('hello you');
     expect(await controller.applyExternal(text('Good day.'), {isUnchanged})).toBe(false);
     expect(applied).toEqual([]);
@@ -352,7 +352,7 @@ describe('Enhance after a dictation (Telegram for Android\'s styles island)', ()
     vi.mocked(target.applyText).mockImplementationOnce(async(next, how, _source, extra) => {
       applied.push([next.text, how]);
       setText(next);
-      extra.onWritten();
+      extra!.onWritten!();
       edit('Good day, friend.');
     });
     if(kind === 'style') {
@@ -425,7 +425,7 @@ describe('the style an AI editor\'s request stands for', () => {
     expect(getEnhanceStyleOfRequest({text: t, proofRead: true}, [])).toBeUndefined();
     expect(getEnhanceStyleOfRequest({text: t, toneNameOrId: '7', emojify: true}, [formal])).toBeUndefined();
     expect(getEnhanceStyleOfRequest({text: t, toneNameOrId: '7', translateTo: 'de'}, [formal])).toBeUndefined();
-    expect(getEnhanceStyleOfRequest(undefined, [formal])).toBeUndefined();
+    expect(getEnhanceStyleOfRequest(undefined as any, [formal])).toBeUndefined();
   });
 });
 
@@ -458,7 +458,7 @@ describe('the Enhance control', () => {
     });
     document.body.append(control.element);
     const [main, chevron, revert] = [...control.element.querySelectorAll<HTMLElement>('[role="button"], button')];
-    const label = () => main.querySelector('[dir="auto"]').textContent;
+    const label = () => main.querySelector('[dir="auto"]')!.textContent;
     return {control, compose, main, chevron, revert, label, setText: (value: string) => current = text(value)};
   }
 
@@ -487,7 +487,7 @@ describe('the Enhance control', () => {
 
   const chooseAllStyles = async(chevron: HTMLElement) => {
     await openMenu(chevron);
-    const row = [...document.querySelectorAll<HTMLElement>('.btn-menu-item')].find((item) => item.textContent.includes('All Styles'));
+    const row = [...document.querySelectorAll<HTMLElement>('.btn-menu-item')].find((item) => item.textContent.includes('All Styles'))!;
     row.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true, button: 0}));
   };
 
@@ -534,8 +534,8 @@ describe('the Enhance control', () => {
     await openMenu(chevron);
     const row = [...document.querySelectorAll<HTMLElement>('.btn-menu-item')].find((item) => item.textContent.includes('Formal'));
     expect(row).toBeDefined();
-    expect(row.querySelector('.btn-menu-item-icon .tone-emoji')).toBe(emoji);
-    expect(row.textContent).not.toContain('function');
+    expect(row!.querySelector('.btn-menu-item-icon .tone-emoji')).toBe(emoji);
+    expect(row!.textContent).not.toContain('function');
   });
 
   test('All Styles tells the owner the AI editor opens, and hands the popup what to call once it closes', async() => {
@@ -567,7 +567,7 @@ describe('the Enhance control', () => {
     await vi.waitFor(() => expect(openAiEditorPopup).toHaveBeenCalled());
     const [props] = vi.mocked(openAiEditorPopup).mock.calls[0];
     expect(props.text.text).toBe('so um hello');
-    expect(props.managers.aiTonesManager.composeMessageWithAi).toBe(compose);
+    expect(props.managers!.aiTonesManager.composeMessageWithAi).toBe(compose);
   });
 
   test('All Styles while the owner refuses the text (a medium still uploading): the AI editor does not open', async() => {
@@ -608,7 +608,7 @@ describe('the Enhance control', () => {
   });
 
   test('hidden for a while (the live card\'s recording resumed) while its menu is still being made: the menu never shows', async() => {
-    let release: () => void;
+    let release!: () => void;
     const getTones = vi.fn(async() => []);
     const control = createEnhanceControl({
       getText: () => text('hello'),
@@ -655,7 +655,7 @@ describe('the Enhance control', () => {
     const content = vi.mocked(toast).mock.calls[0][0] as DocumentFragment;
     const box = document.createElement('div');
     box.append(content);
-    expect(box.querySelector('strong').textContent).toBe('Daily Limit Reached');
+    expect(box.querySelector('strong')!.textContent).toBe('Daily Limit Reached');
     expect(box.textContent).toContain('Telegram Premium');
     expect(box.textContent).toContain('50x');
 
@@ -699,8 +699,8 @@ describe('the send button\'s menu: Dictation', () => {
       canSendWhenOnline: options.canSendWhenOnline,
       onDictationClick,
       captureTarget: options.target && (() => {
-        const target = options.target.current;
-        return () => options.target.current === target;
+        const target = options.target!.current;
+        return () => options.target!.current === target;
       })
     });
     if(!options.skipPeerParams) menu.setPeerParams({peerId: 2 as PeerId, isPaid: false});
@@ -713,7 +713,7 @@ describe('the send button\'s menu: Dictation', () => {
 
     const shownRows = (element: HTMLElement) => Array.from(element.querySelectorAll<HTMLElement>('.btn-menu-item'))
     .filter((row) => !row.classList.contains('hide'))
-    .map((row) => row.querySelector('.btn-menu-item-text').textContent);
+    .map((row) => row.querySelector('.btn-menu-item-text')!.textContent);
 
     return {open, shownRows, onDictationClick, sendMenu: menu, menu: () => document.querySelector<HTMLElement>('.menu-send')};
   }
@@ -722,11 +722,11 @@ describe('the send button\'s menu: Dictation', () => {
     const host = setup({sendOptions: true, canDictate: true});
     const element = await host.open();
     expect(element).not.toBeNull();
-    const rows = host.shownRows(element);
+    const rows = host.shownRows(element!);
     expect(rows).toContain('SpeechToText.FeatureDictationTitle');
     expect(rows).toContain('Chat.Send.WithoutSound');
-    const row = Array.from(element.querySelectorAll<HTMLElement>('.btn-menu-item')).find((row) => row.querySelector('.btn-menu-item-text').textContent === 'SpeechToText.FeatureDictationTitle');
-    expect(element.classList.contains('active')).toBe(true);
+    const row = Array.from(element!.querySelectorAll<HTMLElement>('.btn-menu-item')).find((row) => row.querySelector('.btn-menu-item-text')!.textContent === 'SpeechToText.FeatureDictationTitle')!;
+    expect(element!.classList.contains('active')).toBe(true);
     simulateClickEvent(row);
     expect(host.onDictationClick).toHaveBeenCalledTimes(1);
   });
@@ -735,13 +735,13 @@ describe('the send button\'s menu: Dictation', () => {
     const host = setup({sendOptions: false, canDictate: true});
     const element = await host.open();
     expect(element).not.toBeNull();
-    expect(host.shownRows(element)).toEqual(['SpeechToText.FeatureDictationTitle']);
+    expect(host.shownRows(element!)).toEqual(['SpeechToText.FeatureDictationTitle']);
   });
 
   test('no dictation to start: the send\'s options without it, and no menu where there are none either', async() => {
     const withOptions = setup({sendOptions: true, canDictate: false});
     const element = await withOptions.open();
-    expect(withOptions.shownRows(element)).not.toContain('SpeechToText.FeatureDictationTitle');
+    expect(withOptions.shownRows(element!)).not.toContain('SpeechToText.FeatureDictationTitle');
     contextMenuController.close();
     document.body.replaceChildren();
 
@@ -763,7 +763,7 @@ describe('the send button\'s menu: Dictation', () => {
       options.sendOptions = false;
       release(true);
       await vi.waitFor(() => expect(host.menu()?.classList.contains('active')).toBe(true));
-      expect(host.shownRows(host.menu())).toEqual(['SpeechToText.FeatureDictationTitle']);
+      expect(host.shownRows(host.menu()!)).toEqual(['SpeechToText.FeatureDictationTitle']);
     });
 
     test('nothing to dictate either: the stale menu is dropped', async() => {
@@ -780,7 +780,7 @@ describe('the send button\'s menu: Dictation', () => {
 
   describe('the composer went to another chat (the same `Chat`, another peer or topic)', () => {
     test('while the menu was being built: it is not shown there', async() => {
-      let release: (value: boolean) => void;
+      let release!: (value: boolean) => void;
       const target = {current: 1};
       const host = setup({sendOptions: true, canDictate: true, target, canSendWhenOnline: () => new Promise<boolean>((resolve) => release = resolve)});
       await host.open();
@@ -794,24 +794,24 @@ describe('the send button\'s menu: Dictation', () => {
     test('while it was open: its Dictation acts on nothing and the menu closes', async() => {
       const target = {current: 1};
       const host = setup({sendOptions: true, canDictate: true, target});
-      const element = await host.open();
+      const element = (await host.open())!;
       expect(element.classList.contains('active')).toBe(true);
       target.current = 2;
-      const row = Array.from(element.querySelectorAll<HTMLElement>('.btn-menu-item')).find((row) => row.querySelector('.btn-menu-item-text').textContent === 'SpeechToText.FeatureDictationTitle');
+      const row = Array.from(element.querySelectorAll<HTMLElement>('.btn-menu-item')).find((row) => row.querySelector('.btn-menu-item-text')!.textContent === 'SpeechToText.FeatureDictationTitle')!;
       simulateClickEvent(row);
       expect(host.onDictationClick).not.toHaveBeenCalled();
       expect(element.classList.contains('active')).toBe(false);
     });
 
     test('an opening still being checked for the chat before shows no row of its in the menu opened for this one', async() => {
-      let release: (value: boolean) => void;
+      let release!: (value: boolean) => void;
       const target = {current: 1};
       const options = {sendOptions: true, canDictate: true};
       const host = setup(Object.assign(options, {target, canSendWhenOnline: () => new Promise<boolean>((resolve) => release = resolve)}));
       expect(await host.open()).toBeNull();
       target.current = 2;
       options.sendOptions = false;
-      const element = await host.open();
+      const element = (await host.open())!;
       expect(element.classList.contains('active')).toBe(true);
       expect(host.shownRows(element)).toEqual(['SpeechToText.FeatureDictationTitle']);
 
@@ -823,7 +823,7 @@ describe('the send button\'s menu: Dictation', () => {
     test('its owner leaving the target closes it at once (`close`)', async() => {
       const host = setup({sendOptions: true, canDictate: true});
       host.sendMenu.close();
-      const element = await host.open();
+      const element = (await host.open())!;
       expect(element.classList.contains('active')).toBe(true);
       host.sendMenu.close();
       expect(element.classList.contains('active')).toBe(false);

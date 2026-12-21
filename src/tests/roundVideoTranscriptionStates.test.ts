@@ -14,7 +14,7 @@ const managers = vi.hoisted(() => ({
 }));
 const premiumToast = vi.hoisted(() => ({fn: vi.fn()}));
 const contentSets = vi.hoisted(() => [] as {text?: string, pending?: boolean, download?: unknown}[]);
-const animations = vi.hoisted(() => ({count: 0, heldEnds: undefined as (() => unknown)[]}));
+const animations = vi.hoisted(() => ({count: 0, heldEnds: undefined as (() => unknown)[] | undefined}));
 const level = vi.hoisted(() => ({value: 2}));
 vi.mock('@helpers/liteMode', () => ({default: {
   isAvailable: (key: string) => key === 'motion' ? level.value === 2 : level.value >= 1,
@@ -39,7 +39,7 @@ vi.mock('@lib/rootScope', () => ({
       listeners.set(callback, listener);
       events.addEventListener(name, listener);
     },
-    removeEventListener: (name: string, callback: (...args: any[]) => void) => events.removeEventListener(name, listeners.get(callback))
+    removeEventListener: (name: string, callback: (...args: any[]) => void) => events.removeEventListener(name, listeners.get(callback) ?? null)
   }
 }));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: unknown) => managers}));
@@ -87,15 +87,16 @@ vi.mock('@helpers/animateValue', () => ({
   },
   simpleEasing: (t: number) => t
 }));
-const frames = vi.hoisted(() => ({gate: undefined as Promise<void>}));
+const frames = vi.hoisted(() => ({gate: undefined as Promise<void> | undefined}));
 vi.mock('@helpers/schedulers', async(importOriginal) => ({...await importOriginal<object>(), doubleRaf: () => frames.gate ?? Promise.resolve()}));
 vi.mock('@helpers/schedulers/pause', () => ({default: () => Promise.resolve()}));
-const changeBubbleSpy = vi.hoisted(() => ({calls: 0, held: undefined as (() => void)[]}));
+const changeBubbleSpy = vi.hoisted(() => ({calls: 0, held: undefined as (() => void)[] | undefined}));
 vi.mock('@components/chat/changeBubble', async(importOriginal) => {
   const original = await importOriginal<typeof import('@components/chat/changeBubble')>();
   return {default: (...args: Parameters<typeof original.default>) => {
     ++changeBubbleSpy.calls;
-    if(changeBubbleSpy.held) return new Promise<void>((resolve) => changeBubbleSpy.held.push(() => resolve(original.default(...args))));
+    const held = changeBubbleSpy.held;
+    if(held) return new Promise<void>((resolve) => held.push(() => resolve(original.default(...args))));
     return original.default(...args);
   }};
 });
@@ -132,10 +133,10 @@ function roundBubble(
   return bubble;
 }
 
-const press = (bubble: HTMLElement) => bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe').click();
+const press = (bubble: HTMLElement) => bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!.click();
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const isRound = (bubble: HTMLElement) => bubble.classList.contains('round');
-const DEVICE_SOURCE = {documentId: undefined as DocId, ephemeralId: undefined as number};
+const DEVICE_SOURCE = {documentId: undefined as DocId | undefined, ephemeralId: undefined as number | undefined};
 
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({drawImage: () => {}} as any);
@@ -159,7 +160,7 @@ beforeEach(() => {
 
 describe('a round video still uploading', () => {
   test('a press waits for the message to be sent: nothing transcribed, nothing morphed until its audio row is there', async() => {
-    let sent: (media: HTMLMediaElement) => void;
+    let sent!: (media: HTMLMediaElement) => void;
     const bubble = roundBubble(new Promise((resolve) => sent = resolve));
     press(bubble);
     await flush();
@@ -226,9 +227,9 @@ describe('a round video still uploading', () => {
     const bubble = roundBubble(
       media,
       sending,
-      (bubble) => bubble.querySelector('.media-container').append(roundBeingSent(sending, made, resolveMedia))
+      (bubble) => bubble.querySelector('.media-container')!.append(roundBeingSent(sending, made, resolveMedia))
     );
-    const round = bubble.querySelector<HTMLElement>('.media-round');
+    const round = bubble.querySelector<HTMLElement>('.media-round')!;
     expect(made).toEqual([sent]);
     expect(round.dataset.mid).toBe('' + sent.mid);
     expect(round.dataset.isOutgoing).toBeUndefined();
@@ -262,7 +263,7 @@ describe('a round video still uploading', () => {
   test('pressed while it uploads, and the send fails: the opener stops being busy, though the audio row never comes', async() => {
     const sending = {_: 'message', peerId: 100, mid: 0.0003, pFlags: {is_outgoing: true, out: true}, media: {_: 'messageMediaDocument'}};
     const bubble = roundBubble(new Promise(() => {}), sending);
-    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe');
+    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!;
     press(bubble);
     await flush();
     expect(opener.getAttribute('aria-busy')).toBe('true');
@@ -275,7 +276,7 @@ describe('a round video still uploading', () => {
 
 describe('a round video no model here could write', () => {
   test('a press does not ask again until the models or the languages change; then it does', async() => {
-    let fail: (error: unknown) => void;
+    let fail!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => fail = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
@@ -293,7 +294,7 @@ describe('a round video no model here could write', () => {
   });
 
   test('asked again after the way was switched to the server\'s: the server is asked, not the device', async() => {
-    let fail: (error: unknown) => void;
+    let fail!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => fail = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
@@ -306,12 +307,12 @@ describe('a round video no model here could write', () => {
     noteTranscriptionSettingsChange();
     press(bubble);
     await vi.waitFor(() => expect(managers.appMessagesManager.transcribeAudio).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(bubble.querySelector('.video-transcribed-text').textContent).toContain('from the server'));
+    await vi.waitFor(() => expect(bubble.querySelector('.video-transcribed-text')!.textContent).toContain('from the server'));
     expect(transcription.transcribeMessageOnDevice).toHaveBeenCalledOnce();
   });
 
   test('the server\'s request failing on that retry (the network, a flood wait) leaves the next press asking again', async() => {
-    let fail: (error: unknown) => void;
+    let fail!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => fail = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
@@ -330,13 +331,13 @@ describe('a round video no model here could write', () => {
 
     press(bubble);
     await vi.waitFor(() => expect(managers.appMessagesManager.transcribeAudio).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(bubble.querySelector('.video-transcribed-text').textContent).toContain('from the server'));
+    await vi.waitFor(() => expect(bubble.querySelector('.video-transcribed-text')!.textContent).toContain('from the server'));
   });
 });
 
 describe('a transcription on the device called off with the bubble shown', () => {
   test('the round comes back, nothing of the transcription is left, and the next press asks again', async() => {
-    let cancel: (error: unknown) => void;
+    let cancel!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => cancel = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
@@ -353,7 +354,7 @@ describe('a transcription on the device called off with the bubble shown', () =>
   });
 
   test('its text stays until the row has turned back into the round', async() => {
-    let cancel: (error: unknown) => void;
+    let cancel!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => cancel = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
@@ -364,39 +365,39 @@ describe('a transcription on the device called off with the bubble shown', () =>
     cancel(transcription.CANCELLED);
     await vi.waitFor(() => expect(animations.heldEnds).toHaveLength(1));
     expect(bubble.querySelector('.video-transcribed-text')).not.toBeNull();
-    animations.heldEnds[0]();
+    animations.heldEnds![0]();
     expect(bubble.querySelector('.video-transcribed-text')).toBeNull();
   });
 
   test('called off while the row is already turning back into the round: one collapse, not a second over it', async() => {
-    let cancel: (error: unknown) => void;
+    let cancel!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => cancel = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
     await vi.waitFor(() => expect(isRound(bubble)).toBe(false));
     expect(animations.count).toBe(1);
 
-    let release: () => void;
-    frames.gate = new Promise((resolve) => release = resolve);
-    bubble.querySelector<HTMLElement>('.audio-to-text-button').click();
+    let release!: () => void;
+    frames.gate = new Promise<void>((resolve) => release = resolve);
+    bubble.querySelector<HTMLElement>('.audio-to-text-button')!.click();
     cancel(transcription.CANCELLED);
     await flush();
     release();
     await vi.waitFor(() => expect(isRound(bubble)).toBe(true));
     await flush();
     expect(animations.count).toBe(2);
-    expect(bubble.closest('.bubbles').querySelector('canvas:not(.video-round-canvas)')).toBeNull();
+    expect(bubble.closest('.bubbles')!.querySelector('canvas:not(.video-round-canvas)')).toBeNull();
   });
 
   test('the opener pressed while the row is still turning back into the round does nothing: no second morph over it', async() => {
-    let cancel: (error: unknown) => void;
+    let cancel!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => cancel = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
     await vi.waitFor(() => expect(isRound(bubble)).toBe(false));
 
-    let release: () => void;
-    frames.gate = new Promise((resolve) => release = resolve);
+    let release!: () => void;
+    frames.gate = new Promise<void>((resolve) => release = resolve);
     cancel(transcription.CANCELLED);
     await flush();
     press(bubble);
@@ -406,7 +407,7 @@ describe('a transcription on the device called off with the bubble shown', () =>
     await flush();
     expect(transcription.transcribeMessageOnDevice).toHaveBeenCalledTimes(1);
     expect(animations.count).toBe(2);
-    expect(bubble.closest('.bubbles').querySelector('canvas:not(.video-round-canvas)')).toBeNull();
+    expect(bubble.closest('.bubbles')!.querySelector('canvas:not(.video-round-canvas)')).toBeNull();
 
     frames.gate = undefined;
     press(bubble);
@@ -426,11 +427,11 @@ describe('a transcription on the device called off with the bubble shown', () =>
       const bubble = roundBubble(Promise.resolve(document.createElement('video')));
       press(bubble);
       await vi.waitFor(() => expect(animations.heldEnds).toHaveLength(1));
-      bubble.querySelector<HTMLElement>('.audio-to-text-button').click();
+      bubble.querySelector<HTMLElement>('.audio-to-text-button')!.click();
       await flush();
       bubble.remove();
       if(destroy) (bubble as any).middlewareHelper.destroy();
-      await animations.heldEnds[0]();
+      await animations.heldEnds![0]();
       await flush();
       await flush();
       expect(rejections).toEqual([]);
@@ -453,22 +454,22 @@ describe('a transcription on the device called off with the bubble shown', () =>
 describe('below the full animation level', () => {
   test.each([[1], [0]])('level %i: the round turns into the row and back where it stands, the chat changing the bubble; nothing travels', async(value) => {
     level.value = value;
-    let cancel: (error: unknown) => void;
+    let cancel!: (error: unknown) => void;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(() => new Promise((_, reject) => cancel = reject));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     const changesBefore = changeBubbleSpy.calls;
     press(bubble);
     await vi.waitFor(() => expect(isRound(bubble)).toBe(false));
-    expect(bubble.querySelector<HTMLElement>('.attachment.media-container').style.display).toBe('none');
+    expect(bubble.querySelector<HTMLElement>('.attachment.media-container')!.style.display).toBe('none');
     expect(bubble.querySelector('.video-transcribed-text')).not.toBeNull();
     expect(changeBubbleSpy.calls).toBeGreaterThan(changesBefore);
 
     cancel(transcription.CANCELLED);
     await vi.waitFor(() => expect(isRound(bubble)).toBe(true));
-    expect(bubble.querySelector<HTMLElement>('.attachment.media-container').style.display).toBe('block');
+    expect(bubble.querySelector<HTMLElement>('.attachment.media-container')!.style.display).toBe('block');
     expect(bubble.querySelector('.video-transcribed-text')).toBeNull();
     expect(animations.count).toBe(0);
-    expect(bubble.closest('.bubbles').querySelector('canvas:not(.video-round-canvas)')).toBeNull();
+    expect(bubble.closest('.bubbles')!.querySelector('canvas:not(.video-round-canvas)')).toBeNull();
 
     press(bubble);
     await vi.waitFor(() => expect(transcription.transcribeMessageOnDevice).toHaveBeenCalledTimes(2));
@@ -477,7 +478,7 @@ describe('below the full animation level', () => {
 
 describe('a round video transcribed on the device as it goes', () => {
   const lastContentSet = () => contentSets[contentSets.length - 1];
-  const progress = (update: object, source: object = DEVICE_SOURCE) => events.dispatchEvent(new CustomEvent('message_transcribed', {detail: {peerId: 100, mid: 7, text: '', ...(source && {source}), ...update}}));
+  const progress = (update: object, source: object | null = DEVICE_SOURCE) => events.dispatchEvent(new CustomEvent('message_transcribed', {detail: {peerId: 100, mid: 7, text: '', ...(source ? {source} : {}), ...update}}));
 
   test('the model\'s download done, with no text yet: its label goes', async() => {
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
@@ -504,7 +505,7 @@ describe('a round video transcribed on the device as it goes', () => {
     progress({text: 'one two three', pending: true});
     progress({text: 'one two three four'});
     for(let i = 0; i < 10; ++i) {
-      changeBubbleSpy.held.splice(0).forEach((turn) => turn());
+      changeBubbleSpy.held!.splice(0).forEach((turn) => turn());
       await flush();
     }
     changeBubbleSpy.held = undefined;
@@ -523,24 +524,24 @@ describe('a round video transcribed on the device as it goes', () => {
     progress({text: 'from the server', pending: false}, null);
     await flush();
     expect(contentSets.length).toBe(setsBefore);
-    expect(bubble.querySelector('.video-transcribed-text').textContent).toContain('on the device');
+    expect(bubble.querySelector('.video-transcribed-text')!.textContent).toContain('on the device');
     expect(isTranscriptOnDevice(bubble)).toBe(true);
   });
 
   test('words that come while the round turns into the row are shown once it has (its size is held till then)', async() => {
-    let release: () => void;
-    frames.gate = new Promise((resolve) => release = resolve);
+    let release!: () => void;
+    frames.gate = new Promise<void>((resolve) => release = resolve);
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
     await vi.waitFor(() => expect(transcription.transcribeMessageOnDevice).toHaveBeenCalledOnce());
     progress({text: 'early words', pending: true});
     await flush();
     expect(contentSets.some((set) => set.text === 'early words')).toBe(false);
-    expect(bubble.querySelector('.video-transcribed-text').textContent).not.toContain('early words');
+    expect(bubble.querySelector('.video-transcribed-text')!.textContent).not.toContain('early words');
     frames.gate = undefined;
     release();
     await vi.waitFor(() => expect(lastContentSet()).toMatchObject({text: 'early words'}));
-    expect(bubble.querySelector('.video-transcribed-text').textContent).toContain('early words');
+    expect(bubble.querySelector('.video-transcribed-text')!.textContent).toContain('early words');
   });
 });
 
@@ -554,9 +555,9 @@ describe('the animation level changing while the row is shown', () => {
     await flush();
 
     level.value = 2;
-    bubble.querySelector<HTMLElement>('.audio-to-text-button').click();
+    bubble.querySelector<HTMLElement>('.audio-to-text-button')!.click();
     await vi.waitFor(() => expect(isRound(bubble)).toBe(true));
-    expect(bubble.querySelector<HTMLElement>('.attachment.media-container').style.display).toBe('block');
+    expect(bubble.querySelector<HTMLElement>('.attachment.media-container')!.style.display).toBe('block');
     expect(animations.count).toBe(0);
     await flush();
 
@@ -577,7 +578,7 @@ describe('the round\'s transcription from the keyboard', () => {
   test('the opener and the row\'s control are named buttons; the focus goes to the one shown each time the round changes form', async() => {
     transcription.transcribeMessageOnDevice.mockImplementationOnce(async() => 'hello');
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
-    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe');
+    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!;
     expect(opener.tagName).toBe('BUTTON');
     const transcribeLabel = opener.getAttribute('aria-label');
     expect(transcribeLabel).toBeTruthy();
@@ -585,7 +586,7 @@ describe('the round\'s transcription from the keyboard', () => {
     opener.focus();
     opener.click();
     await vi.waitFor(() => expect(isRound(bubble)).toBe(false));
-    const close = bubble.querySelector<HTMLElement>('.audio-to-text-button');
+    const close = bubble.querySelector<HTMLElement>('.audio-to-text-button')!;
     expect(close.tagName).toBe('BUTTON');
     expect(close.getAttribute('aria-label')).toBeTruthy();
     expect(close.getAttribute('aria-expanded')).toBe('true');
@@ -601,18 +602,18 @@ describe('the round\'s transcription from the keyboard', () => {
   test('the row\'s control pressed while the round is still turning into the row: it turns back once that is done, one morph at a time', async() => {
     transcription.transcribeMessageOnDevice.mockImplementationOnce(async() => 'hello');
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
-    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe');
-    let release: () => void;
+    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!;
+    let release!: () => void;
     const onFocus = (event: FocusEvent) => {
       if(!(event.target as HTMLElement).classList?.contains('audio-to-text-button')) return;
-      frames.gate = new Promise((resolve) => release = resolve);
+      frames.gate = new Promise<void>((resolve) => release = resolve);
     };
     document.addEventListener('focusin', onFocus);
     try {
       opener.focus();
       opener.click();
       const close = await vi.waitFor(() => {
-        const close = bubble.querySelector<HTMLElement>('.audio-to-text-button');
+        const close = bubble.querySelector<HTMLElement>('.audio-to-text-button')!;
         expect(document.activeElement).toBe(close);
         return close;
       });
@@ -628,7 +629,7 @@ describe('the round\'s transcription from the keyboard', () => {
       await vi.waitFor(() => expect(isRound(bubble)).toBe(true));
       await flush();
       expect(animations.count).toBe(2);
-      expect(bubble.closest('.bubbles').querySelector('canvas:not(.video-round-canvas)')).toBeNull();
+      expect(bubble.closest('.bubbles')!.querySelector('canvas:not(.video-round-canvas)')).toBeNull();
       expect(document.activeElement).toBe(opener);
     } finally {
       document.removeEventListener('focusin', onFocus);
@@ -637,10 +638,10 @@ describe('the round\'s transcription from the keyboard', () => {
 
   test('the focus moved elsewhere while the round turns into the row: it is left there', async() => {
     transcription.transcribeMessageOnDevice.mockImplementationOnce(async() => 'hello');
-    let release: () => void;
-    frames.gate = new Promise((resolve) => release = resolve);
+    let release!: () => void;
+    frames.gate = new Promise<void>((resolve) => release = resolve);
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
-    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe');
+    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!;
     const elsewhere = document.createElement('button');
     document.body.append(elsewhere);
     opener.focus();
@@ -658,15 +659,15 @@ describe('the round\'s transcription from the keyboard', () => {
     level.value = value;
     transcription.transcribeMessageOnDevice.mockImplementationOnce(async() => 'hello');
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
-    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe');
+    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!;
     const elsewhere = document.createElement('button');
     document.body.append(elsewhere);
     changeBubbleSpy.held = [];
     opener.focus();
     opener.click();
-    await vi.waitFor(() => expect(changeBubbleSpy.held.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(changeBubbleSpy.held!.length).toBeGreaterThan(0));
     elsewhere.focus();
-    changeBubbleSpy.held.splice(0).forEach((turn) => turn());
+    changeBubbleSpy.held!.splice(0).forEach((turn) => turn());
     changeBubbleSpy.held = undefined;
     await vi.waitFor(() => expect(isRound(bubble)).toBe(false));
     await flush();
@@ -676,7 +677,7 @@ describe('the round\'s transcription from the keyboard', () => {
   test('without the layer: the opener is what it was, a div, with no tab stop', () => {
     Modes.a11y = false;
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
-    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe');
+    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!;
     expect(opener.tagName).toBe('DIV');
     expect(opener.hasAttribute('tabindex')).toBe(false);
   });
@@ -687,7 +688,7 @@ describe('a round video transcribed on this device before', () => {
     press(bubble);
     await vi.waitFor(() => expect(bubble.querySelector('.video-transcribed-text')).not.toBeNull());
     await flush();
-    return bubble.querySelector<HTMLElement>('.video-transcribed-text');
+    return bubble.querySelector<HTMLElement>('.video-transcribed-text')!;
   }
 
   test.each([
@@ -716,7 +717,7 @@ describe('a step of the press failing (the transcription\'s chunk did not load, 
   test('the opener is let go, not busy, and the next press asks again', async() => {
     transcription.getStoredLocalTranscription.mockRejectedValueOnce(new Error('chunk'));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
-    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe');
+    const opener = bubble.querySelector<HTMLElement>('.bubble-beside-button--transcribe')!;
     press(bubble);
     await vi.waitFor(() => expect(transcription.getStoredLocalTranscription).toHaveBeenCalledOnce());
     await vi.waitFor(() => expect(opener.hasAttribute('aria-busy')).toBe(false));
@@ -749,7 +750,7 @@ describe('the transcript changing while the round is shown (the row collapsed)',
     press(bubble);
     await vi.waitFor(() => expect(isRound(bubble)).toBe(false));
     await flush();
-    bubble.querySelector<HTMLElement>('.audio-to-text-button').click();
+    bubble.querySelector<HTMLElement>('.audio-to-text-button')!.click();
     await vi.waitFor(() => expect(isRound(bubble)).toBe(true));
     await flush();
     const before = changeBubbleSpy.calls;
@@ -761,7 +762,7 @@ describe('the transcript changing while the round is shown (the row collapsed)',
 
 describe('the transcript changing as the row turns back into the round', () => {
   test('words still waiting for the chat\'s turn never go over the final text that came once the row was hidden', async() => {
-    let finish: (text: string) => void;
+    let finish!: (text: string) => void;
     transcription.transcribeMessageOnDevice.mockImplementation(() => new Promise((resolve) => finish = resolve));
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
@@ -769,17 +770,17 @@ describe('the transcript changing as the row turns back into the round', () => {
     await flush();
     changeBubbleSpy.held = [];
     events.dispatchEvent(new CustomEvent('message_transcribed', {detail: {peerId: 100, mid: 7, text: 'partial', pending: true, source: DEVICE_SOURCE}}));
-    expect(changeBubbleSpy.held.length).toBe(1);
-    bubble.querySelector<HTMLElement>('.audio-to-text-button').click();
+    expect(changeBubbleSpy.held!.length).toBe(1);
+    bubble.querySelector<HTMLElement>('.audio-to-text-button')!.click();
     await vi.waitFor(() => expect(isRound(bubble)).toBe(true));
     await flush();
     finish('the final words');
     await flush();
-    changeBubbleSpy.held.splice(0).forEach((give) => give());
+    changeBubbleSpy.held!.splice(0).forEach((give) => give());
     await flush();
     await flush();
     expect(contentSets.map((set) => set.text).filter((text) => text === 'partial' || text === 'the final words').pop()).toBe('the final words');
-    expect(bubble.querySelector('.video-transcribed-text').textContent).toContain('the final words');
+    expect(bubble.querySelector('.video-transcribed-text')!.textContent).toContain('the final words');
   });
 });
 
@@ -797,12 +798,12 @@ describe('the row turning back into the round, from the keyboard', () => {
     press(bubble);
     await vi.waitFor(() => expect(isRound(bubble)).toBe(false));
     await flush();
-    const row = bubble.querySelector<HTMLElement>('.audio-to-text-button').closest<HTMLElement>('.message');
+    const row = bubble.querySelector<HTMLElement>('.audio-to-text-button')!.closest<HTMLElement>('.message')!;
     expect(row.inert).toBeFalsy();
 
-    let release: () => void;
-    frames.gate = new Promise((resolve) => release = resolve);
-    bubble.querySelector<HTMLElement>('.audio-to-text-button').click();
+    let release!: () => void;
+    frames.gate = new Promise<void>((resolve) => release = resolve);
+    bubble.querySelector<HTMLElement>('.audio-to-text-button')!.click();
     expect(row.style.display).not.toBe('none');
     expect(row.inert).toBe(true);
     frames.gate = undefined;
@@ -821,10 +822,10 @@ describe('the text\'s direction', () => {
     const bubble = roundBubble(Promise.resolve(document.createElement('video')));
     press(bubble);
     await vi.waitFor(() => expect(bubble.querySelector('.video-transcribed-text')).not.toBeNull());
-    const transcribedText = bubble.querySelector<HTMLElement>('.video-transcribed-text');
+    const transcribedText = bubble.querySelector<HTMLElement>('.video-transcribed-text')!;
     expect(transcribedText.style.getPropertyValue('unicode-bidi')).toBe('plaintext');
     const time = transcribedText.querySelector('.time');
     expect(time).not.toBeNull();
-    expect(time.closest('[dir]')).toBeNull();
+    expect(time!.closest('[dir]')).toBeNull();
   });
 });

@@ -109,7 +109,7 @@ test('answers the whole queue only when there is more than one request', () => {
 
 test('accepts all after a confirmation, then empties the list', async() => {
   mocks.loaderOptions.onCount(2);
-  findRow('JoinRequestAcceptAll').click();
+  findRow('JoinRequestAcceptAll')!.click();
   await vi.waitFor(() => expect(hideAllChatJoinRequests).toHaveBeenCalledWith(CHAT_ID, true));
 
   expect(mocks.confirmationPopup).toHaveBeenCalledWith(expect.objectContaining({
@@ -188,12 +188,12 @@ test('the loader drops a page asked for before the whole queue was answered, and
 test('a cancelled confirmation sends nothing; a refusal keeps the list', async() => {
   mocks.loaderOptions.onCount(2);
   mocks.confirmationPopup.mockRejectedValueOnce(undefined);
-  findRow('JoinRequestDismissAll').click();
+  findRow('JoinRequestDismissAll')!.click();
   await Promise.resolve();
   expect(hideAllChatJoinRequests).not.toHaveBeenCalled();
 
   hideAllChatJoinRequests.mockRejectedValueOnce({type: 'CHAT_ADMIN_REQUIRED'});
-  findRow('JoinRequestDismissAll').click();
+  findRow('JoinRequestDismissAll')!.click();
   await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'}));
   expect(hideAllChatJoinRequests).toHaveBeenCalledExactlyOnceWith(CHAT_ID, false);
   expect(mocks.selector.deletePeerId).not.toHaveBeenCalled();

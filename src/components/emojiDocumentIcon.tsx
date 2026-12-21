@@ -13,7 +13,7 @@ function useStickerRenderer(options: {
   doc: Document.document;
   color: () => string;
   size: () => number;
-  dontAnimate?: () => boolean;
+  dontAnimate?: () => boolean | undefined;
   onFail?: () => void;
 }) {
   const {container} = options;
@@ -55,7 +55,7 @@ function useStickerRenderer(options: {
         ) as DocumentAttribute.documentAttributeCustomEmoji;
 
         if(attribute?.pFlags.text_color) {
-          const renderResult = await promise.render.catch(noop);
+          const renderResult = await promise.render?.catch(noop);
           if(isCleaned()) return;
           if(renderResult instanceof LottiePlayer) setPlayerToColor(renderResult);
         }
@@ -78,7 +78,7 @@ export default function EmojiDocumentIcon(props: {
 }) {
   const container = (<div class={props.class} />) as HTMLDivElement;
 
-  const [doc] = createResource(
+  const [doc] = createResource<Document.document | undefined, DocId>(
     () => props.docId,
     (docId) => props.managers.appEmojiManager.getCustomEmojiDocument(docId)
   );

@@ -97,7 +97,7 @@ const openSecondPage = async(firstNextRate = 5) => {
   return search;
 };
 
-const shownMids = (search: {dom: HTMLElement}) => [...search.dom.querySelectorAll<HTMLElement>('.post-row')].map((row) => +row.dataset.mid);
+const shownMids = (search: {dom: HTMLElement}) => [...search.dom.querySelectorAll<HTMLElement>('.post-row')].map((row) => +row.dataset.mid!);
 
 test('a query that is not free is searched only when the user asks', async() => {
   mocks.checkSearchPostsFlood.mockResolvedValue(flood(false));
@@ -199,7 +199,7 @@ test('a quota check that failed offers the Search button instead of a spinner', 
   expect(button).not.toBeNull();
   expect(mocks.getHistory).not.toHaveBeenCalled();
 
-  button.click();
+  button!.click();
   await flushTimers();
   expect(requests[0].params).toMatchObject({query: 'cats', offsetId: 0});
 });

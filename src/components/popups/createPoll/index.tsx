@@ -218,7 +218,7 @@ const QuestionAndDescription = () => {
 };
 
 const BodyContent = (props: {
-  setCountriesElement: Setter<HTMLElement>
+  setCountriesElement: Setter<HTMLElement | undefined>
 }) => {
   const context = useCreatePollContext();
   const [scrollable, setScrollable] = createSignal<HTMLElement>();

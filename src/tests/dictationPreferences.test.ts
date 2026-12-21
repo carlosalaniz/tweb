@@ -43,8 +43,9 @@ vi.mock('@lib/rootScope', () => ({
     },
     managers: {},
     addEventListener: (event: string, listener: () => void) => {
-      if(!availabilityState.listeners.has(event)) availabilityState.listeners.set(event, new Set());
-      availabilityState.listeners.get(event).add(listener);
+      let set = availabilityState.listeners.get(event);
+      if(!set) availabilityState.listeners.set(event, set = new Set());
+      set.add(listener);
     },
     removeEventListener: (event: string, listener: () => void) => availabilityState.listeners.get(event)?.delete(listener)
   }
@@ -199,11 +200,11 @@ describe('dictation: the languages and their variants', () => {
 
 describe('dictation: model downloads', () => {
   test('one download per model however many wait; one waiter giving up does not stop it for another', async() => {
-    let finish: () => void;
-    let signal: AbortSignal;
+    let finish: (() => void) | undefined;
+    let signal: AbortSignal | undefined;
     vi.mocked(installTinyAsr).mockImplementation((_, options) => {
-      signal = options.signal;
-      options.onProgress(5, 10);
+      signal = options!.signal;
+      options!.onProgress!(5, 10);
       return new Promise<void>((resolve) => finish = resolve);
     });
 
@@ -216,8 +217,8 @@ describe('dictation: model downloads', () => {
 
     waiter.abort();
     await expect(first).rejects.toMatchObject({name: 'AbortError'});
-    expect(signal.aborted).toBe(false);
-    finish();
+    expect(signal!.aborted).toBe(false);
+    finish!();
     await kept;
     expect(getDictationModelDownload('uz')).toBeUndefined();
   });
@@ -225,7 +226,7 @@ describe('dictation: model downloads', () => {
   test('a dictation never waits for the whole install the settings run: it has its own, which a failure of the other leaves going', async() => {
     const installs: {missingOnly: boolean, settle: (err?: Error) => void}[] = [];
     vi.mocked(installTinyAsr).mockReset().mockImplementation((_, options) => new Promise<void>((resolve, reject) => {
-      installs.push({missingOnly: !!options.missingOnly, settle: (err) => err ? reject(err) : resolve()});
+      installs.push({missingOnly: !!options?.missingOnly, settle: (err) => err ? reject(err) : resolve()});
     }));
     const settings = downloadDictationModel('uz');
     settings.catch(() => {});
@@ -250,9 +251,9 @@ describe('dictation: model downloads', () => {
   });
 
   test('a whole install waiting for a dictation\'s own goes on in the account session it was asked in, and not once that is over', async() => {
-    const installs: {managers: object, resolve: () => void}[] = [];
+    const installs: {managers: object | undefined, resolve: () => void}[] = [];
     vi.mocked(installTinyAsr).mockReset().mockImplementation((_, options) => new Promise<void>((resolve) => {
-      installs.push({managers: options.managers, resolve});
+      installs.push({managers: options?.managers, resolve});
     }));
     const first = accountSession.current = {};
     const dictation = downloadDictationModel('en-ru-uk', {missingOnly: true});
@@ -280,16 +281,16 @@ describe('dictation: model downloads', () => {
   });
 
   test('the last waiter that may give up giving up stops it', async() => {
-    let signal: AbortSignal;
+    let signal: AbortSignal | undefined;
     vi.mocked(installTinyAsr).mockReset().mockImplementation((_, options) => {
-      signal = options.signal;
-      return new Promise<void>((_, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))));
+      signal = options!.signal;
+      return new Promise<void>((_, reject) => options!.signal!.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))));
     });
     const waiter = new AbortController();
     const download = downloadDictationModel('ar', {signal: waiter.signal});
     waiter.abort();
     await expect(download).rejects.toMatchObject({name: 'AbortError'});
-    expect(signal.aborted).toBe(true);
+    expect(signal!.aborted).toBe(true);
   });
 });
 
@@ -428,7 +429,7 @@ describe('speech-to-text availability', () => {
     const listener = vi.fn();
     const off = onSpeechToTextAvailabilityChange(listener);
     for(const event of events) {
-      availabilityState.listeners.get(event).forEach((fire) => fire());
+      availabilityState.listeners.get(event)!.forEach((fire) => fire());
     }
 
     expect(listener).toHaveBeenCalledTimes(3);

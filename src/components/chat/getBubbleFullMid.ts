@@ -1,8 +1,8 @@
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
-export default function getBubbleFullMid(bubble: HTMLElement) {
+export default function getBubbleFullMid(bubble: HTMLElement | null | undefined) {
   if(!bubble) return;
-  const mid = bubble.dataset.mid;
-  if(mid === undefined) return;
-  return makeFullMid(bubble.dataset.peerId.toPeerId(), +mid);
+  const {mid, peerId} = bubble.dataset;
+  if(mid === undefined || peerId === undefined) return;
+  return makeFullMid(peerId.toPeerId(), +mid);
 }

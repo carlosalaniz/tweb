@@ -1,6 +1,7 @@
 import {createMemo, createSignal, JSX} from 'solid-js';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {MyStarGift} from '@appManagers/appGiftsManager';
+import {STARGIFT_RESALE_DEFAULT_STARS_MAX, STARGIFT_RESALE_DEFAULT_TON_MAX} from '@appManagers/constants';
 
 import styles from '@components/popups/sellStarGift.module.scss';
 import {i18n, LangPackKey} from '@lib/langPack';
@@ -10,6 +11,7 @@ import {InputFieldTsx} from '@components/inputFieldTsx';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {toastNew} from '@components/toast';
 import {StarsAmount} from '@layer';
+import {getSavedStarGiftInput} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import paymentsWrapCurrencyAmount, {formatNanoton, nanotonToJsNumber, parseNanotonFromDecimal} from '@helpers/paymentsWrapCurrencyAmount';
 import Section from '@components/section';
 import {StarGiftPriceInputField} from '@components/stargifts/stargiftPriceInputField';
@@ -27,7 +29,7 @@ export default async function showSellStarGiftPopup(options: {
 
   const [appConfig, floorPrice] = await Promise.all([
     managers.apiManager.getAppConfig(),
-    managers.appGiftsManager.getFloorPrice(gift.raw.title)
+    gift.raw.title !== undefined ? managers.appGiftsManager.getFloorPrice(gift.raw.title) : undefined
   ]);
 
   const [show, setShow] = createSignal(true);
@@ -42,7 +44,8 @@ export default async function showSellStarGiftPopup(options: {
     } else if(gift.resellPriceStars) {
       setSellAmount(String(gift.resellPriceStars));
     } else if(floorPrice) {
-      setSellAmount(String(bigInt.min(floorPrice, appConfig.stars_stargift_resale_amount_max)));
+      const max = appConfig.stars_stargift_resale_amount_max ?? STARGIFT_RESALE_DEFAULT_STARS_MAX;
+      setSellAmount(String(bigInt.min(floorPrice, max)));
     }
 
     const [loading, setLoading] = createSignal(false);
@@ -54,8 +57,8 @@ export default async function showSellStarGiftPopup(options: {
       if(ton()) {
         const nanoton = parseNanotonFromDecimal(sellAmount$);
         const min = appConfig.ton_stargift_resale_amount_min;
-        const max = appConfig.ton_stargift_resale_amount_max;
-        if(nanoton.lt(min)) {
+        const max = appConfig.ton_stargift_resale_amount_max ?? STARGIFT_RESALE_DEFAULT_TON_MAX;
+        if(min !== undefined && nanoton.lt(min)) {
           return ['StarGiftMinSellAmountTon', [formatNanoton(min)]];
         }
 
@@ -68,9 +71,9 @@ export default async function showSellStarGiftPopup(options: {
 
       const value = +sellAmount$;
       const min = appConfig.stars_stargift_resale_amount_min;
-      const max = appConfig.stars_stargift_resale_amount_max;
+      const max = appConfig.stars_stargift_resale_amount_max ?? STARGIFT_RESALE_DEFAULT_STARS_MAX;
 
-      if(value < min) {
+      if(min !== undefined && value < min) {
         return ['StarGiftMinSellAmountStars', [min]];
       }
 
@@ -81,24 +84,28 @@ export default async function showSellStarGiftPopup(options: {
       return undefined;
     });
 
+    const commissionPermille = () => (
+      ton() ? appConfig.ton_stargift_resale_commission_permille : appConfig.stars_stargift_resale_commission_permille
+    ) ?? 800;
+
     const afterCommission = createMemo(() => {
       if(ton()) {
         const nanoton = parseNanotonFromDecimal(sellAmount());
-        const commission = appConfig.ton_stargift_resale_commission_permille;
-        const nanotonAfter = nanoton.multiply(commission).divide(1000).toString();
+        const nanotonAfter = nanoton.multiply(commissionPermille()).divide(1000).toString();
         return formatNanoton(nanotonAfter, 2);
       }
 
       const value = +sellAmount();
-      const commission = appConfig.stars_stargift_resale_commission_permille;
-      return Math.floor(value * (commission / 1000));
+      return Math.floor(value * (commissionPermille() / 1000));
     });
 
-    const percentage = () => (ton() ? appConfig.ton_stargift_resale_commission_permille : appConfig.stars_stargift_resale_commission_permille) / 10;
+    const percentage = () => commissionPermille() / 10;
     const isUnlisting = () => !sellAmount() && allowUnlist;
+    const giftInput = getSavedStarGiftInput(gift);
 
-    let inputRef: HTMLElement;
+    let inputRef: HTMLElement | undefined;
     const onConfirm = () => {
+      if(!giftInput || inputError()) return;
       setLoading(true);
       const amount: StarsAmount | null = isUnlisting() ? null : (ton() ? {
         _: 'starsTonAmount',
@@ -109,7 +116,7 @@ export default async function showSellStarGiftPopup(options: {
         nanos: 0
       });
 
-      managers.appGiftsManager.updateResalePrice(gift.input, amount).then(() => {
+      managers.appGiftsManager.updateResalePrice(giftInput, amount).then(() => {
         finished = true;
         options.onFinish?.(amount === null ? 'unlist' : 'list');
         setShow(false);
@@ -168,7 +175,7 @@ export default async function showSellStarGiftPopup(options: {
         <PopupElement.Footer>
           <PopupElement.FooterButton
             langKey={isUnlisting() ? 'StarGiftUnlistButton' : 'StarGiftSellButton'}
-            disabled={!!inputError() || (!sellAmount() && !allowUnlist)}
+            disabled={!giftInput || !!inputError() || (!sellAmount() && !allowUnlist)}
             callback={() => {
               onConfirm();
               return false;

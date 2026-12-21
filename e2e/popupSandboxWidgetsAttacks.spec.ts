@@ -10,7 +10,7 @@ test('the attack corpus leaks nothing: no request leaves the page, nothing reach
   // the whole corpus, one widget after another: ~2.6 min alone in Firefox, and past 4 under a full run's load
   test.setTimeout(browserName === 'chromium' ? 240_000 : 480_000);
   const outside: string[] = [];
-  const origin = new URL(test.info().project.use.baseURL).origin;
+  const origin = new URL(test.info().project.use.baseURL!).origin;
   const allowed = (url: string) => url.startsWith(origin) || url.startsWith(origin.replace(/^http/, 'ws')) || /^(data|blob|about):/.test(url);
   page.on('request', (request) => { if(!allowed(request.url())) outside.push(`${request.method()} ${request.url()} [${request.resourceType()}]`); });
   page.on('websocket', (socket) => { if(!allowed(socket.url())) outside.push('WS ' + socket.url()); });

@@ -5,17 +5,28 @@ import {InputCheckPasswordSRP} from '@layer';
 import rootScope from '@lib/rootScope';
 import {InputState} from '@components/inputField';
 import PasswordInputField from '@components/passwordInputField';
-import showPeerPopup, {PopupPeerOptions} from '@components/popups/peer';
+import showPeerPopup, {PopupPeerButton, PopupPeerOptions} from '@components/popups/peer';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import retryWithFreshSrp from '@appManagers/utils/account/retryWithFreshSrp';
 
-export async function passwordPopup<Result>(options: Omit<PopupPeerOptions, 'inputField'> & {
-  button?: Omit<PopupPeerOptions['buttons'][0], 'callback'>;
-  callback: (inputCheckPassword: InputCheckPasswordSRP) => Promise<Result>;
+type PasswordPopupBaseOptions = Omit<PopupPeerOptions, 'inputField'> & {
+  button?: Omit<PopupPeerButton, 'callback'>;
   shakeOnWrongPassword?: boolean;
   rejectOtherErrors?: boolean;
+};
+
+export function passwordPopup<Result>(options: PasswordPopupBaseOptions & {
+  callback: (inputCheckPassword: InputCheckPasswordSRP) => Promise<Result>;
+  retryWithoutPassword?: false;
+}): Promise<Result>;
+export function passwordPopup<Result>(options: PasswordPopupBaseOptions & {
+  callback(inputCheckPassword?: InputCheckPasswordSRP): Promise<Result>;
+  retryWithoutPassword: boolean;
+}): Promise<Result>;
+export async function passwordPopup<Result>(options: PasswordPopupBaseOptions & {
+  callback(inputCheckPassword?: InputCheckPasswordSRP): Promise<Result>;
   retryWithoutPassword?: boolean;
-}) {
+}): Promise<Result> {
   let state = await rootScope.managers.passwordManager.getState();
 
   const passwordInputField = new PasswordInputField({
@@ -36,7 +47,7 @@ export async function passwordPopup<Result>(options: Omit<PopupPeerOptions, 'inp
     langArgs: options.button?.langArgs ?? [],
     callback: async() => {
       const managers = bindManagersToSession(rootScope.managers);
-      buttonOptions.element.disabled = true
+      if(buttonOptions.element) buttonOptions.element.disabled = true;
       try {
         const result = await retryWithFreshSrp(
           state,
@@ -79,7 +90,7 @@ export async function passwordPopup<Result>(options: Omit<PopupPeerOptions, 'inp
         state = await managers.passwordManager.getState();
         return false
       } finally {
-        buttonOptions.element.disabled = false
+        if(buttonOptions.element) buttonOptions.element.disabled = false;
       }
     }
   }

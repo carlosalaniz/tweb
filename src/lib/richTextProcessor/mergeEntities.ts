@@ -9,12 +9,11 @@ export default function mergeEntities(currentEntities: MessageEntity[], newEntit
 
   // messageEntityTextUrl can split an emoji that starts before its end (e.g. on fe0f); fix it even if emoji are supported, the emoji is wrapped in a span
   for(let i = 0; i < currentEntities.length; ++i) {
-    let entity = currentEntities[i];
-    if(entity._ === 'messageEntityEmoji') {
+    const entity = currentEntities[i];
+    if(entity._ === 'messageEntityEmoji' && entity.offset !== undefined && entity.length !== undefined) {
       const nextEntity = currentEntities[i + 1];
-      if(nextEntity && nextEntity.offset < (entity.offset + entity.length)) {
-        entity = currentEntities[i] = {...entity};
-        entity.length = nextEntity.offset - entity.offset;
+      if(nextEntity && nextEntity.offset !== undefined && nextEntity.offset < (entity.offset + entity.length)) {
+        currentEntities[i] = {...entity, length: nextEntity.offset - entity.offset};
       }
     }
   }

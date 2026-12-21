@@ -14,8 +14,8 @@ const buttonAttrs = (label: string, attrs: Record<string, unknown>) => ({
   action: 'url',
   url: '',
   copyText: '',
-  userId: null as string,
-  color: null as string,
+  userId: null as string | null,
+  color: null as string | null,
   link: false,
   ...attrs,
   label: [{type: 'text', text: label}]

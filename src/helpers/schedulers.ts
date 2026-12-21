@@ -18,7 +18,7 @@ function runFastRafCallback(callback: NoneToVoidFunction) {
  * The window the app is in (`setAppWindow`), whose frames the app's own are drawn in: a Document PiP window the app is in
  * goes on drawing while the tab under it is hidden and draws none. `undefined` is the tab's own
  */
-let framesWindow: Window;
+let framesWindow: Window | undefined;
 type AskedFrame = {callback: FrameRequestCallback, request?: {cancel?: () => void}};
 const askedFrames = new Set<AskedFrame>();
 
@@ -45,7 +45,7 @@ export function appFrame(callback: FrameRequestCallback): () => void {
     const {request} = asked;
     if(!askedFrames.delete(asked)) return;
     asked.request = undefined;
-    request.cancel?.();
+    request?.cancel?.();
   };
 }
 
@@ -81,11 +81,13 @@ export function fastRaf(callback: NoneToVoidFunction) {
 
 let fastRafConventionalCallbacks: NoneToVoidFunction[] | undefined, processing = false;
 function drawFastRafConventional() {
+  const callbacks = fastRafConventionalCallbacks;
+  if(!callbacks) return;
   processing = true;
   // same reasoning as above, plus a throw escaping here would leave the queue non-empty and
   // `processing` stuck true, degrading every later call to synchronous execution for good
-  for(let i = 0; i < fastRafConventionalCallbacks.length; ++i) {
-    runFastRafCallback(fastRafConventionalCallbacks[i]);
+  for(let i = 0; i < callbacks.length; ++i) {
+    runFastRafCallback(callbacks[i]);
   }
 
   fastRafConventionalCallbacks = undefined;
@@ -103,16 +105,16 @@ export function fastRafConventional(callback: NoneToVoidFunction) {
   }
 }
 
-let rafPromise: Promise<void>;
+let rafPromise: Promise<void> | undefined;
 export function fastRafPromise() {
   if(rafPromise) return rafPromise;
 
-  rafPromise = new Promise<void>((resolve) => fastRaf(() => resolve()));
-  rafPromise.then(() => {
+  const promise = rafPromise = new Promise<void>((resolve) => fastRaf(() => resolve()));
+  promise.then(() => {
     rafPromise = undefined;
   });
 
-  return rafPromise;
+  return promise;
 }
 
 export function doubleRaf() {

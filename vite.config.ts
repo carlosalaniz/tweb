@@ -255,7 +255,7 @@ const DEBUG_TOOLS = /[\\/]src[\\/](components[\\/](popupSandbox|bubbleSandbox|wi
 // of source as it is transformed, ~600 KB minified
 const APP_CHUNK_SIZE = 1.3 * 1024 * 1024;
 function bootChunkPlugin(): Plugin {
-  let appModules: Map<string, string>;
+  let appModules: Map<string, string> | undefined;
   return {
     name: 'boot-chunk',
     apply: 'build',
@@ -283,7 +283,7 @@ function bootChunkPlugin(): Plugin {
       const info = (id: string) => this.getModuleInfo(id);
       const staticClosure = (from: string[], stop?: Set<string>) => reachable(
         from,
-        (id: string) => info(id).importedIds,
+        (id: string) => info(id)?.importedIds ?? [],
         (id: string) => !!info(id) && !stop?.has(id)
       );
 
@@ -292,10 +292,10 @@ function bootChunkPlugin(): Plugin {
 
       // what a page can load without the app: what the entry reaches through every import but the app's own ways in
       // (bootstrapIm: the top level, or its two parts after a failed load)
-      const ways = new Set([topLevel, ...info(topLevel).importedIds]);
+      const ways = new Set([topLevel, ...(info(topLevel)?.importedIds ?? [])]);
       const outside = reachable(initial, (id: string) => [
-        ...info(id).importedIds.filter((imported) => !ways.has(imported)),
-        ...info(id).dynamicallyImportedIds.filter((imported) => !ways.has(imported) && !DEBUG_TOOLS.test(imported))
+        ...(info(id)?.importedIds ?? []).filter((imported) => !ways.has(imported)),
+        ...(info(id)?.dynamicallyImportedIds ?? []).filter((imported) => !ways.has(imported) && !DEBUG_TOOLS.test(imported))
       ], (id: string) => !!info(id));
 
       const own = new Set([...app].filter((id) => !outside.has(id)));
@@ -306,7 +306,7 @@ function bootChunkPlugin(): Plugin {
       visited.add(topLevel);
       while(walk.length) {
         const frame = walk[walk.length - 1];
-        const imported = this.getModuleInfo(frame[0]).importedIds;
+        const imported = this.getModuleInfo(frame[0])?.importedIds ?? [];
         if(frame[1] < imported.length) {
           const id = imported[frame[1]++];
           if(!visited.has(id) && this.getModuleInfo(id)) {
@@ -324,10 +324,10 @@ function bootChunkPlugin(): Plugin {
       const position = new Map(order.map((id, i) => [id, i]));
       const component = new Map<string, number>();
       const componentEnd: number[] = [];
-      const ownImports = (id: string) => info(id).importedIds.filter((imported) => own.has(imported));
+      const ownImports = (id: string) => (info(id)?.importedIds ?? []).filter((imported) => own.has(imported));
       for(const members of stronglyConnected(order, ownImports)) {
         for(const member of members) component.set(member, componentEnd.length);
-        componentEnd.push(Math.max(...members.map((member) => position.get(member))));
+        componentEnd.push(Math.max(...members.map((member) => position.get(member) ?? 0)));
       }
 
       // a few chunks of about the same size rather than one: V8 compiles each on a thread of its own when it has no
@@ -336,14 +336,17 @@ function bootChunkPlugin(): Plugin {
       let size = 0;
       const startOf = order.map((id) => {
         const start = size;
-        size += this.getModuleInfo(id).code?.length ?? 0;
+        size += this.getModuleInfo(id)?.code?.length ?? 0;
         return start;
       });
       const slices = Math.max(1, Math.round(size / APP_CHUNK_SIZE));
       const sliceOf = (i: number) => Math.min(slices - 1, Math.floor(i * slices / size));
       appModules = new Map();
       for(const id of order) {
-        appModules.set(id, 'app' + sliceOf(startOf[componentEnd[component.get(id)]]));
+        const comp = component.get(id);
+        if(comp !== undefined) {
+          appModules.set(id, 'app' + sliceOf(startOf[componentEnd[comp]]));
+        }
       }
     }
   };

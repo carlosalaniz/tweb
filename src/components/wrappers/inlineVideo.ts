@@ -73,7 +73,7 @@ function videoSpoilers({media, rich_message}: Message.message, docId: DocId) {
   const visit = (block: Block, path: string): void => {
     if(block._ === 'pageBlockVideo' && block.video_id === docId && block.pFlags.spoiler) paths.add(path);
     if(block._ === 'pageBlockCover') return visit(block.cover, path);
-    const children: Block[] = 'blocks' in block ? block.blocks : 'items' in block ? block.items : undefined;
+    const children: Block[] | undefined = 'blocks' in block ? block.blocks : 'items' in block ? block.items : undefined;
     children?.forEach((child, index) => visit(child, `${path}.${index}`));
   };
   if(media?._ === 'messageMediaDocument' && media.document?.id === docId && media.pFlags.spoiler) paths.add('media');
@@ -101,8 +101,10 @@ function watchPipEdits(listeners: ListenerSetter, video: HTMLVideoElement, initi
     }));
   });
   // An edit may already be in the mirror while the old bubble is still on screen.
-  const latest = apiManagerProxy.getMessageByPeerOrScheduled(peerId, mid, pFlags.is_scheduled);
-  if(latest?._ === 'message' && latest !== initial) setCurrent(latest);
+  if(peerId !== undefined && mid !== undefined) {
+    const latest = apiManagerProxy.getMessageByPeerOrScheduled(peerId, mid, pFlags.is_scheduled);
+    if(latest?._ === 'message' && latest !== initial) setCurrent(latest);
+  }
   listeners.add(rootScope)('message_edit', ({message}) => {
     if(message._ !== 'message' || message.peerId !== peerId || message.mid !== mid ||
       message.pFlags.is_scheduled !== pFlags.is_scheduled) return;
@@ -126,11 +128,14 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
   const listeners = new ListenerSetter();
   const sending = getMessage()?.pFlags.is_outgoing && trackSentMessage(listeners, getMessage);
   const bubble = host.classList.contains('attachment') ? host.closest('.bubble') : undefined;
-  let mutedIcon: HTMLElement;
-  let player: VideoPlayer, releaseTimer: number;
+  let mutedIcon: HTMLElement | null | undefined;
+  let player: VideoPlayer | undefined, releaseTimer: number | undefined;
   let state: 'manual' | 'loading' | 'ready' | 'failed' = manual ? 'manual' : 'loading';
   let requested = false;
-  const updateLabel = () => picture?.setAttribute('aria-label', iconButtonLabel(video.paused ? 'play_filled' : 'pause_filled'));
+  const updateLabel = () => {
+    const label = iconButtonLabel(video.paused ? 'play_filled' : 'pause_filled');
+    if(label) picture?.setAttribute('aria-label', label);
+  };
   if(toggleOnClick) {
     listeners.add(video)('play', updateLabel);
     listeners.add(video)('pause', updateLabel);
@@ -175,9 +180,11 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
   const onBlur = () => requestAnimationFrame(() => {
     if(player && !animationIntersector.isVisible(video)) onHidden();
   });
-  const getPicture = () => {
+  const getPicture = (): HTMLElement => {
     if(!picture || !host.contains(picture)) {
-      picture = (bubble || video.parentElement === host) ? host.querySelector<HTMLElement>('.media-photo') || video : video.parentElement;
+      picture = (bubble || video.parentElement === host) ?
+        host.querySelector<HTMLElement>('.media-photo') || video :
+        video.parentElement || video;
       clearPreviewButton(host);
       makeGridMediaAccessible(picture, doc);
     }
@@ -186,7 +193,7 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
   const mount = () => {
     if(state !== 'ready' || player || !canUseInlineVideo(host)) return;
     const moveFocus = Modes.a11y && host.ownerDocument.activeElement === host;
-    getPicture();
+    const currentPicture = getPicture();
     if(toggleOnClick) updateLabel();
     player = new VideoPlayer({
       inline: true,
@@ -205,12 +212,13 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
           if(PasscodeLockScreenController.getIsLocked()) return lockFullScreen();
           rootScope.addEventListener('app_locked', lockFullScreen);
           // The picture can contain the video: inert would also disable click-to-pause.
-          getPicture().ariaHidden = 'true';
-          picture.removeAttribute('tabindex');
+          const activePicture = getPicture();
+          activePicture.ariaHidden = 'true';
+          activePicture.removeAttribute('tabindex');
         } else {
           leaveFullScreen();
         }
-        player.showControls();
+        player?.showControls();
       }
     });
     inlineVideoUnmount.set(host, unmount);
@@ -220,7 +228,7 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
       if(!show) releaseTimer = window.setTimeout(release, 500);
     });
     player.showControls();
-    if(moveFocus) picture.focus({preventScroll: true});
+    if(moveFocus) currentPicture.focus({preventScroll: true});
   };
 
   // Native PiP can be opened even when the toolbar is unmounted.
@@ -291,8 +299,8 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
     if(!IS_TOUCH_SUPPORTED && hasMouseMovedSinceDown(e)) return;
     if(state === 'loading') return togglePending();
     mount();
-    if(toggleOnClick) player.togglePlay();
-    player.showControls();
+    if(toggleOnClick) player?.togglePlay();
+    player?.showControls();
   });
   middleware.onClean(() => {
     unmount();
@@ -307,7 +315,7 @@ export default function attachInlineVideo({video, host, middleware, spanTime, pi
     },
     onReady() {
       state = 'ready';
-      mutedIcon = spanTime.querySelector('.video-time-icon');
+      mutedIcon = spanTime.querySelector<HTMLElement>('.video-time-icon');
       if(requested && !video.autoplay) video.pause();
       if(manual || requested || (Modes.a11y && host.contains(host.ownerDocument.activeElement)) ||
         (!IS_TOUCH_SUPPORTED && host.matches(':hover'))) mount();

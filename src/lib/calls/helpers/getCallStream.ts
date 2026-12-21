@@ -31,7 +31,7 @@ export default async function getCallStream(constraints: MediaStreamConstraints,
     return stream;
   }
 
-  let loading: Promise<unknown>;
+  let loading: Promise<unknown> | undefined;
   try {
     return await denoiseMicrophone(stream);
   } catch(err) {

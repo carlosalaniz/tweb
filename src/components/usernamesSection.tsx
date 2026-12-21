@@ -36,7 +36,7 @@ export default function UsernamesSection(props: {
   // a bot has at most one Premium username; while it has none, one can be added
   const canAddBotUsername = createMemo(() => !!botId && !usernames().some((username) => username.pFlags.deletable));
   const listenerSetter = new ListenerSetter();
-  let list: HTMLDivElement;
+  let list!: HTMLDivElement;
 
   listenerSetter.add(rootScope)('peer_title_edit', async({peerId}) => {
     if(peerId !== props.peerId) return;
@@ -62,11 +62,13 @@ export default function UsernamesSection(props: {
   onCleanup(() => listenerSetter.removeAll());
 
   const addBotUsername = async() => {
+    if(!botId) return;
     const {default: showAddBotUsernamePopup} = await import('@components/popups/createBot/addBotUsername');
     showAddBotUsernamePopup({botId, managers, HotReloadGuard: SolidJSHotReloadGuardProvider});
   };
 
   const removeBotUsername = (username: Username) => {
+    if(!botId) return;
     return managers.appUsernamesManager.changeBotUsername(botId, username.username, false).then((done) => {
       if(!done) toastNew({langPackKey: 'Error.AnError'});
     }, (err: ApiError) => {

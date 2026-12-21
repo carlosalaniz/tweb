@@ -14,7 +14,7 @@ const fakePushSubscription = (key: string) => {
     toJSON: () => ({endpoint, keys: {p256dh: 'AA', auth: 'AA'}}),
     unsubscribe: async() => {
       // The first service worker registration can reload the page, so keep the unsubscribe count in sessionStorage.
-      sessionStorage.setItem(key, '' + (+sessionStorage.getItem(key) + 1));
+      sessionStorage.setItem(key, '' + (+(sessionStorage.getItem(key) ?? 0) + 1));
       return true;
     }
   };
@@ -43,7 +43,7 @@ const openSignIn = async(browser: Browser, path: string, signedIn: boolean) => {
   return page;
 };
 
-const unsubscribed = (page: Page) => page.evaluate((key) => +sessionStorage.getItem(key), UNSUBSCRIBED_KEY);
+const unsubscribed = (page: Page) => page.evaluate((key) => +(sessionStorage.getItem(key) ?? 0), UNSUBSCRIBED_KEY);
 
 test('a sign-in screen ends the browser\'s push subscription only when nobody is signed in', async({browser}) => {
   test.setTimeout(600_000);

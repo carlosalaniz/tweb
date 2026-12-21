@@ -131,11 +131,16 @@ const formatTimeOptions: Intl.DateTimeFormatOptions = {
   minute: '2-digit'
 };
 
-export function formatFullSentTimeRaw(timestamp: number, options: {
-  capitalize?: boolean
+type FormatFullSentTimeRawOptions = {
+  capitalize?: boolean,
   noToday?: boolean,
   combined?: boolean
-} = {}) {
+};
+
+export function formatFullSentTimeRaw(timestamp: number, options: FormatFullSentTimeRawOptions & {combined: true}): {dateEl: HTMLElement, timeEl: undefined};
+export function formatFullSentTimeRaw(timestamp: number, options?: FormatFullSentTimeRawOptions & {combined?: false}): {dateEl: HTMLElement, timeEl: HTMLElement};
+export function formatFullSentTimeRaw(timestamp: number, options?: FormatFullSentTimeRawOptions): {dateEl: HTMLElement, timeEl: HTMLElement | undefined};
+export function formatFullSentTimeRaw(timestamp: number, options: FormatFullSentTimeRawOptions = {}) {
   if(options.combined) {
     options.noToday = true;
   }
@@ -315,8 +320,8 @@ export function fillTipDates(query: string, dates: DateData[]) {
     return;
   }
 
-  let matches: any[];
-  if((matches = shortDate.exec(q)) !== null) {
+  let matches = shortDate.exec(q);
+  if(matches) {
     const g1 = matches[1];
     const g2 = matches[3];
     const k = parseInt(g1);
@@ -341,7 +346,8 @@ export function fillTipDates(query: string, dates: DateData[]) {
     return;
   }
 
-  if((matches = longDate.exec(q)) !== null) {
+  matches = longDate.exec(q);
+  if(matches) {
     const g1 = matches[1];
     const g2 = matches[3];
     const g3 = matches[5];
@@ -378,7 +384,8 @@ export function fillTipDates(query: string, dates: DateData[]) {
     return;
   }
 
-  if((matches = monthYearOrDayPattern.exec(q)) !== null) {
+  matches = monthYearOrDayPattern.exec(q);
+  if(matches) {
     const g1 = matches[1];
     const g2 = matches[2];
     const month = getMonth(g1);
@@ -396,7 +403,8 @@ export function fillTipDates(query: string, dates: DateData[]) {
     }
   }
 
-  if((matches = yearOrDayAndMonthPattern.exec(q)) !== null) {
+  matches = yearOrDayAndMonthPattern.exec(q);
+  if(matches) {
     const g1 = matches[1];
     const g2 = matches[2];
     const month = getMonth(g2);
@@ -413,7 +421,8 @@ export function fillTipDates(query: string, dates: DateData[]) {
     }
   }
 
-  if((matches = monthPattern.exec(q)) !== null) {
+  matches = monthPattern.exec(q);
+  if(matches) {
     const g1 = matches[1];
     const month = getMonth(g1);
     if(month >= 0) {
@@ -424,7 +433,8 @@ export function fillTipDates(query: string, dates: DateData[]) {
     }
   }
 
-  if((matches = yearPattern.exec(q)) !== null) {
+  matches = yearPattern.exec(q);
+  if(matches) {
     let selectedYear = +matches[0];
     const currentYear = new Date().getFullYear();
     if(selectedYear < minYear) {

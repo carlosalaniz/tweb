@@ -12,7 +12,7 @@ export default function fixLocalOffer(options: {
   simulcastLayers?: number
 }) {
   const {offer, data} = options;
-  const sdp = parseSdp(offer.sdp);
+  const sdp = parseSdp(offer.sdp ?? '');
   let hasMunged = false;
 
   hasMunged = addSimulcast(sdp, options.simulcastLayers ?? 3) || hasMunged;

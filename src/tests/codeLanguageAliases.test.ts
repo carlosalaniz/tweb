@@ -16,8 +16,8 @@ function drawCode(code: string, language: string) {
   const container = document.createElement('div');
   container.append(wrapRichText(code, {entities: [{_: 'messageEntityPre', offset: 0, length: code.length, language}], noCodeHighlight: true}));
   return {
-    header: container.querySelector('.code-header-name').textContent,
-    code: container.querySelector('.code-code').textContent
+    header: container.querySelector('.code-header-name')!.textContent,
+    code: container.querySelector('.code-code')!.textContent
   };
 }
 

@@ -121,7 +121,7 @@ export default function SandboxPanel<T extends SandboxStory>(props: {
   onMount(() => {
     if(!props.onWidth) return;
     const observer = new (panel.ownerDocument.defaultView as typeof window).ResizeObserver(([entry]) => {
-      props.onWidth(entry.borderBoxSize[0]?.inlineSize ?? panel.offsetWidth);
+      props.onWidth?.(entry.borderBoxSize[0]?.inlineSize ?? panel.offsetWidth);
     });
     observer.observe(panel);
     onCleanup(() => observer.disconnect());
@@ -166,7 +166,7 @@ export default function SandboxPanel<T extends SandboxStory>(props: {
             </button>
           </Show>
           <Show when={props.onClose}>
-            <button class={styles.Close} title="Close and restore the app" onClick={() => props.onClose()}>×</button>
+            <button class={styles.Close} title="Close and restore the app" onClick={() => props.onClose?.()}>×</button>
           </Show>
           <Show when={props.canSetTheme}>
             <select

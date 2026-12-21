@@ -26,15 +26,15 @@ const MyStories: Component = () => {
   const initialAlbumId = p.initialAlbumId;
 
   let stickerContainer!: HTMLDivElement;
-  let placeholder: HTMLDivElement;
+  let placeholder: HTMLDivElement | undefined;
   let storiesContainer!: HTMLDivElement;
-  let storiesActions: StoriesContextActions;
-  let selection: StoriesSelection;
+  let storiesActions: StoriesContextActions | undefined;
+  let selection: StoriesSelection | undefined;
   let setAlbum: (albumId: number | undefined, skipAnimation?: boolean) => void;
   let state: StoriesContextState;
 
   const showPlaceholder = !(isArchive && !chatId);
-  const [archiveCaption, setArchiveCaption] = createSignal<LangPackKey>(
+  const [archiveCaption, setArchiveCaption] = createSignal<LangPackKey | undefined>(
     isArchive && !chatId ? 'ProfileStoriesArchiveHint' : undefined
   );
 
@@ -47,9 +47,9 @@ const MyStories: Component = () => {
     tab.container.classList.add('chat-folders-container', `${isArchive ? 'archive' : 'my'}-stories-container`);
 
     const middleware = tab.middlewareHelper.get();
-    let loadPromise: Promise<any>;
+    let loadPromise!: Promise<any>;
     const scrollDateBadge = createSharedMediaScrollDateBadge({
-      mount: (element) => storiesContainer.querySelector('.stories-album-wrapper').before(element),
+      mount: (element) => storiesContainer.querySelector('.stories-album-wrapper')?.before(element),
       getAnchorTop: () => tab.scrollable.container.getBoundingClientRect().top,
       getItems: () => storiesContainer.querySelectorAll<HTMLElement>(
         '.stories-album-content .search-super-item[data-timestamp]'
@@ -103,7 +103,7 @@ const MyStories: Component = () => {
     });
 
     tab.scrollable.onScrolledBottom = () => {
-      storiesActions.load();
+      storiesActions?.load();
     };
 
     const menuBtn = ButtonMenuToggle({
@@ -123,14 +123,14 @@ const MyStories: Component = () => {
           icon: 'select',
           text: 'Message.Context.Select',
           onClick: () => {
-            selection.toggleSelection(true, true);
+            selection?.toggleSelection(true, true);
           },
           verify: () => !!(selection && !selection.isSelecting)
         }, {
           icon: 'select',
           text: 'Message.Context.Selection.Clear',
           onClick: () => {
-            selection.cancelSelection();
+            selection?.cancelSelection();
           },
           verify: () => !!selection?.isSelecting
         }

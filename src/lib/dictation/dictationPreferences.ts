@@ -21,7 +21,7 @@ const TRANSCRIPTION_KEY = 'tweb-transcription-premium';
 const changes = createChangeListeners();
 const changed = changes.notify;
 
-const isPreferenceKey = (key: string) => key === null ||
+const isPreferenceKey = (key: string | null) => key === null ||
   [AUTO_DETECT_KEY, LANGUAGES_KEY, LIVE_TEXT_KEY, TRANSCRIPTION_KEY, ACCURACY_KEY].includes(key) ||
   key.startsWith(VARIANT_KEY);
 hotListen(import.meta.hot, window, 'storage', (event: StorageEvent) => {

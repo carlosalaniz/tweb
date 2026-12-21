@@ -1124,7 +1124,7 @@ describe('Tiptap chat input editor: Media', () => {
         ]
       }]})).toBe(true);
       const tiptap = (editor as TiptapEditorInternals).editor;
-      let mediaPosition: number;
+      let mediaPosition!: number;
       tiptap.state.doc.descendants((node, position) => {
         if(node.type.name === 'richMedia') mediaPosition = position;
       });

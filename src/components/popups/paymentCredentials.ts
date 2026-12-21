@@ -8,13 +8,13 @@ import type {PaymentCardDetailsResult} from '@components/popups/paymentCard';
  * (tdesktop: `Form::submit` pays by the method selected, `payments_form.cpp`.)
  */
 export default function getPaymentCredentials(options: {
-  card: PaymentCardDetailsResult,
+  card?: PaymentCardDetailsResult,
   token: unknown,
-  savedCredentials: PaymentSavedCredentials,
-  tmpPassword: AccountTmpPassword
+  savedCredentials?: PaymentSavedCredentials,
+  tmpPassword?: AccountTmpPassword
 }): InputPaymentCredentials {
   const {card, token, savedCredentials, tmpPassword} = options;
-  if(!card && tmpPassword) {
+  if(!card && tmpPassword && savedCredentials) {
     return {
       _: 'inputPaymentCredentialsSaved',
       id: savedCredentials.id,
@@ -30,7 +30,7 @@ export default function getPaymentCredentials(options: {
       data: JSON.stringify(token)
     },
     pFlags: {
-      save: card.save || undefined
+      save: card?.save || undefined
     }
   };
 }

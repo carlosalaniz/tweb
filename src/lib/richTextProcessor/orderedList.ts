@@ -50,9 +50,9 @@ export function formatListItemMarker({ordered, value, type, num, checkbox, check
   return checkbox ? `${marker}[${checked ? 'x' : ' '}] ` : marker;
 }
 
-export function formatOrderedListMarker(value: number, type?: unknown) {
+export function formatOrderedListMarker(value: number | undefined, type?: unknown) {
   const htmlType = getOrderedListTypePresentation(type)?.htmlType;
-  if(!Number.isInteger(value) || value < 1 || !htmlType || htmlType === '1') return String(value);
+  if(value === undefined || !Number.isInteger(value) || value < 1 || !htmlType || htmlType === '1') return String(value);
   let marker = '';
   if(htmlType === 'a' || htmlType === 'A') {
     for(let remaining = value; remaining > 0; remaining = Math.floor((remaining - 1) / 26)) {

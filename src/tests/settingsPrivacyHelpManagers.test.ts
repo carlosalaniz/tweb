@@ -68,7 +68,7 @@ describe('suggest frequent contacts', () => {
 
   it('does not keep a list that was on its way while the switch flipped', async() => {
     const {manager, state, invokeApi} = makeTopPeersManager();
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     invokeApi.mockReturnValueOnce(new Promise((resolve) => answer = resolve)).mockResolvedValueOnce(true);
 
     const pending = manager.getTopPeers('correspondents');
@@ -86,7 +86,7 @@ describe('suggest frequent contacts', () => {
     const {manager, invokeApi} = makeTopPeersManager({
       bots_app: {peers: [{id: 20, rating: 1}], cachedTime: 0}
     });
-    let fail: (error: any) => void;
+    let fail!: (error: any) => void;
     invokeApi.mockReturnValueOnce(new Promise((_, reject) => fail = reject)).mockResolvedValueOnce(true);
 
     const pending = manager.getTopPeers('bots_app');
@@ -101,7 +101,7 @@ describe('suggest frequent contacts', () => {
     const {manager, state, invokeApi} = makeTopPeersManager({
       correspondents: {peers: [], cachedTime: 0, disabled: true}
     });
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     invokeApi
     .mockReturnValueOnce(new Promise((resolve) => answer = resolve))
     .mockResolvedValueOnce(true)
@@ -171,7 +171,7 @@ describe('suggest frequent contacts', () => {
     const {manager, invokeApi} = makeTopPeersManager({
       correspondents: {peers: [{id: 10, rating: 1}], cachedTime: Date.now(), disabled: false}
     });
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     invokeApi.mockReturnValueOnce(new Promise((resolve) => answer = resolve));
 
     const off = manager.toggleTopPeers(false);
@@ -185,7 +185,7 @@ describe('suggest frequent contacts', () => {
 
   it('sends a flip only once the one before is answered, whoever made it', async() => {
     const {manager, invokeApi} = makeTopPeersManager();
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     invokeApi.mockReturnValueOnce(new Promise((resolve) => answer = resolve)).mockResolvedValueOnce(true);
 
     const off = manager.toggleTopPeers(false);
@@ -321,7 +321,7 @@ describe('account self-destruct', () => {
     ['setAuthorizationTTL', 'account.setAuthorizationTTL']
   ] as const)('%s sends a period only once the one before is answered, whichever screen picked them', async(method, apiMethod) => {
     const manager = new AppAccountManager();
-    let fail: (error: any) => void;
+    let fail!: (error: any) => void;
     const invokeApi = vi.fn()
     .mockReturnValueOnce(new Promise((_, reject) => fail = reject))
     .mockResolvedValue(true);
@@ -341,7 +341,7 @@ describe('account self-destruct', () => {
   it('reads the account period only once the periods on their way are answered', async() => {
     const manager = new AppAccountManager();
     const order: string[] = [];
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     const invokeApi = vi.fn(() => {
       order.push('set');
       return new Promise((resolve) => answer = resolve);
@@ -365,7 +365,8 @@ describe('account self-destruct', () => {
 
   it('reads the sessions period off a list asked for after the periods on their way are answered', async() => {
     const manager = new AppAccountManager();
-    let answerSet: (value: any) => void, answerList: (value: any) => void;
+    let answerSet!: (value: any) => void;
+    let answerList!: (value: any) => void;
     const invokeApi = vi.fn((method: string) => new Promise((resolve) => {
       if(method === 'account.setAuthorizationTTL') answerSet = resolve;
       else answerList = resolve;

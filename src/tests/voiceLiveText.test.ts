@@ -183,19 +183,19 @@ describe('the text of a voice message while it is recorded', () => {
   }
 
   const card = () => container.querySelector<HTMLElement>('[role="group"]');
-  const settings = () => card().querySelector<HTMLElement>('[aria-label="Speech to Text Settings"]');
-  const pill = () => card().querySelector<HTMLElement>('[aria-label^="Change Language"]');
+  const settings = () => card()!.querySelector<HTMLElement>('[aria-label="Speech to Text Settings"]')!;
+  const pill = () => card()!.querySelector<HTMLElement>('[aria-label^="Change Language"]')!;
   const enhanceControl = () => card()?.querySelector<HTMLElement>('.enhance-control');
-  const isShown = (element: HTMLElement) => !!element && !element.closest('[hidden]');
+  const isShown = (element: HTMLElement | null | undefined) => !!element && !element.closest('[hidden]');
   const lastControl = () => vi.mocked(createEnhanceControl).mock.results.slice(-1)[0].value as ReturnType<typeof createEnhanceControl> & {target: EnhanceTarget};
   const enhanceTarget = () => lastControl().target;
-  const textElement = () => [...card().querySelectorAll<HTMLElement>('[dir="auto"]')].find((element) => !element.closest('[aria-label^="Change Language"]'));
+  const textElement = () => [...card()!.querySelectorAll<HTMLElement>('[dir="auto"]')].find((element) => !element.closest('[aria-label^="Change Language"]'))!;
   const cardText = () => card() && textElement().textContent;
   const status = () => {
     const element = textElement().nextElementSibling as HTMLElement;
     return element.hidden ? '' : element.textContent;
   };
-  const button = (text: string) => [...card().querySelectorAll<HTMLElement>('button, [role="button"]')]
+  const button = (text: string) => [...card()!.querySelectorAll<HTMLElement>('button, [role="button"]')]
   .find((button) => button.textContent === text || button.getAttribute('aria-label') === text);
   const isDisabled = (element: HTMLElement) => element.getAttribute('aria-disabled') === 'true';
   const press = (element: HTMLElement) => element.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true, cancelable: true}));
@@ -206,7 +206,7 @@ describe('the text of a voice message while it is recorded', () => {
       const {session} = await start();
       expect(session.options.source).toBe(source);
       expect(card()).not.toBeNull();
-      expect(card().getAttribute('aria-label')).toBe('Text of the voice message');
+      expect(card()!.getAttribute('aria-label')).toBe('Text of the voice message');
       expect(status()).toBe('Listening…');
       expect(vi.mocked(ensureTinyAsrSessionModels).mock.calls[0][1]).toMatchObject({explicit: false});
       expect(isShown(button('Send'))).toBe(false);
@@ -218,7 +218,7 @@ describe('the text of a voice message while it is recorded', () => {
       const {session} = await startDetecting();
       expect(status()).toBe('Listening…');
       expect(pill().getAttribute('aria-label')).toBe('Change Language, Detecting…');
-      session.callbacks.onLanguage('ru');
+      session.callbacks.onLanguage!('ru');
       expect(status()).toBe('Listening…');
       expect(pill().getAttribute('aria-label')).toBe('Change Language, Russian');
       session.callbacks.onUpdate('Привет', '');
@@ -229,7 +229,7 @@ describe('the text of a voice message while it is recorded', () => {
       const {session} = await startDetecting();
       expect(ensure.options).not.toHaveProperty('lid');
       expect(session.options.automatic).toBe(true);
-      session.callbacks.onNoDetection();
+      session.callbacks.onNoDetection!();
       expect(pill().getAttribute('aria-label')).toBe('Change Language, English');
       expect(status()).toBe('Listening…');
     });
@@ -244,7 +244,7 @@ describe('the text of a voice message while it is recorded', () => {
     });
 
     test('listening starts with the recording, before what to listen in is known: nothing said at the start is lost', async() => {
-      let planned: (plan: any) => void;
+      let planned!: (plan: any) => void;
       vi.mocked(planAutomaticDictation).mockReturnValue(new Promise((resolve) => planned = resolve));
       const {session} = await start();
       expect(session.options.source).toBe(source);
@@ -290,7 +290,7 @@ describe('the text of a voice message while it is recorded', () => {
       vi.mocked(getTinyAsrModelStatus).mockResolvedValue('missing');
       const {session} = await start();
       expect(session.options.plan).toBeInstanceOf(Promise);
-      ensure.options.onProgress(3 * MB, 30 * MB);
+      ensure.options.onProgress!(3 * MB, 30 * MB);
       expect(status()).toBe('Downloading model… 3 / 30 MB');
       ensure.resolve('ready');
       await pause(0);
@@ -332,7 +332,7 @@ describe('the text of a voice message while it is recorded', () => {
 
     test('Send: the text, as shown, goes as a message in place of the voice message; the card and the listening end', async() => {
       const {session} = await withText();
-      press(button('Send'));
+      press(button('Send')!);
       expect(onSend.mock.calls).toEqual([['So um I will be late. See you', false]]);
       expect(session.abort).toHaveBeenCalled();
       expect(card()).toBeNull();
@@ -343,13 +343,13 @@ describe('the text of a voice message while it is recorded', () => {
       Modes.a11y = true;
       try {
         const {session} = await withText();
-        const edit = button('Edit');
+        const edit = button('Edit')!;
         expect(edit).toBe(textElement().parentElement);
         expect(edit.tabIndex).toBe(0);
-        expect(document.getElementById(edit.getAttribute('aria-describedby'))).toBe(textElement());
+        expect(document.getElementById(edit.getAttribute('aria-describedby')!)).toBe(textElement());
         expect(isDisabled(edit)).toBe(false);
-        const controls = [...card().querySelectorAll<HTMLElement>('button, [role="button"]')];
-        expect(controls.indexOf(edit)).toBeLessThan(controls.indexOf(button('Send')));
+        const controls = [...card()!.querySelectorAll<HTMLElement>('button, [role="button"]')];
+        expect(controls.indexOf(edit)).toBeLessThan(controls.indexOf(button('Send')!));
         click(edit);
         expect(onEdit.mock.calls).toEqual([['So um I will be late. See you', false]]);
         expect(session.abort).toHaveBeenCalled();
@@ -366,9 +366,9 @@ describe('the text of a voice message while it is recorded', () => {
         const {session} = await start();
         ensure.resolve('ready');
         await session.options.plan;
-        expect(isDisabled(button('Edit'))).toBe(true);
+        expect(isDisabled(button('Edit')!)).toBe(true);
         session.callbacks.onUpdate('', 'hello');
-        expect(isDisabled(button('Edit'))).toBe(false);
+        expect(isDisabled(button('Edit')!)).toBe(false);
       } finally {
         Modes.a11y = false;
       }
@@ -379,7 +379,7 @@ describe('the text of a voice message while it is recorded', () => {
       expect(isShown(button('Send'))).toBe(true);
       session.callbacks.onUpdate('', '', undefined, true);
       expect(isShown(button('Send'))).toBe(false);
-      press(card().querySelector('[aria-label="Send"]'));
+      press(card()!.querySelector<HTMLElement>('[aria-label="Send"]')!);
       expect(onSend).not.toHaveBeenCalled();
       session.callbacks.onUpdate('', 'again');
       expect(isShown(button('Send'))).toBe(true);
@@ -387,7 +387,7 @@ describe('the text of a voice message while it is recorded', () => {
 
     test('Send with the focus on the card (which goes): it says so, for the focus to go to the composer', async() => {
       await withText();
-      const send = button('Send');
+      const send = button('Send')!;
       send.tabIndex = 0;
       send.focus();
       press(send);
@@ -396,9 +396,9 @@ describe('the text of a voice message while it is recorded', () => {
 
     test('without the a11y layer they are no tab stops; with it, native buttons', async() => {
       const first = await withText();
-      expect(button('Send').tagName).not.toBe('BUTTON');
-      expect(button('Send').hasAttribute('tabindex')).toBe(false);
-      expect(button('Send').getAttribute('role')).toBe('button');
+      expect(button('Send')!.tagName).not.toBe('BUTTON');
+      expect(button('Send')!.hasAttribute('tabindex')).toBe(false);
+      expect(button('Send')!.getAttribute('role')).toBe('button');
       expect(settings().tagName).not.toBe('BUTTON');
       expect(button('Edit')).toBeUndefined();
       first.liveText.close(true);
@@ -406,8 +406,8 @@ describe('the text of a voice message while it is recorded', () => {
       Modes.a11y = true;
       try {
         await withText();
-        expect(button('Send').tagName).toBe('BUTTON');
-        expect(button('Edit').tabIndex).toBe(0);
+        expect(button('Send')!.tagName).toBe('BUTTON');
+        expect(button('Edit')!.tabIndex).toBe(0);
         expect(settings().tagName).toBe('BUTTON');
         expect(pill().tagName).toBe('BUTTON');
       } finally {
@@ -515,10 +515,10 @@ describe('the text of a voice message while it is recorded', () => {
     test('a style acts on the final text; what is said meanwhile stays after it; Revert puts the text it was made of back', async() => {
       const {liveText, session} = await paused();
       const target = enhanceTarget();
-      const source = target.takeText();
+      const source = target.takeText!();
       expect(source).toEqual({_: 'textWithEntities', text: 'So um I will be late.', entities: []});
       target.setBusy(true, 'Enhancing…');
-      expect(card().querySelector('[role="status"]').textContent).toBe('Enhancing…');
+      expect(card()!.querySelector('[role="status"]')!.textContent).toBe('Enhancing…');
       expect(textElement().closest('[aria-busy="true"]')).not.toBeNull();
 
       liveText.resume();
@@ -527,7 +527,7 @@ describe('the text of a voice message while it is recorded', () => {
       target.getText();
       target.setBusy(false);
       await expect(target.applyText({_: 'textWithEntities', text: 'I\'ll be late.', entities: []}, 'enhance', source)).resolves.toBe(true);
-      expect(card().querySelector('[role="status"]').textContent).toBe('');
+      expect(card()!.querySelector('[role="status"]')!.textContent).toBe('');
       expect(cardText()).toBe('I\'ll be late. See you soon.');
       expect(isShown(enhanceControl())).toBe(false);
 
@@ -542,7 +542,7 @@ describe('the text of a voice message while it is recorded', () => {
     test('a style asked before the language was picked again has nothing to replace: refused, the text as it is', async() => {
       const {session} = await paused();
       const target = enhanceTarget();
-      const source = target.takeText();
+      const source = target.takeText!();
       target.setBusy(true, 'Enhancing…');
       session.callbacks.onUpdate('tak ya opozdayu.', '', undefined, true);
       target.setBusy(false);
@@ -553,7 +553,7 @@ describe('the text of a voice message while it is recorded', () => {
     test('a style takes the place of the text it was made of, whatever was asked for since and with no busy said', async() => {
       const {liveText, session} = await paused();
       const target = enhanceTarget();
-      const source = target.takeText();
+      const source = target.takeText!();
       liveText.resume();
       session.callbacks.onUpdate('see you soon.', '');
       target.getText();
@@ -566,7 +566,7 @@ describe('the text of a voice message while it is recorded', () => {
     test('a style of a text never given has nothing to replace: refused', async() => {
       await paused();
       const target = enhanceTarget();
-      target.takeText();
+      target.takeText!();
       const other: TextWithEntities = {_: 'textWithEntities', text: 'Something else.', entities: []};
       await expect(target.applyText({_: 'textWithEntities', text: 'x', entities: []}, 'enhance', other)).resolves.toBe(false);
       expect(cardText()).toBe('So um I will be late. See you');
@@ -600,7 +600,7 @@ describe('the text of a voice message while it is recorded', () => {
     test('"Detecting…", dim, until tinylid says which; then its name', async() => {
       const {session} = await startDetecting();
       expect(pill().getAttribute('aria-label')).toBe('Change Language, Detecting…');
-      session.callbacks.onLanguage('ru');
+      session.callbacks.onLanguage!('ru');
       expect(pill().getAttribute('aria-label')).toBe('Change Language, Russian');
     });
 
@@ -616,7 +616,7 @@ describe('the text of a voice message while it is recorded', () => {
       expect(session.options.fixedLanguage).toBeFalsy();
     });
 
-    const itemText = (item: HTMLElement) => item.querySelector('.btn-menu-item-text').textContent.trim();
+    const itemText = (item: HTMLElement) => item.querySelector('.btn-menu-item-text')!.textContent!.trim();
 
     async function pick(name: string) {
       press(pill());
@@ -624,7 +624,7 @@ describe('the text of a voice message while it is recorded', () => {
       await pause(0);
       const item = [...document.querySelectorAll<HTMLElement>('.btn-menu-item')].find((item) => itemText(item) === name);
       expect(item).toBeDefined();
-      press(item);
+      press(item!);
       await pause(0);
     }
 
@@ -663,19 +663,19 @@ describe('the text of a voice message while it is recorded', () => {
     test('a verdict of the recognizer a pick replaced, late: the pill keeps the picked language; while the pick is made ready, it keeps saying it too', async() => {
       const {session} = await startDetecting();
       vi.mocked(planChosenDictation).mockResolvedValue({engine: 'tinyasr', lang: 'ru', model: model as any, languages: ['ru']});
-      let ready: (result: string) => void;
+      let ready!: (result: string) => void;
       vi.mocked(ensureTinyAsrSessionModels).mockImplementationOnce(() => new Promise((resolve) => ready = resolve as typeof ready));
       await pick('Russian');
       await pause(0);
-      session.callbacks.onLanguage('en');
+      session.callbacks.onLanguage!('en');
       expect(pill().getAttribute('aria-label')).toBe('Change Language, Russian');
       ready('ready');
       await pause(0);
       await pause(0);
       expect(session.setLanguage).toHaveBeenCalledWith({modelId: 'en-ru-uk', languages: ['ru']});
-      session.callbacks.onLanguage('uk');
+      session.callbacks.onLanguage!('uk');
       expect(pill().getAttribute('aria-label')).toBe('Change Language, Russian');
-      session.callbacks.onLanguage('ru');
+      session.callbacks.onLanguage!('ru');
       expect(pill().getAttribute('aria-label')).toBe('Change Language, Russian');
       document.querySelectorAll('.btn-menu').forEach((menu) => menu.remove());
     });
@@ -704,7 +704,7 @@ describe('the text of a voice message while it is recorded', () => {
       await pause(0);
       expect(session.setLanguage).toHaveBeenCalledWith({modelId: 'en-ru-uk', languages: ['ru']});
       expect(status()).toBe('Listening…');
-      planned.options.onProgress(3 * MB, 30 * MB);
+      planned.options.onProgress!(3 * MB, 30 * MB);
       expect(status()).toBe('Listening…');
       planned.resolve('unavailable');
       await pause(0);
@@ -727,7 +727,7 @@ describe('the text of a voice message while it is recorded', () => {
       await pause(0);
       expect(card()).not.toBeNull();
       expect(session.abort).not.toHaveBeenCalled();
-      expect(picked.options.signal.aborted).toBe(false);
+      expect(picked.options.signal!.aborted).toBe(false);
       picked.resolve('ready');
       await pause(0);
       expect(session.setLanguage).toHaveBeenCalledWith({modelId: 'en-ru-uk', languages: ['ru']});
@@ -754,7 +754,7 @@ describe('the text of a voice message while it is recorded', () => {
     });
 
     test('a language picked while the capture still starts (the card up, nothing listening yet): it listens in it once it does', async() => {
-      let capture: () => void;
+      let capture!: () => void;
       vi.mocked(startTinyAsr).mockImplementationOnce((options, callbacks) => new Promise((resolve) => capture = () => {
         const session: Session = {options, callbacks, stop: vi.fn(), abort: vi.fn(), pause: vi.fn(), resume: vi.fn(), setLanguage: vi.fn()};
         sessions.push(session);
@@ -793,7 +793,7 @@ describe('the text of a voice message while it is recorded', () => {
     const {liveText, session} = await start();
     ensure.resolve('ready');
     session.callbacks.onUpdate('first part.', 'and');
-    session.callbacks.onBacklog();
+    session.callbacks.onBacklog!();
     expect(session.stop).toHaveBeenCalledTimes(1);
     expect(session.abort).not.toHaveBeenCalled();
     session.callbacks.onUpdate('and more.', '');
@@ -945,7 +945,7 @@ describe('the text of a voice message while it is recorded', () => {
     preferences.listeners.forEach((listener) => listener());
     expect(session.stop).not.toHaveBeenCalled();
     expect(session.abort).toHaveBeenCalled();
-    expect(ensure.options.signal.aborted).toBe(true);
+    expect(ensure.options.signal!.aborted).toBe(true);
     expect(availability.listeners.size).toBe(0);
     expect(card()).toBeNull();
   });
@@ -997,7 +997,7 @@ describe('the text of a voice message while it is recorded', () => {
     const liveText = new VoiceLiveText(options());
     liveText.pause();
     vi.mocked(startTinyAsr).mockImplementationOnce(async(options, callbacks) => {
-      expect(options.paused()).toBe(true);
+      expect(options.paused!()).toBe(true);
       const session: Session = {options, callbacks, stop: vi.fn(), abort: vi.fn(), pause: vi.fn(), resume: vi.fn(), setLanguage: vi.fn()};
       sessions.push(session);
       return session as any;
@@ -1011,9 +1011,9 @@ describe('the text of a voice message while it is recorded', () => {
   test('tapped paused, resumed before the session was there: it resumes', async() => {
     const liveText = new VoiceLiveText(options());
     liveText.pause();
-    let tapped: () => void;
+    let tapped!: () => void;
     vi.mocked(startTinyAsr).mockImplementationOnce((options, callbacks) => new Promise((resolve) => tapped = () => {
-      options.paused();
+      options.paused!();
       const session: Session = {options, callbacks, stop: vi.fn(), abort: vi.fn(), pause: vi.fn(), resume: vi.fn(), setLanguage: vi.fn()};
       sessions.push(session);
       resolve(session as any);
@@ -1087,7 +1087,7 @@ describe('the card leaving', () => {
     card.mount(container);
     card.setText('I will be late.');
     level.mockReturnValue(2);
-    let finish: () => void;
+    let finish!: () => void;
     const animate = vi.fn(() => ({finished: new Promise<void>((resolve) => finish = resolve)}));
     (card.element as any).animate = animate;
     (card.element as any).getAnimations = (): Animation[] => [];

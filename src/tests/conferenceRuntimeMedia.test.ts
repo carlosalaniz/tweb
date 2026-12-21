@@ -356,7 +356,7 @@ describe('GroupCallInstance runtime media transactions', () => {
       const presentation = {
         joinAccepted: true,
         acceptedCallInput: PRESENTATION_CALL,
-        streamManager: {inputStream: undefined as MediaStream},
+        streamManager: {inputStream: undefined as MediaStream | undefined},
         connection: new EventTarget(),
         createPeerConnection: vi.fn(() => presentation.connection),
         createDescription: vi.fn(),
@@ -441,7 +441,7 @@ describe('GroupCallInstance runtime media transactions', () => {
     mediaMocks.getScreenStream.mockResolvedValue(makeStream(track));
     const presentation = {
       joinAccepted: false,
-      streamManager: {inputStream: undefined as MediaStream},
+      streamManager: {inputStream: undefined as MediaStream | undefined},
       connection: new EventTarget(),
       createPeerConnection: vi.fn(() => presentation.connection),
       createDescription: vi.fn(),
@@ -825,7 +825,7 @@ describe('GroupCallInstance runtime media transactions', () => {
     expect(managers.appGroupCallsManager.leaveGroupCallPresentation).toHaveBeenCalledTimes(2);
     expect(managers.appGroupCallsManager.leaveGroupCallPresentation).toHaveBeenCalledWith(PRESENTATION_CALL);
     expect(presentation.closeConnectionAndStream).toHaveBeenCalledTimes(1);
-    expect(instance.connections.main.closeConnectionAndStream).toHaveBeenCalledTimes(1);
+    expect(instance.connections.main!.closeConnectionAndStream).toHaveBeenCalledTimes(1);
   });
 
   it('keeps unmute capture disabled until the participant RPC succeeds', async() => {
@@ -1372,7 +1372,7 @@ describe('GroupCallInstance runtime media transactions', () => {
     const replaceB = vi.fn(async() => {
       throw replacementError;
     });
-    (instance.connections.main.connection as any).getSenders = () => [
+    (instance.connections.main!.connection as any).getSenders = () => [
       {track: oldTrack, replaceTrack: replaceA},
       {track: oldTrack, replaceTrack: replaceB}
     ];

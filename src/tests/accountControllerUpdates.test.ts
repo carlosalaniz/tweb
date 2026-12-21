@@ -24,7 +24,7 @@ const storage = vi.hoisted(() => {
         else values[key] = structuredClone(value);
       });
     }),
-    clearsOf: async(): Promise<number> => undefined
+    clearsOf: async(): Promise<number | undefined> => undefined
   };
 });
 
@@ -90,7 +90,7 @@ describe('AccountController.update', () => {
 
   test('whenUpdated settles once what was asked for is written', async() => {
     AccountController.update(3, {dcId: 1});
-    AccountController.update(3, (data) => ({date: data.dcId + 10}));
+    AccountController.update(3, (data) => ({date: data.dcId! + 10}));
     await AccountController.whenUpdated(3);
     expect(storage.values.account3).toMatchObject({dcId: 1, date: 11});
   });

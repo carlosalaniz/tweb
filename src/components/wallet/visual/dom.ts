@@ -23,9 +23,9 @@ export function layoutWidth(el: Element): number {
   return parseFloat((el.ownerDocument.defaultView || getAppWindow()).getComputedStyle(el).width) || 0;
 }
 
-let filterHost: SVGSVGElement = null;
+let filterHost: SVGSVGElement | null = null;
 let filterSeed = 0;
-let unfollowWindow: () => void;
+let unfollowWindow: (() => void) | undefined;
 
 function svgElement<K extends keyof SVGElementTagNameMap>(name: K): SVGElementTagNameMap[K] {
   return getOverlayRoot().ownerDocument.createElementNS(SVG_NS, name);
@@ -47,7 +47,7 @@ function addFilter(filter: SVGFilterElement, prefix: string) {
 }
 
 export function removeFilter(filter: SVGFilterElement) {
-  if(filter.parentNode !== filterHost) return;
+  if(!filterHost || filter.parentNode !== filterHost) return;
   filter.remove();
   if(!filterHost.childElementCount) {
     filterHost.remove();

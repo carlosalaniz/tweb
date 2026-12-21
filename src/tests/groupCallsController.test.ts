@@ -247,7 +247,7 @@ describe('GroupCallsController.joinConference — InputGroupCall type guard', ()
   });
 
   it('waits for update processing before publishing the initial chain tip', async() => {
-    let finishProcessing: () => void;
+    let finishProcessing!: () => void;
     const processing = new Promise<void>((resolve) => {
       finishProcessing = resolve;
     });
@@ -737,7 +737,7 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
       const {controller} = makeController();
       const {instance, main} = makeLegacyInstance();
       controller.setCurrentGroupCall(instance);
-      let dispatchedAtSwap: unknown[];
+      let dispatchedAtSwap: unknown[] | undefined;
       instance.createConnectionInstance.mockImplementationOnce(function(this: any, {options}: any) {
         const connectionInstance = makeConnectionInstance(4000);
         connectionInstance.options = options;
@@ -850,7 +850,7 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
       expect(instance.inviteHash).toBeUndefined();
 
       instance.participant = {pFlags: {muted: true}};
-      await controller.rejoinWithInviteHash(instance, undefined);
+      await controller.rejoinWithInviteHash(instance, undefined as unknown as string);
       expect(created).toHaveLength(0);
 
       await controller.rejoinWithInviteHash(instance, 'speaker');
@@ -939,7 +939,7 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
           options: {type: 'main', joinAs: joining.joinAsPeerId},
           closeConnectionAndStream: vi.fn()
         } as any;
-        options.beforeNegotiation();
+        options.beforeNegotiation!();
         await negotiated;
         onNegotiated?.(joining, internals);
       });
@@ -948,7 +948,7 @@ describe('GroupCallsController — legacy rejoin and join-as', () => {
       const account = {accountNumber: 1, managers: lastManagers, myId: (1).toPeerId()};
       const joining = internals.joinGroupCallInternal(99 as ChatId, INPUT.id, {stop: vi.fn()}, true, false, account, undefined, inviteHash);
       await flush();
-      const instance = controller.groupCall;
+      const instance = controller.groupCall!;
       expect(instance).toBeInstanceOf(GroupCallInstance);
       return {controller, negotiated, reconnect, rejoin, joining, instance};
     }

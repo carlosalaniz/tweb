@@ -34,7 +34,7 @@ export type NearBands = ReturnType<typeof watchNearBands>;
 export default function watchNearBands(container: HTMLElement, onChange: () => void) {
   const sentinels: HTMLElement[] = [];
   const near = new Set<number>([0]);
-  let observer: AppWindowIntersectionObserver, root: Element, height = 0;
+  let observer: AppWindowIntersectionObserver | undefined, root: Element | null | undefined, height = 0;
   // * where there is no IntersectionObserver (jsdom) a box is one band, as tall as it is
   const observes = typeof(IntersectionObserver) !== 'undefined';
 
@@ -73,7 +73,7 @@ export default function watchNearBands(container: HTMLElement, onChange: () => v
       // * the observer's root is the scrollable the box is in, once it is in one, and the one it is in now: one that is
       // * not the box's never sees it
       if(!container.isConnected) return;
-      const scrollable = container.parentElement.closest('.scrollable');
+      const scrollable = container.parentElement?.closest('.scrollable') ?? null;
       if(observer && root !== scrollable) clear();
       if(!observer) {
         root = scrollable;
@@ -84,6 +84,7 @@ export default function watchNearBands(container: HTMLElement, onChange: () => v
       while(sentinels.length > count) {
         const index = sentinels.length - 1;
         const sentinel = sentinels.pop();
+        if(!sentinel) break;
         observer.unobserve(sentinel);
         sentinel.remove();
         changed = near.delete(index) || changed;

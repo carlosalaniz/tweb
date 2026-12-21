@@ -52,7 +52,7 @@ export default function createSourceFloatings(duration: number) {
     reveal() {
       if(!hidden.size) return;
       const elements = Array.from(hidden).filter((el) => {
-        const count = holders.get(el) - 1;
+        const count = (holders.get(el) || 1) - 1;
         if(count) holders.set(el, count);
         else holders.delete(el);
         return !count;

@@ -15,7 +15,7 @@ const fake = vi.hoisted(() => {
       myId: 1,
       addEventListener: (name: string, callback: (value: any) => void) => {
         if(!listeners.has(name)) listeners.set(name, new Set());
-        listeners.get(name).add(callback);
+        listeners.get(name)!.add(callback);
       },
       removeEventListener: (name: string, callback: (value: any) => void) => listeners.get(name)?.delete(callback),
       dispatchEvent: (name: string, value: any) => listeners.get(name)?.forEach((callback) => callback(value)),
@@ -51,7 +51,7 @@ const fake = vi.hoisted(() => {
     connected: vi.fn(),
     disconnect: vi.fn(async(_status: unknown, _sessions: unknown[]) => {}),
     connect: undefined as any,
-    popup: undefined as {props?: any, closed: boolean, hide: () => void}
+    popup: undefined as {props?: any, closed: boolean, hide: () => void} | undefined
   };
 });
 
@@ -85,7 +85,7 @@ vi.mock('@components/wallet/tonConnect/parts', () => ({
   TonConnectAppIcon: (): null => null,
   TonConnectText: (props: any) => props.children,
   PopupCloser: (props: {register: (hide: () => void) => void}): null => {
-    const popup = fake.popup;
+    const popup = fake.popup!;
     props.register(() => popup.hide());
     return null;
   }
@@ -118,14 +118,14 @@ vi.mock('@components/wallet/format', () => ({
 vi.mock('@components/popups/indexTsx', async() => {
   const {render} = await import('solid-js/web');
   const PopupElement = (props: any) => {
-    fake.popup.props = props;
+    fake.popup!.props = props;
     return <div>{props.children}</div>;
   };
   const Plain = (props: any) => <div>{props.children}</div>;
   PopupElement.Header = PopupElement.Scrollable = PopupElement.Body = PopupElement.Footer = Plain;
   PopupElement.CloseButton = (): null => null;
   PopupElement.FooterButton = (props: any) => {
-    const popup = fake.popup;
+    const popup = fake.popup!;
     return (
       <button
         data-lang-key={props.langKey}
@@ -147,7 +147,7 @@ vi.mock('@components/popups/indexTsx', async() => {
     createPopup: (factory: () => any) => {
       const container = document.createElement('div');
       document.body.append(container);
-      const popup: typeof fake.popup = {
+      const popup: NonNullable<typeof fake.popup> = {
         closed: false,
         hide: () => {
           if(popup.closed) return;
@@ -170,7 +170,7 @@ import * as controller from '@components/wallet/tonConnect';
 const unsettled: (() => void)[] = [];
 
 function deferred<T = void>() {
-  let resolve: (value: T) => void, reject: (err: any) => void;
+  let resolve!: (value: T) => void, reject!: (err: any) => void;
   const promise = new Promise<T>((_resolve, _reject) => {
     resolve = _resolve;
     reject = _reject;
@@ -237,21 +237,21 @@ describe('TON Connect request sheet', () => {
     await tick();
     expect(signButton()).toBeTruthy();
 
-    signButton().click();
+    signButton()!.click();
     await tick();
     expect(fake.lib.answerTonConnectRequest).toHaveBeenCalledTimes(1);
-    expect(document.querySelector<HTMLButtonElement>('button[data-lang-key="WalletDecline"]').disabled).toBe(true);
+    expect(document.querySelector<HTMLButtonElement>('button[data-lang-key="WalletDecline"]')!.disabled).toBe(true);
 
     await arrive(4, fake.NOW + 300);
     await tick(15e3);
     expect(fake.toasts).not.toContain('Wallet.Request.Expired');
-    expect(fake.popup.closed).toBe(false);
+    expect(fake.popup!.closed).toBe(false);
     expect(lookedUp()).toEqual([3]);
 
     answer.resolve({approved: true});
     await tick();
     expect(fake.toasts).toEqual(['Wallet.Sign.Done']);
-    expect(fake.popup.closed).toBe(true);
+    expect(fake.popup!.closed).toBe(true);
     expect(lookedUp()).toEqual([3, 4]);
   });
 
@@ -261,14 +261,14 @@ describe('TON Connect request sheet', () => {
     fake.lib.answerTonConnectRequest.mockReturnValue(answer.promise);
     controller.openTonConnectRequestMessage('77', 3, fake.NOW + 10);
     await tick();
-    signButton().click();
+    signButton()!.click();
     await tick(15e3);
-    expect(fake.popup.closed).toBe(false);
+    expect(fake.popup!.closed).toBe(false);
 
     answer.reject(new Error('network'));
     await tick();
     expect(fake.toasts).toEqual(['failure:unavailable', 'Wallet.Request.Expired']);
-    expect(fake.popup.closed).toBe(true);
+    expect(fake.popup!.closed).toBe(true);
   });
 
   it('holds the tab while an answer goes after its sheet was closed', async() => {
@@ -277,9 +277,9 @@ describe('TON Connect request sheet', () => {
     fake.lib.answerTonConnectRequest.mockReturnValue(answer.promise);
     controller.openTonConnectRequestMessage('77', 3, fake.NOW + 300);
     await tick();
-    signButton().click();
+    signButton()!.click();
     await tick();
-    fake.popup.hide();
+    fake.popup!.hide();
     await arrive(4, fake.NOW + 300);
     await tick();
     expect(lookedUp()).toEqual([3]);
@@ -378,7 +378,7 @@ describe('TON Connect sessions the server is closing', () => {
     await tick();
     expect(fake.disconnect).not.toHaveBeenCalled();
 
-    fake.popup.hide();
+    fake.popup!.hide();
     await tick();
     expect(fake.disconnect).toHaveBeenCalledTimes(1);
     expect(fake.disconnect.mock.calls[0][1]).toEqual([fake.session]);
@@ -392,7 +392,7 @@ describe('TON Connect sessions the server is closing', () => {
     controller.openTonConnectRequestMessage('77', 3, fake.NOW + 300);
     await tick();
     closeAsked();
-    fake.popup.hide();
+    fake.popup!.hide();
     await tick();
     expect(fake.walletSession.vault.unlockSilently).toHaveBeenCalled();
     expect(fake.disconnect).not.toHaveBeenCalled();
@@ -414,10 +414,10 @@ describe('TON Connect request times', () => {
     expect(signButton()).toBeTruthy();
 
     await tick(59e3);
-    expect(fake.popup.closed).toBe(false);
+    expect(fake.popup!.closed).toBe(false);
     await tick(2e3);
     expect(fake.toasts).toEqual(['Wallet.Request.Expired']);
-    expect(fake.popup.closed).toBe(true);
+    expect(fake.popup!.closed).toBe(true);
   });
 
   it('reads them by the server\'s clock, not a device\'s that runs behind', async() => {
@@ -439,7 +439,7 @@ describe('TON Connect request times', () => {
     await tick();
     await arrive(4, fake.NOW + 60);
     await tick(61e3);
-    fake.popup.hide();
+    fake.popup!.hide();
     await tick();
     expect(lookedUp()).toEqual([3]);
   });

@@ -272,17 +272,26 @@ export default class StreamManager {
       const trackIdx = tracks.findIndex((track) => track.kind === mediaTrackType);
       const track = trackIdx !== -1 ? tracks.splice(trackIdx, 1)[0] : undefined;
 
-      let {transceiver} = entry;
+      let transceiver: RTCRtpTransceiver | undefined = entry.transceiver;
       let newlyCreated = false;
-      let standIn: ReturnType<StreamManager['createStandInTrack']>;
+      let standIn: ReturnType<StreamManager['createStandInTrack']> | undefined;
       let sender: RTCRtpSender;
       try {
         if(!transceiver) {
-          if(ANSWER_SERVER_OFFERS && !track) {
-            standIn = this.createStandInTrack(mediaTrackType);
+          let initialTrack: MediaStreamTrack | undefined;
+          if(ANSWER_SERVER_OFFERS) {
+            if(track) {
+              initialTrack = track;
+            } else {
+              standIn = this.createStandInTrack(mediaTrackType);
+              initialTrack = standIn.track;
+            }
           }
 
-          transceiver = entry.createTransceiver(conference.connection, transceiverInit, ANSWER_SERVER_OFFERS ? track || standIn.track : undefined);
+          transceiver = entry.createTransceiver(conference.connection, transceiverInit, initialTrack);
+          if(!transceiver) {
+            throw new Error('Failed to create transceiver');
+          }
           newlyCreated = true;
         }
 
@@ -312,7 +321,7 @@ export default class StreamManager {
       const previousTrack = sender.track;
       let replacement: Promise<void>;
       try {
-        replacement = replaceTrackUntilClosed(conference.connection, sender, track);
+        replacement = replaceTrackUntilClosed(conference.connection, sender, track ?? null);
       } catch(err) {
         replacement = Promise.reject(err);
       }

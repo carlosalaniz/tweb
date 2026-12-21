@@ -107,7 +107,7 @@ describe('the media of a scheduled message', () => {
       },
       timeManager: {getServerTimeOffset: () => 0, getServerTime: () => 0},
       setMessageUnreadByDialog: vi.fn(),
-      setMessageToStorage: (storage: MessagesStorage, message: Message.message) => storage.set(message.mid, message),
+      setMessageToStorage: (storage: MessagesStorage, message: Message.message) => storage.set(message.mid!, message),
       scheduledMessagesStorage: {}
     });
 
@@ -141,7 +141,7 @@ describe('the media of a scheduled message', () => {
   it('is not brought back by a late answer once sent or deleted, or once the cache is cleared', async() => {
     for(const goAway of ['delete', 'clear'] as const) {
       const {manager, scheduled, invokeApiSingle} = setup();
-      let answer: () => void;
+      let answer!: () => void;
       invokeApiSingle.mockImplementationOnce(() => new Promise((resolve) => answer = () => resolve({
         _: 'messages.messages', messages: [message(photo('scheduled', [4, 5, 6]))], chats: [], users: [], topics: []
       })));
@@ -160,7 +160,7 @@ describe('the media of a scheduled message', () => {
 
   it('keeps an edit saved while the request is on its way, newer than the answer', async() => {
     const {manager, photos, scheduled, invokeApiSingle} = setup();
-    let answer: () => void;
+    let answer!: () => void;
     invokeApiSingle.mockImplementationOnce(() => new Promise((resolve) => answer = () => resolve({
       _: 'messages.messages', messages: [message(photo('scheduled', [4, 5, 6]))], chats: [], users: [], topics: []
     })));
@@ -191,7 +191,7 @@ describe('the media of a scheduled message', () => {
     (manager as any).handleReleasingMessage(scheduled.get(ID), scheduled);
 
     expect(references.getContexts([1, 2, 3])[0]).toBeUndefined();
-    expect([...references.getContexts([9, 9, 9])[0]]).toEqual([{type: 'message', peerId: PEER_ID, messageId: ID}]);
+    expect([...references.getContexts([9, 9, 9])[0]!]).toEqual([{type: 'message', peerId: PEER_ID, messageId: ID}]);
   });
 });
 
@@ -284,7 +284,7 @@ describe('scheduled send failures and cancellations', () => {
       storageKey: storage.key,
       pFlags: {out: true, is_outgoing: true},
       ...fields
-    } as any as Message.message;
+    } as any as Message.message & {mid: number};
     manager.setMessageToStorage(storage, message);
     (manager as any).pendingByRandomId[randomId] = {peerId, tempId, storage};
     return message;

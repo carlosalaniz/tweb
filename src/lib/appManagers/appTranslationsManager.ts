@@ -35,7 +35,7 @@ export default class AppTranslationsManager extends AppManager {
   private summaries: {
     [peerId: PeerId]: {
       [mid: number]: {
-        [lang: string]: MaybeDeferredPromise<TextWithEntities>
+        [lang: string]: MaybePromise<TextWithEntities>
       }
     }
   } = {};
@@ -160,11 +160,12 @@ export default class AppTranslationsManager extends AppManager {
   }
 
   private evictMessageTranslation<K, T>(
-    map: Map<K, MaybeDeferredPromise<T>>,
+    map: Map<K, MaybeDeferredPromise<T>> | undefined,
     key: K,
     onEvict?: (value: T) => void
   ) {
-    const value = map?.get(key);
+    if(!map) return;
+    const value = map.get(key);
     if(value === undefined) return;
 
     map.delete(key);
@@ -333,9 +334,13 @@ export default class AppTranslationsManager extends AppManager {
     }
 
     const map = batch.messages.get(peerId);
+    if(!map) {
+      return;
+    }
+
     const promise = this.batchTranslation<number>(lang, map, (mids) => ({
       peer: this.appPeersManager.getInputPeerById(peerId),
-      id: mids.map((mid) => getServerMessageId(mid))
+      id: mids.map((mid) => getServerMessageId(mid) ?? 0)
     }));
     promise && batch.messagesPromises.set(peerId, promise);
     const release = () => {
@@ -372,10 +377,14 @@ export default class AppTranslationsManager extends AppManager {
     }
 
     const map = batch.messages.get(peerId);
+    if(!map) {
+      return;
+    }
+
     const promise = this.batchValues(map, async(mids) => {
       const result: MessagesTranslatedRichMessage = await this.apiManager.invokeApi('messages.translateRichMessage', {
         peer: this.appPeersManager.getInputPeerById(peerId),
-        id: mids.map((mid) => getServerMessageId(mid)),
+        id: mids.map((mid) => getServerMessageId(mid) ?? 0),
         to_lang: lang
       });
       return result.result;
@@ -416,7 +425,7 @@ export default class AppTranslationsManager extends AppManager {
     mid: number
   } | {
     text: TextWithEntities
-  }) & {lang: string, onlyCache?: boolean}): MaybeDeferredPromise<TextWithEntities> {
+  }) & {lang: string, onlyCache?: boolean}): MaybePromise<TextWithEntities> | undefined {
     const isMessage = 'peerId' in options;
     if(isMessage) {
       const cutoff = this.getChannelCutoffResult(options.peerId, options.mid, options.onlyCache);
@@ -478,7 +487,7 @@ export default class AppTranslationsManager extends AppManager {
     mid: number,
     lang: string,
     onlyCache?: boolean
-  }): MaybeDeferredPromise<RichMessage> {
+  }): MaybePromise<RichMessage> | undefined {
     const cutoff = this.getChannelCutoffResult(options.peerId, options.mid, options.onlyCache);
     if(cutoff.unavailable) return cutoff.result;
 
@@ -537,7 +546,7 @@ export default class AppTranslationsManager extends AppManager {
   public async translateTexts(items: {text: TextWithEntities, peerId?: PeerId, mid?: number}[], lang: string) {
     const batch = this.getTextBatch(lang);
     const known = items.map(({text, peerId, mid}) => {
-      return peerId && this.saysAsSent(peerId, mid, text) ? batch.messages.get(peerId)?.get(mid) : undefined;
+      return peerId && mid !== undefined && this.saysAsSent(peerId, mid, text) ? batch.messages.get(peerId)?.get(mid) : undefined;
     });
     const asked = items.filter((_, idx) => !known[idx]);
     const got = asked.length ? await this.invokeTranslateText(
@@ -547,9 +556,10 @@ export default class AppTranslationsManager extends AppManager {
     ) : [];
 
     let index = 0;
-    return Promise.all(items.map((item, idx): MaybePromise<TextWithEntities> => {
-      if(known[idx]) {
-        return Promise.resolve(known[idx]).catch((): TextWithEntities => undefined);
+    return Promise.all(items.map((item, idx): MaybePromise<TextWithEntities | undefined> => {
+      const knownItem = known[idx];
+      if(knownItem) {
+        return Promise.resolve(knownItem).catch((): TextWithEntities | undefined => undefined);
       }
 
       const text = got[index++];
@@ -558,7 +568,7 @@ export default class AppTranslationsManager extends AppManager {
       }
 
       const value = this.processTextWithEntities(text);
-      if(item.peerId) {
+      if(item.peerId && item.mid !== undefined) {
         this.keepMessageTranslation(item.peerId, item.mid, lang, item.text, value);
       }
 
@@ -587,7 +597,7 @@ export default class AppTranslationsManager extends AppManager {
   private saysAsSent(peerId: PeerId, mid: number, source: TextWithEntities) {
     const message = this.appMessagesManager.getMessageByPeer(peerId, mid);
     const asSent = (text: TextWithEntities) => JSON.stringify(this.getInputTextWithEntities(text));
-    return message?._ === 'message' && asSent({_: 'textWithEntities', text: message.message, entities: message.entities}) === asSent(source);
+    return message?._ === 'message' && asSent({_: 'textWithEntities', text: message.message, entities: message.entities || []}) === asSent(source);
   }
 
   public togglePeerTranslations(peerId: PeerId, disabled: boolean) {
@@ -609,9 +619,10 @@ export default class AppTranslationsManager extends AppManager {
     peerId: PeerId,
     mid: number,
     lang?: string
-  }) {
-    const cutoff = this.getChannelCutoffResult(peerId, mid);
-    if(cutoff.unavailable) return cutoff.result;
+  }): MaybePromise<TextWithEntities> {
+    if(this.appMessagesManager.isMessageIdUnavailableByChannelCutoff(peerId, mid)) {
+      return Promise.reject(makeError('MESSAGE_ID_INVALID'));
+    }
 
     if(
       this.appMessagesManager.isEphemeralMessageId(mid) ||
@@ -620,29 +631,32 @@ export default class AppTranslationsManager extends AppManager {
       return Promise.reject(makeError('UNKNOWN'));
     }
 
-    let promise = ((this.summaries[peerId] ??= {})[mid] ??= {})[lang];
-    if(promise) {
-      return promise;
+    const cacheLang = lang ?? '';
+    const messageSummaries = (this.summaries[peerId] ??= {})[mid] ??= {};
+    const cached = messageSummaries[cacheLang];
+    if(cached) {
+      return cached;
     }
 
-    this.summaries[peerId][mid][lang] = promise = this.apiManager.invokeApi('messages.summarizeText', {
+    const promise = this.apiManager.invokeApi('messages.summarizeText', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      id: getServerMessageId(mid),
+      id: getServerMessageId(mid) ?? 0,
       to_lang: lang
     });
+    messageSummaries[cacheLang] = promise;
 
     promise.then(
       (textWithEntities) => {
-        if(this.summaries[peerId]?.[mid]?.[lang] === promise) {
-          this.summaries[peerId][mid][lang] = textWithEntities;
+        if(this.summaries[peerId]?.[mid]?.[cacheLang] === promise) {
+          this.summaries[peerId][mid][cacheLang] = textWithEntities;
         }
       },
       () => {
-        if(this.summaries[peerId]?.[mid]?.[lang] === promise) {
+        if(this.summaries[peerId]?.[mid]?.[cacheLang] === promise) {
           const peerSummaries = this.summaries[peerId];
-          const messageSummaries = peerSummaries[mid];
-          delete messageSummaries[lang];
-          if(!Object.keys(messageSummaries).length) delete peerSummaries[mid];
+          const currentMessageSummaries = peerSummaries[mid];
+          delete currentMessageSummaries[cacheLang];
+          if(!Object.keys(currentMessageSummaries).length) delete peerSummaries[mid];
           if(!Object.keys(peerSummaries).length) delete this.summaries[peerId];
         }
       }

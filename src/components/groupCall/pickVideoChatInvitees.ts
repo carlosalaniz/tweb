@@ -150,11 +150,11 @@ export default async function pickVideoChatInvitees(options: {
   let confirming = false;
 
   return new Promise<void>((resolve) => {
-    const isMember = (peerId: PeerId) => popup.selector.participants.has(peerId);
+    const isMember = (peerId: PeerId) => !!popup.selector?.participants.has(peerId);
 
     const onConfirm = async() => {
       if(confirming) return;
-      const picked = popup.selector.getSelected() as PeerId[];
+      const picked = (popup.selector?.getSelected() ?? []) as PeerId[];
       const nonMembers = picked.filter((peerId) => !isMember(peerId));
       confirming = true;
       const confirmed = await confirmAddingNonMembers({

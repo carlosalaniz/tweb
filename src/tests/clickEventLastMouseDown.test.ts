@@ -20,7 +20,7 @@ describe('the last pressed element', () => {
   });
 
   it('is not kept alive once it leaves the DOM, nor the tree it was removed with', async() => {
-    let tree = document.createElement('div');
+    let tree: HTMLDivElement | undefined = document.createElement('div');
     document.body.append(tree);
     press(tree.appendChild(document.createElement('span')));
     const ref = new WeakRef(tree);

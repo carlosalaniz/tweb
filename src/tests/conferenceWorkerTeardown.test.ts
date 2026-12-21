@@ -207,7 +207,7 @@ describe('EncryptWorkerHost.createKey', () => {
   });
 });
 
-async function loadWorker(modules: {keys: unknown, call: unknown, crypto?: Record<string, unknown>}) {
+async function loadWorker(modules: {keys: Record<string, unknown>, call: Record<string, unknown>, crypto?: Record<string, unknown>}) {
   vi.resetModules();
   vi.doMock('@lib/calls/e2e/keys', () => modules.keys);
   vi.doMock('@lib/calls/e2e/call', () => modules.call);

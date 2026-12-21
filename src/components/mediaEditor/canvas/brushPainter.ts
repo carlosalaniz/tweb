@@ -14,12 +14,12 @@ export type BrushDrawnLine = {
 
 type BrushPainterOptions = {
   targetCanvas: HTMLCanvasElement;
-  imageCanvas: HTMLCanvasElement;
+  imageCanvas?: HTMLCanvasElement;
   blurAmount?: number;
 };
 
 export default class BrushPainter {
-  private imageCanvas: HTMLCanvasElement;
+  private imageCanvas?: HTMLCanvasElement;
   private cacheCanvas: HTMLCanvasElement;
   private blurredImageCanvas: HTMLCanvasElement;
   private blurredLineCanvas: HTMLCanvasElement;
@@ -37,7 +37,7 @@ export default class BrushPainter {
   static defaultBlurAmount = 10;
 
   constructor({targetCanvas, imageCanvas, blurAmount = BrushPainter.defaultBlurAmount}: BrushPainterOptions) {
-    this.targetCtx = targetCanvas.getContext('2d');
+    this.targetCtx = targetCanvas.getContext('2d')!;
     this.imageCanvas = imageCanvas;
     this.blurAmount = blurAmount;
 
@@ -56,9 +56,9 @@ export default class BrushPainter {
       this.blurredLineCanvas.height =
         targetCanvas.height;
 
-    this.cacheCtx = this.cacheCanvas.getContext('2d');
-    this.blurredImageCtx = this.blurredImageCanvas.getContext('2d');
-    this.blurredLineCtx = this.blurredLineCanvas.getContext('2d');
+    this.cacheCtx = this.cacheCanvas.getContext('2d')!;
+    this.blurredImageCtx = this.blurredImageCanvas.getContext('2d')!;
+    this.blurredLineCtx = this.blurredLineCanvas.getContext('2d')!;
   }
 
   previewLine(line: BrushDrawnLine, shouldFinish = false) {
@@ -80,7 +80,9 @@ export default class BrushPainter {
   updateBlurredImage() {
     this.blurredImageCtx.clearRect(0, 0, this.width, this.height);
     this.blurredImageCtx.filter = `blur(${this.blurAmount}px)`;
-    this.blurredImageCtx.drawImage(this.imageCanvas, 0, 0, this.width, this.height);
+    if(this.imageCanvas) {
+      this.blurredImageCtx.drawImage(this.imageCanvas, 0, 0, this.width, this.height);
+    }
 
     this.blurredImageCtx.drawImage(this.cacheCanvas, 0, 0);
   }

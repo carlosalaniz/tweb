@@ -45,12 +45,12 @@ test('a GIF\'s menu sends with a caption and schedules in the chat on screen whe
   const buttons = await openContextMenu(gif);
   const press = (text: string) => {
     const button = buttons.find((button) => button.text === text);
-    expect(button.verify()).toBe(true);
-    button.onClick();
+    expect(button?.verify?.()).toBe(true);
+    button!.onClick();
   };
 
   press('Chat.Send.WithCaption');
-  expect(mocks.showNewMediaPopup.mock.lastCall[0]).toBe(mom.chat);
+  expect(mocks.showNewMediaPopup.mock.lastCall?.[0]).toBe(mom.chat);
 
   press('Chat.Send.ScheduledMessage');
   expect(mom.scheduleSending).toHaveBeenCalledOnce();
@@ -65,7 +65,7 @@ test('a sticker scheduled from its menu: the send after the picked time carries 
   gif.classList.add('gif');
   gif.dataset.docId = '5';
   const buttons = await openContextMenu(gif);
-  buttons.find((button) => button.text === 'Chat.Send.ScheduledMessage').onClick();
+  buttons.find((button) => button.text === 'Chat.Send.ScheduledMessage')!.onClick();
   expect(chatInput.handOffForQuickSend).toHaveBeenCalledOnce();
   expect(chatInput.scheduleSending.mock.lastCall[3]).toBe(3);
   chatInput.scheduleSending.mock.lastCall[0]();
@@ -80,6 +80,6 @@ test('a sticker scheduled from its menu while the dictation finishes waits: no s
   gif.classList.add('gif');
   gif.dataset.docId = '5';
   const buttons = await openContextMenu(gif);
-  buttons.find((button) => button.text === 'Chat.Send.ScheduledMessage').onClick();
+  buttons.find((button) => button.text === 'Chat.Send.ScheduledMessage')!.onClick();
   expect(chatInput.scheduleSending).not.toHaveBeenCalled();
 });

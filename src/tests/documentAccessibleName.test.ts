@@ -26,7 +26,7 @@ beforeAll(async() => {
 async function nameOf(doc: Omit<Partial<MyDocument>, 'mime_type'> & {mime_type: string}) {
   const element = await wrapDocument(fileInMessage(doc));
   document.body.append(element);
-  return element.querySelector('.document-ico').getAttribute('aria-label');
+  return element.querySelector('.document-ico')!.getAttribute('aria-label');
 }
 
 describe('the button of a file in a message', () => {

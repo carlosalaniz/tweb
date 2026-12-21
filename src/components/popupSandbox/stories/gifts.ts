@@ -9,7 +9,7 @@ import type {SavedStarGift, StarGift} from '@layer';
 async function openFreeTransfer(ctx: PopupStoryContext) {
   const {default: transferStarGift} = await import('@components/popups/transferStarGift');
   const gift = ctx.uniqueGift();
-  const saved: SavedStarGift = {...gift.saved, transfer_stars: undefined, can_transfer_at: undefined};
+  const saved: SavedStarGift | undefined = gift.saved && {...gift.saved, transfer_stars: undefined, can_transfer_at: undefined};
   void transferStarGift({...gift, saved}, ctx.peer('private'));
 }
 
@@ -43,9 +43,9 @@ defineStories('Star gifts', [
     managers: (ctx) => ({
       appGiftsManager: {getSavedGiftBySlug: () => {
         const {saved} = ctx.uniqueGift();
-        const msgId = saved.msg_id + 100;
+        const msgId = (saved?.msg_id ?? 0) + 100;
         return {
-          saved: {...saved, msg_id: msgId, pFlags: {...saved.pFlags, pinned_to_top: true}},
+          saved: saved && {...saved, msg_id: msgId, pFlags: {...saved.pFlags, pinned_to_top: true}},
           input: {_: 'inputSavedStarGiftUser', msg_id: msgId}
         };
       }}
@@ -122,7 +122,7 @@ defineStories('Star gifts', [
         },
         noShowIfStars: true,
         purpose: 'stargift',
-        expectedPrice: {amount: gift.resellPriceStars, currency: STARS_CURRENCY}
+        expectedPrice: {amount: gift.resellPriceStars ?? 0, currency: STARS_CURRENCY}
       });
     }
   },

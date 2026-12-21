@@ -42,7 +42,7 @@ describe('language direction', () => {
     }
 
     for(const code of ['en', 'ru', 'pt-br', 'uz', 'farsi', '', undefined]) {
-      expect(isRTLLangCode(code)).toBe(false);
+      expect(isRTLLangCode(code as string)).toBe(false);
     }
   });
 
@@ -115,17 +115,17 @@ describe('language direction', () => {
     const joined = I18n.i18n('Loading');
     document.body.append(untranslated, translated, joined);
 
-    expect(isolateOf(untranslated).textContent).toBe('OK.');
+    expect(isolateOf(untranslated)!.textContent).toBe('OK.');
     expect(untranslated.hasAttribute('dir')).toBe(false);
     expect(isolateOf(translated)).toBeNull();
-    expect(joined.firstChild.textContent).toBe(' ');
-    expect(isolateOf(joined).textContent).toBe('(loading)');
+    expect(joined.firstChild!.textContent).toBe(' ');
+    expect(isolateOf(joined)!.textContent).toBe('(loading)');
     expect(joined.textContent).toBe(' (loading)');
 
     const own = document.createElement('div');
     I18n._i18n(own, 'OK');
     expect(own.hasAttribute('dir')).toBe(false);
-    expect(isolateOf(own).textContent).toBe('OK.');
+    expect(isolateOf(own)!.textContent).toBe('OK.');
 
     await applyStoredPack('de');
     expect(isolateOf(untranslated)).toBeNull();

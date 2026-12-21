@@ -59,7 +59,7 @@ describe('apply the default auto-delete period to existing chats', () => {
   });
 
   it('sets the period in every chat picked and says how many, once the server has taken them', async() => {
-    let answer: () => void;
+    let answer!: () => void;
     const {options, setAutoDeletePeriodFor} = open(ONE_WEEK, vi.fn()
     .mockReturnValueOnce(new Promise<void>((resolve) => answer = resolve))
     .mockResolvedValueOnce(undefined));

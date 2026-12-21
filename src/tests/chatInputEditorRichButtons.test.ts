@@ -217,7 +217,7 @@ describe('Tiptap chat input editor: layer 229 buttons', () => {
   test('keeps a compact table compact (layer 229)', () => {
     const {editor} = mountEditor();
     const document = tableDocument([['A', 'B'], ['1', '2']]);
-    const table = document.content[0];
+    const table = document.content![0];
     table.attrs = {...table.attrs, compact: true};
     editor.setDocument(document);
 

@@ -1,5 +1,5 @@
 import copy from '@helpers/object/copy';
-import {Message, MessageMedia} from '@layer';
+import {Message, MessageMedia, MessageReplies} from '@layer';
 import {hasRichMessageSpoilers} from '@lib/richMessage';
 import countEmojiOnly from '@lib/richTextProcessor/countEmojiOnly';
 
@@ -64,7 +64,7 @@ function getWidgetShellSignature(media: MessageMedia.messageMediaWidget) {
   return shell;
 }
 
-function getRepliesShellSignature({pFlags, channel_id}: Message.message['replies']) {
+function getRepliesShellSignature({pFlags, channel_id}: MessageReplies) {
   return {pFlags, channel_id};
 }
 

@@ -6,14 +6,14 @@ type FakePopup = {props: any, destroyed: boolean, hide: () => void};
 
 const fake = vi.hoisted(() => ({
   popups: [] as FakePopup[],
-  ask: undefined as () => Promise<unknown> | void,
+  ask: undefined as (() => Promise<unknown> | void) | undefined,
   disposers: [] as Array<() => void>,
   refreshStatus: (): Promise<any> => Promise.resolve({presence: 'ready'}),
   status: {presence: 'ready'} as {presence: string},
   confirmed: Promise.resolve(),
-  router: undefined as {push: (name: string) => Promise<void>, stack: () => {name: string}[]},
+  router: undefined as {push: (name: string) => Promise<void>, stack: () => {name: string}[]} | undefined,
   prepareKey: (): void => {},
-  shown: undefined as () => boolean,
+  shown: undefined as (() => boolean) | undefined,
   resolveSendRequest: (..._: any[]): Promise<any> => Promise.resolve({recipient: {address: 'UQ'}})
 }));
 
@@ -167,17 +167,17 @@ describe('a screen asked for before the server said what the wallet is', () => {
     fake.status = {presence: 'unknown'};
     try {
       await showWalletPopup();
-      const push = fake.router.push('receive');
+      const push = fake.router!.push('receive');
       await settle();
-      expect(fake.router.stack().map((entry) => entry.name)).toEqual(['main']);
+      expect(fake.router!.stack().map((entry) => entry.name)).toEqual(['main']);
       fake.status = {presence: 'missing'};
       confirmed.resolve();
       await push;
-      expect(fake.router.stack().map((entry) => entry.name)).toEqual(['main']);
+      expect(fake.router!.stack().map((entry) => entry.name)).toEqual(['main']);
 
       fake.status = {presence: 'ready'};
-      await fake.router.push('receive');
-      expect(fake.router.stack().map((entry) => entry.name)).toEqual(['main', 'receive']);
+      await fake.router!.push('receive');
+      expect(fake.router!.stack().map((entry) => entry.name)).toEqual(['main', 'receive']);
     } finally {
       fake.confirmed = Promise.resolve();
       fake.status = {presence: 'ready'};
@@ -188,7 +188,7 @@ describe('a screen asked for before the server said what the wallet is', () => {
 describe('a send to someone', () => {
   it('asks for the key over the window once it shows, not before', async() => {
     const asked: boolean[] = [];
-    fake.prepareKey = () => asked.push(fake.shown());
+    fake.prepareKey = () => asked.push(fake.shown!());
     try {
       await showWalletPopup({send: {userId: 5 as UserId}});
       await new Promise((resolve) => setTimeout(resolve, 50));

@@ -115,7 +115,7 @@ function getChat(): Chat {
   return hotReloadGuard.appImManager?.chat;
 }
 
-function asMessage(message: MyMessage) {
+function asMessage(message: MyMessage | undefined) {
   return message?._ === 'message' && !message.pending ? message : undefined;
 }
 
@@ -128,7 +128,7 @@ function getTargetMessage(target: Target) {
   return asMessage(apiManagerProxy.getMessageFromStorage(target.storageKey, target.mid));
 }
 
-function mirrorMessage(target: Pick<Target, 'storageKey' | 'mid'>, message: Message.message) {
+function mirrorMessage(target: Pick<Target, 'storageKey' | 'mid'>, message: Message.message | undefined) {
   // A chat's history can contain only the ID of a message whose object lives in the global history mirror.
   const storageKey = target.storageKey.endsWith('history') && isGlobalHistoryMessageId(target.mid) ?
     apiManagerProxy.getGlobalHistoryMessagesStorage() :
@@ -157,7 +157,7 @@ function getChatMedia(chat: Chat, bubbles: HTMLElement[]) {
   const media: StateContext['media'] = {};
   for(const bubble of bubbles) {
     const found = getBubbleMessage(chat, bubble)?.media;
-    const kind: MediaKind = found?._ === 'messageMediaPhoto' ? 'photo' :
+    const kind: MediaKind | undefined = found?._ === 'messageMediaPhoto' ? 'photo' :
       found?._ === 'messageMediaWebPage' ? 'webpage' :
       found?._ !== 'messageMediaDocument' || bubble.classList.contains('round') ? undefined :
       bubble.classList.contains('video') ? 'video' :
@@ -169,10 +169,11 @@ function getChatMedia(chat: Chat, bubbles: HTMLElement[]) {
   return media;
 }
 
-function makeTarget(chat: Chat, bubble: HTMLElement): Target {
+function makeTarget(chat: Chat, bubble: HTMLElement): Target | undefined {
   const message = getBubbleMessage(chat, bubble);
+  if(!message || message.peerId === undefined || message.mid === undefined) return;
   const bubbles = getBubbles(chat);
-  let previousMid: number;
+  let previousMid: number | undefined;
   for(let index = bubbles.indexOf(bubble) - 1; index >= 0 && !previousMid; --index) {
     previousMid = getBubbleMessage(chat, bubbles[index])?.mid;
   }
@@ -187,7 +188,7 @@ function makeTarget(chat: Chat, bubble: HTMLElement): Target {
   };
 }
 
-function diffReactions(before: MessageReactions, after: MessageReactions) {
+function diffReactions(before: MessageReactions | undefined, after: MessageReactions | undefined) {
   const beforeResults = before?.results || [];
   const afterResults = after?.results || [];
   const find = (results: typeof beforeResults, result: typeof beforeResults[number]) => {
@@ -214,7 +215,7 @@ function describeEdit(before: Message.message, after: Message.message) {
  * Every animation the page starts plays at this speed (the transitions run on WAAPI); CSS ones keep theirs —
  * DevTools' Animations panel slows those too
  */
-let restoreAnimate: () => void;
+let restoreAnimate: (() => void) | undefined;
 function setAnimationSpeed(rate: number) {
   restoreAnimate?.();
   restoreAnimate = undefined;
@@ -229,7 +230,7 @@ function setAnimationSpeed(rate: number) {
   restoreAnimate = () => Element.prototype.animate = animate;
 }
 
-let close: () => void;
+let close: (() => void) | undefined;
 
 function showBubbleSandbox() {
   if(close) return;
@@ -253,7 +254,7 @@ function showBubbleSandbox() {
     const [picking, setPicking] = createSignal(false);
     const [auto, setAuto] = createSignal(false);
     const [collapsed, setCollapsed] = createSignal(!!stored.collapsed);
-    const [speed, setSpeed] = createSignal(SPEEDS.includes(stored.speed) ? stored.speed : 1);
+    const [speed, setSpeed] = createSignal(stored.speed !== undefined && SPEEDS.includes(stored.speed) ? stored.speed : 1);
     const [shuffled, setShuffled] = createSignal<DimensionId[]>(
       stored.shuffled || dimensions.filter((dimension) => dimension.shuffle).map((dimension) => dimension.id)
     );
@@ -276,7 +277,7 @@ function showBubbleSandbox() {
       isVoice: target.isVoice
     });
 
-    const selectedTargets = () => selected().map((key) => known.get(key)).filter(Boolean);
+    const selectedTargets = () => selected().map((key) => known.get(key)).filter((target): target is Target => !!target);
     const context = createMemo(() => {
       const target = selectedTargets()[0];
       return target && getContext(target);
@@ -297,8 +298,8 @@ function showBubbleSandbox() {
       const built = buildMessage(dimensions, message, next, getContext(target));
       mirrorMessage(target, deepEqual(next, ORIGINAL_STATE) ? message : built);
       const shown = target.shown ?? message;
-      let edit: string;
-      if(shown.views !== built.views) {
+      let edit: string | undefined;
+      if(shown.views !== built.views && built.views !== undefined) {
         rootScope.dispatchEventSingle('messages_views', [{peerId: target.peerId, mid: target.mid, views: built.views}]);
       }
 
@@ -351,7 +352,8 @@ function showBubbleSandbox() {
         }, LATE_REPLY_AFTER);
       }
 
-      const transcription = getOption(dimensions.find(({id}) => id === 'voice'), next.voice).transcription;
+      const voiceDimension = dimensions.find(({id}) => id === 'voice');
+      const transcription = voiceDimension && getOption(voiceDimension, next.voice).transcription;
       if(target.isVoice && transcription && target.transcribed !== next.voice) {
         rootScope.dispatchEventSingle('message_transcribed', {peerId: target.peerId, mid: target.mid, ...transcription});
         target.transcribed = next.voice;
@@ -365,7 +367,7 @@ function showBubbleSandbox() {
       const targets = ensureTargets();
       if(!keepHistory && !deepEqual(next, state())) setPrevious(state());
       setState(next);
-      const edits = targets.map((target) => showIn(target, next, force)).filter(Boolean);
+      const edits = targets.map((target) => showIn(target, next, force)).filter((edit): edit is string => !!edit);
       const counts = new Map<string, number>();
       edits.forEach((edit) => counts.set(edit, (counts.get(edit) || 0) + 1));
       setReport(edits.length ?
@@ -394,7 +396,10 @@ function showBubbleSandbox() {
       }
     };
 
-    const back = () => previous() && apply(previous());
+    const back = () => {
+      const prev = previous();
+      if(prev) apply(prev);
+    };
 
     const putBack = (force?: boolean) => {
       for(const target of known.values()) {
@@ -428,6 +433,7 @@ function showBubbleSandbox() {
       const keys = add ? [...selected()] : [];
       for(const bubble of bubbles) {
         const target = makeTarget(chat, bubble);
+        if(!target) continue;
         const key = getKey(target);
         if(!known.has(key)) known.set(key, target);
         const index = keys.indexOf(key);
@@ -497,7 +503,7 @@ function showBubbleSandbox() {
       const author = target && (target.original ?? getTargetMessage(target));
       if(!chat || !author) return;
 
-      const mids = getBubbles(chat).map((bubble) => +bubble.dataset.mid).filter(Number.isFinite);
+      const mids = getBubbles(chat).map((bubble) => +(bubble.dataset.mid ?? NaN)).filter(Number.isFinite);
       const tempId = +(Math.max(0, ...mids) + 0.0099).toFixed(4);
       const date = Math.floor(Date.now() / 1000);
       const draft = {
@@ -555,7 +561,7 @@ function showBubbleSandbox() {
       });
     };
 
-    let autoTimeout: number;
+    let autoTimeout: number | undefined;
     const runAuto = () => {
       shuffle();
       autoTimeout = window.setTimeout(runAuto, AUTO_CHANGE / speed() + AUTO_PAUSE);
@@ -585,17 +591,17 @@ function showBubbleSandbox() {
     const [skeletonStyle, setSkeletonStyle] = createSignal<SkeletonStyleChoice>('auto');
     const [transitioning, setTransitioning] = createSignal(false);
     let lastOverlayMode: 'overlay' | 'above' = 'overlay';
-    let transitionTimer: number;
+    let transitionTimer: number | undefined;
     let hiddenElements: Array<{element: HTMLElement, prevInert: boolean}> = [];
-    let forcedBgTarget: {element: HTMLElement, prevBackground: string};
+    let forcedBgTarget: {element: HTMLElement, prevBackground: string} | undefined;
     const SKELETON_OBSERVER_KEY = Symbol('bubbleSandboxSkeleton');
-    let lockedScrollTarget: {element: HTMLElement, prevOverflowY: string};
-    let frozenObserver: Chat['bubbles']['observer'];
-    let clippedScrollable: {element: HTMLElement, prevClipPath: string, prevInert: boolean};
-    let topPreviewHost: HTMLDivElement;
-    let topPreviewAnchor: HTMLDivElement;
-    let skeletonChat: Chat;
-    let aboveAnchor: HTMLElement;
+    let lockedScrollTarget: {element: HTMLElement, prevOverflowY: string} | undefined;
+    let frozenObserver: Chat['bubbles']['observer'] | undefined;
+    let clippedScrollable: {element: HTMLElement, prevClipPath: string, prevInert: boolean} | undefined;
+    let topPreviewHost: HTMLDivElement | undefined;
+    let topPreviewAnchor: HTMLDivElement | undefined;
+    let skeletonChat: Chat | undefined;
+    let aboveAnchor: HTMLElement | undefined;
     let aboveHasRoom = true;
 
     const restoreHiddenElements = () => {
@@ -838,7 +844,7 @@ function showBubbleSandbox() {
       } else {
         // Preview top pagination in an isolated host + clip-path instead of scrolling live history
         // so IntersectionObserver never counts unseen views or saves a fake reading position.
-        if(!topPreviewHost) {
+        if(!topPreviewHost || !topPreviewAnchor) {
           topPreviewHost = document.createElement('div');
           topPreviewHost.className = styles.topPreviewHost;
           topPreviewAnchor = document.createElement('div');
@@ -989,7 +995,7 @@ function showBubbleSandbox() {
           >
             {collapsed() ? '▸' : '▾'} Bubble states
           </button>
-          <button class={styles.close} title="Close and put the bubbles back" aria-label="Close" onClick={() => close()}>
+          <button class={styles.close} title="Close and put the bubbles back" aria-label="Close" onClick={() => close?.()}>
             ×
           </button>
         </div>
@@ -1036,7 +1042,10 @@ function showBubbleSandbox() {
                       <button
                         class={styles.option}
                         aria-pressed={getOption(dimension, state()[dimension.id]) === option}
-                        disabled={!!context() && option.isDisabled?.(context())}
+                        disabled={(() => {
+                          const ctx = context();
+                          return !!ctx && option.isDisabled?.(ctx);
+                        })()}
                         onClick={() => setOption(dimension.id, option.id)}
                       >
                         {option.label}
@@ -1223,7 +1232,7 @@ hotEffect(import.meta.hot, () => {
 
   return () => {
     if(!close) return;
-    import.meta.hot.data.reopen = true;
+    if(import.meta.hot) import.meta.hot.data.reopen = true;
     close();
   };
 });

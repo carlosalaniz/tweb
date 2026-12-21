@@ -360,9 +360,9 @@ describe('reset all notifications', () => {
 
     const pushed = {_: 'peerNotifySettings', mute_until: MUTE_UNTIL, show_previews: false} as const;
     saveUpdate({_: 'updateNotifySettings', peer: {_: 'notifyUsers'}, notify_settings: pushed});
-    held.get('inputNotifyUsers').resolve({_: 'peerNotifySettings', show_previews: true});
-    held.get('inputNotifyChats').resolve({_: 'peerNotifySettings'});
-    held.get('inputNotifyBroadcasts').reject({type: 'INTERNAL'});
+    held.get('inputNotifyUsers')!.resolve({_: 'peerNotifySettings', show_previews: true});
+    held.get('inputNotifyChats')!.resolve({_: 'peerNotifySettings'});
+    held.get('inputNotifyBroadcasts')!.reject({type: 'INTERNAL'});
     held.clear();
     await resetting;
 

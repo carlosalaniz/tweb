@@ -124,7 +124,7 @@ vi.mock('@components/communities/communityPendingRequest', () => ({
 
 import CommunityChats from '@components/forumTab/communityChats';
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -309,7 +309,7 @@ describe('CommunityChats', () => {
     )).toHaveLength(2);
     container.querySelector<HTMLElement>(
       `[data-peer-id="${requestablePeerId}"]`
-    ).click();
+    )!.click();
     expect(tab.openLinkedChat).toHaveBeenCalledWith({
       peerId: requestablePeerId,
       kind: 'requestable',
@@ -319,12 +319,12 @@ describe('CommunityChats', () => {
       return button.textContent.includes('Community.AddChatButton');
     });
     expect(addChat).toBeDefined();
-    addChat.click();
+    addChat!.click();
     expect(tab.openAddChat).toHaveBeenCalledOnce();
 
     container.querySelector<HTMLInputElement>(
       '[data-testid="show-as-one"]'
-    ).click();
+    )!.click();
     await vi.waitFor(() => {
       expect(mocks.toggleAsOne).toHaveBeenCalledWith(true);
     });
@@ -385,7 +385,7 @@ describe('CommunityChats', () => {
     dispose = render(() => <CommunityChats tab={tab} />, container);
     const pendingRequests = container.querySelector<HTMLButtonElement>(
       '[data-testid="pending-requests"]'
-    );
+    )!;
     expect(pendingRequests.textContent).toContain('3');
     expect(pendingRequests.querySelector('[data-icon="next"]')).toBeNull();
     pendingRequests.click();
@@ -426,7 +426,7 @@ describe('CommunityChats', () => {
       return button.textContent === 'Community.Retry';
     });
     expect(retry).toBeDefined();
-    retry.click();
+    retry!.click();
     await vi.waitFor(() => {
       expect(mocks.getChatFull).toHaveBeenCalledTimes(2);
       expect(container.querySelector('[role="alert"]')).toBeNull();

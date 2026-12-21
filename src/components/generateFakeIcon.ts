@@ -23,7 +23,7 @@ export function toggleWarningBadge(
     return badge;
   }
 
-  badge.remove();
+  badge?.remove();
 }
 
 export default function generateFakeIcon(isScam?: boolean) {

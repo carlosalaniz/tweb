@@ -20,7 +20,7 @@ vi.mock('@components/sortedUserList', () => ({
 
     constructor(private options: {onListLengthChange: () => void, middleware: any}) {
       options.middleware.onDestroy(() => {
-        mocks.lists.find((entry) => entry.list === this.list).destroyed = true;
+        mocks.lists.find((entry) => entry.list === this.list)!.destroyed = true;
       });
 
       mocks.lists.push({
@@ -98,14 +98,14 @@ describe('chat list contacts placeholder', () => {
     const container = placeholder.element;
     expect(container.className).toBe('sidebar-left-section-container sidebar-left-contacts-section');
 
-    const inner = container.firstElementChild;
+    const inner = container.firstElementChild!;
     expect(inner.className).toBe('sidebar-left-section no-delimiter');
-    expect(inner.firstElementChild.className).toBe('gradient-delimiter');
+    expect(inner.firstElementChild!.className).toBe('gradient-delimiter');
 
     const content = inner.children[1];
     expect(content.className).toBe('sidebar-left-section-content');
-    expect(content.firstElementChild.className).toBe('sidebar-left-h2 sidebar-left-section-name');
-    expect(content.firstElementChild.textContent).toBe('Contacts');
+    expect(content.firstElementChild!.className).toBe('sidebar-left-h2 sidebar-left-section-name');
+    expect(content.firstElementChild!.textContent).toBe('Contacts');
     expect(content.children[1]).toBe(entry.list);
   });
 

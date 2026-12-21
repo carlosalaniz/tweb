@@ -755,7 +755,7 @@ describe('chat input editor rich engine coverage', () => {
           ...(authoredBlank ? [{type: 'paragraph'}] : [])
         ]});
         editor.setExpanded(true);
-        const position = tiptap.state.doc.content.size - tiptap.state.doc.lastChild.nodeSize + 1;
+        const position = tiptap.state.doc.content.size - tiptap.state.doc.lastChild!.nodeSize + 1;
         tiptap.commands.setTextSelection(position);
         const before = tiptap.state.doc.toJSON();
         const beforeValue = editor.getRichValue(true, false);

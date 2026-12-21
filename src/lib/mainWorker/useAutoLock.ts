@@ -33,7 +33,7 @@ export const useAutoLock = ({getPort, onLock}: UseAutoLockArgs) => createRoot((d
   const isInUse = createMemo(() => !areAllIdle() || uninteruptableActivities() > 0);
 
   // the auto-lock time as stored, read anew each time: a tab of another worker may change it meanwhile. Settings that cannot be read in time (a database that hangs) leave it as last read
-  let autoLockTimeoutRead: number;
+  let autoLockTimeoutRead: number | undefined;
   const getAutoLockTimeout = async() => {
     const settings = await withTimeout(commonStateStorage.get('settings', false), SETTINGS_READ_WAIT).catch(noop);
     if(settings) {
@@ -45,7 +45,7 @@ export const useAutoLock = ({getPort, onLock}: UseAutoLockArgs) => createRoot((d
   };
   getAutoLockTimeout();
 
-  const timeLeft = (from: number, timeout: number) => timeout ? from + timeout - performance.now() : 0;
+  const timeLeft = (from: number, timeout: number | undefined) => timeout ? from + timeout - performance.now() : 0;
 
   const waitAutoLockTime = (from: number, signal: AbortSignal) => new Promise<boolean>((resolve) => {
     if(signal.aborted) {
@@ -53,7 +53,7 @@ export const useAutoLock = ({getPort, onLock}: UseAutoLockArgs) => createRoot((d
       return;
     }
 
-    let timer: number;
+    let timer: number | undefined;
     const onAbort = () => {
       self.clearTimeout(timer);
       resolve(false);
@@ -79,14 +79,14 @@ export const useAutoLock = ({getPort, onLock}: UseAutoLockArgs) => createRoot((d
   const channel = createBroadcastChannelWrapper<AutoLockChannelEvents>(AUTO_LOCK_CHANNEL);
 
   // this worker's hold of SITE_IN_USE_LOCK: while one of its tabs is in use, and the auto-lock time after - whether it is locked itself or not, another worker may not be. Checked against the time as stored now on its own timer, and once told on AUTO_LOCK_CHANNEL: a time shortened in another worker's tab has to count here too
-  let releaseInUse: () => void, leftAt: number, holdTimer: number, disposed = false;
+  let releaseInUse: (() => void) | undefined, leftAt: number | undefined, holdTimer: number | undefined, disposed = false;
   const checkHold = async() => {
     self.clearTimeout(holdTimer);
     let left = Infinity;
     if(!isInUse()) {
       if(leftAt === undefined) return;
       const timeout = await getAutoLockTimeout();
-      if(disposed || isInUse()) return;
+      if(disposed || isInUse() || leftAt === undefined) return;
       left = timeLeft(leftAt, timeout);
     }
 
@@ -139,7 +139,7 @@ export const useAutoLock = ({getPort, onLock}: UseAutoLockArgs) => createRoot((d
 
           // * a lock is given in turn, so a worker whose tab has come in use while this one waited waits behind it
           const {pending} = await locks.query();
-          if(signal.aborted || pending.some((lock) => lock.name === SITE_IN_USE_LOCK && lock.mode === 'shared')) {
+          if(signal.aborted || pending?.some((lock) => lock.name === SITE_IN_USE_LOCK && lock.mode === 'shared')) {
             return false;
           }
 
@@ -170,10 +170,13 @@ export const useAutoLock = ({getPort, onLock}: UseAutoLockArgs) => createRoot((d
   return {
     dispose,
     toggleUninteruptableActivity: (source: MessageEventSource, activity: string, active: boolean) => {
-      if(!uninteruptableActivitiesMap.has(source)) uninteruptableActivitiesMap.set(source, new Set());
+      let set = uninteruptableActivitiesMap.get(source);
+      if(!set) {
+        uninteruptableActivitiesMap.set(source, set = new Set());
+      }
 
-      if(active) uninteruptableActivitiesMap.get(source).add(activity);
-      else uninteruptableActivitiesMap.get(source).delete(activity);
+      if(active) set.add(activity);
+      else set.delete(activity);
 
       updateActivities();
     },

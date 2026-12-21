@@ -227,7 +227,7 @@ const groupChatId = 40 as ChatId;
 const groupPeerId = groupChatId.toPeerId(true);
 
 describe('CommunityChatSettings', () => {
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -270,10 +270,10 @@ describe('CommunityChatSettings', () => {
 
     container.querySelector<HTMLButtonElement>(
       '[data-testid="visibility-hidden"]'
-    ).click();
+    )!.click();
     container.querySelector<HTMLButtonElement>(
       '[data-testid="Community.AddTo"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(mocks.togglePeerLink).toHaveBeenCalledWith({
@@ -295,7 +295,7 @@ describe('CommunityChatSettings', () => {
 
     container.querySelector<HTMLButtonElement>(
       '[data-testid="Community.AddTo"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(mocks.togglePeerLink).toHaveBeenCalledOnce();
@@ -321,7 +321,7 @@ describe('CommunityChatSettings', () => {
 
     container.querySelector<HTMLButtonElement>(
       '[data-testid="Community.AddTo"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(mocks.getPeersLimit).toHaveBeenCalledWith(false);
@@ -348,7 +348,7 @@ describe('CommunityChatSettings', () => {
     ).toBeNull();
     container.querySelector<HTMLButtonElement>(
       '[data-testid="Community.SaveChanges"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(onSave).toHaveBeenCalledWith('visible');
@@ -370,7 +370,7 @@ describe('CommunityChatSettings', () => {
 
     container.querySelector<HTMLButtonElement>(
       '[data-testid="Community.AddTo"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(mocks.closeTabsUntilTab).toHaveBeenCalledWith(editChatTab);
@@ -380,7 +380,7 @@ describe('CommunityChatSettings', () => {
 });
 
 describe('AddGroupToCommunity', () => {
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -413,7 +413,7 @@ describe('AddGroupToCommunity', () => {
     document.body.append(container);
     dispose = render(() => <AddGroupToCommunity />, container);
 
-    findButton(container, 'Community.Create').click();
+    findButton(container, 'Community.Create')!.click();
     expect(mocks.openTab).toHaveBeenCalledWith(
       AppCreateCommunityTab,
       {peerId: groupPeerId}
@@ -421,7 +421,7 @@ describe('AddGroupToCommunity', () => {
 
     container.querySelector<HTMLButtonElement>(
       `[data-testid="community-${communityPeerId}"]`
-    ).click();
+    )!.click();
     expect(mocks.openTab).toHaveBeenCalledWith(
       AppCommunityChatSettingsTab,
       {
@@ -436,7 +436,7 @@ describe('AddGroupToCommunity', () => {
 });
 
 describe('AddChatToCommunity', () => {
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -489,7 +489,7 @@ describe('AddChatToCommunity', () => {
     expect(mocks.tab.title.childElementCount).toBe(0);
     container.querySelector<HTMLButtonElement>(
       `[data-testid="peer-${groupPeerId}"]`
-    ).click();
+    )!.click();
     expect(mocks.openTab).toHaveBeenCalledWith(
       AppCommunityChatSettingsTab,
       {
@@ -501,10 +501,10 @@ describe('AddChatToCommunity', () => {
       }
     );
 
-    findButton(container, 'NewGroup').click();
+    findButton(container, 'NewGroup')!.click();
     const createGroupPayload = mocks.openTab.mock.calls.find(
       ([tabType]) => tabType === AppNewGroupTab
-    )[1];
+    )![1];
     await createGroupPayload.onCreate(50 as ChatId);
     expect(mocks.openTab).toHaveBeenCalledWith(
       AppCommunityChatSettingsTab,
@@ -540,10 +540,10 @@ describe('AddChatToCommunity', () => {
     container.append(mocks.tab.content);
     dispose = render(() => <AddChatToCommunity />, container);
 
-    findButton(container, actionText).click();
+    findButton(container, actionText)!.click();
     const createGroupPayload = mocks.openTab.mock.calls.find(
       ([tabType]) => tabType === createTabType
-    )[1];
+    )![1];
     const onCreatePromise = createGroupPayload.onCreate(50 as ChatId);
 
     expect(mocks.removeTabFromHistory).not.toHaveBeenCalled();

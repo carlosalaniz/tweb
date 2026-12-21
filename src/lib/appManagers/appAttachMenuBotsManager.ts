@@ -35,7 +35,7 @@ export type RequestWebViewOptions = MessageSendingParams & {
 
 export default class AppAttachMenuBotsManager extends AppManager {
   private attachMenuBots: Map<BotId, AttachMenuBot>;
-  private attachMenuBotsArr: AttachMenuBot[];
+  private attachMenuBotsArr: AttachMenuBot[] | undefined;
 
   protected after() {
     this.clear(true);
@@ -85,8 +85,11 @@ export default class AppAttachMenuBotsManager extends AppManager {
     this.attachMenuBots.set(attachMenuBot.bot_id, attachMenuBot);
     const menuBotIcon = getAttachMenuBotIcon(attachMenuBot);
     if(menuBotIcon) {
-      menuBotIcon.icon = this.appDocsManager.saveDoc(menuBotIcon.icon, {type: 'attachMenuBotIcon', botId: attachMenuBot.bot_id});
-      this.apiFileManager.downloadMedia({media: menuBotIcon.icon});
+      const icon = this.appDocsManager.saveDoc(menuBotIcon.icon, {type: 'attachMenuBotIcon', botId: attachMenuBot.bot_id});
+      if(icon) {
+        menuBotIcon.icon = icon;
+        this.apiFileManager.downloadMedia({media: icon});
+      }
     }
     this.rootScope.dispatchEvent('attach_menu_bot', attachMenuBot);
     return attachMenuBot;
@@ -98,12 +101,10 @@ export default class AppAttachMenuBotsManager extends AppManager {
     attachMenuBots.forEach((user) => this.saveAttachMenuBot(user));
   }
 
-  public saveBotApp(botId: BotId, botApp: BotApp) {
-    if(!botApp) {
-      return;
+  public saveBotApp(botId: BotId, botApp: BotApp): BotApp {
+    if(!botApp || botApp._ === 'botAppNotModified') {
+      return botApp;
     }
-
-    assumeType<BotApp.botApp>(botApp);
 
     const referenceContext: ReferenceContext = {
       type: 'botApp',
@@ -111,8 +112,10 @@ export default class AppAttachMenuBotsManager extends AppManager {
       appName: botApp.short_name
     };
 
-    botApp.photo = this.appPhotosManager.savePhoto(botApp.photo, referenceContext);
-    botApp.document = this.appDocsManager.saveDoc(botApp.document, referenceContext);
+    botApp.photo = this.appPhotosManager.savePhoto(botApp.photo, referenceContext) || botApp.photo;
+    if(botApp.document) {
+      botApp.document = this.appDocsManager.saveDoc(botApp.document, referenceContext);
+    }
 
     return botApp;
   }

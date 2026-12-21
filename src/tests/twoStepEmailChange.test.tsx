@@ -110,7 +110,7 @@ describe('"Change email" on the email confirmation step', () => {
   }
 
   const changeEmail = async() => {
-    document.querySelector<HTMLElement>('[data-text="TwoStepAuth.EmailCodeChangeEmail"]').click();
+    document.querySelector<HTMLElement>('[data-text="TwoStepAuth.EmailCodeChangeEmail"]')!.click();
     await flush();
   };
 
@@ -159,7 +159,7 @@ describe('the Two-Step Verification row of Privacy', () => {
     return slider;
   }
 
-  const row = () => Array.from(document.querySelectorAll<HTMLElement>('.row')).find((el) => el.textContent.includes('TwoStepVerification'));
+  const row = () => Array.from(document.querySelectorAll<HTMLElement>('.row')).find((el) => el.textContent.includes('TwoStepVerification'))!;
   const clickRow = async() => {
     row().click();
     await flush();

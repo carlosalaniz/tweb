@@ -45,7 +45,7 @@ type GetChannelParticipantsOptions = {
   forMessagesSearch?: boolean
 };
 
-const defaultGetChannelParticipantsOptions: Partial<GetChannelParticipantsOptions> = {
+const defaultGetChannelParticipantsOptions: Required<Pick<GetChannelParticipantsOptions, 'filter' | 'limit' | 'offset'>> = {
   filter: {_: 'channelParticipantsRecent'},
   limit: 200,
   offset: 0
@@ -193,18 +193,28 @@ export class AppProfileManager extends AppManager {
       if(userFull.personal_photo) {
         userFull.personal_photo = this.appPhotosManager.savePhoto(userFull.personal_photo, {type: 'profilePhoto', peerId});
       }
-      userFull.wallpaper = this.appThemesManager.saveWallPaper(userFull.wallpaper);
-      userFull.theme = this.appThemesManager.saveChatTheme(userFull.theme);
+      if(userFull.wallpaper) {
+        userFull.wallpaper = this.appThemesManager.saveWallPaper(userFull.wallpaper);
+      }
+      if(userFull.theme) {
+        userFull.theme = this.appThemesManager.saveChatTheme(userFull.theme);
+      }
 
       const referenceContext: ReferenceContext = {type: 'userFull', userId: peerId.toUserId()};
 
       const botInfo = userFull.bot_info;
       if(botInfo) {
-        botInfo.description_document = this.appDocsManager.saveDoc(botInfo.description_document, referenceContext);
-        botInfo.description_photo = this.appPhotosManager.savePhoto(botInfo.description_photo, referenceContext);
+        if(botInfo.description_document) {
+          botInfo.description_document = this.appDocsManager.saveDoc(botInfo.description_document, referenceContext);
+        }
+        if(botInfo.description_photo) {
+          botInfo.description_photo = this.appPhotosManager.savePhoto(botInfo.description_photo, referenceContext);
+        }
       }
 
-      userFull.business_intro = this.appBusinessManager.saveBusinessIntro(peerId.toUserId(), userFull.business_intro);
+      if(userFull.business_intro) {
+        userFull.business_intro = this.appBusinessManager.saveBusinessIntro(peerId.toUserId(), userFull.business_intro);
+      }
 
       if(userFull.personal_channel_message) {
         userFull.personal_channel_message = this.appMessagesIdsManager.generateMessageId(
@@ -230,7 +240,7 @@ export class AppProfileManager extends AppManager {
         fullChat.chat_photo = this.appPhotosManager.savePhoto(fullChat.chat_photo, {type: 'profilePhoto', peerId});
       }
 
-      if(fullChat._ === 'channelFull') {
+      if(fullChat._ === 'channelFull' && fullChat.wallpaper) {
         fullChat.wallpaper = this.appThemesManager.saveWallPaper(fullChat.wallpaper);
       }
 
@@ -257,7 +267,7 @@ export class AppProfileManager extends AppManager {
       }
     }
 
-    if('notify_settings' in fullPeer) {
+    if('notify_settings' in fullPeer && fullPeer.notify_settings) {
       this.appNotificationsManager.savePeerSettings({
         peerId,
         settings: fullPeer.notify_settings,
@@ -294,9 +304,11 @@ export class AppProfileManager extends AppManager {
     return fullPeer;
   }
 
-  private saveFullPeerResult(peerId: PeerId, result: UsersUserFull | MessagesChatFull, settingsAskedAt: number) {
+  private saveFullPeerResult(peerId: PeerId, result: UsersUserFull, settingsAskedAt: number): UserFull.userFull;
+  private saveFullPeerResult(peerId: PeerId, result: MessagesChatFull, settingsAskedAt: number): ChatFull;
+  private saveFullPeerResult(peerId: PeerId, result: UsersUserFull | MessagesChatFull, settingsAskedAt: number): UserFull.userFull | ChatFull {
     this.appPeersManager.saveApiPeers(result);
-    const fullPeer = (result as UsersUserFull).full_user || (result as MessagesChatFull).full_chat;
+    const fullPeer = 'full_user' in result && result.full_user ? result.full_user : (result as MessagesChatFull).full_chat;
     return this.saveFullPeer(peerId, fullPeer, settingsAskedAt);
   }
 
@@ -317,7 +329,7 @@ export class AppProfileManager extends AppManager {
       processResult: (usersUserFull): MaybePromise<UserFull> => {
         // * asked before a change of the user made here was done, it would put back what the change replaced (a deleted
         // * photo, the old name): asked for again instead, its callers get that answer
-        if(this.userChangedAt.get(id) > changeAskedAt) {
+        if((this.userChangedAt.get(id) ?? 0) > changeAskedAt) {
           return this.getProfile(id, true);
         }
 
@@ -389,18 +401,21 @@ export class AppProfileManager extends AppManager {
    */
   public async setShareTheme(peerId: PeerId, theme: ShareTheme, shown?: ShareTheme) {
     const local = shown || (theme._ !== 'inputShareThemeGift' ? theme : undefined);
-    const tracked = !!local && !!this.getCachedProfileByPeerId(peerId);
-    let save: ShareThemeSaves, id: number;
-    if(tracked) {
-      save = this.shareThemeSaves.get(peerId);
+    let save: ShareThemeSaves | undefined;
+    let id = 0;
+    if(local && this.getCachedProfileByPeerId(peerId)) {
+      let existingSave = this.shareThemeSaves.get(peerId);
       this.modifyCachedFullPeer(peerId, (fullPeer) => {
         const target = fullPeer as UserFull.userFull | ChatFull.channelFull;
-        if(!save) this.shareThemeSaves.set(peerId, save = {confirmed: target.share_theme, confirmedId: 0, latest: 0, pending: 0, rolledBack: false});
+        if(!existingSave) this.shareThemeSaves.set(peerId, existingSave = {confirmed: target.share_theme, confirmedId: 0, latest: 0, pending: 0, rolledBack: false});
         target.share_theme = local;
       });
-      id = ++save.latest;
-      ++save.pending;
-      save.rolledBack = false;
+      save = existingSave;
+      if(save) {
+        id = ++save.latest;
+        ++save.pending;
+        save.rolledBack = false;
+      }
     }
 
     let writes = this.shareThemeWrites.get(peerId);
@@ -411,7 +426,7 @@ export class AppProfileManager extends AppManager {
         theme
       }));
       // * an answer to an older choice coming after a newer one's does not take its place
-      if(tracked && id > save.confirmedId) {
+      if(save && id > save.confirmedId) {
         // * the latest choice failed and went back to what the server had then: it has this one since
         if(save.rolledBack) this.replaceCachedShareTheme(peerId, save.confirmed, local);
         save.confirmed = local;
@@ -420,14 +435,14 @@ export class AppProfileManager extends AppManager {
 
       return result;
     } catch(err) {
-      if(tracked && id === save.latest) {
+      if(save && id === save.latest) {
         this.replaceCachedShareTheme(peerId, local, save.confirmed);
         save.rolledBack = true;
       }
 
       throw err;
     } finally {
-      if(tracked && !--save.pending && this.shareThemeSaves.get(peerId) === save) {
+      if(save && !--save.pending && this.shareThemeSaves.get(peerId) === save) {
         this.shareThemeSaves.delete(peerId);
       }
     }
@@ -759,8 +774,8 @@ export class AppProfileManager extends AppManager {
   }
 
   public getParticipants(options: GetChannelParticipantsOptions) {
-    options = {...defaultGetChannelParticipantsOptions, ...options};
-    const {id, filter} = options;
+    const {id} = options;
+    const filter = options.filter ?? defaultGetChannelParticipantsOptions.filter;
     if(this.appChatsManager.isChannel(id) || this.appChatsManager.isCommunity(id)) {
       return this.getChannelParticipants(options);
     }
@@ -834,8 +849,10 @@ export class AppProfileManager extends AppManager {
   }
 
   public getChannelParticipants(options: GetChannelParticipantsOptions) {
-    options = {...defaultGetChannelParticipantsOptions, ...options};
-    const {id, filter, offset, limit} = options;
+    const {id} = options;
+    const filter = options.filter ?? defaultGetChannelParticipantsOptions.filter;
+    const limit = options.limit ?? defaultGetChannelParticipantsOptions.limit;
+    const offset = options.offset ?? defaultGetChannelParticipantsOptions.offset;
     if(!this.appChatsManager.hasRights(id, 'view_participants')) {
       throw makeError('CHAT_ADMIN_REQUIRED');
     }
@@ -862,12 +879,12 @@ export class AppProfileManager extends AppManager {
       hash: '0'
     }, {cacheSeconds: 60, syncIfHasResult: true});
 
-    let sendAsPeersResult: MaybePromise<SendAsPeer[]>;
+    let sendAsPeersResult: MaybePromise<SendAsPeer[] | undefined>;
     if(options.forMessagesSearch) {
       try {
         sendAsPeersResult = this.appChatsManager.getSendAs(id);
         if(sendAsPeersResult instanceof Promise) {
-          sendAsPeersResult = sendAsPeersResult.catch(() => undefined as any);
+          sendAsPeersResult = sendAsPeersResult.catch(() => undefined);
         }
       } catch(err) {
 
@@ -906,7 +923,7 @@ export class AppProfileManager extends AppManager {
         sendAsParticipants.unshift(channelParticipant, myParticipant);
 
         const participants = (result as ChannelsChannelParticipants.channelsChannelParticipants).participants.slice();
-        const sendAsFiltered = this.filterParticipantsByQuery(sendAsParticipants, q);
+        const sendAsFiltered = this.filterParticipantsByQuery(sendAsParticipants, q ?? '');
         if(
           (sendAsFiltered.includes(channelParticipant) || !q?.trim()) &&
           !participants.some((p) => getParticipantPeerId(p) === peerId)
@@ -1042,18 +1059,18 @@ export class AppProfileManager extends AppManager {
       });
 
       const peerIds = Array.from(index.search(query));
-      peerIds.sort((a, b) => ratingMap.get(b) - ratingMap.get(a));
+      peerIds.sort((a, b) => (ratingMap.get(b) ?? 0) - (ratingMap.get(a) ?? 0));
       return peerIds;
     };
 
-    let promise: Promise<PeerId[]>;
+    let promise: Promise<PeerId[]> | undefined;
     if(this.appChatsManager.isChannel(chatId)) {
       promise = Promise.resolve(this.getChannelParticipants({
         id: chatId,
         filter: {
           _: 'channelParticipantsMentions',
           q: query,
-          top_msg_id: getServerMessageId(threadId)
+          top_msg_id: threadId !== undefined ? getServerMessageId(threadId) : undefined
         },
         limit: 50,
         offset: 0
@@ -1084,7 +1101,7 @@ export class AppProfileManager extends AppManager {
         return !!(user && user.pFlags.bot && user.pFlags.bot_guestchat);
       });
 
-      const convertPeerIds = (peerIds: PeerId[]) => peerIds ? peerIds.map((peerId) => ({id: peerId, rating: 0})) : [];
+      const convertPeerIds = (peerIds?: PeerId[] | false) => peerIds ? peerIds.map((peerId) => ({id: peerId, rating: 0})) : [];
       const peers = botsInlineTopPeers.concat(
         guestChatBots,
         convertPeerIds(chatMembers),
@@ -1402,7 +1419,8 @@ export class AppProfileManager extends AppManager {
       }
 
       if(this.appChatsManager.isMegagroup(id)) {
-        if((chatFull as ChatFull.channelFull).participants_count <= 100) {
+        const participantsCount = (chatFull as ChatFull.channelFull).participants_count;
+        if(participantsCount !== undefined && participantsCount <= 100) {
           const channelParticipantsResult = this.getChannelParticipants({
             id,
             filter: {_: 'channelParticipantsRecent'},
@@ -1672,7 +1690,7 @@ export class AppProfileManager extends AppManager {
     if(this.appChatsManager.isChannel(chatId)) {
       this.apiManager.clearCache('channels.getParticipants', (params) => (params.channel as InputChannel.inputChannel).channel_id === chatId);
     } else {
-      let result: ReturnType<typeof applyChatParticipantRank>;
+      let result: ReturnType<typeof applyChatParticipantRank> | undefined;
       this.modifyCachedFullChat(chatId, (chatFull) => {
         const chatParticipants = (chatFull as ChatFull.chatFull).participants;
         if(chatParticipants?._ !== 'chatParticipants') {
@@ -1733,9 +1751,9 @@ export class AppProfileManager extends AppManager {
       (action as SendMessageAction.sendMessageEmojiInteraction).msg_id = this.appMessagesIdsManager.generateMessageId((action as SendMessageAction.sendMessageEmojiInteraction).msg_id, (update as Update.updateChannelUserTyping).channel_id);
     }
 
-    const cancelAction = () => {
-      delete typing.timeout;
-      const idx = typings.indexOf(typing);
+    const cancelAction = (target: UserTyping) => {
+      delete target.timeout;
+      const idx = typings.indexOf(target);
       if(idx !== -1) {
         typings.splice(idx, 1);
       }
@@ -1752,7 +1770,7 @@ export class AppProfileManager extends AppManager {
     }
 
     if(action._ === 'sendMessageCancelAction') {
-      cancelAction();
+      if(typing) cancelAction(typing);
       return;
     }
 
@@ -1764,14 +1782,15 @@ export class AppProfileManager extends AppManager {
       typings.push(typing);
     }
 
-    typing.action = action;
+    const activeTyping = typing;
+    activeTyping.action = action;
 
     const hasUser = this.appUsersManager.hasUser(fromId);
     if(!hasUser) {
       if(update._ === 'updateChatUserTyping') {
         if(update.chat_id && this.appChatsManager.hasChat(update.chat_id) && !this.appChatsManager.isChannel(update.chat_id)) {
           Promise.resolve(this.getChatFull(update.chat_id)).then(() => {
-            if(typing.timeout !== undefined && this.appUsersManager.hasUser(fromId)) {
+            if(activeTyping.timeout !== undefined && this.appUsersManager.hasUser(fromId)) {
               this.rootScope.dispatchEvent('peer_typings', {peerId, threadId, typings});
             }
           });
@@ -1781,7 +1800,7 @@ export class AppProfileManager extends AppManager {
       this.appUsersManager.forceUserOnline(fromId);
     }
 
-    typing.timeout = ctx.setTimeout(cancelAction, 6000);
+    activeTyping.timeout = ctx.setTimeout(() => cancelAction(activeTyping), 6000);
     if(hasUser) {
       this.rootScope.dispatchEvent('peer_typings', {peerId, threadId, typings});
     }
@@ -1912,7 +1931,7 @@ export class AppProfileManager extends AppManager {
       this.dialogsStorage.setDialogToState(dialog);
     }
 
-    this.rootScope.dispatchEvent('auto_delete_period_update', {peerId, period: update.ttl_period});
+    this.rootScope.dispatchEvent('auto_delete_period_update', {peerId, period: update.ttl_period ?? 0});
   };
 
   /**
@@ -1954,7 +1973,7 @@ export class AppProfileManager extends AppManager {
     this.modifyBotProfileWidget(update.bot_id, (widget) => widget && {...widget, chat_data: update.chat_data});
   };
 
-  public modifyBotProfileWidget(botId: BotId, modify: (widget: BotProfileWidget) => BotProfileWidget | undefined) {
+  public modifyBotProfileWidget(botId: BotId, modify: (widget: BotProfileWidget | undefined) => BotProfileWidget | undefined) {
     this.modifyCachedFullUser(botId, (userFull) => {
       const widget = modify(userFull.bot_profile_widget);
       if(widget === userFull.bot_profile_widget) return false;

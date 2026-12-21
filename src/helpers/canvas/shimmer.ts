@@ -18,7 +18,7 @@ export default class Shimmer {
   private animations = ['slide', 'slide', 'slide', 'slide'];
   private currentAnimationIndex = 0;
   private text: string;
-  private fillStyle: CanvasRenderingContext2D['fillStyle'];
+  private fillStyle?: CanvasRenderingContext2D['fillStyle'];
 
   public night: boolean;
 
@@ -118,7 +118,7 @@ export default class Shimmer {
     text: Shimmer['text']
   }> = {}) {
     this.canvas = dict.canvas ?? document.createElement('canvas');
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d')!;
     this.font = dict.font ?? this.font;
     this.lightSpread = dict.lightSpread ?? this.lightSpread;
     this.inc = dict.inc ?? this.inc;

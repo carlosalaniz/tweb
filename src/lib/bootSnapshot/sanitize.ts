@@ -14,7 +14,7 @@ export const FIRST_FOLDER_TAB = '.menu-horizontal-div > *';
 
 export const HELD_LIST = '#folders-container.' + LIST_HELD_CLASS;
 
-export function getShownFolderTab(column: ParentNode) {
+export function getShownFolderTab(column: ParentNode | null | undefined) {
   const tab = column?.querySelector(FIRST_FOLDER_TAB);
   return tab?.checkVisibility() ? tab : undefined;
 }
@@ -87,7 +87,7 @@ export function sanitizeDeclarations(text: string, customOnly?: boolean) {
 /** No `<` survives: the result is the text of a style element as it is */
 export function sanitizeStyleSheet(text: string) {
   const out: string[] = [], rule = /([^{}]+)\{([^{}]*)\}/g;
-  let match: RegExpExecArray, consumed = 0;
+  let match: RegExpExecArray | null, consumed = 0;
   while((match = rule.exec(text))) {
     if(text.slice(consumed, match.index).trim()) return '';
     consumed = rule.lastIndex;
@@ -112,7 +112,7 @@ export function sanitizeStyleElement(text: string) {
   return css ? styleElementMarkup(css) : '';
 }
 
-export function keepAttribute(name: string, isSvg: boolean, key: string, value: string): [key: string, value: string] {
+export function keepAttribute(name: string, isSvg: boolean, key: string, value: string): [key: string, value: string] | undefined {
   let ok = false;
   if(key === 'class') ok = value.length <= 2000;
   else if(key === 'dir') ok = /^(ltr|rtl|auto)$/.test(value);
@@ -141,7 +141,7 @@ export function keepAttribute(name: string, isSvg: boolean, key: string, value: 
   return ok ? [key, value] : undefined;
 }
 
-export function keepElement(element: Element, inSvg: boolean): string {
+export function keepElement(element: Element, inSvg: boolean): string | undefined {
   let name = element.localName;
   if(element.namespaceURI === SVG_NS) {
     return SVG_TAGS.has(name) && (inSvg || name === 'svg') ? name : undefined;

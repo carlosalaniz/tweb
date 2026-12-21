@@ -19,11 +19,11 @@ import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 const caption: LangPackKey = 'PrivacySettingsController.ProfilePhoto.CustomHelp';
 
 function buildFallbackSection(tab: SliderSuperTabEventable) {
-  let avatarMiddleware: MiddlewareHelper;
-  let uploadPreloader: ProgressivePreloader;
-  let uploadProgress: CancellablePromise<any>;
-  let fallbackTitle: HTMLDivElement;
-  let removeMedia: HTMLDivElement;
+  let avatarMiddleware: MiddlewareHelper | undefined;
+  let uploadPreloader: ProgressivePreloader | undefined;
+  let uploadProgress: CancellablePromise<any> | undefined;
+  let fallbackTitle!: HTMLDivElement;
+  let removeMedia!: HTMLDivElement;
   let removeRow!: HTMLElement;
 
   const renderRemoveAvatar = (fallback: Photo.photo | undefined) => {
@@ -120,7 +120,7 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
 
   const onRemoveRowClick = () => {
     if(uploadProgress) {
-      uploadProgress.cancel();
+      uploadProgress.cancel?.();
       return;
     }
 

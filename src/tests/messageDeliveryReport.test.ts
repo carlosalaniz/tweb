@@ -29,7 +29,7 @@ function setup() {
     },
     timeManager: {getServerTimeOffset: () => 0, getServerTime: () => NOW},
     setMessageUnreadByDialog: vi.fn(),
-    setMessageToStorage: (storage: MessagesStorage, message: Message.message) => storage.set(message.mid, message)
+    setMessageToStorage: (storage: MessagesStorage, message: Message.message) => storage.set(message.mid!, message)
   });
 
   const storage = (peerId: PeerId, type: 'history' | 'scheduled' = 'history') => {
@@ -120,7 +120,7 @@ describe('messages.reportMessagesDelivery', () => {
 
   it('sends a chat one report at a time, and one that hangs holds up no other chat', async() => {
     const {save, requests, invokeApi} = setup();
-    let answerFirst: () => void;
+    let answerFirst!: () => void;
     invokeApi.mockImplementationOnce(() => new Promise<boolean>((resolve) => answerFirst = () => resolve(true)));
     save(USER_PEER, 10, NOW + 60);
     await vi.advanceTimersByTimeAsync(DELAY);

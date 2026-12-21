@@ -137,7 +137,7 @@ async function setUp(page: Page, url: string) {
 
     appDownloadManager.downloadMedia = () => fetch(stickerUrl).then((response) => response.blob());
     const {default: deferredPromise} = await w.e2eImport('/src/helpers/cancellablePromise.ts');
-    let documentsHeld: CancellablePromise<void>;
+    let documentsHeld: CancellablePromise<void> | undefined;
     const getDocuments = async(docIds: DocId[]) => {
       await documentsHeld;
       return docIds.map((docId) => docId === doc.id ? doc : undefined);
@@ -158,7 +158,7 @@ async function setUp(page: Page, url: string) {
     };
     const origLoadAnimationWorker = w.lottieLoader.loadAnimationWorker;
     const basePlayers = Object.keys(w.lottieLoader.players).length;
-    let heldPlayer: CancellablePromise<void>;
+    let heldPlayer: CancellablePromise<void> | undefined;
     const sharedPlayersHarness: SharedPlayersHarness = {
       place: (id, kind) => {
         const host = document.createElement('div');
@@ -177,7 +177,7 @@ async function setUp(page: Page, url: string) {
         places.set(id, {host, kind, middlewareHelper, renderer});
       },
       draw: async(id, what, turn = 'now') => {
-        const {host, kind, renderer, middlewareHelper} = places.get(id);
+        const {host, kind, renderer, middlewareHelper} = places.get(id)!;
         if(kind === 'cell') {
           const cell = document.createElement('div');
           cell.style.cssText = `width:${size}px;height:${size}px;position:relative;`;
@@ -217,7 +217,7 @@ async function setUp(page: Page, url: string) {
       },
       loadDeferred: () => deferredLoads.splice(0).forEach((load) => load()),
       remove: (id) => {
-        const {host, middlewareHelper} = places.get(id);
+        const {host, middlewareHelper} = places.get(id)!;
         host.remove();
         middlewareHelper.destroy();
         places.delete(id);
@@ -235,19 +235,19 @@ async function setUp(page: Page, url: string) {
           return player;
         };
       },
-      letHeldPlayerGo: () => heldPlayer.resolve(),
+      letHeldPlayerGo: () => heldPlayer!.resolve(),
       holdDocuments: () => {
         documentsHeld = deferredPromise();
       },
       letDocumentsGo: () => {
-        documentsHeld.resolve();
+        documentsHeld?.resolve();
         documentsHeld = undefined;
       },
       clearDrawn: (id) => {
-        places.get(id).host.querySelectorAll<any>('custom-emoji-element').forEach((element) => element.clear());
+        places.get(id)!.host.querySelectorAll<any>('custom-emoji-element').forEach((element) => element.clear());
       },
       putBack: async(id, turn = 'now') => {
-        const {renderer} = places.get(id);
+        const {renderer} = places.get(id)!;
         const customEmojis = new Map();
         renderer.customEmojis.forEach((elements: Set<any>, docId: DocId) => {
           customEmojis.set(docId, new Set(elements));
@@ -263,7 +263,7 @@ async function setUp(page: Page, url: string) {
         CustomEmojiRendererElement.globalLazyLoadQueue.push({div, load: () => Promise.resolve()});
       },
       countPlayers: () => Object.keys(w.lottieLoader.players).length,
-      countCanvases: (id) => places.get(id).host.querySelectorAll('custom-emoji-element canvas').length,
+      countCanvases: (id) => places.get(id)!.host.querySelectorAll('custom-emoji-element canvas').length,
       settle: () => {
         places.forEach(({renderer, kind}) => kind === 'editor' && renderer.setDimensionsFromRect());
       },
@@ -302,7 +302,7 @@ test('emoji keep playing on return from a closed PiP to a tab that stayed visibl
   const pip = await openClientPip(page);
   await expect(pip.locator('#first')).toBeVisible();
   expect(await page.evaluate(() => document.hidden)).toBe(false);
-  await page.evaluate(() => window.documentPictureInPicture.window.close());
+  await page.evaluate(() => window.documentPictureInPicture!.window!.close());
   await page.bringToFront();
   await page.mouse.move(150, 150);
   await expectPlays(page, 'first', 'the emoji after the PiP window closed');

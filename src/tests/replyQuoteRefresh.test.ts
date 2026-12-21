@@ -7,7 +7,7 @@ import type {Message, MessageReplyHeader} from '@layer';
 import type {MessageRender as MessageRenderType} from '@components/chat/messageRender';
 
 const mirror = vi.hoisted(() => ({original: undefined as any, album: [] as any[]}));
-const quotes = vi.hoisted(() => ({made: [] as {container: HTMLElement, options: any}[], hold: undefined as Promise<void>}));
+const quotes = vi.hoisted(() => ({made: [] as {container: HTMLElement, options: any}[], hold: undefined as Promise<void> | undefined}));
 
 vi.mock('@lib/apiManagerProxy', () => ({default: {
   addEventListener: () => {},
@@ -15,7 +15,7 @@ vi.mock('@lib/apiManagerProxy', () => ({default: {
   getMessageByPeer: () => mirror.original,
   getMessagesByGroupedId: () => mirror.album
 }}));
-const titles = vi.hoisted(() => ({hold: undefined as Promise<void>}));
+const titles = vi.hoisted(() => ({hold: undefined as Promise<void> | undefined}));
 vi.mock('@components/peerTitle', () => ({createPeerTitleElement: (options: any, loadPromises?: Promise<any>[]) => {
   if(titles.hold) loadPromises?.push(titles.hold);
   return document.createElement('span');
@@ -95,7 +95,7 @@ const common = {
 };
 
 async function render(bubble: HTMLElement) {
-  const content = bubble.querySelector<HTMLElement>('.bubble-content');
+  const content = bubble.querySelector<HTMLElement>('.bubble-content')!;
   return MessageRender.setReply({
     ...common,
     bubble,

@@ -65,7 +65,7 @@ export default class NativeVoiceRecorder {
   public ondataavailable: (data: Uint8Array) => void = () => {};
   /** Set before `start`: samples are kept from the first one for a listener that comes later (as Android's VoiceLiveController does), up to MAX_KEPT_SAMPLES. */
   public keepSamples = false;
-  private kept: Float32Array[];
+  private kept: Float32Array[] | undefined;
   private keptLength = 0;
   private sampleListeners = new Set<(samples: Float32Array) => void>();
 
@@ -80,7 +80,7 @@ export default class NativeVoiceRecorder {
   private writer: OggOpusWriter;
   private encoderTimestampUs = 0;
   private opusHeadCaptured = false;
-  private startPromise: Promise<void>;
+  private startPromise: Promise<void> | undefined;
 
   static isSupported = isNativeVoiceRecorderSupported;
 

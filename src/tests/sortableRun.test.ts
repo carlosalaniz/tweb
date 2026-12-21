@@ -2,20 +2,21 @@
 import {beforeEach, describe, expect, it} from 'vitest';
 import getSortableRun, {isSortableElement} from '@helpers/dom/sortableRun';
 
-let list: HTMLElement;
+let list: HTMLElement | undefined;
 
 const makeList = (rows: string[]) => {
-  list = document.createElement('ul');
+  const ul = document.createElement('ul');
   rows.forEach((className) => {
     const row = document.createElement('li');
     if(className) row.className = className;
-    list.append(row);
+    ul.append(row);
   });
+  list = ul;
 
-  return Array.from(list.children) as HTMLElement[];
+  return Array.from(ul.children) as HTMLElement[];
 };
 
-const titles = (items: HTMLElement[]) => items.map((item) => Array.from(list.children).indexOf(item));
+const titles = (items: HTMLElement[]) => items.map((item) => Array.from(list!.children).indexOf(item));
 
 beforeEach(() => {
   list = undefined;
@@ -52,6 +53,6 @@ describe('isSortableElement', () => {
     expect(isSortableElement(rows[1])).toBe(false);
     expect(isSortableElement(rows[0], 'is-pinned')).toBe(false);
     expect(isSortableElement(rows[2], 'is-pinned')).toBe(true);
-    expect(isSortableElement(undefined)).toBe(false);
+    expect(isSortableElement(undefined as unknown as HTMLElement)).toBe(false);
   });
 });

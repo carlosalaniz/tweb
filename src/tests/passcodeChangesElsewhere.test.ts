@@ -30,7 +30,7 @@ test('stops at once, and its tabs start again only once the other worker is done
   const onChanging = vi.fn(), onChanged = vi.fn();
   listenPasscodeChangesElsewhere(channel, {onChanging, onChanged});
 
-  let finish: () => void;
+  let finish!: () => void;
   const changing = announcePasscodeChange(channel, () => new Promise<void>((resolve) => finish = resolve));
   await vi.advanceTimersByTimeAsync(0);
   expect(onChanging).toHaveBeenCalledTimes(1);
@@ -50,7 +50,7 @@ test('its tabs start again when the other worker is gone without saying it is do
   const onChanged = vi.fn();
   listenPasscodeChangesElsewhere(channel, {onChanging: () => {}, onChanged});
 
-  let gone: () => void;
+  let gone!: () => void;
   navigator.locks.request(PASSCODE_CHANGE_LOCK, () => new Promise<void>((resolve) => gone = resolve));
   emit('changing');
   await vi.advanceTimersByTimeAsync(PASSCODE_CHANGE_WAIT * 4);

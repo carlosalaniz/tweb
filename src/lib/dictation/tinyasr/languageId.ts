@@ -48,8 +48,12 @@ export function getLidAllowedLanguages(candidates: string[], installed: {languag
 
 export type LidVerdict = {lang: string, p: number, sure: boolean};
 
-export function getLidVerdict(probabilities: Map<string, number>, minP: number, accepts: (lang: string) => boolean = () => true): LidVerdict {
-  let lang: string, p = -1;
+export function getLidVerdict(
+  probabilities: Map<string, number> | null | undefined,
+  minP: number,
+  accepts: (lang: string) => boolean = () => true
+): LidVerdict | undefined {
+  let lang: string | undefined, p = -1;
   probabilities?.forEach((value, key) => {
     if(value > p) {
       lang = key;
@@ -62,7 +66,7 @@ export function getLidVerdict(probabilities: Map<string, number>, minP: number, 
 
 // Like the mobile clients' routeAmong, ignore the long tail, including zeroes left by tinylid_restrict.
 function likelyLanguage(probabilities: Map<string, number>, accepts: (lang: string) => boolean) {
-  let lang: string, best = 0;
+  let lang: string | undefined, best = 0;
   probabilities.forEach((p, key) => {
     if(p >= 0.1 && p > best && !NOT_SPEECH.has(key) && accepts(key)) {
       lang = key;
@@ -145,7 +149,7 @@ class SpeechTrack {
   private tail: TrackFrame[] = [];
   private padAfter = 0;
   private speechFrames: Float32Array[] = [];
-  private original: Float32Array[] = [];
+  private original: Float32Array[] | undefined = [];
 
   public push(chunk: Float32Array) {
     this.samples += chunk.length;
@@ -204,7 +208,7 @@ class SpeechTrack {
       this.fresh = [];
       // A later loud frame can still make the last PAD_FRAMES count as speech.
       while(this.tail.length > PAD_FRAMES) {
-        const frame = this.tail.shift();
+        const frame = this.tail.shift()!;
         if(frame.speech && this.speechFrames.length < MAX_SPEECH_FRAMES) this.speechFrames.push(frame.pcm);
       }
     }
@@ -220,7 +224,7 @@ class SpeechTrack {
   }
 
   public untrimmed() {
-    return concatPcm([...this.original, this.frame.subarray(0, this.inFrame)]);
+    return concatPcm([...(this.original ?? []), this.frame.subarray(0, this.inFrame)]);
   }
 }
 
@@ -232,7 +236,7 @@ export class LanguageDecider {
   private nextLookAt = LID_PERIOD * TINYASR_SAMPLE_RATE;
   private lookedAt = 0;
   private answeredAt = 0;
-  private last: LidVerdict;
+  private last: LidVerdict | undefined;
   public confirmed = false;
 
   constructor(
@@ -249,7 +253,7 @@ export class LanguageDecider {
     return this.settled && this.answeredAt * TINYASR_SAMPLE_RATE >= MAX_SPEECH_FRAMES * FRAME;
   }
 
-  private take(verdict: LidVerdict) {
+  private take(verdict: LidVerdict | undefined) {
     if(!verdict?.sure) return;
     if(this.confirmed && (verdict.lang === this.language || verdict.p < LID_SWITCH_CONFIDENCE)) return;
     this.confirmed = true;
@@ -285,17 +289,17 @@ export class LanguageDecider {
 
   public finish(): string | undefined {
     this.step = LID_STEPS.length;
-    if(this.confirmed && this.last?.p >= LID_FINAL_CONFIDENCE) {
+    if(this.confirmed && this.last && this.last.p >= LID_FINAL_CONFIDENCE) {
       this.confirmed = this.last.lang === this.language;
       return;
     }
 
     const seconds = this.audio.measure().kept * FRAME / TINYASR_SAMPLE_RATE;
-    let fallback: string;
+    let fallback: string | undefined;
     if(!this.confirmed && seconds >= LID_MIN_FINAL_SECONDS) {
       const probabilities = this.predictSpeech();
       const verdict = getLidVerdict(probabilities, LID_FINAL_CONFIDENCE, this.accepts);
-      if(!verdict || verdict.lang === 'nospeech') return;
+      if(!probabilities || !verdict || verdict.lang === 'nospeech') return;
       if(verdict.sure) return this.take(verdict);
       if(verdict.p >= LID_FINAL_CONFIDENCE) return;
       fallback = likelyLanguage(probabilities, this.accepts);
@@ -331,8 +335,9 @@ export function decideFileLanguage(
   routes: (lang: string) => boolean
 ): FileLanguageDecision {
   if(!probabilities?.size || speechSeconds < LID_MIN_FINAL_SECONDS) return {route: 'default'};
-  const {lang: top, p, sure} = getLidVerdict(probabilities, LID_FINAL_CONFIDENCE, routes);
-  if(top === 'nospeech') return {route: 'default'};
+  const verdict = getLidVerdict(probabilities, LID_FINAL_CONFIDENCE, routes);
+  if(!verdict || verdict.lang === 'nospeech') return {route: 'default'};
+  const {lang: top, p, sure} = verdict;
   const lang = sure ? top : p < LID_FINAL_CONFIDENCE && likelyLanguage(probabilities, routes);
   if(lang) return {route: 'language', lang};
   // With many languages installed none may stand out. A leading one we have is no verdict, not a refusal.
@@ -348,7 +353,7 @@ export async function detectFileLanguage(
   const {speech, seconds} = getFileLidSpeech(pcm);
   const probabilities = seconds >= LID_MIN_FINAL_SECONDS ? await predict(speech) : undefined;
   const decision = decideFileLanguage(probabilities, seconds, routes);
-  if(decision.route === 'language' && probabilities.get(decision.lang) >= LID_FINAL_CONFIDENCE) {
+  if(decision.route === 'language' && (probabilities?.get(decision.lang) ?? 0) >= LID_FINAL_CONFIDENCE) {
     return {...decision, confirmed: true};
   }
 

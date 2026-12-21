@@ -17,7 +17,7 @@ let opusDred: OpusDredCall;
 let lossWorker: Worker;
 
 function shapeOutgoingAudio(sdp: string) {
-  const opus = /a=rtpmap:(\d+) opus\/48000\/2\r\n/.exec(sdp);
+  const opus = /a=rtpmap:(\d+) opus\/48000\/2\r\n/.exec(sdp)!;
   return sdp
   .replace(new RegExp(`(a=fmtp:${opus[1]} [^\\r]*)`), `$1;maxaveragebitrate=${DRED_SOURCE_BITRATE}`)
   .replace(opus[0], `${opus[0]}a=ptime:${GROUP_DRED_PACKET_MS}\r\n`);
@@ -32,12 +32,14 @@ const fixture = {
     sender.onicecandidate = (event) => event.candidate && receiver.addIceCandidate(event.candidate);
     receiver.onicecandidate = (event) => event.candidate && sender.addIceCandidate(event.candidate);
 
-    opusDred = await OpusDredCall.create({
+    const created = await OpusDredCall.create({
       assets,
       send: {mode: 'fixed', packetLossPercent: 25},
       receive: false,
       log: logger('OPUS-DRED-FIXTURE')
     });
+    if(!created) throw new Error('OpusDredCall.create returned undefined');
+    opusDred = created;
     const transceiver = sender.addTransceiver('audio', {direction: 'sendonly'});
     opusDred.attachSend(transceiver.sender);
     await transceiver.sender.replaceTrack(track);
@@ -57,9 +59,9 @@ const fixture = {
     });
 
     await sender.setLocalDescription();
-    await receiver.setRemoteDescription(sender.localDescription);
+    await receiver.setRemoteDescription(sender.localDescription!);
     await receiver.setLocalDescription();
-    await sender.setRemoteDescription({type: 'answer', sdp: shapeOutgoingAudio(receiver.localDescription.sdp)});
+    await sender.setRemoteDescription({type: 'answer', sdp: shapeOutgoingAudio(receiver.localDescription!.sdp)});
     await received;
     await audio.play().catch(() => {});
   },
@@ -70,7 +72,7 @@ const fixture = {
       lossWorker.postMessage({type: 'report'});
     });
     const pick = async(connection: RTCPeerConnection, type: string) => {
-      let found: Record<string, number>;
+      let found!: Record<string, number>;
       (await connection.getStats()).forEach((stats) => {
         if(stats.type === type && stats.kind === 'audio') found = stats;
       });

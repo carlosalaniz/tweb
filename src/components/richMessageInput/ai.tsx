@@ -86,7 +86,7 @@ type CreateAiEditorButtonArgs = {
   context: AiEditorContext;
   appendTo: HTMLDivElement;
   inputField: InputField;
-  onApply: (text: LocalTextWithEntities) => void;
+  onApply?: (text: LocalTextWithEntities) => void;
   canSend: boolean;
   class?: string;
 };
@@ -139,7 +139,7 @@ const createAiEditorButton = ({
         return editor ? editor.asSeparateHistoryStep(run) : run();
       };
 
-      if(shouldCreateRichMessage) {
+      if(shouldCreateRichMessage && editor && editorSelection) {
         const {openCreateWithAiPopup} = await import(
           '@components/popups/aiEditorPopup/createWithAiPopup'
         );
@@ -189,7 +189,7 @@ const createAiEditorButton = ({
         richMessage?: ReturnType<typeof tiptapToRichMessage>
       ) => {
         if(!canApplyResult()) return false;
-        if(!await session.send(text, options, richMessage)) return false;
+        if(!await session.send?.(text, options, richMessage)) return false;
         if(isCurrent()) session.clear();
         return true;
       };
@@ -200,7 +200,7 @@ const createAiEditorButton = ({
         richMessage: editorRichMessage?.input,
         onApply: (text) => {
           return applyAsSeparateHistoryEvent(() => {
-            if(hasEditorSelection) {
+            if(editor && editorSelection && hasEditorSelection) {
               return editor.replaceDocumentRange(
                 editorSelection.from,
                 editorSelection.to,
@@ -214,7 +214,7 @@ const createAiEditorButton = ({
         },
         onApplyRichMessage: (richMessage) => {
           return applyAsSeparateHistoryEvent(() => {
-            if(hasEditorSelection) {
+            if(editor && editorSelection && hasEditorSelection) {
               return editor.replaceDocumentRangeWithRichMessage(
                 editorSelection.from,
                 editorSelection.to,

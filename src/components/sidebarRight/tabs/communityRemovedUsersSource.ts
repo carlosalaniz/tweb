@@ -159,35 +159,37 @@ export default async function createCommunityRemovedUsersSource(options: {
     canChangePermissions,
     caption: 'Community.RemovedUsersInfo',
     createSelector: (selectorOptions: RemovedUsersSelectorOptions) => {
+      const loadParticipants = createCommunityParticipantsLoader({
+        communityId,
+        manager: participantsManager,
+        filter: (q) => ({_: 'channelParticipantsKicked', q}),
+        onParticipant: (participantId, participant) => {
+          selector.participants.set(participantId, participant);
+        },
+        limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
+      });
       const result = createSelectorForTab({
         ...selectorOptions,
         peerType: ['custom'],
         channelParticipantsUpdatePeerId: communityId.toPeerId(true),
         channelParticipantsUpdateFilter: isRemovedParticipant,
-        getMoreCustom: createCommunityParticipantsLoader({
-          communityId,
-          manager: participantsManager,
-          filter: (q) => ({_: 'channelParticipantsKicked', q}),
-          onParticipant: (participantId, participant) => {
-            selector.participants.set(participantId, participant);
-          },
-          limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
-        })
+        getMoreCustom: async(q, middleware) => await loadParticipants(q, middleware) ?? {result: [], isEnd: false}
       });
       selector = result.selector;
       return result;
     },
     openAddParticipant: () => {
+      const loadCandidates = createCommunityParticipantCandidatesLoader({
+        communityId,
+        manager,
+        limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE,
+        kind: 'ban'
+      });
       showPickUserPopup({
         titleLangKey: 'RemovedUsers',
         peerType: ['custom'],
         excludePeerIds: new Set(selector.participants.keys()),
-        getMoreCustom: createCommunityParticipantCandidatesLoader({
-          communityId,
-          manager,
-          limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE,
-          kind: 'ban'
-        }),
+        getMoreCustom: async(q, middleware) => await loadCandidates(q, middleware) ?? {result: [], isEnd: false},
         onSelect: (chosen) => banParticipant(chosen[0].peerId),
         placeholder: 'SearchPlaceholder'
       });

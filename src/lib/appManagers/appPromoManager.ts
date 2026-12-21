@@ -40,13 +40,13 @@ export default class AppPromoManager extends AppManager {
   private myPromoData: MyPromoData = {pendingSuggestions: [], dismissedSuggestions: []};
   private promoDataLoaded = false;
 
-  private refetchTimeout: number;
+  private refetchTimeout: number | undefined;
   private pendingDismissed = new Set<string>();
   private dismissedSinceFetch = new Set<string>();
-  private birthdayContactsDismissedDayKey: string;
+  private birthdayContactsDismissedDayKey: string | undefined;
 
-  private contactBirthdaysDayKey: string;
-  private contactBirthdaysState: ContactBirthdaysState;
+  private contactBirthdaysDayKey: string | undefined;
+  private contactBirthdaysState: ContactBirthdaysState | undefined;
 
   protected after() {
     // The server announces changes to pending suggestions through `updateConfig`.

@@ -44,7 +44,7 @@ beforeAll(async() => {
   SignUpCard = (await import('@/pages/cards/SignUpCard')).default;
 }, 60_000);
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -69,7 +69,7 @@ async function mountAndSubmit() {
 
   const [firstName] = container.querySelectorAll<HTMLElement>('.input-field-input');
   firstName.textContent = 'Name';
-  container.querySelector<HTMLButtonElement>('button.btn-primary').click();
+  container.querySelector<HTMLButtonElement>('button.btn-primary')!.click();
   await flush();
   return container;
 }
@@ -93,7 +93,7 @@ describe('sign-up card', () => {
     mocks.signUp.mockReturnValue(answer.promise);
 
     await mountAndSubmit();
-    dispose();
+    dispose!();
     dispose = undefined;
     answer.reject({type: 'PHONE_CODE_EXPIRED', code: 400});
     await flush();

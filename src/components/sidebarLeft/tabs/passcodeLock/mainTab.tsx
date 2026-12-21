@@ -189,7 +189,7 @@ const PasscodeSetContent: Component<{
     setAppSettings('passcode', 'lockShortcutEnabled', value);
   }
 
-  function setLockTimeout(value: number | null) {
+  function setLockTimeout(value: number) {
     mutateLockTimeout(value);
     // * once stored: a tab of another MTProto worker left before may hold the site by the time it had
     setAppSettings('passcode', 'autoLockTimeoutMins', value).then(announceAutoLockTime);

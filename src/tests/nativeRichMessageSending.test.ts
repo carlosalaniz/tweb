@@ -642,8 +642,8 @@ describe('native rich-message manager plumbing', () => {
     const context = {type: 'messageRich', peerId, messageId: 10};
     expect(saveDoc).toHaveBeenCalledWith(document, context);
     expect(savePhoto).toHaveBeenCalledWith(photo, context);
-    expect(message.rich_message.documents).toEqual([savedDocument]);
-    expect(message.rich_message.photos).toEqual([savedPhoto]);
+    expect(message.rich_message!.documents).toEqual([savedDocument]);
+    expect(message.rich_message!.photos).toEqual([savedPhoto]);
   });
 
   test('saves an empty-string draft through inputRichMessage', async() => {
@@ -756,10 +756,10 @@ describe('native rich-message manager plumbing', () => {
 
     manager.saveDraft({peerId, draft: localDraft});
 
-    expect(localDraft.rich_message.documents).toEqual([savedDocument]);
-    expect(localDraft.rich_message.photos).toEqual([savedPhoto]);
-    expect(manager.getDraft(peerId).rich_message.documents).toEqual([savedDocument]);
-    expect(manager.getDraft(peerId).rich_message.photos).toEqual([savedPhoto]);
+    expect(localDraft.rich_message!.documents).toEqual([savedDocument]);
+    expect(localDraft.rich_message!.photos).toEqual([savedPhoto]);
+    expect(manager.getDraft(peerId).rich_message!.documents).toEqual([savedDocument]);
+    expect(manager.getDraft(peerId).rich_message!.photos).toEqual([savedPhoto]);
   });
 
   test('retries an equal locally-persisted draft after a failed cloud save', async() => {
@@ -976,9 +976,11 @@ describe('native rich-message manager plumbing', () => {
       message: '',
       pFlags: {no_webpage: true}
     });
-    expect(restored.rich_message.blocks).toEqual(localDraft.rich_message.blocks);
+    if(!restored.rich_message) throw new Error('Expected persisted rich message');
+    const restoredRichMessage = restored.rich_message;
+    expect(restoredRichMessage.blocks).toEqual(localDraft.rich_message!.blocks);
     const restoredBlockTypes = new Set(
-      restored.rich_message.blocks.map((block: PageBlock) => block._)
+      restoredRichMessage.blocks.map((block: PageBlock) => block._)
     );
     [
       'pageBlockParagraph',
@@ -997,7 +999,7 @@ describe('native rich-message manager plumbing', () => {
       'pageBlockDivider',
       'pageBlockPhoto'
     ].forEach((type) => expect(restoredBlockTypes).toContain(type));
-    const persistedText = JSON.stringify(restored.rich_message.blocks);
+    const persistedText = JSON.stringify(restoredRichMessage.blocks);
     [
       'textBold',
       'textItalic',
@@ -1014,21 +1016,21 @@ describe('native rich-message manager plumbing', () => {
       'textMath',
       'textCustomEmoji'
     ].forEach((type) => expect(persistedText).toContain(`\"_\":\"${type}\"`));
-    expect(restored.rich_message.documents).toMatchObject([{
+    expect(restoredRichMessage.documents).toMatchObject([{
       _: 'document',
       id: 100,
       access_hash: '101'
     }]);
-    const restoredDocument = restored.rich_message.documents[0];
+    const restoredDocument = restoredRichMessage.documents[0];
     expect(restoredDocument._).toBe('document');
     if(restoredDocument._ !== 'document') throw new Error('Expected persisted document');
     expect(Array.from(restoredDocument.file_reference)).toEqual([1]);
-    expect(restored.rich_message.photos).toMatchObject([{
+    expect(restoredRichMessage.photos).toMatchObject([{
       _: 'photo',
       id: 200,
       access_hash: '201'
     }]);
-    const restoredPhoto = restored.rich_message.photos[0];
+    const restoredPhoto = restoredRichMessage.photos[0];
     expect(restoredPhoto._).toBe('photo');
     if(restoredPhoto._ !== 'photo') throw new Error('Expected persisted photo');
     expect(Array.from(restoredPhoto.file_reference)).toEqual([2]);

@@ -47,7 +47,7 @@ test('one gone from the tab\'s own account, before its list has a page: its snap
       recheck.mockClear();
       for(const accountNumber of [1, undefined]) {
         localStorage.setItem(getBootSnapshotKey(1), '{}');
-        await sendFromAccount(event, accountNumber, [{}]);
+        await sendFromAccount(event, accountNumber as number, [{}]);
         expect(storedBootSnapshots(), event).toEqual([null, '{}', '{}', '{}']);
       }
 
@@ -75,7 +75,7 @@ test('the worker clearing an account\'s chats and messages (too long a gap to ca
     expect(storedBootSnapshots()).toEqual(['{}', null, '{}', '{}']);
     for(const accountNumber of [1, undefined]) {
       seedBootSnapshots();
-      await sendFromAccount('state_cleared', accountNumber);
+      await sendFromAccount('state_cleared', accountNumber as number);
       expect(storedBootSnapshots(), String(accountNumber)).toEqual([null, '{}', '{}', '{}']);
     }
   } finally {

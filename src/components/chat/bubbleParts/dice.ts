@@ -12,9 +12,15 @@ export default function wrapDice(context: BubbleContext) {
   const {emoticon, value} = context.messageMedia as MessageMedia.messageMediaDice;
   context.bubble.dataset.dice = emoticon;
 
+  const attachmentDiv = context.attachmentDiv;
+  if(!attachmentDiv) return;
+
   const isSlot = emoticon === '🎰';
   const stickerSet = context.bubbles.managers.appStickersManager.getStickerSetByDice(emoticon);
-  const getDocument = (index: number) => stickerSet.then(({documents}) => documents[index] as MyDocument);
+  const getDocument = (index: number) => stickerSet.then((set) => {
+    if(!set) throw new Error('Sticker set not found');
+    return set.documents[index] as MyDocument;
+  });
 
   const size = makeMediaSize(512, 512);
   const boxSize = makeMediaSize(180, 180);
@@ -77,17 +83,17 @@ export default function wrapDice(context: BubbleContext) {
 
       const shouldHide = (isSlotOption(index) || index === backgroundWinIndex) && play;
 
-      const playerPromise = context.bubbles.wrapSticker(context, {
+      const playerPromise = Promise.resolve(context.bubbles.wrapSticker(context, {
         ...commonOptions,
         doc: promise as Promise<MyDocument>,
         container: div,
         noFadeIn: shouldHide || commonOptions.noFadeIn
-      }).then(({render}) => render as Promise<LottiePlayer>);
+      })).then((res) => res?.render as Promise<LottiePlayer> | undefined);
 
       if(isSlotOption(index) || spinningIndexes.includes(index)) {
-        context.attachmentDiv.insertBefore(div, context.attachmentDiv.lastElementChild);
+        attachmentDiv.insertBefore(div, attachmentDiv.lastElementChild);
       } else {
-        context.attachmentDiv.append(div);
+        attachmentDiv.append(div);
       }
 
       if(shouldHide) {
@@ -101,8 +107,8 @@ export default function wrapDice(context: BubbleContext) {
       return wrapPart(index, promise);
     });
 
-    context.attachmentDiv.style.width = context.bubbleContainer.style.minWidth;
-    context.attachmentDiv.style.height = context.bubbleContainer.style.minHeight;
+    attachmentDiv.style.width = context.bubbleContainer.style.minWidth;
+    attachmentDiv.style.height = context.bubbleContainer.style.minHeight;
 
     if(!play) {
       return;
@@ -110,6 +116,7 @@ export default function wrapDice(context: BubbleContext) {
 
     const getPartReady = async(part: typeof parts[number]) => {
       const player = await part.playerPromise;
+      if(!player) return;
       await lottieLoader.waitForFirstFrame(player);
       return {...part, player};
     };
@@ -117,7 +124,9 @@ export default function wrapDice(context: BubbleContext) {
     const partsReadyPromises = parts.map(getPartReady);
     const readyPromise = Promise.all(partsReadyPromises);
     readyPromise.then((parts) => {
-      parts
+      if(parts.some((part) => !part)) return;
+      const readyParts = parts.filter((part): part is NonNullable<typeof part> => !!part);
+      readyParts
       .filter(({index}) => playFirstIndexes.includes(index))
       .forEach(({index, div, player}) => {
         if(spinningIndexes.includes(index)) {
@@ -135,11 +144,14 @@ export default function wrapDice(context: BubbleContext) {
       .map((index) => getPartReady(wrapPart(index, getDocument(index))));
       const readyPromise = Promise.all([...partsReadyPromises, ...newPartsReadyPromises]);
       readyPromise.then((parts) => {
-        const slotsParts = parts.filter(({index}) => isSlotOption(index));
-        const spinningParts = parts.filter(({index}) => spinningIndexes.includes(index));
+        if(parts.some((part) => !part)) return;
+        const readyParts = parts.filter((part): part is NonNullable<typeof part> => !!part);
+        const slotsParts = readyParts.filter(({index}) => isSlotOption(index));
+        const spinningParts = readyParts.filter(({index}) => spinningIndexes.includes(index));
         const replaceBackground = () => {
-          const backgroundPart = parts.find(({index}) => index === backgroundIndex);
-          const backgroundWinPart = parts.find(({index}) => index === backgroundWinIndex);
+          const backgroundPart = readyParts.find(({index}) => index === backgroundIndex);
+          const backgroundWinPart = readyParts.find(({index}) => index === backgroundWinIndex);
+          if(!backgroundPart || !backgroundWinPart) return;
           backgroundPart.div.replaceWith(backgroundWinPart.div);
           backgroundWinPart.div.classList.remove('hide');
           backgroundWinPart.player.play();
@@ -178,19 +190,19 @@ export default function wrapDice(context: BubbleContext) {
   const result = context.bubbles.wrapSticker(context, {
     ...commonOptions,
     doc: getDocument(value),
-    container: context.attachmentDiv
+    container: attachmentDiv
   });
 
   if(unknown) {
-    const loopedPlayerPromise = result.then(({render}) => {
-      return render as Promise<LottiePlayer>;
+    const loopedPlayerPromise = Promise.resolve(result).then((res) => {
+      return res?.render as Promise<LottiePlayer> | undefined;
     });
 
     context.releaseDice = async(value) => {
       context.releaseDice = undefined;
 
       const doc = await getDocument(value);
-      context.attachmentDiv.dataset.docId = doc.id + '';
+      attachmentDiv.dataset.docId = doc.id + '';
       const player = await wrapSticker({
         doc,
         div: document.createElement('div'),
@@ -210,17 +222,19 @@ export default function wrapDice(context: BubbleContext) {
       // * the roll's last frame is only known once its own load ack lands, and the server
       // * can answer sooner than that - playing to an undefined frame would leave the
       // * bubble stuck on the roll, because the enterFrame callback never matches
-      await lottieLoader.waitForFirstFrame(loopedPlayer).catch(noop);
-      if(!context.middleware()) return;
+      if(loopedPlayer) {
+        await lottieLoader.waitForFirstFrame(loopedPlayer).catch(noop);
+        if(!context.middleware()) return;
+      }
 
       const showResult = () => {
-        const rolling = loopedPlayer.canvas[0];
+        const rolling = loopedPlayer?.canvas[0];
         if(rolling?.parentNode) rolling.replaceWith(player.canvas[0]);
-        else context.attachmentDiv.append(player.canvas[0]);
+        else attachmentDiv.append(player.canvas[0]);
         player.play();
       };
 
-      if(loopedPlayer.maxFrame === undefined) { // * the roll never loaded - cut straight to the result
+      if(!loopedPlayer || loopedPlayer.maxFrame === undefined) { // * the roll never loaded - cut straight to the result
         showResult();
         return;
       }

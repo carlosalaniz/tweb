@@ -33,8 +33,8 @@ export class AppPeersManager extends AppManager {
   }
 
   public saveApiPeers(object: {chats?: Chat[], users?: User[]}) {
-    this.appChatsManager.saveApiChats(object.chats);
-    this.appUsersManager.saveApiUsers(object.users);
+    if(object.chats) this.appChatsManager.saveApiChats(object.chats);
+    if(object.users) this.appUsersManager.saveApiUsers(object.users);
   }
 
   /** A `min` peer's access_hash works for a few methods only; the rest need `input*FromMessage`, so messages are remembered for every peer not fully known */
@@ -44,7 +44,7 @@ export class AppPeersManager extends AppManager {
       return;
     }
 
-    const peerIds: PeerId[] = [message.fromId, message.viaBotId, (message as Message.message).fwdFromId];
+    const peerIds: (PeerId | undefined)[] = [message.fromId, message.viaBotId, (message as Message.message).fwdFromId];
     for(const entity of (message as Message.message).entities || []) {
       if(entity._ === 'messageEntityMentionName') {
         peerIds.push(entity.user_id.toPeerId(false));
@@ -93,7 +93,7 @@ export class AppPeersManager extends AppManager {
       if(this.appMessagesManager.getMessageByPeer(messagePeerId, mid) && !this.isMinPeer(messagePeerId)) {
         return {
           peer: this.getInputPeerById(messagePeerId),
-          msg_id: getServerMessageId(mid)
+          msg_id: getServerMessageId(mid)!
         };
       }
 
@@ -267,15 +267,15 @@ export class AppPeersManager extends AppManager {
   }
 
   public isBotforum(peerId?: PeerId): boolean {
-    return peerId?.isUser() && this.appUsersManager.isBotforum(peerId.toChatId());
+    return !!(peerId?.isUser() && this.appUsersManager.isBotforum(peerId.toChatId()));
   }
 
   public canManageBotforumTopics(peerId?: PeerId): boolean {
-    return peerId?.isUser() && this.appUsersManager.canManageBotforumTopics(peerId.toChatId());
+    return !!(peerId?.isUser() && this.appUsersManager.canManageBotforumTopics(peerId.toChatId()));
   }
 
-  public canManageDirectMessages(peerId?: PeerId) {
-    return peerId && !peerId.isUser() && this.appChatsManager.canManageDirectMessages(peerId.toChatId());
+  public canManageDirectMessages(peerId?: PeerId): boolean {
+    return !!(peerId && !peerId.isUser() && this.appChatsManager.canManageDirectMessages(peerId.toChatId()));
   }
 
   public getStarsAmount(peerId: PeerId, onlyCached?: boolean): MaybePromise<number | undefined> {
@@ -326,7 +326,7 @@ export class AppPeersManager extends AppManager {
     }
   }
 
-  public getInputPeerById(peerId: PeerId): InputPeer {
+  public getInputPeerById(peerId?: PeerId): InputPeer {
     if(!peerId) {
       return {_: 'inputPeerEmpty'};
     }

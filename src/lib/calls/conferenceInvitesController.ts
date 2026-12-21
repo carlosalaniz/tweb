@@ -125,7 +125,14 @@ export class ConferenceInvitesController extends EventListenerBase<{
     const conferenceId = '' + action.call_id;
     const isInvitation = getConferenceCallState(action) === 'invitation';
 
-    if(!isInvitation || !message.peerId.isUser()) {
+    const {peerId, mid, fromId} = message;
+    if(!isInvitation || !peerId || !peerId.isUser() || mid === undefined || fromId === undefined) {
+      this.unregister(key);
+      return;
+    }
+
+    const serverMsgId = getServerMessageId(mid);
+    if(serverMsgId === undefined) {
       this.unregister(key);
       return;
     }
@@ -137,11 +144,11 @@ export class ConferenceInvitesController extends EventListenerBase<{
     const isOutgoing = !!message.pFlags.out;
     const entry: InviteEntry = {
       account: captureCallAccount(this.managers),
-      peerId: message.peerId,
-      mid: message.mid,
-      serverMsgId: getServerMessageId(message.mid),
+      peerId,
+      mid,
+      serverMsgId,
       conferenceId,
-      fromId: message.fromId,
+      fromId,
       date: message.date,
       participants: this.getParticipants(message),
       isOutgoing
@@ -166,7 +173,7 @@ export class ConferenceInvitesController extends EventListenerBase<{
   private getParticipants(message: Message.messageService) {
     const action = message.action as {other_participants?: Parameters<typeof getPeerId>[0][]};
     const participants: PeerId[] = [];
-    const add = (peerId: PeerId) => {
+    const add = (peerId: PeerId | undefined) => {
       if(peerId && peerId !== rootScope.myId && !participants.includes(peerId)) {
         participants.push(peerId);
       }
@@ -325,10 +332,13 @@ export class ConferenceInvitesController extends EventListenerBase<{
     this.audioAsset.stop();
 
     // From the registry: `appImManager` imports the call UI, so importing it here would close a cycle. It owns the join policy; `confirmed` skips the "join this call?" prompt that pressing Accept already answered.
+    const account = instance.accountNumber && instance.managers && instance.myId !== undefined ?
+      getCallAccountOf({accountNumber: instance.accountNumber, managers: instance.managers, myId: instance.myId}) :
+      undefined;
     await hotReloadGuard.appImManager.joinConference({
       _: 'inputGroupCallInviteMessage',
       msg_id: instance.msgId
-    }, {confirmed: true, account: getCallAccountOf(instance)});
+    }, {confirmed: true, account});
   }
 
   /** One conference can be offered by several invite messages, to any of the signed-in accounts: declining it declines all of them, each through its own account */

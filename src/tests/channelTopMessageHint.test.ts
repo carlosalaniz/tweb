@@ -157,7 +157,7 @@ describe('updateChannelTooLong names the channel\'s last message', () => {
     save(2, 20, 200);
     expect(order()).toEqual([2, 1]);
 
-    const dialog = storage.getDialogOnly((1).toPeerId(false));
+    const dialog = storage.getDialogOnly((1).toPeerId(false))!;
     dialog.topMessageHintDate = 300;
     storage.pushDialog({dialog});
     expect(first.top_message).toBe(10);

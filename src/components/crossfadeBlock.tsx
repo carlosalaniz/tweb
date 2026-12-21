@@ -7,7 +7,7 @@ export default function CrossfadeBlock<T>(props: {
   class?: string,
   children: (value: T) => JSX.Element
 }) {
-  const shown = createMemo<T>((previous) => props.value || previous);
+  const shown = createMemo<T | undefined>((previous) => props.value || previous);
 
   return (
     <GrowHeightReveal when={props.value} class={props.class}>

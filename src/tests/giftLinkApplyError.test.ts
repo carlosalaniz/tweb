@@ -42,7 +42,7 @@ describe('applyGiftCode', () => {
   });
 
   it('says nothing once the tab is on its way to another account', async() => {
-    let refuse: (err: unknown) => void;
+    let refuse!: (err: unknown) => void;
     mocks.applyGiftCode.mockReturnValue(new Promise((_, reject) => refuse = reject));
     const button = document.createElement('button');
 

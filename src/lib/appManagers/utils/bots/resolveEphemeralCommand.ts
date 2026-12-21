@@ -68,7 +68,7 @@ export default function resolveEphemeralCommand(
     commands?.some((command) => command.command.toLowerCase() === parsed.command)
   ));
   const matchingEphemeral = matching.filter(({commands}) => (
-    commands.some((command) => (
+    commands?.some((command) => (
       command.command.toLowerCase() === parsed.command &&
       command.pFlags.ephemeral
     ))
@@ -87,7 +87,7 @@ export default function resolveEphemeralCommand(
 
     const candidate = matchingUsername[0];
     if(candidate) {
-      const ephemeral = candidate.commands.some((command) => (
+      const ephemeral = candidate.commands?.some((command) => (
         command.command.toLowerCase() === parsed.command &&
         command.pFlags.ephemeral
       ));

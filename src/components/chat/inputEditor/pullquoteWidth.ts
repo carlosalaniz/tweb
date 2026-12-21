@@ -7,9 +7,9 @@ export default function fitPullquoteWidth(element: HTMLElement) {
   const view = document.defaultView!;
   let frame: number | undefined;
   let destroyed = false;
-  let parent: HTMLElement;
+  let parent: HTMLElement | null | undefined;
   let parentWidth: number | undefined;
-  let unobserveParent: VoidFunction;
+  let unobserveParent: VoidFunction | undefined;
 
   const update = () => {
     frame = undefined;

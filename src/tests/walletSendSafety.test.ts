@@ -21,7 +21,7 @@ import {
 const fake = vi.hoisted(() => {
   const disk = {
     secrets: new Set<string>(),
-    custody: undefined as WalletCustodyRecord,
+    custody: undefined as WalletCustodyRecord | undefined,
     parked: [] as WalletCustodyRecord[],
     broken: false
   };
@@ -55,7 +55,7 @@ import {getWalletLoss, getWalletLossWarnings, readWalletLoss} from '@lib/wallet/
 
 describe('a request that must never run twice', () => {
   function makeApi(answers: Array<() => Promise<any>>) {
-    const wrapApiCall = vi.fn(() => answers.shift()());
+    const wrapApiCall = vi.fn(() => answers.shift()!());
     const networker = {wrapApiCall, attachPromise: vi.fn(), isStopped: () => false};
     const api = {
       baseDcId: 2,
@@ -289,7 +289,7 @@ describe('wallet address owners', () => {
     walletAddresses?: Record<number, string>,
     getProfile?: (id: number) => any
   }) {
-    const card = (cards: Record<number, string>, id: number) => cards?.[id] && {wallet_card: {address: cards[id]}};
+    const card = (cards: Record<number, string> | undefined, id: number) => cards?.[id] && {wallet_card: {address: cards[id]}};
     const appProfileManager = {
       getCachedFullUser: vi.fn((id: number) => card(options.cached, id)),
       getProfile: vi.fn(options.getProfile ?? (async(id: number) => card(options.loaded, id) || {}))
@@ -525,7 +525,7 @@ describe('the server\'s collectibles', () => {
     expect(isWalletNftGift(gift(), GIFT_ITEM_FRIENDLY)).toBe(false);
     expect(isWalletNftGift({_: 'starGift'} as StarGift, GIFT_ITEM_FRIENDLY)).toBe(false);
     expect(isWalletNftGift(gift('not an address'), 'not an address')).toBe(false);
-    expect(isWalletNftGift(undefined, GIFT_ITEM_FRIENDLY)).toBe(false);
+    expect(isWalletNftGift(undefined as unknown as StarGift, GIFT_ITEM_FRIENDLY)).toBe(false);
   });
 
   test('a gift\'s model and backdrop from its traits', () => {

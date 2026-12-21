@@ -245,9 +245,9 @@ const ReactionsNotifySection = (props: {reset: ResetState}) => {
   const [showPreviews, setShowPreviews] = createSignal(true);
   const [settings, setSettings] = createSignal<ReactionsNotifySettings>();
 
-  const fromToStr = (from: ReactionNotificationsFrom): ReactionsFrom =>
+  const fromToStr = (from?: ReactionNotificationsFrom): ReactionsFrom =>
     !from ? 'off' : (from._ === 'reactionNotificationsFromAll' ? 'all' : 'contacts');
-  const strToFrom = (v: ReactionsFrom): ReactionNotificationsFrom =>
+  const strToFrom = (v: ReactionsFrom): ReactionNotificationsFrom | undefined =>
     v === 'off' ? undefined :
       v === 'all' ? {_: 'reactionNotificationsFromAll'} : {_: 'reactionNotificationsFromContacts'};
 

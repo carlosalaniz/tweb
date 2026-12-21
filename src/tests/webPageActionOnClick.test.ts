@@ -29,7 +29,7 @@ describe('web page action on click', () => {
     const onClick = getWebPageActionOnClick(makeWebPage('telegram_call'), ['telegram_call'], SENDER);
     expect(onClick).toBeTypeOf('function');
 
-    onClick(new Event('click'));
+    onClick!(new Event('click'));
 
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0].href).toContain('/call/');
@@ -38,7 +38,7 @@ describe('web page action on click', () => {
   });
 
   it('leaves the anchor unstamped when the caller has no sender to name', () => {
-    getWebPageActionOnClick(makeWebPage('telegram_call'), ['telegram_call'])(new Event('click'));
+    getWebPageActionOnClick(makeWebPage('telegram_call'), ['telegram_call'])!(new Event('click'));
 
     expect(dispatched[0].dataset.fromId).toBeUndefined();
   });

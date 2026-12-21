@@ -72,8 +72,8 @@ describe('monoforum dialogs: threads of one second', () => {
       [fourth, []]
     ]);
     const invokeApiSingleProcess = vi.fn(({params, processResult}: any) => {
-      const threads = pages.get(params.offset_peer ? getPeerId(params.offset_peer) : undefined);
-      const dialogs = threads.map((peerId) => makeMonoforumDialog(peerId, topMessages.get(peerId)));
+      const threads = pages.get(params.offset_peer ? getPeerId(params.offset_peer) : undefined)!;
+      const dialogs = threads.map((peerId) => makeMonoforumDialog(peerId, topMessages.get(peerId)!));
       return Promise.resolve(processResult(makeSavedDialogsResult(dialogs, 4)));
     });
 
@@ -91,7 +91,7 @@ describe('monoforum dialogs: threads of one second', () => {
     const firstPage = await storage.getDialogs({parentPeerId, limit: 2});
     expect(firstPage.dialogs.map((dialog) => dialog.peerId)).toEqual([first, second]);
 
-    const offsetIndex = Math.min(...firstPage.dialogs.map((dialog) => getDialogIndex(dialog, 'index_0')));
+    const offsetIndex = Math.min(...firstPage.dialogs.map((dialog) => getDialogIndex(dialog, 'index_0')!));
     const secondPage = await storage.getDialogs({parentPeerId, limit: 2, offsetIndex});
     expect(secondPage.dialogs.map((dialog) => dialog.peerId)).toEqual([third, fourth]);
   });
@@ -103,11 +103,11 @@ describe('monoforum dialogs: threads of one second', () => {
     const storage = setup(topMessages, dates);
 
     await storage.getDialogs({parentPeerId, limit: 2});
-    await storage.getDialogs({parentPeerId, limit: 2, offsetIndex: getDialogIndex(storage.getDialogByParent(parentPeerId, second), 'index_0')});
+    await storage.getDialogs({parentPeerId, limit: 2, offsetIndex: getDialogIndex(storage.getDialogByParent(parentPeerId, second)!, 'index_0')});
 
     const all = await storage.getDialogs({parentPeerId, limit: 4});
     expect(all.dialogs.map((dialog) => dialog.peerId)).toEqual([first, second, third, fourth]);
-    const indexes = all.dialogs.map((dialog) => getDialogIndex(dialog, 'index_0'));
+    const indexes = all.dialogs.map((dialog) => getDialogIndex(dialog, 'index_0')!);
     expect(indexes).toEqual(indexes.slice().sort((a, b) => b - a));
   });
 });
@@ -140,7 +140,7 @@ describe('monoforum dialogs: keeping the threads in order', () => {
     expect(order(secondChannel)).toEqual([newer, older]);
 
     for(const parentPeerId of [firstChannel, secondChannel]) {
-      const dialog = storage.getDialogByParent(parentPeerId, older);
+      const dialog = storage.getDialogByParent(parentPeerId, older)!;
       dialog.draft = {_: 'draftMessage', pFlags: {}, message: 'hi', date: 300};
       storage.updateDialogIndex(dialog);
     }

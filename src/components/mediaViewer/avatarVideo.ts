@@ -16,7 +16,7 @@ export default function overlayAvatarVideoOnMover(mover: HTMLElement, photo: Pho
         url,
         'media-viewer-avatar-video',
         videoSize.video_start_ts,
-        mover.middlewareHelper.get()
+        mover.middlewareHelper?.get()
       );
       mover.append(video);
     });

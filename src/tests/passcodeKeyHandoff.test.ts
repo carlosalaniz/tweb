@@ -101,8 +101,9 @@ describe('the passcode key handed over a reload, as every tab of the site starts
     locking.noteSiteStartingAgain();
     (await startPage()).writeEncryptionKeyHandoff(KEY);
     const own = window.sessionStorage.getItem('encryption_key_handoff');
+    expect(own).not.toBeNull();
     locking.noteSiteStartingAgain();
-    window.sessionStorage.setItem('encryption_key_handoff', own);
+    window.sessionStorage.setItem('encryption_key_handoff', own!);
 
     expect((await startPage()).takeEncryptionKeyHandoff()).toBeFalsy();
   });

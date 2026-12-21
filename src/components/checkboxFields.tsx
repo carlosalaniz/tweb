@@ -72,7 +72,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     }
 
     let accordion: HTMLElement;
-    let rightContent: HTMLElement;
+    let rightContent: HTMLElement | undefined;
     let nestedCounter: HTMLElement;
     let expanded: Accessor<boolean>;
     let setExpanded: Setter<boolean>;
@@ -92,8 +92,8 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     };
 
     let container: HTMLElement;
-    let title: HTMLElement;
-    let checkboxField: CheckboxField;
+    let title: HTMLElement | undefined;
+    let checkboxField!: CheckboxField;
     let disposeRoot: VoidFunction;
     let disabled: Accessor<boolean>;
     let setDisabled: Setter<boolean>;
@@ -104,7 +104,8 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     const nestedRightButtonIcon = info.nestedRightButtonIcon === false ?
       undefined :
       info.nestedRightButtonIcon ?? this.rightButtonIcon;
-    const onClick = info.nested ? (e: MouseEvent) => {
+    const nested = info.nested;
+    const onClick = nested ? (e: MouseEvent) => {
       if(
         this.round ?
           !findUpAsChild(e.target as HTMLElement, rightContent) && e.target !== rightContent :
@@ -112,8 +113,10 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
       ) {
         if(checkboxField.input.disabled) {
           const checked = checkboxField.checked;
-          info.nested.forEach((field) => {
-            field.checkboxField.checked = !checked;
+          nested.forEach((field) => {
+            if(field.checkboxField) {
+              field.checkboxField.checked = !checked;
+            }
           });
         } else {
           checkboxField.checked = !checkboxField.checked;
@@ -239,10 +242,10 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     };
 
     if(info.restrictionText) {
-      info.checkboxField.input.disabled = true;
+      checkboxField.input.disabled = true;
 
       if(!info.nested) attachClickEvent(row.container, (e) => {
-        toastNew({langPackKey: info.restrictionText});
+        if(info.restrictionText) toastNew({langPackKey: info.restrictionText});
       }, {listenerSetter: this.listenerSetter});
     }
 
@@ -258,7 +261,8 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
       const _info = info;
       info.nested.forEach((info) => {
         info.nestedTo ??= _info;
-        container.append(...this.createField(info, true).nodes);
+        const created = this.createField(info, true);
+        if(created) container.append(...created.nodes);
       });
       nodes.push(container);
 
@@ -274,6 +278,10 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
     if(info.toggleWith || info.nestedTo) {
       const processToggleWith = info.toggleWith ? (info: CheckboxFieldsField) => {
         const {toggleWith, nested} = info;
+        if(!toggleWith || !info.checkboxField) {
+          return;
+        }
+
         const value = info.checkboxField.checked;
         const arr = value ? toggleWith.checked : toggleWith.unchecked;
         if(!arr) {
@@ -282,7 +290,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
 
         const other = this.fields.filter((i) => arr.includes(i));
         other.forEach((info) => {
-          if(info.restrictionText) {
+          if(info.restrictionText || !info.checkboxField) {
             return;
           }
 
@@ -292,7 +300,7 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
           }
 
           if(info.toggleWith) {
-            processToggleWith(info);
+            processToggleWith?.(info);
           }
         });
 
@@ -301,20 +309,21 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
         }
       } : undefined;
 
-      const processNestedTo = info.nestedTo ? () => {
-        const length = this.getNestedCheckedLength(info.nestedTo);
-        info.nestedTo.checkboxField.setValueSilently(length === info.nestedTo.nested.length);
-        this.setNestedCounter(info.nestedTo, length);
+      const nestedTo = info.nestedTo;
+      const processNestedTo = nestedTo ? () => {
+        const length = this.getNestedCheckedLength(nestedTo);
+        nestedTo.checkboxField?.setValueSilently(length === nestedTo.nested?.length);
+        this.setNestedCounter(nestedTo, length);
       } : undefined;
 
-      this.listenerSetter.add(info.checkboxField.input)('change', () => {
+      this.listenerSetter.add(checkboxField.input)('change', () => {
         processToggleWith?.(info);
         processNestedTo?.();
         this.onAnyChange?.();
       });
     } else if(this.onAnyChange && !info.nested) {
-      this.listenerSetter.add(info.checkboxField.input)('change', () => {
-        this.onAnyChange();
+      this.listenerSetter.add(checkboxField.input)('change', () => {
+        this.onAnyChange?.();
       });
     }
 
@@ -324,12 +333,16 @@ export default class CheckboxFields<K extends CheckboxFieldsField = CheckboxFiel
   }
 
   protected getNestedCheckedLength(info: CheckboxFieldsField) {
-    return info.nested.reduce((acc, v) => acc + +v.checkboxField.checked, 0);
+    return info.nested?.reduce((acc, v) => acc + +(v.checkboxField?.checked ?? false), 0) ?? 0;
   }
 
   public setNestedCounter(info: CheckboxFieldsField, count = this.getNestedCheckedLength(info)) {
     if(info.setNestedCounter) {
       info.setNestedCounter(count);
+      return;
+    }
+
+    if(!info.nestedCounter || !info.nested) {
       return;
     }
 

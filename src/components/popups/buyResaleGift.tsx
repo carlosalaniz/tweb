@@ -1,4 +1,4 @@
-import {createSignal} from 'solid-js';
+import {createSignal, Show} from 'solid-js';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {MyStarGift} from '@appManagers/appGiftsManager';
@@ -24,6 +24,19 @@ import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import {i18n} from '@lib/langPack';
 import {useAppState} from '@stores/appState';
 
+export function getStarGiftResaleQuote(
+  gift: Pick<MyStarGift, 'resellOnlyTon' | 'resellPriceStars' | 'resellPriceTon'>,
+  preferTon?: boolean
+) {
+  const useTon = Boolean(
+    gift.resellOnlyTon ||
+    preferTon ||
+    (gift.resellPriceStars === undefined && gift.resellPriceTon !== undefined)
+  );
+  const amount = useTon ? gift.resellPriceTon : gift.resellPriceStars;
+  return amount !== undefined ? {amount, currency: useTon ? TON_CURRENCY : STARS_CURRENCY} : undefined;
+}
+
 export default function showBuyResaleGiftPopup(options: {
   recipientId: PeerId,
   gift: MyStarGift,
@@ -41,7 +54,10 @@ export default function showBuyResaleGiftPopup(options: {
   };
 
   createPopup(() => {
-    const [ton, setTon] = createSignal(myGift.resellOnlyTon ?? false);
+    const hasStarsPrice = myGift.resellPriceStars !== undefined;
+    const hasTonPrice = myGift.resellPriceTon !== undefined;
+    const [ton, setTon] = createSignal(Boolean(myGift.resellOnlyTon || (!hasStarsPrice && hasTonPrice)));
+    const selectedQuote = () => getStarGiftResaleQuote(myGift, ton());
     const isSelf = recipientId === rootScope.myId;
     const [anonymous, setAnonymous] = createSignal(isSelf);
     const [textWithEntities, setTextWithEntities] = createSignal<TextWithEntities>();
@@ -58,6 +74,11 @@ export default function showBuyResaleGiftPopup(options: {
     };
 
     const buy = async() => {
+      const quote = selectedQuote();
+      if(!quote) {
+        return;
+      }
+
       const popup = await createPaymentPopup({
         inputInvoice: {
           _: 'inputInvoiceStarGiftResale',
@@ -71,15 +92,18 @@ export default function showBuyResaleGiftPopup(options: {
         },
         noShowIfStars: true,
         purpose: 'stargift',
-        expectedPrice: ton() ?
-          {amount: myGift.resellPriceTon, currency: TON_CURRENCY} :
-          {amount: myGift.resellPriceStars, currency: STARS_CURRENCY}
+        expectedPrice: quote
       });
 
       const result = await paymentFinished(popup);
       if(result === 'paid' || result === 'pending') {
         finish(true);
       }
+    };
+
+    const confirmLangArgs = () => {
+      const quote = selectedQuote();
+      return quote ? [paymentsWrapCurrencyAmount(quote.amount, quote.currency)] : undefined;
     };
 
     return (
@@ -94,7 +118,7 @@ export default function showBuyResaleGiftPopup(options: {
             <div class={/* @once */ styles.onlyTon}>
               <I18nTsx key="StarGiftResaleOnlyTon" />
             </div>
-          ) : (
+          ) : hasStarsPrice && hasTonPrice && (
             <ChipTabs
               value={ton() ? 'ton' : 'stars'}
               view="primary"
@@ -120,21 +144,23 @@ export default function showBuyResaleGiftPopup(options: {
               <I18nTsx key="ConfirmPayment" />
             </MediaHeader.Title>
 
-            <MediaHeader.Subtitle>
-              <I18nTsx
-                key={recipientId !== rootScope.myId ? 'StarGiftResaleBuyTextWithRecipient' : 'StarGiftResaleBuyText'}
-                args={[
-                  <span>
-                    {gift.title}
-                    &nbsp;#{numberThousandSplitter(gift.num)}
-                  </span>,
-                  ton() ?
-                    paymentsWrapCurrencyAmount(myGift.resellPriceTon, TON_CURRENCY, false, false, true) :
-                    paymentsWrapCurrencyAmount(myGift.resellPriceStars, STARS_CURRENCY, false, false, true),
-                  recipientId !== rootScope.myId && <PeerTitleTsx peerId={recipientId} />
-                ]}
-              />
-            </MediaHeader.Subtitle>
+            <Show when={selectedQuote()}>
+              {(quote) => (
+                <MediaHeader.Subtitle>
+                  <I18nTsx
+                    key={recipientId !== rootScope.myId ? 'StarGiftResaleBuyTextWithRecipient' : 'StarGiftResaleBuyText'}
+                    args={[
+                      <span>
+                        {gift.title}
+                        &nbsp;#{numberThousandSplitter(gift.num)}
+                      </span>,
+                      paymentsWrapCurrencyAmount(quote().amount, quote().currency, false, false, true),
+                      recipientId !== rootScope.myId && <PeerTitleTsx peerId={recipientId} />
+                    ]}
+                  />
+                </MediaHeader.Subtitle>
+              )}
+            </Show>
           </MediaHeader>
           <InputFieldTsx
             class={/* @once */ styles.messageInput}
@@ -165,12 +191,9 @@ export default function showBuyResaleGiftPopup(options: {
         </PopupElement.Body>
         <PopupElement.Buttons>
           <PopupElement.Button
-            langKey="StarGiftResaleBuyConfirm"
-            langArgs={[
-              ton() ?
-                paymentsWrapCurrencyAmount(myGift.resellPriceTon, TON_CURRENCY) :
-                paymentsWrapCurrencyAmount(myGift.resellPriceStars, STARS_CURRENCY)
-            ]}
+            langKey={selectedQuote() ? 'StarGiftResaleBuyConfirm' : 'Confirm'}
+            langArgs={confirmLangArgs()}
+            disabled={!selectedQuote()}
             callback={onBuy}
           />
           <PopupElement.Button langKey="Cancel" callback={() => finish(false)} />

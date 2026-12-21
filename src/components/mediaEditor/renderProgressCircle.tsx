@@ -7,7 +7,7 @@ import styles from '@components/mediaEditor/renderProgressCircle.module.scss';
 export default function RenderProgressCircle(props: {creationProgress: Signal<number>, fill?: boolean}) {
   const [progress] = props.creationProgress;
 
-  let ringElement: HTMLDivElement;
+  let ringElement!: HTMLDivElement;
   const element = (
     <div
       class={classNames(styles.wrap, props.fill && styles.fill)}

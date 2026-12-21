@@ -20,7 +20,9 @@ vi.mock('@/codeLanguages', () => ({
 
 function wrapTag(text: string, type: 'messageEntityHashtag' | 'messageEntityCashtag') {
   const entities: MessageEntity[] = [{_: type, offset: 0, length: text.length}];
-  return wrapRichText(text, {entities}).querySelector('a.anchor-hashtag');
+  const anchor = wrapRichText(text, {entities}).querySelector('a.anchor-hashtag');
+  if(!anchor) throw new Error(`Expected anchor-hashtag for ${text}`);
+  return anchor;
 }
 
 describe('wrapRichText tags', () => {
@@ -59,6 +61,7 @@ describe('wrapRichText tags', () => {
       middleware: middlewareHelper.get()
     });
     const code = fragment.querySelector('code');
+    if(!code) throw new Error('Expected code element');
     expect(code.textContent).toBe('const x');
 
     middlewareHelper.destroy();
@@ -110,7 +113,7 @@ describe('wrapRichText quotes', () => {
     const text = 'quoted text';
     const entities: MessageEntity[] = [{_: 'messageEntityBlockquote', offset: 0, length: text.length, pFlags: {collapsed: true}}];
 
-    let wrapped: ReturnType<typeof wrapRichText>;
+    let wrapped!: ReturnType<typeof wrapRichText>;
     expect(() => wrapped = wrapRichText(text, {entities})).not.toThrow();
     expect(wrapped.querySelector('blockquote.quote-block')?.textContent).toBe(text);
     expect(wrapped.querySelector('.quote-like-collapse')).toBeNull();

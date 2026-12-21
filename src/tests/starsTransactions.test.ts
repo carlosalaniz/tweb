@@ -5,7 +5,7 @@ import {createTransactionFixtures} from '@components/popupSandbox/transactionFix
 import {getStarsTransactionPresentation, getStarsTransactionMessagePeerId} from '@appManagers/utils/payments/starsTransaction';
 
 const fixtures = createTransactionFixtures();
-const transaction = (id: string) => fixtures.find((entry) => entry.id === id).transaction;
+const transaction = (id: string) => fixtures.find((entry) => entry.id === id)!.transaction;
 const present = (id: string) => getStarsTransactionPresentation(transaction(id));
 
 describe('Stars and Gram transaction classification', () => {

@@ -4,6 +4,7 @@ vi.mock('@lib/rootScope', async() => ({
 }));
 
 import {createRoot} from 'solid-js';
+import StoriesCacheType from '@appManagers/utils/stories/cacheType';
 import rootScope from '@lib/rootScope';
 import {createStoriesStore, StoriesContextValue} from '@components/stories/store';
 
@@ -67,7 +68,7 @@ describe('stories found by a search', () => {
     expect((state.peers[0].stories[0] as any).caption).toBe('');
 
     rootScope.dispatchEvent('stories_position', {peerId: 1 as PeerId, position: undefined});
-    rootScope.dispatchEvent('story_new', {peerId: 4 as PeerId, story: story(9), cacheType: undefined, maxReadId: 0});
+    rootScope.dispatchEvent('story_new', {peerId: 4 as PeerId, story: story(9), cacheType: StoriesCacheType.Stories, maxReadId: 0});
     rootScope.dispatchEvent('story_expired', {peerId: 1 as PeerId, id: 5});
     expect(listed(store)).toEqual(['1_5', '2_7', '1_3']);
 

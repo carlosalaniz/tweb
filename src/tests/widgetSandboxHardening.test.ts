@@ -106,7 +106,7 @@ describe('a widget\'s data: images (url-policy.ts)', () => {
     for(const url of urls) {
       const size = dataImageSize(url);
       expect(size, url.slice(0, 60)).not.toBeNull();
-      expect(size[0] * size[1], url.slice(0, 60)).toBeLessThanOrEqual(256 * 256);
+      expect(size![0] * size![1], url.slice(0, 60)).toBeLessThanOrEqual(256 * 256);
       expect(checkUrl(url, 'image'), url.slice(0, 60)).toBe(url);
     }
   });
@@ -392,9 +392,9 @@ describe('a widget\'s data: images together (validator.ts)', () => {
 
   it('counts a script animation\'s keyframes until it is removed', () => {
     const anim = (aid: number, tags: number[]) => ({
-      aid, target: 2, composite: 'replace', iterationComposite: 'replace', startTime: 0, holdTime: null as number, playbackRate: 1,
+      aid, target: 2, composite: 'replace', iterationComposite: 'replace', startTime: 0, holdTime: null, playbackRate: 1,
       timing: {duration: 1000, delay: 0, endDelay: 0, iterations: 1, iterationStart: 0, direction: 'normal', fill: 'none', easing: 'linear'},
-      keyframes: tags.map((tag, i) => ({offset: i / (tags.length - 1), easing: 'linear', composite: null as string, values: {'background-image': `url(${image(tag)})`}}))
+      keyframes: tags.map((tag, i) => ({offset: i / (tags.length - 1), easing: 'linear', composite: null, values: {'background-image': `url(${image(tag)})`}}))
     });
     const {validator} = strict();
     validator.processOps([{op: 'el', id: 2, tag: 'div'}, img(3, 0)]);
@@ -427,7 +427,7 @@ describe('a widget\'s data: images together (validator.ts)', () => {
     for(const file of widgetFixtureFiles()) {
       if(file.startsWith(attacks)) continue;
       const pixels = [...fixtureImageUrls(file)].filter((url) => checkUrl(url, 'image') === url).reduce((sum, url) => {
-        const [width, height] = dataImageSize(url);
+        const [width, height] = dataImageSize(url)!;
         return sum + width * height;
       }, 0);
       expect(pixels, file).toBeLessThanOrEqual(4 * MEGAPIXEL);
@@ -473,7 +473,7 @@ describe('an engine in the renderer\'s frame, stopped (host/glue.ts)', () => {
   const wasm = fs.readFileSync(path.join('src', 'vendor', 'widget-sandbox-quickjs', 'dist', 'emscripten-module.wasm'));
   const run = async(stopWhen: 'loaded' | 'warming') => {
     const Memory = WebAssembly.Memory;
-    let memory: WeakRef<WebAssembly.Memory>;
+    let memory: WeakRef<WebAssembly.Memory> | undefined;
     WebAssembly.Memory = Object.assign(function(descriptor: WebAssembly.MemoryDescriptor) {
       const made = new Memory(descriptor);
       memory ??= new WeakRef(made);
@@ -495,7 +495,7 @@ describe('an engine in the renderer\'s frame, stopped (host/glue.ts)', () => {
     } finally {
       WebAssembly.Memory = Memory;
     }
-    return {posted, collected: await isCollected(memory)};
+    return {posted, collected: await isCollected(memory!)};
   };
 
   it('lets the VM it ran go', async() => {
@@ -518,7 +518,7 @@ describe('a computed style in the shim (sandbox/layout.ts)', () => {
     const full: Record<string, string> = {'color': 'red', 'display': 'block', 'touch-action': 'auto'};
     shimHost.onHost = (kind, arg) => {
       if(kind !== 'query') return;
-      const q = JSON.parse(arg);
+      const q = JSON.parse(arg!);
       queries.push(q);
       return JSON.stringify(q.prop ? (q.prop === 'margin' ? '1px' : full[q.prop] ?? '') : full);
     };
@@ -611,8 +611,8 @@ describe('a hidden widget\'s renderer (renderer/core.ts)', () => {
     const {renderer, ops, body} = await render();
     renderer.onMessage({type: 'visibility', visible: false});
     ops({op: 'el', id: 50, tag: 'div', attrs: [['id', 'x'], ['style', 'animation-play-state: running !important']]}, {op: 'ins', parent: ID.p, id: 50, before: null});
-    const held = new WeakRef(body.querySelector<HTMLElement>('#x'));
-    expect(held.deref().style.getPropertyValue('animation-play-state')).toBe('paused');
+    const held = new WeakRef(body.querySelector<HTMLElement>('#x')!);
+    expect(held.deref()!.style.getPropertyValue('animation-play-state')).toBe('paused');
     ops({op: 'rm', id: 50});
     // Replace jsdom's cached selector result before checking collection, or it can keep the removed node alive.
     document.querySelector('html');
@@ -640,7 +640,7 @@ describe('the positions of the pointers on a widget (renderer/core.ts)', () => {
   it('keeps no tap\'s position past its end, nor more than a few pointers\' at all', async() => {
     const {renderer, body, posted} = await render();
     renderer.onMessage({type: 'listen', types: ['pointerdown', 'pointermove', 'pointerup', 'pointerout', 'pointerleave', 'click'], since: 0});
-    const target = body.querySelector('p');
+    const target = body.querySelector('p')!;
     target.dispatchEvent(pointer('pointerdown', 2, 'pen', 10));
     expect(await movedBy(target, posted, 2, 'pen', 25)).toBe(15);
     target.dispatchEvent(pointer('pointerdown', 9, 'touch', 10));
@@ -663,7 +663,7 @@ describe('what serializing an event costs (renderer/core.ts)', () => {
       measured++;
       return null;
     });
-    const target = body.querySelector('p');
+    const target = body.querySelector('p')!;
     for(let i = 0; i < 10; i++) {
       const iteration = new Event('animationiteration', {bubbles: true, composed: true});
       Object.defineProperties(iteration, {animationName: {value: 'k'}, elapsedTime: {value: i}, pseudoElement: {value: ''}});
@@ -682,7 +682,7 @@ describe('the names an event carries (renderer/core.ts)', () => {
   it(`cuts a name past ${NAME_LENGTH} characters`, async() => {
     const {renderer, body, posted} = await render();
     renderer.onMessage({type: 'listen', types: ['animationiteration', 'transitionend'], since: 0});
-    const target = body.querySelector('p');
+    const target = body.querySelector('p')!;
     posted.length = 0;
     const long = 'k'.repeat(NAME_LENGTH * 4);
     const iteration = new Event('animationiteration', {bubbles: true, composed: true});
@@ -741,9 +741,9 @@ describe('the layout budget (renderer/core.ts)', () => {
     {op: 'ins', parent: i ? 100 + i - 1 : parent, id: 100 + i, before: null}
   ]).flat();
   const displayAnimation = (aid: number, target: number, display: string) => ({
-    aid, target, keyframes: [{offset: 0, easing: 'linear', composite: null as string, values: {display}}],
+    aid, target, keyframes: [{offset: 0, easing: 'linear', composite: null, values: {display}}],
     timing: {duration: 1000, delay: 0, endDelay: 0, iterations: 1, iterationStart: 0, direction: 'normal', fill: 'both', easing: 'linear'},
-    composite: 'replace', iterationComposite: 'replace', startTime: 0, holdTime: null as number, playbackRate: 1
+    composite: 'replace', iterationComposite: 'replace', startTime: 0, holdTime: null, playbackRate: 1
   });
   const sheet = (css: string): object[] => [
     {op: 'el', id: 90, tag: 'style', attrs: []}, {op: 'ins', parent: ID.body, id: 90, before: null}, {op: 'css', id: 90, text: css}

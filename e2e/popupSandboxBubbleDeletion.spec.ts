@@ -18,6 +18,7 @@ for(const {name, count, targets, direction, short} of [
       const {container, inner, remover, bubbles, elements, settle, destroy} = mountBubbleDeletionHarness(
         Array.from({length: count}, () => ({fromId: 1, height: BUBBLE_HEIGHT}))
       );
+      if(!container || !inner || !remover) throw new Error('missing bubble deletion harness elements');
       if(!short) container.scrollTop = 1200;
       await settle();
 
@@ -43,9 +44,9 @@ for(const {name, count, targets, direction, short} of [
         shortBefore,
         count: samples.length,
         drift: Math.max(...samples.map(({below: top}) => Math.abs(top - samples[0].below))),
-        aboveAtOnce: short ? samples[1].above - samples[0].above : 0,
-        aboveMoved: short ? samples[samples.length - 1].above - samples[0].above : 0,
-        aboveStep: short ? Math.max(...samples.slice(1).map(({above: top}, i) => Math.abs(top - samples[i].above))) : 0,
+        aboveAtOnce: short ? samples[1].above! - samples[0].above! : 0,
+        aboveMoved: short ? samples[samples.length - 1].above! - samples[0].above! : 0,
+        aboveStep: short ? Math.max(...samples.slice(1).map(({above: top}, i) => Math.abs(top! - samples[i].above!))) : 0,
         remaining: inner.querySelectorAll('.bubble').length,
         placeholders: inner.querySelectorAll('.bubble-delete-placeholder').length,
         removed: remover.childElementCount
@@ -80,13 +81,14 @@ test('deleting what stands between two groups of one sender shows them joining',
       {fromId: 1, out: true},
       {fromId: 2}
     ]);
+    if(!inner || !remover) throw new Error('missing bubble deletion harness elements');
     await settle();
 
     const joined = elements[2];
-    const name = joined.querySelector<HTMLElement>('.name');
+    const name = joined.querySelector<HTMLElement>('.name')!;
     const avatars = inner.querySelectorAll('.bubbles-group-avatar').length;
     bubbles.deleteMessagesByIds(['1_2'] as any, true, true);
-    let error: string;
+    let error: string | undefined;
     try {
       bubbles.deleteMessagesByIds(['1_4'] as any, true, true);
     } catch(err) {
@@ -99,7 +101,7 @@ test('deleting what stands between two groups of one sender shows them joining',
       firstAfter: joined.classList.contains('is-group-first'),
       nameShown: getComputedStyle(name).display !== 'none',
       goingNames: names.filter((element) => getComputedStyle(element).display !== 'none' && element.getAnimations().length).length,
-      goingAvatars: going.filter((element) => element.parentElement.getAnimations().length).length,
+      goingAvatars: going.filter((element) => element.parentElement!.getAnimations().length).length,
       transition: !!(bubbles as any).bubbleTransitionPromise,
       error,
       remaining: inner.querySelectorAll('.bubble').length

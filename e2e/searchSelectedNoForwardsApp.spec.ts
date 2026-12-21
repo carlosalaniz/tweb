@@ -3,7 +3,7 @@ import {editMessageLocally, openChatList} from './chatList.helpers';
 
 type Found = {peerId: number, mid: number, original: any};
 
-function findMessage(page: Page): Promise<Found> {
+function findMessage(page: Page): Promise<Found | undefined> {
   return page.evaluate(async() => {
     const w = window as any;
     const managers = w.rootScope.managers;
@@ -24,15 +24,17 @@ async function menuOnSelection(page: Page, {mid}: Found) {
     bubble.scrollIntoView({block: 'center'});
     const message: HTMLElement = bubble.querySelector('.message');
     const walker = document.createTreeWalker(message, NodeFilter.SHOW_TEXT, {
-      acceptNode: (node) => node.textContent.trim().length > 3 && !node.parentElement.closest('.time') ?
+      acceptNode: (node) => (node.textContent?.trim().length ?? 0) > 3 && !!node.parentElement && !node.parentElement.closest('.time') ?
         NodeFilter.FILTER_ACCEPT :
         NodeFilter.FILTER_REJECT
     });
     const text = walker.nextNode();
+    if(!text?.textContent) return {x: 0, y: 0, selected: ''};
     const range = document.createRange();
     range.setStart(text, 0);
     range.setEnd(text, Math.min(text.textContent.length, 4));
     const selection = getSelection();
+    if(!selection) return {x: 0, y: 0, selected: ''};
     selection.removeAllRanges();
     selection.addRange(range);
     const rect = range.getBoundingClientRect();
@@ -58,12 +60,13 @@ async function menuOnSelection(page: Page, {mid}: Found) {
 test.describe('text selected in a message', () => {
   test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'needs an authorized preview (PLAYWRIGHT_BASE_URL)');
 
-  let found: Found;
+  let found: Found | undefined;
   test.beforeEach(async({page}) => {
     test.setTimeout(5 * 60_000);
     await openChatList(page);
     found = await findMessage(page);
     test.skip(!found, 'no message with text in Saved Messages');
+    if(!found) return;
     await page.evaluate(({peerId, mid}) => (window as any).appImManager.setInnerPeer({peerId, lastMsgId: mid}), found);
     await page.waitForFunction(({peerId, mid}) => {
       const chat = (window as any).appImManager.chat;
@@ -76,17 +79,19 @@ test.describe('text selected in a message', () => {
   });
 
   test('is offered to be searched for, unless the message forbids copying', async({page}) => {
-    const free = await menuOnSelection(page, found);
+    if(!found) throw new Error('no message with text in Saved Messages');
+    const target = found;
+    const free = await menuOnSelection(page, target);
     expect(free, 'a message that can be copied lost the search for its selection').toContain('Search Selected Text');
     expect(free).toContain('Copy Selected Text');
 
-    await editMessageLocally(page, {...found.original, pFlags: {...found.original.pFlags, noforwards: true}});
+    await editMessageLocally(page, {...target.original, pFlags: {...target.original.pFlags, noforwards: true}});
     await expect.poll(() => page.evaluate((mid) => {
       const bubble = (window as any).appImManager.chat.bubbles.chatInner.querySelector(`.bubble[data-mid="${mid}"]`);
       return !!bubble?.classList.contains('no-forwards');
-    }, found.mid), {message: 'the message did not become protected'}).toBe(true);
+    }, target.mid), {message: 'the message did not become protected'}).toBe(true);
 
-    const kept = await menuOnSelection(page, found);
+    const kept = await menuOnSelection(page, target);
     expect(kept, 'the selection of a protected message can be put into the search field').not.toContain('Search Selected Text');
     expect(kept).not.toContain('Copy Selected Text');
   });

@@ -77,7 +77,7 @@ describe('content set into a text of its own direction', () => {
   test('setInnerHTML leaves the element dir="auto" whatever it is given', () => {
     const element = document.createElement('div');
     for(const html of ['text', '', undefined, document.createElement('span')]) {
-      setInnerHTML(element, html);
+      setInnerHTML(element, html!);
       expect(element.getAttribute('dir')).toBe('auto');
     }
   });
@@ -89,8 +89,9 @@ describe('content set into a text of its own direction', () => {
     const intoAuto = watchInsertionsIntoAuto();
     const fragment = wrapRichText(message, {entities: totalEntities});
     const quote = fragment.querySelector('blockquote');
-    expect(quote.getAttribute('dir')).toBe('auto');
-    expect(quote.children.length).toBe(EMOJI.length);
+    expect(quote).not.toBeNull();
+    expect(quote!.getAttribute('dir')).toBe('auto');
+    expect(quote!.children.length).toBe(EMOJI.length);
     expect(intoAuto).toEqual([]);
   });
 });

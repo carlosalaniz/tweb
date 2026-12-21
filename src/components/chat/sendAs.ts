@@ -38,13 +38,13 @@ export default class ChatSendAs {
   private avatar: ReturnType<typeof avatarNew>;
   private container: HTMLElement;
   private closeBtn: HTMLElement;
-  private btnMenu: HTMLElement;
+  private btnMenu: HTMLElement | undefined;
   private sendAsPeers: {peerId: PeerId, needPremium?: boolean}[];
   private sendAsPeerId: PeerId;
-  private updatingPromise: ReturnType<ChatSendAs['updateManual']>;
+  private updatingPromise: ReturnType<ChatSendAs['updateManual']> | undefined;
   private middlewareHelper: ReturnType<typeof getMiddleware>;
   private listenerSetter: ListenerSetter;
-  private peerId: PeerId;
+  private peerId: PeerId | undefined;
   private addedListener: boolean;
   private buttons: ButtonMenuItemOptions[];
 
@@ -120,10 +120,10 @@ export default class ChatSendAs {
         onSendAsMenuToggle(true);
       },
       onOpen: (e, btnMenu) => {
-        sendAsButtons[0].element.classList.add('btn-menu-item-header');
-        this.btnMenu = btnMenu as any;
-        this.btnMenu.classList.add('scrollable', 'scrollable-y', 'new-message-send-as-menu');
-        this.btnMenu.append(...this.buttons.map((button) => button.element));
+        sendAsButtons[0].element?.classList.add('btn-menu-item-header');
+        this.btnMenu = btnMenu;
+        btnMenu.classList.add('scrollable', 'scrollable-y', 'new-message-send-as-menu');
+        btnMenu.append(...this.buttons.map((button) => button.element).filter((el): el is HTMLElement => !!el));
       },
       onClose: () => {
         onSendAsMenuToggle(false);
@@ -146,7 +146,7 @@ export default class ChatSendAs {
       subtitle.classList.add('btn-menu-item-subtitle');
       if(sendAsPeerId.isUser()) {
         subtitle.append(i18n('Chat.SendAs.PersonalAccount'));
-      } else if(sendAsPeerId === this.peerId && (apiManagerProxy.getPeer(this.peerId) as Chat.channel).pFlags.megagroup) {
+      } else if(sendAsPeerId === this.peerId && (apiManagerProxy.getPeer(sendAsPeerId) as Chat.channel).pFlags.megagroup) {
         subtitle.append(i18n('VoiceChat.DiscussionGroup'));
       } else {
         subtitle.append(await getChatMembersString(sendAsPeerId.toChatId()));
@@ -190,7 +190,7 @@ export default class ChatSendAs {
             executeButtonsUpdate();
           }
 
-          if(!this.forPaidReaction) {
+          if(!this.forPaidReaction && currentPeerId) {
             this.managers.appMessagesManager.saveDefaultSendAs(currentPeerId, sendAsPeerId);
           }
         } : undefined,
@@ -213,18 +213,18 @@ export default class ChatSendAs {
         avatar.node.classList.add('active');
       }
 
-      button.element.prepend(avatar.node);
+      button.element?.prepend(avatar.node);
     });
 
     this.buttons = buttons;
 
-    this.btnMenu?.append(...this.buttons.map((button) => button.element));
+    this.btnMenu?.append(...this.buttons.map((button) => button.element).filter((el): el is HTMLElement => !!el));
   }
 
   private async updateAvatar(sendAsPeerId: PeerId, skipAnimation?: boolean) {
     const previousAvatar = this.avatar;
     if(previousAvatar) {
-      if(previousAvatar.node.dataset.peerId.toPeerId() === sendAsPeerId) {
+      if(previousAvatar.node.dataset.peerId?.toPeerId() === sendAsPeerId) {
         return;
       }
     }
@@ -273,7 +273,7 @@ export default class ChatSendAs {
     return this.updateAvatar(sendAsPeerId, skipAnimation);
   }
 
-  private getDefaultSendAs(): Promise<AckedResult<PeerId>> {
+  private getDefaultSendAs(peerId: PeerId): Promise<AckedResult<PeerId | undefined>> {
     if(this.forPaidReaction) {
       return Promise.resolve({
         cached: true,
@@ -281,18 +281,21 @@ export default class ChatSendAs {
       });
     }
 
-    return this.managers.acknowledged.appProfileManager.getChannelFull(this.peerId.toChatId()).then((acked) => {
+    return this.managers.acknowledged.appProfileManager.getChannelFull(peerId.toChatId()).then((acked) => {
       return {
         cached: acked.cached,
         result: acked.result.then((channelFull) => {
-          return channelFull.default_send_as ? getPeerId(channelFull.default_send_as) : undefined
+          return channelFull.default_send_as ? getPeerId(channelFull.default_send_as) : undefined;
         })
       };
     });
   }
 
-  public async updateManual(skipAnimation?: boolean): Promise<() => void> {
+  public async updateManual(skipAnimation?: boolean): Promise<(() => void) | undefined> {
     const peerId = this.peerId;
+    if(!peerId) {
+      return;
+    }
 
     const {isChannel, isMonoforum} = await namedPromises({
       isChannel: this.managers.appPeersManager.isChannel(peerId),
@@ -309,7 +312,7 @@ export default class ChatSendAs {
 
     const {container} = this;
     const chatId = peerId.toChatId();
-    const result = (await modifyAckedPromise(this.getDefaultSendAs())).result;
+    const result = (await modifyAckedPromise(this.getDefaultSendAs(peerId))).result;
 
     const wasSkippingAnimation = skipAnimation;
     if(result instanceof Promise) {

@@ -46,7 +46,7 @@ type Run = {
 };
 
 export function createLidHost(post: (message: LidToEngine) => void) {
-  let lid: KeptHelper<TinyLidWasm>;
+  let lid: KeptHelper<TinyLidWasm> | undefined;
   const runs = new Map<number, Run>();
 
   const getLid = () => getHelper(TINYASR_LID, () => lid, (kept) => {
@@ -56,7 +56,7 @@ export function createLidHost(post: (message: LidToEngine) => void) {
   }, async() => {
     const threads = availableThreads();
     const [module, {file, bytes}] = await Promise.all([
-      threads > 1 ? compile(tinylidMtWasmUrl).catch((): WebAssembly.Module => undefined) : compile(tinylidWasmUrl),
+      threads > 1 ? compile(tinylidMtWasmUrl).catch((): WebAssembly.Module | undefined => undefined) : compile(tinylidWasmUrl),
       unpack(TINYASR_LID)
     ]);
     if(threads > 1 && module) {
@@ -67,7 +67,7 @@ export function createLidHost(post: (message: LidToEngine) => void) {
       }
     }
 
-    const plain = threads > 1 ? await compile(tinylidWasmUrl) : module;
+    const plain = threads > 1 || !module ? await compile(tinylidWasmUrl) : module;
     return asModelError(TINYASR_LID, file, () => TinyLidWasm.instantiate(plain, bytes));
   });
 
@@ -78,16 +78,18 @@ export function createLidHost(post: (message: LidToEngine) => void) {
   };
 
   const hear = (runId: number, run: Run, pcm: Float32Array) => {
-    let lang: string;
+    const {decider} = run;
+    if(!decider) return;
+    let lang: string | undefined;
     try {
-      lang = run.decider.push(pcm);
+      lang = decider.push(pcm);
     } catch(err) {
       fail(runId, run, err);
       return;
     }
 
     if(lang) post({type: 'verdict', run: runId, lang});
-    if(run.decider.done) {
+    if(decider.done) {
       run.over = true;
       post({type: 'done', run: runId});
     }
@@ -135,15 +137,18 @@ export function createLidHost(post: (message: LidToEngine) => void) {
     }
 
     if(message.type === 'predict') {
-      getLid().then((tinylid) => [...tinylid.predict(message.speech, TINYASR_SAMPLE_RATE, message.allowed)])
-      .catch((): [string, number][] => undefined)
+      getLid().then((tinylid) => {
+        const result = tinylid.predict(message.speech, TINYASR_SAMPLE_RATE, message.allowed);
+        return result ? [...result] : undefined;
+      })
+      .catch((): [string, number][] | undefined => undefined)
       .then((probabilities) => post({type: 'predicted', run: message.run, probabilities}));
       return;
     }
 
     const run = runs.get(message.run);
     if(message.type === 'finish') {
-      let timer: ReturnType<typeof setTimeout>;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       let answered = false;
       const answer = (lang?: string) => {
         if(answered) return;

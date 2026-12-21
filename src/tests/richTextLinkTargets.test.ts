@@ -37,14 +37,24 @@ function draw(richText: RichText) {
   return container;
 }
 
-const linkIn = (container: ParentNode) => container.querySelector<HTMLAnchorElement>('a.anchor-url');
+const linkIn = (container: ParentNode) => {
+  const link = container.querySelector<HTMLAnchorElement>('a.anchor-url');
+  expect(link).not.toBeNull();
+  return link!;
+};
 const drawLink = (richText: RichText) => linkIn(draw(richText));
 
-const asks = (link: Element) => link?.getAttribute('onclick') === 'showMaskedAlert(this)';
+const asks = (link: Element) => link.getAttribute('onclick') === 'showMaskedAlert(this)';
 const phone = (text: RichText | string, number: string) => {
-  return draw({_: 'textPhone', text: typeof text === 'string' ? plain(text) : text, phone: number}).querySelector('a.phone-url');
+  const link = draw({_: 'textPhone', text: typeof text === 'string' ? plain(text) : text, phone: number}).querySelector('a.phone-url');
+  expect(link).not.toBeNull();
+  return link!;
 };
-const email = (text: string, address = text) => draw({_: 'textEmail', text: plain(text), email: address}).querySelector('a');
+const email = (text: string, address = text) => {
+  const link = draw({_: 'textEmail', text: plain(text), email: address}).querySelector('a');
+  expect(link).not.toBeNull();
+  return link!;
+};
 
 describe('a link whose text is not all drawn as itself', () => {
   test('a URL ending in a custom emoji asks, and says where it goes', () => {
@@ -220,7 +230,9 @@ describe('a link that ends inside an emoji', () => {
     const merged = mergeEntities([{_: 'messageEntityTextUrl', offset: 0, length: url.length, url}], parseEntities(text));
     const message = document.createElement('div');
     message.append(wrapRichText(text, {entities: merged}));
-    expect(message.querySelector('a').textContent).not.toContain('words after it');
+    const messageLink = message.querySelector('a');
+    expect(messageLink).not.toBeNull();
+    expect(messageLink!.textContent).not.toContain('words after it');
   });
 });
 
@@ -238,14 +250,14 @@ describe('a relative date', () => {
       });
     });
 
-    expect(container.querySelector('.formatted-date').textContent).toBe('Ago');
+    expect(container.querySelector('.formatted-date')?.textContent).toBe('Ago');
     middleware.destroy();
   });
 });
 
 describe('a link with a handler of its own', () => {
   const URL = 'https://t.me/sandbox_bot/shop?startapp=Meeting-notes';
-  let masked: boolean;
+  let masked: boolean | undefined;
 
   beforeAll(async() => {
     const {default: addAnchorListener} = await import('@helpers/addAnchorListener');

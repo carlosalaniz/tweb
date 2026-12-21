@@ -15,7 +15,6 @@ import {I18nTsx} from '@helpers/solid/i18n';
 import {useObserveResize} from '@hooks/useObserveResize';
 import rootScope from '@lib/rootScope';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
-import {LocalTextWithEntities} from '@types';
 import {createEffect, createMemo, createSignal, JSX, Match, on, onMount, Show, Switch} from 'solid-js';
 import {
   AiSendStyle,
@@ -81,7 +80,7 @@ export const AiEditorPopupBodyContent = () => {
     resultRichMessageSignal: [resultRichMessage],
     requestSignal: [request]
   } = context;
-  const popup = usePopupContext();
+  const popup = usePopupContext()!;
   const middleware = popup.middlewareHelper.get();
   const isActive = () => !popup.destroyed && middleware();
   const {toastNew, I18n} = useHotReloadGuard();
@@ -94,7 +93,7 @@ export const AiEditorPopupBodyContent = () => {
   const prepareSendResult = () => {
     if(!isActive() || !canSendResult()) return;
     const richMessage = resultRichMessage();
-    const text = resultText() as LocalTextWithEntities;
+    const text = resultText();
     const selectedEffect = effect();
     if(!richMessage && (!text || !onSend)) return;
     return (options?: AiEditorSendOptions) => {
@@ -142,7 +141,7 @@ export const AiEditorPopupBodyContent = () => {
   // * nothing for a prompt, which the server keeps for no chat, or while nothing is chosen
   const sendStyle = createMemo(() => {
     const args = request();
-    const tone = findAiComposeToneByKey(tones.list, args?.toneNameOrId);
+    const tone = args?.toneNameOrId ? findAiComposeToneByKey(tones.list, args.toneNameOrId) : undefined;
     // * the kept tone named as the chat's style names it until the list has it
     const keptTitle = args?.toneNameOrId === savedSendStyle?.toneNameOrId ? savedSendStyle?.toneTitle : undefined;
     return getAiSendStyleOfRequest(args, tone?.title ?? keptTitle);
@@ -151,14 +150,14 @@ export const AiEditorPopupBodyContent = () => {
   const [alwaysUse, setAlwaysUse] = createSignal(!!savedSendStyle);
   let keptSendStyle = savedSendStyle;
   // * the latest save decides: refused, the switch shows what the chat keeps
-  const saveSendStyle = createOptimisticSave<AiSendStyle>(async(style) => {
-    return (await onSaveSendStyle(style)) || Promise.reject();
+  const saveSendStyle = createOptimisticSave<AiSendStyle | undefined>(async(style) => {
+    return (await onSaveSendStyle?.(style)) || Promise.reject();
   }, (confirmed) => {
     if(!isActive()) return;
     keptSendStyle = confirmed;
     setAlwaysUse(!!confirmed);
   });
-  const keepSendStyle = (style: AiSendStyle) => {
+  const keepSendStyle = (style: AiSendStyle | undefined) => {
     if(!isActive()) return;
     const shown = keptSendStyle;
     keptSendStyle = style;
@@ -186,8 +185,8 @@ export const AiEditorPopupBodyContent = () => {
     scrollableContextRef?.onSizeChange();
   }, 100, false, true);
 
-  useObserveResize(scrollableContentEl, updateScrollable);
-  useObserveResize(scrollableEl, updateScrollable);
+  useObserveResize(() => scrollableContentEl()!, updateScrollable);
+  useObserveResize(() => scrollableEl()!, updateScrollable);
 
   return (
     <div class={styles.bodyContent}>
@@ -284,10 +283,11 @@ export const AiEditorPopupBodyContent = () => {
               return;
             }
             const richMessage = resultRichMessage();
+            const text = resultText();
             if(richMessage && onApplyRichMessage) {
               onApplyRichMessage(richMessage, request());
-            } else if(resultText()) {
-              onApply(resultText(), request());
+            } else if(text) {
+              onApply(text, request());
             }
           }}
         >
@@ -311,7 +311,7 @@ export const AiEditorPopupBodyContent = () => {
                   middleware: createMiddleware().get(),
                   canSendWhenOnline,
                   withEffects,
-                  effect,
+                  effect: () => effect() ?? '',
                   onEffect: setEffect
                 });
 
@@ -334,7 +334,7 @@ export const AiEditorPopupBodyContent = () => {
                   <IconTsx class={classNames(styles.roundButtonIcon, 'icon-mirror')} icon='logo' />
                 </Button>
                 <Show when={!isScheduled}>
-                  <SelectedEffect effect={effect} />
+                  <SelectedEffect effect={() => effect() ?? ''} />
                 </Show>
               </div>
             );

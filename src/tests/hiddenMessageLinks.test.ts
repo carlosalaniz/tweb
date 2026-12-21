@@ -260,8 +260,9 @@ describe('hidden message links', () => {
       phase: 'streaming'
     });
 
+    expect(root).not.toBeNull();
     expect(host.firstElementChild).toBe(root);
-    expect(root.querySelector('a')).not.toBeNull();
+    expect(root!.querySelector('a')).not.toBeNull();
     controller.dispose();
   });
 });

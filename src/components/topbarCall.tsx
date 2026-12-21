@@ -240,7 +240,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     else if(inst instanceof RtmpCallInstance) state = convertRtmpStateToGroupState(inst.state);
     else state = isConferenceMigration(inst) ?
       GROUP_CALL_STATE.CONNECTING :
-      convertCallStateToGroupState(inst.connectionState, muted);
+      convertCallStateToGroupState(inst.connectionState, !!muted);
 
     // Keep the ticking duration out of the live region, or assistive technology announces it every second.
     setStatusAnnouncementsEnabled(!(
@@ -268,7 +268,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
       });
     }
 
-    if(isClosed) {
+    if(isClosed || !inst) {
       toggleActivity(false);
       return;
     }

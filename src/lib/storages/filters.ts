@@ -46,7 +46,7 @@ export default class FiltersStorage extends AppManager {
   private localId: number;
   private reloadedPeerIds: Set<PeerId>;
   /** `messages.dialogFilters.tags_enabled`, kept in the state; `undefined` until the server has been asked once. */
-  private tagsEnabled: boolean;
+  private tagsEnabled: boolean | undefined;
   private filtersSynced: boolean;
   // the folders the state keeps: what the server answers goes over them, never under
   private stateLoaded: Promise<void>;
@@ -74,11 +74,12 @@ export default class FiltersStorage extends AppManager {
 
     return this.stateLoaded = this.appStateManager.getState().then((state) => {
       this.tagsEnabled = state.filtersTagsEnabled;
-      if(isFolderListKnown(state.filtersArr)) {
+      const stateFiltersArr = state.filtersArr || [];
+      if(isFolderListKnown(stateFiltersArr)) {
         this.markServerListKnown();
       }
 
-      const filtersArr = this.prependFilters(state.filtersArr);
+      const filtersArr = this.prependFilters(stateFiltersArr);
       filtersArr.map((filter) => {
         this.saveDialogFilter(filter, false, true);
       });
@@ -99,7 +100,7 @@ export default class FiltersStorage extends AppManager {
     findAndSplice(filters, (filter) => (filter as MyDialogFilter).id === FOLDER_ID_ARCHIVE);
     filters.splice(filters[0] === allChatsFilter ? 1 : 0, 0, archiveFilter);
 
-    this.localId = START_LOCAL_ID;
+    this.localId = START_LOCAL_ID!;
     filters.forEach((filter) => {
       delete filter.localId;
     });
@@ -139,7 +140,7 @@ export default class FiltersStorage extends AppManager {
       }
     }
 
-    this.localId = START_LOCAL_ID;
+    this.localId = START_LOCAL_ID!;
   };
 
   private onUpdateDialogFilter = (update: Update.updateDialogFilter) => {
@@ -189,7 +190,7 @@ export default class FiltersStorage extends AppManager {
       order.splice(order[0] === FOLDER_ID_ALL ? 1 : 0, 0, FOLDER_ID_ARCHIVE);
     }
 
-    this.localId = START_LOCAL_ID;
+    this.localId = START_LOCAL_ID!;
     order.forEach((filterId) => {
       const filter = this.filters[filterId];
       delete filter.localId;
@@ -211,6 +212,9 @@ export default class FiltersStorage extends AppManager {
     }
 
     const {peerId} = dialog;
+    if(peerId === undefined) {
+      return false;
+    }
 
     if(REAL_FOLDERS.has(filter.id)) {
       return dialog.folder_id === filter.id && this.dialogsStorage.canSaveDialog(peerId, dialog);
@@ -308,18 +312,19 @@ export default class FiltersStorage extends AppManager {
   }
 
   public toggleDialogPin(peerId: PeerId, filterId: number) {
-    const pinned = !this.filters[filterId]?.pinnedPeerIds.includes(peerId);
+    const pinned = !this.filters[filterId]?.pinnedPeerIds?.includes(peerId);
     return this.toggleDialogsPin(filterId, [peerId], pinned);
   }
 
   /** Both halves are rewritten (`pinned_peers` and the `pinnedPeerIds` the dialog indexes come from); the local `filter_update` goes out before the request and goes back if the folder does not take the edit. */
   private setFilterPinnedPeers(filter: MyDialogFilter, peerIds: PeerId[]) {
-    const previous = filter.pinnedPeerIds.slice();
-    const inputPeers = new Map(filter.pinnedPeerIds.map((peerId, idx) => [peerId, filter.pinned_peers[idx]]));
+    const previous = (filter.pinnedPeerIds ?? []).slice();
+    const inputPeers = new Map(previous.map((peerId, idx) => [peerId, filter.pinned_peers[idx]]));
 
     const apply = (peerIds: PeerId[]) => {
       // * in place: `pinnedPeerIds` is a non numerable property of the stored filter
-      filter.pinnedPeerIds.splice(0, filter.pinnedPeerIds.length, ...peerIds);
+      const currentPinnedPeerIds = filter.pinnedPeerIds ??= [];
+      currentPinnedPeerIds.splice(0, currentPinnedPeerIds.length, ...peerIds);
       filter.pinned_peers.splice(
         0,
         filter.pinned_peers.length,
@@ -332,7 +337,9 @@ export default class FiltersStorage extends AppManager {
     apply(peerIds);
 
     return this.updateDialogFilter(filter).then(noop, (err) => {
-      apply(previous);
+      if(this.filters[filter.id] === filter) {
+        apply(previous);
+      }
       throw err;
     });
   }
@@ -368,11 +375,12 @@ export default class FiltersStorage extends AppManager {
     }
 
     const changing = new Set(peerIds);
-    const rest = filter.pinnedPeerIds.filter((peerId) => !changing.has(peerId));
+    const currentPinnedPeerIds = filter.pinnedPeerIds || [];
+    const rest = currentPinnedPeerIds.filter((peerId) => !changing.has(peerId));
     const pinnedPeerIds = pinned ? [...peerIds, ...rest] : rest;
     // the limit is of the chats the folder would end up with (tdesktop's `pinnedChatsLimit`), so the change is whole or not at all; a folder already over it (it was lowered) still takes a pin of a chat it holds
     if(pinned) {
-      const held = new Set([...(filter.includePeerIds || []), ...filter.pinnedPeerIds]);
+      const held = new Set([...(filter.includePeerIds || []), ...currentPinnedPeerIds]);
       const total = new Set([...held, ...peerIds]).size;
       if(total > held.size && total > limit) {
         throw makeError('PINNED_DIALOGS_TOO_MUCH');
@@ -464,10 +472,15 @@ export default class FiltersStorage extends AppManager {
   }
 
   private filterIncludedPinnedPeers(filter: MyDialogFilter) {
-    forEachReverse(filter.includePeerIds, (peerId, idx) => {
-      if(filter.pinnedPeerIds.includes(peerId)) {
+    const {includePeerIds, pinnedPeerIds} = filter;
+    if(!includePeerIds || !pinnedPeerIds) {
+      return;
+    }
+
+    forEachReverse(includePeerIds, (peerId, idx) => {
+      if(pinnedPeerIds.includes(peerId)) {
         filter.include_peers.splice(idx, 1);
-        filter.includePeerIds.splice(idx, 1);
+        includePeerIds.splice(idx, 1);
       }
     });
   }
@@ -629,8 +642,8 @@ export default class FiltersStorage extends AppManager {
         kept.emoticon === server.emoticon &&
         kept.color === server.color &&
         flags(kept.pFlags) === flags(server.pFlags) &&
-        kept.pinnedPeerIds.join() === peerIds(server.pinned_peers) &&
-        kept.includePeerIds.join() === peerIds(server.include_peers) &&
+        (kept.pinnedPeerIds || []).join() === peerIds(server.pinned_peers) &&
+        (kept.includePeerIds || []).join() === peerIds(server.include_peers) &&
         (kept.excludePeerIds || []).join() === peerIds((server as DialogFilter.dialogFilter).exclude_peers);
     });
   }
@@ -676,7 +689,7 @@ export default class FiltersStorage extends AppManager {
       this.filterIncludedPinnedPeers(filter);
 
       filter.include_peers = filter.pinned_peers.concat(filter.include_peers);
-      filter.includePeerIds = filter.pinnedPeerIds.concat(filter.includePeerIds);
+      filter.includePeerIds = (filter.pinnedPeerIds || []).concat(filter.includePeerIds || []);
     }
 
     const oldFilter = this.filters[filter.id];

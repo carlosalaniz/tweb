@@ -482,7 +482,7 @@ describe('mini app switch inline query', () => {
 
     const webApp = constructWebApp(WebApp, {botId: BOT_ID, ...opened}, {
       appUsersManager: {getUser: async() => ({_: 'user', id: BOT_ID, bot_inline_placeholder: 'Search…'})},
-      appPeersManager: {getPeerMigratedTo: async(): Promise<PeerId> => {
+      appPeersManager: {getPeerMigratedTo: async(): Promise<PeerId | undefined> => {
         onMigratedLookup?.();
         return migratedTo;
       }},

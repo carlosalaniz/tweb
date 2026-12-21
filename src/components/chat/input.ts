@@ -290,6 +290,7 @@ const canEditIntoRichMessage = (message: Message.message) => !message.media || m
 
 type ChatInputHelperType = 'edit' | 'webpage' | 'forward' | 'reply' | 'suggested';
 
+type ChatInputOffset = {type: 'commands' | 'as' | null, forwards: boolean};
 type ChatSendBtnIcon = 'send' | 'record' | 'record-video' | 'edit' | 'schedule' | 'forward' | 'stop';
 type SendingFlags = Pick<ChatInput, 'scheduleDate' | 'scheduleRepeatPeriod' | 'sendSilent' | 'sendWithoutAiStyle'>;
 // * `saveRevision`: the field's saves as the send left it - a save after it is of the next message, not of the clear
@@ -362,7 +363,8 @@ export default class ChatInput {
             const allowed = await Promise.all(rights.map(right => this.chat.canSend(right)));
             if(!isCurrent()) return false;
             const denied = rights.find((_right, index) => !allowed[index]);
-            if(denied) toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[denied]});
+            const deniedKey = denied && POSTING_NOT_ALLOWED_MAP[denied];
+            if(deniedKey) toastNew({langPackKey: deniedKey});
             return !denied;
           },
           prepare: (sendFileDetails, uploadingFileName, asFile) => this.managers.appMessagesManager.prepareRichMessageMedia({sendFileDetails, uploadingFileName, asFile}),
@@ -431,7 +433,7 @@ export default class ChatInput {
         this.autocompleteHelperController?.hideOtherHelpers();
       },
       onResizeEnd: () => this.replyKeyboard?.resume(),
-      onReadOnlyClick: () => toastNew({langPackKey: this.chat.isTemporaryThread ? 'WaitForTopicCreation' : POSTING_NOT_ALLOWED_MAP.send_plain}),
+      onReadOnlyClick: () => toastNew({langPackKey: this.chat.isTemporaryThread ? 'WaitForTopicCreation' : POSTING_NOT_ALLOWED_MAP.send_plain!}),
       onChooseMedia: (selection, action) => {void this.onAttachClick(false, true, true, selection, false, action);},
       ref: (field) => {this.richMessageInput = field; this.messageInput = field.input;}
     }), this.middlewareHelper.get()));
@@ -510,7 +512,7 @@ export default class ChatInput {
     showCaption: ButtonMenuItemOptions,
     hideCaption: ButtonMenuItemOptions,
     container: HTMLElement,
-    modifyArgs?: ButtonMenuItemOptions[]
+    modifyArgs: ButtonMenuItemOptions[]
   };
   private webPageElements: {
     above: ButtonMenuItemOptions,
@@ -522,16 +524,16 @@ export default class ChatInput {
   private forwardHover: DropdownHover;
   private webPageHover: DropdownHover;
   private replyHover: DropdownHover;
-  private currentHover: DropdownHover;
+  private currentHover?: DropdownHover;
   private forwardWasDroppingAuthor: boolean;
 
-  private getWebPagePromise: Promise<void>;
-  public willSendWebPage: WebPage = null;
-  public webPageOptions: Parameters<AppMessagesManager['sendText']>[0]['webPageOptions'] = {};
+  private getWebPagePromise?: Promise<void>;
+  public willSendWebPage: WebPage | null = null;
+  public webPageOptions: NonNullable<Parameters<AppMessagesManager['sendText']>[0]['webPageOptions']> = {};
   /** @internal — used by ChatRecording */
-  public forwarding: {[fromPeerId: PeerId]: number[]};
-  public forwardingVideoTimestamp: number;
-  public forwardingWithMyScore: boolean;
+  public forwarding?: {[fromPeerId: PeerId]: number[]};
+  public forwardingVideoTimestamp?: number;
+  public forwardingWithMyScore?: boolean;
   private forwardingKeepsAuthor = false;
   public replyToMsgId: MessageSendingParams['replyToMsgId'];
   public replyToStoryId: MessageSendingParams['replyToStoryId'];
@@ -539,12 +541,12 @@ export default class ChatInput {
   public replyToPollOption: MessageSendingParams['replyToPollOption'];
   public replyToPeerId: MessageSendingParams['replyToPeerId'];
   public replyToMonoforumPeerId: MessageSendingParams['replyToMonoforumPeerId'];
-  public editMsgId: number;
-  public editMessage: Message.message;
+  public editMsgId?: number;
+  public editMessage?: Message.message;
   private messageEditingGeneration = 0;
   private inputValueGeneration = 0;
-  private sendingMessage: Promise<void>;
-  private savingEdit: Promise<void>;
+  private sendingMessage?: Promise<void>;
+  private savingEdit?: Promise<void>;
   private dictationHandOffHolds = 0;
   private darkOverlays: number;
   /**
@@ -567,34 +569,34 @@ export default class ChatInput {
    * chat left again at once, a save that waited) would write the field under the next chat's ids. tdesktop's field is
    * the draft source of its own history alone (`HistoryWidget::registerDraftSource`)
    */
-  private fieldOwner: ChatTarget;
+  private fieldOwner?: ChatTarget;
   /**
    * The field as `clearInput` left it to take the chat's draft back, until that restore is through: while it is so, it
    * holds nothing of the draft yet, and saved then it would erase it. What is written in it meanwhile is saved as ever
    */
-  private fieldRefill: ReturnType<ChatInput['captureFieldRefill']>;
-  private noWebPage: true;
-  public scheduleDate: number;
-  public scheduleRepeatPeriod: number;
-  public sendSilent: true;
-  public sendWithoutAiStyle: true;
-  private setAiSendStylePeerId: Setter<PeerId>;
+  private fieldRefill?: ReturnType<ChatInput['captureFieldRefill']>;
+  private noWebPage?: true;
+  public scheduleDate?: number;
+  public scheduleRepeatPeriod?: number;
+  public sendSilent?: true;
+  public sendWithoutAiStyle?: true;
+  private setAiSendStylePeerId: Setter<PeerId | undefined>;
   private aiSendSparkles: {icon: ChatSendBtnIcon, sparkles: AiSendSparkles}[];
-  private stopAiSendStyle: () => void;
+  private stopAiSendStyle?: () => void;
   private editableBeforeAiSendStyle: boolean;
-  private aiStyledContent: {style: AiSendStyle, isCurrent: (editor?: ChatInputEditor) => boolean};
-  public startParam: string;
+  private aiStyledContent?: {style: AiSendStyle, isCurrent: (editor?: ChatInputEditor) => boolean};
+  public startParam?: string;
   public invertMedia: boolean;
-  public effect: Accessor<DocId>;
+  public effect: Accessor<DocId | undefined>;
 
-  public setEffect: Setter<DocId>;
+  public setEffect: Setter<DocId | undefined>;
 
   private recordingController: ChatRecording;
   private blurringByTap = false;
-  private draftRestoring: Promise<unknown>;
+  private draftRestoring?: Promise<unknown>;
 
-  public helperType: Exclude<ChatInputHelperType, 'webpage'>;
-  private helperFunc: () => void | Promise<void>;
+  public helperType?: Exclude<ChatInputHelperType, 'webpage'>;
+  private helperFunc?: () => void | Promise<void>;
   private helperWaitingForward: boolean;
   private helperWaitingReply: boolean;
 
@@ -637,7 +639,7 @@ export default class ChatInput {
 
   private fakeRowsWrapper: HTMLDivElement;
 
-  private previousQuery: string;
+  private previousQuery?: string;
 
   private botStartBtn: HTMLButtonElement;
   private unblockBtn: HTMLButtonElement;
@@ -646,7 +648,7 @@ export default class ChatInput {
   private frozenBtn: HTMLButtonElement;
   private welcomeLimitPlate: HTMLElement;
   private welcomeLimitText: I18n.IntlElement;
-  private welcomeLimitReached: number;
+  private welcomeLimitReached?: number;
   private joinBtn: HTMLButtonElement;
   private channelMuteBtn: HTMLButtonElement;
   private newsControls: NewsChannelControls;
@@ -663,22 +665,22 @@ export default class ChatInput {
   /** @internal — used by ChatInput input state */
   public starsBadgeStars: HTMLElement;
 
-  private fakeWrapperTo: HTMLElement;
-  private toggleControlButtonDisability: () => void;
+  private fakeWrapperTo?: HTMLElement;
+  private toggleControlButtonDisability?: () => void;
 
   private botCommandsToggle: HTMLElement;
   private botCommands: ChatBotCommands;
   private botCommandsIcon: HTMLElement;
   private botCommandsView: HTMLElement;
-  private botMenuButton: BotMenuButton.botMenuButton;
-  private hasBotCommands: boolean;
+  private botMenuButton?: BotMenuButton.botMenuButton;
+  private hasBotCommands?: boolean;
 
-  private sendAs: ChatSendAs;
+  private sendAs?: ChatSendAs;
   private replacedSendAs: ChatSendAs[];
-  public sendAsPeerId: PeerId;
+  public sendAsPeerId?: PeerId;
 
   private replyInTopicOverlay: HTMLDivElement;
-  private restoreInputLock: () => void;
+  private restoreInputLock?: () => void;
 
   private freezedFocused: boolean;
   private peerChanging: boolean;
@@ -687,18 +689,18 @@ export default class ChatInput {
   // * which cleans it: each layout begun before the change - one still on its way too - draws it anew once it is done
   private profileLayouts = getMiddleware();
   private profileChangedPeerId: PeerId;
-  public onFocusChange: (isFocused: boolean) => void;
+  public onFocusChange?: (isFocused: boolean) => void;
   public isFocusHeldByDictation: () => boolean;
-  public onDictationChange: (active: boolean) => void;
-  public onMenuToggle: (isOpen: boolean) => void;
-  public onUpdateSendBtn: (icon: ChatSendBtnIcon) => void;
+  public onDictationChange?: (active: boolean) => void;
+  public onMenuToggle?: (isOpen: boolean) => void;
+  public onUpdateSendBtn?: (icon: ChatSendBtnIcon) => void;
   /**
    * A message went from the composer (a story reply's viewer lets the field go then). `composerTaken`: a dictation
    * started since the send began owns the field now - the send is told, the field and its focus stay that dictation's
    */
-  public onMessageSent2: (composerTaken?: boolean) => void;
-  public forwardStoryCallback: (e: MouseEvent) => void;
-  public confirmSending: () => Promise<boolean>;
+  public onMessageSent2?: (composerTaken?: boolean) => void;
+  public forwardStoryCallback?: (e: MouseEvent) => void;
+  public confirmSending?: () => Promise<boolean>;
 
   public emoticonsDropdown: EmoticonsDropdown;
 
@@ -716,29 +718,29 @@ export default class ChatInput {
   }>;
   public globalMentions: boolean;
 
-  public onFileSelection: (promise: Promise<File[]>) => void;
+  public onFileSelection?: (promise: Promise<File[]>) => void;
 
-  private hasOffset: {type: 'commands' | 'as', forwards: boolean};
+  private hasOffset?: ChatInputOffset;
   private canForwardStory: boolean;
-  private processingDraftMessage: DraftMessage.draftMessage;
+  private processingDraftMessage?: DraftMessage.draftMessage;
 
-  private fileSelectionPromise: CancellablePromise<File[]>;
-  private fileSelectionIsCurrent: () => boolean;
-  private fileSelectionEphemeralSnapshot: MessageSendingParams;
-  private richMediaInsertSelection: ReturnType<ChatInputEditor['captureSelection']>;
-  private richMediaItemAction: RichMediaItemInsertAction;
+  private fileSelectionPromise?: CancellablePromise<File[]>;
+  private fileSelectionIsCurrent?: () => boolean;
+  private fileSelectionEphemeralSnapshot?: MessageSendingParams;
+  private richMediaInsertSelection?: ReturnType<ChatInputEditor['captureSelection']>;
+  private richMediaItemAction?: RichMediaItemInsertAction;
 
   public paidMessageInterceptor: PaidMessagesInterceptor;
 
   public inputState: ChatInputState;
 
-  public suggestedPost: SuggestedPostPayload;
+  public suggestedPost?: SuggestedPostPayload;
   private inputHelperNavigationItem: NavigationItem;
   private placeholderParamsMiddlewareHelper: MiddlewareHelper;
   private placeholderParams: Parameters<ChatInput['updateMessageInputPlaceholder']>[0];
-  private keyboardPlaceholder: string;
+  private keyboardPlaceholder?: string;
   private keyboardPlaceholderElement: HTMLElement;
-  private dictationPlaceholder: HTMLElement;
+  private dictationPlaceholder?: HTMLElement;
   private dictationPlaceholderShown = false;
 
   private savedReplyToPollOption?: {
@@ -751,7 +753,7 @@ export default class ChatInput {
   private get isWelcomeComposer() {
     return this.chat?.type === ChatType.Welcome;
   }
-  private ephemeralCommandReceiverId: UserId;
+  private ephemeralCommandReceiverId?: UserId;
   private ephemeralCommandResolution: EphemeralCommandResolution = {state: 'none'};
 
   constructor(
@@ -789,12 +791,12 @@ export default class ChatInput {
     this.rowsWrapperWrapper.classList.add('rows-wrapper-wrapper');
 
     this.rowsWrapper = document.createElement('div');
-    this.rowsWrapper.classList.add(...[
+    this.rowsWrapper.classList.add(
       'rows-wrapper',
       `${CLASS_NAME}-wrapper`,
       `${className2}-wrapper`,
-      this.chat.type !== ChatType.Stories && 'chat-rows-wrapper'
-    ].filter(Boolean));
+      ...(this.chat.type !== ChatType.Stories ? ['chat-rows-wrapper'] : [])
+    );
 
     this.rowsWrapperWrapper.append(this.rowsWrapper);
 
@@ -992,7 +994,7 @@ export default class ChatInput {
           if(replyTitle) {
             const el = replyTitle.firstElementChild as HTMLElement;
             const i = I18n.weakMap.get(el) as I18n.IntlElement;
-            const langPackKey: LangPackKey = forwardElements.showSender.checkboxField.checked ? 'Chat.Accessory.Forward' : 'Chat.Accessory.Hidden';
+            const langPackKey: LangPackKey = forwardElements.showSender.checkboxField!.checked ? 'Chat.Accessory.Forward' : 'Chat.Accessory.Hidden';
             i.key = langPackKey;
             i.update();
           }
@@ -1009,7 +1011,7 @@ export default class ChatInput {
             b = checked ? forwardElements.showSender : forwardElements.hideSender;
           }
 
-          b.checkboxField.checked = true;
+          b.checkboxField!.checked = true;
         },
         checked: 0
       }],
@@ -1163,7 +1165,7 @@ export default class ChatInput {
       }
 
       this.managers.appMessagesManager.getScheduledMessages(this.chat.peerId).then((value) => {
-        this.btnScheduled.classList.toggle('hide', !value.length);
+        this.btnScheduled.classList.toggle('hide', !value?.length);
       });
     });
   }
@@ -1657,11 +1659,11 @@ export default class ChatInput {
       text: 'GiftPremium',
       onClick: () => this.giftPremium(),
       verify: () => {
-        if(this.editMsgId || this.isWelcomeComposer) return;
-        return this.chat && Promise.all([
+        if(this.editMsgId || this.isWelcomeComposer || !this.chat) return false;
+        return Promise.all([
           this.chat.canGiftPremium(),
           this.managers.apiManager.getAppConfig()
-        ]).then(([canGift, {premium_gift_attach_menu_icon}]) => canGift && premium_gift_attach_menu_icon);
+        ]).then(([canGift, {premium_gift_attach_menu_icon}]) => !!(canGift && premium_gift_attach_menu_icon));
       }
     }, {
       icon: 'wallet',
@@ -1684,7 +1686,7 @@ export default class ChatInput {
       text: 'Poll',
       onClick: () => this.openPollCreation(),
       verify: () => {
-        if(this.editMsgId || this.ephemeralComposer || this.isWelcomeComposer) return;
+        if(this.editMsgId || this.ephemeralComposer || this.isWelcomeComposer) return false;
         return (!this.chat.isMonoforum && this.chat.peerId.isAnyChat()) || this.chat.isBot || this.chat.peerId === rootScope.myId;
       }
     }, {
@@ -1699,7 +1701,7 @@ export default class ChatInput {
         if(this.chat.peerId.isAnyChat()) {
           const action: ChatRights = 'send_polls';
           if(!(await this.chat.canSend(action))) {
-            toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[action]});
+            toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[action]!});
             return;
           }
         }
@@ -1827,7 +1829,7 @@ export default class ChatInput {
     );
     this.aiSendSparkles = (['send', 'schedule'] as const).map((icon) => ({
       icon,
-      sparkles: new AiSendSparkles(this.btnSend.querySelector<HTMLElement>('.btn-send-icon-' + icon), icon === 'schedule')
+      sparkles: new AiSendSparkles(this.btnSend.querySelector<HTMLElement>('.btn-send-icon-' + icon)!, icon === 'schedule')
     }));
 
     this.addStarsBadge();
@@ -1839,7 +1841,7 @@ export default class ChatInput {
       const [effect, setEffect] = createSignal<DocId>();
       this.effect = effect;
       this.setEffect = setEffect;
-      this.btnSendContainer.append(unwrapSolidElement(SelectedEffect({effect: this.effect})) as HTMLElement);
+      this.btnSendContainer.append(unwrapSolidElement(SelectedEffect({effect: () => this.effect() ?? ''})) as HTMLElement);
 
       const [aiSendStylePeerId, setAiSendStylePeerId] = createSignal<PeerId>();
       this.setAiSendStylePeerId = setAiSendStylePeerId;
@@ -1847,7 +1849,7 @@ export default class ChatInput {
         const peerId = aiSendStylePeerId();
         const chatStyle = peerId && appState.aiChatStyles?.[peerId];
         // * read here, so that the label follows the mirror, which changes a style in place
-        const style = chatStyle && getAiSendStyleOfChatStyle(chatStyle);
+        const style = chatStyle ? getAiSendStyleOfChatStyle(chatStyle) : undefined;
         this.btnSend.classList.toggle('has-ai-send-style', !!chatStyle);
         if(this.sendBtnIcon) {
           this.updateSendBtnLabel(style);
@@ -1868,7 +1870,7 @@ export default class ChatInput {
       }),
       aiSendStyleLabel: () => {
         const style = !this.recording && this.getAiSendStyle();
-        return style ? formatAiSendStyleLabel(style) : undefined;
+        return style ? formatAiSendStyleLabel(style) : '';
       },
       onSendWithoutAiStyleClick: menuSend(() => this.sendAsWritten()),
       onRemoveAiStyleClick: async() => {
@@ -1915,7 +1917,7 @@ export default class ChatInput {
       canSendWhenOnline: this.canSendWhenOnline,
       withEffects: () => this.chat.peerId.isUser() && this.chat.peerId !== rootScope.myId,
       effectsWithinMenu: () => mediaSizes.isLessThanFloatingLeftSidebar,
-      effect: this.effect,
+      effect: () => this.effect() ?? '',
       onEffect: (effect) => {
         this.setEffect(effect);
         this.saveDraftDebounced();
@@ -1988,7 +1990,7 @@ export default class ChatInput {
 
     this.listenerSetter.add(this.fileInput)('change', (e) => {
       const fileList = (e.target as HTMLInputElement & EventTarget).files;
-      this.handleSelectedFiles(Array.from(fileList));
+      this.handleSelectedFiles(fileList ? Array.from(fileList) : []);
     }, false);
     this.listenerSetter.add(this.fileInput)('cancel', () => this.handleSelectedFiles([]));
 
@@ -2061,6 +2063,7 @@ export default class ChatInput {
 
     this.openChatBtn = makeControlButton('OpenChat');
     attachClickEvent(this.openChatBtn, () => {
+      if(!this.chat.threadId) return;
       this.chat.appImManager.setInnerPeer({
         peerId: this.chat.threadId
       });
@@ -2126,7 +2129,7 @@ export default class ChatInput {
 
     this.listenerSetter.add(rootScope)('welcome_messages_delete', ({peerId, mids}) => {
       if(!this.isWelcomeComposer || peerId !== this.chat.peerId) return;
-      if(mids.includes(this.editMsgId)) this.onMessageSent();
+      if(this.editMsgId !== undefined && mids.includes(this.editMsgId)) this.onMessageSent();
       void this.updateWelcomeMessagesLimit();
     });
 
@@ -2190,14 +2193,14 @@ export default class ChatInput {
     this.listenerSetter.add(overlayCounter)('change', () => this.onOverlaysChange());
 
     this.listenerSetter.add(rootScope)('scheduled_delete', ({peerId, mids}) => {
-      if(this.chat.type === ChatType.Scheduled && this.chat.peerId === peerId && mids.includes(this.editMsgId)) {
+      if(this.chat.type === ChatType.Scheduled && this.chat.peerId === peerId && this.editMsgId !== undefined && mids.includes(this.editMsgId)) {
         this.onMessageSent();
       }
     });
 
     this.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
       if(this.chat.peerId === peerId && !PEER_EXCEPTIONS.has(this.chat.type)) {
-        if(msgs.has(this.editMsgId)) {
+        if(this.editMsgId !== undefined && msgs.has(this.editMsgId)) {
           this.onMessageSent();
         }
 
@@ -2387,10 +2390,10 @@ export default class ChatInput {
     // * the system's picker covers the page and the app sees nothing of it: nothing is heard into the field meanwhile
     this.stopDictationForHandOff();
     this.fileInput.click();
-    this.onFileSelection?.(this.fileSelectionPromise);
+    this.onFileSelection?.(promise);
   }
 
-  public _center(neededFakeContainer: HTMLElement, animate?: boolean) {
+  public _center(neededFakeContainer?: HTMLElement, animate?: boolean) {
     if(!neededFakeContainer && !this.inputContainer.classList.contains('is-centering')) {
       return;
     }
@@ -2400,9 +2403,12 @@ export default class ChatInput {
     }
 
     const fakeSelectionWrapper = neededFakeContainer || this.fakeWrapperTo;
+    if(!fakeSelectionWrapper) {
+      return;
+    }
     const forwards = !!neededFakeContainer;
     const oldFakeWrapperTo = this.fakeWrapperTo;
-    let transform = '', borderRadius = '', needTranslateX: number;
+    let transform = '', borderRadius = '', needTranslateX = 0;
     const fakeSelectionRect = fakeSelectionWrapper.getBoundingClientRect();
     const fakeRowsRect = this.fakeRowsWrapper.getBoundingClientRect();
     const widthFrom = fakeRowsRect.width;
@@ -2677,8 +2683,8 @@ export default class ChatInput {
     if(this.emoticonsClosing) return;
     const panel = this.emoticonsDropdown.getElement();
     const under = panel.parentElement === this.chatInput && panel.classList.contains('is-under') && panel.offsetHeight > 0;
-    const style = under && getComputedStyle(panel);
-    const height = under ? panel.offsetHeight + parseFloat(style.marginTop) -
+    const style = under ? getComputedStyle(panel) : undefined;
+    const height = style ? panel.offsetHeight + parseFloat(style.marginTop) -
       parseFloat(style.getPropertyValue('--emoticons-bottom-offset')) : 0;
     this.chatInput.classList.toggle('has-emoticons-under', under);
     const handed = this.emoticonsHandedRoom;
@@ -2839,7 +2845,7 @@ export default class ChatInput {
         this.chat.type === ChatType.Discussion ? undefined : this.chat.threadId
       );
 
-    if(isSavedDialog(dialog)) {
+    if(dialog && isSavedDialog(dialog)) {
       return;
     }
 
@@ -2891,9 +2897,9 @@ export default class ChatInput {
       legacyValue?.entities ?? entities
     );
 
-    let draft: DraftMessage.draftMessage;
+    let draft: DraftMessage.draftMessage | undefined;
     if((richMessage || value.length || ignoreEmptyValue) || this.replyToMsgId || this.willSendWebPage) {
-      const webPage = this.willSendWebPage as WebPage.webPage;
+      const webPage = this.willSendWebPage as WebPage.webPage | null;
       const webPageOptions = this.webPageOptions;
       const hasLargeMedia = !!webPage?.pFlags?.has_large_media;
       const replyTo = this.getReplyTo();
@@ -2908,7 +2914,7 @@ export default class ChatInput {
           no_webpage: richMessage ? true : this.noWebPage,
           invert_media: !richMessage && this.invertMedia || undefined
         },
-        reply_to: !isBotforumAllChats && replyTo ? {
+        reply_to: !isBotforumAllChats && replyTo?.replyToMsgId !== undefined ? {
           _: 'inputReplyToMessage',
           reply_to_msg_id: replyTo.replyToMsgId,
           top_msg_id: this.chat.threadId,
@@ -2961,7 +2967,7 @@ export default class ChatInput {
     };
   }
 
-  private getFieldOwner(): ChatTarget {
+  private getFieldOwner(): ChatTarget | undefined {
     const owner = this.fieldOwner;
     if(!owner || !isSameChatTarget(this.chat, owner)) return;
     if(this.fieldRefill?.()) return;
@@ -3003,7 +3009,7 @@ export default class ChatInput {
 
   public mentionUser(peerId: PeerId, isHelper?: boolean) {
     Promise.resolve(this.managers.appPeersManager.getPeer(peerId)).then((peer) => {
-      let str = '', entity: MessageEntity;
+      let str = '', entity: MessageEntity | undefined;
       const usernames = getPeerActiveUsernames(peer);
       if(usernames[0]) {
         str = '@' + usernames[0];
@@ -3012,9 +3018,13 @@ export default class ChatInput {
         }
       } else {
         if(peerId.isUser()) {
-          str = (peer as User.user).first_name || (peer as User.user).last_name;
+          str = (peer as User.user).first_name || (peer as User.user).last_name || '';
         } else {
-          str = (peer as MTChat.channel).title;
+          str = (peer as MTChat.channel).title || '';
+        }
+
+        if(!str) {
+          return;
         }
 
         entity = {
@@ -3414,8 +3424,8 @@ export default class ChatInput {
 
       if(forwardElements) {
         this.forwardWasDroppingAuthor = false;
-        forwardElements.showCaption.checkboxField.setValueSilently(true);
-        forwardElements.showSender.checkboxField.setValueSilently(true);
+        forwardElements.showCaption.checkboxField!.setValueSilently(true);
+        forwardElements.showSender.checkboxField!.setValueSilently(true);
       }
 
       if(btnScheduled && ackedScheduledMids) {
@@ -3456,7 +3466,7 @@ export default class ChatInput {
 
       let haveSomethingInControl = false;
       if(this.chat && this.frozenBtn) {
-        const good = !haveSomethingInControl && appConfig.freeze_since_date && !canSend;
+        const good = !haveSomethingInControl && !!appConfig.freeze_since_date && !canSend;
         haveSomethingInControl ||= good;
         this.frozenBtn.classList.toggle('hide', !good);
       }
@@ -3510,14 +3520,14 @@ export default class ChatInput {
       }
 
       if(this.chat && this.openChatBtn) {
-        const good = !haveSomethingInControl && this.chat.type === ChatType.Saved;
+        const savedPeerId = this.chat.threadId;
+        const good = !haveSomethingInControl && this.chat.type === ChatType.Saved && savedPeerId !== undefined;
         haveSomethingInControl ||= good;
-        if(good) {
-          const savedPeerId = this.chat.threadId;
+        if(good && savedPeerId !== undefined) {
           const peer = apiManagerProxy.getPeer(savedPeerId);
           const key: LangPackKey = (peer as MTChat.channel).pFlags.broadcast ? 'OpenChannel2' : (savedPeerId.isUser() ? ((peer as User.user).pFlags.bot ? 'BotWebViewOpenBot' : 'OpenChat') : 'OpenGroup2');
           const span = i18n(key);
-          this.openChatBtn.querySelector('.i18n').replaceWith(span);
+          this.openChatBtn.querySelector('.i18n')?.replaceWith(span);
         }
         this.openChatBtn.classList.toggle('hide', !good);
       }
@@ -3532,7 +3542,7 @@ export default class ChatInput {
         const good = !haveSomethingInControl && !isBot && peerId.isUser() && isPremiumRequired;
         haveSomethingInControl ||= good;
         this.onlyPremiumBtnText.compareAndUpdate({
-          args: [peerTitleShort, this.onlyPremiumBtnText.args[1]]
+          args: [peerTitleShort, this.onlyPremiumBtnText.args![1]]
         });
         this.onlyPremiumBtn.classList.toggle('hide', !good);
       }
@@ -3556,7 +3566,7 @@ export default class ChatInput {
 
       if(this.btnSendGift) {
         this.btnSendGift.classList.add('hide');
-        if(this.giftButtonBasePeerEligible(peerId) && !isBot) {
+        if(ackedGlobalPrivacy && this.giftButtonBasePeerEligible(peerId) && !isBot) {
           callbackify(ackedPeerFull.result, (peerFull) => {
             if(!middleware()) return;
             callbackify(ackedGlobalPrivacy.result, (globalPrivacy) => {
@@ -3571,7 +3581,7 @@ export default class ChatInput {
 
       this.botStartBtn.classList.toggle('hide', haveSomethingInControl);
 
-      let draftRestored: Promise<unknown>;
+      let draftRestored: Promise<unknown> | undefined;
       if(this.messageInput) {
         draftRestored = this.updateMessageInput(
           canSend || haveSomethingInControl,
@@ -3600,7 +3610,9 @@ export default class ChatInput {
       const applyLayout = () => {
         this.messageInputField?.measureHeight(undefined, true);
         this._center(neededFakeContainer, false);
-        if(replyKeyboard) Promise.resolve(draftRestored).then(() => middleware() && replyKeyboard.autoShow(false), noop);
+        if(replyKeyboard) Promise.resolve(draftRestored).then(() => {
+          if(middleware()) replyKeyboard.autoShow(false);
+        }, noop);
       };
       if(options.deferInputLayout) options.deferInputLayout(applyLayout);
       else applyLayout();
@@ -3619,14 +3631,14 @@ export default class ChatInput {
   }
 
   private updateOffset(
-    type: ChatInput['hasOffset']['type'],
+    type: ChatInputOffset['type'],
     forwards: boolean,
     skipAnimation?: boolean,
     useRafs?: number,
     applySameType?: boolean
   ) {
     const prevOffset = this.hasOffset;
-    const newOffset: ChatInput['hasOffset'] = {type, forwards};
+    const newOffset: ChatInputOffset = {type, forwards};
     if(deepEqual(prevOffset, newOffset) && !applySameType) {
       return;
     }
@@ -3796,7 +3808,7 @@ export default class ChatInput {
     this.placeholderParamsMiddlewareHelper.clean();
     canSend ??= await this.chat.canSend('send_plain');
     const {peerId, threadId, isForum, type} = this.chat;
-    let key: LangPackKey, args: FormatterArguments, inputStarsCountEl: HTMLElement;
+    let key: LangPackKey, args: FormatterArguments | undefined, inputStarsCountEl: HTMLElement | undefined;
     let yieldsToKeyboard = false;
     if(!canSend) {
       key = 'Channel.Persmission.MessageBlock';
@@ -3896,7 +3908,7 @@ export default class ChatInput {
     const {key, args = [], inputStarsCountEl, yieldsToKeyboard} = params;
     const dictation = this.dictationPlaceholder;
     const text = !dictation && yieldsToKeyboard && !this.editMsgId ?
-      this.replyKeyboard?.getPlaceholder(this.replyToMsgId, this.replyToPeerId) :
+      this.replyKeyboard?.getPlaceholder(this.replyToMsgId || 0, this.replyToPeerId) :
       undefined;
     if(dictation) {
       i.key = key;
@@ -3945,7 +3957,7 @@ export default class ChatInput {
   public updateMessageInput(
     canSend: boolean,
     canSendPlain: boolean,
-    placeholderParams: Parameters<ChatInput['updateMessageInputPlaceholder']>[0],
+    placeholderParams?: Parameters<ChatInput['updateMessageInputPlaceholder']>[0],
     text?: string,
     entities?: MessageEntity[]
   ): Promise<unknown> | undefined {
@@ -3961,13 +3973,13 @@ export default class ChatInput {
     }
 
     const isEditingAndLocked = canSend && !canSendPlain && this.restoreInputLock;
-    let draftRestored: Promise<unknown>;
+    let draftRestored: Promise<unknown> | undefined;
 
-    !isEditingAndLocked && this.updateMessageInputPlaceholder(placeholderParams);
+    !isEditingAndLocked && placeholderParams && this.updateMessageInputPlaceholder(placeholderParams);
 
     if(isEditingAndLocked) {
       this.restoreInputLock = () => {
-        this.updateMessageInputPlaceholder(placeholderParams);
+        placeholderParams && this.updateMessageInputPlaceholder(placeholderParams);
         this.setMessageInputEditable(false);
       };
     } else if(!canSend || !canSendPlain) {
@@ -3980,7 +3992,7 @@ export default class ChatInput {
       this.restoreInputLock = undefined;
       this.setMessageInputEditable(true);
       if(text) {
-        this.managers.appDraftsManager.setDraft(this.chat.peerId, undefined, text, entities);
+        this.managers.appDraftsManager.setDraft(this.chat.peerId, undefined!, text, entities);
       }
       // * a keyboard that comes meanwhile does not open by itself over the field it is restored to
       // * (`canShowReplyKeyboardItself`): the chat's opening asks once it is there
@@ -4247,7 +4259,7 @@ export default class ChatInput {
     const pollsAction: ChatRights = 'send_polls';
 
     if(!(await this.chat.canSend(pollsAction))) {
-      toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[pollsAction]});
+      toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[pollsAction]!});
       return;
     }
 
@@ -4299,7 +4311,7 @@ export default class ChatInput {
 
         for(const right of requiredRights) {
           if(!(await this.chat.canSend(right))) {
-            toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[right]});
+            toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[right]!});
             return;
           }
         }
@@ -4320,7 +4332,7 @@ export default class ChatInput {
     }, SolidJSHotReloadGuardProvider);
   }
 
-  public getEphemeralSendingParams(): Pick<MessageSendingParams, 'ephemeral' | 'ephemeralReceiverId'> {
+  public getEphemeralSendingParams(): Pick<MessageSendingParams, 'ephemeral' | 'ephemeralReceiverId'> | undefined {
     if(!this.ephemeralComposer) {
       return;
     }
@@ -4331,7 +4343,7 @@ export default class ChatInput {
     };
   }
 
-  public getEphemeralSendingSnapshot(): MessageSendingParams {
+  public getEphemeralSendingSnapshot(): MessageSendingParams | undefined {
     const sendingParams = this.chat.getMessageSendingParams();
     if(!sendingParams.ephemeral) {
       return;
@@ -4460,8 +4472,9 @@ export default class ChatInput {
   private processWebPage(
     richValue: string,
     entities: MessageEntity[],
-    message: Message.message | DraftMessage.draftMessage = this.processingDraftMessage || this.editMessage
+    message?: Message.message | DraftMessage.draftMessage
   ) {
+    message ??= this.processingDraftMessage || this.editMessage;
     const editMedia = this.editMessage?.media;
     const canUseNativeRichMessage = !this.editMessage || !editMedia || editMedia._ === 'messageMediaWebPage';
     if(canUseNativeRichMessage && this.messageInputEditor?.getMode() === 'rich' && !this.messageInputEditor.isEmpty()) {
@@ -4490,7 +4503,7 @@ export default class ChatInput {
         this.willSendWebPage = null;
 
         if(this.helperType) {
-          this.helperFunc();
+          this.helperFunc?.();
         } else {
           this.clearHelper();
         }
@@ -4550,13 +4563,13 @@ export default class ChatInput {
 
         if(this.webPageElements) {
           const positionElement = oldWebPage && invertMedia ? this.webPageElements.above : this.webPageElements.below;
-          positionElement.checkboxField.checked = true;
+          positionElement.checkboxField!.checked = true;
 
           const sizeElement = oldWebPage && (messageMedia as MessageMedia.messageMediaWebPage).pFlags.force_small_media ? this.webPageElements.smaller : this.webPageElements.larger;
-          sizeElement.checkboxField.checked = true;
+          sizeElement.checkboxField!.checked = true;
 
-          const sizeGroupContainer = sizeElement.element.parentElement;
-          sizeGroupContainer.classList.toggle('hide', !webPage.pFlags.has_large_media);
+          const sizeGroupContainer = sizeElement.element?.parentElement;
+          sizeGroupContainer?.classList.toggle('hide', !webPage.pFlags.has_large_media);
         }
 
         this.webPageOptions = {
@@ -4575,7 +4588,7 @@ export default class ChatInput {
   public insertAtCaret(insertText: string, insertEntity?: MessageEntity, isHelper = true, replaceText?: string) {
     if(!this.canSendPlain()) {
       toastNew({
-        langPackKey: POSTING_NOT_ALLOWED_MAP['send_plain']
+        langPackKey: POSTING_NOT_ALLOWED_MAP['send_plain']!
       });
       return;
     }
@@ -4588,7 +4601,7 @@ export default class ChatInput {
 
     const matches = isHelper ? prefix.match(ChatInput.AUTO_COMPLETE_REG_EXP) : null;
 
-    const matchIndex = matches ? matches.index + (matches[0].length - matches[2].length) : prefix.length;
+    const matchIndex = matches?.index !== undefined ? matches.index + (matches[0].length - matches[2].length) : prefix.length;
 
     if(isHelper && caretPos !== -1) {
       const replaceFrom = replaceText === undefined ? matchIndex : Math.max(0, pos - replaceText.length);
@@ -4604,6 +4617,7 @@ export default class ChatInput {
   }
 
   public onEmojiSelected = (emoji: ReturnType<typeof getEmojiFromElement>, autocomplete: boolean, replaceText?: string) => {
+    if(!emoji || !emoji.emoji) return false;
     const entity: MessageEntity = emoji.docId ? {
       _: 'messageEntityCustomEmoji',
       document_id: emoji.docId,
@@ -4620,6 +4634,8 @@ export default class ChatInput {
   private getCustomEmojiSuggestionEmoticon(value: string, entities: MessageEntity[]) {
     const emojiEntity = entities.find((entity) =>
       entity._ === 'messageEntityEmoji' &&
+      entity.offset !== undefined &&
+      entity.length !== undefined &&
       (entity.offset + entity.length) === value.length
     );
     if(!emojiEntity) {
@@ -4638,7 +4654,7 @@ export default class ChatInput {
 
   private async checkAutocomplete(value?: string, caretPos?: number, entities?: MessageEntity[]) {
     const hadValue = value !== undefined;
-    if(!hadValue) {
+    if(value === undefined) {
       const r = getRichValueWithCaret(this.messageInputField.input, true, true);
       value = r.value;
       caretPos = r.caretPos;
@@ -4696,7 +4712,7 @@ export default class ChatInput {
         const result = this.mentionsHelper.checkQuery(
           query,
           this.chat.peerId.isUser() ? NULL_PEER_ID : this.chat.peerId,
-          topMsgId,
+          topMsgId!,
           this.globalMentions,
           includeGuestBots
         );
@@ -4711,6 +4727,8 @@ export default class ChatInput {
         query = query.replace(/^\s*/, '');
         const hasEmojiEntityAtEnd = entities.some((e) =>
           (e._ === 'messageEntityEmoji' || e._ === 'messageEntityCustomEmoji') &&
+          e.offset !== undefined &&
+          e.length !== undefined &&
           (e.offset + e.length) === value.length
         );
         // * gate the SharedWorker emoji search: an explicit `:foo` query always searches, but a
@@ -4725,7 +4743,7 @@ export default class ChatInput {
 
     // a welcome message cannot be an inline bot's result (desktop turns inline bots off there)
     const noInline = this.ephemeralComposer || this.isWelcomeComposer;
-    let canSendInline: boolean;
+    let canSendInline = false;
     if(!noInline && !foundHelpers.size) {
       canSendInline = await this.chat.canSend('send_inline');
     }
@@ -4743,7 +4761,7 @@ export default class ChatInput {
     return !this.chat.isBroadcast && !this.chat.isMonoforum;
   }
 
-  private checkInlineAutocomplete(value: string, canSendInline: boolean, foundHelper?: AutocompleteHelper): AutocompleteHelper {
+  private checkInlineAutocomplete(value: string, canSendInline: boolean, foundHelper?: AutocompleteHelper): AutocompleteHelper | undefined {
     let needPlaceholder = false;
 
     const setPreloaderShow = (show: boolean) => {
@@ -4780,7 +4798,7 @@ export default class ChatInput {
           this.btnPreloader.tabIndex = -1;
           this.btnPreloader.setAttribute('aria-hidden', 'true');
           putPreloader(this.btnPreloader, true);
-          this.inputMessageContainer.parentElement.insertBefore(this.btnPreloader, this.inputMessageContainer.nextSibling);
+          this.inputMessageContainer.parentElement?.insertBefore(this.btnPreloader, this.inputMessageContainer.nextSibling);
         } else {
           setPreloaderShow(true);
         }
@@ -4854,7 +4872,7 @@ export default class ChatInput {
     peerId: PeerId,
     managers: AppManagers,
     element: HTMLElement,
-    container?: HTMLElement,
+    container?: HTMLElement | null,
     sendingFew?: boolean,
     textOverflow?: boolean,
     emoticonsDropdown?: EmoticonsDropdown
@@ -4969,7 +4987,7 @@ export default class ChatInput {
    * preview over the reply is what such a cancel takes away, the reply staying
    */
   private onHelperCancelByUser = (e?: Event) => {
-    if(this.helperType === 'reply' && !this.willSendWebPage) {
+    if(this.helperType === 'reply' && !this.willSendWebPage && this.replyToMsgId) {
       this.replyKeyboard?.onReplyDropped(this.replyToMsgId, this.replyToPeerId);
     }
 
@@ -4990,7 +5008,7 @@ export default class ChatInput {
       this.willSendWebPage = null;
 
       if(needReturn) {
-        await this.helperFunc();
+        await this.helperFunc?.();
         this.willSendWebPage = null;
       }
 
@@ -5000,7 +5018,7 @@ export default class ChatInput {
       if(needReturn) return;
     }
 
-    if(this.helperType === 'edit' && !force) {
+    if(this.helperType === 'edit' && !force && this.editMessage) {
       const message = this.editMessage;
       const draft = this.getCurrentInputAsDraft(true);
       if(draft) {
@@ -5012,7 +5030,7 @@ export default class ChatInput {
       const hasLargeMedia = (messageMedia?.webpage as WebPage.webPage)?.pFlags?.has_large_media;
       const originalDraft: DraftMessage.draftMessage = {
         _: 'draftMessage',
-        date: draft?.date,
+        date: draft?.date ?? 0,
         message: message.rich_message ? '' : message.message,
         entities: message.rich_message ? undefined : message.entities,
         rich_message: message.rich_message,
@@ -5028,10 +5046,10 @@ export default class ChatInput {
           },
           url: (messageMedia.webpage as WebPage.webPage).url
         },
-        reply_to: replyTo && {
+        reply_to: replyTo?.reply_to_msg_id !== undefined ? {
           _: 'inputReplyToMessage',
           reply_to_msg_id: replyTo.reply_to_msg_id
-        }
+        } : undefined
       };
 
       // Resolved server resources are transport data, not an edit. The editor reconstructs
@@ -5086,7 +5104,7 @@ export default class ChatInput {
     e && cancelEvent(e);
 
     if(e && !findUpClassName(e.target, 'reply')) return;
-    let possibleBtnMenuContainer: HTMLElement;
+    let possibleBtnMenuContainer: HTMLElement | undefined;
     if(this.helperType === 'forward') {
       possibleBtnMenuContainer = this.forwardElements?.container;
     } else if(this.helperType === 'reply') {
@@ -5119,7 +5137,7 @@ export default class ChatInput {
   }
 
   private changeForwardRecipient() {
-    if(this.helperWaitingForward || !this.helperFunc) return;
+    if(this.helperWaitingForward || !this.helperFunc || !this.forwarding) return;
     this.helperWaitingForward = true;
     this.stopDictationForHandOff();
 
@@ -5150,11 +5168,11 @@ export default class ChatInput {
   }
 
   private async changeReplyRecipient() {
-    if(this.helperWaitingReply) return;
+    const replyTo = this.getReplyTo();
+    if(this.helperWaitingReply || !replyTo) return;
     this.helperWaitingReply = true;
     this.stopDictationForHandOff();
 
-    const replyTo = this.getReplyTo();
     replyTo.replyToPeerId ??= this.chat.peerId;
     const helperFunc = this.helperFunc;
     this.clearHelper();
@@ -5163,7 +5181,7 @@ export default class ChatInput {
     try {
       await this.createReplyPicker(replyTo);
     } catch(err) {
-      helperFunc();
+      helperFunc?.();
     }
 
     this.helperWaitingReply = false;
@@ -5180,7 +5198,7 @@ export default class ChatInput {
     });
   }
 
-  public getReplyTo(): ChatInputReplyTo {
+  public getReplyTo(): ChatInputReplyTo | undefined {
     if(!this.replyToMsgId && !this.replyToStoryId) {
       return;
     }
@@ -5217,14 +5235,14 @@ export default class ChatInput {
       // * chat with no drafts (`setDraft` and `saveDraft` keep away from it) has it for nobody's: one of them (its
       // * scheduled messages) is of a chat's ids, and what is written there is no draft of that chat's
       const owner = this.fieldOwner = PEER_EXCEPTIONS.has(this.chat.type) ? undefined : getChatTarget(this.chat);
-      const refill = this.fieldRefill = owner && this.captureFieldRefill();
+      const refill = this.fieldRefill = owner ? this.captureFieldRefill() : undefined;
       try {
         set = await this.setDraft(undefined, false);
       } finally {
         // * the restore through, the field holds the chat's draft or what the user wrote. One cut short by the chat
         // * changing leaves it holding nothing of the chat's yet, held till it is written in or cleared again (the list
         // * replaced within the chat, a jump, cuts it short too: the field is the chat's, as on its own)
-        if(refill && this.fieldRefill === refill && isSameChatTarget(this.chat, owner)) this.fieldRefill = undefined;
+        if(refill && owner && this.fieldRefill === refill && isSameChatTarget(this.chat, owner)) this.fieldRefill = undefined;
       }
     }
 
@@ -5243,7 +5261,7 @@ export default class ChatInput {
     this.setStreamStoppable(false, peerId, threadId);
   }
 
-  private setStreamStoppable(stoppable: boolean, peerId: PeerId, threadId: number) {
+  private setStreamStoppable(stoppable: boolean, peerId: PeerId, threadId?: number) {
     if(this.chat.peerId !== peerId || (this.chat.threadId || 0) !== (threadId || 0)) {
       return;
     }
@@ -5414,7 +5432,7 @@ export default class ChatInput {
     return this.dictation?.turn;
   }
 
-  public isDictationNewerThan(turn: number) {
+  public isDictationNewerThan(turn?: number) {
     return turn !== undefined && !!this.dictation && turn !== this.dictation.turn;
   }
 
@@ -5457,6 +5475,7 @@ export default class ChatInput {
     let nextOffset = 0;
     const emojiEntities: (MessageEntity.messageEntityEmoji | MessageEntity.messageEntityCustomEmoji)[] = totalEntities.filter((entity) => {
       if(entity._ === 'messageEntityEmoji' || entity._ === 'messageEntityCustomEmoji') {
+        if(entity.offset === undefined || entity.length === undefined) return false;
         const endOffset = entity.offset + entity.length;
         return endOffset <= nextOffset ? false : (nextOffset = endOffset, true);
       }
@@ -5464,7 +5483,13 @@ export default class ChatInput {
       return false;
     }) as any;
     emojiEntities.forEach((entity) => {
-      const emoji: AppEmoji = entity._ === 'messageEntityEmoji' ? {emoji: emojiFromCodePoints(entity.unicode)} : {docId: entity.document_id, emoji: ''};
+      let emoji: AppEmoji;
+      if(entity._ === 'messageEntityEmoji') {
+        if(!entity.unicode) return;
+        emoji = {emoji: emojiFromCodePoints(entity.unicode)};
+      } else {
+        emoji = {docId: entity.document_id, emoji: ''};
+      }
       this.managers.appEmojiManager.pushRecentEmoji(emoji);
     });
   }
@@ -5517,10 +5542,10 @@ export default class ChatInput {
     const editor = inputField && getChatInputEditor(inputField.input);
     const contentIsCurrent = inputField && captureInputContent(inputField.input, editor);
     const editorHasContent = editor && !editor.isEmpty();
-    if(showMediaUploadingError(editor)) {
+    if(editor && showMediaUploadingError(editor)) {
       return false;
     }
-    if(editorHasContent) {
+    if(inputField && editorHasContent && contentIsCurrent) {
       await editor.resolveAutoCodeLanguages();
       if(!contentIsCurrent(getChatInputEditor(inputField.input))) return false;
     }
@@ -5542,9 +5567,10 @@ export default class ChatInput {
       if(postingChoice === 'plain') {
         // Collapse before converting so the expanded editor cannot turn a plain quote back into a rich block. The user can review and undo before sending.
         if(!sendTextParams.richMessage) {
-          if(contentIsCurrent(getChatInputEditor(inputField.input))) {
+          const currentEditor = inputField && getChatInputEditor(inputField.input);
+          if(currentEditor && contentIsCurrent?.(currentEditor)) {
             collapseInputField?.();
-            getChatInputEditor(inputField.input).convertToPlainMessage();
+            currentEditor.convertToPlainMessage();
           }
           return false;
         }
@@ -5573,7 +5599,7 @@ export default class ChatInput {
 
     let messageCount = media ? 1 : 0;
     if(forwarding) {
-      for(const fromPeerId in forwarding) messageCount += forwarding[fromPeerId].length;
+      for(const fromPeerId in forwarding) messageCount += forwarding[fromPeerId.toPeerId()].length;
     }
     const config = await managers.apiManager.getConfig();
     const MAX_LENGTH = config.message_length_max;
@@ -5595,7 +5621,7 @@ export default class ChatInput {
     if(messageCount && immediateChecks) {
       const promise = paidMessageInterceptor ?
         paidMessageInterceptor.prepareStarsForPayment(messageCount) :
-        PaidMessagesInterceptor.prepareStarsForPayment({peerId: sendingParams.peerId, messageCount});
+        PaidMessagesInterceptor.prepareStarsForPayment({peerId: sendingParams.peerId ?? slowModeParams.peerId, messageCount});
       preparedPaymentResult = await promise;
     }
 
@@ -5604,14 +5630,16 @@ export default class ChatInput {
 
     const forwardedAlone = new Map<string, Message.message>();
     const lookups: Promise<void>[] = [];
-    for(const fromPeerId in forwarding) {
-      const mids = forwarding[fromPeerId];
-      if(mids.length !== 1) continue;
-      lookups.push(Promise.resolve(
-        managers.appMessagesManager.getMessageByPeer(fromPeerId.toPeerId(), mids[0])
-      ).then((message) => {
-        forwardedAlone.set(fromPeerId, message as Message.message);
-      }));
+    if(forwarding) {
+      for(const fromPeerId in forwarding) {
+        const mids = forwarding[fromPeerId.toPeerId()];
+        if(mids.length !== 1) continue;
+        lookups.push(Promise.resolve(
+          managers.appMessagesManager.getMessageByPeer(fromPeerId.toPeerId(), mids[0])
+        ).then((message) => {
+          forwardedAlone.set(fromPeerId, message as Message.message);
+        }));
+      }
     }
     await Promise.all(lookups);
 
@@ -5653,37 +5681,39 @@ export default class ChatInput {
       managers.appMessagesManager.sendOther({...sendingParams, inputMedia: media});
     }
 
-    for(const fromPeerId in forwarding) {
-      const mids = forwarding[fromPeerId];
-      const msg = forwardedAlone.get(fromPeerId);
-      if(msg) {
-        if(msg.pFlags?.fakeForSavedMusic) {
-          const doc = (msg.media as MessageMedia.messageMediaDocument).document as MyDocument;
-          managers.appMessagesManager.sendOther({
-            ...sendingParams,
-            inputMedia: {_: 'inputMediaDocument', id: getDocumentInput(doc), pFlags: {}}
-          });
-          managers.appMessagesManager.deleteMessageFromHistoryStorage(
-            fromPeerId.toPeerId(),
-            mids[0]
-          );
-          continue;
+    if(forwarding) {
+      for(const fromPeerId in forwarding) {
+        const mids = forwarding[fromPeerId.toPeerId()];
+        const msg = forwardedAlone.get(fromPeerId);
+        if(msg) {
+          if(msg.pFlags?.fakeForSavedMusic) {
+            const doc = (msg.media as MessageMedia.messageMediaDocument).document as MyDocument;
+            managers.appMessagesManager.sendOther({
+              ...sendingParams,
+              inputMedia: {_: 'inputMediaDocument', id: getDocumentInput(doc), pFlags: {}}
+            });
+            managers.appMessagesManager.deleteMessageFromHistoryStorage(
+              fromPeerId.toPeerId(),
+              mids[0]
+            );
+            continue;
+          }
         }
-      }
 
-      managers.appMessagesManager.forwardMessages({
-        ...forwardParams,
-        ...sendingParams,
-        fromPeerId: fromPeerId.toPeerId(),
-        mids
-      }).catch(async(err: ApiError) => {
-        if(err.type === 'VOICE_MESSAGES_FORBIDDEN') {
-          toastNew({
-            langPackKey: 'Chat.SendVoice.PrivacyError',
-            langPackArguments: [await wrapPeerTitle({peerId: sendingParams.peerId})]
-          });
-        }
-      });
+        managers.appMessagesManager.forwardMessages({
+          ...forwardParams,
+          ...sendingParams,
+          fromPeerId: fromPeerId.toPeerId(),
+          mids
+        }).catch(async(err: ApiError) => {
+          if(err.type === 'VOICE_MESSAGES_FORBIDDEN') {
+            toastNew({
+              langPackKey: 'Chat.SendVoice.PrivacyError',
+              langPackArguments: [await wrapPeerTitle({peerId: sendingParams.peerId})]
+            });
+          }
+        });
+      }
     }
 
     return {value, messageCount};
@@ -5739,7 +5769,7 @@ export default class ChatInput {
   }
 
   /** The whole chat's, its topics' and direct-message conversations' too: the server keeps one for a chat, as tdesktop uses it */
-  public getAiSendStyle(): AiSendStyle {
+  public getAiSendStyle(): AiSendStyle | undefined {
     // * unwrapped: its tone goes to the worker, and a store's proxy cannot be cloned there
     const chatStyle = this.chat.peerId && unwrap(appState.aiChatStyles?.[this.chat.peerId]);
     return chatStyle ? getAiSendStyleOfChatStyle(chatStyle) : undefined;
@@ -5831,11 +5861,11 @@ export default class ChatInput {
     effect.start();
     flight.start();
     appNavigationController.pushItem(navigationItem);
-    let result: ComposeMessageWithAiResult;
+    let result: ComposeMessageWithAiResult | undefined;
     try {
       result = await Promise.race([
         this.managers.aiTonesManager.composeMessageWithAi({...style, text, richMessage: richMessage?.input}),
-        stopped.then((): ComposeMessageWithAiResult => undefined)
+        stopped.then((): ComposeMessageWithAiResult | undefined => undefined)
       ]);
     } catch{}
 
@@ -5850,9 +5880,10 @@ export default class ChatInput {
       return false;
     }
 
-    if(result?.ok !== true) {
+    if(!result || !result.ok) {
       unlock();
-      if(result?.isToneMissing && isSameAiSendStyle(this.getAiSendStyle(), style)) {
+      const currentStyle = this.getAiSendStyle();
+      if(result?.isToneMissing && currentStyle && isSameAiSendStyle(currentStyle, style)) {
         // * a style that is gone stays off: the next message goes as written. Unless another request was kept
         // * meanwhile: that one stays, and this send just failed
         this.managers.aiTonesManager.setChatStyle(peerId, undefined);
@@ -5904,7 +5935,7 @@ export default class ChatInput {
     this.aiSendSparkles?.forEach(({icon, sparkles}) => sparkles.setShown(kept && this.sendBtnIcon === icon));
   }
 
-  private async sendFieldMessage(force: boolean, ephemeralCommandReceiverId: UserId, flags: SendingFlags) {
+  private async sendFieldMessage(force: boolean, ephemeralCommandReceiverId: UserId | undefined, flags: SendingFlags) {
     const {chat} = this;
     if(!ephemeralCommandReceiverId && !this.verifyEphemeralCommand()) {
       return;
@@ -5957,7 +5988,7 @@ export default class ChatInput {
     const clearDraft = !this.isWelcomeComposer;
     const {totalEntities} = this.getValueAndEntities(this.messageInput);
     let left = false;
-    let dictationTurn: number;
+    let dictationTurn: number | undefined;
     const result = await ChatInput.sendMessageWithForward({
       inputField: this.messageInputField,
       collapseInputField: () => this.setMessageInputExpanded(false, true),
@@ -5967,14 +5998,14 @@ export default class ChatInput {
       forwardParams: forwarding ? {
         dropAuthor: !this.forwardingKeepsAuthor &&
           this.forwardElements &&
-          this.forwardElements.hideSender.checkboxField.checked,
+          this.forwardElements.hideSender.checkboxField!.checked,
         dropCaptions: !this.forwardingKeepsAuthor && this.isDroppingCaptions(),
         videoTimestamp: this.forwardingVideoTimestamp,
         withMyScore: this.forwardingWithMyScore || undefined
       } : undefined,
       sendTextParams: {
         noWebPage: this.noWebPage,
-        webPage: this.getWebPagePromise ? undefined : this.willSendWebPage,
+        webPage: this.getWebPagePromise ? undefined : this.willSendWebPage || undefined,
         webPageOptions: this.webPageOptions,
         invertMedia: this.willSendWebPage ? this.invertMedia : undefined,
         clearDraft
@@ -6044,10 +6075,10 @@ export default class ChatInput {
 
   private takeOwnDraftUpdate(
     peerId: PeerId,
-    threadId: number,
-    monoforumThreadId: PeerId,
+    threadId: number | undefined,
+    monoforumThreadId: PeerId | undefined,
     hasDraft: boolean,
-    force: boolean
+    force?: boolean
   ) {
     const {chat} = this;
     const now = Date.now();
@@ -6086,6 +6117,7 @@ export default class ChatInput {
 
   private async saveEditedMessage() {
     const {editMsgId, chat} = this;
+    if(!editMsgId) return;
     const {peerId} = chat;
     const middleware = this.getMiddleware();
     const contentIsCurrent = captureInputContent(this.messageInputField.input, this.messageInputEditor);
@@ -6099,6 +6131,7 @@ export default class ChatInput {
     const {noWebPage} = this;
     const {value, entities} = getRichValueWithCaret(this.messageInputField.input, true, false);
     const message = this.editMessage;
+    if(!message) return;
     const canUseRichMessage = canEditIntoRichMessage(message);
     const editorHasContent = !this.messageInputEditor.isEmpty();
     if(showMediaUploadingError(this.messageInputEditor)) {
@@ -6156,7 +6189,7 @@ export default class ChatInput {
             entities: editEntities,
             richMessage,
             noWebPage: richMessage ? true : noWebPage,
-            webPage: richMessage || this.getWebPagePromise ? undefined : this.willSendWebPage,
+            webPage: richMessage || this.getWebPagePromise ? undefined : this.willSendWebPage || undefined,
             webPageOptions: richMessage ? undefined : this.webPageOptions,
             invertMedia: richMessage ? undefined :
               this.willSendWebPage ? this.invertMedia : this.editMessage?.pFlags?.invert_media
@@ -6212,7 +6245,7 @@ export default class ChatInput {
     const isEphemeral = !!sendingParams.ephemeral;
     const flag = document.type === 'sticker' ? 'send_stickers' : (document.type === 'gif' ? 'send_gifs' : 'send_media');
     if(!isEphemeral && this.chat.peerId.isAnyChat() && !(await this.chat.canSend(flag))) {
-      toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]});
+      toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]!});
       return false;
     }
 
@@ -6288,7 +6321,7 @@ export default class ChatInput {
   private canToggleHideAuthor() {
     const {forwardElements} = this;
     if(!forwardElements) return false;
-    const hideCaptionCheckboxField = forwardElements.hideCaption.checkboxField;
+    const hideCaptionCheckboxField = forwardElements.hideCaption.checkboxField!;
     return !hideCaptionCheckboxField.checked ||
       findUpTag(hideCaptionCheckboxField.label, 'FORM').classList.contains('hide');
   }
@@ -6304,7 +6337,7 @@ export default class ChatInput {
     this.chat.themeChooser?.close();
     const peerId = this.chat.peerId;
     const threadId = this.chat.threadId;
-    let input: LocalTextWithEntities = {text: message.message, entities: message.totalEntities};
+    let input: LocalTextWithEntities | undefined = {text: message.message, entities: message.totalEntities || []};
     let richMessage = message.rich_message;
     const f = async() => {
       const middleware = this.getMiddleware();
@@ -6317,7 +6350,7 @@ export default class ChatInput {
       if(!isCurrent()) return;
       try {
         if(richMessage?.pFlags.part) {
-          const fullRichMessage = await this.managers.appMessagesManager.getRichMessage(message.peerId, message.mid);
+          const fullRichMessage = await this.managers.appMessagesManager.getRichMessage(message.peerId ?? peerId, message.mid ?? mid);
           if(!isCurrent()) return;
           if(!fullRichMessage) throw new Error('RICH_MESSAGE_EMPTY');
           richMessage = fullRichMessage;
@@ -6327,7 +6360,7 @@ export default class ChatInput {
           return;
         }
         const previewMessage = richMessage ? {...message, rich_message: richMessage} : message;
-        const replyFragment = await wrapMessageForReply({message: previewMessage, usingMids: [message.mid]});
+        const replyFragment = await wrapMessageForReply({message: previewMessage, usingMids: [message.mid ?? mid]});
         if(!isCurrent()) return;
         const needsInputUnlock = !this.messageInput.isContentEditable || !!this.restoreInputLock;
         const placeholderParams = needsInputUnlock ? await this.getPlaceholderParams(true) : undefined;
@@ -6345,14 +6378,16 @@ export default class ChatInput {
           richMessage,
           message
         });
-        let restoreInputLock: () => void;
+        let restoreInputLock: (() => void) | undefined;
         if(placeholderParams && !this.messageInput.isContentEditable) {
           const wasEditable = this.messageInput.isContentEditable;
           this.setMessageInputEditable(true);
-          const {oldKey, oldArgs} = this.updateMessageInputPlaceholder(placeholderParams);
+          const prevPlaceholder = this.updateMessageInputPlaceholder(placeholderParams);
           restoreInputLock = () => {
             this.setMessageInputEditable(wasEditable);
-            this.updateMessageInputPlaceholder({key: oldKey, args: oldArgs});
+            if(prevPlaceholder?.oldKey) {
+              this.updateMessageInputPlaceholder({key: prevPlaceholder.oldKey, args: prevPlaceholder.oldArgs});
+            }
           };
         }
         this.dictation?.cancel();
@@ -6394,10 +6429,10 @@ export default class ChatInput {
     const message = this.chat.getMessage(mid) as Message.message;
     if(!message) return;
 
-    const monoforumThreadId = getPeerId(message.saved_peer_id);
+    const monoforumThreadId = message.saved_peer_id && getPeerId(message.saved_peer_id);
     if(!monoforumThreadId) return;
 
-    const input: LocalTextWithEntities = {text: message.message, entities: message.totalEntities};
+    const input: LocalTextWithEntities = {text: message.message, entities: message.totalEntities || []};
 
     const payload: SuggestedPostPayload = {
       stars: message.suggested_post?.price?._ === 'starsAmount' ? +message.suggested_post.price.amount : undefined,
@@ -6405,7 +6440,7 @@ export default class ChatInput {
         message.suggested_post.schedule_date :
         undefined,
       changeMid: message.mid,
-      hasMedia: !!makeMessageMediaInputForSuggestedPost(message.media),
+      hasMedia: !!(message.media && makeMessageMediaInputForSuggestedPost(message.media)),
       monoforumThreadId
     };
 
@@ -6439,8 +6474,9 @@ export default class ChatInput {
         const mids = fromPeerIdsMids[fromPeerId];
         const promises = mids.map(async(mid) => {
           const message = (await this.managers.appMessagesManager.getMessageByPeer(fromPeerId, mid)) as Message.message;
-          if(getFwdFromName(message.fwd_from) && !message.fromId && !message.fwdFromId) {
-            smth.add('N' + getFwdFromName(message.fwd_from));
+          const fwdFromName = message.fwd_from && getFwdFromName(message.fwd_from);
+          if(fwdFromName && !message.fromId && !message.fwdFromId) {
+            smth.add('N' + fwdFromName);
           } else {
             smth.add('P' + message.fromId);
           }
@@ -6477,21 +6513,21 @@ export default class ChatInput {
 
       const {forwardElements} = this;
       this.forwardingKeepsAuthor = keepsAuthor;
-      const authorForm = findUpTag(forwardElements.showSender.checkboxField.label, 'FORM');
-      const captionForm = findUpTag(forwardElements.showCaption.checkboxField.label, 'FORM');
+      const authorForm = findUpTag(forwardElements.showSender.checkboxField!.label, 'FORM');
+      const captionForm = findUpTag(forwardElements.showCaption.checkboxField!.label, 'FORM');
       authorForm.classList.toggle('hide', keepsAuthor);
       captionForm.classList.toggle('hide', keepsAuthor || !messagesWithCaptionsLength);
-      const hideCaption = forwardElements.hideCaption.checkboxField.checked;
+      const hideCaption = forwardElements.hideCaption.checkboxField!.checked;
       if(keepsAuthor) {
-        forwardElements.showSender.checkboxField.setValueSilently(true);
-        forwardElements.showCaption.checkboxField.setValueSilently(true);
+        forwardElements.showSender.checkboxField!.setValueSilently(true);
+        forwardElements.showCaption.checkboxField!.setValueSilently(true);
       } else if(messagesWithCaptionsLength && hideCaption) {
-        forwardElements.hideSender.checkboxField.setValueSilently(true);
+        forwardElements.hideSender.checkboxField!.setValueSilently(true);
       } else if(this.forwardWasDroppingAuthor !== undefined) {
-        (this.forwardWasDroppingAuthor ? forwardElements.hideSender : forwardElements.showSender).checkboxField.setValueSilently(true);
+        (this.forwardWasDroppingAuthor ? forwardElements.hideSender : forwardElements.showSender).checkboxField!.setValueSilently(true);
       }
 
-      const titleKey: LangPackKey = forwardElements.showSender.checkboxField.checked ? 'Chat.Accessory.Forward' : 'Chat.Accessory.Hidden';
+      const titleKey: LangPackKey = forwardElements.showSender.checkboxField!.checked ? 'Chat.Accessory.Forward' : 'Chat.Accessory.Hidden';
       const title = i18n(titleKey, [length]);
 
       const senderTitles = document.createDocumentFragment();
@@ -6501,7 +6537,7 @@ export default class ChatInput {
         senderTitles.append(peerTitles[0], i18n('AndOther', [peerTitles.length - 1]));
       }
 
-      let firstMessage: Message.message, usingFullGrouped: boolean;
+      let firstMessage: Message.message | undefined, usingFullGrouped = false;
       if(fromPeerIds.length === 1) {
         const fromPeerId = fromPeerIds[0];
         const mids = fromPeerIdsMids[fromPeerId];
@@ -6510,7 +6546,7 @@ export default class ChatInput {
         usingFullGrouped = !!firstMessage.grouped_id;
         if(usingFullGrouped) {
           const groupedMids = await this.managers.appMessagesManager.getMidsByMessage(firstMessage);
-          if(groupedMids.length !== length || groupedMids.find((mid) => !mids.includes(mid))) {
+          if(groupedMids.length !== length || groupedMids.find((mid) => mid === undefined || !mids.includes(mid))) {
             usingFullGrouped = false;
           }
         }
@@ -6518,7 +6554,7 @@ export default class ChatInput {
 
       const subtitleFragment = document.createDocumentFragment();
       const delimiter = ': ';
-      if(usingFullGrouped || length === 1) {
+      if((usingFullGrouped || length === 1) && firstMessage) {
         const mids = fromPeerIdsMids[fromPeerIds[0]];
         const replyFragment = await wrapMessageForReply({message: firstMessage, usingMids: mids});
         subtitleFragment.append(
@@ -6542,7 +6578,7 @@ export default class ChatInput {
       });
 
       forwardElements.modifyArgs.forEach((b, idx) => {
-        const text = b.textElement;
+        const text = b.textElement!;
         const intl: I18n.IntlElement = I18n.weakMap.get(text) as any;
         intl.args = [idx < 2 ? fromPeerIds.length : messagesWithCaptionsLength];
         intl.update();
@@ -6574,14 +6610,17 @@ export default class ChatInput {
     return result;
   }
 
-  public async initMessageReply(replyTo: ReturnType<ChatInput['getReplyTo']>, automatic?: boolean) {
+  public async initMessageReply(replyTo: ChatInputReplyTo, automatic?: boolean) {
     if(!automatic) this.chat.themeChooser?.close();
     if(deepEqual(this.getReplyTo(), replyTo)) {
       return;
     }
 
-    let {replyToMsgId, replyToQuote, replyToPeerId, replyToPollOption} = replyTo;
-    replyToPeerId ??= this.chat.peerId;
+    const {replyToMsgId, replyToQuote, replyToPollOption} = replyTo;
+    if(!replyToMsgId) {
+      return;
+    }
+    const replyToPeerId = replyTo.replyToPeerId ?? this.chat.peerId;
     let message = await (
       replyToPeerId ?
         this.managers.appMessagesManager.getMessageByPeer(replyToPeerId, replyToMsgId) :
@@ -6595,7 +6634,7 @@ export default class ChatInput {
     this.setSavedReplyToPollOption(replyToMsgId, replyToPollOption, message);
 
     const f = () => {
-      let title: HTMLElement, subtitle: string | HTMLElement;
+      let title: HTMLElement, subtitle: string | HTMLElement | undefined;
       if(!message) {
         title = i18n('Loading');
 
@@ -6623,16 +6662,17 @@ export default class ChatInput {
         title = i18n('Chat.Poll.ReplyToOption');
       } else {
         const peerId = message.fromId;
+        const fwdFrom = (message as Message.message).fwd_from;
         title = new PeerTitle({
           peerId: message.fromId,
           dialog: false,
-          fromName: !peerId ? getFwdFromName((message as Message.message).fwd_from) : undefined
+          fromName: !peerId && fwdFrom ? getFwdFromName(fwdFrom) : undefined
         }).element;
 
         title = i18n(replyToQuote ? 'ReplyToQuote' : 'ReplyTo', [title]);
       }
 
-      let quote: LocalTextWithOptionalEntities;
+      let quote: LocalTextWithOptionalEntities | undefined;
 
       if(replyToPollOption && this.savedReplyToPollOption) {
         quote = this.savedReplyToPollOption.text;
@@ -6657,9 +6697,9 @@ export default class ChatInput {
       }
       this.setReplyTo(replyTo);
 
-      this.replyElements.replyInAnother.element.classList.toggle('hide', !this.chat.bubbles.canForward(message as Message.message));
-      this.replyElements.doNotReply.element.classList.toggle('hide', !!replyToQuote);
-      this.replyElements.doNotQuote.element.classList.toggle('hide', !replyToQuote);
+      this.replyElements.replyInAnother.element!.classList.toggle('hide', !this.chat.bubbles.canForward(message as Message.message));
+      this.replyElements.doNotReply.element!.classList.toggle('hide', !!replyToQuote);
+      this.replyElements.doNotQuote.element!.classList.toggle('hide', !replyToQuote);
       this.setCurrentHover(this.replyHover, newReply);
     };
     f();
@@ -6688,7 +6728,9 @@ export default class ChatInput {
 
     this.hoverListenerSetter.removeAll();
     this.currentHover = dropdownHover;
-    dropdownHover?.attachButtonListener(newReply, this.listenerSetter);
+    if(dropdownHover && newReply) {
+      dropdownHover.attachButtonListener(newReply, this.listenerSetter);
+    }
   }
 
   private createReplyLineHover(menu: HTMLElement) {
@@ -6726,7 +6768,7 @@ export default class ChatInput {
     });
   }
 
-  public setReplyTo(replyTo: ChatInputReplyTo) {
+  public setReplyTo(replyTo?: ChatInputReplyTo) {
     const {replyToMsgId, replyToQuote, replyToPollOption, replyToPeerId, replyToStoryId, replyToMonoforumPeerId} = replyTo || {};
     this.replyToMsgId = replyToMsgId;
     this.replyToStoryId = replyToStoryId;
@@ -6921,8 +6963,9 @@ export default class ChatInput {
     this.btnSuggestPost?.classList.toggle('hide', !this.canShowSuggestPostButton(true));
 
     const replyParent = this.replyElements.content;
-    const oldReply = replyParent.lastElementChild.previousElementSibling;
-    const haveReply = oldReply.classList.contains('reply');
+    const lastChild = replyParent.lastElementChild;
+    const oldReply = lastChild?.previousElementSibling;
+    const haveReply = !!oldReply?.classList.contains('reply');
 
     this.replyElements.iconBtn.replaceWith(this.replyElements.iconBtn = this.createButtonIcon((type === 'webpage' ? 'link' : type) + ' reply-icon', {
       noRipple: true
@@ -6939,12 +6982,12 @@ export default class ChatInput {
       quote
     });
 
-    setPeerColorToElement({peerId: setColorPeerId, element: replyParent});
+    setPeerColorToElement({peerId: setColorPeerId ?? NULL_PEER_ID, element: replyParent});
 
-    if(haveReply) {
+    if(haveReply && oldReply) {
       oldReply.replaceWith(container);
     } else {
-      replyParent.lastElementChild.before(container);
+      lastChild?.before(container);
     }
 
     if(!this.chat.container.classList.contains('is-helper-active')) {
@@ -7046,22 +7089,25 @@ export default class ChatInput {
   }
 
   private async tryGetEditMediaElementFromChat() {
-    const groupedId = this.editMessage?.grouped_id;
+    const editMessage = this.editMessage;
+    if(!editMessage) return;
+
+    const groupedId = editMessage.grouped_id;
     const groupedMessages = groupedId ? await this.managers.appMessagesManager.getMessagesByGroupedId(groupedId) : undefined;
 
-    const mainMessage = groupedId ? getMainGroupedMessage(groupedMessages) : this.editMessage;
+    const mainMessage = groupedId ? (groupedMessages && getMainGroupedMessage(groupedMessages)) : editMessage;
     const mainMessageMid = mainMessage?.mid;
 
     if(!mainMessage) return;
-    const bubble = this.chat.bubbles.getBubble(mainMessage.peerId, mainMessageMid);
+    const bubble = this.chat.bubbles.getBubble(mainMessage.peerId ?? this.chat.peerId, mainMessageMid);
     if(!bubble) return;
 
-    let mediaElement: Element;
+    let mediaElement: Element | null | undefined;
     const mediaSelectors = ['.media-video', '.media-container-aspecter .media-photo', '.media-photo']; // Prioritize video over photo, as there might be both (probably the photo is the thumbnail)
     const getMedia = (element: Element) => mediaSelectors.map(selector => element.querySelector(selector)).filter(Boolean)[0];
     if(groupedId) {
-      const groupedItem = bubble.querySelector(`.grouped-item[data-mid="${this.editMessage.mid}"]`);
-      mediaElement = getMedia(groupedItem);
+      const groupedItem = bubble.querySelector(`.grouped-item[data-mid="${editMessage.mid}"]`);
+      mediaElement = groupedItem && getMedia(groupedItem);
     } else {
       mediaElement = getMedia(bubble);
     }
@@ -7113,7 +7159,7 @@ export default class ChatInput {
         getResult: async() => {
           const mediaBlob = await downloadPromise;
           const mediaUrl = objectURLs.create(mediaBlob);
-          let createdMediaElement: HTMLVideoElement | HTMLImageElement;
+          let createdMediaElement: HTMLVideoElement | HTMLImageElement | undefined;
           try {
             createdMediaElement = !mediaElement ? await payload.createCanvasSource(mediaUrl, middleware) : undefined;
           } catch{}
@@ -7137,8 +7183,9 @@ export default class ChatInput {
     }
 
     const {mediaBlob, mediaUrl, createdMediaElement} = result;
+    const usedMediaElement = mediaElement || createdMediaElement;
 
-    if(!mediaElement && !createdMediaElement) {
+    if(!usedMediaElement) {
       objectURLs.dispose();
       onAbort?.();
       return;
@@ -7162,7 +7209,6 @@ export default class ChatInput {
     const openEditor = mediaElement ?
       mediaEditor.openMediaEditorFromMedia :
       mediaEditor.openMediaEditorFromMediaNoAnimation;
-    const usedMediaElement = mediaElement || createdMediaElement;
 
     waitBeforeCleanup().then(() => {
       middlewareHelper.destroy();
@@ -7197,7 +7243,7 @@ export default class ChatInput {
   private async watchDownloadProgress<T>({getDownloadPromise, getResult, middleware, cancel}: WatchDownloadProgressArgs<T>) {
     const minProgress = 0.1;
 
-    let result: T, wasLoading = false, timeout: number, waitBeforeCleanup: () => Promise<void> = async() => {};
+    let result: T, wasLoading = false, timeout: number | undefined, waitBeforeCleanup: () => Promise<void> = async() => {};
 
     try {
       const downloadPromise = getDownloadPromise();

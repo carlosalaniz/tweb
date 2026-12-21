@@ -86,6 +86,6 @@ describe('revealPiece: the quick reveal has two frames', () => {
 
     const live = document.createElement('div');
     revealPiece(live, piece(), 0, 2, DICTATION_WORD);
-    expect(live.querySelector(`.${textRevealStyles.window} > .${textRevealStyles.picture}`).children).toHaveLength(4);
+    expect(live.querySelector(`.${textRevealStyles.window} > .${textRevealStyles.picture}`)!.children).toHaveLength(4);
   });
 });

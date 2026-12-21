@@ -57,7 +57,7 @@ const video = (w: number, h: number, sticker?: boolean): MessageMedia.messageMed
   }
 });
 
-const getWidgetHeight = (message: Message.message, media: MessageMedia.messageMediaWidget) => media.height || (message.mid % 2 ? 300 : 50);
+const getWidgetHeight = (message: Message.message, media: MessageMedia.messageMediaWidget) => media.height || (message.mid! % 2 ? 300 : 50);
 
 describe('getBubbleHeightAtLeast', () => {
   it('counts a line for each paragraph, or for each 200 characters', () => {

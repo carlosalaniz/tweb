@@ -135,13 +135,14 @@ function SolidMessageBody(props: {
   onReveal?: (event: MessageTextRevealEvent) => void,
   onTextFinalized?: (event: MessageTextRevealEvent) => void
 }): JSX.Element {
-  const translation = props.translation?.enabled ? usePeerTranslation(props.snapshot().message.peerId) : undefined;
+  const initialPeerId = props.snapshot().message.peerId;
+  const translation = props.translation?.enabled && initialPeerId !== undefined ? usePeerTranslation(initialPeerId) : undefined;
   const [display, setDisplay] = createSignal<TranslationDisplay>();
   const [pendingTranslation, setPendingTranslation] = createSignal<PendingTranslation>();
   const [loading, setLoading] = createSignal(false);
   let requestGeneration = 0;
-  let activeRequestKey: string;
-  let activeDetectionKey: string;
+  let activeRequestKey: string | undefined;
+  let activeDetectionKey: string | undefined;
 
   const sourceText = createMemo(() => {
     const snapshot = props.snapshot();
@@ -171,33 +172,39 @@ function SolidMessageBody(props: {
   createEffect(() => {
     const snapshot = props.snapshot();
     const summarizing = !!props.translation?.summarizing?.();
-    const canDetect = !!translation &&
-      snapshot.phase !== 'streaming' &&
-      Number.isInteger(snapshot.message.mid);
-    const detectionKey = canDetect ? [
-      snapshot.message.peerId,
-      snapshot.message.mid,
+    const {peerId, mid} = snapshot.message;
+    // Rich flattening is proportional to the whole block tree. Keep it behind
+    // the phase/mid gate so streaming revisions never pay that cost.
+    if(
+      !translation ||
+      snapshot.phase === 'streaming' ||
+      peerId === undefined ||
+      mid === undefined ||
+      !Number.isInteger(mid)
+    ) return clearTranslation();
+
+    const detectionKey = [
+      peerId,
+      mid,
       snapshot.sourceRevision
-    ].join(':') : undefined;
-    const source = canDetect ? sourceText() : undefined;
-    if(detectionKey && activeDetectionKey !== detectionKey) {
+    ].join(':');
+    const source = sourceText();
+    if(activeDetectionKey !== detectionKey) {
       activeDetectionKey = detectionKey;
-      processMessageForTranslation(snapshot.message.peerId, snapshot.message.mid, {
+      processMessageForTranslation(peerId, mid, {
         sourceText: source.text,
         sourceToken: getMessageTranslationSourceToken(snapshot.message, source.text)
       }).catch(() => {});
     }
 
-    // Rich flattening is proportional to the whole block tree. Keep it behind
-    // the phase/mid gate so streaming revisions never pay that cost.
-    const canRequest = canDetect && !!source?.text;
+    const canRequest = !!source.text;
     const language = canRequest ? translation.language() : undefined;
     const enabled = canRequest && (summarizing || translation.enabled());
     if(!enabled) return clearTranslation();
 
     const requestKey = [
-      snapshot.message.peerId,
-      snapshot.message.mid,
+      peerId,
+      mid,
       snapshot.sourceRevision,
       summarizing ? 'summary' : snapshot.richMessage ? 'rich-translation' : 'translation',
       language || ''
@@ -213,19 +220,19 @@ function SolidMessageBody(props: {
         const translateRich = !!snapshot.richMessage && !summarizing;
         const acknowledged = await (summarizing ?
           modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.summarizeText({
-            peerId: snapshot.message.peerId,
-            mid: snapshot.message.mid,
+            peerId,
+            mid,
             lang: translation.enabled() ? language : undefined
           })) :
           translateRich ?
             modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.translateRichMessage({
-              peerId: snapshot.message.peerId,
-              mid: snapshot.message.mid,
+              peerId,
+              mid,
               lang: language as TranslatableLanguageISO
             })) :
             modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.translateText({
-              peerId: snapshot.message.peerId,
-              mid: snapshot.message.mid,
+              peerId,
+              mid,
               lang: language as TranslatableLanguageISO
             })));
         if(generation !== requestGeneration) return;

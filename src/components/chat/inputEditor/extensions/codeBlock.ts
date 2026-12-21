@@ -27,16 +27,16 @@ const CODE_AUTO_DETECTION_DELAY = 400;
  * highlights it anew: set as plain text, a long block loses its colours for a few frames on every key.
  */
 function patchHighlightedText(element: HTMLElement, after: string) {
-  const before = element.textContent;
+  const before = element.textContent ?? '';
   const start = getCommonPrefixLength(before, after);
   const shortest = Math.min(before.length, after.length);
   let end = 0;
   while(end < shortest - start && before[before.length - 1 - end] === after[after.length - 1 - end]) ++end;
   const removeTo = before.length - end;
-  let insert = after.slice(start, after.length - end);
+  let insert: string | undefined = after.slice(start, after.length - end);
 
   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  for(let node = walker.nextNode() as Text, offset = 0; node && offset <= removeTo; node = walker.nextNode() as Text) {
+  for(let node = walker.nextNode() as Text | null, offset = 0; node && offset <= removeTo; node = walker.nextNode() as Text | null) {
     const {length} = node;
     const from = clamp(start - offset, 0, length);
     const to = clamp(removeTo - offset, 0, length);

@@ -29,13 +29,13 @@ const table = (): JSONContent => ({type: 'chatTableWrapper', content: [
 describe('upstream editor behavior through the tweb schema', () => {
   const setup = useMountedEditorDoc();
   function selectText(result: ReturnType<typeof setup>, value: string, edge: 'start' | 'end' = 'start') {
-    let found: number;
+    let found: number | undefined;
     result.tiptap.state.doc.descendants((node, position) => {
       if(node.isText && node.text === value) found = position + (edge === 'end' ? value.length : 0);
     });
     expect(found).toBeDefined();
-    result.editor.restoreSelection({from: found, to: found}, false);
-    return found;
+    result.editor.restoreSelection({from: found!, to: found!}, false);
+    return found!;
   }
   function key(result: ReturnType<typeof setup>, key: string) {
     return result.tiptap.view.someProp('handleKeyDown', (handler) => handler(

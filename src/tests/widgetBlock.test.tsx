@@ -55,7 +55,7 @@ const motion = vi.hoisted(() => ({signal: undefined as undefined | [() => boolea
 vi.mock('@helpers/liteMode', async() => {
   const {createSignal} = await import('solid-js');
   motion.signal = createSignal(true);
-  return {default: {isAvailable: () => motion.signal[0](), getAnimationLevel: () => 2}};
+  return {default: {isAvailable: () => motion.signal![0](), getAnimationLevel: () => 2}};
 });
 
 let WidgetBlock: typeof import('@components/widgetSandbox/widgetBlock').default;
@@ -144,15 +144,15 @@ describe('a failed widget\'s control to start it again', () => {
   it('is no button without the layer: it takes no focus', async() => {
     const {control, dispose} = await mountFailed();
     expect(control).toBeDefined();
-    expect(control.tagName).not.toBe('BUTTON');
-    expect(control.tabIndex).toBe(-1);
+    expect(control!.tagName).not.toBe('BUTTON');
+    expect(control!.tabIndex).toBe(-1);
     dispose();
   });
 
   it('is a native button with the layer', async() => {
     Modes.a11y = true;
     const {control, dispose} = await mountFailed();
-    expect(control.tagName).toBe('BUTTON');
+    expect(control!.tagName).toBe('BUTTON');
     expect((control as HTMLButtonElement).type).toBe('button');
     dispose();
   });
@@ -187,7 +187,7 @@ describe('a widget block', () => {
   };
 
   it('gives the host the protection and the motion level it is made at', async() => {
-    motion.signal[1](true);
+    motion.signal![1](true);
     const dispose = await mount({isProtected: true});
     expect(runtime.inits[0].isProtected).toBe(true);
     expect(runtime.inits[0].reducedMotion).toBe(false);
@@ -206,12 +206,12 @@ describe('a widget block', () => {
   });
 
   it('calls setReducedMotion as the animation level leaves and returns to full', async() => {
-    motion.signal[1](true);
+    motion.signal![1](true);
     const dispose = await mount({});
     const host = runtime.hosts[0];
-    motion.signal[1](false);
+    motion.signal![1](false);
     expect(host.setReducedMotion).toHaveBeenLastCalledWith(true);
-    motion.signal[1](true);
+    motion.signal![1](true);
     expect(host.setReducedMotion).toHaveBeenLastCalledWith(false);
     expect(host.setReducedMotion).toHaveBeenCalledTimes(2);
     dispose();
@@ -307,7 +307,7 @@ describe('a widget mounted', () => {
     const reached: string[] = [];
     for(const type of ['mousedown', 'click', 'dblclick']) attachment.addEventListener(type, () => reached.push(type));
     const press = () => {
-      const target = attachment.querySelector('tweb-widget-slot').firstElementChild.firstElementChild;
+      const target = attachment.querySelector('tweb-widget-slot')!.firstElementChild!.firstElementChild!;
       for(const type of ['mousedown', 'click', 'dblclick']) target.dispatchEvent(new MouseEvent(type, {bubbles: true}));
     };
     press();

@@ -20,10 +20,11 @@ export default function getConvenientPositioning({
     [0, 0]
   ]
 }: Options) {
-  const {editorState, mediaState} = useMediaEditorContext();
+  const {editorState, mediaState} = useMediaEditorContext()!;
 
   const cropOffset = useCropOffset();
 
+  if(!editorState.mediaSize) return;
   const [w, h] = editorState.mediaSize;
   const [imageWidth, imageHeight] = snapToViewport(w / h, cropOffset().width, cropOffset().height);
 

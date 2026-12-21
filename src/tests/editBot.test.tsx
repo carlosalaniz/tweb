@@ -113,7 +113,7 @@ import EditBot from '@components/sidebarRight/tabs/editBot';
 
 describe('EditBot', () => {
   let container: HTMLDivElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -176,7 +176,7 @@ describe('EditBot', () => {
 
     const firstName = container.querySelector<HTMLInputElement>(
       '[data-name="first-name"]'
-    );
+    )!;
     firstName.value = 'Renamed Bot';
     firstName.dispatchEvent(new InputEvent('input', {bubbles: true}));
 
@@ -186,7 +186,7 @@ describe('EditBot', () => {
     });
     (mocks.tab.content as HTMLElement).querySelector<HTMLButtonElement>(
       '[data-icon="check"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(mocks.setBotInfo).toHaveBeenCalledWith(

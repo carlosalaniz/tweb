@@ -23,7 +23,11 @@ export function useUser<T extends ValueOrGetter<UserId>>(userId: T) {
 }
 
 export function reconcilePeer(peerId: PeerId, peer?: NotEmptyPeer) {
-  setState(peerId, peer === undefined ? undefined : reconcile(peer));
+  if(peer === undefined) {
+    setState({[peerId]: undefined});
+  } else {
+    setState(peerId, reconcile(peer));
+  }
 }
 
 export function reconcilePeers(peers: {[peerId: PeerId]: NotEmptyPeer}) {

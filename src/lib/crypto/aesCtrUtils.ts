@@ -41,6 +41,10 @@ export async function aesCtrPrepare({encKey, encIv, decKey, decIv}: {[k in 'encK
 
 export async function aesCtrProcess({id, data, operation}: {id: number, data: Uint8Array, operation: 'encrypt' | 'decrypt'}) {
   const ctrs = aesCTRs.get(id);
+  if(!ctrs) {
+    throw new Error(`Unknown AES-CTR id: ${id}`);
+  }
+
   const result = await (operation === 'encrypt' ? ctrs.enc : ctrs.dec).update(data);
   return result;
 }

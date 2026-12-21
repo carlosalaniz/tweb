@@ -67,7 +67,7 @@ export function withCopiedOrderedListStarts(slice: Slice, selection: Selection |
 }
 
 function paragraphsFromContent(content: JSONContent[], schema: Schema): JSONContent[] {
-  return content.flatMap((node) => schema.nodes[node.type]?.isTextblock ? [{
+  return content.flatMap((node) => node.type && schema.nodes[node.type]?.isTextblock ? [{
     type: 'paragraph', content: node.content
   }] : paragraphsFromContent(node.content || [], schema));
 }
@@ -118,18 +118,18 @@ function isBoundaryFiller(node: ProseMirrorNode, parent: ProseMirrorNode) {
   );
 }
 
-function alignOpenBoundary(node: ProseMirrorNode, original: ProseMirrorNode, depth: number, end: boolean): ProseMirrorNode {
+function alignOpenBoundary(node: ProseMirrorNode, original: ProseMirrorNode | null, depth: number, end: boolean): ProseMirrorNode {
   // A selected subset of a mixed bullet list can contain only checkboxes.
   // The wire format decodes that subset as taskList; keep its flags while
   // fitting it back into the original mixed list.
-  if(depth && node.type.name === 'taskList' && original?.type.name === 'bulletList') {
+  if(depth && node.type.name === 'taskList' && original && original.type.name === 'bulletList') {
     const items: ProseMirrorNode[] = [];
     node.forEach((item) => items.push(original.type.schema.nodes.listItem.create(
       {...item.attrs, checkbox: true}, item.content, item.marks
     )));
     node = original.type.create(node.attrs, items, node.marks);
   }
-  if(depth < 2 || node.type !== original?.type || !node.childCount) return node;
+  if(depth < 2 || !original || node.type !== original.type || !node.childCount) return node;
   const content: ProseMirrorNode[] = [];
   node.forEach((child) => content.push(child));
   const originalChild = end ? original.lastChild : original.firstChild;
@@ -143,7 +143,7 @@ function alignOpenBoundary(node: ProseMirrorNode, original: ProseMirrorNode, dep
   return node.copy(Fragment.from(content));
 }
 
-function compatibleOpenDepth(node: ProseMirrorNode, original: ProseMirrorNode, limit: number, end: boolean) {
+function compatibleOpenDepth(node: ProseMirrorNode | null, original: ProseMirrorNode | null, limit: number, end: boolean) {
   let depth = 0;
   while(depth < limit && node && original && node.type === original.type && !node.isLeaf) {
     ++depth;
@@ -153,7 +153,7 @@ function compatibleOpenDepth(node: ProseMirrorNode, original: ProseMirrorNode, l
   return depth;
 }
 
-function wrapOpenParagraph(node: ProseMirrorNode, original: ProseMirrorNode, depth: number, end: boolean): ProseMirrorNode {
+function wrapOpenParagraph(node: ProseMirrorNode, original: ProseMirrorNode | null, depth: number, end: boolean): ProseMirrorNode {
   if(!original || !depth) return node;
   if(depth === 1 || original.isTextblock) return original.copy(node.content);
   const child = end ? original.lastChild : original.firstChild;

@@ -25,7 +25,7 @@ export default async function blockUserWithConfirmation(options: {
   const showReport = options.showReport || fromReplies;
   // * the account the user is blocked on, whichever the tab shows once the confirmation is answered
   const managers = bindManagersToSession(rootScope.managers);
-  const checkboxes: PopupPeerCheckboxOptions[] = [
+  const checkboxes: (PopupPeerCheckboxOptions | false | undefined)[] = [
     showReport && {
       text: 'DeleteReportSpam',
       checked: true
@@ -44,7 +44,7 @@ export default async function blockUserWithConfirmation(options: {
       checked: true
     }
   ];
-  const shown = checkboxes.filter(Boolean);
+  const shown = checkboxes.filter((checkbox): checkbox is PopupPeerCheckboxOptions => !!checkbox);
 
   const checked = await confirmationPopup({
     peerId,

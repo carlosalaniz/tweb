@@ -57,7 +57,7 @@ export function peekIn(card: HTMLElement, layer: HTMLElement) {
 export function peekOut(card: HTMLElement, layer: HTMLElement): Promise<unknown> {
   if(!liteMode.isAvailable('animations')) return Promise.resolve();
   layer.animate(FADE_OUT_KEYFRAMES, {duration: AWAY_DURATION, easing: AWAY_EASING, fill: 'forwards'});
-  return away(card, peekShrink(PEEK_SCALE / 2)).finished.catch(() => {});
+  return away(card, peekShrink(PEEK_SCALE / 2))?.finished.catch(() => {}) ?? Promise.resolve();
 }
 
 const CHANNEL_DURATION = 240;

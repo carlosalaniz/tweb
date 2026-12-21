@@ -35,7 +35,7 @@ export default function ColorPicker(props: {
   colorKey?: string;
   previousColor?: string;
 }) {
-  const {actions} = useMediaEditorContext();
+  const {actions} = useMediaEditorContext()!;
 
   const [collapsed, setCollapsed] = createSignal(colorPickerSwatches.includes(props.value));
   const [collapsing, setCollapsing] = createSignal(false);
@@ -46,7 +46,7 @@ export default function ColorPicker(props: {
   const pickerBoxWidth = createMemo(() => Math.max(0, normalPickerWidth + containerSize() - normalContainerSize));
   const sliderWidth = createMemo(() => Math.max(0, normalSliderWidth + containerSize() - normalContainerSize));
 
-  let sizeContainer: HTMLDivElement;
+  let sizeContainer!: HTMLDivElement;
 
   const anySwatchActive = createMemo(() => collapsed() && colorPickerSwatches.includes(props.value));
 

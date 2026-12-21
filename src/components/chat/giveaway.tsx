@@ -36,11 +36,13 @@ export function DelimiterWithText(props: {
 }
 
 export async function onGiveawayClick(message: Message.message) {
+  const {peerId, mid} = message;
+  if(!peerId || mid === undefined) return;
   const giveaway = message.media as MessageMedia.messageMediaGiveaway | MessageMedia.messageMediaGiveawayResults;
-  const giveawayInfo = await rootScope.managers.appPaymentsManager.getGiveawayInfo(message.peerId, message.mid);
+  const giveawayInfo = await rootScope.managers.appPaymentsManager.getGiveawayInfo(peerId, mid);
   const d = document.createDocumentFragment();
-  const duration = formatMonthsDuration(giveaway.months, true);
-  const giveawayPeerId = (message as Message.message).fwdFromId || message.peerId;
+  const duration = giveaway.months ? formatMonthsDuration(giveaway.months, true) : '';
+  const giveawayPeerId = message.fwdFromId || peerId;
 
   const isMediaResults = giveaway._ === 'messageMediaGiveawayResults';
   const isResults = giveawayInfo._ === 'payments.giveawayInfoResults';
@@ -74,8 +76,8 @@ export async function onGiveawayClick(message: Message.message) {
   if(isResults) subtitleKey += '.End';
 
   let subsubtitleKey: LangPackKey,
-    subsubtitleArgs: FormatterArguments,
-    subsubtitleAtTop: boolean;
+    subsubtitleArgs: FormatterArguments | undefined,
+    subsubtitleAtTop = false;
   if(isRefunded) {
     subsubtitleKey = 'BoostingGiveawayCanceledByPayment';
   } else if(isWinner) {
@@ -210,10 +212,10 @@ export default function Giveaway(props: {
     return span;
   });
 
-  const headerDuration = formatMonthsDuration(giveaway.months, true);
+  const headerDuration = giveaway.months ? formatMonthsDuration(giveaway.months, true) : '';
   let header: JSX.Element;
   if(isResults) {
-    let a: HTMLAnchorElement;
+    let a!: HTMLAnchorElement;
     (
       <a
         ref={a}
@@ -310,11 +312,11 @@ export default function Giveaway(props: {
     );
   }
 
-  let stickerDiv: HTMLDivElement;
+  let stickerDiv!: HTMLDivElement;
   const ret = (
     <div class={classNames('bubble-giveaway', 'no-select', 'disable-hover', isResults && 'bubble-giveaway-results')}>
       <div ref={stickerDiv} class="bubble-giveaway-sticker">
-        <div class={classNames('bubble-giveaway-sticker-counter', giveaway.stars && 'bubble-giveaway-sticker-counter-stars')}>
+        <div class={classNames('bubble-giveaway-sticker-counter', !!giveaway.stars && 'bubble-giveaway-sticker-counter-stars')}>
           {giveaway.stars && <IconTsx icon="star" />}
           {giveaway.stars ? ` ${quantity}` : `X${quantity}`}
         </div>
@@ -331,7 +333,7 @@ export default function Giveaway(props: {
         <div class="bubble-giveaway-row-title">
           {isResults && giveaway.stars ?
             i18n(giveaway.winners_count > 1 ? 'Giveaway.Results.Stars.Winners.Single' : 'Giveaway.Results.Stars.Winners.Single', [i18n('Giveaway.Results.Stars.Winners.Stars', [quantity])]) :
-            i18n(isResults ? 'Giveaway.Results.Footer' : 'BoostingWinnersDate', [quantity, giveaway.stars])}
+            i18n(isResults ? 'Giveaway.Results.Footer' : 'BoostingWinnersDate', giveaway.stars !== undefined ? [quantity, giveaway.stars] : [quantity])}
         </div>
         {!isResults && formatFullSentTime(giveaway.until_date)}
       </div>
@@ -342,7 +344,7 @@ export default function Giveaway(props: {
   const promise = wrapLocalSticker({
     width: size,
     height: size,
-    assetName: isResults ? 'Congratulations' : getGiftAssetName(giveaway.months * 30),
+    assetName: isResults ? 'Congratulations' : getGiftAssetName((giveaway.months || 0) * 30),
     middleware,
     loop: false,
     autoplay: liteMode.isAvailable('stickers_chat')
@@ -353,7 +355,7 @@ export default function Giveaway(props: {
     return promise;
   });
 
-  props.loadPromises.push(promise);
+  props.loadPromises?.push(promise);
 
   return ret;
 }

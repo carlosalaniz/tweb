@@ -27,7 +27,7 @@ async function setup(premium: boolean) {
   });
   (apiManager as any).after();
 
-  const transport = new TcpObfuscated(FakeConnection, DC_ID, constructTelegramWebSocketUrl(DC_ID, 'download', premium), '', 0);
+  const transport = new TcpObfuscated(FakeConnection, DC_ID, constructTelegramWebSocketUrl(DC_ID, 'download', premium)!, '', 0);
   (apiManager as any).cachedNetworkers = {websocket: {download: {[DC_ID]: [{transport}]}}};
 
   const togglePremium = (isPremium: boolean) => {
@@ -38,7 +38,7 @@ async function setup(premium: boolean) {
   return {apiManager, transport, togglePremium};
 }
 
-const lastConnection = () => lastItem(FakeConnection.instances);
+const lastConnection = () => lastItem(FakeConnection.instances)!;
 
 describe('a file connection when Premium ends', () => {
   beforeEach(() => {

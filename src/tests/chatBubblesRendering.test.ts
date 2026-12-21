@@ -405,7 +405,7 @@ describe('bubble groups order', () => {
 
             dateContainers.set(timestamp, dateContainer = {container, groupsLength: 0});
             const later = [...dateContainers.keys()].sort((a, b) => a - b).find((key) => key > timestamp);
-            root.insertBefore(container, later === undefined ? null : dateContainers.get(later).container);
+            root.insertBefore(container, later === undefined ? null : dateContainers.get(later)!.container);
           }
 
           return dateContainer;
@@ -455,7 +455,7 @@ describe('bubble groups order', () => {
       bubbleGroups,
       stageReplacement(name: string) {
         const transaction: {regroupMessage?: Message.message} = {};
-        bubblesToReplace.set(bubbles.get(name), transaction);
+        bubblesToReplace.set(bubbles.get(name)!, transaction);
         return transaction;
       },
       render(...messages: TestMessage[]) {
@@ -477,7 +477,7 @@ describe('bubble groups order', () => {
         return harness.processBatch(queue, <T>(promise: T) => promise, batchLog);
       },
       sent(message: TestMessage, mid: number) {
-        const bubble = bubbles.get(message.name);
+        const bubble = bubbles.get(message.name)!;
         mirror.set(mid, confirmed(message, mid));
         harness.changedMids.set(message.mid, mid);
         delete registry[harness.makeFullMid(message)];
@@ -485,7 +485,7 @@ describe('bubble groups order', () => {
         bubble.dataset.mid = '' + mid;
       },
       rerenderAlbum(was: TestMessage, main: TestMessage) {
-        const bubble = bubbles.get(was.name);
+        const bubble = bubbles.get(was.name)!;
         const fullMid = harness.makeFullMid(was);
         registry[fullMid] = bubble;
         harness.rerenderGroupedBubble(bubble, fullMid, main);
@@ -506,7 +506,7 @@ describe('bubble groups order', () => {
         return scrollSaves;
       },
       remove(name: string) {
-        bubbleGroups.removeAndUnmountBubble(bubbles.get(name));
+        bubbleGroups.removeAndUnmountBubble(bubbles.get(name)!);
       },
       order() {
         return Array.from(root.querySelectorAll<HTMLElement>('.bubble')).map((bubble) => bubble.dataset.name);
@@ -1103,8 +1103,8 @@ describe('bubble groups order', () => {
   });
 
   describe('the timeline key', () => {
-    function key(message: TestMessage, position = message.mid) {
-      return makeBubbleTimelineKey(message, message.mid, Math.floor(message.date / DAY) * DAY * 1000, position);
+    function key(message: TestMessage, position = message.mid!) {
+      return makeBubbleTimelineKey(message, message.mid!, Math.floor(message.date / DAY) * DAY * 1000, position);
     }
 
     test('orders history by id even when dates disagree', () => {
@@ -1263,14 +1263,14 @@ describe('bubble updates', () => {
       expect(marks[0].parentElement).toBe(time);
       expect(marks[1].parentElement).toBe(shown);
       marks.forEach((mark) => expect(mark.textContent).toBe(lang.ImportedMessage));
-      expect(shown.getAttribute('title').split('\n')[0]).toBe(lang.ImportedInfo);
+      expect(shown!.getAttribute('title')!.split('\n')[0]).toBe(lang.ImportedInfo);
     });
 
     test('a forward from an account that hides itself says nothing of an import', () => {
       const time = renderTime({});
 
       expect(time.querySelector('.time-imported')).toBeNull();
-      expect(time.querySelector('.time-inner').getAttribute('title')).not.toContain(lang.ImportedInfo);
+      expect(time.querySelector('.time-inner')!.getAttribute('title')).not.toContain(lang.ImportedInfo);
     });
   });
 
@@ -1405,14 +1405,14 @@ describe('bubble updates', () => {
         observer.observe(bubble, callbacks.viewsObserverCallback);
         observer.observe(bubble, callbacks.readMetricsObserverCallback);
         harness.readMetricsBubbles.set(bubble, 5);
-        observer.observe(bubble.timeSpan, callbacks.unreadedObserverCallback);
+        observer.observe(bubble.timeSpan!, callbacks.unreadedObserverCallback);
         harness.unreaded.set(bubble.timeSpan, 5);
       };
 
       const isWatched = (bubble: HTMLElement) => {
         return observer.has(bubble, callbacks.viewsObserverCallback) ||
           observer.has(bubble, callbacks.readMetricsObserverCallback) ||
-          observer.has(bubble.timeSpan, callbacks.unreadedObserverCallback) ||
+          observer.has(bubble.timeSpan!, callbacks.unreadedObserverCallback) ||
           harness.readMetricsBubbles.has(bubble) ||
           harness.unreaded.has(bubble.timeSpan);
       };
@@ -1961,7 +1961,7 @@ describe('a non-autoplay video without a thumbnail', () => {
       message: '',
       media: {_: 'messageMediaDocument', pFlags: {}, document: doc}
     } as Message.message;
-    const bubble = makeMessageBubble(message.peerId, message.mid);
+    const bubble = makeMessageBubble(message.peerId!, message.mid!);
     bubble.classList.add('video');
     const attachment = document.createElement('div');
     attachment.className = 'attachment';
@@ -2010,7 +2010,7 @@ describe('a non-autoplay video without a thumbnail', () => {
     attachment.addEventListener('click', (event) => click(event.target as HTMLElement));
 
     // Native buttons send their click to the button itself, unlike pointer hits through the overlay.
-    attachment.querySelector<HTMLButtonElement>('.video-play').click();
+    attachment.querySelector<HTMLButtonElement>('.video-play')!.click();
 
     expect(openMedia).toHaveBeenCalledOnce();
     expect(openMedia).toHaveBeenCalledWith(expect.objectContaining({message}));
@@ -2024,7 +2024,7 @@ describe('a non-autoplay video without a thumbnail', () => {
 
   test('opens from the duration label too', async() => {
     const {attachment, click} = await makePreview();
-    expect(click(attachment.querySelector('.video-time'))).toBe(true);
+    expect(click(attachment.querySelector('.video-time')!)).toBe(true);
     expect(openMedia).toHaveBeenCalledOnce();
   });
 

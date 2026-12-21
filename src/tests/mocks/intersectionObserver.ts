@@ -45,6 +45,6 @@ export class ManualIntersectionObserverMock extends IntersectionObserverMock {
 
   static reset() {
     ManualIntersectionObserverMock.instances = [];
-    ManualIntersectionObserverMock.deliver = undefined;
+    ManualIntersectionObserverMock.deliver = undefined!;
   }
 }

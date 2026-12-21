@@ -5,7 +5,7 @@ import {SVG_NS} from '@helpers/dom/namespaces';
 
 let svg: SVGSVGElement, span: HTMLElement, defs: HTMLElement;
 const hadColors: Map<number, string> = new Map();
-export default function topicAvatar(color: number, content: string) {
+export default function topicAvatar(color?: number, content?: string) {
   if(!svg) {
     defs = document.getElementById('svg-defs') as HTMLElement;
 
@@ -56,6 +56,6 @@ export default function topicAvatar(color: number, content: string) {
   const clone = span.cloneNode(true) as typeof span;
   (clone.firstElementChild as HTMLElement).style.fill = `url(#${gradientId})`;
   (clone.firstElementChild as HTMLElement).style.stroke = strokeColor;
-  clone.lastElementChild.append(wrapAbbreviation(content, true));
+  clone.lastElementChild!.append(wrapAbbreviation(content, true));
   return clone;
 }

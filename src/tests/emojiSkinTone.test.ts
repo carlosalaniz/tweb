@@ -22,13 +22,13 @@ describe('emoji skin tones', () => {
   test('returns the base emoji and five Fitzpatrick variants', () => {
     const result = getEmojiSkinToneVariants('👍');
 
-    expect(result.variants).toEqual(['👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿']);
+    expect(result!.variants).toEqual(['👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿']);
   });
 
   test('canonicalizes an already colored emoji', () => {
     const result = getEmojiSkinToneVariants('👍🏽');
 
-    expect(result.baseEmoji).toBe('👍');
+    expect(result!.baseEmoji).toBe('👍');
     expect(getEmojiSkinTone('👍🏽')).toBe(3);
     expect(getEmojiToneIndexes('🫱🏻‍🫲🏿')).toEqual([1, 5]);
     expect(getEmojiSkinTone('🫱🏻‍🫲🏿')).toBe(0);
@@ -37,7 +37,7 @@ describe('emoji skin tones', () => {
   test('inserts the modifier before the rest of a ZWJ sequence', () => {
     const result = getEmojiSkinToneVariants('🏃‍♀️');
 
-    expect(withoutVariationSelectors(result.variants[3])).toBe('1f3c3-1f3fd-200d-2640');
+    expect(withoutVariationSelectors(result!.variants[3])).toBe('1f3c3-1f3fd-200d-2640');
   });
 
   test('does not offer colors for an emoji without skin-tone variants', () => {

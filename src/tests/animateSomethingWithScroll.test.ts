@@ -19,6 +19,9 @@ function createAnimation(container = document.createElement('div')) {
     placeholder
   );
   const observer = findResizeObserver(placeholder);
+  if(!observer) {
+    throw new Error('ResizeObserver not found');
+  }
   const resize = () => observer.emit([{target: placeholder}]);
   return {container, completion, restore, observer, resize};
 }

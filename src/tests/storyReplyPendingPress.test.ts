@@ -20,7 +20,7 @@ function storyReply() {
     type: 'stories',
     peerId: {isAnyChat: () => false, toUserId: () => 1},
     middlewareHelper: getMiddleware(),
-    monoforumThreadId: undefined as PeerId,
+    monoforumThreadId: undefined as PeerId | undefined,
     canSend: vi.fn(async() => true)
   };
   const input = Object.assign(Object.create(ChatInput.prototype), {

@@ -219,11 +219,11 @@ function stubLocks() {
   return {
     holdPagesGrants: () => grantsPages = false,
     grantPage: (name: string) => {
-      const request = pending.find((request) => request.name === name);
+      const request = pending.find((request) => request.name === name)!;
       request.isHeldBack = false;
       next(name);
     },
-    pageGone: (name: string) => [...held.values(), ...pending].find((request) => request.name === name).drop(),
+    pageGone: (name: string) => [...held.values(), ...pending].find((request) => request.name === name)!.drop(),
     names: () => filterUnique([...held.keys(), ...pending.map(({name}) => name)])
   };
 }
@@ -355,7 +355,7 @@ describe('SuperMessagePort: a port one side closes', () => {
   test('is let go of by the other side too, and what waits on it there fails', async() => {
     const {client, worker, clientPort, workerPort} = createPair();
     client.addEventListener('call', () => new Promise(() => {}));
-    let failedWith: string;
+    let failedWith: string | undefined;
     worker.invoke('call', {kind: 'value', value: 'never answered'}, undefined, workerPort as any)
     .catch((error: ApiError) => failedWith = error.type);
     await pause(0);

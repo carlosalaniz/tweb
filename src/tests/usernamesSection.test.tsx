@@ -9,7 +9,7 @@ vi.mock('@helpers/solid/createSortableList', () => ({
   createSortableList: (args: any) => {
     sortableMock.args = args;
     return {
-      draggingId: (): string => null,
+      draggingId: (): string | null => null,
       dragHandleProps: () => ({onPointerDown: vi.fn()}),
       itemRef: () => () => {},
       itemStyle: () => ({})

@@ -39,7 +39,7 @@ const locks = {
   held: [] as HeldLock[],
   owner: 0,
   request(name: string, options: LockOptions, callback: (lock: Lock) => Promise<void>) {
-    const lock: HeldLock = {name, mode: options.mode, owner: this.owner};
+    const lock: HeldLock = {name, mode: options.mode ?? 'exclusive', owner: this.owner};
     this.held.push(lock);
     return Promise.resolve(callback(lock as any as Lock)).finally(() => indexOfAndSplice(this.held, lock));
   },

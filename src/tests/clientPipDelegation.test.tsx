@@ -23,14 +23,14 @@ describe('client Document PiP event delegation', () => {
     document.body.append(root);
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
 
     expect(pip.moveAppToWindow(pipWindow)).toBe(true);
 
     const LateKeyUpInput = (await import('@/tests/helpers/lateKeyUpInput')).default;
     const onKeyUp = vi.fn();
     const dispose = render(() => <LateKeyUpInput onKeyUp={onKeyUp} />, root);
-    const input = root.querySelector('input');
+    const input = root.querySelector('input')!;
     expect(input.ownerDocument).toBe(pipWindow.document);
     input.dispatchEvent(new KeyboardEvent('keyup', {bubbles: true}));
     expect(onKeyUp).toHaveBeenCalledTimes(1);
@@ -52,7 +52,7 @@ describe('client Document PiP event delegation', () => {
     let take = true;
     const onClick = vi.fn((e: MouseEvent) => take && e.preventDefault());
     const dispose = render(() => <div onClick={onClick}><a href="https://example.invalid/" ref={setExternalToAnchor}>link</a></div>, root);
-    const anchor = root.querySelector('a');
+    const anchor = root.querySelector('a')!;
     const frame = document.createElement('iframe');
     document.body.append(frame);
     const click = (taken: boolean) => {
@@ -60,7 +60,7 @@ describe('client Document PiP event delegation', () => {
       anchor.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     };
     try {
-      expect(pip.moveAppToWindow(frame.contentWindow)).toBe(true);
+      expect(pip.moveAppToWindow(frame.contentWindow!)).toBe(true);
       click(true);
       expect(onClick).toHaveBeenCalledTimes(1);
       expect(openExternal).not.toHaveBeenCalled();

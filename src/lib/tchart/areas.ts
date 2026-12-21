@@ -16,7 +16,7 @@ export default class TAreas {
 
     if(opts.additional.mini) {
       this.$canvas = document.createElement('canvas');
-      this.ctx = this.$canvas.getContext('2d', {alpha: true});
+      this.ctx = this.$canvas.getContext('2d', {alpha: true})!;
     }
   }
 
@@ -139,7 +139,7 @@ export default class TAreas {
       ctx.fillRect(0, 0, dims.w * dpi, dims.h * dpi);
     }
 
-    let angles: TChartAngle[], radius: number, cx: number, cy: number;
+    let angles: TChartAngle[] = [], radius = 0, cx = 0, cy = 0;
 
     if(zoomMorph > 0 && !mini) {
       if(morph === 1) {
@@ -256,6 +256,8 @@ export default class TAreas {
       ctx.globalAlpha = state[`f_${i}`] * 0.9 + 0.1;
       ctx.beginPath();
 
+      let selectionOffset = 0;
+
       if(zoomMorph === 0 || !mini) {
         if(zoomMorph === 0) {
           if(i > 0) {
@@ -314,8 +316,8 @@ export default class TAreas {
 
           const additionalSteps = (zoomMorph < 1 ? 4 : angles[colInd].additionalPoints);
           let dist: number;
-          let cBot = false, cTop = false, xj: number;
-          var selectionOffset = state[`pieInd_${visibleCols[colInd]}`] || 0;
+          let cBot = false, cTop = false, xj = 0;
+          selectionOffset = state[`pieInd_${visibleCols[colInd]}`] || 0;
 
           if(angles[colInd].percentage === 0) {
             ctx.globalAlpha = 0;
@@ -357,7 +359,7 @@ export default class TAreas {
           }
 
           if(colInd < colsLen - 1) {
-            let sy1: number;
+            let sy1 = 0;
             for(j = 0; j <= additionalSteps; j++) {
               const curY = (yShift - ((y[xInd1] * k / totalPerX[xInd1]) || 0));
               const curH = hBottom - curY;
@@ -374,6 +376,7 @@ export default class TAreas {
               ctx.lineTo(res[0], res[1]);
             }
 
+            let xjprev = 0, syprev = 0;
             for(j = xInd1; j <= xInd2; j++) {
               const curY = (yShift - ((y[j] * k / totalPerX[j]) || 0));
               const curH = hBottom - curY;
@@ -382,8 +385,8 @@ export default class TAreas {
               if(xj === cx) cTop = true;
               if(xj <= cx) {
                 dist = (cx - xj) / (dims.w * dpi / 2);
-                var xjprev = xj;
-                var syprev = hBottom - prevY[j] - curH;
+                xjprev = xj;
+                syprev = hBottom - prevY[j] - curH;
                 res = calcTrans(xj, syprev, angles[colInd].ed, radius * dist);
               } else {
                 if(!cTop) {
@@ -438,7 +441,7 @@ export default class TAreas {
           ctx.lineTo(optX[xInd1] * xScale + xShift, hBottom);
         }
 
-        let curHNext: number;
+        let curHNext = 0;
         if(colInd < colsLen - 1) {
           for(j = xInd1; j <= xInd2 - 1; j++) {
             let curY = (yShift - ((y[j] * k / totalPerX[j]) || 0));

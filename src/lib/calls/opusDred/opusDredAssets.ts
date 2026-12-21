@@ -25,8 +25,8 @@ export type OpusDredAssets = {
 export const IS_OPUS_DRED_SUPPORTED = IS_WEB_ASSEMBLY_BASELINE_SUPPORTED && IS_RTP_SCRIPT_TRANSFORM_SUPPORTED;
 
 const log = logger('OPUS-DRED');
-let assetsPromise: Promise<OpusDredAssets>;
-let assets: OpusDredAssets;
+let assetsPromise: Promise<OpusDredAssets> | undefined;
+let assets: OpusDredAssets | undefined;
 let waitedInVain = false;
 
 async function load(): Promise<OpusDredAssets> {

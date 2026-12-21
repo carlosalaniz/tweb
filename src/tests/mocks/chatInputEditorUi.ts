@@ -53,7 +53,7 @@ vi.mock('@helpers/contextMenuController', () => {
         onClose: () => void,
         trigger?: HTMLElement
       ) => {
-        currentTrigger = trigger ?? menu.parentElement;
+        currentTrigger = trigger ?? menu.parentElement ?? undefined;
         overlay?.remove();
         overlay = document.createElement('div');
         overlay.className = 'btn-menu-overlay';

@@ -53,9 +53,9 @@ export default function pdfFrameMain() {
 
   // a key pressed here never reaches the app's window: Escape, which nothing here takes, is the app's (its back); not one a note pinned open
   // takes (pdf.js closes it by Escape and lets the key go on): the note shown is noted as the key comes down, and it took the key if hidden once pdf.js has had it
-  let noteAtEscape: HTMLElement;
-  const shownNoteOf = (target: Element): HTMLElement => {
-    const note = target.closest?.('.popupAnnotation') as HTMLElement;
+  let noteAtEscape: HTMLElement | undefined;
+  const shownNoteOf = (target: Element): HTMLElement | undefined => {
+    const note = target.closest?.('.popupAnnotation') as HTMLElement | null;
     if(note) {
       return note.hidden ? undefined : note;
     }
@@ -114,7 +114,9 @@ export default function pdfFrameMain() {
     const icons = new Map<string, Promise<string>>();
     const putIcons = (pageDiv: HTMLElement) => {
       pageDiv.querySelectorAll<HTMLImageElement>(`.annotationLayer img[src^="${ICON_PATH}"]`).forEach((image) => {
-        const filename = image.getAttribute('src').slice(ICON_PATH.length);
+        const src = image.getAttribute('src');
+        if(!src) return;
+        const filename = src.slice(ICON_PATH.length);
         let url = icons.get(filename);
         if(!url) {
           icons.set(filename, url = requestAsset('imageResourcesPath', filename).then((data) => toBlobUrl(data as BlobPart, 'image/svg+xml')));
@@ -172,7 +174,7 @@ export default function pdfFrameMain() {
 
       const pageView = pdfViewer.getPageView(view.page - 1);
       if(pageView && !pageView.pdfPage) {
-        const pdfPage = await pdfViewer.pdfDocument.getPage(view.page).catch((): undefined => undefined);
+        const pdfPage = await pdfViewer.pdfDocument?.getPage(view.page).catch((): undefined => undefined);
         if(!pdfPage) {
           holdView = false;
           return;
@@ -214,7 +216,7 @@ export default function pdfFrameMain() {
     linkService.setViewer(pdfViewer);
 
     eventBus.on('pagesinit', () => {
-      if(init.scale > 0) {
+      if(init.scale && init.scale > 0) {
         pdfViewer.currentScale = init.scale;
       } else {
         fitWhenSized();
@@ -405,7 +407,7 @@ export default function pdfFrameMain() {
           eventBus.dispatch('findbarclose', {source: null});
           // pdf.js forgets a search waiting for a page's text when the bar closes, but not one waiting for the first page's (`if(this._resumePageIdx)`: index 0
           // reads as none), which would take the reader to its match after all: forgotten here once pdf.js has handled the close
-          const finder = findController as unknown as {_firstPageCapability: {promise: Promise<void>}, _resumePageIdx: number, _dirtyMatch: boolean};
+          const finder = findController as unknown as {_firstPageCapability: {promise: Promise<void>}, _resumePageIdx: number | null, _dirtyMatch: boolean};
           // pdf.js queues both search startup and close on the first-page promise. Queue the reset there too so a pending search cannot undo it.
           finder._firstPageCapability.promise.then(() => {
             if(!query) {

@@ -25,11 +25,11 @@ export default class TcpObfuscated implements MTTransport {
   private log: ReturnType<typeof logger>;
   public connected = false;
   private lastCloseTime: number;
-  public connection: MTConnection;
+  public connection: MTConnection | undefined;
 
   private autoReconnect = true;
-  private reconnectTimeout: number;
-  private releasingPending: boolean;
+  private reconnectTimeout: number | undefined;
+  private releasingPending: boolean | undefined;
 
   constructor(
     private Connection: MTConnectionConstructable,
@@ -62,7 +62,7 @@ export default class TcpObfuscated implements MTTransport {
       return;
     }
 
-    if(!this.connected) {
+    if(!this.connected || !this.connection) {
       return;
     }
 
@@ -115,7 +115,7 @@ export default class TcpObfuscated implements MTTransport {
 
   // * the cipher's state lives in a crypto worker, and went with it: the stream cannot go on, and the connection is
   // * dropped and made anew, as after any other close
-  private onCipherError(connection: MTConnection, err: any) {
+  private onCipherError(connection: MTConnection | undefined, err: any) {
     this.log.error('cipher error, closing connection', err);
     if(connection && this.connection === connection) {
       connection.close();
@@ -125,7 +125,7 @@ export default class TcpObfuscated implements MTTransport {
   private onClose = () => {
     this.clear();
 
-    let needTimeout: number, retryAt: number;
+    let needTimeout: number | undefined, retryAt: number | undefined;
     if(this.autoReconnect) {
       const time = Date.now();
       const diff = time - this.lastCloseTime;
@@ -139,8 +139,9 @@ export default class TcpObfuscated implements MTTransport {
     }
 
     if(this.autoReconnect) {
-      this.log('will try to reconnect after timeout:', needTimeout / 1000);
-      this.reconnectTimeout = ctx.setTimeout(this.reconnect, needTimeout);
+      const timeout = needTimeout ?? 0;
+      this.log('will try to reconnect after timeout:', timeout / 1000);
+      this.reconnectTimeout = ctx.setTimeout(this.reconnect, timeout);
     } else {
       this.log('reconnect isn\'t needed');
     }
@@ -320,7 +321,7 @@ export default class TcpObfuscated implements MTTransport {
           break;
         }
 
-        if(!this.connected || this.connection !== connection) {
+        if(!this.connected || !this.connection || this.connection !== connection) {
           break;
         }
 

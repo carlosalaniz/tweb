@@ -79,12 +79,12 @@ function handleNormalizedSliderKeyDown(event: KeyboardEvent, options: {
 }
 
 const VideoControls: Component<{}> = () => {
-  const {editorState, mediaState, actions, isVideoAvatarMode} = useMediaEditorContext();
+  const {editorState, mediaState, actions, isVideoAvatarMode} = useMediaEditorContext()!;
 
   const [cropper, setCropper] = createSignal<HTMLDivElement>();
   const [isDraggingSomething, setIsDraggingSomething] = createSignal(false);
 
-  const cropperSize = useElementSize(cropper);
+  const cropperSize = useElementSize(() => cropper()!);
   const strippedWidth = () => cropperSize.width - 2 * HANDLE_WIDTH_PX;
 
   const shouldShowTime = () => isDraggingSomething() && (swiping === 'left' || swiping === 'right');
@@ -143,11 +143,11 @@ const VideoControls: Component<{}> = () => {
   });
 
   let
-    controlsContainer: HTMLDivElement,
-    canvas: HTMLCanvasElement,
+    controlsContainer!: HTMLDivElement,
+    canvas!: HTMLCanvasElement,
     initialStart: number,
     initialLength: number,
-    swiping: 'left' | 'middle' | 'right' | 'cursor';
+    swiping: 'left' | 'middle' | 'right' | 'cursor' | undefined
   ;
 
   useVideoControlsCanvas({
@@ -262,13 +262,16 @@ const VideoControls: Component<{}> = () => {
 
   const handleCursorMove = (e: PointerEvent | TouchEvent) => {
     editorState.isPlaying = false;
-    actions.setVideoTime(clamp(getPositionInCropper(e, cropper()), mediaState.videoCropStart, mediaState.videoCropStart + mediaState.videoCropLength));
+    const el = cropper();
+    if(!el) return;
+    actions.setVideoTime(clamp(getPositionInCropper(e, el), mediaState.videoCropStart, mediaState.videoCropStart + mediaState.videoCropLength));
   };
 
   const onMiddlePartClick = (e: MouseEvent) => {
-    if(!cropper() || isDraggingSomething()) return;
+    const el = cropper();
+    if(!el || isDraggingSomething()) return;
 
-    actions.setVideoTime(clamp(getPositionInCropper(e, cropper()), mediaState.videoCropStart, mediaState.videoCropStart + mediaState.videoCropLength));
+    actions.setVideoTime(clamp(getPositionInCropper(e, el), mediaState.videoCropStart, mediaState.videoCropStart + mediaState.videoCropLength));
   };
 
   const setVideoPositionFromKeyboard = (value: number) => {
@@ -300,7 +303,7 @@ const VideoControls: Component<{}> = () => {
     textElement.dir = 'auto';
     return showTooltip({
       element: el,
-      mountOn: el.parentElement.parentElement.parentElement,
+      mountOn: el.parentElement?.parentElement?.parentElement || undefined,
       vertical: 'top',
       textElement,
       lighter: true,
@@ -308,7 +311,7 @@ const VideoControls: Component<{}> = () => {
     });
   };
 
-  let closeTooltip: () => void;
+  let closeTooltip: (() => void) | undefined;
 
   return (
     <div
@@ -447,11 +450,11 @@ const VideoControls: Component<{}> = () => {
 };
 
 const ThumbnailTrack: Component<{
-  cropper: HTMLDivElement;
+  cropper: HTMLDivElement | undefined;
   isDraggingSomething: boolean;
   hidden: boolean;
 }> = (props) => {
-  const {actions, editorState, mediaState, isVideoAvatarMode} = useMediaEditorContext();
+  const {actions, editorState, mediaState, isVideoAvatarMode} = useMediaEditorContext()!;
   const videoDuration = () => editorState.renderingPayload?.media?.video?.duration || 0;
   const coverMin = () => isVideoAvatarMode ? mediaState.videoCropStart : 0;
   const coverMax = () => isVideoAvatarMode ? mediaState.videoCropStart + mediaState.videoCropLength : 1;
@@ -460,11 +463,14 @@ const ThumbnailTrack: Component<{
 
   const [isDragging, setIsDragging] = createSignal(false);
 
-  const isGhostThumbnailVisible = createMemo(() => !props.isDraggingSomething && !isDragging() && !isNaN(ghostThumbnailPosition()));
+  const isGhostThumbnailVisible = createMemo(() => {
+    const pos = ghostThumbnailPosition();
+    return !props.isDraggingSomething && !isDragging() && pos !== undefined && !isNaN(pos);
+  });
 
   // The avatar cover becomes `video_start_ts` and must point inside the trimmed clip.
-  const coverPosition = (e: PointerEvent | MouseEvent | TouchEvent) => {
-    const pos = getPositionInCropper(e, props.cropper);
+  const coverPosition = (e: PointerEvent | MouseEvent | TouchEvent, cropper: HTMLDivElement) => {
+    const pos = getPositionInCropper(e, cropper);
     return isVideoAvatarMode ?
       clamp(pos, mediaState.videoCropStart, mediaState.videoCropStart + mediaState.videoCropLength) :
       pos;
@@ -473,19 +479,20 @@ const ThumbnailTrack: Component<{
   const onClick = (e: MouseEvent) => {
     if(!props.cropper) return;
 
-    mediaState.videoThumbnailPosition = coverPosition(e);
+    mediaState.videoThumbnailPosition = coverPosition(e, props.cropper);
   };
 
-  let canPreviewFrame = false, previewFrameTimeout: number;
+  let canPreviewFrame = false, previewFrameTimeout: number | undefined;
 
   const onPointerMove = (e: PointerEvent | TouchEvent) => {
-    if(!props.cropper || editorState.isPlaying || props.isDraggingSomething) return;
+    const cropper = props.cropper;
+    if(!cropper || editorState.isPlaying || props.isDraggingSomething) return;
 
     if(!previewFrameTimeout) previewFrameTimeout = self.setTimeout(() => {
       canPreviewFrame = true;
     }, 200);
 
-    const position = getPositionInCropper(e, props.cropper);
+    const position = getPositionInCropper(e, cropper);
 
     setGhostThumbnailPosition(position);
 
@@ -506,11 +513,11 @@ const ThumbnailTrack: Component<{
     onStart: (e) => {
       void setIsDragging(true);
       if(!props.cropper) return;
-      mediaState.videoThumbnailPosition = coverPosition(e);
+      mediaState.videoThumbnailPosition = coverPosition(e, props.cropper);
     },
     onMove: (_, __, e) => {
       if(!props.cropper) return;
-      mediaState.videoThumbnailPosition = coverPosition(e);
+      mediaState.videoThumbnailPosition = coverPosition(e, props.cropper);
     },
     onEnd: () => void setIsDragging(false)
   };

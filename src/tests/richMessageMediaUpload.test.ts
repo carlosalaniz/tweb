@@ -131,12 +131,15 @@ describe('rich-message media upload', () => {
       fileType: file.type,
       apiFileName: file.name,
       attributes: [],
+      document: undefined,
+      photo: undefined,
+      mediaUnread: undefined,
       actionName: type === 'photo' ?
         'sendMessageUploadPhotoAction' :
         type === 'video' ?
           'sendMessageUploadVideoAction' :
           'sendMessageUploadAudioAction'
-    } as ReturnType<AppMessagesManager['makeDocumentAndMetaForSendingFile']>);
+    });
     const uploadMediaFile = vi.spyOn(manager, 'uploadMediaFile').mockResolvedValue(inputMedia);
 
     await expect(manager.uploadRichMessageMedia({
@@ -178,7 +181,7 @@ describe('rich-message media upload', () => {
     });
     const file = new File(['wave'], 'take.wav', {type: 'audio/wav'});
     const {document} = manager.prepareRichMessageMedia({sendFileDetails: {file}, uploadingFileName: 'take', asFile: true});
-    expect(document.attributes.map(({_}) => _)).toEqual(['documentAttributeFilename']);
+    expect(document?.attributes.map(({_}) => _)).toEqual(['documentAttributeFilename']);
 
     const uploadMediaFile = vi.spyOn(manager, 'uploadMediaFile').mockReturnValue(new Promise(() => {}));
     void manager.uploadRichMessageMedia({peerId, sendFileDetails: {file}, uploadingFileName: 'take', asFile: true});

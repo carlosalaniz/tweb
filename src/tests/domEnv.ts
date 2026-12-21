@@ -108,9 +108,10 @@ function patchEventTargetPrototype(cached: CachedDom) {
       if(!(signal instanceof JSDOMAbortSignal)) {
         let controller = abortControllers.get(signal);
         if(!controller) {
-          controller = new JSDOMAbortController();
-          signal.addEventListener('abort', () => controller.abort(signal.reason));
-          abortControllers.set(signal, controller);
+          const next: AbortController = new JSDOMAbortController();
+          signal.addEventListener('abort', () => next.abort(signal.reason));
+          abortControllers.set(signal, next);
+          controller = next;
         }
         finalOptions = Object.assign(Object.create(null), rest, {signal: controller.signal});
       }

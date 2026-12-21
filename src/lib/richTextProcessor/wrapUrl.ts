@@ -31,7 +31,7 @@ export default function wrapUrl(url: string, safe?: boolean) {
 
   const out: {url: string, onclick?: Parameters<typeof addAnchorListener>[0]['name']} = {url};
   // parsed once; a url the parser rejects must leave as a plain external link, as `wrapRichText` does not catch a throw
-  let parsedUrl: URL;
+  let parsedUrl: URL | undefined;
   try {
     parsedUrl = new URL(url);
   } catch(err) {}
@@ -40,7 +40,7 @@ export default function wrapUrl(url: string, safe?: boolean) {
 
   let tgMatch;
   let onclick: typeof out['onclick'];
-  if(telegramUrlMatch) {
+  if(parsedUrl && telegramUrlMatch) {
     const {prefix} = telegramUrlMatch;
     if(prefix) {
       parsedUrl.pathname = prefix + (parsedUrl.pathname === '/' ? '' : parsedUrl.pathname);
@@ -99,6 +99,7 @@ export default function wrapUrl(url: string, safe?: boolean) {
         break;
     }
   } else if(
+    parsedUrl &&
     matchUrlHost(parsedUrl, [TELESCOPE_LINK_HOST])?.subdomain === '' &&
     /^\/[^/]+\/\d+/.test(parsedUrl.pathname)
   ) {
@@ -117,8 +118,13 @@ export default function wrapUrl(url: string, safe?: boolean) {
             throw 'unsafe';
           }
 
+          const ivUrl = parsedUrl?.searchParams.get('url');
+          if(typeof ivUrl !== 'string') {
+            throw 'missing url';
+          }
+
           // `safe` only means webpage_id != 0: the decoded URL is unvetted, so it gets the same protocol filter
-          out.url = normalizeUrlProtocol(decodeURIComponent(parsedUrl.searchParams.get('url')));
+          out.url = normalizeUrlProtocol(decodeURIComponent(ivUrl));
         } catch(err) {
           onclick = undefined;
         }

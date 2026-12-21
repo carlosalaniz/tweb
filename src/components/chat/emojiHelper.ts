@@ -18,9 +18,9 @@ const QUERY_LIMIT = 40;
 
 export default class EmojiHelper extends AutocompleteHelper {
   private scrollable: ScrollableX;
-  private innerList: HTMLElement;
+  private innerList: HTMLElement | undefined;
   // * set when the helper is suggesting custom emoji for a regular emoji typed before the caret
-  private emoticon: string;
+  private emoticon: string | undefined;
   private stickersHelper: StickersHelper;
 
   constructor(
@@ -36,13 +36,13 @@ export default class EmojiHelper extends AutocompleteHelper {
       onSelect: (target) => {
         chatInput.onEmojiSelected(getEmojiFromElement(target as any), true, this.emoticon);
       },
-      getNavigationList: () => this.innerList
+      getNavigationList: () => this.innerList || this.list
     });
 
     this.container.classList.add('emoji-helper');
   }
 
-  public init() {
+  public init?() {
     this.list = document.createElement('div');
     this.list.classList.add('emoji-helper-emojis', 'super-emojis');
 
@@ -120,7 +120,7 @@ export default class EmojiHelper extends AutocompleteHelper {
       }
 
       this.init();
-      this.init = null;
+      this.init = undefined;
     }
 
     if(!emojis.length) {

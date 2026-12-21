@@ -36,8 +36,9 @@ test.describe('the bot keyboard under the field', () => {
     expect(opened.scroll.masked).toBe(false);
     expect(opened.button).toEqual(opened.bubbleButton);
     expect(opened.corners).toEqual({outer: [.625 * rem, .625 * rem, .625 * rem, .625 * rem], inner: .625 * rem});
-    expect(opened.gaps.row).toBeCloseTo(.25 * rem, 0);
-    expect(opened.gaps.button).toBeCloseTo(.25 * rem, 0);
+    expect(opened.gaps).toBeDefined();
+    expect(opened.gaps!.row).toBeCloseTo(.25 * rem, 0);
+    expect(opened.gaps!.button).toBeCloseTo(.25 * rem, 0);
 
     const empty = await page.evaluate(() => {
       const {right} = (window as any).appImManager.chat.bubbles.chatInner.getBoundingClientRect();
@@ -137,13 +138,14 @@ test.describe('the bot keyboard under the field', () => {
       const keyboard = (window as any).appImManager.chat.input.replyKeyboard;
       keyboard.toggle(false);
       const element = document.querySelector('.reply-keyboard');
+      if(!element) throw new Error('missing .reply-keyboard');
       return {laidOut: element.classList.contains('is-shown'), pointerEvents: getComputedStyle(element).pointerEvents};
     });
     expect(closing).toEqual({laidOut: true, pointerEvents: 'none'});
     const cut = await page.evaluate(() => {
       const input = (window as any).appImManager.chat.input;
       input.replyKeyboard.toggle(false, false, false);
-      return {laidOut: document.querySelector('.reply-keyboard').classList.contains('is-shown'), moving: input.chatInput.getAnimations().length};
+      return {laidOut: document.querySelector('.reply-keyboard')!.classList.contains('is-shown'), moving: input.chatInput.getAnimations().length};
     });
     expect(cut).toEqual({laidOut: false, moving: 0});
     expect((await settled(page)).active).toBe(false);
@@ -404,7 +406,7 @@ test.describe('the bot keyboard under the field', () => {
     for(const [open, counted] of [[true, false], [false, false], [true, true], [false, true]]) {
       // Read the click coordinates before counting layouts because Playwright's locator click can trigger layout.
       const {x, y} = await page.evaluate(() => {
-        const rect = document.querySelector('.chat-input-main .toggle-reply-markup').getBoundingClientRect();
+        const rect = document.querySelector('.chat-input-main .toggle-reply-markup')!.getBoundingClientRect();
         return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
       });
       if(counted) await expect.poll(async() => {
@@ -544,7 +546,7 @@ test.describe('the bot keyboard under the field', () => {
   test('one that does not ask to fit its rows is as tall as it may be, its rows sharing that height', async({page}) => {
     const rows = () => page.evaluate(() => Array.from(document.querySelectorAll('.reply-keyboard .reply-markup-row'), (row) => {
       const {top, bottom, height} = row.getBoundingClientRect();
-      return {top, bottom, height, button: row.firstElementChild.getBoundingClientRect().height};
+      return {top, bottom, height, button: row.firstElementChild!.getBoundingClientRect().height};
     }));
     const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
     await setKeyboard(page, 3);
@@ -597,7 +599,7 @@ test.describe('the bot keyboard under the field', () => {
 
     const [other, mid] = await page.evaluate(() => {
       const chat = (window as any).appImManager.chat;
-      const mids = Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid).sort((a, b) => a - b);
+      const mids = Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid!).sort((a, b) => a - b);
       const mid = mids[mids.length - 1];
       const [, setStore] = Object.values((window as any).historyStorages).find(([candidate]: any) => candidate === chat.historyStorage) as [any, (key: string, value: any) => void];
       setStore('replyMarkup', undefined);
@@ -649,7 +651,7 @@ test.describe('the bot keyboard under the field', () => {
 
   test('a force reply that comes while the chat changes to another topic has the field answer it once it is there', async({page}) => {
     await holdWrites(page);
-    const mid = await page.evaluate(() => Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid)));
+    const mid = await page.evaluate(() => Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid!)));
     await holdPeerChange(page);
     await page.evaluate(async(mid) => {
       const w = window as any;
@@ -680,7 +682,7 @@ test.describe('the bot keyboard under the field', () => {
     const mid = await page.evaluate(() => {
       const w = window as any;
       const chat = w.appImManager.chat;
-      const mid = Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid));
+      const mid = Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid!));
       const [, setStore] = Object.values(w.historyStorages).find(([candidate]: any) => candidate === chat.historyStorage) as [any, (key: string, value: any) => void];
       setStore('replyMarkup', undefined);
       setStore('replyMarkup', {_: 'replyKeyboardForceReply', pFlags: {}, mid, fromId: chat.peerId});
@@ -714,7 +716,7 @@ test.describe('the bot keyboard under the field', () => {
 
   test('a force reply the chat hears of as it changes, closed before the change is over, is answered as it opens again', async({page}) => {
     await holdWrites(page);
-    const mid = await page.evaluate(() => Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid)));
+    const mid = await page.evaluate(() => Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid!)));
     await holdPeerChange(page);
     await page.evaluate(async(mid) => {
       const w = window as any;
@@ -765,7 +767,7 @@ test.describe('the bot keyboard under the field', () => {
     await mirror({_: 'replyKeyboardMarkup', pFlags: {resize: true}, mid: 1102, rows});
     expect((await settled(page)).active).toBe(true);
     expect(await placeholder()).toBe(own);
-    const mid = await page.evaluate(() => Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid)));
+    const mid = await page.evaluate(() => Math.max(...Array.from(document.querySelectorAll<HTMLElement>('.bubbles-inner .bubble[data-mid]'), (bubble) => +bubble.dataset.mid!)));
     await mirror({_: 'replyKeyboardForceReply', pFlags: {}, mid});
     expect((await settled(page)).active).toBe(false);
     await expect(page.locator('.chat-input-main .toggle-reply-markup')).toHaveClass(/\bhide\b/);
@@ -781,12 +783,12 @@ test.describe('the bot keyboard under the field', () => {
     expect(opened.keyboard.height).toBeCloseTo(15.375 * rem, 0);
 
     const fades = () => page.evaluate(() => {
-      const style = getComputedStyle(document.querySelector('.reply-keyboard-scrollable'));
+      const style = getComputedStyle(document.querySelector('.reply-keyboard-scrollable')!);
       return ['--reply-keyboard-fade-top', '--reply-keyboard-fade-bottom'].map((name) => parseFloat(style.getPropertyValue(name)));
     });
     await expect.poll(fades).toEqual([0, 1.5 * rem]);
     await page.evaluate(() => {
-      const scroller = document.querySelector('.reply-keyboard-scrollable');
+      const scroller = document.querySelector('.reply-keyboard-scrollable')!;
       scroller.scrollTop = scroller.scrollHeight;
     });
     await expect.poll(fades).toEqual([1.5 * rem, 0]);
@@ -817,7 +819,7 @@ type KeyboardOptions = {
   comes?: boolean
 };
 
-async function setKeyboard(page: Page, rows: number, options: KeyboardOptions = {}) {
+async function setKeyboard(page: Page, rows?: number, options: KeyboardOptions = {}) {
   await page.evaluate(async([rows, {singleUse, stretched, placeholder, hidden, mid = 1, comes}]) => {
     const chat = (window as any).appImManager.chat;
     const [, setStore] = Object.values((window as any).historyStorages).find(([candidate]: any) => candidate === chat.historyStorage) as [any, (key: string, value: any) => void];
@@ -890,7 +892,7 @@ async function holdPeerChange(page: Page) {
 }
 
 async function settled(page: Page) {
-  let last: string;
+  let last = '';
   await expect.poll(async() => {
     const moving = await page.evaluate(() => {
       const chat = (window as any).appImManager.chat;
@@ -926,7 +928,7 @@ function measure(page: Page) {
     probe.className = 'bubble';
     probe.innerHTML = '<div class="reply-markup"><div class="reply-markup-row"><button class="reply-markup-button"></button></div></div>';
     chat.bubbles.chatInner.append(probe);
-    const bubbleButton = paint(probe.querySelector('.reply-markup-button'));
+    const bubbleButton = paint(probe.querySelector('.reply-markup-button')!);
     probe.remove();
     return {
       active: chat.input.replyKeyboard.isActive() as boolean,
@@ -941,16 +943,16 @@ function measure(page: Page) {
       bubbleButton,
       corners: rows.length ? {
         outer: [
-          radiusOf(rows[0].firstElementChild, 'borderStartStartRadius'),
-          radiusOf(rows[0].lastElementChild, 'borderStartEndRadius'),
-          radiusOf(rows[rows.length - 1].firstElementChild, 'borderEndStartRadius'),
-          radiusOf(rows[rows.length - 1].lastElementChild, 'borderEndEndRadius')
+          radiusOf(rows[0].firstElementChild!, 'borderStartStartRadius'),
+          radiusOf(rows[0].lastElementChild!, 'borderStartEndRadius'),
+          radiusOf(rows[rows.length - 1].firstElementChild!, 'borderEndStartRadius'),
+          radiusOf(rows[rows.length - 1].lastElementChild!, 'borderEndEndRadius')
         ],
-        inner: radiusOf(rows[0].firstElementChild, 'borderEndStartRadius')
+        inner: radiusOf(rows[0].firstElementChild!, 'borderEndStartRadius')
       } : undefined,
       gaps: rows.length > 1 ? {
         row: rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().bottom,
-        button: Math.abs(rows[1].lastElementChild.getBoundingClientRect().left - rows[1].firstElementChild.getBoundingClientRect().right)
+        button: Math.abs(rows[1].lastElementChild!.getBoundingClientRect().left - rows[1].firstElementChild!.getBoundingClientRect().right)
       } : undefined
     };
   });

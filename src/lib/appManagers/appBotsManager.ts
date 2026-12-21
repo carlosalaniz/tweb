@@ -166,7 +166,7 @@ export default class AppBotsManager extends AppManager {
   }
 
   private readBotStorage(botId: BotId, scope: 'internal' | 'device', key: string, userId?: PeerId) {
-    return this.getWebAppStorage(userId).then((storage) => storage.get(`${botId.toString()}:${scope}:${key}`), (): string => undefined);
+    return this.getWebAppStorage(userId).then((storage) => storage.get(`${botId.toString()}:${scope}:${key}`), (): undefined => undefined);
   }
 
   public readBotInternalStorage(botId: BotId, key: InternalWebAppStorageKey, userId?: PeerId) {

@@ -44,7 +44,7 @@ export function collectCollapsedCommunityDialogsKey(
   .map((communityId) => {
     const peerIds = dialogs[communityId]?.dialogs
     .map(({peerId}) => peerId)
-    .sort((a, b) => a - b) || [];
+    .sort((a, b) => (a ?? 0) - (b ?? 0)) || [];
     return `${communityId}:${peerIds.join(',')}`;
   }).join(';');
 }
@@ -81,7 +81,7 @@ export function useJoinedCommunities() {
 
 export function useCommunity<T extends ValueOrGetter<ChatId>>(communityId: T) {
   const peers = usePeers();
-  return createMemoOrReturn<T, Chat.community | Chat.communityForbidden>(
+  return createMemoOrReturn<T, Chat.community | Chat.communityForbidden | undefined>(
     communityId,
     (communityId) => {
       const community = peers[communityId?.toPeerId(true)];
@@ -127,10 +127,11 @@ export function reconcileCommunityFull(
   communityId: ChatId,
   full?: ChatFull.communityFull
 ) {
-  setCommunityFull(
-    communityId,
-    full === undefined ? undefined : reconcile(full, {key: null})
-  );
+  if(full === undefined) {
+    setCommunityFull({[communityId]: undefined});
+  } else {
+    setCommunityFull(communityId, reconcile(full, {key: null}));
+  }
 }
 
 export function reconcileCommunityFulls(value: CommunityFullState) {
@@ -141,10 +142,11 @@ export function reconcileCommunityDialog(
   communityId: ChatId,
   dialog?: CommunityDialog
 ) {
-  setCommunityDialogs(
-    communityId,
-    dialog === undefined ? undefined : reconcile(dialog, {key: null})
-  );
+  if(dialog === undefined) {
+    setCommunityDialogs({[communityId]: undefined});
+  } else {
+    setCommunityDialogs(communityId, reconcile(dialog, {key: null}));
+  }
 }
 
 export function reconcileCommunityDialogs(value: CommunityDialogsState) {
@@ -155,10 +157,11 @@ export function reconcileCommunityPeerLinkRequestsState(
   communityId: ChatId,
   state?: CommunityPeerLinkRequestsState
 ) {
-  setCommunityPeerLinkRequests(
-    communityId,
-    state === undefined ? undefined : reconcile(state, {key: null})
-  );
+  if(state === undefined) {
+    setCommunityPeerLinkRequests({[communityId]: undefined});
+  } else {
+    setCommunityPeerLinkRequests(communityId, reconcile(state, {key: null}));
+  }
 }
 
 export function reconcileCommunityPeerLinkRequests(

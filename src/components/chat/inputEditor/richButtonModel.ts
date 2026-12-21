@@ -28,7 +28,7 @@ export function getButtonRowAlign(value: unknown): ChatInputButtonRowAlign | nul
 
 export type RichButtonAttributes = ReturnType<typeof richButtonAttributes>;
 
-export function richButtonLabelContent(text: string): JSONContent[] {
+export function richButtonLabelContent(text?: string): JSONContent[] {
   return text ? [{type: 'text', text}] : [];
 }
 

@@ -5,7 +5,7 @@ const MAX_GLYPHS = 2000;
 // left and top are viewport coordinates in CSS pixels. Width and height are canvas dimensions in device pixels.
 export type GlyphMaskTarget = {left: number, top: number, width: number, height: number, dpr: number};
 
-export default function drawGlyphMasks(messageElement: HTMLElement, targets: GlyphMaskTarget[]): ImageBitmap[] {
+export default function drawGlyphMasks(messageElement: HTMLElement, targets: GlyphMaskTarget[]): (ImageBitmap | undefined)[] {
   if(typeof(OffscreenCanvas) === 'undefined') return [];
 
   const masks = targets.map((target) => {
@@ -13,6 +13,7 @@ export default function drawGlyphMasks(messageElement: HTMLElement, targets: Gly
 
     const canvas = new OffscreenCanvas(target.width, target.height);
     const context = canvas.getContext('2d');
+    if(!context) return;
     context.scale(target.dpr, target.dpr);
     context.fillStyle = '#fff';
     context.textBaseline = 'alphabetic';
@@ -20,7 +21,7 @@ export default function drawGlyphMasks(messageElement: HTMLElement, targets: Gly
     context.textAlign = 'left';
     return {target, canvas, context, bottom: target.top + target.height / target.dpr};
   });
-  const drawnOn = masks.filter(Boolean);
+  const drawnOn = masks.filter((mask): mask is NonNullable<typeof mask> => !!mask);
   const finish = () => masks.map((mask) => mask?.canvas.transferToImageBitmap());
   if(!drawnOn.length) return finish();
 
@@ -29,9 +30,11 @@ export default function drawGlyphMasks(messageElement: HTMLElement, targets: Gly
 
   for(const spoiler of messageElement.querySelectorAll('.spoiler-text')) {
     const walker = document.createTreeWalker(spoiler, NodeFilter.SHOW_TEXT);
-    for(let node = walker.nextNode() as Text; node; node = walker.nextNode() as Text) {
+    for(let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+      const parentElement = node.parentElement;
+      if(!parentElement) continue;
       const text = node.data;
-      const style = getComputedStyle(node.parentElement);
+      const style = getComputedStyle(parentElement);
       const font = style.font || (style.fontSize + ' ' + style.fontFamily);
       const direction = style.direction === 'rtl' ? 'rtl' : 'ltr';
       for(const {context} of drawnOn) {

@@ -27,12 +27,15 @@ function moveChatUp(page: Page, updates: number): Promise<Glide | null> {
   return page.evaluate(async({updates, ROWS_ABOVE}) => {
     const sortedList = (window as any).appDialogsManager.xd.sortedList;
     const items: any[] = sortedList.getSortedItems();
-    const rowOf = (item: any): HTMLElement => item.value.type === 'dialog' ? item.value.value.dom.listEl : undefined;
+    const rowOf = (item: any): HTMLElement | undefined => item.value.type === 'dialog' ? item.value.value.dom.listEl : undefined;
 
     const above = items.slice(0, ROWS_ABOVE).map(rowOf);
     const passed = rowOf(items[ROWS_ABOVE]);
-    const mover = items.find((item, idx) => idx > ROWS_ABOVE && rowOf(item) && !rowOf(item).isConnected);
-    if(!mover || !passed?.isConnected || above.some((row) => !row?.isConnected)) {
+    const mover = items.find((item, idx) => {
+      const row = rowOf(item);
+      return idx > ROWS_ABOVE && row && !row.isConnected;
+    });
+    if(!mover || !passed || !passed.isConnected || above.some((row) => !row?.isConnected)) {
       return null;
     }
 
@@ -52,7 +55,7 @@ function moveChatUp(page: Page, updates: number): Promise<Glide | null> {
       await Promise.all(Array.from({length: updates}, () => sortedList.update(mover.id)));
       const updatedAt = performance.now();
       const afterUpdates = drawnTop(passed);
-      const animatingAbove = above.filter((row) => row.style.getPropertyValue('--background')).length;
+      const animatingAbove = above.filter((row) => row?.style.getPropertyValue('--background')).length;
       const animatingPassed = !!passed.style.getPropertyValue('--background');
 
       const frames: Glide['frames'] = [];
@@ -63,7 +66,7 @@ function moveChatUp(page: Page, updates: number): Promise<Glide | null> {
 
       return {
         from,
-        to: from + rowOf(mover).offsetHeight,
+        to: from + rowOf(mover)!.offsetHeight,
         afterUpdates,
         frames,
         animatingAbove,
@@ -91,6 +94,7 @@ test.describe('a chat taken up the chat list', () => {
   test('glides there, and an update that moves nothing does not cut the glide short', async({page}) => {
     const glide = await moveChatUp(page, 3);
     test.skip(!glide, 'no chat out of the rendered window under the first rows, in this account');
+    if(!glide) return;
 
     const {from, to, afterUpdates, frames} = glide;
     expect(to).toBeGreaterThan(from);
@@ -113,6 +117,7 @@ test.describe('a chat taken up the chat list', () => {
   test('only the rows that move animate', async({page}) => {
     const glide = await moveChatUp(page, 1);
     test.skip(!glide, 'no chat out of the rendered window under the first rows, in this account');
+    if(!glide) return;
 
     expect(glide.animatingPassed).toBe(true);
     expect(glide.animatingAbove).toBe(0);

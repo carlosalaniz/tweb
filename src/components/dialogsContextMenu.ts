@@ -55,21 +55,21 @@ type DialogContextMenuButton = ButtonMenuItemOptionsVerifiable & {
 export default class DialogsContextMenu {
   private buttons: DialogContextMenuButton[];
 
-  private peerId: PeerId;
-  private filterId: number;
-  private threadId: number;
+  private peerId?: PeerId;
+  private filterId?: number;
+  private threadId?: number;
   private monoforumParentPeerId?: PeerId;
-  private dialog: AnyDialog | MonoforumDialog;
-  private canManageTopics: boolean;
-  private canDelete: boolean;
-  private canRemoveFromCommunity: boolean;
+  private dialog?: AnyDialog | MonoforumDialog;
+  private canManageTopics?: boolean;
+  private canDelete = false;
+  private canRemoveFromCommunity = false;
   private communityId?: ChatId;
   private communityDialog?: CommunityDialog;
   private isCommunityDialog = false;
   private communityChatKind?: CommunityLinkedPeerKind;
   private isCommunityCollapsed = false;
-  private li: HTMLElement;
-  private addToFolderMenu: InstanceType<typeof AddToFolderDropdownMenu>;
+  private li?: HTMLElement;
+  private addToFolderMenu?: InstanceType<typeof AddToFolderDropdownMenu>;
 
   constructor(private managers: TabManagers, private options: {recentSearch?: boolean, useDialogFolder?: boolean} = {}) {
 
@@ -83,22 +83,27 @@ export default class DialogsContextMenu {
         const managers = bindManagersToSession(this.managers);
         this.li = li;
         li.classList.add('menu-open');
-        this.peerId = li.dataset.peerId.toPeerId();
-        this.communityId = li.dataset.communityId ?
+        const peerId = li.dataset.peerId?.toPeerId();
+        if(!peerId) {
+          throw 'No peerId';
+        }
+        this.peerId = peerId;
+        const communityId = li.dataset.communityId ?
           (+li.dataset.communityId).toChatId() :
           undefined;
+        this.communityId = communityId;
         this.communityChatKind = li.dataset.communityChatKind as
           CommunityLinkedPeerKind | undefined;
-        this.isCommunityDialog = !!this.communityId &&
+        this.isCommunityDialog = !!communityId &&
           !this.communityChatKind &&
-          this.peerId.toChatId() === this.communityId;
-        this.communityDialog = this.isCommunityDialog ?
-          apiManagerProxy.getCommunityDialog(this.communityId) :
+          peerId.toChatId() === communityId;
+        this.communityDialog = this.isCommunityDialog && communityId ?
+          apiManagerProxy.getCommunityDialog(communityId) :
           undefined;
-        this.isCommunityCollapsed = !!this.communityChatKind &&
-          isCollapsedCommunity(apiManagerProxy.getChat(this.communityId));
-        this.threadId = +li.dataset.threadId || undefined;
-        this.monoforumParentPeerId = +li.dataset.monoforumParentPeerId || undefined;
+        this.isCommunityCollapsed = !!this.communityChatKind && !!communityId &&
+          isCollapsedCommunity(apiManagerProxy.getChat(communityId));
+        this.threadId = Number(li.dataset.threadId) || undefined;
+        this.monoforumParentPeerId = Number(li.dataset.monoforumParentPeerId) || undefined;
 
         if(li.dataset.isAllChats) {
           throw 'All chats dialog';
@@ -111,29 +116,30 @@ export default class DialogsContextMenu {
           throw 'Selecting dialogs';
         }
 
-        this.dialog = this.isCommunityDialog ?
+        const dialog = this.dialog = this.isCommunityDialog ?
           undefined :
           this.monoforumParentPeerId ?
-            await managers.monoforumDialogsStorage.getDialogByParent(this.monoforumParentPeerId, this.peerId):
-            await managers.dialogsStorage.getAnyDialog(this.peerId, this.threadId);
+            await managers.monoforumDialogsStorage.getDialogByParent(this.monoforumParentPeerId, peerId):
+            await managers.dialogsStorage.getAnyDialog(peerId, this.threadId);
         this.filterId = this.threadId ? undefined :
           this.options.useDialogFolder || this.options.recentSearch ?
-            (isDialog(this.dialog) ? this.dialog.folder_id ?? 0 : 0) :
+            (dialog && isDialog(dialog) ? dialog.folder_id ?? 0 : 0) :
             hotReloadGuard.appDialogsManager.filterId;
-        this.canManageTopics = isForumTopic(this.dialog) ? await managers.dialogsStorage.canManageTopic(this.dialog) : undefined;
+        this.canManageTopics = dialog && isForumTopic(dialog) ? await managers.dialogsStorage.canManageTopic(dialog) : undefined;
         this.canDelete = await this.checkIfCanDelete();
-        this.canRemoveFromCommunity = !!this.communityId &&
+        this.canRemoveFromCommunity = !!communityId &&
           canRemoveCommunityPeer(
-            apiManagerProxy.getChat(this.communityId),
-            apiManagerProxy.getPeer(this.peerId)
+            apiManagerProxy.getChat(communityId),
+            apiManagerProxy.getPeer(peerId)
           );
       },
       onOpenBefore: async() => {
         this.buttons?.forEach(button => button?.onOpen?.());
-        const langPackKey: LangPackKey = this.threadId ? 'Delete' : await this.managers.appPeersManager.getDeleteButtonText(this.peerId);
+        const peerId = this.peerId;
+        const langPackKey: LangPackKey = this.threadId || !peerId ? 'Delete' : await this.managers.appPeersManager.getDeleteButtonText(peerId);
         const lastButton = this.buttons[this.buttons.length - 1];
         if(lastButton?.element) {
-          lastButton.element.lastChild.replaceWith(i18n(langPackKey));
+          lastButton.element.lastChild?.replaceWith(i18n(langPackKey));
         }
       },
       onClose: () => {
@@ -147,7 +153,7 @@ export default class DialogsContextMenu {
         this.threadId =
         this.monoforumParentPeerId =
         this.canManageTopics = undefined;
-        this.canRemoveFromCommunity = undefined;
+        this.canRemoveFromCommunity = false;
         this.communityId = undefined;
         this.communityDialog = undefined;
         this.isCommunityDialog = false;
@@ -170,6 +176,7 @@ export default class DialogsContextMenu {
       icon: 'newtab',
       text: 'OpenInNewTab',
       onClick: (e: MouseEvent | TouchEvent) => {
+        if(!this.li || !this.peerId) return;
         hotReloadGuard.appDialogsManager.openDialogInNewTab(this.li);
         if(this.options.recentSearch) {
           this.managers.appUsersManager.pushRecentSearch(this.peerId);
@@ -183,6 +190,7 @@ export default class DialogsContextMenu {
       icon: 'topics',
       text: 'Community.View',
       onClick: () => {
+        if(!this.peerId) return;
         hotReloadGuard.appDialogsManager.toggleForumTabByPeerId(
           this.peerId,
           true,
@@ -201,15 +209,17 @@ export default class DialogsContextMenu {
       icon: 'topics',
       text: 'TopicViewAsTopics',
       onClick: () => {
+        if(!this.peerId) return;
         hotReloadGuard.appImManager.toggleViewAsMessages(this.peerId, false);
       },
       // the flag outlives the forum it was set for, so ask the peer too
-      verify: () => apiManagerProxy.isForum(this.peerId) &&
+      verify: () => !!this.peerId && apiManagerProxy.isForum(this.peerId) &&
         !!(this.dialog && (this.dialog as Dialog).pFlags.view_forum_as_messages)
     }, {
       icon: 'topics',
       text: 'SavedViewAsChats',
       onClick: () => {
+        if(!this.peerId) return;
         hotReloadGuard.appImManager.toggleViewAsMessages(this.peerId, false);
       },
       verify: () => this.peerId === rootScope.myId && !appSettings.savedAsForum && !this.threadId
@@ -217,6 +227,7 @@ export default class DialogsContextMenu {
       icon: 'message',
       text: 'SavedViewAsMessages',
       onClick: () => {
+        if(!this.peerId) return;
         hotReloadGuard.appImManager.toggleViewAsMessages(this.peerId, true);
       },
       verify: () => this.peerId === rootScope.myId && appSettings.savedAsForum && !this.threadId
@@ -224,14 +235,16 @@ export default class DialogsContextMenu {
       icon: 'select',
       text: 'Message.Context.Select',
       onClick: () => {
+        if(!this.li) return;
         hotReloadGuard.appDialogsManager.getSelectionForRow(this.li)?.toggleByElement(this.li);
       },
-      verify: () => !!hotReloadGuard.appDialogsManager.getSelectionForRow(this.li)?.canSelect(this.li)
+      verify: () => !!this.li && !!hotReloadGuard.appDialogsManager.getSelectionForRow(this.li)?.canSelect(this.li)
     }, {
       icon: 'unread',
       text: 'MarkAsUnread',
       onClick: this.onUnreadClick,
       verify: async() => !!this.dialog &&
+        !!this.peerId &&
         !this.isCommunityDialog &&
         !this.threadId &&
         // * a forum shown as topics is read, never marked unread (as tdesktop's Thread::canToggleUnread)
@@ -256,7 +269,7 @@ export default class DialogsContextMenu {
         onClose: () => {
           this.addToFolderMenu?.controls.closeTooltip?.();
         },
-        verify: () => isDialog(this.dialog) && this.hasFilters()
+        verify: () => !!this.dialog && isDialog(this.dialog) && (this.hasFilters() ?? false)
       },
       createSubmenu: this.createAddToFolderSubmenu
     }), {
@@ -268,20 +281,22 @@ export default class DialogsContextMenu {
         if(this.isCommunityDialog) {
           return !this.communityDialog?.pFlags.pinned;
         }
-        if(!this.dialog) return false;
-        if(isMonoforumDialog(this.dialog)) return false;
+        const dialog = this.dialog;
+        if(!dialog) return false;
+        if(isMonoforumDialog(dialog)) return false;
 
-        if(isSavedDialog(this.dialog)) {
-          return !this.dialog.pFlags.pinned;
+        if(isSavedDialog(dialog)) {
+          return !dialog.pFlags.pinned;
         }
 
         if(this.threadId && !this.canManageTopics) {
           return false;
         }
 
-        const isPinned = this.filterId !== undefined && this.filterId > 1 ?
-          (await this.managers.appMessagesManager.getFilter(this.filterId)).pinnedPeerIds.includes(this.dialog.peerId) :
-          !!this.dialog.pFlags?.pinned;
+        const peerId = isDialog(dialog) ? dialog.peerId ?? this.peerId : undefined;
+        const isPinned = peerId !== undefined && this.filterId !== undefined && this.filterId > 1 ?
+          !!(await this.managers.appMessagesManager.getFilter(this.filterId))?.pinnedPeerIds?.includes(peerId) :
+          !!dialog.pFlags?.pinned;
         return !isPinned;
       }
     }, {
@@ -293,20 +308,22 @@ export default class DialogsContextMenu {
         if(this.isCommunityDialog) {
           return !!this.communityDialog?.pFlags.pinned;
         }
-        if(!this.dialog) return false;
-        if(isMonoforumDialog(this.dialog)) return false;
+        const dialog = this.dialog;
+        if(!dialog) return false;
+        if(isMonoforumDialog(dialog)) return false;
 
-        if(isSavedDialog(this.dialog)) {
-          return !!this.dialog.pFlags.pinned;
+        if(isSavedDialog(dialog)) {
+          return !!dialog.pFlags.pinned;
         }
 
         if(this.threadId && !this.canManageTopics) {
           return false;
         }
 
-        const isPinned = this.filterId !== undefined && this.filterId > 1 ?
-          (await this.managers.appMessagesManager.getFilter(this.filterId)).pinnedPeerIds.includes(this.dialog.peerId) :
-          !!this.dialog.pFlags?.pinned;
+        const peerId = isDialog(dialog) ? dialog.peerId ?? this.peerId : undefined;
+        const isPinned = peerId !== undefined && this.filterId !== undefined && this.filterId > 1 ?
+          !!(await this.managers.appMessagesManager.getFilter(this.filterId))?.pinnedPeerIds?.includes(peerId) :
+          !!dialog.pFlags?.pinned;
         return isPinned;
       }
     }, {
@@ -316,11 +333,13 @@ export default class DialogsContextMenu {
       verify: async() => {
         const managers = bindManagersToSession(this.managers);
         if(this.isCommunityDialog) {
+          if(!this.communityId) return false;
           // await it: the managers are async proxies, and `!promise` is always false
           return !(await managers.appCommunitiesManager
           .isCommunityMuted(this.communityId));
         }
         return !!this.dialog &&
+          !!this.peerId &&
           !this.monoforumParentPeerId &&
           this.peerId !== rootScope.myId &&
           !(await managers.appNotificationsManager.isPeerLocalMuted({
@@ -334,10 +353,12 @@ export default class DialogsContextMenu {
       onClick: this.onUnmuteClick,
       verify: () => {
         if(this.isCommunityDialog) {
+          if(!this.communityId) return false;
           return this.managers.appCommunitiesManager
           .isCommunityMuted(this.communityId);
         }
         return !!this.dialog &&
+          !!this.peerId &&
           !this.monoforumParentPeerId &&
           this.peerId !== rootScope.myId &&
           this.managers.appNotificationsManager.isPeerLocalMuted({
@@ -350,7 +371,7 @@ export default class DialogsContextMenu {
       text: 'Archive',
       communityChat: 'expanded',
       onClick: this.onArchiveClick,
-      verify: () => isDialog(this.dialog) &&
+      verify: () => !!this.dialog && isDialog(this.dialog) &&
         !this.threadId &&
         !this.monoforumParentPeerId &&
         this.dialog.folder_id !== FOLDER_ID_ARCHIVE &&
@@ -360,7 +381,7 @@ export default class DialogsContextMenu {
       text: 'Unarchive',
       communityChat: 'expanded',
       onClick: this.onArchiveClick,
-      verify: () => isDialog(this.dialog) &&
+      verify: () => !!this.dialog && isDialog(this.dialog) &&
         !this.threadId &&
         !this.monoforumParentPeerId &&
         this.dialog.folder_id === FOLDER_ID_ARCHIVE &&
@@ -369,6 +390,7 @@ export default class DialogsContextMenu {
       icon: 'group',
       text: 'Community.ShowSeparately',
       onClick: () => {
+        if(!this.communityId) return;
         this.managers.appCommunitiesManager.toggleCollapsedInDialogs(
           this.communityId,
           false
@@ -383,7 +405,7 @@ export default class DialogsContextMenu {
       className: 'danger',
       text: 'Community.Leave',
       onClick: this.onLeaveCommunityClick,
-      verify: () => this.isCommunityDialog && canLeaveCommunity(
+      verify: () => this.isCommunityDialog && !!this.communityId && canLeaveCommunity(
         apiManagerProxy.getChat(this.communityId)
       )
     }, CAN_HIDE_TOPIC ? {
@@ -391,21 +413,21 @@ export default class DialogsContextMenu {
       text: 'Hide',
       onClick: this.onHideTopicClick,
       verify: () => {
-        return this.canManageTopics && (this.dialog as ForumTopic.forumTopic).id === GENERAL_TOPIC_ID;
+        return !!this.canManageTopics && (this.dialog as ForumTopic.forumTopic).id === GENERAL_TOPIC_ID;
       }
     } : undefined, {
       icon: 'lock',
       text: 'CloseTopic',
       onClick: this.onToggleTopicClick,
       verify: () => {
-        return !apiManagerProxy.isBotforum(this.peerId) && this.canManageTopics && !(this.dialog as ForumTopic.forumTopic).pFlags.closed;
+        return !!this.peerId && !apiManagerProxy.isBotforum(this.peerId) && !!this.canManageTopics && !(this.dialog as ForumTopic.forumTopic).pFlags.closed;
       }
     }, {
       icon: 'lockoff',
       text: 'RestartTopic',
       onClick: this.onToggleTopicClick,
       verify: () => {
-        return this.canManageTopics && !!(this.dialog as ForumTopic.forumTopic).pFlags.closed;
+        return !!this.canManageTopics && !!(this.dialog as ForumTopic.forumTopic).pFlags.closed;
       }
     }, {
       icon: 'dollar_circle',
@@ -429,23 +451,30 @@ export default class DialogsContextMenu {
     }, {
       icon: 'lock',
       text: 'BlockUser',
-      onClick: () => blockUserWithConfirmation({peerId: this.peerId}),
+      onClick: () => {
+        if(this.peerId) blockUserWithConfirmation({peerId: this.peerId});
+      },
       verify: () => this.verifyBlock(false)
     }, {
       icon: 'lockoff',
       text: 'Unblock',
-      onClick: () => unblockUser(this.peerId),
+      onClick: () => {
+        if(this.peerId) unblockUser(this.peerId);
+      },
       verify: () => this.verifyBlock(true)
     }, {
       icon: 'crossround',
       text: 'DeleteFromRecent',
-      onClick: () => this.managers.appUsersManager.removeRecentSearch(this.peerId),
+      onClick: () => {
+        if(this.peerId) this.managers.appUsersManager.removeRecentSearch(this.peerId);
+      },
       verify: () => !!this.options.recentSearch
     }, {
       icon: 'message_crossed',
       text: 'ClearHistory',
       onClick: this.onClearHistoryClick,
       verify: () => !!this.dialog &&
+        !!this.peerId &&
         !this.threadId &&
         !this.monoforumParentPeerId &&
         canClearHistory(apiManagerProxy.getPeer(this.peerId))
@@ -476,17 +505,18 @@ export default class DialogsContextMenu {
   }
 
   private createAddToFolderSubmenu = async({middleware}: CreateSubmenuArgs) => {
-    if(!isDialog(this.dialog)) return;
+    const dialog = this.dialog;
+    if(!dialog || !isDialog(dialog)) throw new Error('Cancelled');
 
     const {default: AddToFolderDropdownMenu, fetchDialogFilters} = await import('./addToFolderDropdownMenu');
 
     const filters = await fetchDialogFilters();
 
-    if(!middleware()) return;
+    if(!middleware()) throw new Error('Cancelled');
 
     const menu = new AddToFolderDropdownMenu;
     menu.feedProps({
-      dialog: this.dialog,
+      dialog,
       filters,
       currentFilter: () => hotReloadGuard.appDialogsManager.filterId,
       onNewDialog: (dialog) => {
@@ -515,15 +545,16 @@ export default class DialogsContextMenu {
 
 
   private async checkIfCanDelete() {
-    if(!this.dialog) {
+    const {dialog, peerId} = this;
+    if(!dialog || !peerId) {
       return false;
     }
 
-    const chat = await this.managers.appChatsManager.getChat(this.peerId.toChatId());
+    const chat = await this.managers.appChatsManager.getChat(peerId.toChatId());
     if(chat?._ === 'channel' && chat?.pFlags?.monoforum && (chat?.pFlags?.left || chat?.pFlags?.creator)) return false;
 
     if(this.threadId) {
-      if(isSavedDialog(this.dialog)) {
+      if(isSavedDialog(dialog)) {
         return true;
       }
 
@@ -531,7 +562,7 @@ export default class DialogsContextMenu {
         return false;
       }
 
-      return (this.dialog as ForumTopic.forumTopic).id !== GENERAL_TOPIC_ID;
+      return (dialog as ForumTopic.forumTopic).id !== GENERAL_TOPIC_ID;
     }
 
     return true;
@@ -539,13 +570,16 @@ export default class DialogsContextMenu {
 
   private onArchiveClick = async() => {
     const managers = bindManagersToSession(this.managers);
-    const dialog = await managers.appMessagesManager.getDialogOnly(this.peerId);
+    const peerId = this.peerId;
+    if(!peerId) return;
+    const dialog = await managers.appMessagesManager.getDialogOnly(peerId);
     if(dialog) {
-      managers.appMessagesManager.editPeerFolders([dialog.peerId], +!dialog.folder_id as REAL_FOLDER_ID);
+      managers.appMessagesManager.editPeerFolders([dialog.peerId ?? peerId], +!dialog.folder_id as REAL_FOLDER_ID);
     }
   };
 
   private onHideTopicClick = () => {
+    if(!this.peerId || !this.threadId) return;
     this.managers.appMessagesManager.editForumTopic({
       peerId: this.peerId,
       topicId: this.threadId,
@@ -554,6 +588,7 @@ export default class DialogsContextMenu {
   };
 
   private onToggleTopicClick = () => {
+    if(!this.peerId || !this.threadId) return;
     this.managers.appMessagesManager.editForumTopic({
       peerId: this.peerId,
       topicId: this.threadId,
@@ -564,6 +599,7 @@ export default class DialogsContextMenu {
   private onPinClick = () => {
     const {peerId, filterId, threadId, dialog} = this;
     if(this.isCommunityDialog) {
+      if(!this.communityId) return;
       this.managers.appCommunitiesManager.toggleCommunityPin(
         this.communityId,
         !this.communityDialog?.pFlags.pinned
@@ -573,7 +609,8 @@ export default class DialogsContextMenu {
       return;
     }
 
-    const isSaved = isSavedDialog(dialog);
+    if(!peerId) return;
+    const isSaved = !!dialog && isSavedDialog(dialog);
     this.managers.appMessagesManager.toggleDialogPin({
       peerId,
       filterId,
@@ -585,28 +622,33 @@ export default class DialogsContextMenu {
 
   private onUnmuteClick = () => {
     if(this.isCommunityDialog) {
+      if(!this.communityId) return;
       unmuteCommunity(this.communityId, bindManagersToSession(this.managers));
       return;
     }
 
+    if(!this.peerId) return;
     this.managers.appMessagesManager.togglePeerMute({peerId: this.peerId, mute: false, threadId: this.threadId});
   };
 
   private onMuteClick = () => {
     if(this.isCommunityDialog) {
+      if(!this.communityId) return;
       showCommunityMutePopup(this.communityId);
       return;
     }
 
+    if(!this.peerId) return;
     showMutePopup(this.peerId, this.threadId);
   };
 
   private onPreviewClick = () => {
+    if(!this.peerId || !this.li) return;
     showChatPreviewPopup({
       peerId: this.monoforumParentPeerId || this.peerId,
       monoforumThreadId: this.monoforumParentPeerId ? this.peerId : undefined,
       threadId: this.threadId,
-      lastMsgId: +this.li.dataset.mid || undefined,
+      lastMsgId: Number(this.li.dataset.mid) || undefined,
       anchor: chatPreviewAnchorFromDialogRow(this.li)
     });
   };
@@ -615,18 +657,19 @@ export default class DialogsContextMenu {
     const managers = bindManagersToSession(this.managers);
     const {peerId, dialog} = this;
     if(this.isCommunityDialog) {
+      if(!this.communityId) return;
       await managers.appCommunitiesManager.markCommunityRead(
         this.communityId
       );
       return;
     }
 
-    if(!isDialog(dialog) && !isForumTopic(dialog) && !isMonoforumDialog(dialog)) return;
+    if(!peerId || !dialog || (!isDialog(dialog) && !isForumTopic(dialog) && !isMonoforumDialog(dialog))) return;
 
     if(this.monoforumParentPeerId) {
       managers.appMessagesManager.markDialogUnread({
         peerId: this.monoforumParentPeerId,
-        monoforumThreadId: this.peerId,
+        monoforumThreadId: peerId,
         read: !!dialog.unread_count
       });
     } else if(dialog.unread_count) {
@@ -641,13 +684,14 @@ export default class DialogsContextMenu {
   };
 
   private verifyToggleFee = async(requirePayment: boolean) => {
-    if(!this.monoforumParentPeerId || this.dialog._ !== 'monoForumDialog') return false;
+    const dialog = this.dialog;
+    if(!this.monoforumParentPeerId || !dialog || dialog._ !== 'monoForumDialog') return false;
 
     const chat = await this.managers.appChatsManager.getChat(this.monoforumParentPeerId.toChatId());
     console.log('my-debug', {chat, requirePayment})
     if(chat?._ !== 'channel' || !chat?.send_paid_messages_stars) return false;
 
-    return requirePayment ? !!this.dialog.pFlags?.nopaid_messages_exception : !this.dialog.pFlags?.nopaid_messages_exception;
+    return requirePayment ? !!dialog.pFlags?.nopaid_messages_exception : !dialog.pFlags?.nopaid_messages_exception;
   };
 
   /**
@@ -656,9 +700,11 @@ export default class DialogsContextMenu {
    * blocked, as in tdesktop (the menu waits for no request), and the manager looks them up for the next opening.
    */
   private verifyBlock = async(blocked: boolean) => {
-    const {peerId} = this;
+    const {peerId, dialog} = this;
     if(
-      !isDialog(this.dialog) ||
+      !peerId ||
+      !dialog ||
+      !isDialog(dialog) ||
       this.threadId ||
       !peerId.isUser() ||
       peerId === rootScope.myId ||
@@ -701,6 +747,7 @@ export default class DialogsContextMenu {
   };
 
   private onLeaveCommunityClick = () => {
+    if(!this.communityId) return;
     void leaveCommunityWithConfirmation({
       communityId: this.communityId,
       managers: bindManagersToSession(this.managers)
@@ -708,6 +755,7 @@ export default class DialogsContextMenu {
   };
 
   private onClearHistoryClick = () => {
+    if(!this.peerId) return;
     void clearHistoryWithConfirmation({
       peerId: this.peerId,
       managers: bindManagersToSession(this.managers)
@@ -715,6 +763,7 @@ export default class DialogsContextMenu {
   };
 
   private onDeleteClick = () => {
+    if(!this.peerId) return;
     showDeleteDialogPopup(
       this.peerId,
       undefined,

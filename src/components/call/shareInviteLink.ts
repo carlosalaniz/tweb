@@ -15,7 +15,7 @@ export default async function shareGroupCallInviteLink(
   const {managers} = instance;
   const isRtmp = !!(instance.groupCall as GroupCall.groupCall)?.pFlags?.rtmp_stream;
 
-  const exportSpeaker = async(): Promise<string> => {
+  const exportSpeaker = async(): Promise<string | undefined> => {
     if(instance.e2e || isRtmp || !instance.chatId) return;
     try {
       if(!(await managers.appChatsManager.hasRights(instance.chatId, 'manage_call'))) return;

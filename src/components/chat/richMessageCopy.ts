@@ -19,9 +19,9 @@ function getSelectedPage(range: Range) {
 // Let the browser copy a range whose edge includes text missing from the rich-message source, or that text is lost.
 function isEdgeOutsideTexts(range: Range, page: Element) {
   const walker = page.ownerDocument.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-  let first: Text, last: Text;
-  for(let node = walker.nextNode() as Text; node; node = walker.nextNode() as Text) {
-    if(node.parentElement.closest(NOT_TEXT)) continue;
+  let first: Text | undefined, last: Text | undefined;
+  for(let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if(node.parentElement?.closest(NOT_TEXT)) continue;
     if(!range.intersectsNode(node)) {
       if(first) break;
       continue;
@@ -35,7 +35,7 @@ function isEdgeOutsideTexts(range: Range, page: Element) {
     }
   }
 
-  return !!first && [first, last].some((node) => !node.parentElement.closest(`[${RICH_QUOTE_SOURCE_ATTRIBUTE}]`));
+  return !!(first && last) && [first, last].some((node) => !node.parentElement?.closest(`[${RICH_QUOTE_SOURCE_ATTRIBUTE}]`));
 }
 
 /**
@@ -62,7 +62,7 @@ function onCopy(e: ClipboardEvent) {
   writeCopy(e, prepareTextWithEntitiesForCopying(plain, undefined, blocks));
 }
 
-let listen = () => {
+let listen: (() => void) | undefined = () => {
   bindActiveWindowListener((w) => w.document, 'copy', onCopy);
   listen = undefined;
 };

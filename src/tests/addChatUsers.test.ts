@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   addChatUser: vi.fn(),
   chats: new Map<ChatId, Chat.channel>(),
   users: new Map<UserId, User.user>(),
-  userFull: undefined as UserFull.userFull,
+  userFull: undefined as UserFull.userFull | undefined,
   getProfile: vi.fn(),
   pickers: [] as any[],
   getChatInviteLink: vi.fn(async() => 'https://t.me/+link'),
@@ -50,8 +50,8 @@ vi.mock('@lib/apiManagerProxy', () => ({
 vi.mock('@lib/rootScope', () => {
   const managers = {
     appChatsManager: {
-      isChannel: async(chatId: ChatId) => mocks.chats.get(chatId)._ === 'channel',
-      isBroadcast: async(chatId: ChatId) => !!mocks.chats.get(chatId).pFlags.broadcast,
+      isChannel: async(chatId: ChatId) => mocks.chats.get(chatId)?._ === 'channel',
+      isBroadcast: async(chatId: ChatId) => !!mocks.chats.get(chatId)?.pFlags.broadcast,
       inviteToChannel: mocks.inviteToChannel,
       addChatUser: mocks.addChatUser
     },
@@ -78,13 +78,16 @@ function makeChannel(pFlags: Chat.channel['pFlags'], addAdmins: boolean): Chat.c
 
 async function addMembers(chat: Chat.channel, userIds: UserId[]) {
   mocks.chats.set(CHAT_ID, chat);
-  let takeOut: (peerIds: PeerId[]) => any;
+  let takeOut: ((peerIds: PeerId[]) => any) | undefined;
   const attachToPromise = vi.fn();
   const tab = {
-    open: (options: {takeOut: typeof takeOut}) => takeOut = options.takeOut,
+    open: (options: {takeOut: (peerIds: PeerId[]) => any}) => takeOut = options.takeOut,
     payload: {attachToPromise}
   };
   await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab: () => tab} as any});
+  if(!takeOut) {
+    throw new Error('takeOut not set');
+  }
   takeOut(userIds.map((userId) => userId.toPeerId(false)));
   await pause(0);
   await pause(0);
@@ -115,7 +118,7 @@ describe('adding members', () => {
     expect(mocks.openBotAdminEditor).toHaveBeenCalledWith(expect.objectContaining({
       chat: channel,
       botId: BOT_ID,
-      rights: mocks.userFull.bot_broadcast_admin_rights
+      rights: mocks.userFull!.bot_broadcast_admin_rights
     }));
   });
 

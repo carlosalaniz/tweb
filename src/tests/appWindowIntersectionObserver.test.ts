@@ -11,7 +11,7 @@ import {setAppWindow} from '@helpers/appWindow';
 
 type FakeIO = {
   callback: IntersectionObserverCallback,
-  options: IntersectionObserverInit,
+  options?: IntersectionObserverInit,
   observed: Element[],
   disconnected: boolean
 };
@@ -62,14 +62,14 @@ describe('createAppWindowIntersectionObserver', () => {
     expect(second.made[0].options).toBe(options);
 
     const entry = {target: element, intersectionRatio: 1} as any as IntersectionObserverEntry;
-    first.made[0].callback([entry], undefined);
+    first.made[0].callback([entry], undefined as any);
     expect(callback).not.toHaveBeenCalled();
 
-    second.made[0].callback([entry], undefined);
+    second.made[0].callback([entry], undefined as any);
     expect(callback).toHaveBeenCalledTimes(1);
 
     observer.disconnect();
-    second.made[0].callback([entry], undefined);
+    second.made[0].callback([entry], undefined as any);
     expect(callback).toHaveBeenCalledTimes(1);
   });
 });

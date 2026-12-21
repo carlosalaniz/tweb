@@ -55,7 +55,7 @@ function mountAudioInsert({canSend, prepareRichMessageMedia = async() => ({docum
     beginRichMediaUploads: vi.fn(() => true)
   };
   const host = Object.assign(Object.create(ChatInput.prototype), {
-    richMessageInput: {editor, expanded: true, insertMedia: undefined as RichMediaUploads['insert']},
+    richMessageInput: {editor, expanded: true, insertMedia: undefined as RichMediaUploads['insert'] | undefined},
     editMsgId: undefined,
     chat: {peerId: 42, threadId: 1, canSend, middlewareHelper: middleware},
     inputValueGeneration: 0,

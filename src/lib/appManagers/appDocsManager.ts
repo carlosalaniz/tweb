@@ -45,7 +45,7 @@ type FixedChromiumMp4CacheEntry = {
 
 const VIDEO_EXTENSIONS = 'mp4 3g2 3gp 3gpp avi flv gif h264 m4s m4v mkv mov mpeg mpg ogv vob webm wmv';
 const AUDIO_EXTENSIONS = 'mp3 aac ac3 aif aiff amr caf flac m4a m4b mid midi oga ogg opus wav wma';
-const KIND_EXTENSIONS: {[type in MyDocument['type']]?: string[]} = Object.fromEntries(Object.entries({
+const KIND_EXTENSIONS: {[type in NonNullable<MyDocument['type']>]?: string[]} = Object.fromEntries(Object.entries({
   video: VIDEO_EXTENSIONS,
   gif: VIDEO_EXTENSIONS,
   round: VIDEO_EXTENSIONS,
@@ -62,13 +62,18 @@ function getFileNameExtension(fileName: string) {
 
 /** A document shown as a kind (video, GIF, voice, track, picture, sticker) is saved under its sender's name: it must end in an extension of its kind (tdesktop's enforceNameType); what it is shown as stays. */
 function enforceDocumentNameType(doc: MyDocument) {
-  const extensions = doc.file_name && KIND_EXTENSIONS[doc.type];
+  if(!doc.file_name || !doc.type) {
+    return;
+  }
+
+  const extensions = KIND_EXTENSIONS[doc.type];
   if(!extensions || extensions.includes(getFileNameExtension(doc.file_name))) {
     return;
   }
 
-  const extension = MIME_TYPE_EXTENSION_MAP[MIME_TYPE_ALIASES[doc.mime_type] || doc.mime_type];
-  doc.file_name += '.' + (extensions.includes(extension) ? extension : extensions[0]);
+  const mimeType = doc.mime_type ? (MIME_TYPE_ALIASES[doc.mime_type] || doc.mime_type) : undefined;
+  const extension = mimeType ? MIME_TYPE_EXTENSION_MAP[mimeType] : undefined;
+  doc.file_name += '.' + (extension && extensions.includes(extension) ? extension : extensions[0]);
 }
 
 export class AppDocsManager extends AppManager {
@@ -125,7 +130,9 @@ export class AppDocsManager extends AppManager {
     }
   };
 
-  public saveDoc(doc: Document, context?: ReferenceContext, altDocuments?: Document[]): MyDocument {
+  public saveDoc(doc: MyDocument, context?: ReferenceContext, altDocuments?: Document[]): MyDocument;
+  public saveDoc(doc: Document | undefined, context?: ReferenceContext, altDocuments?: Document[]): MyDocument | undefined;
+  public saveDoc(doc: Document | undefined, context?: ReferenceContext, altDocuments?: Document[]): MyDocument | undefined {
     if(!doc || doc._ === 'documentEmpty') {
       return;
     }
@@ -134,7 +141,7 @@ export class AppDocsManager extends AppManager {
     doc.id = doc.id.toString();
 
     if(altDocuments) {
-      const saved = altDocuments.map((altDoc) => this.saveDoc(altDoc, context)).filter(Boolean);
+      const saved = altDocuments.map((altDoc) => this.saveDoc(altDoc, context)).filter((altDoc): altDoc is MyDocument => Boolean(altDoc));
       this.altDocsByMainMediaDocument[doc.id] = saved;
       altDocuments.splice(0, altDocuments.length, ...saved);
     }
@@ -188,7 +195,7 @@ export class AppDocsManager extends AppManager {
 
           if(attribute.stickerset) {
             if(attribute.stickerset._ === 'inputStickerSetEmpty') {
-              delete attribute.stickerset;
+              delete (attribute as Partial<typeof attribute>).stickerset;
             } else if(attribute.stickerset._ === 'inputStickerSetID') {
               doc.stickerSetInput = attribute.stickerset;
             }
@@ -271,7 +278,7 @@ export class AppDocsManager extends AppManager {
     if(
       appManagersManager.isServiceWorkerOnline &&
       (
-        (doc.type === 'gif' && doc.size > 8e6) ||
+        (doc.type === 'gif' && (doc.size ?? 0) > 8e6) ||
         doc.type === 'audio' ||
         doc.type === 'video'
       )/*  || doc.mime_type.indexOf('video/') === 0 */
@@ -302,7 +309,7 @@ export class AppDocsManager extends AppManager {
   }
 
   /** Only a document the app has, by id - never an object put in its place. */
-  public getDocById(docId: DocId): MyDocument {
+  public getDocById(docId: DocId): MyDocument | undefined {
     if((typeof(docId) === 'string' || typeof(docId) === 'number') && Object.prototype.hasOwnProperty.call(this.docs, docId)) {
       return this.docs[docId];
     }
@@ -310,7 +317,7 @@ export class AppDocsManager extends AppManager {
 
   public downloadHlsQualityFile(docId: DocId) {
     const doc = this.getDocById(docId);
-    if(doc?.mime_type !== QUALITY_FILE_MIME_TYPE || doc.size > HLS_QUALITY_FILE_MAX_SIZE) {
+    if(!doc || doc.mime_type !== QUALITY_FILE_MIME_TYPE || (doc.size ?? 0) > HLS_QUALITY_FILE_MAX_SIZE) {
       return Promise.reject(makeError('NO_DOC'));
     }
 
@@ -404,8 +411,11 @@ export class AppDocsManager extends AppManager {
         }
       }).then((wallPaper) => {
         assumeType<WallPaper.wallPaper>(wallPaper);
-        wallPaper.document = this.saveDoc(wallPaper.document);
-        this.thumbsStorage.moveCacheContext(document, wallPaper.document);
+        const savedDoc = this.saveDoc(wallPaper.document);
+        if(savedDoc) {
+          wallPaper.document = savedDoc;
+          this.thumbsStorage.moveCacheContext(document, savedDoc);
+        }
 
         return wallPaper;
       });
@@ -488,16 +498,14 @@ export class AppDocsManager extends AppManager {
       return cached.promise;
     }
 
-    const entry: FixedChromiumMp4CacheEntry = {
-      promise: undefined
-    };
-    entry.promise = fetch(src)
+    const promise = fetch(src)
     .then((response) => response.arrayBuffer())
     .then((ab) => {
       const u8 = new Uint8Array(ab);
       tryPatchMp4(u8);
-      entry.url = this.fixingChromiumMp4ObjectURLCache.create(src, new Blob([u8])).url;
-      return entry.url;
+      const url = this.fixingChromiumMp4ObjectURLCache.create(src, new Blob([u8])).url;
+      entry.url = url;
+      return url;
     }).catch((error) => {
       if(this.fixingChromiumMp4.get(src) === entry) {
         this.fixingChromiumMp4.delete(src);
@@ -507,8 +515,9 @@ export class AppDocsManager extends AppManager {
       }
       throw error;
     });
+    const entry: FixedChromiumMp4CacheEntry = {promise};
     this.fixingChromiumMp4.set(src, entry);
-    return entry.promise;
+    return promise;
   }
 
   public getAltDocsByDocument(docId: DocId) {

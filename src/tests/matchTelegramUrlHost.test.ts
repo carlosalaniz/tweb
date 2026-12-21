@@ -57,7 +57,7 @@ describe('matchUrlHost', () => {
   });
 
   test('survives a url the parser never produced', () => {
-    expect(matchUrlHost(undefined, [TELESCOPE_LINK_HOST])).toBeUndefined();
+    expect(matchUrlHost(undefined as unknown as URL, [TELESCOPE_LINK_HOST])).toBeUndefined();
   });
 
   test('prefers the host itself to a parent listed ahead of it', () => {
@@ -68,7 +68,7 @@ describe('matchUrlHost', () => {
 
 describe('the pathname an internal handler receives', () => {
   function pathnameParamsFor(href: string) {
-    let received: string[];
+    let received: string[] | undefined;
     addAnchorListener({name: 'im', callback: ({pathnameParams}) => received = pathnameParams});
 
     const anchor = document.createElement('a');

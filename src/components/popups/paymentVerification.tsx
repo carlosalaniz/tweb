@@ -9,7 +9,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 export function createVerificationIframe(options: ConstructorParameters<typeof TelegramWebView>[0]) {
   const result = new TelegramWebView({
     ...options,
-    sandbox: addSameOriginForForeignPage('allow-forms allow-scripts allow-modals', options.url)
+    sandbox: addSameOriginForForeignPage('allow-forms allow-scripts allow-modals', options.url || '')
   });
   const {iframe} = result;
   iframe.allow = 'payment';

@@ -39,9 +39,11 @@ const AttachMenuButton = defineSolidElement({
 
     const [loadingContainer, setLoadingContainer] = createSignal<HTMLSpanElement>();
     createEffect(() => {
-      if(Modes.a11y || !props.isLoading || !loadingContainer()) return;
+      if(Modes.a11y || !props.isLoading) return;
+      const container = loadingContainer();
+      if(!container) return;
 
-      const clean = attachClickEvent(loadingContainer(), (e) => {
+      const clean = attachClickEvent(container, (e) => {
         e.stopPropagation();
         props.onCancel?.();
       });
@@ -86,7 +88,7 @@ const AttachMenuButton = defineSolidElement({
             />
             <ProgressCircleSVG
               class={styles.Loader}
-              progress={props.loadingProgress}
+              progress={props.loadingProgress ?? 0}
               strokeThickness={1 / 10}
               stroke='currentColor'
               animate

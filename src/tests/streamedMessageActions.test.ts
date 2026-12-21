@@ -60,7 +60,7 @@ async function offeredActions(message: Message.message) {
 
   const offered: string[] = [];
   for(const action of ACTIONS) {
-    if(await buttons.get(action).verify()) {
+    if(await buttons.get(action)!.verify()) {
       offered.push(action);
     }
   }
@@ -69,7 +69,7 @@ async function offeredActions(message: Message.message) {
 }
 
 function canSelect(message: Message.message) {
-  const bubble = makeMessageBubble(message.peerId, message.mid);
+  const bubble = makeMessageBubble(message.peerId!, message.mid!);
   const selection = Object.assign(Object.create(ChatSelection.prototype), {
     chat: {type: ChatType.Chat},
     selectedMids: new Map()

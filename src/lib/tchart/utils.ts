@@ -25,7 +25,7 @@ export function simplifyData(tp: any, x: number[], ys: TChartData['ys'], xScale:
     let xInd = 0;
     let xPrev = -999999999;
     const colsLen = visibleCols.length;
-    let cnt: number;
+    let cnt = 0;
 
     for(let i = xInd1; i <= xInd2; i++) {
       const tmpX = x[i] * xScale + xShift << 0;
@@ -180,9 +180,9 @@ export function drawRoundedRect2(ctx: CanvasRenderingContext2D, dpi: number, w: 
 
 type Formatter = (x: number, isZoom?: boolean, unknown?: boolean) => string;
 
-export function getFormatter(formatterName: 'xRangeFormatter' | 'xTickFormatter' | 'xTooltipFormatter' | 'yTickFormatter' | 'yTooltipFormatter', data: TChartData, zoomMorph: number): Formatter {
+export function getFormatter(formatterName: 'xRangeFormatter' | 'xTickFormatter' | 'xTooltipFormatter' | 'yTickFormatter' | 'yTooltipFormatter', data: TChartData, zoomMorph?: number): Formatter {
   const lookupIn = zoomMorph && zoomMorph > 0.5 && data.details ? data.details : data;
-  const f: string = lookupIn[formatterName as keyof typeof lookupIn];
+  const f = lookupIn[formatterName];
   const map: Record<string, Formatter> = {
     'statsFormatDayHourFull': (value) => statsFormatDayHourFull(value, data),
     'statsFormatDayHour': (value) => statsFormatDayHour(value, data),
@@ -198,7 +198,7 @@ export function getFormatter(formatterName: 'xRangeFormatter' | 'xTickFormatter'
     'null': (value) => '' + value
   };
 
-  let formatter = map[f] || map['null'];
+  let formatter = (f && map[f]) || map['null'];
   if(f === 'null') {
     const m: Record<string, Formatter> = {
       xRangeFormatter: (value) => data.getLabelDate(value, {isShort: false, isMonthShort: false}),
@@ -300,7 +300,7 @@ type RoundedRange = {
   yMinOrig: number,
   yMaxOrig: number
 };
-export function roundRange(y1: number, y2: number, cnt?: number, refRange?: RoundedRange): RoundedRange {
+export function roundRange(y1: number, y2: number, cnt: number, refRange?: RoundedRange): RoundedRange {
   if(Math.abs(y2 - y1) < 1) {
     y1 -= y1 / 10;
     y2 += y2 / 10;

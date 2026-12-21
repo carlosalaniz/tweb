@@ -14,21 +14,27 @@ type StickerClickPayload = {
   target: HTMLElement
 };
 
+type EmoticonsDropdownPickedOptions = Pick<
+  NonNullable<ConstructorParameters<typeof EmoticonsDropdown>[0]>,
+  'customParentElement' | 'animationGroup'
+>;
+
 const createStickersDropdown = ({
   pivot,
   onStickerClick,
   onEmoticonsDropdown,
+  customParentElement,
   ...rest
 }: {
   pivot: HTMLElement,
   onStickerClick: (payload: StickerClickPayload) => void,
   onEmoticonsDropdown?: (emoticonsDropdown: EmoticonsDropdown) => void
-} & Pick<ConstructorParameters<typeof EmoticonsDropdown>[0], 'customParentElement' | 'animationGroup'>) => createRoot((dispose) => {
+} & EmoticonsDropdownPickedOptions) => createRoot((dispose) => {
   const stickersTab = new StickersTab(rootScope.managers);
 
   const emoticonsDropdown = new EmoticonsDropdown({
     tabsToRender: [stickersTab],
-    customParentElement: getOverlayRoot,
+    customParentElement: customParentElement ?? getOverlayRoot,
     getOpenPosition: () => {
       const rect = pivot.getBoundingClientRect();
       const cloned = cloneDOMRect(rect);
@@ -68,7 +74,7 @@ const createStickersDropdown = ({
 
 export type UseStickersDropdownOptions = {
   onStickerClick: (payload: StickerClickPayload) => void
-} & Pick<ConstructorParameters<typeof EmoticonsDropdown>[0], 'customParentElement' | 'animationGroup'>;
+} & EmoticonsDropdownPickedOptions;
 
 /**
  * Returns a setter that opens a stickers dropdown anchored to the supplied pivot element.

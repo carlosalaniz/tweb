@@ -174,9 +174,9 @@ describe('TON Connect links', () => {
       expect(isTonConnectUrl(url), url).toBe(true);
       const link = parseTonConnectUrl(url);
       expect(link, url).toBeTruthy();
-      expect(link.clientId).toBe(ID);
-      expect(link.ret).toBe('none');
-      expect(link.request).toEqual({
+      expect(link!.clientId).toBe(ID);
+      expect(link!.ret).toBe('none');
+      expect(link!.request).toEqual({
         manifestUrl: 'https://app.example/tonconnect-manifest.json',
         items: ['ton_addr', 'ton_proof'],
         proofPayload: 'challenge-1'

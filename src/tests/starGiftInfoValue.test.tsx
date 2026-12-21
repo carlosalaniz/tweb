@@ -50,7 +50,7 @@ describe('the unique gift popup and its value estimate', () => {
   });
 
   test('does not open for an account the tab is leaving when the estimate is refused by the switch', async() => {
-    let reject: (error: Error) => void;
+    let reject!: (error: Error) => void;
     const getGiftValue = vi.fn(() => new Promise((_, rej) => reject = rej));
     (rootScope as any).managers = {appGiftsManager: {getGiftValue}};
 
@@ -66,7 +66,7 @@ describe('the unique gift popup and its value estimate', () => {
   });
 
   test('does not open when the switch of the account is done before the estimate is refused', async() => {
-    let reject: (error: Error) => void;
+    let reject!: (error: Error) => void;
     const getGiftValue = vi.fn(() => new Promise((_, rej) => reject = rej));
     (rootScope as any).managers = {appGiftsManager: {getGiftValue}};
 

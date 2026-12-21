@@ -8,7 +8,7 @@ export default function playHapticFeedback(type: HapticFeedbackType, value?: str
     return;
   }
 
-  let pattern: number[];
+  let pattern: number[] | undefined;
   switch(type) {
     case 'impact':
       switch(value) {

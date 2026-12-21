@@ -18,7 +18,7 @@ const MOVES = /^(transform|translate|scale|rotate|offset|all|width|height|(min|m
 const MOTION_MAX_MS = 1000;
 
 let changed = true, watching = false;
-let onChange: () => void, isRelevant: (node: Node) => boolean;
+let onChange: (() => void) | undefined, isRelevant: ((node: Node) => boolean) | undefined;
 // A detached target's cancel event never reaches the document. Motion can span a pause in playback,
 // so keep only its token, and bound the backlog even when no frames run to expire it.
 const motionKeys = new WeakMap<EventTarget, object>();
@@ -40,17 +40,18 @@ const onMotionStart = (e: TransitionEvent | AnimationEvent) => {
     return;
   }
 
-  if(!isRelevant(e.target as Node)) {
+  const target = e.target;
+  if(!target || !isRelevant?.(target as Node)) {
     return;
   }
 
   const now = performance.now();
   if(now - lastExpiryCheck >= MOTION_MAX_MS) expireMotions(now);
 
-  const key = motionKeys.get(e.target) ?? {};
+  const key = motionKeys.get(target) ?? {};
   let motions = moving.get(key);
   if(!motions) {
-    motionKeys.set(e.target, key);
+    motionKeys.set(target, key);
     moving.set(key, motions = new Map());
   }
 
@@ -59,7 +60,16 @@ const onMotionStart = (e: TransitionEvent | AnimationEvent) => {
 };
 
 const onMotionEnd = (e: TransitionEvent | AnimationEvent) => {
-  const key = motionKeys.get(e.target);
+  const target = e.target;
+  if(!target) {
+    return;
+  }
+
+  const key = motionKeys.get(target);
+  if(!key) {
+    return;
+  }
+
   const motions = moving.get(key);
   if(!motions?.delete(getMotionName(e))) {
     return;

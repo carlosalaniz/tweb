@@ -24,9 +24,9 @@ export default async function wrapEmojiStatus({
   const container = document.createElement('span');
   container.classList.add('emoji-status');
   const result = await rootScope.managers.acknowledged.appEmojiManager.getCustomEmojiDocument(emojiStatus.document_id);
-  const wrap = async(doc: Document.document) => {
+  const wrap = async(doc: Document.document | undefined) => {
     // * the server may not know the emoji
-    if(!doc || !middleware()) return;
+    if(!doc || (middleware && !middleware())) return;
     const loadPromises: Promise<any>[] = [];
 
     markTextColorEmoji(container, doc);
@@ -51,7 +51,7 @@ export default async function wrapEmojiStatus({
     // * holds that promise, so a middleware dying mid-load would leave it unhandled.
     render?.catch(ignoreCancelled);
 
-    if(!middleware()) return;
+    if(middleware && !middleware()) return;
     // * an already downloaded static custom emoji puts that same load into loadPromises, so
     // * the cancellation reaches this await too, and out through a `wrap` nobody catches
     await Promise.all(loadPromises).catch(ignoreCancelled);
@@ -66,7 +66,7 @@ export default async function wrapEmojiStatus({
     container.style.setProperty('--sparkles-color', rgbIntToHex(emojiStatus.center_color));
   }
 
-  if(!middleware()) {
+  if(middleware && !middleware()) {
     return container;
   }
 

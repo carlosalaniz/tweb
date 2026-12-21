@@ -121,10 +121,10 @@ describe('selector dialog readiness', () => {
     await vi.waitFor(() => expect(mocks.addDialogNew.mock.results[0].value.dom.lastMessageSpan.textContent).toBe('Custom subtitle'));
     expect(finished).toBe(false);
     expect(selector.list.childElementCount).toBe(0);
-    titles.get(peerId(1)).resolve();
+    titles.get(peerId(1))!.resolve();
     await Promise.resolve();
     expect(selector.list.childElementCount).toBe(0);
-    avatars.get(peerId(1)).resolve();
+    avatars.get(peerId(1))!.resolve();
     await rendering;
     expect(selector.list.textContent).toBe('TitleAvatarCustom subtitle');
   });
@@ -134,12 +134,12 @@ describe('selector dialog readiness', () => {
     existing.dataset.peerId = '9';
     selector.list.append(existing);
     const rendering = render([peerId(1), peerId(2)], append);
-    titles.get(peerId(2)).resolve();
-    avatars.get(peerId(2)).resolve();
+    titles.get(peerId(2))!.resolve();
+    avatars.get(peerId(2))!.resolve();
     await Promise.resolve();
     expect(selector.list.children).toHaveLength(1);
-    titles.get(peerId(1)).resolve();
-    avatars.get(peerId(1)).resolve();
+    titles.get(peerId(1))!.resolve();
+    avatars.get(peerId(1))!.resolve();
     await rendering;
     expect([...selector.list.children].map((element) => (element as HTMLElement).dataset.peerId))
     .toEqual(append ? ['9', '1', '2'] : ['2', '1', '9']);
@@ -158,8 +158,8 @@ describe('selector dialog readiness', () => {
       processElementAfter
     });
     const rendering = render([peerId(1)]);
-    titles.get(peerId(1)).resolve();
-    avatars.get(peerId(1)).resolve();
+    titles.get(peerId(1))!.resolve();
+    avatars.get(peerId(1))!.resolve();
     if(stage === 'customization') await vi.waitFor(() => expect(processElementAfter).toHaveBeenCalled());
     expect(selector.list.children).toHaveLength(0);
     ready.resolve();
@@ -170,11 +170,11 @@ describe('selector dialog readiness', () => {
   it.each([true, false])('preserves insertion order across concurrent batches when append is %s', async(append) => {
     const first = render([peerId(1)], append);
     const second = render([peerId(2)], append);
-    titles.get(peerId(2)).resolve();
-    avatars.get(peerId(2)).resolve();
+    titles.get(peerId(2))!.resolve();
+    avatars.get(peerId(2))!.resolve();
     await second;
-    titles.get(peerId(1)).resolve();
-    avatars.get(peerId(1)).resolve();
+    titles.get(peerId(1))!.resolve();
+    avatars.get(peerId(1))!.resolve();
     await first;
     expect([...selector.list.children].map((element) => (element as HTMLElement).dataset.peerId))
     .toEqual(append ? ['1', '2'] : ['2', '1']);
@@ -215,8 +215,8 @@ describe('selector dialog readiness', () => {
     const rendering = render([peerId(1), peerId(2)]);
     Object.assign(selector, {promise: rendering});
     selector.deletePeerId(peerId(1));
-    titles.get(peerId(2)).resolve();
-    avatars.get(peerId(2)).resolve();
+    titles.get(peerId(2))!.resolve();
+    avatars.get(peerId(2))!.resolve();
     await rendering;
     expect([...selector.list.children].map((element) => (element as HTMLElement).dataset.peerId)).toEqual(['2']);
     expect((selector as any).pendingLists.size).toBe(0);
@@ -250,10 +250,10 @@ describe('selector dialog readiness', () => {
     expect(rowAlive()).toBe(false);
   });
   it('titles each source\'s rows once, and puts a member joining first under the members\' title', async() => {
-    const renderStage = (ids: PeerId[], append: boolean, stage: string): Promise<void> => (selector as any).renderResults(ids, append, stage);
+    const renderStage = (ids: PeerId[], append: boolean | undefined, stage: string): Promise<void> => (selector as any).renderResults(ids, append, stage);
     const ready = (ids: number[]) => ids.forEach((id) => {
-      titles.get(peerId(id)).resolve();
-      avatars.get(peerId(id)).resolve();
+      titles.get(peerId(id))!.resolve();
+      avatars.get(peerId(id))!.resolve();
     });
     Object.assign(selector, {
       query: '',
@@ -343,7 +343,7 @@ describe('selector channel members paging', () => {
           await selector.getMoreChannelParticipants();
         }
       },
-      rows: () => Array.from(list.children, (row) => (row as HTMLElement).dataset.peerId.toPeerId()),
+      rows: () => Array.from(list.children, (row) => (row as HTMLElement).dataset.peerId!.toPeerId()),
       offsets: (): number[] => selector.managers.appProfileManager.getParticipants.mock.calls.map(([{offset}]: any) => offset),
       leave: (peerId: PeerId) => {
         members.splice(members.indexOf(peerId), 1);

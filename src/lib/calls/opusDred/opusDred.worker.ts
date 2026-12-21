@@ -63,7 +63,7 @@ self.addEventListener('message', (event: MessageEvent<OpusDredWorkerRequest>) =>
 
   transformer.readable.pipeThrough(new TransformStream({
     transform(frame: EncodedAudioFrame, controller) {
-      let packet: Uint8Array;
+      let packet: Uint8Array | undefined;
       try {
         packet = transform(frame);
       } catch{

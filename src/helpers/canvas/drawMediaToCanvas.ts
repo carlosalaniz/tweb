@@ -21,8 +21,13 @@ export default function drawMediaToCanvas(media: DrawableMedia) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if(!ctx) {
+    return;
+  }
+
   try {
-    canvas.getContext('2d').drawImage(media, 0, 0);
+    ctx.drawImage(media, 0, 0);
   } catch{
     return;
   }

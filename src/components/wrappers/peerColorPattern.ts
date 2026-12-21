@@ -60,7 +60,7 @@ export default function wrapPeerColorPattern(options: WrapPeerColorPatternOption
       if(mask) return mask;
       return wrapEmojiPattern({
         docId,
-        middleware,
+        middleware: middleware!,
         positions: rtl ? PEER_COLOR_PATTERN_POSITIONS_RTL : PEER_COLOR_PATTERN_POSITIONS,
         canvasWidth: PEER_COLOR_PATTERN_CANVAS_WIDTH,
         canvasHeight: PEER_COLOR_PATTERN_CANVAS_HEIGHT,

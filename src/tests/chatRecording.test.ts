@@ -167,7 +167,7 @@ describe('ChatRecording voice preview playback', () => {
 
   it('keeps a preview playing when the one it replaced rejects its play()', async() => {
     const recording = await setup();
-    let rejectOld: (reason: unknown) => void;
+    let rejectOld!: (reason: unknown) => void;
     playBehavior.push(() => new Promise((_, reject) => rejectOld = reject));
     const first = recording.startPlaybackFromSnapshot();
     decodes[0].resolve({blob: new Blob()});
@@ -197,7 +197,7 @@ describe('ChatRecording round video', () => {
     const recorder = videoRecorders[0];
     expect(recorder).toBeTruthy();
 
-    let cameraReady: () => void;
+    let cameraReady!: () => void;
     recorder.start.mockImplementation(() => new Promise<void>((resolve) => cameraReady = resolve));
 
     recorder.onstop();

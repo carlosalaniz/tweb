@@ -26,7 +26,7 @@ export function fixMediaLineType(mediaType: WebRTCLineType) {
   return mediaType === 'screencast' ? 'video' : mediaType;
 }
 
-export function performCandidate(c: GroupCallConnectionTransport['candidates'][0]) {
+export function performCandidate(c: NonNullable<GroupCallConnectionTransport['candidates']>[0]) {
   const arr: string[] = [];
   arr.push('a=candidate:');
   arr.push(`${c.foundation} ${c.component} ${c.protocol.toUpperCase()} ${c.priority} ${c.ip} ${c.port} typ ${c.type}`);
@@ -49,7 +49,7 @@ export function generateMediaFirstLine(mediaType: WebRTCLineType, port = WEBRTC_
 type ConferenceData = UpdateGroupCallConnectionData | LocalConferenceDescription;
 
 export class SDPBuilder extends StringFromLineBuilder {
-  public addCandidate(c: GroupCallConnectionTransport['candidates'][0]) {
+  public addCandidate(c: NonNullable<GroupCallConnectionTransport['candidates']>[0]) {
     return this.add(performCandidate(c));
   }
 
@@ -147,7 +147,11 @@ export class SDPBuilder extends StringFromLineBuilder {
       );
     }
 
-    const payloadTypes = !isApplication ? codec['payload-types'] : [{id: 5000} as PayloadType];
+    if(!isApplication && !codec) {
+      throw new Error(`Missing codec for ${type}`);
+    }
+
+    const payloadTypes = codec ? codec['payload-types'] : [{id: 5000} as PayloadType];
     const ids = payloadTypes.map((type) => type.id);
     add(
       generateMediaFirstLine(type, port, ids),
@@ -170,7 +174,7 @@ export class SDPBuilder extends StringFromLineBuilder {
 
     this.addTransport(transport);
 
-    if(!isApplication) {
+    if(codec) {
       const hdrexts = codec['rtp-hdrexts'];
       if(hdrexts?.length) {
         hdrexts.forEach((hdrext) => {
@@ -412,7 +416,7 @@ export class SDPBuilder extends StringFromLineBuilder {
       const kindPayloadTypes = section.kind === 'audio' ? audioPayloadTypes : videoPayloadTypes;
       // The peer's answer lists codecs for our outgoing streams. Its established outgoing stream keeps the codecs from its earlier offer.
       const streamPayloadTypes = (shouldKeepRemoteSection ?
-        getEstablishedRemotePayloadTypes?.(section.mid) :
+        (section.mid !== undefined ? getEstablishedRemotePayloadTypes?.(section.mid) : undefined) :
         entry.payloadTypes) ?? kindPayloadTypes;
       // A stream that comes into a section in an offer, taking over another's (a screen shared instead of the camera)
       // or one no stream is in any more (the camera was turned off), comes in the numbers of its own section on the
@@ -469,7 +473,7 @@ export class SDPBuilder extends StringFromLineBuilder {
       addMedia(mediaEntry, payloadTypes, extensions, section.kind, shouldRejectRemoved, direction);
     };
 
-    const rawBundledMids = (sectionOrder?.map(getBundledOrderedMid).filter(Boolean) || [
+    const rawBundledMids = (sectionOrder?.map(getBundledOrderedMid).filter((mid): mid is string => Boolean(mid)) || [
       ...entries.filter((entry) => !entry.isRemoved).map((entry) => entry.mid),
       mids.data
     ]).concat(isAnswer ? [] : entries.filter((entry) => {

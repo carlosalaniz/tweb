@@ -29,7 +29,7 @@ interface SortedParticipant extends SortedElementBase<PeerId> {
   status?: GroupCallParticipantStatusElement,
   blobs?: GroupCallAvatarBlobs,
   pending?: {
-    icon: HTMLElement,
+    icon?: HTMLElement,
     status: HTMLElement,
     shown?: boolean
   }
@@ -61,7 +61,7 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
           return row ? getPendingInviteSortIndex(row.order) : element.index;
         }
 
-        return (await this.getParticipant(element.id)).date;
+        return (await this.getParticipant(element.id))?.date ?? element.index;
       },
       onDelete: (element) => {
         this.glide.mutate(() => element.dom.listEl.remove());
@@ -76,15 +76,15 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
         const generation = this.generation;
         try {
           const participant = await this.getParticipant(element.id);
-          if(this.destroyed || this.generation !== generation || this.get(element.id) !== element) return;
+          if(!participant || this.destroyed || this.generation !== generation || this.get(element.id) !== element) return;
 
           const speaking = this.instance.isSpeaking(element.id);
           const state = getGroupCallParticipantMutedState(participant, speaking);
           const withAccess = this.instance.isMemberWithAccess(element.id);
 
           element.dom.listEl.classList.toggle('is-with-access', withAccess);
-          element.mutedIcon.setState(state);
-          element.status.setState(state, participant, withAccess);
+          element.mutedIcon?.setState(state);
+          element.status?.setState(state, participant, withAccess);
           this.updateBlobs(element, speaking, state);
         } catch(err) {
           if(!this.destroyed && this.generation === generation && this.get(element.id) === element) {
@@ -212,8 +212,8 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
 
   private updatePendingRow(element: SortedParticipant) {
     const row = this.pendingInvites.get(element.id);
-    if(!row || this.destroyed) return;
     const {pending} = element;
+    if(!row || !pending || this.destroyed) return;
     const {calling} = row.invite;
     if(pending.shown === calling) return;
     pending.shown = calling;
@@ -254,10 +254,18 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
         return;
       }
 
-      const avatar = element.dom.avatarEl.node;
+      const avatarSize = DIALOG_AVATAR_SIZES[this.avatarSize];
+      if(!avatarSize) {
+        return;
+      }
+
+      const avatar = element.dom.avatarEl?.node;
+      if(!avatar) {
+        return;
+      }
       const created = blobs = element.blobs = new GroupCallAvatarBlobs({
         avatar,
-        radius: DIALOG_AVATAR_SIZES[this.avatarSize] / 2,
+        radius: avatarSize / 2,
         readLevel: () => this.instance.getAudioLevel(element.id),
         onGone: () => {
           if(element.blobs === created) {

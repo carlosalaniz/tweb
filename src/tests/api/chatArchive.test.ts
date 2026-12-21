@@ -156,7 +156,7 @@ function logApiCalls() {
 }
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function readJson<T>(path: string): T {
+function readJson<T>(path: string): T | undefined {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
 }
 
@@ -165,7 +165,7 @@ function readMetas() {
   return readdirSync(ROOT, {withFileTypes: true})
   .filter((entry) => entry.isDirectory())
   .map((entry) => readJson<Meta>(join(ROOT, entry.name, 'meta.json')))
-  .filter(Boolean);
+  .filter((meta): meta is Meta => Boolean(meta));
 }
 
 function peerKeys(spec: PeerSpec) {
@@ -197,7 +197,7 @@ function targetFromPeer(peer: Peer, users: User[] = [], chats: Chat[] = []): Tar
       accessHash: String(user.access_hash),
       inputPeer: user.pFlags.self ?
         {_: 'inputPeerSelf'} :
-        {_: 'inputPeerUser', user_id: user.id, access_hash: user.access_hash}
+        {_: 'inputPeerUser', user_id: user.id, access_hash: user.access_hash ?? 0}
     };
   }
 
@@ -225,7 +225,7 @@ function targetFromPeer(peer: Peer, users: User[] = [], chats: Chat[] = []): Tar
       username: chat.username || chat.usernames?.find((username) => username.pFlags.active)?.username,
       ids: {tweb: '-' + chat.id, botApi: '-100' + chat.id},
       accessHash: String(chat.access_hash),
-      inputPeer: {_: 'inputPeerChannel', channel_id: chat.id, access_hash: chat.access_hash}
+      inputPeer: {_: 'inputPeerChannel', channel_id: chat.id, access_hash: chat.access_hash ?? 0}
     };
   }
 
@@ -237,8 +237,8 @@ describeOrSkip('tg chat archive', () => {
   let seed: AccountSeed, seedFile: string;
 
   beforeAll(async() => {
-    const remembered = process.env.TG_ARCHIVE_SEED_EXPLICIT === '1' ? undefined : archivedSeed(parsePeerSpec(PEER));
-    seedFile = remembered || resolvePath(seedPath);
+    const remembered = process.env.TG_ARCHIVE_SEED_EXPLICIT === '1' ? undefined : archivedSeed(parsePeerSpec(PEER!));
+    seedFile = remembered || resolvePath(seedPath!);
     if(remembered) log(`reading with the session this chat was archived with: ${remembered}`);
     seed = JSON.parse(readFileSync(seedFile, 'utf8'));
     // before the managers boot: they fire their startup requests right away
@@ -255,20 +255,20 @@ describeOrSkip('tg chat archive', () => {
 
   const invoke: typeof client.apiManager.invokeApi = (...args) => client.apiManager.invokeApi(...args);
 
-  function cachedTarget(keys: string[]): Target {
+  function cachedTarget(keys: string[]): Target | undefined {
     for(const key of keys) {
       const meta = readJson<Meta>(join(ROOT, key, 'meta.json'));
       if(!meta || meta.accountUserId !== seed.userId) continue;
       const id = key.replace(/^\D+/, '');
       const inputPeer: InputPeer = meta.type === 'saved' ? {_: 'inputPeerSelf'} :
-        key.startsWith('user') ? {_: 'inputPeerUser', user_id: +id, access_hash: meta.accessHash} :
+        key.startsWith('user') ? {_: 'inputPeerUser', user_id: +id, access_hash: meta.accessHash ?? 0} :
         key.startsWith('chat') ? {_: 'inputPeerChat', chat_id: +id} :
-        {_: 'inputPeerChannel', channel_id: +id, access_hash: meta.accessHash};
+        {_: 'inputPeerChannel', channel_id: +id, access_hash: meta.accessHash ?? 0};
       return {...meta, inputPeer};
     }
   }
 
-  async function findInDialogs(matches: (peer: Peer) => boolean): Promise<Target> {
+  async function findInDialogs(matches: (peer: Peer) => boolean): Promise<Target | undefined> {
     for(const folderId of [0, 1]) {
       let offsetDate = 0, offsetId = 0, offsetPeer: InputPeer = {_: 'inputPeerEmpty'}, scanned = 0;
       for(;;) {
@@ -319,7 +319,7 @@ describeOrSkip('tg chat archive', () => {
     if(spec.kind === 'chatOrChannel') {
       const result = await invoke('messages.getChats', {id: [+spec.id]}).catch((): undefined => undefined);
       const chat = result?.chats.find((chat) => chat._ === 'chat' && String(chat.id) === spec.id);
-      if(chat) return targetFromPeer({_: 'peerChat', chat_id: chat.id}, [], result.chats);
+      if(chat && result) return targetFromPeer({_: 'peerChat', chat_id: chat.id}, [], result.chats);
     }
 
     log('not archived before — looking the peer up in the dialog list…');
@@ -332,7 +332,7 @@ describeOrSkip('tg chat archive', () => {
   }
 
   test('archive', async() => {
-    const target = await resolve(parsePeerSpec(PEER));
+    const target = await resolve(parsePeerSpec(PEER!));
     const [selfUser] = await invoke('users.getUsers', {id: [{_: 'inputUserSelf'}]});
     const selfRef = {key: 'user' + selfUser.id, name: selfUser._ === 'user' ? userName(selfUser) : 'me'};
     const {flattenRichMessageContent} = await import('@lib/richMessage');
@@ -346,10 +346,10 @@ describeOrSkip('tg chat archive', () => {
     };
     ctx.peers.set(target.key, ctx.chat);
 
-    let serverCount: number;
+    let serverCount: number | undefined;
     // whether the chat restricts saving content (then none of its files are downloaded); while it is unknown there is
     // no file work at all, so the stored links stay as they are
-    let noForwards: boolean = target.inputPeer._ === 'inputPeerSelf' ? false : undefined;
+    let noForwards: boolean | undefined = target.inputPeer._ === 'inputPeerSelf' ? false : undefined;
     const takeProtection = (chats: Chat[]) => {
       const chat = chats.find((chat): chat is Chat.chat | Chat.channel => {
         return (chat._ === 'chat' || chat._ === 'channel') && (chat._ === 'chat' ? 'chat' : 'channel') + chat.id === target.key;
@@ -476,7 +476,7 @@ describeOrSkip('tg chat archive', () => {
     /** Whether the message holds all of its rich message now: not when the rest did not come, or came from a later edit. */
     const completeRichMessage = async(message: Message.message) => {
       let reason = 'edited meanwhile';
-      const result: MessagesMessages = await invoke('messages.getRichMessage', {peer: target.inputPeer, id: message.id}, retryForAMinute()).catch((error: ApiError): undefined => {
+      const result: MessagesMessages | undefined = await invoke('messages.getRichMessage', {peer: target.inputPeer, id: message.id}, retryForAMinute()).catch((error: ApiError): undefined => {
         reason = error.type;
         return undefined;
       });
@@ -525,8 +525,9 @@ describeOrSkip('tg chat archive', () => {
             refreshed = true;
             const fresh = await fetchMessage(messageId);
             const key = getFileNameByLocation(file.location);
-            file = fresh && mediaFiles(fresh, noForwards).find((item) => getFileNameByLocation(item.location) === key);
-            if(!file) throw error;
+            const refreshedFile = fresh && mediaFiles(fresh, noForwards).find((item) => getFileNameByLocation(item.location) === key);
+            if(!refreshedFile) throw error;
+            file = refreshedFile;
             continue;
           }
 
@@ -561,7 +562,7 @@ describeOrSkip('tg chat archive', () => {
           continue;
         }
 
-        if(file.size > MEDIA_MAX) {
+        if(file.size && file.size > MEDIA_MAX) {
           files.tooLarge.push(`#${message.id} ${file.name} (${Math.round(file.size / MB)} MB)`);
           continue;
         }
@@ -636,7 +637,7 @@ describeOrSkip('tg chat archive', () => {
       log(`first sync — reading up to ${MAX} messages${since ? ` since ${since}` : ''}`);
       read = (await backfill(0, MAX)).fetched;
     } else {
-      const oldMaxId = meta.maxId;
+      const oldMaxId = meta.maxId!;
       const top = await walk(0, FULL ? MAX : Infinity, FULL ? undefined : (lowest, fetched) => lowest <= oldMaxId && fetched >= TAIL);
       read = top.fetched;
       if(top.reachedStart) {
@@ -660,7 +661,7 @@ describeOrSkip('tg chat archive', () => {
 
       if(!meta.complete) {
         log(`backfilling older history from #${meta.minId}`);
-        read += (await backfill(meta.minId, MAX)).fetched;
+        read += (await backfill(meta.minId ?? 0, MAX)).fetched;
       }
     }
 
@@ -692,7 +693,7 @@ describeOrSkip('tg chat archive', () => {
 function writeIndex() {
   const metas = readMetas().sort((a, b) => (b.syncedAt || '').localeCompare(a.syncedAt || ''));
 
-  const day = (iso: string) => iso?.slice(0, 10) ?? '—';
+  const day = (iso?: string) => iso?.slice(0, 10) ?? '—';
   const rows = metas.map((meta) => [
     meta.title.replace(/\|/g, '\\|') + (meta.username ? ` (@${meta.username})` : ''),
     meta.type,

@@ -48,13 +48,13 @@ export default class TSwitchers {
       if(!this.isTouch) {
         $div.addEventListener('mouseenter', () => {
           if(opts.state[`e_${ind}`]) {
-            opts.additional.onEnter(ind);
+            opts.additional.onEnter?.(ind);
           }
         });
 
         $div.addEventListener('mouseleave', () => {
           if(opts.state[`e_${ind}`]) {
-            opts.additional.onLeave(ind);
+            opts.additional.onLeave?.(ind);
           }
         });
       }
@@ -78,10 +78,10 @@ export default class TSwitchers {
         }
 
         if(!this.isTouch) {
-          isActive ? opts.additional.onLeave(ind) : opts.additional.onEnter(ind);
+          isActive ? opts.additional.onLeave?.(ind) : opts.additional.onEnter?.(ind);
         }
 
-        opts.additional.onClick(!isActive, ind);
+        opts.additional.onClick?.(!isActive, ind);
       });
 
       let dx: number, dy: number;
@@ -98,9 +98,9 @@ export default class TSwitchers {
           longTapTimer = setTimeout(() => {
             this.preventClick = true;
             if(!this.isTouch) {
-              opts.additional.onEnter(ind);
+              opts.additional.onEnter?.(ind);
             }
-            opts.additional.onLongTap(ind);
+            opts.additional.onLongTap?.(ind);
           }, 500);
         },
         onDragMove: (params) => {

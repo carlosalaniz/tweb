@@ -31,7 +31,7 @@ vi.mock('@components/chat/bubbles/richMessage', () => ({
       return block && 'text' in block && block.text._ === 'textPlain' ? block.text.text : '';
     };
     const leaf = props.revealCoordinator?.registerLeaf();
-    let element: HTMLElement;
+    let element!: HTMLElement;
     if(leaf) {
       createEffect(() => leaf.update({
         _: 'textWithEntities',
@@ -321,7 +321,7 @@ describe('createSolidMessageBody', () => {
   });
 
   test('starts rich-only translation while finalizing and commits it only after rich catch-up', async() => {
-    let resolveResult: (value: RichMessage) => void;
+    let resolveResult!: (value: RichMessage) => void;
     const result = new Promise<RichMessage>((resolve) => {resolveResult = resolve;});
     translationMocks.translateRichMessage.mockResolvedValue({cached: false, result});
     translationMocks.processMessageForTranslation.mockResolvedValue(undefined);
@@ -488,12 +488,12 @@ describe('createSolidMessageBody', () => {
       {translation: {enabled: true, onCommit: (commit) => commits.push(commit)}}
     );
     await vi.waitFor(() => expect(commits).toHaveLength(1));
-    batch(commits.shift());
+    batch(commits.shift()!);
     expect(host.textContent).toBe('translated content');
 
     setTranslationEnabled(false);
     expect(commits).toHaveLength(1);
-    const staleCommit = commits.shift();
+    const staleCommit = commits.shift()!;
     setTranslationEnabled(true);
     await vi.waitFor(() => expect(commits).toHaveLength(2));
     batch(() => commits.splice(0).forEach((commit) => commit()));
@@ -589,8 +589,8 @@ describe('createSolidMessageBody', () => {
   });
 
   test('ignores a rich translation that resolves after a newer source revision', async() => {
-    let resolveFirst: (value: RichMessage) => void;
-    let resolveSecond: (value: RichMessage) => void;
+    let resolveFirst!: (value: RichMessage) => void;
+    let resolveSecond!: (value: RichMessage) => void;
     const firstResult = new Promise<RichMessage>((resolve) => {resolveFirst = resolve;});
     const secondResult = new Promise<RichMessage>((resolve) => {resolveSecond = resolve;});
     translationMocks.translateRichMessage

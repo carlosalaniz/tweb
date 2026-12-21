@@ -21,7 +21,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import type {WalletRates} from '@appManagers/appWalletManager';
 import styles from '@components/wallet/wallet.module.scss';
 
-function currencyName(code: string, names: Intl.DisplayNames) {
+function currencyName(code: string, names: Intl.DisplayNames | undefined) {
   try {
     const name = names?.of(code);
     if(name && name.toUpperCase() !== code) return name;
@@ -33,15 +33,15 @@ export default function WalletCurrencyScreen() {
   const wallet = useWallet();
   const store = wallet.store;
 
-  let names: Intl.DisplayNames;
+  let names: Intl.DisplayNames | undefined;
   try {
     names = new Intl.DisplayNames([I18n.getLastAppliedLangCode() || 'en', 'en'], {type: 'currency'});
   } catch(err) {}
 
-  let selector: AppSelectPeers;
+  let selector!: AppSelectPeers;
   const options = Promise.all([
-    rootScope.managers.appWalletManager.getRates().catch((): WalletRates => undefined),
-    Promise.resolve(apiManagerProxy.getAppConfig()).catch((): MTAppConfig => undefined)
+    rootScope.managers.appWalletManager.getRates().catch((): WalletRates | undefined => undefined),
+    Promise.resolve(apiManagerProxy.getAppConfig()).catch((): MTAppConfig | undefined => undefined)
   ]).then(([rates, appConfig]): WalletPickerOptions => {
     const available = Object.keys(rates?.rates || {USD: 1}).filter((code) => Currencies[code]);
     const hints = getWalletCurrencyHints(available, store.currency(), undefined, appConfig?.phone_country_iso2);

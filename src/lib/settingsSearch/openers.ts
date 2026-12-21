@@ -61,23 +61,25 @@ const [conditionsVersion, setConditionsVersion] = createRoot(() => createSignal(
 const bumpConditions = () => setConditionsVersion((value) => value + 1);
 
 function loadCondition(sectionId: string) {
-  let condition = conditions.get(sectionId);
-  if(!condition) {
-    const promise = CONDITIONAL_SECTIONS[sectionId]()
-    .catch((): SectionCondition => ({predicate: () => false}))
-    .then(({predicate, onChange}) => {
-      condition.predicate = predicate;
-      onChange?.(bumpConditions);
-      bumpConditions();
-      return predicate;
-    });
-    conditions.set(sectionId, condition = {promise});
+  const existing = conditions.get(sectionId);
+  if(existing) {
+    return existing;
   }
 
+  const promise = CONDITIONAL_SECTIONS[sectionId]()
+  .catch((): SectionCondition => ({predicate: () => false}))
+  .then(({predicate, onChange}) => {
+    condition.predicate = predicate;
+    onChange?.(bumpConditions);
+    bumpConditions();
+    return predicate;
+  });
+  const condition: {predicate?: () => boolean, promise: Promise<() => boolean>} = {promise};
+  conditions.set(sectionId, condition);
   return condition;
 }
 
-let allConditions: Promise<void>;
+let allConditions: Promise<void> | undefined;
 export function loadSectionConditions() {
   return allConditions ??= Promise.all(Object.keys(CONDITIONAL_SECTIONS).map((sectionId) => loadCondition(sectionId).promise)).then(noop);
 }
@@ -93,13 +95,14 @@ async function whenSectionAvailable(sectionId: string) {
   return (await loadCondition(sectionId).promise)();
 }
 
-type SectionOpener = (slider: SidebarSlider, middleware?: Middleware) => Promise<SliderSuperTab> | SliderSuperTab;
+type SectionOpener = (slider: SidebarSlider, middleware?: Middleware) => Promise<SliderSuperTab | undefined> | SliderSuperTab | undefined;
 
 const getConstructor = (sectionId: string) => {
   return (hotReloadGuard.tabs as any)[sectionId] as SliderSuperTabConstructable & {getInitArgs?: (...args: any[]) => any};
 };
 
-const findCopyUnder = (slider: SidebarSlider, ctor: SliderSuperTabConstructable, fromTab: SliderSuperTab) => {
+const findCopyUnder = (slider: SidebarSlider, ctor: SliderSuperTabConstructable, fromTab: SliderSuperTab | undefined) => {
+  if(!fromTab) return;
   const history = slider.getHistory();
   const fromIndex = history.indexOf(fromTab);
   if(fromIndex === -1) return;
@@ -113,7 +116,7 @@ const findCopyUnder = (slider: SidebarSlider, ctor: SliderSuperTabConstructable,
 const openTab = async(
   slider: SidebarSlider,
   ctor: SliderSuperTabConstructable,
-  middleware: Middleware,
+  middleware: Middleware | undefined,
   ...args: any[]
 ) => {
   if(middleware && !middleware()) {
@@ -130,7 +133,7 @@ const openTab = async(
 const openGuardedTab = async(
   slider: SidebarSlider,
   ctor: SliderSuperTabConstructable,
-  middleware: Middleware,
+  middleware: Middleware | undefined,
   args: any[]
 ) => {
   const tab = slider.createTab(ctor);
@@ -139,13 +142,13 @@ const openGuardedTab = async(
   return middleware && !middleware() ? undefined : tab;
 };
 
-const replacing: WeakMap<SliderSuperTab, Promise<SliderSuperTab>> = new WeakMap();
+const replacing: WeakMap<SliderSuperTab, Promise<SliderSuperTab | undefined>> = new WeakMap();
 
 const replaceCopyUnder = (
   slider: SidebarSlider,
   ctor: SliderSuperTabConstructable,
   under: SliderSuperTab,
-  middleware: Middleware
+  middleware?: Middleware
 ) => {
   const pending = replacing.get(under);
   if(pending) return pending;
@@ -171,7 +174,7 @@ const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
     const authorizations = await managers.appAccountManager.getAuthorizations();
 
     // The bot row is optional. Its lookup must not keep the sessions list closed.
-    let connectedBot: ConnectedBot.connectedBot;
+    let connectedBot: ConnectedBot.connectedBot | undefined;
     try {
       connectedBot = await managers.appBusinessManager.getConnectedBot();
     } catch{}
@@ -187,7 +190,7 @@ const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
     return openTab(slider, hotReloadGuard.tabs.AppBlockedUsersTab, middleware, {peerIds});
   },
   AppChatAutomationTab: async(slider, middleware) => {
-    let connectedBot: ConnectedBot.connectedBot;
+    let connectedBot: ConnectedBot.connectedBot | undefined;
     try {
       connectedBot = await rootScope.managers.appBusinessManager.getConnectedBot();
     } catch{}
@@ -227,9 +230,9 @@ const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
 export async function openSectionTab(
   sectionId: string,
   slider: SidebarSlider,
-  fromTab: SliderSuperTab,
+  fromTab?: SliderSuperTab,
   middleware?: Middleware
-): Promise<SliderSuperTab> {
+): Promise<SliderSuperTab | undefined> {
   if(!(await whenSectionAvailable(sectionId)) || (middleware && !middleware())) {
     return;
   }

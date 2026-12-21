@@ -30,7 +30,7 @@ export function createSubtitleCaption(layer: HTMLElement, signal: AbortSignal) {
       layer.style.setProperty('--subtitle-y', `${bottom / box.height * 100}cqh`);
     };
   };
-  let drag: (event: PointerEvent) => void;
+  let drag: ((event: PointerEvent) => void) | undefined;
   caption.addEventListener('pointerdown', (event) => {
     if(!event.isPrimary || event.button) return;
     const move = begin(12);

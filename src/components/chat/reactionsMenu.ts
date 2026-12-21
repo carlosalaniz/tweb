@@ -57,7 +57,7 @@ const SCALE_ON_HOVER = CAN_USE_TRANSFORM && false;
 type ChatReactionsMenuPlayers = {
   select?: LottiePlayer,
   appear?: LottiePlayer,
-  selectWrapper: HTMLElement,
+  selectWrapper?: HTMLElement,
   appearWrapper: HTMLElement,
   reaction: Reaction
 };
@@ -68,16 +68,16 @@ export class ChatReactionsMenu {
   private animationGroup: AnimationItemGroup;
   private middlewareHelper: ReturnType<typeof getMiddleware>;
   private managers: ReadingManagers;
-  private onFinish: (reaction?: Reaction | Promise<Reaction>) => void;
-  private onPick: (reaction: Reaction, source: HTMLElement) => void;
+  private onFinish: (reaction?: Reaction | Promise<Reaction | undefined>) => void;
+  private onPick?: (reaction: Reaction, source: HTMLElement) => void;
   private listenerSetter: ListenerSetter;
   private size: number;
   private openSide: 'top' | 'bottom';
   private getOpenPosition: (hasMenu: boolean) => DOMRectEditable;
-  private noMoreButton: boolean;
-  private isTags: boolean;
-  private isEffects: boolean;
-  private night: boolean;
+  private noMoreButton?: boolean;
+  private isTags?: boolean;
+  private isEffects?: boolean;
+  private night?: boolean;
   private reactions: Reaction[];
   private availableReactions: AvailableReaction[];
   private noPacks: boolean;
@@ -85,7 +85,7 @@ export class ChatReactionsMenu {
   public freeCustomEmoji: Set<DocId>;
   public inited: boolean;
   public rendered: Promise<unknown>;
-  private expanded: EmoticonsDropdown;
+  private expanded?: EmoticonsDropdown;
 
   constructor(options: {
     managers: ReadingManagers,
@@ -146,7 +146,7 @@ export class ChatReactionsMenu {
     this.middlewareHelper.get().onDestroy(attachPickerGrid(
       reactionsContainer,
       `.${REACTION_CLASS_NAME}`,
-      (element) => element.getAttribute('aria-label')
+      (element) => element.getAttribute('aria-label') || ''
     ));
 
     ['big'].forEach((type) => {
@@ -216,7 +216,7 @@ export class ChatReactionsMenu {
       this.freeCustomEmoji = new Set(
         this.availableReactions
         .map((availableReaction) => availableReaction.select_animation.id)
-        .concat(reactions.map((reaction) => this.reactionToDocId(reaction)))
+        .concat(this.reactionsToDocIds(reactions))
       );
     }
 
@@ -293,7 +293,7 @@ export class ChatReactionsMenu {
   }
 
   public async init(message?: Message.message | Message.messageService) {
-    let cached: boolean, renderPromise: Promise<() => void>;
+    let cached: boolean, renderPromise: Promise<(() => void) | undefined>;
     if(this.isEffects) {
       [cached, renderPromise] = await this.prepareEffects();
     } else {
@@ -343,12 +343,12 @@ export class ChatReactionsMenu {
   private reactionToDocId = (reaction: Reaction) => {
     return getReactionDocId(reaction, (emoticon) => {
       const availableReaction = this.availableReactions.find((_reaction) => _reaction.reaction === emoticon);
-      return availableReaction.select_animation.id;
+      return availableReaction?.select_animation.id;
     });
   };
 
   private reactionsToDocIds = (reactions: Reaction[]) => {
-    return reactions.map(this.reactionToDocId);
+    return reactions.map(this.reactionToDocId).filter((docId): docId is DocId => docId !== undefined);
   };
 
   private loadTags = () => {
@@ -386,7 +386,7 @@ export class ChatReactionsMenu {
       return filterUnique(recentDocIds);
     });
 
-    return [topReactionsSlicedPromise, recentReactionsPromise].filter(Boolean);
+    return recentReactionsPromise ? [topReactionsSlicedPromise, recentReactionsPromise] : [topReactionsSlicedPromise];
   };
 
   private onMoreClick = (e: MouseEvent) => {
@@ -403,14 +403,14 @@ export class ChatReactionsMenu {
       clearRecent: this.isTags || this.isEffects ? undefined : {
         titleLangKey: 'ClearRecentReactionsAlertTitle',
         descriptionLangKey: 'ClearRecentReactionsAlertMessage',
-        clear: (managers) => managers.appReactionsManager.clearRecentReactions().then(() => this.loadReactions()[1])
+        clear: (managers) => managers.appReactionsManager.clearRecentReactions().then(() => this.loadReactions()[1] ?? [])
       },
       additionalLocalStickerSet: this.isEffects ? async() => {
         const availableEffects = await this.managers.appReactionsManager.getAvailableEffects();
         return (await this.splitAvailableEffects(availableEffects)).localStickerSet;
       } : undefined,
       onClick: async(emoji) => {
-        let getStandardEmoticon: (docId: DocId) => string | undefined;
+        let getStandardEmoticon: ((docId: DocId) => string | undefined) | undefined;
         if(emoji.docId && emoji.emoji) {
           const availableReactions = await apiManagerProxy.getAvailableReactions();
           getStandardEmoticon = (docId) => availableReactions.find((_reaction) => _reaction.select_animation?.id === docId)?.reaction;
@@ -432,7 +432,9 @@ export class ChatReactionsMenu {
         const element = emoticonsDropdown.getElement();
         if(canShrink) {
           const container = element.querySelector<HTMLElement>('.emoticons-categories-container');
-          element.style.setProperty('--height', container.offsetHeight + 'px');
+          if(container) {
+            element.style.setProperty('--height', container.offsetHeight + 'px');
+          }
         }
       },
       searchFetcher: this.isEffects ? async(q) => {
@@ -486,7 +488,7 @@ export class ChatReactionsMenu {
       emoticonsDropdown.setTextColor('white');
     }
 
-    const deferred = deferredPromise<Reaction>();
+    const deferred = deferredPromise<Reaction | undefined>();
     this.expanded = emoticonsDropdown;
     this.onFinish(deferred);
     // * on its way out, however it goes: a pick destroys it before it is closed, and the trap, the pick
@@ -503,7 +505,7 @@ export class ChatReactionsMenu {
 
   private async splitAvailableEffects(
     availableEffects: AvailableEffect[]
-  ): Promise<Awaited<ReturnType<EmojiTab['searchFetcher']>>> {
+  ): Promise<Required<Awaited<ReturnType<NonNullable<EmojiTab['searchFetcher']>>>>> {
     const [stickers, customEmojis] = partition(availableEffects, (availableEffect) => !availableEffect.effect_animation_id);
     const docIds = stickers.map((availableEffect) => availableEffect.effect_sticker_id);
     const docs = await Promise.all(docIds.map((docId) => this.managers.appDocsManager.getDoc(docId)));
@@ -544,11 +546,10 @@ export class ChatReactionsMenu {
     scaleContainer.classList.add(REACTION_CLASS_NAME + '-scale');
 
     const appearWrapper = document.createElement('div');
-    let selectWrapper: HTMLElement;;
+    const selectWrapper = this.canUseAnimations() ? document.createElement('div') : undefined;
     appearWrapper.classList.add(REACTION_CLASS_NAME + '-appear');
 
-    if(this.canUseAnimations()) {
-      selectWrapper = document.createElement('div');
+    if(selectWrapper) {
       selectWrapper.classList.add(REACTION_CLASS_NAME + '-select', 'hide');
     }
 
@@ -565,7 +566,16 @@ export class ChatReactionsMenu {
     const size = REACTION_SIZE * hoverScale;
 
     const loadPromises: Promise<any>[] = [];
-    const options = {
+    const options: {
+      width: number,
+      height: number,
+      skipRatio: number,
+      needFadeIn?: boolean,
+      withThumb?: boolean,
+      group: AnimationItemGroup,
+      middleware: Middleware,
+      loadPromises?: Promise<any>[]
+    } = {
       width: size,
       height: size,
       skipRatio: 1,
@@ -576,13 +586,12 @@ export class ChatReactionsMenu {
       loadPromises
     };
 
-    const canUseAnimations = this.canUseAnimations();
     const isPaidReaction = reaction._ === 'reactionPaid';
 
     this.container.append(reactionDiv);
-    if(isPaidReaction && !canUseAnimations) {
+    if(isPaidReaction && !selectWrapper) {
       appearWrapper.append(StarsStar() as HTMLElement);
-    } else if(isPaidReaction && canUseAnimations) {
+    } else if(isPaidReaction && selectWrapper) {
       const promise = lottieLoader.loadAnimationAsAsset({
         container: appearWrapper,
         loop: false,
@@ -616,12 +625,16 @@ export class ChatReactionsMenu {
       });
 
       loadPromises.push(promise);
-    } else if(!canUseAnimations || !availableReaction) {
+    } else if(!selectWrapper || !availableReaction) {
       delete options.needFadeIn;
       delete options.withThumb;
 
       const wrap = () => {
-        if(doc?.stickerEmojiRaw) reactionDiv.setAttribute('aria-label', doc.stickerEmojiRaw);
+        if(!doc) {
+          return;
+        }
+
+        if(doc.stickerEmojiRaw) reactionDiv.setAttribute('aria-label', doc.stickerEmojiRaw);
         wrapSticker({
           doc,
           div: appearWrapper,
@@ -636,9 +649,11 @@ export class ChatReactionsMenu {
         const result = await this.managers.acknowledged.appEmojiManager.getCustomEmojiDocument((reaction as Reaction.reactionCustomEmoji).document_id);
         if(!this.isEffects && reaction._ === 'reactionCustomEmoji') {
           Promise.resolve(result.result).then((doc) => {
-            return doc?.stickerEmojiRaw && Promise.resolve(apiManagerProxy.getReaction(doc.stickerEmojiRaw)).then((availableReaction) => {
-              availableReaction && warmUpReactionEffect(availableReaction);
-            });
+            if(doc?.stickerEmojiRaw) {
+              return Promise.resolve(apiManagerProxy.getReaction(doc.stickerEmojiRaw)).then((availableReaction) => {
+                availableReaction && warmUpReactionEffect(availableReaction);
+              });
+            }
           }).catch(noop);
         }
 

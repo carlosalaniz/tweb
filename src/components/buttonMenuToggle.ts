@@ -160,7 +160,7 @@ export default function ButtonMenuToggle({
   const previousButtons = buttons.slice();
   const ownElements = new Map(buttons.filter((button) => button.element).map((button) => [button, button.element]));
 
-  let element: HTMLElement, closeTimeout: number, tempId = 0, shownButtons: ButtonMenuItemOptionsVerifiable[];
+  let element: HTMLElement | undefined, closeTimeout: number | undefined, tempId = 0, shownButtons: ButtonMenuItemOptionsVerifiable[] | undefined;
 
   const finishClose = () => {
     clearCloseTimeout();
@@ -172,7 +172,7 @@ export default function ButtonMenuToggle({
     });
     // Rebuild generated labels on the next open so they pick up the current language.
     canDeleteTextElementsOnClose.forEach((button) => delete button.textElement);
-    element.remove();
+    element?.remove();
   };
 
   ButtonMenuToggleHandler({
@@ -185,8 +185,9 @@ export default function ButtonMenuToggle({
       const filteredButtons = await filterButtonMenuItems(buttons);
       if(_tempId !== tempId) return;
       if(closeTimeout) {
-        const sameButtons = filteredButtons.length === shownButtons.length &&
-          filteredButtons.every((button, idx) => button === shownButtons[idx]);
+        const prevShown = shownButtons;
+        const sameButtons = !!prevShown && filteredButtons.length === prevShown.length &&
+          filteredButtons.every((button, idx) => button === prevShown[idx]);
         if(sameButtons && element?.isConnected) {
           clearCloseTimeout();
           return element;

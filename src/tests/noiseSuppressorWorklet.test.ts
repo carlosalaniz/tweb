@@ -160,7 +160,7 @@ describe('noise suppressor worklet', () => {
 
   it('stops processing on a stop command', () => {
     const {processor} = createProcessor();
-    processor.port.onmessage({data: {type: 'stop'}});
+    processor.port.onmessage!({data: {type: 'stop'}});
     expect(processor.process([[new Float32Array(QUANTUM)]], [[new Float32Array(QUANTUM)]])).toBe(false);
   });
 

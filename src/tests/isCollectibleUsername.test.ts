@@ -34,6 +34,6 @@ describe('isCollectibleUsername', () => {
   });
 
   test('no peer', () => {
-    expect(isCollectibleUsername(undefined, 'any')).toBe(false);
+    expect(isCollectibleUsername(undefined as unknown as User.user, 'any')).toBe(false);
   });
 });

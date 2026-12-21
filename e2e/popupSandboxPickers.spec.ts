@@ -114,9 +114,7 @@ test.describe('picker search', () => {
       window.pickerOldRows = [...document.querySelectorAll<HTMLElement>(rowsSelector)];
       const path = '/src/components/popupSandbox/environment.ts';
       const {getMockManagers} = await window.e2eImport(path);
-      let release: () => void;
-      const held = new Promise<void>((resolve) => release = resolve);
-      window.releasePickerSearch = release;
+      const held = new Promise<void>((resolve) => window.releasePickerSearch = resolve);
       getMockManagers().override({dialogsStorage: {
         getDialogs: () => held.then(() => ({dialogs: [] as any[], count: 0, isEnd: true}))
       }});
@@ -150,9 +148,9 @@ test.describe('picker search', () => {
 
     await page.locator('.popup-forward .input-search input').fill('a');
     await expect.poll(() => page.evaluate(() => {
-      const selector = document.querySelector('.popup-forward .selector.active');
-      const search = selector.querySelector('.selector-search-section-container').getBoundingClientRect();
-      const list = selector.querySelector('.selector-list-section-container').getBoundingClientRect();
+      const selector = document.querySelector('.popup-forward .selector.active')!;
+      const search = selector.querySelector('.selector-search-section-container')!.getBoundingClientRect();
+      const list = selector.querySelector('.selector-list-section-container')!.getBoundingClientRect();
       return Math.round(list.top - search.bottom);
     })).toBe(0);
   });
@@ -172,25 +170,25 @@ test.describe('delete megagroup messages', () => {
 
         const popup = page.locator(POPUP);
         const permissions = popup.locator(`${POPUP}-permissions`);
-        expect((await permissions.boundingBox()).height).toBe(0);
+        expect((await permissions.boundingBox())!.height).toBe(0);
         const ban = popup.locator('.row').filter({hasText: /^Ban Alice$/});
         await ban.click();
         const toggle = popup.locator(`${POPUP}-expand-row`);
         await toggle.scrollIntoViewIfNeeded();
-        const toggleBox = await toggle.boundingBox();
-        const scrollBox = await popup.locator('.popup-scrollable').boundingBox();
-        const buttonsBox = await popup.locator('.popup-buttons').boundingBox();
+        const toggleBox = (await toggle.boundingBox())!;
+        const scrollBox = (await popup.locator('.popup-scrollable').boundingBox())!;
+        const buttonsBox = (await popup.locator('.popup-buttons').boundingBox())!;
         expect(toggleBox.y).toBeGreaterThanOrEqual(scrollBox.y);
         expect(toggleBox.y + toggleBox.height).toBeLessThanOrEqual(scrollBox.y + scrollBox.height);
         expect(scrollBox.y + scrollBox.height).toBeLessThanOrEqual(buttonsBox.y);
 
         await toggle.click();
         await popupSettled(page, POPUP);
-        expect((await permissions.boundingBox()).height).toBeGreaterThan(0);
+        expect((await permissions.boundingBox())!.height).toBeGreaterThan(0);
         await toggle.scrollIntoViewIfNeeded();
         await toggle.click();
         await popupSettled(page, POPUP);
-        expect((await permissions.boundingBox()).height).toBe(0);
+        expect((await permissions.boundingBox())!.height).toBe(0);
         await page.keyboard.press('Escape');
         await expect(popup).toHaveCount(0);
       });

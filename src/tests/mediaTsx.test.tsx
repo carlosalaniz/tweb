@@ -69,6 +69,7 @@ describe('MediaTsx', () => {
     ), root);
     await pause(0);
     const container = root.firstElementChild;
+    if(!container) throw new Error('Expected rendered media container');
     expect([...container.classList]).toEqual(['media', 'frame', 'media-container', 'media-container-fitted']);
 
     setDoc({_: 'document', id: '1'});

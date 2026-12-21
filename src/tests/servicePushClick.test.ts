@@ -50,7 +50,7 @@ const APP_URL = 'https://web.telegram.org/k/';
 const tab = (pdf?: boolean) => ({focus: vi.fn(), url: APP_URL + (pdf ? '?pdf=1#token' : '')});
 
 const click = (data: any) => {
-  let handled: Promise<any>;
+  let handled!: Promise<any>;
   window.dispatchEvent(Object.assign(new Event('notificationclick'), {
     notification: {close: () => {}, data},
     action: '',
@@ -112,7 +112,7 @@ describe('a notification click', () => {
     (window as any).registration = {showNotification};
     (window as any).clients = {matchAll: async(): Promise<any[]> => []};
     await ping();
-    let handled: Promise<void>;
+    let handled!: Promise<void>;
     window.dispatchEvent(Object.assign(new Event('push'), {
       data: {json: () => ({p: 'unknown'})},
       waitUntil: (promise: Promise<void>) => handled = promise
@@ -133,7 +133,7 @@ describe('a notification click', () => {
     (window as any).clients = {matchAll: async(): Promise<any[]> => []};
     await ping();
     const push = (user_id: number, msg_id: string) => {
-      let handled: Promise<void>;
+      let handled!: Promise<void>;
       window.dispatchEvent(Object.assign(new Event('push'), {
         data: {json: () => ({user_id, loc_key: 'MESSAGE_TEXT', custom: {channel_id: '51', msg_id}})},
         waitUntil: (promise: Promise<void>) => handled = promise
@@ -158,7 +158,7 @@ describe('a notification click', () => {
     mocks.invokeVoid.mockClear();
 
     await click({user_id: '200', custom: {channel_id: '51', msg_id: '12', topic_id: '7'}});
-    expect(new URL(openWindow.mock.lastCall[0]).searchParams.get('account')).toBe('2');
+    expect(new URL(openWindow.mock.lastCall![0]).searchParams.get('account')).toBe('2');
     await ping(first);
     expect(mocks.invokeVoid).not.toHaveBeenCalled();
     await Promise.all([ping(second), ping(second)]);
@@ -179,7 +179,7 @@ describe('a notification click', () => {
     };
     await ping();
 
-    let tellAccounts: () => void;
+    let tellAccounts!: () => void;
     const accountsTold = new Promise<void>((resolve) => tellAccounts = resolve);
     mocks.getClientAccount.mockImplementation(async(client: any) => {
       await accountsTold;
@@ -224,7 +224,7 @@ describe('a notification click', () => {
     mocks.invokeVoid.mockClear();
 
     const slowTab = tab();
-    let tellAccount: () => void;
+    let tellAccount!: () => void;
     const accountTold = new Promise<void>((resolve) => tellAccount = resolve);
     mocks.getClientAccount.mockImplementation(async() => {
       await accountTold;
@@ -286,7 +286,7 @@ describe('a notification click', () => {
       accounts: {1: 100, 2: 200},
       settings: {baseUrl: 'https://web.telegram.org/k/?account=2'}
     } as any);
-    const openedOn = () => new URL(openWindow.mock.lastCall[0]).searchParams.get('account');
+    const openedOn = () => new URL(openWindow.mock.lastCall![0]).searchParams.get('account');
 
     await click({user_id: 100, custom: {msg_id: '1'}});
     expect(openedOn(), 'a click for the first account').toBeNull();
@@ -300,9 +300,9 @@ describe('a notification click', () => {
 
   test('the mute button keeps the worker alive until the mute is stored', async() => {
     mocks.isFirefox = true;
-    let stored: () => void;
+    let stored!: () => void;
     mocks.save.mockReturnValue(new Promise<void>((resolve) => stored = resolve));
-    let handled: Promise<any>;
+    let handled!: Promise<any>;
     window.dispatchEvent(Object.assign(new Event('notificationclick'), {
       notification: {close: () => {}, data: {user_id: 200}},
       action: 'mute1d',

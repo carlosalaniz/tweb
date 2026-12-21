@@ -12,7 +12,7 @@ import safeAssign from '@helpers/object/safeAssign';
 export const IS_MOVABLE_PANEL = !IS_TOUCH_SUPPORTED;
 
 export default class MovablePanel {
-  #movable: MovableElement;
+  #movable: MovableElement | undefined;
   private listenerSetter: ListenerSetter;
   private previousState: MovableState;
   private onResize: () => void;

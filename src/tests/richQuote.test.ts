@@ -22,7 +22,9 @@ const caption = (text: string, credit: string) => ({_: 'pageCaption' as const, t
 const cell = (text: string): any => ({_: 'pageTableCell', pFlags: {}, text: plain(text)});
 
 const quote = (nodes: RichQuoteNode[], start: [number, number], end: [number, number], maxLength = 1024) => {
-  return makeRichQuote(nodes, {index: start[0], offset: start[1]}, {index: end[0], offset: end[1]}, maxLength);
+  const result = makeRichQuote(nodes, {index: start[0], offset: start[1]}, {index: end[0], offset: end[1]}, maxLength);
+  expect(result).toBeDefined();
+  return result!;
 };
 
 const specNodes = () => getRichQuoteNodes([

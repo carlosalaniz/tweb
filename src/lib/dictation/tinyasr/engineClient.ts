@@ -41,10 +41,10 @@ function shouldTryEngineFrame() {
 
 export class TinyAsrEngineWorker extends EventTarget {
   private host: 'pending' | 'frame' | 'page' = 'pending';
-  private worker: Worker;
-  private port: MessagePort;
-  private control: MessagePort;
-  private frame: HTMLIFrameElement;
+  private worker: Worker | undefined;
+  private port: MessagePort | undefined;
+  private control: MessagePort | undefined;
+  private frame: HTMLIFrameElement | undefined;
   private frameTimeout: number;
   private waiting: [PageToWorker, Transferable[]][] = [];
   private ended = false;
@@ -109,6 +109,10 @@ export class TinyAsrEngineWorker extends EventTarget {
     control.port1.onmessage = (event: MessageEvent<EngineFrameToPage>) => this.onFrameMessage(event.data);
     frame.addEventListener('load', () => {
       if(this.ended || this.host !== 'pending') return;
+      if(!frame.contentWindow) {
+        this.fallBack('no contentWindow');
+        return;
+      }
       frame.contentWindow.postMessage({
         type: TINYASR_FRAME_CONNECT,
         url: makeWorkerURL(TINYASR_WORKER_URL).href,
@@ -141,6 +145,7 @@ export class TinyAsrEngineWorker extends EventTarget {
     }
 
     clearTimeout(this.frameTimeout);
+    if(!this.port) return;
     this.host = 'frame';
     this.forward(this.port);
     this.port.start();
@@ -171,7 +176,7 @@ type Engine = {
   busySince?: number
 };
 
-let current: Engine;
+let current: Engine | undefined;
 let lastId = 0;
 
 function onPageHidden() {

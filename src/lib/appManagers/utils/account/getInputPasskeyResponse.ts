@@ -18,7 +18,7 @@ export default function getInputPasskey(credential: PublicKeyCredential): InputP
       client_data: {_: 'dataJSON', data: clientData},
       authenticator_data: base64ToBytes(response.authenticatorData),
       signature: base64ToBytes(response.signature),
-      user_handle: atob(response.userHandle)
+      user_handle: response.userHandle ? atob(response.userHandle) : ''
     };
   }
 

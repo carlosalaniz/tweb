@@ -140,7 +140,7 @@ export function getForYouComeBack(away: number): 'keep' | 'outdated' | 'fresh' {
   return away < FOR_YOU_KEEP ? 'keep' : away < FOR_YOU_DROP ? 'outdated' : 'fresh';
 }
 
-export function getNewsCover(media: MessageMedia): {photo?: MyPhoto, video?: MyDocument} {
+export function getNewsCover(media?: MessageMedia): {photo?: MyPhoto, video?: MyDocument} {
   if(media?._ === 'messageMediaPhoto' && media.photo?._ === 'photo') {
     return {photo: media.photo as MyPhoto};
   }
@@ -157,7 +157,7 @@ export function getNewsCover(media: MessageMedia): {photo?: MyPhoto, video?: MyD
   return {};
 }
 
-export const isNewsCoverMedia = (media: MessageMedia) => {
+export const isNewsCoverMedia = (media?: MessageMedia) => {
   const cover = getNewsCover(media);
   return !!(cover.photo || cover.video);
 };
@@ -174,7 +174,7 @@ function asCover(part: Message.message): Message.message {
   return media === part.media ? part : {...part, media};
 }
 
-const getNewsMessageAlbum = (message: Message.message) => message.grouped_id ? getNewsAlbumKey(message.peerId, message.grouped_id) : undefined;
+const getNewsMessageAlbum = (message: Message.message) => message.grouped_id ? getNewsAlbumKey(message.peerId!, message.grouped_id) : undefined;
 export const getNewsPostKey = (message: Message.message) => getNewsMessageAlbum(message) ?? makeFullMid(message);
 
 type NewsServerDates = ReadonlyMap<string, number>;
@@ -184,8 +184,8 @@ export function getFeedPosition(message: Message.message, dates?: NewsServerDate
   return {
     _: 'feedPosition',
     date: dates?.get(makeFullMid(message)) ?? message.date,
-    peer: {_: 'peerChannel', channel_id: message.peerId.toChatId()},
-    id: getServerMessageId(message.mid)
+    peer: {_: 'peerChannel', channel_id: message.peerId!.toChatId()},
+    id: getServerMessageId(message.mid!)
   };
 }
 
@@ -193,7 +193,12 @@ export function compareFeedPositions(a: NewsFeedPosition, b: NewsFeedPosition) {
   return (a.date - b.date) || (Math.abs(+getPeerId(a.peer)) - Math.abs(+getPeerId(b.peer))) || (a.id - b.id);
 }
 
-const laterPosition = (a: NewsFeedPosition | undefined, b: NewsFeedPosition | undefined) => !a || (b && compareFeedPositions(b, a) > 0) ? b : a;
+function laterPosition(a: NewsFeedPosition, b: NewsFeedPosition | undefined): NewsFeedPosition;
+function laterPosition(a: NewsFeedPosition | undefined, b: NewsFeedPosition): NewsFeedPosition;
+function laterPosition(a: NewsFeedPosition | undefined, b: NewsFeedPosition | undefined): NewsFeedPosition | undefined;
+function laterPosition(a: NewsFeedPosition | undefined, b: NewsFeedPosition | undefined) {
+  return !a || (b && compareFeedPositions(b, a) > 0) ? b : a;
+}
 
 const coverId = (message: Message.message) => {
   const cover = getNewsCover(getMessageMediaOrRich(message));
@@ -235,11 +240,11 @@ const isLaterWord = (held: Message.message, given: Message.message, toldSince?: 
   (given.edit_date || 0) > (held.edit_date || 0) :
   isPartChanged(held, given);
 
-const groupPosition = (parts: Message.message[], dates?: NewsServerDates) => getFeedPosition(parts.reduce((a, b) => b.mid > a.mid ? b : a), dates);
+const groupPosition = (parts: Message.message[], dates?: NewsServerDates) => getFeedPosition(parts.reduce((a, b) => b.mid! > a.mid! ? b : a), dates);
 const postPosition = (post: NewsPost, dates?: NewsServerDates) => groupPosition(post.parts, dates);
 
 const isWithheld = (parts: Message.message[]) => parts.some(isMessageRestricted) ||
-  parts.some((part) => isNewsChannelRestricted(apiManagerProxy.getChat(part.peerId.toChatId())));
+  parts.some((part) => isNewsChannelRestricted(apiManagerProxy.getChat(part.peerId!.toChatId())));
 
 export function makeNewsPost(parts: Message.message[], recommendation?: NewsPost['recommendation']): NewsPost | undefined {
   const head = parts[0];
@@ -249,7 +254,7 @@ export function makeNewsPost(parts: Message.message[], recommendation?: NewsPost
     return;
   }
 
-  const album = parts.filter(hasCover).sort((a, b) => a.mid - b.mid).map(asCover);
+  const album = parts.filter(hasCover).sort((a, b) => a.mid! - b.mid!).map(asCover);
   return {
     key: getNewsPostKey(head),
     message,
@@ -300,7 +305,7 @@ const emptyModel = (): NewsModel => ({groups: [], grouping: {byMessage: new Map(
 
 const cloneModel = (from: NewsModel): NewsModel => {
   const groups = new Map(from.groups.map((group) => [group, {...group, parts: [...group.parts]}]));
-  const remap = (map: Map<string, NewsGroup>) => new Map([...map].map(([key, group]) => [key, groups.get(group)]));
+  const remap = (map: Map<string, NewsGroup>) => new Map([...map].map(([key, group]): [string, NewsGroup] => [key, groups.get(group)!]));
   return {
     groups: [...groups.values()],
     grouping: {byMessage: remap(from.grouping.byMessage), byAlbum: remap(from.grouping.byAlbum)},
@@ -340,7 +345,7 @@ export function createNewsFeed(options: {
   const [adRule, setAdRule] = createSignal<NewsAdRule>();
   const [adsVersion, setAdsVersion] = createSignal(0);
   let destroyed = false;
-  let offsetPosition: NewsFeedPosition;
+  let offsetPosition: NewsFeedPosition | undefined;
 
   const serverDates = new Map<string, number>();
   const rememberServerDates = (dates?: Record<string, number>) => {
@@ -365,26 +370,26 @@ export function createNewsFeed(options: {
     return !held || isLaterWord(held, given, toldSince) ? given : held;
   };
   type NewsItemGiven = {messages: Message.message[], rank?: number};
-  const putIn = (into: NewsModel, items: NewsItemGiven[], askedAt: number, batch?: {id: number, recommendationId: string | number}, anew?: boolean) => {
+  const putIn = (into: NewsModel, items: NewsItemGiven[], askedAt: number, batch?: {id: number, recommendationId?: string | number}, anew?: boolean) => {
     const touched = new Set<NewsGroup>();
-    let keys: Set<string>;
+    let keys: Set<string> | undefined;
     groupNewsItems({
       items: items.map((item) => item.messages),
       grouping: into.grouping,
       keyOf: (message) => makeFullMid(message),
       albumOf: getNewsMessageAlbum,
       make: (index) => {
-        const group: NewsGroup = {key: undefined, parts: [], recommendation: batch && {id: batch.recommendationId, rank: items[index].rank, batch: batch.id}};
+        const group: NewsGroup = {key: '', parts: [], recommendation: batch && {id: batch.recommendationId, rank: items[index].rank ?? 0, batch: batch.id}};
         into.groups.push(group);
         return group;
       },
       add: (group, message) => {
         if(!isAlive(message)) return;
-        if(group.key === undefined) {
+        if(!group.key) {
           const key = getNewsPostKey(message);
-          keys ??= new Set(into.groups.map((other) => other.key));
-          group.key = message.grouped_id && keys.has(key) ? makeFullMid(message) : key;
-          keys.add(group.key);
+          const knownKeys = keys ??= new Set(into.groups.map((other) => other.key));
+          group.key = message.grouped_id && knownKeys.has(key) ? makeFullMid(message) : key;
+          knownKeys.add(group.key);
         }
 
         group.parts.push(makeFullMid(message));
@@ -420,7 +425,10 @@ export function createNewsFeed(options: {
     const {byAlbum} = model.grouping;
     if(byAlbum.size) {
       const held = new Set<string>();
-      model.copies.forEach((message) => message.grouped_id && held.add(getNewsMessageAlbum(message)));
+      model.copies.forEach((message) => {
+        const album = getNewsMessageAlbum(message);
+        if(album) held.add(album);
+      });
       mapDeleteWhere(byAlbum, (album) => !held.has(album) && !albumsComing.has(album));
     }
 
@@ -436,8 +444,9 @@ export function createNewsFeed(options: {
       made.delete(group.key);
     });
     const {byAlbum, byMessage} = model.grouping;
-    mapDeleteWhere(byAlbum, (album) => gone.has(byAlbum.get(album)));
-    mapDeleteWhere(byMessage, (id) => gone.has(byMessage.get(id)));
+    const isGone = (group?: NewsGroup) => !!group && gone.has(group);
+    mapDeleteWhere(byAlbum, (album) => isGone(byAlbum.get(album)));
+    mapDeleteWhere(byMessage, (id) => isGone(byMessage.get(id)));
   };
   const dropChannel = (peerId: PeerId) => {
     const gone = new Set(model.groups.filter((group) => group.parts.some((id) => model.copies.get(id)?.peerId === peerId)));
@@ -466,8 +475,8 @@ export function createNewsFeed(options: {
     return card;
   };
   const partsOf = (group: NewsGroup, from: NewsModel) => {
-    const parts = group.parts.map((id) => from.copies.get(id));
-    if(isAdded) parts.sort((a, b) => b.mid - a.mid);
+    const parts = group.parts.map((id) => from.copies.get(id)!);
+    if(isAdded) parts.sort((a, b) => b.mid! - a.mid!);
     return parts;
   };
   const cardsOf = (from: NewsModel) => {
@@ -477,7 +486,7 @@ export function createNewsFeed(options: {
     });
     if(isAdded) {
       const places = new Map(cards.map((card) => [card, placeOf(card)]));
-      cards.sort((a, b) => compareFeedPositions(places.get(b), places.get(a)));
+      cards.sort((a, b) => compareFeedPositions(places.get(b)!, places.get(a)!));
     }
 
     return cards;
@@ -489,14 +498,14 @@ export function createNewsFeed(options: {
       const card = group.parts.length && cardOf(group, partsOf(group, draft));
       return card && !shown.has(card) ? [card] : [];
     });
-    const albums = filterUnique(messages.map(getNewsMessageAlbum).filter(Boolean));
+    const albums = filterUnique(messages.map(getNewsMessageAlbum).filter((album): album is string => !!album));
     albums.forEach((album) => albumsComing.set(album, (albumsComing.get(album) ?? 0) + 1));
     try {
       await waitPrepared(coming);
     } finally {
       albums.forEach((album) => {
-        const count = albumsComing.get(album) - 1;
-        if(count) albumsComing.set(album, count);
+        const count = (albumsComing.get(album) ?? 0) - 1;
+        if(count > 0) albumsComing.set(album, count);
         else albumsComing.delete(album);
       });
     }
@@ -504,7 +513,7 @@ export function createNewsFeed(options: {
 
   // Prepares a page's new cards, then puts the page into the model; anew, it takes the old model's place. False when
   // the feed was read anew (`epoch`) meanwhile.
-  const takePage = async(put: (into: NewsModel) => Set<NewsGroup>, messages: Message.message[], anew: boolean) => {
+  const takePage = async(put: (into: NewsModel) => Set<NewsGroup>, messages: Message.message[], anew?: boolean) => {
     const at = epoch;
     await prepareTake(put, messages, anew);
     if(destroyed || at !== epoch) return false;
@@ -520,9 +529,11 @@ export function createNewsFeed(options: {
       return interestsSlot as null | undefined;
     }
 
-    let after: string = null;
+    let after: string | null = null;
     for(const card of cards) {
-      const {batch: at, rank} = card.recommendation;
+      const recommendation = card.recommendation;
+      if(!recommendation) continue;
+      const {batch: at, rank} = recommendation;
       if(at > interestsSlot.batch || (at === interestsSlot.batch && rank > interestsSlot.rank)) break;
       after = card.key;
     }
@@ -624,14 +635,14 @@ export function createNewsFeed(options: {
   const deleted = new Set<string>();
   const cutOffs = new Map<PeerId, number>();
   const isAlive = (message: Message.message) => {
-    const cutOff = cutOffs.get(message.peerId);
-    return !deleted.has(makeFullMid(message)) && !(cutOff !== undefined && message.mid <= cutOff);
+    const cutOff = cutOffs.get(message.peerId!);
+    return !deleted.has(makeFullMid(message)) && !(cutOff !== undefined && message.mid! <= cutOff);
   };
   const goneChannels = new Set<PeerId>();
-  const isOfChannelKept = (message: Message.message) => !goneChannels.has(message.peerId);
-  let revalidateAfterLoads: Set<PeerId>;
+  const isOfChannelKept = (message: Message.message) => !goneChannels.has(message.peerId!);
+  let revalidateAfterLoads: Set<PeerId> | undefined;
   // Replay rereads after pending pages commit: those pages may contain posts missing from the current model.
-  let lateAfterLoads: [PeerId, Promise<NewsReread>, number][];
+  let lateAfterLoads: [PeerId, Promise<NewsReread>, number][] | undefined;
   let recheckAfterLoads = false;
   let revalidating = 0, editsCount = 0, applyingReread = false;
   const editsSeen = new Map<string, number>();
@@ -673,12 +684,12 @@ export function createNewsFeed(options: {
       .map((ad): NewsAd => ({key: getNewsAdKey(ad), ad}))
       .filter((item) => !removedAds.has(item.key) && !known.has(item.key));
       // Ads are told apart by their key: an answer of the same ads again would be asked for again at once.
-      if(!fresh.length) {
+      if(!answer || !fresh.length) {
         adsExhausted = true;
         return;
       }
 
-      const between = answer.posts_between > 0 ? answer.posts_between : undefined;
+      const between = answer.posts_between && answer.posts_between > 0 ? answer.posts_between : undefined;
       batch(() => {
         // `first_after_posts` counts from the feed's top: only the first answer places the first ad.
         setAdRule((rule) => ({first: rule?.first ?? Math.max(1, answer.first_after_posts ?? between ?? 1), between}));
@@ -769,9 +780,9 @@ export function createNewsFeed(options: {
     const progressed = given.some((key) => replace || !givenItems.has(key));
     // A dismissed group can gain parts for Undo, but those parts must not reappear in another card.
     const ofDismissed = new Set(result.ofDismissed);
-    const shownParts = ofDismissed.size && new Set(posts().flatMap((post) => post.parts.flatMap((part) => [makeFullMid(part), getNewsPostKey(part)])));
+    const shownParts = ofDismissed.size ? new Set(posts().flatMap((post) => post.parts.flatMap((part) => [makeFullMid(part), getNewsPostKey(part)]))) : undefined;
     const isOfDismissed = (message: Message.message) => !!shownParts && ofDismissed.has(makeFullMid(message));
-    const isShown = (message: Message.message) => shownParts.has(makeFullMid(message)) || shownParts.has(getNewsPostKey(message));
+    const isShown = (message: Message.message) => !!shownParts && (shownParts.has(makeFullMid(message)) || shownParts.has(getNewsPostKey(message)));
     given.forEach((key) => {
       const origin = origins?.[key as FullMid];
       if(origin && !staged.has(key)) staged.set(key, {...origin, batch: batchId});
@@ -780,7 +791,7 @@ export function createNewsFeed(options: {
     const items: NewsItemGiven[] = [];
     // A card's rank orders it among its batch's items. What is reported is each part's own rank, counted over
     // posts as the server gave them (the manager's `origins`): every part of an album has one.
-    let interestsRank: number, rank = 0, postRank = 0;
+    let interestsRank: number | undefined, rank = 0, postRank = 0;
     for(const entry of entries) {
       if(!('messages' in entry)) {
         interestsRank ??= rank;
@@ -798,7 +809,7 @@ export function createNewsFeed(options: {
       if(messages.length) items.push({messages, rank});
     }
 
-    const itemsNow = () => items.filter((item) => item.messages.every((message) => !isAlive(message) || !goneChannels.has(message.peerId)));
+    const itemsNow = () => items.filter((item) => item.messages.every((message) => !isAlive(message) || !goneChannels.has(message.peerId!)));
     const putBatch = (into: NewsModel) => putIn(into, itemsNow(), askedAt, {id: batchId, recommendationId}, replace);
 
     const shown = posts().length;
@@ -837,16 +848,16 @@ export function createNewsFeed(options: {
     return true;
   };
 
-  let newestKnown: NewsFeedPosition;
+  let newestKnown: NewsFeedPosition | undefined;
   // Advance by the raw page even if no card was visible. Never request the same exhausted cursor again.
-  let newerFrom: NewsFeedPosition, newerExhausted: NewsFeedPosition;
+  let newerFrom: NewsFeedPosition | undefined, newerExhausted: NewsFeedPosition | undefined;
   // A new part of an existing album can appear above a gap without filling it. Resume below the gap.
-  let belowGap: NewsFeedPosition;
+  let belowGap: NewsFeedPosition | undefined;
   const newerOffset = () => laterPosition(belowGap ?? placeOf(posts()[0]), newerFrom);
   let openedAtRead = false;
   const [opening, setOpening] = createSignal<ReadonlySet<string>>();
   const newestOf = (messages: Message.message[]) => {
-    return messages.reduce<NewsFeedPosition>((newest, message) => laterPosition(newest, getFeedPosition(message, serverDates)), undefined);
+    return messages.reduce<NewsFeedPosition | undefined>((newest, message) => laterPosition(newest, getFeedPosition(message, serverDates)), undefined);
   };
 
   const loadAddedPage = async(offset?: NewsFeedPosition, fresh?: boolean, addOffset?: number, aroundRead?: boolean) => {
@@ -866,8 +877,10 @@ export function createNewsFeed(options: {
   const putPage = (into: NewsModel, messages: Message.message[], askedAt: number, anew?: boolean) => {
     return putIn(into, messages.filter(isOfChannelKept).map((message) => ({messages: [message]})), askedAt, undefined, anew);
   };
-  const isHeldMessage = (message: Message.message) => model.grouping.byMessage.has(makeFullMid(message)) ||
-    model.grouping.byAlbum.has(getNewsMessageAlbum(message));
+  const isHeldMessage = (message: Message.message) => {
+    const album = getNewsMessageAlbum(message);
+    return model.grouping.byMessage.has(makeFullMid(message)) || (album !== undefined && model.grouping.byAlbum.has(album));
+  };
 
   let epoch = 0;
 
@@ -900,15 +913,15 @@ export function createNewsFeed(options: {
 
     const lastMessage = result.messages[result.messages.length - 1];
     offsetPosition = result.minPosition ?? (lastMessage ? getFeedPosition(lastMessage, serverDates) : offsetPosition);
-    const stuck = (!!asked && compareFeedPositions(offsetPosition, asked) >= 0) ||
+    const stuck = (!!asked && !!offsetPosition && compareFeedPositions(offsetPosition, asked) >= 0) ||
       (!offsetPosition && !!(result.given ?? result.messages.length));
-    const opened = around && new Set(result.messages.map((message) => model.grouping.byMessage.get(makeFullMid(message))?.key).filter(Boolean));
+    const opened = around ? new Set(result.messages.map((message) => model.grouping.byMessage.get(makeFullMid(message))?.key).filter((key): key is string => !!key)) : undefined;
     commit(() => {
       setIsEnd(!(result.given ?? result.messages.length) || stuck);
       setFailed(false);
       if(replace) setHasNewer(false);
       if(replace && shown) restartAds();
-      if(opened || replace) setOpening(opened || undefined);
+      if(opened || replace) setOpening(opened);
     }, undefined, replace);
     return true;
   };
@@ -987,7 +1000,7 @@ export function createNewsFeed(options: {
     return cards.filter((card) => !shown.has(card.key) && compareFeedPositions(placeOf(card), placeOf(topNow)) > 0).length;
   };
 
-  const run = async<T>(load: () => Promise<T>, flag: (value: boolean) => void, isRefresh?: boolean): Promise<T> => {
+  const run = async<T>(load: () => Promise<T>, flag: (value: boolean) => void, isRefresh?: boolean): Promise<T | undefined> => {
     const at = epoch;
     flag(true);
     ++loads;
@@ -1019,7 +1032,7 @@ export function createNewsFeed(options: {
     }
   };
 
-  let loaded = false, loadingRun: Promise<unknown>;
+  let loaded = false, loadingRun: Promise<unknown> | undefined;
   let checkNewest = false;
   const loadMore = async() => {
     if(loading() || refreshing() || isEnd() || failed() || destroyed) {
@@ -1043,7 +1056,8 @@ export function createNewsFeed(options: {
       return 0;
     }
 
-    if(newerExhausted && !compareFeedPositions(newerOffset(), newerExhausted)) {
+    const exhausted = newerExhausted;
+    if(exhausted && !compareFeedPositions(newerOffset(), exhausted)) {
       return 0;
     }
 
@@ -1078,7 +1092,7 @@ export function createNewsFeed(options: {
     return (await run(() => refreshAdded(), setRefreshing, true)) ?? 0;
   };
 
-  let retryReload = false, reloading: Promise<boolean>;
+  let retryReload = false, reloading: Promise<boolean> | undefined;
   const reload = () => reloading ??= reloadNow().finally(() => reloading = undefined);
   const reloadNow = async() => {
     if(destroyed || isSearch) {
@@ -1102,7 +1116,7 @@ export function createNewsFeed(options: {
     return !!replaced;
   };
 
-  let unsentRead: NewsFeedPosition;
+  let unsentRead: NewsFeedPosition | undefined;
   const flushRead = () => {
     const position = unsentRead;
     if(!position) {
@@ -1159,7 +1173,7 @@ export function createNewsFeed(options: {
       const keys = opening();
       if(!keys) return;
       const mark = readPosition();
-      let anchor: string;
+      let anchor: string | undefined;
       for(const post of posts()) {
         if(keys.has(post.key) && isNewsPostUnread(post, mark, serverDates)) anchor = post.key;
       }
@@ -1264,7 +1278,7 @@ export function createNewsFeed(options: {
     recommendationOf: (part) => attribution.get(makeFullMid(part)),
     cutOff: (peerId, availableMinMid) => {
       if(loads) cutOffs.set(peerId, Math.max(cutOffs.get(peerId) ?? availableMinMid, availableMinMid));
-      const mids = new Set(channelParts(peerId).map((part) => part.mid).filter((mid) => mid <= availableMinMid));
+      const mids = new Set(channelParts(peerId).map((part) => part.mid!).filter((mid) => mid <= availableMinMid));
       if(mids.size) feed.removeMessages(peerId, mids);
     },
     removeAd: (key) => {
@@ -1272,8 +1286,8 @@ export function createNewsFeed(options: {
       if(adAnchors.delete(key)) setAdsPlaced((version) => version + 1);
       setAds((ads) => ads.filter((item) => item.key !== key));
     },
-    channelMids: (peerId) => filterUnique(channelParts(peerId).map((part) => part.mid)),
-    channels: () => (held(), filterUnique(channelParts().map((part) => part.peerId))),
+    channelMids: (peerId) => filterUnique(channelParts(peerId).map((part) => part.mid!)),
+    channels: () => (held(), filterUnique(channelParts().map((part) => part.peerId!))),
     revalidate: async(peerId, shared, late, since) => {
       if(loads) {
         if(late && shared) (lateAfterLoads ??= []).push([peerId, shared, since ?? editsCount]);
@@ -1281,7 +1295,7 @@ export function createNewsFeed(options: {
       }
 
       const partsOf = () => channelParts(peerId);
-      const shown = new Map(partsOf().map((part) => [part.mid, part]));
+      const shown = new Map(partsOf().map((part) => [part.mid!, part]));
       if(!shown.size || destroyed) {
         return;
       }
@@ -1295,12 +1309,12 @@ export function createNewsFeed(options: {
         return;
       }
 
-      const now = new Map(partsOf().map((part) => [part.mid, part]));
+      const now = new Map(partsOf().map((part) => [part.mid!, part]));
       changingAsOne(() => {
         applyingReread = true;
         try {
           result.posts.forEach((message) => {
-            const part = now.get(message.mid);
+            const part = now.get(message.mid!);
             if(!part) return;
             if(isLaterWord(part, message, (editsSeen.get(makeFullMid(message)) ?? 0) > seenBefore)) {
               feed.editMessage(message);
@@ -1345,7 +1359,7 @@ export function placeNewsAds(postKeys: string[], anchors: Map<string, NewsAdAnch
   const [present, lost] = partition([...anchors.values()].sort((a, b) => a.index - b.index), (anchor) => index.has(anchor.after));
   for(const anchor of present) {
     const at = index.get(anchor.after);
-    if(!placed.has(postKeys[at])) put(anchor.ad, at);
+    if(at !== undefined && !placed.has(postKeys[at])) put(anchor.ad, at);
     else anchors.delete(anchor.ad.key);
   }
 
@@ -1355,11 +1369,11 @@ export function placeNewsAds(postKeys: string[], anchors: Map<string, NewsAdAnch
       continue;
     }
 
-    const was = previous?.indexOf(anchor.after) ?? -1;
+    const was = previous ? previous.indexOf(anchor.after) : -1;
     let at = Math.min(anchor.index, postKeys.length) - 1;
-    if(was !== -1) {
+    if(previous && was !== -1) {
       const before = previous.slice(0, was).reverse().find((key) => index.has(key));
-      at = before === undefined ? -1 : index.get(before);
+      at = before === undefined ? -1 : (index.get(before) ?? -1);
     }
 
     while(at >= 0 && placed.has(postKeys[at])) --at;
@@ -1385,8 +1399,9 @@ const lastAdAt = (index: ReadonlyMap<string, number>, anchors: ReadonlyMap<strin
  */
 function getNewsAdRange(last: number, rule: NewsAdRule, ended: boolean, count: number) {
   const after = last !== -1;
-  if(after && rule.between === undefined) return;
-  const from = last + (after ? rule.between : rule.first);
+  const step = after ? rule.between : rule.first;
+  if(step === undefined) return;
+  const from = last + step;
   const end = after ? count - 1 : count;
   // The posts have ended with none placed: the first ad stands at their very bottom.
   const bottom = !after && ended && count > 0;
@@ -1432,6 +1447,7 @@ export function placeWaitingNewsAds(options: {
     if(at === -1 && range.bottom) at = postKeys.length - 1;
     if(at === -1) break;
     const ad = waiting.shift();
+    if(!ad) break;
     out.push({ad, after: postKeys[at], index: at});
     last = at;
   }

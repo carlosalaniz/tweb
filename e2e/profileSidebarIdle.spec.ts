@@ -83,10 +83,10 @@ test.describe('the profile sidebar', () => {
     await page.evaluate(() => (window as any).appSidebarRight.toggleSidebar(false));
     await page.waitForTimeout(1000);
 
-    const atShown = await page.evaluate(async(peerId) => {
+    const atShown = await page.evaluate(async(peerId): Promise<{peerId: PeerId, nameLength: number} | undefined> => {
       const w = window as any;
       const sidebar = w.appSidebarRight;
-      let shown: {peerId: PeerId, nameLength: number};
+      let shown: {peerId: PeerId, nameLength: number} | undefined;
       const observer = new MutationObserver(() => {
         if(shown || !document.body.classList.contains('is-right-column-shown')) return;
         const tab = sidebar.sharedMediaTab;
@@ -110,8 +110,8 @@ test.describe('the profile sidebar', () => {
     }, peers[1]);
 
     expect(atShown, 'the column never slid in').toBeTruthy();
-    expect(atShown.peerId, 'the column slid in with the profile of another chat').toBe(peers[1]);
-    expect(atShown.nameLength, 'the column slid in before the profile was filled').toBeGreaterThan(0);
+    expect(atShown!.peerId, 'the column slid in with the profile of another chat').toBe(peers[1]);
+    expect(atShown!.nameLength, 'the column slid in before the profile was filled').toBeGreaterThan(0);
 
     await page.evaluate(() => (window as any).appSidebarRight.toggleSidebar(false));
     await page.waitForTimeout(1000);
@@ -177,7 +177,7 @@ test.describe('the profile sidebar', () => {
       await mounted(below, previousInner);
       const belowTab = sidebar.sharedMediaTab;
       const unbuilt = !belowTab.isLoaded && !belowTab._readyPromise;
-      let release: () => void;
+      let release!: () => void;
       const gate = new Promise<void>((resolve) => release = resolve);
       const ensureLoaded = belowTab.ensureLoaded.bind(belowTab);
       belowTab.ensureLoaded = () => gate.then(ensureLoaded);

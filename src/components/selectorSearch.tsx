@@ -23,7 +23,7 @@ export default class SelectorSearch {
   public input: HTMLInputElement;
   public gradient: HTMLElement;
   private selectedScrollable: Scrollable;
-  private capturedRects: Map<HTMLElement, DOMRect>;
+  private capturedRects: Map<HTMLElement, DOMRect> | undefined;
   private flipElements: Set<HTMLElement>;
   private middlewareHelper: MiddlewareHelper;
   private chipsMap: Map<string, HTMLElement>;
@@ -68,8 +68,9 @@ export default class SelectorSearch {
       let target = e.target as HTMLElement;
       target = findUpClassName(target, 'selector-user');
       if(!target) return;
-      let key: string | PeerId = target.dataset.key;
-      key = key.isPeerId() ? key.toPeerId() : key;
+      const rawKey = target.dataset.key;
+      if(rawKey === undefined) return;
+      const key: string | PeerId = rawKey.isPeerId() ? rawKey.toPeerId() : rawKey;
       options.onChipClick(key);
     });
 
@@ -237,11 +238,11 @@ export default class SelectorSearch {
 
   public removeChip(key: PeerId | string, onRemoved?: () => void) {
     const keyStr = '' + key;
-    const div = this.chipsMap.get(keyStr) as HTMLElement;
+    const div = this.chipsMap.get(keyStr);
     const cleanup = () => {
       if(div) {
         div.remove();
-        div.middlewareHelper.destroy();
+        div.middlewareHelper?.destroy();
       }
 
       onRemoved?.();
@@ -360,7 +361,7 @@ export default class SelectorSearch {
     avatarContainer.append(avatarEl.node, avatarClose);
 
     const keyStr = '' + key;
-    let threadId: number;
+    let threadId: number | undefined;
     if(keyStr.includes('_')) {
       const [_peerId, _threadId] = keyStr.split('_');
       if(_peerId.isPeerId()) {

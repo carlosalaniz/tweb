@@ -82,8 +82,8 @@ type Session = {
 };
 
 const sessions = new Map<number, Session>();
-let asrPromise: Promise<LoadedTinyAsr>;
-let vad: KeptHelper<Uint8Array>;
+let asrPromise: Promise<LoadedTinyAsr> | undefined;
+let vad: KeptHelper<Uint8Array> | undefined;
 // the most audio one push takes while the recognizer catches up (Android's and iOS's 320 ms); live, the 40 ms pieces go in one by one
 const MAX_PUSH_SAMPLES = 0.32 * TINYASR_SAMPLE_RATE;
 const PROGRESS_INTERVAL = 1000;
@@ -95,8 +95,8 @@ const LID_PREDICT_WAIT = 15000;
 
 type LoadedModel = {
   id: string,
-  documentId: string,
-  vadDocumentId: string,
+  documentId: string | undefined,
+  vadDocumentId: string | undefined,
   retired?: boolean,
   promise: Promise<{models: number, languages: string[]}>,
   users: number
@@ -130,7 +130,7 @@ function getVad() {
   return getHelper(TINYASR_VAD, () => vad, (kept) => vad = kept, async() => (await unpack(TINYASR_VAD)).bytes);
 }
 
-let lidHost: {post(message: EngineToLid, transfer?: Transferable[]): void, worker?: Worker};
+let lidHost: {post(message: EngineToLid, transfer?: Transferable[]): void, worker?: Worker} | undefined;
 let lidRuns = 0;
 const lidSessions = new Map<number, Session>();
 type LidFinal = Extract<LidToEngine, {type: 'final'}>;
@@ -139,16 +139,17 @@ const lidPredictions = new Map<number, (probabilities?: Map<string, number>) => 
 
 function getLidHost() {
   if(lidHost) return lidHost;
-  let worker: Worker;
+  let worker: Worker | undefined;
   try {
     worker = new Worker(new URL('./tinylid.worker.ts', import.meta.url), {type: 'module'});
   } catch{}
 
   if(worker) {
-    worker.addEventListener('message', (event: MessageEvent<LidToEngine>) => onLid(event.data));
-    worker.addEventListener('error', (event) => {
+    const lidWorker = worker;
+    lidWorker.addEventListener('message', (event: MessageEvent<LidToEngine>) => onLid(event.data));
+    lidWorker.addEventListener('error', (event) => {
       console.warn('tinyasr: tinylid\'s worker broke', event);
-      worker.terminate();
+      lidWorker.terminate();
       lidHost = {post: getLocalLidHost()};
       lidSessions.forEach((session) => endLid(session));
       lidFinals.forEach((resolve) => resolve());
@@ -156,7 +157,7 @@ function getLidHost() {
       lidFinals.clear();
       lidPredictions.clear();
     });
-    return lidHost = {post: (message, transfer = []) => worker.postMessage(message, transfer), worker};
+    return lidHost = {post: (message, transfer = []) => lidWorker.postMessage(message, transfer), worker: lidWorker};
   }
 
   return lidHost = {post: getLocalLidHost()};
@@ -232,7 +233,7 @@ function onLidArrived(session: Session, ok: boolean) {
 }
 
 function lidHear(session: Session, pcm: Float32Array) {
-  if(!session.lidHearing) return;
+  if(!session.lidHearing || session.lidRun === undefined) return;
   // Transfer a copy because the recognizer still needs the original PCM.
   const copy = pcm.slice();
   getLidHost().post({type: 'audio', run: session.lidRun, pcm: copy}, [copy.buffer]);
@@ -253,6 +254,7 @@ function askLid<T>(answers: Map<number, (answer?: T) => void>, run: number, mess
 
 function lidFinal(session: Session) {
   const run = session.lidRun;
+  if(run === undefined) return Promise.resolve(undefined);
   return askLid(lidFinals, run, {type: 'finish', run}, LID_FINAL_WAIT);
 }
 
@@ -271,7 +273,7 @@ async function loadModel(modelId: string) {
   const [asr, vadBytes] = await Promise.all([getAsr(), getVad()]);
   const keptVad = vad;
   const {file, buffer} = await readFile(modelId);
-  const blame = (err: unknown): BrokenFile => {
+  const blame = (err: unknown): BrokenFile | undefined => {
     if(!keptVad || !isVadFailure(err)) return;
     if(vad === keptVad) vad = undefined;
     return {lineId: TINYASR_VAD, documentId: keptVad.documentId};
@@ -319,7 +321,7 @@ function freeIdleModels() {
   });
 }
 
-async function acquireModel(modelId: string) {
+async function acquireModel(modelId: string): Promise<LoadedModel> {
   const [documentId, vadDocumentId] = await Promise.all([getServingDocument(modelId), getServingDocument(TINYASR_VAD)]);
   let model = loaded.get(modelId);
   if(model && (model.documentId !== documentId || model.vadDocumentId !== vadDocumentId)) {
@@ -332,7 +334,8 @@ async function acquireModel(modelId: string) {
   if(!model) {
     // Each model can take tens of MB, so free unused models before loading another.
     freeIdleModels();
-    const entry: LoadedModel = model = {id: modelId, documentId, vadDocumentId, promise: loadModel(modelId), users: 0};
+    const entry: LoadedModel = {id: modelId, documentId, vadDocumentId, promise: loadModel(modelId), users: 0};
+    model = entry;
     loaded.set(modelId, entry);
     forgetFailedRequest(entry.promise, () => loaded.get(modelId)?.promise, () => loaded.delete(modelId));
   }
@@ -341,7 +344,7 @@ async function acquireModel(modelId: string) {
   return model;
 }
 
-function releaseModel(model: LoadedModel, after: Promise<void>, keep?: boolean) {
+function releaseModel(model: LoadedModel, after?: Promise<void>, keep?: boolean) {
   if(--model.users) return;
   if(model.retired) freeModel(model, after);
   else if(!keep && loaded.get(model.id) === model && loaded.size > 1) freeModel(model, after);
@@ -406,6 +409,7 @@ async function startRecognizer(session: Session, modelId: string, requested: str
 
 function newRecognizer({asr, threads}: LoadedTinyAsr, session: Session) {
   const {models, tag, options} = session;
+  if(models === undefined || !tag) throw new Error('tinyasr: recognizer started without a model');
   const {beam, lowCpu} = getTinyAsrDecoding(threads);
   session.handle = asr.newSession(models, tag, options.beam ?? beam, lowCpu);
   return options.beam ? undefined : beam;
@@ -433,7 +437,9 @@ async function renewRecognizer(session: Session, modelId: string, languages: str
 
 async function push(session: Session, pcm: Float32Array, collect?: TinyAsrEvent[]) {
   const asr = await getAsr();
-  const events = recognize(session, () => asr.push(session.handle, pcm));
+  const {handle} = session;
+  if(handle === undefined) return;
+  const events = recognize(session, () => asr.push(handle, pcm));
   session.recognized += pcm.length;
   deliver(session, events, collect);
 }
@@ -480,14 +486,15 @@ function routeAmong(modelIds: string[], lang: string) {
 }
 
 function routeOf(session: Session, lang: string) {
-  return routeAmong(session.options.lid.modelIds, lang);
+  return session.options.lid ? routeAmong(session.options.lid.modelIds, lang) : undefined;
 }
 
 async function finalize(session: Session, collect?: TinyAsrEvent[]) {
   const loaded = await getLoadedAsr();
-  const {asr} = loaded;
-  const events = recognize(session, () => asr.finish(session.handle));
   const {handle} = session;
+  if(handle === undefined) return;
+  const {asr} = loaded;
+  const events = recognize(session, () => asr.finish(handle));
   // Clear the old handle before creating the next one so cleanup cannot free it twice if creation throws.
   session.handle = undefined;
   asr.freeSession(handle);
@@ -520,7 +527,8 @@ async function continueIn(session: Session, modelId: string, languages: string[]
   if(session.handle) {
     const asr = await getAsr();
     if(session.done) return;
-    deliver(session, recognize(session, () => asr.finish(session.handle)));
+    const {handle} = session;
+    if(handle !== undefined) deliver(session, recognize(session, () => asr.finish(handle)));
   }
 
   await renewRecognizer(session, modelId, languages);
@@ -558,7 +566,7 @@ async function restart(session: Session, modelId: string, languages: string[], c
 
 function asReplayed(events: TinyAsrEvent[], from: number): TinyAsrEvent[] {
   const final: TinyAsrWord[] = [];
-  let partial: Extract<TinyAsrEvent, {type: 'partial'}>;
+  let partial: Extract<TinyAsrEvent, {type: 'partial'}> | undefined;
   const told: TinyAsrEvent[] = [];
   events.forEach((event, index) => {
     if(event.type === 'commit') {
@@ -583,7 +591,7 @@ async function decide(session: Session, lang: string) {
   toPageOf(session, {type: 'language', id: session.id, lang});
   const modelId = routeOf(session, lang) || session.options.modelId;
   const tag = tagOf(session.options.languages, lang);
-  if(session.handle && session.model?.id === modelId && getBaseLanguage(session.tag) === lang) {
+  if(session.handle && session.model?.id === modelId && session.tag && getBaseLanguage(session.tag) === lang) {
     return;
   }
 
@@ -689,7 +697,7 @@ function close(session: Session) {
 
 async function finish(session: Session) {
   if(session.done) return;
-  let confirmedLanguage: string;
+  let confirmedLanguage: string | undefined;
   if(session.lidRun) {
     const final = await lidFinal(session);
     const lang = final?.lang ?? session.verdict;
@@ -701,7 +709,8 @@ async function finish(session: Session) {
   if(session.done) return;
   if(session.handle) {
     const asr = await getAsr();
-    deliver(session, recognize(session, () => asr.finish(session.handle)));
+    const {handle} = session;
+    if(handle !== undefined) deliver(session, recognize(session, () => asr.finish(handle)));
   }
 
   close(session);
@@ -728,7 +737,7 @@ async function start(session: Session) {
   const {options} = session;
   const lid = options.lid;
   const allowed = lid && (lid.allowed?.length ? lid.allowed : lid.candidates);
-  if(allowed?.length > 1 && !session.lidFailed) startLid(session, getBaseLanguage(options.languages[0]), allowed);
+  if(allowed && allowed.length > 1 && !session.lidFailed) startLid(session, getBaseLanguage(options.languages[0]), allowed);
   const autoBeam = await startRecognizer(session, options.modelId, options.languages);
   if(!session.done) toPageOf(session, {type: 'ready', id: session.id, autoBeam});
 }
@@ -752,7 +761,7 @@ type FileJob = {
 
 const files = new Map<number, FileJob>();
 const fileAudio = new Map<number, Float32Array>();
-let autoFileBeam: TinyAsrBeam;
+let autoFileBeam: TinyAsrBeam | undefined;
 
 async function routeFile(job: FileJob, options: TinyAsrDecodeOptions, pcm: Float32Array) {
   const {lid, previousLanguage} = options;
@@ -765,7 +774,8 @@ async function routeFile(job: FileJob, options: TinyAsrDecodeOptions, pcm: Float
   if(decision.route === 'default') return options;
   const {lang} = decision;
   if(decision.confirmed) toPage({type: 'language', id: job.id, lang});
-  return {modelId: routeAmong(lid.modelIds, lang), languages: [tagOf(options.languages, lang)]};
+  const modelId = routeAmong(lid.modelIds, lang) || options.modelId;
+  return {modelId, languages: [tagOf(options.languages, lang)]};
 }
 
 async function recognizeFile(job: FileJob, options: TinyAsrDecodeOptions, pcm: Float32Array) {
@@ -805,7 +815,7 @@ async function recognizeFile(job: FileJob, options: TinyAsrDecodeOptions, pcm: F
 
     if(!spoken) throw new FileFailure('no-speech');
     if(!options.beam) autoFileBeam = nextBeam();
-    toPage({type: 'fileDone', id: job.id, language: asr.fileLanguage(file), autoBeam: options.beam ? undefined : autoFileBeam});
+    toPage({type: 'fileDone', id: job.id, language: asr.fileLanguage(file) ?? '', autoBeam: options.beam ? undefined : autoFileBeam});
   } finally {
     asr.freeFile(file);
   }

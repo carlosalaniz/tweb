@@ -51,7 +51,7 @@ export class ForumTab extends SliderSuperTabEventable {
       onTransitionEnd: !value ? () => {
         this.onCloseAfterTimeout();
       } : undefined,
-      useRafs: this.firstTime ? (this.firstTime = undefined, 2) : undefined
+      useRafs: this.firstTime ? (this.firstTime = false, 2) : undefined
     });
   }
 
@@ -147,7 +147,7 @@ export class ForumTab extends SliderSuperTabEventable {
     }
 
     if(!isFloating) {
-      return this.triggerAsyncInit();
+      return this.triggerAsyncInit?.();
     }
   }
 
@@ -180,7 +180,7 @@ export class ForumTab extends SliderSuperTabEventable {
     };
   }
 
-  public async triggerAsyncInit() {
+  public triggerAsyncInit?(): Promise<void> {
     this.triggerAsyncInit = undefined;
 
     return this.asyncInit();

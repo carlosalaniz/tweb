@@ -11,7 +11,7 @@ export default function wrapParticipantRank(rank: Parameters<typeof getParticipa
 
   return typeof(rank) === 'number' ?
     i18n(!rank ? 'Chat.ChannelBadge' : (rank === 1 ? 'Chat.OwnerBadge' : 'ChatAdmin')) :
-    wrapEmojiText(rank);
+    wrapEmojiText(rank ?? '');
 }
 
 export type MemberTagBadge = {rank: string | 0 | 1 | 2, role?: MemberTagRole};

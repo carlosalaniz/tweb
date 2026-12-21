@@ -21,7 +21,7 @@ export function makeLayoutComposer(fields: Record<string, unknown>) {
   return Object.assign(Object.create(ChatInput.prototype), {
     chatInput: document.createElement('div'),
     profileLayouts: getMiddleware(),
-    getNeededFakeContainer: async(): Promise<HTMLElement> => undefined,
+    getNeededFakeContainer: async(): Promise<HTMLElement | undefined> => undefined,
     filterAttachMenuButtons: () => {},
     ...fields
   });

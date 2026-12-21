@@ -8,7 +8,7 @@ import {DEFAULT_RICH_MESSAGE_LIMITS} from '@appManagers/utils/richMessage/richMe
 const blocks = (text: string) => parsePastedMarkdown(text)?.blocks;
 const plainOf = (text: RichText) => richTextPlainText(text);
 const kinds = (text: string) => blocks(text)?.map((block) => block._);
-const paragraphText = (text: string) => (blocks(text)[0] as PageBlock.pageBlockParagraph).text;
+const paragraphText = (text: string) => (blocks(text)![0] as PageBlock.pageBlockParagraph).text;
 const has = (text: RichText, type: RichText['_'], plain?: string) => !!findRichText(text, (piece) => (
   piece._ === type && (plain === undefined || plainOf(piece) === plain)
 ));
@@ -32,7 +32,7 @@ describe('pasted Markdown, read as tdesktop reads it', () => {
 
   test('headings by their level: # and a space, six at most, a line of = under one', () => {
     expect(kinds('# One\n## Two\n###### Six\n####### seven')).toEqual(['pageBlockHeading1', 'pageBlockHeading2', 'pageBlockHeading6', 'pageBlockParagraph']);
-    expect(plainOf((blocks('# Learn C#')[0] as PageBlock.pageBlockHeading1).text)).toBe('Learn C#');
+    expect(plainOf((blocks('# Learn C#')![0] as PageBlock.pageBlockHeading1).text)).toBe('Learn C#');
     expect(kinds('Title\n=====\ntext')).toEqual(['pageBlockHeading1', 'pageBlockParagraph']);
   });
 
@@ -53,7 +53,7 @@ describe('pasted Markdown, read as tdesktop reads it', () => {
 
   test('a quote: one line its text, more its blocks', () => {
     expect(blocks('> said')).toEqual([{_: 'pageBlockBlockquote', pFlags: {}, text: {_: 'textPlain', text: 'said'}, caption: {_: 'textEmpty'}}]);
-    expect(((blocks('> a\n> b')[0]) as PageBlock.pageBlockBlockquoteBlocks).blocks.map((block) => block._)).toEqual(['pageBlockParagraph', 'pageBlockParagraph']);
+    expect(((blocks('> a\n> b')![0]) as PageBlock.pageBlockBlockquoteBlocks).blocks.map((block) => block._)).toEqual(['pageBlockParagraph', 'pageBlockParagraph']);
   });
 
   test('a table: edge pipes may be left out, a column\'s separator a dash or more, rows as wide as the header', () => {
@@ -178,7 +178,7 @@ describe('pasted Markdown, read as tdesktop reads it', () => {
   });
 
   test('a line to a paragraph, the blank lines between two of them kept', () => {
-    expect(blocks('a\n\n\n**b**\nc').map((block) => plainOf((block as PageBlock.pageBlockParagraph).text))).toEqual(['a', '', '', 'b', 'c']);
+    expect(blocks('a\n\n\n**b**\nc')!.map((block) => plainOf((block as PageBlock.pageBlockParagraph).text))).toEqual(['a', '', '', 'b', 'c']);
   });
 
   test('inline marks, Telegram\'s: ** bold, __ and * and _ italic, ~~ strike, || spoiler, _-_ underline, ` code', () => {
@@ -318,6 +318,6 @@ describe('what a plain field offers for pasted Markdown', () => {
     expect(offer('\r\n*it*\r')).toEqual({offer: 'field', text: '\nit\n', entities: [{_: 'messageEntityItalic', offset: 1, length: 2}]});
     const quote = offer('> quoted');
     expect(quote).toMatchObject({offer: 'field', text: 'quoted'});
-    expect(quote.offer === 'field' && quote.entities.map((entity) => entity._)).toEqual(['messageEntityBlockquote']);
+    expect(quote && quote.offer === 'field' && quote.entities.map((entity) => entity._)).toEqual(['messageEntityBlockquote']);
   });
 });

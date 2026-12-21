@@ -1,12 +1,12 @@
 import {formatDate} from '@helpers/date';
 import {makeDateFromTimestamp} from '@helpers/date/makeDateFromTimestamp';
 import formatDuration from '@helpers/formatDuration';
-import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
-import {ChannelAdminLogEventAction, ChatBannedRights, Message, TextWithEntities} from '@layer';
+import prepareTextWithEntitiesForCopying, {TextWithEntitiesForCopying} from '@helpers/prepareTextWithEntitiesForCopying';
+import {ChannelAdminLogEventAction, ChatBannedRights, Message} from '@layer';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import {isBannedParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import removeChatBannedRightsFromParticipant from '@appManagers/utils/chats/removeChatBannedRightsFromParticipant';
-import I18n from '@lib/langPack';
+import I18n, {LangPackKey} from '@lib/langPack';
 import type apiManagerProxy from '@lib/apiManagerProxy';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {resolveAdminRightFlagI18n} from '@components/sidebarRight/tabs/adminRecentActions/adminRightsI18nResolver';
@@ -44,7 +44,7 @@ export function extractBanChanges(
 
   const channel = apiManagerProxy.getChat(channelId);
 
-  const removeDefaultRights = (rights: ChatBannedRights.chatBannedRights) =>
+  const removeDefaultRights = (rights: ChatBannedRights.chatBannedRights | undefined) =>
     channel?._ === 'channel' && rights ?
       removeChatBannedRightsFromParticipant(channel, rights) :
       rights;
@@ -59,8 +59,8 @@ export function extractBanChanges(
   );
 
   // yes, they need to be inversed here
-  const removed = diff.new.map(key => participantRightsMap[key]).filter(Boolean).map(key => I18n.format(key, true));
-  const added = diff.old.map(key => participantRightsMap[key]).filter(Boolean).map(key => I18n.format(key, true));
+  const removed = diff.new.map(key => participantRightsMap[key]).filter((key): key is LangPackKey => !!key).map(key => I18n.format(key, true));
+  const added = diff.old.map(key => participantRightsMap[key]).filter((key): key is LangPackKey => !!key).map(key => I18n.format(key, true));
 
   return {isBanned, participantPeerId, participantUser, username, added, removed};
 }
@@ -90,13 +90,13 @@ export function extractDefaultRightsChanges(
 ) {
   const diff = diffFlags(action.prev_banned_rights?.pFlags, action.new_banned_rights?.pFlags);
 
-  const added = diff.old.map(key => participantRightsMap[key]).filter(Boolean).map(key => I18n.format(key, true));
-  const removed = diff.new.map(key => participantRightsMap[key]).filter(Boolean).map(key => I18n.format(key, true));
+  const added = diff.old.map(key => participantRightsMap[key]).filter((key): key is LangPackKey => !!key).map(key => I18n.format(key, true));
+  const removed = diff.new.map(key => participantRightsMap[key]).filter((key): key is LangPackKey => !!key).map(key => I18n.format(key, true));
 
   return {added, removed};
 }
 
-function getMessageTextWithEntities(message: Message): Omit<TextWithEntities, '_'> {
+function getMessageTextWithEntities(message: Message): TextWithEntitiesForCopying {
   return message._ === 'message' ? {text: message.message, entities: message.entities} : {text: '', entities: []};
 }
 

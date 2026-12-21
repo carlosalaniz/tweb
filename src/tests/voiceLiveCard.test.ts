@@ -131,8 +131,8 @@ describe('the live card\'s Send (iOS\'s send button with the voice\'s lines)', (
     }
   }
 
-  const plane = (send: LiveTextSend) => send.element.querySelector<HTMLElement>('.tgico');
-  const wave = (send: LiveTextSend) => send.element.querySelector<SVGElement>('svg');
+  const plane = (send: LiveTextSend) => send.element.querySelector<HTMLElement>('.tgico')!;
+  const wave = (send: LiveTextSend) => send.element.querySelector<SVGElement>('svg')!;
 
   test('the voice\'s level is iOS\'s recorder level: −50…−10 dBFS as 0…1', () => {
     expect(peakToVoiceLevel(0)).toBe(0);
@@ -266,8 +266,8 @@ describe('the live card\'s Send (iOS\'s send button with the voice\'s lines)', (
       send.setShown(true);
       const own = animations.filter(({element}) => element === send.element);
       expect(own.map(({options}) => options.duration).sort()).toEqual([180, 200]);
-      expect(own.find(({options}) => options.duration === 180).keyframes[0].filter).toMatch(/^blur\(/);
-      const flight = animations.find(({element}) => element === plane(send));
+      expect(own.find(({options}) => options.duration === 180)!.keyframes[0].filter).toMatch(/^blur\(/);
+      const flight = animations.find(({element}) => element === plane(send))!;
       expect(flight.options.duration).toBe(400);
       const x = (rtl ? 22 : -22) * UNIT_REM, y = 18 * UNIT_REM;
       expect(flight.keyframes[0].translate).toBe(`${x.toFixed(4)}rem ${y.toFixed(4)}rem`);
@@ -303,8 +303,8 @@ describe('the live card (iOS\'s live field)', () => {
     return card;
   }
 
-  const send = (card: {element: HTMLElement}) => card.element.querySelector<HTMLElement>('[aria-label="Send"]');
-  const caret = (card: {element: HTMLElement}) => card.element.querySelector<HTMLElement>('[dir="auto"] > [aria-hidden="true"]');
+  const send = (card: {element: HTMLElement}) => card.element.querySelector<HTMLElement>('[aria-label="Send"]')!;
+  const caret = (card: {element: HTMLElement}) => card.element.querySelector<HTMLElement>('[dir="auto"] > [aria-hidden="true"]')!;
 
   test('its words go to the dictation\'s effect; Send stands in its corner once there are some', async() => {
     const card = await make(0);
@@ -314,7 +314,7 @@ describe('the live card (iOS\'s live field)', () => {
     card.setText('Hello', 0);
     expect(effects.effects[0].update).toHaveBeenLastCalledWith('Hello', {volatileFrom: 0});
     expect(send(card).hidden).toBe(false);
-    expect(caret(card).previousSibling.textContent).toBe('Hello');
+    expect(caret(card).previousSibling!.textContent).toBe('Hello');
     card.remove(true);
   });
 
@@ -436,7 +436,7 @@ describe('the live card (iOS\'s live field)', () => {
     setAppWindow(windows.tab);
     await pause(0);
     expect(send(card).hidden).toBe(false);
-    expect(drop.element.isConnected).toBe(false);
+    expect(drop!.element.isConnected).toBe(false);
     card.remove(true);
   });
 
@@ -446,11 +446,11 @@ describe('the live card (iOS\'s live field)', () => {
     card.setText('I will be late.');
     expect(send(card).hidden).toBe(true);
     await pause(50);
-    const drop = animations.find(({options}) => options.fill === 'both');
+    const drop = animations.find(({options}) => options.fill === 'both')!;
     expect(drop.element.parentElement).toBe(card.element);
     expect(drop.element.nextElementSibling).not.toBeNull();
     expect(animations.filter(({options}) => options.fill === 'both').map(({element}) => element)).toContain(field);
-    const reveals = animations.filter(({options}) => options.delay > 0);
+    const reveals = animations.filter(({options}) => (options.delay ?? 0) > 0);
     expect(reveals.length).toBeGreaterThan(0);
     expect(send(card).hidden).toBe(true);
     landed();
@@ -463,7 +463,7 @@ describe('the live card (iOS\'s live field)', () => {
   test('the first lines out of sight fade out under its top edge', async() => {
     const card = await make(0);
     card.mount(container);
-    const scroller = card.element.querySelector<HTMLElement>('[dir="auto"]').parentElement;
+    const scroller = card.element.querySelector<HTMLElement>('[dir="auto"]')!.parentElement!;
     const className = scroller.className;
     scroller.scrollTop = 30;
     scroller.dispatchEvent(new Event('scroll'));
@@ -515,9 +515,9 @@ describe('the live card (iOS\'s live field)', () => {
       const {default: LiveTextCard} = await import('@components/chat/dictation/liveTextCard');
       const card = new LiveTextCard(options());
       card.mount(container);
-      const edit = card.element.querySelector<HTMLElement>('[role="button"][aria-label="Edit"]');
-      const description = () => edit.getAttribute('aria-describedby').split(' ')
-      .map((id) => document.getElementById(id).textContent).join(' ');
+      const edit = card.element.querySelector<HTMLElement>('[role="button"][aria-label="Edit"]')!;
+      const description = () => edit.getAttribute('aria-describedby')!.split(' ')
+      .map((id) => document.getElementById(id)!.textContent).join(' ');
       card.setStatus();
       expect(description()).toContain('Listening…');
       card.setText('hello');
@@ -544,7 +544,7 @@ describe('the live card (iOS\'s live field)', () => {
     card.setLit(false);
     expect(pill.hidden).toBe(true);
     expect(closed).toContainEqual([pill, false]);
-    const slot = enhance.parentElement;
+    const slot = enhance.parentElement!;
     closed.length = 0;
     card.setEnhance(undefined, false);
     expect(slot.hidden).toBe(true);
@@ -565,7 +565,7 @@ describe('the live card (iOS\'s live field)', () => {
       card.mount(container);
       const enhance = document.createElement('button');
       card.setEnhance(enhance, true);
-      const slot = enhance.parentElement;
+      const slot = enhance.parentElement!;
       for(let i = 0; i < 2; ++i) {
         card.setEnhance(undefined, false);
         await pause(0);
@@ -684,7 +684,7 @@ describe('the live card (iOS\'s live field)', () => {
       container.append(bar);
       const card = new LiveTextCard({...options(), getFocusFallbacks: () => [hiddenSend, remove]});
       card.mount(container);
-      card.element.querySelector<HTMLElement>('button').focus();
+      card.element.querySelector<HTMLElement>('button')!.focus();
       expect(card.element.contains(document.activeElement)).toBe(true);
       card.remove();
       expect(document.activeElement).toBe(remove);
@@ -711,10 +711,10 @@ describe('the live card (iOS\'s live field)', () => {
       const card = new LiveTextCard({...options(), onEdit});
       card.mount(container);
       card.setText('Hello world');
-      const text = card.element.querySelector<HTMLElement>('[dir="auto"]');
-      const edit = text.parentElement;
+      const text = card.element.querySelector<HTMLElement>('[dir="auto"]')!;
+      const edit = text.parentElement!;
       expect(edit.getAttribute('role')).toBe('button');
-      document.getSelection().selectAllChildren(text);
+      document.getSelection()!.selectAllChildren(text);
       edit.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
       expect(onEdit).not.toHaveBeenCalled();
       edit.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
@@ -722,7 +722,7 @@ describe('the live card (iOS\'s live field)', () => {
       edit.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true}));
       edit.dispatchEvent(new KeyboardEvent('keyup', {key: ' ', bubbles: true, cancelable: true}));
       expect(onEdit).toHaveBeenCalledTimes(2);
-      document.getSelection().removeAllRanges();
+      document.getSelection()!.removeAllRanges();
       card.remove(true);
     } finally {
       Modes.a11y = a11y;
@@ -736,7 +736,7 @@ describe('the live card (iOS\'s live field)', () => {
     const card = new LiveTextCard({...options(), onEdit});
     card.mount(container);
     card.setText('Hello world');
-    const edit = card.element.querySelector<HTMLElement>('[dir="auto"]').parentElement;
+    const edit = card.element.querySelector<HTMLElement>('[dir="auto"]')!.parentElement!;
     const Pointer = (window as any).PointerEvent || MouseEvent;
     const press = (x: number) => edit.dispatchEvent(new Pointer('pointerdown', {bubbles: true, clientX: x, clientY: 10, pointerType: 'mouse'}));
     const release = (x: number) => edit.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: 10}));

@@ -8,13 +8,13 @@ export default function getQualityLevels(altDocs: Document.document[]) {
   .sort((a, b) => b - a);
 
   return heights.map((height) => {
-    let chosen: (typeof entries)[number];
+    let chosen: (typeof entries)[number] | undefined;
     for(const entry of entries) {
       if(snapQualityHeight(entry.h) !== height) continue;
       if(!chosen || entry.bandwidth < chosen.bandwidth) chosen = entry;
     }
 
-    return chosen;
+    return chosen!;
   });
 }
 

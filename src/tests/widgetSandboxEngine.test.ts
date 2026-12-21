@@ -78,7 +78,7 @@ class B extends A { constructor() { ${extra} super(); } }`;
       const vm = QuickJS.newContext();
       try {
         const result = vm.evalCode(code, 'widget.js', {type: 'global', compileOnly: true});
-        if('error' in result) {
+        if(result.error) {
           const error = vm.dump(result.error) as {name: string, message: string};
           result.error.dispose();
           return error;
@@ -125,7 +125,7 @@ describe('a textContent write and the live collections (sandbox/capture.ts)', ()
       const parent = document.createElement('div');
       document.body.append(parent);
       parent.append(document.createElement('p'), document.createElement('p'));
-      const first = parent.firstElementChild;
+      const first = parent.firstElementChild!;
       const remove = first.remove;
       let readAt = -1;
       Object.defineProperty(first, 'remove', {
@@ -192,8 +192,8 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     sent: {type: string, shared?: unknown}[] = [];
     terminated = false;
     listeners = new Set<(e: {data: unknown}) => void>();
-    onmessage: (e: {data: unknown}) => void = null;
-    onerror: () => void = null;
+    onmessage: ((e: {data: unknown}) => void) | null = null;
+    onerror: (() => void) | null = null;
     constructor() {
       StandInWorker.made.push(this);
     }
@@ -242,7 +242,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     parked.send({type: 'start', html: '', config: {}});
     parked.close();
     const [engine] = StandInWorker.made;
-    engine.onmessage(ready);
+    engine.onmessage!(ready);
     await vi.advanceTimersByTimeAsync(0);
     expect(engine.sent.map(({type}) => type)).toEqual(['boot']);
     const shown = openEngineChannel(() => {});
@@ -256,11 +256,11 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     setEngineOptions({engines: 2});
     const channels = Array.from({length: 5}, () => openEngineChannel(() => {}));
     const [first, second] = StandInWorker.made;
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     for(const listener of first.listeners) listener({data: {type: 'shared', kind: 'jspi', module: 'm', snapshot: 's'}});
     await vi.advanceTimersByTimeAsync(0);
-    second.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    second.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     for(const channel of channels) channel.close();
     await vi.advanceTimersByTimeAsync(30_000);
     expect([first.terminated, second.terminated]).toEqual([true, false]);
@@ -272,7 +272,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
 
   it('boots from the snapshot the first one shares once it is ready', async() => {
     const [first, second] = await startTwo();
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     expect(first.sent.map(({type}) => type)).toEqual(['boot', 'share']);
     for(const listener of first.listeners) listener({data: {type: 'shared', kind: 'jspi', module: 'm', snapshot: 's'}});
@@ -283,7 +283,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
 
   it('lets go of the snapshot it handed over, while the first engine runs on', async() => {
     const [first, second] = await startTwo();
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     const snapshot = (() => {
       const shared = {bytes: new Uint8Array(1 << 20)};
@@ -303,7 +303,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     const [first, second] = await startTwo();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(second.sent).toMatchObject([{type: 'boot', shared: undefined}]);
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     expect(first.sent.map(({type}) => type)).toEqual(['boot']);
     expect(first.listeners.size).toBe(0);

@@ -11,7 +11,7 @@ type Watched = {peerId: PeerId, managers: AppManagers};
 const watched: Map<Element, Watched> = new Map();
 const inSight: Set<Element> = new Set();
 const pending: Map<AppManagers, Set<PeerId>> = new Map();
-let flushTimeout: number, repollTimeout: number, stopWaitingForShow: () => void;
+let flushTimeout: number | undefined, repollTimeout: number | undefined, stopWaitingForShow: (() => void) | undefined;
 
 const observer = createAppWindowIntersectionObserver((entries) => {
   for(const {target, isIntersecting} of entries) {
@@ -64,7 +64,7 @@ function flush() {
         return;
       }
 
-      stopWaitingForShow();
+      stopWaitingForShow?.();
       stopWaitingForShow = undefined;
       flush();
     });
@@ -91,7 +91,12 @@ function scheduleRepoll() {
 
   repollTimeout = window.setTimeout(() => {
     repollTimeout = undefined;
-    inSight.forEach((element) => addPending(watched.get(element)));
+    inSight.forEach((element) => {
+      const item = watched.get(element);
+      if(item) {
+        addPending(item);
+      }
+    });
     if(pending.size) {
       flush();
     }

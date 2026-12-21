@@ -18,16 +18,16 @@ export interface DigitCell {
   glyph?: HTMLElement,
   c: string,
   frac: boolean,
-  key?: string,
+  key?: string | null,
   isNew?: boolean,
-  ghost?: HTMLElement,
+  ghost?: HTMLElement | null,
   goo?: BlurFilter
 }
 
 interface Token {
   c: string,
   frac: boolean,
-  key: string,
+  key: string | null,
   index?: number
 }
 
@@ -48,8 +48,8 @@ export class Digits {
   private melts: Melt[];
   private widths: Map<string, number>;
   private measurer: HTMLSpanElement;
-  private drum: Drum;
-  private drumFilter: BlurFilter;
+  private drum: Drum | null;
+  private drumFilter: BlurFilter | null;
   private goos: Set<BlurFilter>;
 
   constructor(container: HTMLElement) {
@@ -68,14 +68,13 @@ export class Digits {
 
   public width(c: string, frac: boolean): number {
     const key = `${frac ? 'f' : 'i'}${c}`;
-    if(!this.widths.has(key)) {
-      this.measurer.className = `amount-cell${frac ? ' fraction' : ''}`;
-      this.measurer.textContent = c;
-      const w = layoutWidth(this.measurer);
-      if(w > 0) this.widths.set(key, w);
-      return w;
-    }
-    return this.widths.get(key);
+    const cached = this.widths.get(key);
+    if(cached !== undefined) return cached;
+    this.measurer.className = `amount-cell${frac ? ' fraction' : ''}`;
+    this.measurer.textContent = c;
+    const w = layoutWidth(this.measurer);
+    if(w > 0) this.widths.set(key, w);
+    return w;
   }
 
   public remeasure() {
@@ -83,7 +82,7 @@ export class Digits {
     for(const cell of this.cells) cell.el.style.width = `${this.width(cell.c, cell.frac)}px`;
   }
 
-  private make(c: string, frac: boolean, key: string): DigitCell {
+  private make(c: string, frac: boolean, key: string | null): DigitCell {
     const el = document.createElement('span');
     el.className = `amount-cell${frac ? ' fraction' : ''}`;
     const glyph = document.createElement('span');
@@ -120,7 +119,8 @@ export class Digits {
     const paired = Math.min(oldMiddle.length, newMiddle.length);
     for(let k = 0; k < paired; k++) match.set(newMiddle[k], oldMiddle[k]);
 
-    const byKey = new Map(this.cells.filter((c) => c.key).map((c): [string, DigitCell] => [c.key, c]));
+    const byKey = new Map<string, DigitCell>();
+    for(const cell of this.cells) if(cell.key) byKey.set(cell.key, cell);
     const used = new Set<DigitCell>();
     const next = tokens.map((t) => {
       const old = t.key ? byKey.get(t.key) : match.get(t);
@@ -141,7 +141,8 @@ export class Digits {
     const oldOrder = new Map(this.cells.map((c, i): [DigitCell, number] => [c, i]));
     for(const cell of next) {
       if(!cell.isNew) {
-        while(goneIndex < gone.length && oldOrder.get(gone[goneIndex]) < oldOrder.get(cell)) order.push(gone[goneIndex++]);
+        const cellOrder = oldOrder.get(cell)!;
+        while(goneIndex < gone.length && oldOrder.get(gone[goneIndex])! < cellOrder) order.push(gone[goneIndex++]);
       }
       order.push(cell);
     }
@@ -164,7 +165,7 @@ export class Digits {
     this.cells = next;
   }
 
-  private replaceAll(tokens: Token[], animated: boolean, up?: boolean) {
+  private replaceAll(tokens: Token[], animated: boolean, up = true) {
     this.finishDrum();
     const old = this.cells;
     if(!animated) {
@@ -181,7 +182,7 @@ export class Digits {
     const cells: DrumCell[] = [];
     const ink = getComputedStyle(this.container).color;
     const pair = (a: string[], b: string[], frac: boolean, right: boolean) => {
-      const n = Math.max(a.length, b.length), out: [string, string][] = [];
+      const n = Math.max(a.length, b.length), out: [string | null, string | null][] = [];
       for(let i = 0; i < n; i++) {
         const x = right ? a[a.length - 1 - i] : a[i], y = right ? b[b.length - 1 - i] : b[i];
         out.push([x ?? null, y ?? null]);
@@ -219,7 +220,7 @@ export class Digits {
     const t = now - d.start;
     let pace = 0;
     for(const cell of d.cells) pace = Math.max(pace, cell.frame(t, cell.pitch));
-    this.drumFilter.blur.setAttribute('stdDeviation', `0 ${(CAP * 0.45 * pace * pace / 2).toFixed(2)}`);
+    this.drumFilter?.blur.setAttribute('stdDeviation', `0 ${(CAP * 0.45 * pace * pace / 2).toFixed(2)}`);
     if(t > SPIN + 0.02) this.finishDrum();
   }
 
@@ -251,7 +252,7 @@ export class Digits {
     const w = this.width(cell.c, cell.frac);
     cell.el.style.width = `${w}px`;
     cell.el.animate([{width: '0px'}, {width: `${w}px`}], {duration: TYPING * 1000, easing: SETTLE});
-    cell.glyph.animate([
+    cell.glyph?.animate([
       {transform: 'scale(0.86)', opacity: 0, filter: 'blur(3px)'},
       {transform: 'scale(1)', opacity: 1, filter: 'blur(0px)'}
     ], {duration: TYPING * 1000, easing: SETTLE});
@@ -260,11 +261,11 @@ export class Digits {
   private popOut(cell: DigitCell) {
     const w = layoutWidth(cell.el) || this.width(cell.c, cell.frac);
     cell.el.animate([{width: `${w}px`}, {width: '0px'}], {duration: MELT * 1300, easing: EASE, fill: 'forwards'});
-    const fade = cell.glyph.animate([
+    const fade = cell.glyph?.animate([
       {transform: 'scale(1)', opacity: 1, filter: 'blur(0px)'},
       {transform: 'scale(0.86)', opacity: 0, filter: 'blur(3px)'}
     ], {duration: MELT * 1300, easing: EASE, fill: 'forwards'});
-    fade.finished.then(() => {
+    (fade ? fade.finished : Promise.resolve()).then(() => {
       cell.el.remove();
       this.releaseCells([cell]);
     }).catch((): void => {});
@@ -282,7 +283,7 @@ export class Digits {
     ghost.textContent = from;
     cell.el.append(ghost);
     cell.ghost = ghost;
-    cell.glyph.textContent = c;
+    if(cell.glyph) cell.glyph.textContent = c;
     if(!cell.goo) {
       cell.goo = gooFilter();
       this.goos.add(cell.goo);
@@ -302,26 +303,30 @@ export class Digits {
       if(k < 1) {
         const fuse = Math.pow(Math.sin(Math.PI * k), 0.6);
         // The blur radius on iOS is about three sigmas: the sigma here is three times smaller.
-        cell.goo.blur.setAttribute('stdDeviation', (CAP * 0.075 * fuse).toFixed(2));
+        cell.goo?.blur.setAttribute('stdDeviation', (CAP * 0.075 * fuse).toFixed(2));
         const sink = ease(k);
-        cell.ghost.style.opacity = String(Math.pow(1 - k, 0.7));
-        cell.ghost.style.transform = `translateX(-50%) scale(${1 + 0.14 * sink}, ${1 - 0.42 * sink})`;
+        if(cell.ghost) {
+          cell.ghost.style.opacity = String(Math.pow(1 - k, 0.7));
+          cell.ghost.style.transform = `translateX(-50%) scale(${1 + 0.14 * sink}, ${1 - 0.42 * sink})`;
+        }
         const rise = settle(k);
-        cell.glyph.style.opacity = String(Math.pow(k, 0.6));
-        cell.glyph.style.transform = `scale(${1.12 - 0.12 * rise}, ${0.55 + 0.45 * rise})`;
+        if(cell.glyph) {
+          cell.glyph.style.opacity = String(Math.pow(k, 0.6));
+          cell.glyph.style.transform = `scale(${1.12 - 0.12 * rise}, ${0.55 + 0.45 * rise})`;
+        }
         return true;
       }
       if(cell.ghost) {
         cell.ghost.remove();
         cell.ghost = null;
         cell.el.style.filter = '';
-        cell.glyph.style.opacity = '';
+        if(cell.glyph) cell.glyph.style.opacity = '';
       }
       const after = e - MELT;
       const b = 1 + 0.12 * Math.exp(-after / 0.1) * Math.sin(2 * Math.PI * after / 0.28);
-      cell.glyph.style.transform = `scale(${b})`;
+      if(cell.glyph) cell.glyph.style.transform = `scale(${b})`;
       if(after > 0.5) {
-        cell.glyph.style.transform = '';
+        if(cell.glyph) cell.glyph.style.transform = '';
         return false;
       }
       return true;

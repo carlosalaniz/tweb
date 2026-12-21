@@ -74,15 +74,15 @@ function startWorker(assets: OpusDredAssets): Promise<Worker | undefined> {
   });
 }
 
-type WarmWorker = {promise: Promise<Worker | undefined>, worker?: Worker, timer?: ReturnType<typeof setTimeout>};
-let warm: WarmWorker;
+type WarmWorker = {promise?: Promise<Worker | undefined>, worker?: Worker, timer?: ReturnType<typeof setTimeout>};
+let warm: WarmWorker | undefined;
 
 export function preloadOpusDredWorker() {
   if(warm || !isOpusDredAvailable()) {
     return;
   }
 
-  const slot: WarmWorker = warm = {promise: undefined};
+  const slot: WarmWorker = warm = {};
   slot.promise = loadOpusDredAssets().then(startWorker, (): undefined => undefined).then((worker) => {
     if(warm !== slot || !worker) {
       if(warm === slot) warm = undefined;
@@ -131,7 +131,7 @@ export default class OpusDredCall {
   private e2e?: EncryptWorkerHost;
   private log: Logger;
   private reportTimer: ReturnType<typeof setInterval>;
-  private pendingReports = new Map<number, (report: OpusDredReport) => void>();
+  private pendingReports = new Map<number, (report: OpusDredReport | undefined) => void>();
   private nextReportId = 0;
   private destroyed = false;
 
@@ -218,7 +218,7 @@ export default class OpusDredCall {
     this.log = log;
     if(e2e) {
       e2e.setupOpusDred({assets, setup: {send, receive}}).catch((err) => log.error('Opus DRED setup failed', err));
-    } else {
+    } else if(worker) {
       this.worker = worker;
       worker.addEventListener('message', this.onMessage);
       this.post({type: 'setup', setup: {send, receive}});

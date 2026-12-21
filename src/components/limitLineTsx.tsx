@@ -53,10 +53,12 @@ export function LimitLineTsx(props: {
   })
 
   function updateHintPosition() {
+    const parent = hintRef?.parentElement;
+    if(!parent) return;
     const hintWidth = hintRef.clientWidth; // ! not bounding rect so transform is not applied
     // * nor here: a popup scaling in would shrink the line, and right to left, where the tip is
     // * counted from the right edge, set the hint tens of pixels off for good
-    const parentWidth = hintRef.parentElement.offsetWidth;
+    const parentWidth = parent.offsetWidth;
 
     const progress$ = progress()
     let sliderTipPosition = progress$ * parentWidth
@@ -141,7 +143,10 @@ export function LimitLineTsx(props: {
 
     if(props.filledProgressElement) {
       onMount(() => {
-        range.container.querySelector('.progress-line__filled').appendChild(props.filledProgressElement);
+        const filledProgressElement = props.filledProgressElement;
+        if(filledProgressElement) {
+          range.container.querySelector('.progress-line__filled')?.appendChild(filledProgressElement);
+        }
       })
     }
   } else {

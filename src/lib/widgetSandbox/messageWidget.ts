@@ -26,7 +26,7 @@ export function getWidgetContext(message: Message.message, media: MessageMedia.m
     isCopy: !!is_copy,
     canQuery: !!can_query,
     backgroundQuery: !!background_query,
-    chatType: getWidgetChatType(message.peerId),
+    chatType: message.peerId !== undefined ? getWidgetChatType(message.peerId) : undefined,
     viewer: can_query ? getWidgetViewer() : undefined
   };
 }

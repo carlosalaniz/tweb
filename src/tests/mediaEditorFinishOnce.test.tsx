@@ -42,14 +42,14 @@ function open(canFinishWithoutChanges: boolean) {
 }
 
 const makeResult = () => ({isVideo: false, getResult: () => ({}), editingMediaState: {}});
-const press = (selector: string) => document.querySelector<HTMLElement>(selector).click();
+const press = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
 const pressDone = () => press('.media-editor__finish-button');
 const pressClose = () => press('.test-close');
 const settle = () => pause(0);
 const waitForClose = () => pause(300);
 
 afterEach(() => {
-  document.querySelectorAll('.media-editor__overlay').forEach((element) => element.parentElement.remove());
+  document.querySelectorAll('.media-editor__overlay').forEach((element) => element.parentElement?.remove());
   mocks.createFinalResult.mockReset();
   vi.mocked(confirmationPopup).mockClear();
 });

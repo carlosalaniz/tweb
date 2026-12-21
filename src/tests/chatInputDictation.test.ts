@@ -162,7 +162,7 @@ describe('chat input dictation cancellation and hand-off', () => {
   });
 
   test('the media popup holds the field from dictation while it sets itself up, and lets go once it is gone', async() => {
-    let failLimit: (err: Error) => void;
+    let failLimit!: (err: Error) => void;
     const prevManagers = PopupElement.MANAGERS;
     const host = Object.assign(Object.create(ChatInput.prototype), {
       dictation: {stopForHandOff: vi.fn()},
@@ -445,7 +445,7 @@ describe('chat recording dictation entry', () => {
         },
         appSettings: {recordingMediaType: options.mediaType ?? 'voice'},
         middlewareHelper: getMiddleware(),
-        monoforumThreadId: undefined as PeerId,
+        monoforumThreadId: undefined as PeerId | undefined,
         canSend: vi.fn(async(right: string) => right === 'send_voices' ? options.canSendVoices ?? true : true)
       },
       managers: {
@@ -500,7 +500,7 @@ describe('chat recording dictation entry', () => {
     test('a Dictation row, with the mode to switch to; it starts the composer\'s dictation, from the microphone\'s menu', () => {
       const {menu, rows} = menuOf({videoRecorder: true});
       expect(rows()).toEqual(['Chat.Input.Record.Video', 'SpeechToText.FeatureDictationTitle']);
-      menu.buttons.find((button) => button.text === 'SpeechToText.FeatureDictationTitle').onClick();
+      menu.buttons.find((button) => button.text === 'SpeechToText.FeatureDictationTitle')!.onClick();
       expect(recordingDictation.start).toHaveBeenCalledOnce();
     });
 
@@ -608,7 +608,7 @@ describe('chat recording dictation entry', () => {
       ['a person\'s privacy', {voiceMessagesForbidden: true}]
     ])('the composer showing another chat by the time %s are known: nothing of the press happens there', async(_, options: Options) => {
       const {recording, input} = recordingIn(options);
-      let answer: () => void;
+      let answer!: () => void;
       const asked = new Promise<void>((resolve) => answer = resolve);
       input.chat.canSend.mockImplementation(async() => (await asked, !options.group));
       input.managers.appProfileManager.getProfile.mockImplementation(async() => (await asked, {pFlags: {voice_messages_forbidden: true}}));
@@ -625,7 +625,7 @@ describe('chat recording dictation entry', () => {
     test('the composer gone to another thread of the same channel\'s direct messages meanwhile: nothing of it happens there', async() => {
       const {recording, input} = recordingIn({group: true, canSendVoices: false});
       input.chat.monoforumThreadId = 5 as PeerId;
-      let answer: () => void;
+      let answer!: () => void;
       const asked = new Promise<void>((resolve) => answer = resolve);
       input.chat.canSend.mockImplementation(async() => (await asked, false));
       const pressed = (recording as any).startVoiceRecording();
@@ -643,7 +643,7 @@ describe('chat recording dictation entry', () => {
       ['a person\'s privacy', {voiceMessagesForbidden: true}]
     ])('another chat covering the composer (its peer, topic and middleware kept) by the time %s are known: nothing of the press happens', async(_, options: Options) => {
       const {recording, input} = recordingIn(options);
-      let answer: () => void;
+      let answer!: () => void;
       const asked = new Promise<void>((resolve) => answer = resolve);
       input.chat.canSend.mockImplementation(async() => (await asked, !options.group));
       input.managers.appProfileManager.getProfile.mockImplementation(async() => (await asked, {pFlags: {voice_messages_forbidden: true}}));
@@ -664,7 +664,7 @@ describe('chat recording dictation entry', () => {
     test('a round video\'s press: another chat covering the composer meanwhile, the camera is never asked for', async() => {
       const {recording, input} = recordingIn({group: true, videoRecorder: true});
       const videoRecorder = (recording as any).videoRecorder = {setDeviceIds: vi.fn(), start: vi.fn(async() => {}), state: 'inactive'};
-      let answer: () => void;
+      let answer!: () => void;
       const asked = new Promise<void>((resolve) => answer = resolve);
       input.chat.canSend.mockImplementation(async() => (await asked, true));
       (recording as any).recordingTarget = (recording as any).keepChatContext();
@@ -679,7 +679,7 @@ describe('chat recording dictation entry', () => {
       const {recording, input} = recordingIn({group: true, videoRecorder: true});
       const videoRecorder = (recording as any).videoRecorder = {setDeviceIds: vi.fn(), start: vi.fn(async() => {}), state: 'inactive'};
       input.chat.monoforumThreadId = 5 as PeerId;
-      let answer: () => void;
+      let answer!: () => void;
       const asked = new Promise<void>((resolve) => answer = resolve);
       input.chat.canSend.mockImplementation(async() => (await asked, true));
       (recording as any).recordingTarget = (recording as any).keepChatContext();
@@ -693,7 +693,7 @@ describe('chat recording dictation entry', () => {
 
     test('a voice press: another chat covering the composer while the microphone was asked for, the recorder is let go and the composer unlocked', async() => {
       const {recording, input} = recordingIn({group: true});
-      let grant: () => void;
+      let grant!: () => void;
       const recorder = (recording as any).recorder = {start: vi.fn(() => new Promise<void>((resolve) => grant = resolve))};
       (recording as any).stopStaleRecorder = vi.fn();
       (recording as any).recordingTarget = (recording as any).keepChatContext();

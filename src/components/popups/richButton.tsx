@@ -93,7 +93,7 @@ export default function showRichButtonPopup(
       const button = options.button;
       const [action, setAction] = createSignal<ChatInputRichButtonAction>(button?.action || 'url');
       const [color, setColor] = createSignal<ChatInputRichButtonColor | ''>(button?.color || '');
-      const [userId, setUserId] = createSignal<UserId>(button?.userId);
+      const [userId, setUserId] = createSignal<UserId | undefined>(button?.userId);
       const [separateLine, setSeparateLine] = createSignal(!!options.separateLine);
       const [noUser, setNoUser] = createSignal(false);
 
@@ -168,10 +168,10 @@ export default function showRichButtonPopup(
       const Fields = () => {
         const popup = usePopupContext();
         createEffect(() => {
-          if(!popup.shown()) return;
+          if(!popup?.shown()) return;
           // The shell blurs the previous field while opening. Focus ours once that finishes.
           queueMicrotask(() => {
-            if(popup.destroyed || !popup.shown()) return;
+            if(!popup || popup.destroyed || !popup.shown()) return;
             textInputField.input.focus();
             textInputField.select();
           });

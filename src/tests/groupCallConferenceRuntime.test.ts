@@ -17,7 +17,7 @@ import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 
 describe('GroupCallInstance ICE completed state', () => {
   function stateOf(connectionState: RTCIceConnectionState) {
-    const getter = Object.getOwnPropertyDescriptor(GroupCallInstance.prototype, 'state').get;
+    const getter = Object.getOwnPropertyDescriptor(GroupCallInstance.prototype, 'state')!.get!;
     const host = {
       connectionState,
       participant: {pFlags: {can_self_unmute: true}},

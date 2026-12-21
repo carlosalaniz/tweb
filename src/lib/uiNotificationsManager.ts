@@ -74,7 +74,7 @@ const CANCEL_FLUSH_TIMEOUT = 100;
 type Account = {managers: AppManagers};
 type CancelledRanges = Map<PeerId, number>;
 
-function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccountNumber, ranges: CancelledRanges) {
+function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccountNumber, ranges?: CancelledRanges) {
   if(!ranges) {
     return false;
   }
@@ -89,7 +89,7 @@ function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccoun
 }
 
 function wrapUserName(user: User.user) {
-  let name = user.first_name;
+  let name = user.first_name || '';
   if(user.last_name) name += ' ' + user.last_name;
 
   name = limitSymbols(name, 12, 15);
@@ -113,7 +113,7 @@ export class UiNotificationsManager {
   private titleBackup: string;
   private titleChanged: boolean;
   private titleMiddlewareHelper: MiddlewareHelper;
-  private prevFavicon: string;
+  private prevFavicon: string | undefined;
 
   private stopped: boolean;
 
@@ -121,7 +121,7 @@ export class UiNotificationsManager {
   // * the messages whose notification is being built, unread: a message read meanwhile is dropped from here by `cancel`
   private buildingKeys = new Set<NotificationKey>();
   private cancelledRanges: Map<ActiveAccountNumber, CancelledRanges>;
-  private cancelTimeout: number;
+  private cancelTimeout: number | undefined;
 
   private topMessagesDeferred: CancellablePromise<void>;
 
@@ -304,6 +304,7 @@ export class UiNotificationsManager {
   private async onPushClick(data: PushNotificationObject) {
     if(data.action === 'push_settings') return;
     if(data.p) {
+      if(data.keyIdBase64 === undefined) return;
       data = await apiManagerProxy.pushSingleManager.decryptPush(data.p, data.keyIdBase64);
       data = await apiManagerProxy.serviceMessagePort.invoke('fillPushObject', data);
     }
@@ -346,7 +347,7 @@ export class UiNotificationsManager {
     return hotReloadGuard.appImManager.op({
       peer,
       lastMsgId: +custom.msg_id || undefined,
-      threadId: +custom.topic_id || undefined
+      threadId: custom.topic_id ? +custom.topic_id || undefined : undefined
     });
   }
 
@@ -384,6 +385,7 @@ export class UiNotificationsManager {
     }
 
     const {
+      message,
       fwdCount,
       peerReaction,
       peerTypeNotifySettings,
@@ -391,11 +393,16 @@ export class UiNotificationsManager {
       isOtherTabActive,
       accountNumber
     } = payload;
-    let {message} = payload;
     const peerId = message.peerId;
+    const initialMid = message.mid;
+    const account = this.accounts.get(accountNumber);
+    if(!account || peerId === undefined || initialMid === undefined) {
+      return;
+    }
+
+    let mid: number = initialMid;
     const isAnyChat = peerId.isAnyChat();
     const notification: NotifyOptions = {};
-    const account = this.accounts.get(accountNumber);
     const [{peerString, peerTitle: chatTitle}, isForum = false, isBotforum = false] = await Promise.all([
       this.getNotificationPeer(account, peerId),
       isAnyChat && account.managers.appPeersManager.isForum(peerId),
@@ -408,7 +415,7 @@ export class UiNotificationsManager {
     const showPreview = peerTypeNotifySettings?.show_previews && !isLocked;
 
     if(showPreview) {
-      if(message._ === 'message' && message.fwd_from && fwdCount > 1) {
+      if(message._ === 'message' && message.fwd_from && fwdCount && fwdCount > 1) {
         notificationMessage = I18n.format('Notifications.Forwarded', true, [fwdCount]);
       } else {
         notificationMessage = await wrapMessageForReply({message, plain: true, managers: account.managers, compact: 'notification'});
@@ -462,20 +469,21 @@ export class UiNotificationsManager {
     const isDifferentAccount = accountNumber !== getCurrentAccount();
 
     notification.onclick = () => {
-      this.openForAccount(accountNumber, () => hotReloadGuard.appImManager.setInnerPeer({peerId, lastMsgId: message.mid, threadId}));
+      this.openForAccount(accountNumber, () => hotReloadGuard.appImManager.setInnerPeer({peerId, lastMsgId: mid, threadId}));
     };
 
     notification.message = notificationMessage;
-    notification.key = `msg_${accountNumber}_${message.peerId}_${message.mid}`;
+    notification.key = `msg_${accountNumber}_${peerId}_${mid}`;
 
     if(!peerReaction) { // ! WARNING, message can be already read
-      message = await account.managers.appMessagesManager.getMessageByPeer(message.peerId, message.mid);
-      if(!message || !message.pFlags.unread) return;
+      const latestMessage = await account.managers.appMessagesManager.getMessageByPeer(peerId, mid);
+      if(!latestMessage || !latestMessage.pFlags.unread) return;
+      if(latestMessage.mid !== undefined) mid = latestMessage.mid;
     }
 
     const buildingKey = !peerReaction ? notification.key : undefined;
     buildingKey && this.buildingKeys.add(buildingKey);
-    let result: boolean;
+    let result: boolean | undefined;
     try {
       result = await this.finishNotification({
         notification,
@@ -489,7 +497,7 @@ export class UiNotificationsManager {
         hideContent: isLocked,
         isCancelled: buildingKey ? () => !this.buildingKeys.has(buildingKey) : undefined,
         custom: {
-          msg_id: '' + message.mid,
+          msg_id: '' + mid,
           topic_id: threadId,
           peerId: '' + peerId
         }
@@ -499,7 +507,7 @@ export class UiNotificationsManager {
     }
 
     if(result && webPushApiManager.isAvailable && await apiManagerProxy.pushSingleManager.isRegistered()) {
-      webPushApiManager.ignorePushByMid(accountNumber, peerId, message.mid);
+      webPushApiManager.ignorePushByMid(accountNumber, peerId, mid);
     }
   }
 
@@ -634,7 +642,7 @@ export class UiNotificationsManager {
     account: Account,
     accountNumber: ActiveAccountNumber,
     isDifferentAccount: boolean,
-    isOtherTabActive: boolean,
+    isOtherTabActive?: boolean,
     peerId: PeerId,
     peerString: string,
     peerTitle: string,
@@ -646,10 +654,10 @@ export class UiNotificationsManager {
   }) {
     const hasMoreThanOneAccount = (await AccountController.getTotalAccounts()) > 1;
     if((hasMoreThanOneAccount && isOtherTabActive) || isDifferentAccount) {
-      notification.title += ' ➜ ' + wrapUserName(self ?? await account.managers.appUsersManager.getSelf());
+      notification.title = (notification.title || '') + ' ➜ ' + wrapUserName(self ?? await account.managers.appUsersManager.getSelf());
     }
 
-    notification.title = wrapPlainText(notification.title);
+    notification.title = wrapPlainText(notification.title || '');
     notification.tag = peerString;
     notification.silent = true;// message.pFlags.silent || false;
 
@@ -680,7 +688,7 @@ export class UiNotificationsManager {
     });
   }
 
-  private async getReactionEmoticon(managers: AppManagers, reaction: Reaction) {
+  private async getReactionEmoticon(managers: AppManagers, reaction?: Reaction) {
     if(reaction?._ === 'reactionEmoji') {
       return reaction.emoticon;
     }
@@ -794,6 +802,10 @@ export class UiNotificationsManager {
     canvas.height = canvas.width;
 
     const ctx = canvas.getContext('2d');
+    if(!ctx) {
+      return;
+    }
+
     ctx.beginPath();
     ctx.arc(canvas.width / 2, canvas.height / 2, canvas.width / 2, 0, 2 * Math.PI, false);
     ctx.fillStyle = '#3390ec';
@@ -861,7 +873,7 @@ export class UiNotificationsManager {
     });
   }
 
-  public async notify(data: NotifyOptions, pushData: PushNotificationObject) {
+  public async notify(data: NotifyOptions, pushData: PushNotificationObject & {accountNumber: ActiveAccountNumber}) {
     this.log('notify', idleController.isIdle, this.notificationsUiSupport, this.stopped);
 
     if(this.stopped) {
@@ -883,7 +895,9 @@ export class UiNotificationsManager {
     const now = tsNow();
     if(this.settings.volume > 0 && this.settings.sound && !data.noIncrement && !data.noSound) {
       this.testSound(this.settings.volume);
-      this.soundsPlayed[data.tag] = now;
+      if(data.tag) {
+        this.soundsPlayed[data.tag] = now;
+      }
     }
 
     if(!this.notificationsUiSupport || window.Notification?.permission !== 'granted') {
@@ -906,7 +920,8 @@ export class UiNotificationsManager {
       data.onclick?.();
     };
 
-    let notification: MyNotification;
+    let notification: MyNotification | undefined;
+    const title = data.title || '';
 
     const notificationOptions: NotificationOptions = {
       badge: NOTIFICATION_BADGE_PATH,
@@ -936,7 +951,7 @@ export class UiNotificationsManager {
         }
       }
 
-      notification = new Notification(data.title, notificationOptions);
+      notification = new Notification(title, notificationOptions);
       retireReplaced();
     } catch(e) {
       try {
@@ -946,7 +961,7 @@ export class UiNotificationsManager {
           return;
         }
 
-        await registration.showNotification(data.title, notificationOptions);
+        await registration.showNotification(title, notificationOptions);
         retireReplaced();
         const notifications = await registration.getNotifications({tag: notificationOptions.tag});
         notification = notifications[notifications.length - 1];
@@ -961,27 +976,28 @@ export class UiNotificationsManager {
       }
     }
 
+    const shownNotification: MyNotification = notification;
     if(data.isCancelled?.()) {
-      notification.hidden = true;
-      this.closeNotification(notification);
+      shownNotification.hidden = true;
+      this.closeNotification(shownNotification);
       delete this.notificationsShown[key];
       return;
     }
 
-    notification.onclick = () => {
-      notification.close();
+    shownNotification.onclick = () => {
+      shownNotification.close();
       onClick();
     };
-    notification.onclose = () => {
+    shownNotification.onclose = () => {
       this.log('notification onclose');
-      if(!notification.hidden) {
+      if(!shownNotification.hidden) {
         delete this.notificationsShown[key];
         this.clear(pushData.accountNumber);
       }
     };
 
-    notification.show?.();
-    this.notificationsShown[key] = notification;
+    shownNotification.show?.();
+    this.notificationsShown[key] = shownNotification;
     if(!IS_MOBILE) {
       setTimeout(() => {
         this.hide(key);

@@ -213,7 +213,7 @@ describe('Tiptap chat input editor: Keyboard', () => {
       data: ' ',
       inputType: 'insertText'
     });
-    expect(handleDOMEvents.beforeinput(tiptap.view, event)).toBe(true);
+    expect(handleDOMEvents!.beforeinput!(tiptap.view, event)).toBe(true);
     expect(event.defaultPrevented).toBe(true);
   });
 
@@ -678,7 +678,7 @@ describe('Tiptap chat input editor: Keyboard', () => {
       const position = tiptap.state.doc.content.size - 1;
       tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(tiptap.state.doc, position)));
       const handled = source === 'virtual' ? editor.deleteBackward() : source === 'beforeinput' ?
-        tiptap.view.someProp('handleDOMEvents').beforeinput(tiptap.view, new InputEvent('beforeinput', {
+        tiptap.view.someProp('handleDOMEvents')!.beforeinput!(tiptap.view, new InputEvent('beforeinput', {
           cancelable: true,
           inputType: 'deleteContentBackward'
         })) : tiptap.view.someProp(
@@ -726,7 +726,7 @@ describe('Tiptap chat input editor: Keyboard', () => {
       inputType: 'deleteContentBackward',
       isComposing: condition === 'composing'
     });
-    expect(tiptap.view.someProp('handleDOMEvents').beforeinput(tiptap.view, event)).toBe(false);
+    expect(tiptap.view.someProp('handleDOMEvents')!.beforeinput!(tiptap.view, event)).toBe(false);
     expect(event.defaultPrevented).toBe(false);
     expect(editor.getDocument()).toEqual(before);
     expect(editor.captureSelection()).toEqual(selection);
@@ -741,7 +741,7 @@ describe('Tiptap chat input editor: Keyboard', () => {
         {type: 'richDivider'}
       ]});
       editor.restoreSelection({from: 2, to: 2}, false);
-      const handled = beforeinput ? tiptap.view.someProp('handleDOMEvents').beforeinput(
+      const handled = beforeinput ? tiptap.view.someProp('handleDOMEvents')!.beforeinput!(
         tiptap.view,
         new InputEvent('beforeinput', {cancelable: true, inputType: 'deleteContentForward'})
       ) : tiptap.view.someProp('handleKeyDown', (handler) => handler(

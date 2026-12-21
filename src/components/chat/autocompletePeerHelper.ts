@@ -16,7 +16,7 @@ export default class AutocompletePeerHelper extends AutocompleteHelper {
 
   constructor(
     appendTo: HTMLElement,
-    controller: AutocompleteHelperController,
+    controller: AutocompleteHelperController | undefined,
     protected className: string,
     onSelect: (target: Element) => boolean | void,
     ariaLabel: LangPackKey
@@ -33,7 +33,7 @@ export default class AutocompletePeerHelper extends AutocompleteHelper {
     this.container.setAttribute('aria-label', I18n.format(ariaLabel, true));
   }
 
-  public init() {
+  public init?() {
     this.list = this.container.ownerDocument.createElement('div');
     this.list.classList.add(AutocompletePeerHelper.BASE_CLASS + '-list', this.className + '-list');
 
@@ -59,7 +59,7 @@ export default class AutocompletePeerHelper extends AutocompleteHelper {
       }
 
       this.init();
-      this.init = null;
+      this.init = undefined;
     }
 
     if(data.length) {

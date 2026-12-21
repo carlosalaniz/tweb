@@ -51,7 +51,7 @@ test.describe('rich block menu', () => {
     await expect.poll(() => menu.evaluate((element) => element.getAnimations({subtree: true}).length)).toBe(0);
     const measured = await stars.evaluateAll((elements) => elements.map((star) => {
       const style = getComputedStyle(star);
-      const label = star.parentElement;
+      const label = star.parentElement!;
       const range = document.createRange();
       range.selectNodeContents(label);
       range.setEndBefore(star);
@@ -71,6 +71,7 @@ test.describe('rich block menu', () => {
     const footer = measured.find(({item}) => item === 'Footer');
     expect(heading, 'Heading has a star').toBeTruthy();
     expect(footer, 'Footer has a star').toBeTruthy();
+    if(!footer) throw new Error('Footer star not found');
     for(const star of measured) {
       expect.soft(star.style, star.item).toEqual(footer.style);
       expect.soft(star.width, `${star.item} width`).toBeCloseTo(footer.width, 1);
@@ -397,14 +398,14 @@ test.describe('rich text markup tooltip', () => {
 
     const content = view.domAtPos(block.position + 1).node as HTMLElement;
     const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
-      acceptNode: (text) => /\p{L}{2}/u.test(text.textContent) && !text.parentElement.closest('a, [contenteditable="false"]') ?
+      acceptNode: (text) => /\p{L}{2}/u.test(text.textContent!) && !text.parentElement!.closest('a, [contenteditable="false"]') ?
         NodeFilter.FILTER_ACCEPT :
         NodeFilter.FILTER_REJECT
     });
     const text = walker.nextNode();
     if(!text) return 'none';
     content.scrollIntoView({block: 'center'});
-    const word = /\p{L}+/u.exec(text.textContent);
+    const word = /\p{L}+/u.exec(text.textContent!)!;
     const range = document.createRange();
     range.setStart(text, word.index);
     range.setEnd(text, word.index + word[0].length);
@@ -449,7 +450,7 @@ test.describe('rich text markup tooltip', () => {
     const seen = new Set<string>();
     for(let index = 0; ; ++index) {
       // where it is once nothing moves any more: a block above may still be settling
-      let block = await measure(page, index), previous: typeof block;
+      let block = await measure(page, index), previous: typeof block | undefined;
       while(JSON.stringify(block) !== JSON.stringify(previous)) {
         previous = block;
         block = await measure(page, index);
@@ -460,7 +461,7 @@ test.describe('rich text markup tooltip', () => {
       seen.add(block.path);
       await page.mouse.dblclick((block.left + block.right) / 2, block.y);
       // the editor learns of the selection from `selectionchange`, which WebKit sends a moment later
-      let selected: string;
+      let selected = '';
       try {
         await expect.poll(async() => selected = (await editorState(page)).selected, {timeout: 2000}).toBe(block.path);
       } catch{
@@ -533,7 +534,7 @@ test.describe('rich text markup tooltip', () => {
         const input = document.querySelector<HTMLElement>('.input-message-input')!;
         const walker = document.createTreeWalker(input, NodeFilter.SHOW_TEXT);
         for(let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const index = node.textContent.indexOf('Plain');
+          const index = node.textContent!.indexOf('Plain');
           if(index === -1) continue;
           const range = document.createRange();
           range.setStart(node, index);
@@ -560,7 +561,7 @@ test.describe('rich text markup tooltip', () => {
       await page.mouse.dblclick(word.x, word.y);
       const shown = () => page.evaluate(() => document.querySelector(
         '.markup-tooltip.is-visible button[aria-label="Quote"] .button-icon'
-      )?.textContent);
+      )?.textContent ?? '');
       try {
         await expect.poll(async() => glyphs[await shown()], {timeout: 3000}).toBe(icon);
       } catch{
@@ -1070,7 +1071,7 @@ test.describe('plain fields', () => {
 
     await page.keyboard.press('ControlOrMeta+A');
     await expect(image).toHaveClass(/chat-input-emoji-image-selected/);
-    const box = await image.boundingBox();
+    const box = (await image.boundingBox())!;
     const shot = PNG.sync.read(await page.screenshot({
       clip: {x: box.x - 6, y: box.y, width: box.width + 6, height: box.height}
     }));
@@ -1086,13 +1087,13 @@ test.describe('plain fields', () => {
 
   test('a plain field\'s text starts where its placeholder does, in a field of the usual height', async({page}) => {
     const textStart = (field: Locator, which: 'placeholder' | 'text') => field.evaluate((input, which) => {
-      const container = input.closest('.input-field, .simple-message-input-container, [class*="formField"]') || input.parentElement;
-      const target = which === 'text' ?
+      const container = (input.closest('.input-field, .simple-message-input-container, [class*="formField"]') || input.parentElement)!;
+      const target = (which === 'text' ?
         input.querySelector('[data-chat-input-paragraph]') :
-        container.querySelector('.input-field-placeholder, .input-message-placeholder');
+        container.querySelector('.input-field-placeholder, .input-message-placeholder'))!;
       const range = document.createRange();
       range.selectNodeContents(target);
-      return Math.round([...range.getClientRects()].find((rect) => rect.width).x - input.getBoundingClientRect().x);
+      return Math.round([...range.getClientRects()].find((rect) => rect.width)!.x - input.getBoundingClientRect().x);
     }, which);
     // the popup scales in: measure once it stands still
     const settled = (field: Locator) => expect.poll(async() => {

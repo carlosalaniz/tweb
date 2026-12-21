@@ -89,7 +89,7 @@ function GramsChange(props: {nanos: string | number, incoming?: boolean, decimal
 
 type AmountColor = 'green' | 'danger' | 'secondary';
 
-function amountColor(props: {incoming?: boolean, failed?: boolean, muted?: boolean}): AmountColor {
+function amountColor(props: {incoming?: boolean, failed?: boolean, muted?: boolean}): AmountColor | undefined {
   return props.failed ? 'danger' : props.muted ? 'secondary' : props.incoming ? 'green' : undefined;
 }
 
@@ -115,7 +115,7 @@ export function isIncoming(transaction: WalletTransaction) {
   return !!transaction.pFlags.incoming;
 }
 
-export function isSelfTransfer(transaction: WalletTransaction, walletAddress: string) {
+export function isSelfTransfer(transaction: WalletTransaction, walletAddress?: string) {
   const peer = transaction.peer;
   if(!walletAddress || transaction.pFlags.key_change || peer._ === 'walletTransactionPeerOnramp' || !('address' in peer)) {
     return false;
@@ -126,7 +126,7 @@ export function isSelfTransfer(transaction: WalletTransaction, walletAddress: st
 }
 
 export function TransactionMedia(props: {transaction?: WalletTransaction, pending?: WalletPendingTransfer, size?: number}) {
-  const peerId = (): PeerId => {
+  const peerId = (): PeerId | undefined => {
     const peer = props.transaction?.peer;
     if(peer?._ === 'walletTransactionPeerUser') return peer.user_id.toPeerId(false);
     return props.pending?.userId ? props.pending.userId.toPeerId(false) : undefined;
@@ -144,7 +144,7 @@ export function TransactionMedia(props: {transaction?: WalletTransaction, pendin
 
   return (
     <Show when={peerId()} fallback={badge()}>
-      <AvatarNewTsx peerId={peerId()} size={props.size || 42} />
+      {(id) => <AvatarNewTsx peerId={id()} size={props.size || 42} />}
     </Show>
   );
 }
@@ -182,11 +182,12 @@ export function TransactionTitle(props: {
         return p?._ === 'walletTransactionPeerUser' ? p.user_id.toPeerId(false) : props.pending?.userId?.toPeerId(false);
       })()}
       fallback={(() => {
-        const p = peer();
-        if(p?._ === 'walletTransactionPeerOnramp') return i18n(getTransactionKind(props.transaction));
+        const transaction = props.transaction;
+        const p = transaction?.peer;
+        if(transaction && p?._ === 'walletTransactionPeerOnramp') return i18n(getTransactionKind(transaction));
         if(p && 'address' in p) return p.domain || addressTitle(p.address, props.chips);
         if(props.pending) return addressTitle(props.pending.address, props.chips);
-        return i18n(props.transaction?.pFlags.key_change ? 'WalletKeyUpdate' : 'Wallet.Row.Withdrawal');
+        return i18n(transaction?.pFlags.key_change ? 'WalletKeyUpdate' : 'Wallet.Row.Withdrawal');
       })()}
     >
       {/* * the name loads as a resource: its own boundary waits for it, not the screen's — that one would take the whole
@@ -226,24 +227,41 @@ export function WalletHistoryRow(props: {
   const transaction = () => props.item.transaction;
   const pending = () => props.item.pending;
   const nft = () => pending()?.nft || transaction()?.nft;
-  const self = () => !!transaction() && isSelfTransfer(transaction(), wallet.store.status().state?.address);
-  const incoming = () => !pending() && (isIncoming(transaction()) || self());
-  const failed = () => pending() ? !!pending().failed : !!transaction().pFlags.failed;
+  const self = () => {
+    const tx = transaction();
+    return !!tx && isSelfTransfer(tx, wallet.store.status().state?.address);
+  };
+  const incoming = () => {
+    const item = props.item;
+    return !item.pending && (isIncoming(item.transaction) || self());
+  };
+  const failed = () => {
+    const item = props.item;
+    return item.pending ? !!item.pending.failed : !!item.transaction.pFlags.failed;
+  };
   const animated = liteMode.isAvailable('animations');
-  const sending = () => !!pending() && !pending().failed;
+  const sending = () => {
+    const p = pending();
+    return !!p && !p.failed;
+  };
   const kind = (): JSX.Element => {
     if(failed()) return i18n('WalletFailed');
-    if(pending()) return i18n(pending().nft ? 'WalletOutgoingTransferNft' : pending().userId ? 'WalletOutgoingTransfer' : 'Wallet.Row.Withdrawal');
-    const peer = transaction().peer;
+    const item = props.item;
+    if(item.pending) return i18n(item.pending.nft ? 'WalletOutgoingTransferNft' : item.pending.userId ? 'WalletOutgoingTransfer' : 'Wallet.Row.Withdrawal');
+    const peer = item.transaction.peer;
     if(peer._ === 'walletTransactionPeerOnramp') return walletProviderName(peer.provider_name);
-    return i18n(getTransactionKind(transaction(), incoming()));
+    return i18n(getTransactionKind(item.transaction, incoming()));
   };
 
-  const date = () => formatFullSentTime(pending() ? Math.floor(pending().date / 1000) : transaction().date);
+  const date = () => {
+    const item = props.item;
+    return formatFullSentTime(item.pending ? Math.floor(item.pending.date / 1000) : item.transaction.date);
+  };
   const color = () => amountColor({incoming: incoming(), failed: failed(), muted: sending() && !animated});
   const nanos = (): string | number => {
-    if(pending()) return pending().nanograms;
-    const value = transaction();
+    const item = props.item;
+    if(item.pending) return item.pending.nanograms;
+    const value = item.transaction;
     if(value.pFlags.key_change) return bigInt(absNanos(value.amount)).add(bigInt(String(value.fee || 0))).toString();
     return value.amount;
   };
@@ -258,7 +276,9 @@ export function WalletHistoryRow(props: {
       style={{'grid-template-columns': '3.5rem minmax(0, 1fr) auto'}}
       clickable={() => props.onClick(props.item)}
     >
-      <Show when={sending() && animated}><WalletPendingRowDecor pending={pending()} /></Show>
+      <Show when={animated && pending()}>{(p) => (
+        <Show when={!p().failed}><WalletPendingRowDecor pending={p()} /></Show>
+      )}</Show>
       <Row.Title><b><TransactionTitle transaction={transaction()} pending={pending()} chips /></b></Row.Title>
       <Row.Midtitle>{kind()}</Row.Midtitle>
       <Row.Subtitle class={nft() && styles.rowSubtitleChip}>
@@ -355,18 +375,21 @@ export async function openWalletTransaction(
     pending: item.pending,
     live: () => {
       const transactions = store.history.transactions();
-      if(item.pending) {
-        const pending = store.pending.list().find((transfer) => transfer.id === item.pending.id);
+      const initialPending = item.pending;
+      if(initialPending) {
+        const pending = store.pending.list().find((transfer) => transfer.id === initialPending.id);
         if(pending) return {pending: lastPending = pending};
-        const settled = findSettledTransfer(transactions, lastPending, store.pending.settledAs(item.pending.id));
+        const settled = findSettledTransfer(transactions, lastPending || initialPending, store.pending.settledAs(initialPending.id));
         return settled && {transaction: settled};
       }
 
-      const id = item.transaction.id;
+      const initialTransaction = item.transaction;
+      if(!initialTransaction) return;
+      const id = initialTransaction.id;
       let transaction = transactions.find((transaction) => transaction.id === id);
       if(!transaction && id.startsWith(WALLET_STREAM_ID_PREFIX)) {
-        const hash = normalizeWalletHash(item.transaction.tx_hash);
-        transaction = transactions.find((transaction) => normalizeWalletHash(transaction.tx_hash) === hash);
+        const hash = normalizeWalletHash(initialTransaction.tx_hash || '');
+        transaction = transactions.find((transaction) => normalizeWalletHash(transaction.tx_hash || '') === hash);
       }
 
       return transaction && {transaction};
@@ -385,7 +408,7 @@ export async function openWalletTransaction(
       }
 
       const status = store.status();
-      return store.session.decryptComment(status, transaction, status.state.address);
+      return store.session.decryptComment(status, transaction, status.state?.address || '');
     },
     prepareComment: () => {
       const status = store.status(), accountSession = getAccountSession();
@@ -402,7 +425,7 @@ export async function openWalletTransaction(
       try {
         const recipient = target.userId ?
           await resolveUserRecipient(store, target.userId) :
-          await resolveAddressRecipient(store, target.address, target.domain);
+          await resolveAddressRecipient(store, target.address || '', target.domain);
         wallet.router.push('amount', {recipient});
       } catch(err) {
         toastWalletError(err);

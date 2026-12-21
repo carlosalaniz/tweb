@@ -42,7 +42,7 @@ test.describe('the signed-in client has no detectable accessibility violations',
     // The virtual list has no `<li>` to own, and axe's `list` rule cannot fail on a list that is still empty.
     const hosts = await page.evaluate(() => {
       const rows = Array.from(document.querySelectorAll('#column-left .chatlist-chat'));
-      return Array.from(new Set(rows.map((row) => row.parentElement))).map((el) =>
+      return Array.from(new Set(rows.map((row) => row.parentElement).filter((el): el is HTMLElement => !!el))).map((el) =>
         `${el.tagName.toLowerCase()}.${el.className} role=${el.getAttribute('role')} rows=${el.children.length}`);
     });
     expect(hosts.length, 'the chat list never filled').toBeGreaterThan(0);

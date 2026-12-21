@@ -28,7 +28,7 @@ describe('the topics of a dialogs answer or a difference', () => {
       }
     });
     const dropDialogWithEvent = vi.spyOn(storage, 'dropDialogWithEvent').mockImplementation((_peerId, topicId) => {
-      storage.getForumTopicsCache(_peerId).topics.delete(topicId);
+      if(topicId !== undefined) storage.getForumTopicsCache(_peerId).topics.delete(topicId);
       return [];
     });
     const topic: any = {_: 'forumTopic', id: mid(3), peerId, title: 'Plans', icon_emoji_id: '11', pFlags: {}};
@@ -74,7 +74,7 @@ describe('the topics of a dialogs answer or a difference', () => {
     storage.applyResponseTopics([deleted()], [], channelId);
 
     expect(dropDialogWithEvent).toHaveBeenCalledWith(peerId, mid(3));
-    expect(cache().deletedTopics.has(mid(3))).toBe(true);
+    expect(cache()!.deletedTopics.has(mid(3))).toBe(true);
     expect(deleteKeptOfMessages).toHaveBeenCalledWith(peerId, {topics: [mid(3)]});
 
     storage.applyResponseTopics([deleted()], [], channelId);
@@ -87,7 +87,7 @@ describe('the topics of a dialogs answer or a difference', () => {
     storage.applyResponseTopics([deleted()], [], channelId);
 
     expect(dropDialogWithEvent).not.toHaveBeenCalled();
-    expect(cache().deletedTopics.has(mid(3))).toBe(true);
+    expect(cache()!.deletedTopics.has(mid(3))).toBe(true);
     expect(deleteKeptOfMessages).toHaveBeenCalledWith(peerId, {topics: [mid(3)]});
   });
 
@@ -101,7 +101,7 @@ describe('the topics of a dialogs answer or a difference', () => {
     const {storage, cache, dropDialogWithEvent} = setup();
     storage.applyResponseTopics([deleted()], [inTopic(10), inTopic(11)]);
     expect(dropDialogWithEvent).toHaveBeenCalledWith(peerId, mid(3));
-    expect(cache().deletedTopics.has(mid(3))).toBe(true);
+    expect(cache()!.deletedTopics.has(mid(3))).toBe(true);
   });
 
   test('a topic\'s edit names its topic without the forum_topic flag, so a second forum referring to it leaves it unknown', () => {

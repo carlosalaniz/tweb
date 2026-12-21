@@ -56,7 +56,7 @@ export function rgbaToHsla(r: number, g: number, b: number, a: number = 1): Colo
       case g:
         h = (b - r) / d + 2;
         break;
-      case b:
+      default:
         h = (r - g) / d + 4;
         break;
     }
@@ -103,7 +103,7 @@ export function hslaToRgba(h: number, s: number, l: number, a: number): ColorRgb
 
 export function hslaStringToRgba(hsla: string) {
   const splitted = hsla.slice(5, -1).split(', ');
-  const alpha = +splitted.pop();
+  const alpha = +splitted.pop()!;
   const arr = splitted.map((val) => {
     if(val.endsWith('%')) {
       return +val.slice(0, -1);

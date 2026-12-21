@@ -3,7 +3,7 @@ import {getOverlayRoot} from '@helpers/appWindow';
 
 import appNavigationController from '@components/appNavigationController';
 import {MOUNT_CLASS_TO} from '@config/debug';
-import deferredPromise from '@helpers/cancellablePromise';
+import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
 import {doubleRaf} from '@helpers/schedulers';
 import pause from '@helpers/schedulers/pause';
@@ -16,11 +16,11 @@ import StaticUtilityClass from '@lib/staticUtilityClass';
 
 
 export default class PasscodeLockScreenController extends StaticUtilityClass {
-  private static mountedElement: HTMLDivElement;
+  private static mountedElement: HTMLDivElement | undefined;
   private static dispose?: () => void;
   private static isLocking?: boolean;
 
-  private static appStartupDeferred = deferredPromise<void>();
+  private static appStartupDeferred: CancellablePromise<void> | undefined = deferredPromise<void>();
 
   private static isLocked?: boolean;
   private static savedHash: string = '';
@@ -65,7 +65,7 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
       await isLockedCallback();
       await this.lock();
     } else {
-      this.appStartupDeferred.resolve();
+      this.appStartupDeferred?.resolve();
       this.appStartupDeferred = undefined;
     }
   }
@@ -105,19 +105,20 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
       this.isLocking = false;
     }
 
-    this.mountedElement = document.createElement('div');
-    this.mountedElement.classList.add('passcode-lock-screen');
+    const mountedElement = this.mountedElement = document.createElement('div');
+    mountedElement.classList.add('passcode-lock-screen');
 
 
     const clonedLockIcon = fromLockIcon instanceof HTMLElement ? this.cloneLockIcon(fromLockIcon) : undefined;
-    if(clonedLockIcon) this.mountedElement.append(clonedLockIcon);
+    if(clonedLockIcon) mountedElement.append(clonedLockIcon);
 
     if(shouldAnimateIn) {
-      this.mountedElement.classList.add('passcode-lock-screen--hidden');
+      mountedElement.classList.add('passcode-lock-screen--hidden');
     }
-    getOverlayRoot().append(this.mountedElement);
+    getOverlayRoot().append(mountedElement);
 
     const [{default: PasscodeLockScreen}, {default: LockScreenHotReloadGuardProvider}] = await lockScreenImport;
+    if(this.mountedElement !== mountedElement) return;
 
     this.dispose = render(() => (
       <LockScreenHotReloadGuardProvider>
@@ -127,20 +128,20 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
           onAnimationEnd={onAnimationEnd}
         />
       </LockScreenHotReloadGuardProvider>
-    ), this.mountedElement);
+    ), mountedElement);
 
     if(shouldAnimateIn) {
       doubleRaf().then(async() => {
-        this.mountedElement.classList.remove('passcode-lock-screen--hidden');
+        this.mountedElement?.classList.remove('passcode-lock-screen--hidden');
 
         if(!clonedLockIcon) pause(200).then(() => {
-          onAnimationEnd();
+          onAnimationEnd?.();
         });
       });
     }
   }
 
-  private static cloneLockIcon(icon?: HTMLElement) {
+  private static cloneLockIcon(icon: HTMLElement) {
     const clonedLockIcon = icon.cloneNode(true) as HTMLElement;
     clonedLockIcon.classList.add('passcode-lock-screen__animated-lock-icon');
 

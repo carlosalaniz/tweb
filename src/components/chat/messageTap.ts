@@ -13,21 +13,21 @@ const DOUBLE_TAP_SLOP = 24;
 export default function attachMessageTap(options: {
   element: HTMLElement,
   listenerSetter: ListenerSetter,
-  getBubble: (event: MouseEvent) => HTMLElement,
+  getBubble: (event: MouseEvent) => HTMLElement | null | undefined,
   canDoubleTap: (bubble: HTMLElement) => boolean,
   onPress?: (bubble: HTMLElement) => void,
   onTap: (event: MouseEvent) => void,
   onDoubleTap: (bubble: HTMLElement) => void
 }) {
   const {element, listenerSetter} = options;
-  let pending: {event: MouseEvent, bubble: HTMLElement, timer: number};
-  let pressBubble: HTMLElement;
+  let pending: {event: MouseEvent, bubble: HTMLElement, timer: number} | undefined;
+  let pressBubble: HTMLElement | null | undefined;
   let pressReached = false;
   let pressByMouse = false;
   // * a double tap reacted: the double click a touch screen's laptop makes of it too is not the chat's (a reply)
   let doubleTapped = false;
   // * a press anywhere else while a tap waits (the composer's menus, the topbar) is what the user does instead
-  let outsideDocument: Document;
+  let outsideDocument: Document | undefined;
   const onOutsidePress = (event: Event) => {
     if(!element.contains(event.target as Node)) clear();
   };
@@ -93,7 +93,7 @@ export default function attachMessageTap(options: {
     clear();
     if(
       !pressByMouse &&
-      previous?.bubble === bubble &&
+      previous && previous.bubble === bubble &&
       Math.hypot(event.clientX - previous.event.clientX, event.clientY - previous.event.clientY) <= DOUBLE_TAP_SLOP
     ) {
       doubleTapped = true;

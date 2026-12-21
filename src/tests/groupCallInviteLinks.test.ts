@@ -174,7 +174,7 @@ describe('decideGroupCallShareInvite', () => {
   });
 
   it('waits for the full chat', () => {
-    expect(decide(channel('broadcast', 'news'), undefined, true)).toBeUndefined();
+    expect(decide(channel('broadcast', 'news'), undefined as any, true)).toBeUndefined();
   });
 
   it('lets the creator and an admin who invites make the link, not a member who may add people', () => {

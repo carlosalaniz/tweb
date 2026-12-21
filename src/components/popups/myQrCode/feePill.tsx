@@ -80,6 +80,7 @@ function glowSprite(color: string) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = GLOW_SIZE;
   const ctx = canvas.getContext('2d');
+  if(!ctx) return canvas;
   const r = GLOW_SIZE / 2;
   const gradient = ctx.createRadialGradient(r, r, 0, r, r, r);
   for(const [offset, alpha] of [[0, 1], [0.25, 0.55], [0.6, 0.15], [1, 0]]) {
@@ -111,7 +112,7 @@ function FreePill(props: {fee: FeeCode, ref: (button: HTMLButtonElement) => void
 
   const fraction = () => !swept() ? 0 : fee.mode() === 'temporary' ? (fee.left() ?? FREE_SECONDS) / FREE_SECONDS : 1;
 
-  let button: HTMLButtonElement, fill: HTMLSpanElement, sparks: HTMLCanvasElement;
+  let button!: HTMLButtonElement, fill!: HTMLSpanElement, sparks!: HTMLCanvasElement;
   onMount(() => createEffect(on(live, (isLive) => {
     if(isLive) burnLive({fee, button, fill, sparks, away: props.away, foreground: props.foreground});
   })));
@@ -166,8 +167,8 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
     {issuedAt: end - FREE_SECONDS, pourFrom: 0, lifetime: FREE_SECONDS} :
     burnRestart(undefined, time, end);
   let width = 0, height = 0, lastTick = -1;
-  let frame: () => void;
-  let glow: {color: string, canvas: HTMLCanvasElement};
+  let frame: (() => void) | undefined;
+  let glow: {color: string, canvas: HTMLCanvasElement} | undefined;
 
   const observer = new ResizeObserver(([entry]) => {
     const box = entry.borderBoxSize?.[0];
@@ -193,32 +194,34 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
         `polygon(${cut.map(([x, y]) => `${(rtl ? width - x : x).toFixed(1)}px ${y.toFixed(1)}px`).join(',')})`;
     }
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, sparks.width, sparks.height);
-    const particles = burnParticles(state, width, height, time);
-    if(particles.length) {
-      ctx.setTransform(rtl ? -dpr : dpr, 0, 0, dpr, (SPARKS_MARGIN_X + (rtl ? width : 0)) * dpr, SPARKS_MARGIN_Y * dpr);
-      const color = foreground();
-      if(glow?.color !== color) glow = {color, canvas: glowSprite(color)};
-      ctx.globalCompositeOperation = color.toLowerCase() === '#ffffff' ? 'lighter' : 'source-over';
-      for(const particle of particles) {
-        if(!particle.halo) continue;
-        ctx.globalAlpha = Math.min(1, particle.alpha * 2);
-        ctx.drawImage(glow.canvas, particle.x - particle.radius, particle.y - particle.radius, 2 * particle.radius, 2 * particle.radius);
-      }
+    if(ctx) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, sparks.width, sparks.height);
+      const particles = burnParticles(state, width, height, time);
+      if(particles.length) {
+        ctx.setTransform(rtl ? -dpr : dpr, 0, 0, dpr, (SPARKS_MARGIN_X + (rtl ? width : 0)) * dpr, SPARKS_MARGIN_Y * dpr);
+        const color = foreground();
+        if(!glow || glow.color !== color) glow = {color, canvas: glowSprite(color)};
+        ctx.globalCompositeOperation = color.toLowerCase() === '#ffffff' ? 'lighter' : 'source-over';
+        for(const particle of particles) {
+          if(!particle.halo) continue;
+          ctx.globalAlpha = Math.min(1, particle.alpha * 2);
+          ctx.drawImage(glow.canvas, particle.x - particle.radius, particle.y - particle.radius, 2 * particle.radius, 2 * particle.radius);
+        }
 
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = color;
-      for(const particle of particles) {
-        if(particle.halo) continue;
-        const stretch = Math.min(SPARK_STRETCH, 1 + Math.hypot(particle.vx, particle.vy) / SPARK_STRETCH_SPEED);
-        ctx.globalAlpha = particle.alpha;
-        ctx.beginPath();
-        ctx.ellipse(particle.x, particle.y, particle.radius * stretch, particle.radius, Math.atan2(particle.vy, particle.vx), 0, 2 * Math.PI);
-        ctx.fill();
-      }
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = color;
+        for(const particle of particles) {
+          if(particle.halo) continue;
+          const stretch = Math.min(SPARK_STRETCH, 1 + Math.hypot(particle.vx, particle.vy) / SPARK_STRETCH_SPEED);
+          ctx.globalAlpha = particle.alpha;
+          ctx.beginPath();
+          ctx.ellipse(particle.x, particle.y, particle.radius * stretch, particle.radius, Math.atan2(particle.vy, particle.vx), 0, 2 * Math.PI);
+          ctx.fill();
+        }
 
-      ctx.globalAlpha = 1;
+        ctx.globalAlpha = 1;
+      }
     }
 
     if(state.lifetime !== Infinity || pouring) frame = nodeFrame(sparks, draw);

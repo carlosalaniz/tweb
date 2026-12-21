@@ -82,9 +82,9 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
       setParameters: vi.fn(async() => {})
     });
     return {
-      mid: null as string,
+      mid: null as string | null,
       direction: 'sendrecv',
-      currentDirection: null as string,
+      currentDirection: null as string | null,
       sender,
       receiver: {track: fakeTrack('audio')}
     };
@@ -175,7 +175,7 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
   });
 
   it('puts a microphone that opens after the caller\'s offer came on the shared section\'s sender', async() => {
-    let captured: (stream: unknown) => void;
+    let captured!: (stream: unknown) => void;
     mocks.getCallStream.mockImplementationOnce(() => new Promise((resolve) => captured = resolve));
     const {instance} = makeIncomingCall();
     const joining = (instance as any).joinPhoneCall([], false, true);
@@ -197,7 +197,7 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
   });
 
   it('puts a microphone that opens while the caller\'s offer moves the audio on the shared section\'s sender', async() => {
-    let captured: (stream: unknown) => void;
+    let captured!: (stream: unknown) => void;
     mocks.getCallStream.mockImplementationOnce(() => new Promise((resolve) => captured = resolve));
     const {instance} = makeIncomingCall();
     const joining = (instance as any).joinPhoneCall([], false, true);
@@ -206,7 +206,7 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
 
     const shared = fakeTransceiver(null);
     shared.mid = (instance as any).getMediaMids().audio;
-    let letGo: () => void;
+    let letGo!: () => void;
     let replacements = new Promise<void>((resolve) => letGo = resolve);
     shared.sender.replaceTrack = vi.fn((track: MediaStreamTrack) => replacements = replacements.then(() => {
       shared.sender.track = track;
@@ -298,10 +298,10 @@ describe('CallInstance P2P recovery', () => {
       }),
       getTransceivers: vi.fn((): unknown[] => []),
       addTransceiver: vi.fn((kind: string, init: RTCRtpTransceiverInit) => ({
-        mid: null as string,
+        mid: null as string | null,
         direction: init?.direction,
         receiver: {track: {kind}},
-        sender: {track: null as MediaStreamTrack}
+        sender: {track: null as MediaStreamTrack | null}
       })),
       getStats: vi.fn(async() => new Map()),
       close: vi.fn(),
@@ -1033,7 +1033,7 @@ describe('CallInstance signaling guards', () => {
         }
 
         expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
-        expect(mocks.tryAddCandidate.mock.lastCall[2]).toMatchObject({sdpString: `candidate:${P2P_MAX_REMOTE_CANDIDATES - 1}`});
+        expect(mocks.tryAddCandidate.mock.lastCall![2]).toMatchObject({sdpString: `candidate:${P2P_MAX_REMOTE_CANDIDATES - 1}`});
         expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('over the limit'), expect.anything());
 
         p2p.appliedRemoteUfrag = 'efgh';

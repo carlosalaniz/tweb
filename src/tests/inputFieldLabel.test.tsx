@@ -14,7 +14,7 @@ describe('an input field\'s label', () => {
   });
 
   test('a label given as text is still there once the field is mounted', async() => {
-    let inputField: InputField;
+    let inputField!: InputField;
     const dispose = render(() => (
       <InputFieldTsx labelText="Recording Title" instanceRef={(value) => inputField = value} />
     ), document.body);

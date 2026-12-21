@@ -15,8 +15,8 @@ import {FRAMES_PER_SECOND} from '@components/mediaEditor/finalRender/constants';
 
 export default class VideoStickerFrameByFrameRenderer implements StickerFrameByFrameRenderer {
   private duration: number = 0;
-  private currentDeferredFrame: CancellablePromise<void>;
-  private video: HTMLVideoElement;
+  private currentDeferredFrame?: CancellablePromise<void>;
+  private video: HTMLVideoElement | null = null;
 
   private middleware = getMiddleware();
   private objectURLs = new ObjectURLScope();
@@ -49,17 +49,19 @@ export default class VideoStickerFrameByFrameRenderer implements StickerFrameByF
   }
 
   async renderFrame(frame: number) {
-    if(IS_FIREFOX) return;
+    if(IS_FIREFOX || !this.video) return;
     this.currentDeferredFrame = deferredPromise<void>();
     this.video.currentTime = (1 / FRAMES_PER_SECOND) * frame;
     await this.currentDeferredFrame;
   }
 
   getRatio() {
+    if(!this.video) throw new Error('Video sticker renderer is not initialized');
     return this.video.videoWidth / this.video.videoHeight;
   }
 
   getRenderedFrame() {
+    if(!this.video) throw new Error('Video sticker renderer is not initialized');
     return this.video;
   }
 

@@ -60,7 +60,7 @@ function askOlderVersionsToReload() {
 export class IDB {
   private static INSTANCES: IDB[] = [];
   public static onUpgradeBlocked: (name: string) => void = askOlderVersionsToReload;
-  private openDbPromise: MaybePromise<IDBDatabase>;
+  private openDbPromise: MaybePromise<IDBDatabase> | undefined;
   private db: IDBDatabase;
   /** The connection was lost and a new one is not open yet: an open that fails meanwhile is not kept */
   private reopening: boolean;
@@ -89,7 +89,7 @@ export class IDB {
     return this.storageIsAvailable;
   }
 
-  public openDatabase(createNew = false): IDB['openDbPromise'] {
+  public openDatabase(createNew = false): MaybePromise<IDBDatabase> {
     if(this.openDbPromise && !createNew) {
       return this.openDbPromise;
     }
@@ -146,7 +146,7 @@ export class IDB {
         // The same stalled IndexedDB backend can hang databases(), so bound this probe too.
         const databases = await Promise.race([indexedDB.databases?.(), pause(1000)]);
         const found = databases ? databases.find((database) => database.name === this.name) : undefined;
-        return !!found && found.version < this.version;
+        return !!found && found.version !== undefined && found.version < this.version;
       } catch(err) {
         return false;
       }
@@ -170,7 +170,7 @@ export class IDB {
       }
 
       gaveUp = true;
-      request.onerror(makeError('IDB_CREATE_TIMEOUT') as any as Event);
+      request.onerror?.(makeError('IDB_CREATE_TIMEOUT') as any as Event);
     };
     setTimeout(checkTimeout, 3000);
     request.onblocked = waitForUpgrade;
@@ -252,7 +252,7 @@ export class IDB {
           if(!db.objectStoreNames.contains(store.name)) {
             createObjectStore(db, store);
           } else {
-            const txn = target.transaction;
+            const txn = target.transaction!;
             const os = txn.objectStore(store.name);
             createIndexes(os, store);
           }
@@ -340,14 +340,12 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
 
   public delete(entryName: string | string[], storeName?: StoreName): Promise<void> {
     const isArray = Array.isArray(entryName);
-    if(!isArray) {
-      entryName = [].concat(entryName);
-    }
+    const entryNames = isArray ? entryName : [entryName];
 
     return this.getObjectStore('readwrite', (objectStore) => {
-      const promises = (entryName as string[]).map((entryName) => objectStore.delete(entryName));
+      const promises = entryNames.map((entryName) => objectStore.delete(entryName));
       return isArray ? promises : promises[0];
-    }, DEBUG ? 'delete: ' + (entryName as string[]).join(', ') : '', storeName);
+    }, DEBUG ? 'delete: ' + entryNames.join(', ') : '', storeName);
   }
 
   public clear(storeName?: StoreName): Promise<void> {
@@ -374,7 +372,7 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
 
   /** Makes the store `owner`'s, in one transaction, unless it is `keeps`'s: one that was another's is emptied first, nobody's only marked. Resolves with whose it was, and whose it is then */
   public claim<T extends IDBValidKey>(entryName: string, owner: T | undefined, keeps: (current: T) => boolean, storeName?: StoreName) {
-    let claimed: T;
+    let claimed: T | undefined;
     return this.readThenWrite<T>(entryName, (current, objectStore) => {
       claimed = current;
       if(current !== undefined && (current === owner || keeps(current))) {
@@ -417,7 +415,7 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
   }
 
   public clearAllBut(entryName: string | string[], storeName?: StoreName, written?: Record<string, any>) {
-    const entryNames = [].concat(entryName) as string[];
+    const entryNames = Array.isArray(entryName) ? entryName : [entryName];
     return this.getObjectStore<void>('readwrite', (objectStore) => {
       const requests = entryNames.map((entryName) => objectStore.get(entryName));
       let left = requests.length;
@@ -459,22 +457,25 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
 
   public get<T>(entryName: string[], storeName?: StoreName): Promise<T[]>;
   public get<T>(entryName: string, storeName?: StoreName): Promise<T>;
-  public get<T>(entryName: string | string[], storeName?: StoreName): Promise<T> | Promise<T[]> {
+  public get<T>(entryName: string | string[], storeName?: StoreName): Promise<T> | Promise<T[]> | undefined {
     const isArray = Array.isArray(entryName);
+    let entryNames: string[];
     if(!isArray) {
       if(!entryName) {
         return undefined;
       }
 
-      entryName = [].concat(entryName);
+      entryNames = [entryName];
     } else if(!entryName.length) {
       return Promise.resolve([]) as any;
+    } else {
+      entryNames = entryName;
     }
 
     return this.getObjectStore<T>('readonly', (objectStore) => {
-      const promises = (entryName as string[]).map((entryName) => objectStore.get(entryName));
+      const promises = entryNames.map((entryName) => objectStore.get(entryName));
       return isArray ? promises : promises[0];
-    }, DEBUG ? 'get: ' + (entryName as string[]).join(', ') : '', storeName);
+    }, DEBUG ? 'get: ' + entryNames.join(', ') : '', storeName);
   }
 
   private async getObjectStore<T>(
@@ -533,7 +534,7 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
 
     const callbackResult = callback(transaction.objectStore(storeName), onComplete, onError);
     const isArray = Array.isArray(callbackResult);
-    const requests: IDBRequest[] = isArray ? callbackResult : [].concat(callbackResult) as any;
+    const requests: IDBRequest[] = isArray ? callbackResult : [callbackResult];
 
     if(waitForTransactionComplete) {
       return promise;

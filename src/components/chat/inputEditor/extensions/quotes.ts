@@ -235,6 +235,7 @@ export const ChatBlockquote = Node.create({
           const trailing = state.doc.lastChild;
           if(
             $from.index(0) !== state.doc.childCount - 2 ||
+            !trailing ||
             !isTrailingPlaceholderNode(trailing)
           ) return false;
           const paragraphPosition = $from.before($from.depth);
@@ -334,7 +335,7 @@ export const ChatPullquote = Node.create({
 
   addNodeView() {
     return ({node, view}) => {
-      const {dom, contentDOM} = DOMSerializer.renderSpec(view.dom.ownerDocument, node.type.spec.toDOM(node));
+      const {dom, contentDOM} = DOMSerializer.renderSpec(view.dom.ownerDocument, node.type.spec.toDOM!(node));
       const width = fitPullquoteWidth(dom as HTMLElement);
       return {
         dom,

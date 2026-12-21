@@ -28,6 +28,7 @@ export const AvatarGroup = (props: {
 }) => {
   const {AvatarNewTsx} = useHotReloadGuard();
   const contextProps = usePollMessageContentProps();
+  if(!contextProps) throw new Error('PollMessageContentPropsContext is not provided');
 
   return (
     <div class={styles.avatarGroup}>
@@ -60,6 +61,7 @@ export const Explanation = (props: LocalTextWithEntities & {
 }) => {
   const {TranslatableMessageTsx, DocumentTsx} = useHotReloadGuard();
   const contextProps = usePollMessageContentProps();
+  if(!contextProps) throw new Error('PollMessageContentPropsContext is not provided');
 
   const middleware = createMiddleware().get();
 
@@ -91,28 +93,32 @@ export const Explanation = (props: LocalTextWithEntities & {
           <div class={styles.explanationMedia} use:dataPollViewerIdx={props.pollViewerPayload}>
             <Switch>
               <Match when={props.photo}>
-                <PhotoTsx
-                  photo={props.photo}
-                  loadPromises={unwrap(contextProps.loadPromises)}
-                  autoDownloadSize={contextProps.autoDownload?.photo}
-                  uploadingFileName={contextProps.uploadingFileNames?.explanation}
-                />
+                {(photo) => (
+                  <PhotoTsx
+                    photo={photo()}
+                    loadPromises={unwrap(contextProps.loadPromises)}
+                    autoDownloadSize={contextProps.autoDownload?.photo}
+                    uploadingFileName={contextProps.uploadingFileNames?.explanation}
+                  />
+                )}
               </Match>
               <Match when={props.video}>
-                <VideoTsx
-                  doc={props.video}
-                  loadPromises={unwrap(contextProps.loadPromises)}
-                  group={contextProps.animationGroup}
-                  autoDownload={unwrap(contextProps.autoDownload)}
-                  boxWidth={mediaSizes.active.regular.width}
-                  boxHeight={mediaSizes.active.regular.height}
-                  withPreview
-                  lazyLoadQueue={unwrap(contextProps.lazyLoadQueue) || undefined}
-                  uploadingFileName={contextProps.uploadingFileNames?.explanation}
-                />
+                {(video) => (
+                  <VideoTsx
+                    doc={video()}
+                    loadPromises={unwrap(contextProps.loadPromises)}
+                    group={contextProps.animationGroup}
+                    autoDownload={unwrap(contextProps.autoDownload)}
+                    boxWidth={mediaSizes.active.regular.width}
+                    boxHeight={mediaSizes.active.regular.height}
+                    withPreview
+                    lazyLoadQueue={unwrap(contextProps.lazyLoadQueue) || undefined}
+                    uploadingFileName={contextProps.uploadingFileNames?.explanation}
+                  />
+                )}
               </Match>
               <Match when={props.geo}>
-                <GeoPreview class={styles.geo} geo={props.geo} />
+                {(geo) => <GeoPreview class={styles.geo} geo={geo()} />}
               </Match>
             </Switch>
           </div>
@@ -175,7 +181,7 @@ export const PollVotes = (props: CommonProps & {votersCount: number}) => {
 };
 
 export const AutoStartedConfetti = (props: {onEnd: () => void}) => {
-  let ref: ConfettiRef;
+  let ref!: ConfettiRef;
 
   onMount(() => {
     ref?.create({
@@ -197,8 +203,9 @@ export const GeoPreview = (props: {
 }) => {
   const {wrapGeo} = useHotReloadGuard();
   const contextProps = usePollMessageContentProps();
+  if(!contextProps) throw new Error('PollMessageContentPropsContext is not provided');
 
-  let attachmentDiv: HTMLDivElement;
+  let attachmentDiv!: HTMLDivElement;
 
   onMount(() => {
     const middleware = createMiddleware().get();

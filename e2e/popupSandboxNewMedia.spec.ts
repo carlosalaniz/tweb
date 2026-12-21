@@ -48,7 +48,7 @@ test.describe('music tags', () => {
       audio.locator('.row-title').boundingBox(),
       page.locator('.popup.active .popup-item-document-delete').boundingBox()
     ]);
-    expect(titleBox.x + titleBox.width).toBeLessThanOrEqual(deleteBox.x);
+    expect(titleBox!.x + titleBox!.width).toBeLessThanOrEqual(deleteBox!.x);
 
     const cover = audio.locator('.audio-toggle img.audio-thumb');
     await expect(cover).toBeVisible();
@@ -56,7 +56,7 @@ test.describe('music tags', () => {
     const [coverBox, toggleBox] = await Promise.all([cover.boundingBox(), audio.locator('.audio-toggle').boundingBox()]);
     // * to the subpixel WebKit rounds an image in by
     for(const key of ['x', 'y', 'width', 'height'] as const) {
-      expect(coverBox[key]).toBeCloseTo(toggleBox[key], 0);
+      expect(coverBox![key]).toBeCloseTo(toggleBox![key], 0);
     }
     await closeStory(page, {surface: undefined});
   });
@@ -201,7 +201,7 @@ test.describe('paid messages', () => {
     await page.evaluate(() => window.popupSandbox.calls().splice(0));
     await page.evaluate(async() => {
       const {getCurrentNewMediaPopup} = await window.e2eImport('/src/components/popups/newMedia.tsx');
-      document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm').click();
+      document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm')!.click();
       getCurrentNewMediaPopup().addFiles([new File(['sandbox'], 'c.txt', {type: 'text/plain'})]);
     });
 
@@ -270,9 +270,7 @@ test.describe('panoramas, animations and send races', () => {
         window.e2eImport('/src/tests/fixtures/webpPictures.ts')
       ]);
       const file = new File([await (await fetch(WEBP_PICTURE_URLS.animation)).blob()], name, {type: 'image/webp'});
-      let release: VoidFunction;
-      const released = new Promise<void>((resolve) => release = resolve);
-      (window as any).releaseAddedImage = release;
+      const released = new Promise<void>((resolve) => (window as any).releaseAddedImage = resolve);
       file.slice = (...args: Parameters<Blob['slice']>) => {
         const part = Blob.prototype.slice.apply(file, args);
         return {arrayBuffer: () => released.then(() => part.arrayBuffer())} as Blob;
@@ -284,9 +282,7 @@ test.describe('panoramas, animations and send races', () => {
   async function holdRights(page: Page, allowed = true) {
     await page.evaluate(async(allowed) => {
       const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
-      let release: VoidFunction;
-      const released = new Promise<void>((resolve) => release = resolve);
-      (window as any).releaseRights = release;
+      const released = new Promise<void>((resolve) => (window as any).releaseRights = resolve);
       getMockManagers().override({appChatsManager: {hasRights: () => {
         (window as any).rightsAsked = true;
         return released.then(() => allowed);
@@ -581,9 +577,9 @@ test.describe('panoramas, animations and send races', () => {
     await openPhotoActions(page, popup);
 
     await holdRights(page);
-    await page.evaluate(() => document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm').click());
+    await page.evaluate(() => document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm')!.click());
     await page.waitForFunction(() => (window as any).rightsAsked);
-    await page.evaluate(() => document.querySelector<HTMLElement>('.popup-item-media-action-menu .spoiler-toggle').click());
+    await page.evaluate(() => document.querySelector<HTMLElement>('.popup-item-media-action-menu .spoiler-toggle')!.click());
     await expect(popup.locator('.popup-item-media .media-spoiler-container')).toHaveCount(1);
 
     await page.evaluate(() => (window as any).releaseRights());
@@ -600,13 +596,11 @@ test.describe('panoramas, animations and send races', () => {
     await holdRights(page);
     await page.evaluate(() => {
       const createImageBitmap = window.createImageBitmap;
-      let release: VoidFunction;
-      const released = new Promise<void>((resolve) => release = resolve);
-      (window as any).releaseCover = release;
+      const released = new Promise<void>((resolve) => (window as any).releaseCover = resolve);
       window.createImageBitmap = ((...args: any[]) => released.then(() => (createImageBitmap as any)(...args))) as any;
 
-      document.querySelector<HTMLElement>('.popup-item-media-action-menu .spoiler-toggle').click();
-      document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm').click();
+      document.querySelector<HTMLElement>('.popup-item-media-action-menu .spoiler-toggle')!.click();
+      document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm')!.click();
     });
     await page.waitForFunction(() => (window as any).rightsAsked);
     await page.evaluate(() => (window as any).releaseCover());
@@ -640,7 +634,7 @@ test.describe('panoramas, animations and send races', () => {
 
     await holdRights(page);
     await page.evaluate(() => {
-      const button = document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm');
+      const button = document.querySelector<HTMLElement>('.popup-new-media.active .simple-message-input-confirm')!;
       button.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}));
       button.click();
     });

@@ -83,7 +83,7 @@ export type BroadcastEvents = {
 
   'dialog_draft': {peerId: PeerId, dialog: Dialog | ForumTopic, drop: boolean, draft: MyDraftMessage | undefined},
   'dialog_unread': {peerId: PeerId, dialog: Dialog | ForumTopic},
-  'dialog_flush': {peerId: PeerId, dialog: Dialog},
+  'dialog_flush': {peerId: PeerId, dialog: Dialog | undefined},
   'dialog_drop': AnyDialog,
   'dialog_migrate': {migrateFrom: PeerId, migrateTo: PeerId},
   'dialog_notify_settings': Dialog | ForumTopic,
@@ -128,7 +128,7 @@ export type BroadcastEvents = {
   'stories_stories': PeerStories,
   'stories_read': {peerId: PeerId, maxReadId: number},
   'stories_downloaded': {peerId: PeerId, ids: number[]},
-  'stories_position': {peerId: PeerId, position: StoriesListPosition},
+  'stories_position': {peerId: PeerId, position: StoriesListPosition | undefined},
   'stories_stealth_mode': StoriesStealthMode,
   'story_album_created': {peerId: PeerId, albumId: number, albums: StoryAlbum[]},
   'story_album_updated': {peerId: PeerId, albumId: number, addStories?: StoryItem.storyItem[], deleteStories?: number[], albums: StoryAlbum[]},

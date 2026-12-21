@@ -51,15 +51,16 @@ export async function fetchEngineFrame(request: Request, cacheName: string) {
   });
   network.catch(() => {});
   // An offline page may have cached only the threaded build, so it still needs the isolated frame.
-  const getKept = () => caches.match(key, {cacheName, ignoreVary: true}).catch((): Response => undefined);
-  let timer: number;
+  const getKept = () => caches.match(key, {cacheName, ignoreVary: true}).catch((): Response | undefined => undefined);
+  let timer: number | undefined;
   const late = new Promise<undefined>((resolve) => timer = self.setTimeout(resolve, TINYASR_FRAME_NETWORK_WAIT));
   let response: Response;
   try {
     response = await Promise.race([network, late]) ?? await getKept() ?? await network;
   } catch(err) {
-    response = await getKept();
-    if(!response) throw err;
+    const kept = await getKept();
+    if(!kept) throw err;
+    response = kept;
   } finally {
     clearTimeout(timer);
   }

@@ -32,7 +32,7 @@ function openDetails(contents: HTMLElement[], instantly?: boolean) {
     return false;
   }
 
-  const open = () => opening.forEach((content) => registry.get(content).setOpen(true));
+  const open = () => opening.forEach((content) => registry.get(content)?.setOpen(true));
   if(instantly) {
     applyWithoutTransition(opening, open);
   } else {
@@ -45,7 +45,7 @@ function openDetails(contents: HTMLElement[], instantly?: boolean) {
 function getDetailsAncestors(node: Node) {
   const contents: HTMLElement[] = [];
   let element = node instanceof HTMLElement ? node : node.parentElement;
-  while(element = element?.closest<HTMLElement>(`.${DETAILS_CONTENT_CLASS}`)) {
+  while(element && (element = element.closest<HTMLElement>(`.${DETAILS_CONTENT_CLASS}`))) {
     contents.push(element);
     element = element.parentElement;
   }
@@ -83,6 +83,7 @@ export function expandTextMatchDetails(container: HTMLElement, match: TextHighli
   }
 
   const opened = expandDetailsInRange(range, true);
-  expandFoldedQuotesAround(getElementOfNode(range.commonAncestorContainer));
+  const ancestor = getElementOfNode(range.commonAncestorContainer);
+  if(ancestor) expandFoldedQuotesAround(ancestor);
   return opened;
 }

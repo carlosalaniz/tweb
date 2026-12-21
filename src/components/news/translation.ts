@@ -2,7 +2,7 @@ import {batch, createEffect, createMemo, createSignal, on, onCleanup, untrack} f
 import type {RichMessage, TextWithEntities} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import I18n from '@lib/langPack';
-import getNewsPostText, {NewsPostText, NewsTranslatedText} from '@components/news/postText';
+import getNewsPostText, {NewsTranslatedText} from '@components/news/postText';
 import {getMessageLanguage, getMessageSourceText, getPeerLanguageResets, isMessageTracked, processMessageForTranslation} from '@stores/peerLanguage';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import noop from '@helpers/noop';
@@ -129,10 +129,14 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
     return post.key + '\n' + key;
   };
 
-  const languageOf = (post: NewsPost) => getMessageLanguage(post.message.peerId, post.message.mid);
+  const languageOf = (post: NewsPost) => {
+    const {peerId, mid} = post.message;
+    return peerId !== undefined && mid !== undefined ? getMessageLanguage(peerId, mid) : undefined;
+  };
   const detections = new WeakMap<object, {promise: Promise<void>, resets: number}>();
   const ask = (post: NewsPost): Promise<void> => {
     const {peerId, mid} = post.message;
+    if(peerId === undefined || mid === undefined) return Promise.resolve();
     const resets = untrack(getPeerLanguageResets);
     let detection = detections.get(post.message);
     if(detection && detection.resets !== resets) {
@@ -193,23 +197,29 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
   const postTexts = new Map<string, Set<string>>();
   const textKey = (post: NewsPost, lang: TranslatableLanguageISO) => sourceKey(post) + '\n' + lang;
   const readyText = (post: NewsPost, to: TranslatableLanguageISO | undefined) => to ? ready.get(textKey(post, to)) : undefined;
-  type Queued = {
-    item: {text: TextWithEntities, peerId?: PeerId, mid?: number},
-    rich?: (translated: RichMessage) => NewsTranslatedText,
+  type QueuedBase = {
     lang: TranslatableLanguageISO,
     deferred: CancellablePromise<NewsTranslatedText>,
     wanted: () => boolean,
     askers: (() => boolean)[]
   };
-  const queued = new Map<string, Queued>();
-  const queue: Queued[] = [];
+  type QueuedText = QueuedBase & {
+    item: {text: TextWithEntities, peerId?: PeerId, mid?: number}
+  };
+  type QueuedRich = QueuedBase & {
+    peerId: PeerId,
+    mid: number,
+    rich: (translated: RichMessage) => NewsTranslatedText
+  };
+  const queued = new Map<string, QueuedBase>();
+  const queue: QueuedText[] = [];
   let sending = false, epoch = 0;
   // Keep rich requests serial but separate from text batches so a rich-message FLOOD_WAIT doesn't block plain
   // posts.
   let richChain = Promise.resolve();
-  const chainRich = (queued: Queued, at: number) => {
+  const chainRich = (queued: QueuedRich, at: number) => {
     richChain = richChain.then(async() => {
-      const {item, rich, lang, deferred} = queued;
+      const {peerId, mid, rich, lang, deferred} = queued;
       while(true) {
         if(at !== epoch || !queued.wanted() || !queued.askers.some((asking) => asking())) {
           deferred.reject(makeError('UNKNOWN'));
@@ -217,7 +227,7 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
         }
 
         try {
-          const translated = await getManagers().appTranslationsManager.translateRichMessage({peerId: item.peerId, mid: item.mid, lang});
+          const translated = await getManagers().appTranslationsManager.translateRichMessage({peerId, mid, lang});
           translated ? deferred.resolve(rich(translated)) : deferred.reject(makeError('UNKNOWN'));
           return;
         } catch(err) {
@@ -232,11 +242,11 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
       }
     });
   };
-  const sendRich = (queued: Queued) => {
+  const sendRich = (queued: QueuedRich) => {
     const at = epoch;
-    const {item, lang} = queued;
-    Promise.resolve(getManagers().appTranslationsManager.translateRichMessage({peerId: item.peerId, mid: item.mid, lang, onlyCache: true}))
-    .catch((): RichMessage => undefined)
+    const {peerId, mid, lang} = queued;
+    Promise.resolve(getManagers().appTranslationsManager.translateRichMessage({peerId, mid, lang, onlyCache: true}))
+    .catch((): RichMessage | undefined => undefined)
     .then((cached) => {
       if(cached && at === epoch) queued.deferred.resolve(queued.rich(cached));
       else chainRich(queued, at);
@@ -262,7 +272,7 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
       }
 
       const {lang} = queue[0];
-      const piece: Queued[] = [];
+      const piece: QueuedText[] = [];
       let length = 0;
       for(let i = 0; i < queue.length && piece.length < PIECE_TEXTS;) {
         const queued = queue[i];
@@ -304,25 +314,37 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
       const deferred = deferredPromise<NewsTranslatedText>();
       const wanted = () => untrack(() => getTarget(post, languageOf(post))) === lang;
       const rich = isRich(post);
-      const {message, entities} = rich ? {} as NewsPostText : getNewsPostText(post.message);
-      const item: Queued = {
-        item: {
-          text: rich ? undefined : {_: 'textWithEntities', text: message, entities: entities || []},
-          ...(rich || post.message.message ? {peerId: post.message.peerId, mid: post.message.mid} : {})
-        },
-        rich: rich ? (translated) => {
-          const written = getNewsPostText({...post.message, rich_message: translated});
-          return {text: {_: 'textWithEntities', text: written.message, entities: written.entities || []}, rich: translated};
-        } : undefined,
-        lang,
-        deferred,
-        wanted,
-        askers: [asking]
-      };
+      let item: QueuedText | QueuedRich;
+      if(rich) {
+        item = {
+          peerId: post.message.peerId!,
+          mid: post.message.mid!,
+          rich: (translated) => {
+            const written = getNewsPostText({...post.message, rich_message: translated});
+            return {text: {_: 'textWithEntities', text: written.message ?? '', entities: written.entities || []}, rich: translated};
+          },
+          lang,
+          deferred,
+          wanted,
+          askers: [asking]
+        };
+      } else {
+        const {message, entities} = getNewsPostText(post.message);
+        item = {
+          item: {
+            text: {_: 'textWithEntities', text: message ?? '', entities: entities || []},
+            ...(post.message.message ? {peerId: post.message.peerId, mid: post.message.mid} : {})
+          },
+          lang,
+          deferred,
+          wanted,
+          askers: [asking]
+        };
+      }
       queued.set(key, item);
       const dequeue = () => queued.get(key) === item && queued.delete(key);
       deferred.then(dequeue, dequeue);
-      if(rich) {
+      if('rich' in item) {
         sendRich(item);
       } else {
         queue.push(item);
@@ -370,8 +392,8 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
 
       const initial = untrack(target);
       const initialText = readyText(post, initial);
-      const [shown, setShown] = createSignal<NewsShownTranslation>(
-        initialText ? translation(initial, initialText) : undefined,
+      const [shown, setShown] = createSignal<NewsShownTranslation | undefined>(
+        initial && initialText ? translation(initial, initialText) : undefined,
         {equals: (a, b) => a?.to === b?.to && a?.text === b?.text}
       );
       const [loading, setLoading] = createSignal(false);
@@ -380,7 +402,7 @@ export function createNewsTranslator(getManagers: () => AppManagers) {
         const text = readyText(post, to);
         if(!to || text) {
           batch(() => {
-            setShown(text ? translation(to, text) : undefined);
+            setShown(to && text ? translation(to, text) : undefined);
             setLoading(false);
           });
           return;

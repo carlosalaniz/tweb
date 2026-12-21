@@ -83,13 +83,13 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_delete', ({accountNumber, 
   const taken = mids && new Set(mids);
   // a channel's history up to a message: the newer ones keep theirs, and so do the ones being sent (a temporary id,
   // rounded, falls within, the server's comes after)
-  const upTo = (mid: number) => Number.isInteger(mid) && getServerMessageId(mid) <= maxId;
+  const upTo = (mid: number, limit: number) => Number.isInteger(mid) && getServerMessageId(mid)! <= limit;
   const gone = (key: string) => {
     if(!key.startsWith(prefix)) return false;
     // a bot's profile page has no message: only the account's areas all gone take its
     if(isProfileKey(key)) return !taken && maxId === undefined;
     const mid = +key.slice(key.lastIndexOf('_') + 1);
-    return taken ? taken.has(mid) : maxId === undefined || upTo(mid);
+    return taken ? taken.has(mid) : maxId === undefined || upTo(mid, maxId);
   };
   const now = Date.now();
   if(taken) {
@@ -121,7 +121,7 @@ function bindWidgetStorage(options: {
   write: (values: Values) => void
 }): WidgetStorageBinding {
   const {getKey, isCleared} = options;
-  let pending: Values, timer: number;
+  let pending: Values | undefined, timer: number | undefined;
   // * started from nothing as its area could not be read (the account's store is not settled as its user's yet): what it
   // * commits, from nothing, would go over what is kept - its `local` stays with the widget, as a run that keeps nothing
   let unread = false;
@@ -142,7 +142,7 @@ function bindWidgetStorage(options: {
   return {
     load: async() => {
       const stored = unsaved.has(getKey()) ? undefined : await options.read()
-      .then((values) => values ?? {}, (): Values => undefined);
+      .then((values) => values ?? {}, (): Values | undefined => undefined);
       // what the widget before it (a restart, a replacement) committed while the worker answered is newer
       const key = getKey();
       const local = unsaved.get(key) ?? stored;
@@ -171,7 +171,7 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
   const managers = bindManagersToAccount(chatManagers, accountNumber);
   // a write of a widget that ran before "Clear cache" would put back what it cleared (appWidgetsManager)
   const boundAt = Date.now();
-  const widget: SendingWidget = Number.isInteger(mid) ? undefined : {managers, boundAt};
+  const widget: SendingWidget | undefined = Number.isInteger(mid) ? undefined : {managers, boundAt};
   if(widget) sending.set(getWidgetKey(accountNumber, peerId, mid), widget);
   bound.add(getWidgetKey(accountNumber, peerId, mid));
   const getMid = () => widget?.mid ?? mid;

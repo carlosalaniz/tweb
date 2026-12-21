@@ -42,12 +42,9 @@ const Button = (props: Partial<{
   onlyMobile: boolean,
   tabIndex: number
 }> & ButtonAccessibilityProps = {}): JSX.Element => {
-  let disabled: Accessor<boolean>, setDisabled: Setter<boolean>;
-  if(props.disabled !== undefined) {
-    disabled = createMemo(() => props.disabled);
-  } else {
-    [disabled, setDisabled] = createSignal(false);
-  }
+  const [disabled, setDisabled]: [Accessor<boolean>, Setter<boolean> | undefined] = props.disabled !== undefined ?
+    [createMemo(() => !!props.disabled), undefined] :
+    createSignal(false);
 
   return (
     <RippleElement
@@ -65,7 +62,7 @@ const Button = (props: Partial<{
       disabled={disabled()}
       onClick={props.onClick && setDisabled ? ((e: any) => {
         try {
-          const result = props.onClick(e);
+          const result = props.onClick?.(e);
           if(result instanceof Promise) {
             setDisabled(true);
             result.finally(() => {

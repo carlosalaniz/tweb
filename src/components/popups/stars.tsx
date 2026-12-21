@@ -107,7 +107,7 @@ export async function getStarsTransactionTitleAndMedia({
   subscription,
   photo
 }: {
-  transaction: StarsTransaction,
+  transaction?: StarsTransaction,
   middleware: Middleware,
   size: number,
   paidMedia?: MessageMedia.messageMediaPaidMedia,
@@ -129,7 +129,8 @@ export async function getStarsTransactionTitleAndMedia({
       }
 
       if(paidMedia?.extended_media?.length || transaction?.extended_media?.length) {
-        return wrapPeerTitle({peerId: paidMediaPeerId || getPeerId((transaction.peer as StarsTransactionPeer.starsTransactionPeer).peer)});
+        const txPeer = transaction?.peer._ === 'starsTransactionPeer' ? transaction.peer.peer : undefined;
+        return wrapPeerTitle({peerId: paidMediaPeerId || (txPeer ? getPeerId(txPeer) : undefined)});
       }
 
       if(transaction?.stargift) {
@@ -152,7 +153,7 @@ export async function getStarsTransactionTitleAndMedia({
       const renderIcon = () => {
         const container = document.createElement('div');
         container.classList.add('popup-stars-transaction-media');
-        const icon = presentation?.anonymousGift ? 'gift' : presentation?.kind === 'search' ? 'search' : presentation?.kind === 'api' ? 'bots' : presentation?.kind === 'adsProceeds' ? 'ads' : starsTransactionPeerIcons[transaction?.peer._] || presentation?.icon || 'star';
+        const icon = presentation?.anonymousGift ? 'gift' : presentation?.kind === 'search' ? 'search' : presentation?.kind === 'api' ? 'bots' : presentation?.kind === 'adsProceeds' ? 'ads' : (transaction && starsTransactionPeerIcons[transaction.peer._]) || presentation?.icon || 'star';
         container.append(Icon(icon));
         return container;
       };
@@ -186,15 +187,15 @@ export async function getStarsTransactionTitleAndMedia({
         return avatar.node;
       }
 
-      if(paidMedia?.extended_media?.length || transaction?.extended_media?.length) {
-        const array = paidMedia?.extended_media || transaction.extended_media;
+      const extendedMediaArray = paidMedia?.extended_media?.length ? paidMedia.extended_media : transaction?.extended_media;
+      if(extendedMediaArray?.length) {
         let media: Photo.photo | Document.document;
 
-        if(paidMedia) {
+        if(paidMedia?.extended_media?.length) {
           const extendedMedia = paidMedia.extended_media[0] as MessageExtendedMedia.messageExtendedMediaPreview;
           media = generatePhotoForExtendedMediaPreview(extendedMedia);
         } else {
-          const extendedMedia = transaction.extended_media[0];
+          const extendedMedia = extendedMediaArray[0];
           media = (extendedMedia as MessageMedia.messageMediaPhoto).photo as Photo.photo ||
             (extendedMedia as MessageMedia.messageMediaDocument).document as Document.document;
         }
@@ -203,7 +204,7 @@ export async function getStarsTransactionTitleAndMedia({
         const container = document.createElement('div');
         container.classList.add('popup-stars-transaction-media', 'is-paid-media');
 
-        if(paidMedia) {
+        if(paidMedia?.extended_media?.length) {
           const spoilerContainer = await wrapMediaSpoiler({
             media,
             animationGroup: 'chat',
@@ -211,12 +212,12 @@ export async function getStarsTransactionTitleAndMedia({
             width: size,
             height: size
           });
-          container.append(spoilerContainer);
+          if(spoilerContainer) container.append(spoilerContainer);
         } else {
           await _wrapPhoto(container, media);
         }
 
-        const length = array.length;
+        const length = extendedMediaArray.length;
         if(length > 1) {
           const counter = document.createElement('span');
           counter.classList.add('popup-stars-transaction-media-counter');
@@ -242,13 +243,13 @@ export async function getStarsTransactionTitleAndMedia({
       if(transaction?.photo) {
         const container = document.createElement('div');
         container.classList.add('popup-stars-transaction-media', 'is-paid-media');
-        await _wrapPhoto(container, transaction?.photo);
+        await _wrapPhoto(container, transaction.photo);
         return container;
       }
 
       if(presentation && ['search', 'api', 'adsProceeds'].includes(presentation.kind)) return renderIcon();
 
-      let peerId: PeerId;
+      let peerId: PeerId | undefined;
       if(subscription) {
         peerId = getPeerId(subscription.peer);
       } else if(transaction && transaction.peer._ === 'starsTransactionPeer') {
@@ -299,7 +300,7 @@ export async function renderStarsTransaction(transaction: StarsTransaction, midd
     const amount = formatStarsAmountExact(transaction.amount);
     const subtitleStatus = presentation.statusKey && i18n(presentation.statusKey);
 
-    let container: HTMLDivElement;
+    let container!: HTMLDivElement;
     (
       <Row
         ref={container}
@@ -358,7 +359,7 @@ export function StarsTransactionsList(props: {
         transactions.forEach((transaction) => seen.add(key(transaction)));
         setRows((rows) => [...rows, ...rendered]);
         setEnded(!status.next_offset || status.next_offset === offset);
-        offset = status.next_offset;
+        offset = status.next_offset || '';
       } catch(err) {
         if(props.middleware()) setError(true);
       } finally {
@@ -423,7 +424,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     middlewareHelper.destroy();
   };
   let opened = false, closed = false;
-  let checkout: PopupPaymentHandle;
+  let checkout: PopupPaymentHandle | undefined;
   const close = () => {
     closed = true;
     checkout?.cancelIfUnshown();
@@ -475,7 +476,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     return createRoot((dispose) => {
       middleware.onDestroy(dispose);
 
-      let container: HTMLDivElement;
+      let container!: HTMLDivElement;
       (
         <Row
           ref={container}
@@ -512,7 +513,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
   };
 
   function renderContent(
-    image: HTMLElement,
+    image?: HTMLElement,
     peerTitle?: HTMLElement,
     avatar?: HTMLElement
   ) {
@@ -559,7 +560,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     if(options.giftPeerId && !options.purpose) {
       subtitle = (
         <>
-          {i18n('GiftStarsSubtitle', [peerTitle])}
+          {i18n('GiftStarsSubtitle', peerTitle ? [peerTitle] : undefined)}
           {' '}
           {getExamplesAnchor(hideWithCallback)}
         </>
@@ -582,9 +583,9 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
         }
       }
 
-      subtitle = i18n(langPackKey as LangPackKey, [peerTitle]);
+      subtitle = i18n(langPackKey as LangPackKey, peerTitle ? [peerTitle] : undefined);
     } else if(options.itemPrice) {
-      subtitle = i18n(options.paymentForm ? 'StarsNeededText' : 'Stars.Subscribe.Need', [peerTitle]);
+      subtitle = i18n(options.paymentForm ? 'StarsNeededText' : 'Stars.Subscribe.Need', peerTitle ? [peerTitle] : undefined);
     } else {
       subtitle = i18n(purchaseBlocked ? 'StarsPurchaseUnavailable' : 'TelegramStarsInfo');
     }
@@ -597,7 +598,9 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
               class="btn-primary btn-color-primary"
               text="FragmentTopUp"
               onClick={() => {
-                safeWindowOpen(appConfig$.ton_topup_url);
+                if(appConfig$.ton_topup_url) {
+                  safeWindowOpen(appConfig$.ton_topup_url);
+                }
               }}
             />
           </Show>
@@ -699,7 +702,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
       </Section>
     );
 
-    let subscriptionsOffset: string;
+    let subscriptionsOffset: string | undefined;
     const loadMoreSubscriptions = async() => {
       const starsStatus = await rootScope.managers.appPaymentsManager.getStarsSubscriptions(subscriptionsOffset);
       if(!middleware()) {
@@ -726,14 +729,14 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
       loadMore: loadMoreSubscriptions
     });
 
-    if(!options.ton) subscriptionsLoader().loadMore();
+    if(!options.ton) subscriptionsLoader().loadMore?.();
     const subscriptionsSection = (
       <Section class="popup-stars-subscriptions-section" name="Stars.Subscriptions">
         <div>{subscriptionsLoader().rendered}</div>
         <Show when={!!subscriptionsLoader().loadMore}>
           <MoreButton
             count={subscriptionsLoader().count - subscriptionsLoader().rendered.length}
-            callback={() => subscriptionsLoader().loadMore()}
+            callback={() => subscriptionsLoader().loadMore?.()}
           />
         </Show>
       </Section>
@@ -851,6 +854,8 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
       return;
     }
 
+    const giftPeerId = options.giftPeerId;
+    const titlePeerId = options.peerId || giftPeerId || options.paymentForm?.bot_id?.toPeerId(false);
     const [image, peerTitle, topupOptions, avatar, appConfig, _] = await Promise.all([
       (async() => {
         if(options.ton) {
@@ -869,16 +874,16 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
             return stickerDiv;
           });
         }
-        return options.giftPeerId ? createStarsParticles() : undefined;
+        return giftPeerId ? createStarsParticles() : undefined;
       })(),
-      options.peerId || options.paymentForm?.bot_id || options.giftPeerId ? wrapPeerTitle({peerId: options.peerId || options.giftPeerId || options.paymentForm.bot_id.toPeerId(false)}) : undefined,
-      options.giftPeerId ? managers.appPaymentsManager.getStarsGiftOptions(options.giftPeerId.toUserId()) : managers.appPaymentsManager.getStarsTopupOptions(),
-      options.giftPeerId && (async() => {
-        const avatar = avatarNew({peerId: options.giftPeerId, size: 100, middleware: middleware});
+      titlePeerId ? wrapPeerTitle({peerId: titlePeerId}) : undefined,
+      giftPeerId ? managers.appPaymentsManager.getStarsGiftOptions(giftPeerId.toUserId()) : managers.appPaymentsManager.getStarsTopupOptions(),
+      giftPeerId ? (async() => {
+        const avatar = avatarNew({peerId: giftPeerId, size: 100, middleware: middleware});
         await avatar.readyThumbPromise;
         avatar.node.classList.add('popup-stars-gift-avatar');
         return avatar.node;
-      })(),
+      })() : undefined,
       managers.apiManager.getAppConfig(),
       options.itemPrice && prefetchStars(middleware)
     ]);

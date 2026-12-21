@@ -6,7 +6,7 @@ export default function reorderIndexes<Id>(
   items: {id: Id, index: number}[],
   keys: Id[],
   descending?: boolean
-): number[] {
+): number[] | undefined {
   const byId = new Map<Id, number>();
   for(const {id, index} of items) {
     if(!byId.has(id)) {

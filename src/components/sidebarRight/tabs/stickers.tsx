@@ -30,7 +30,7 @@ const Stickers: Component = () => {
   let inputSearch: InputSearch;
   let setsDiv: HTMLDivElement;
   const lazyLoadQueue = new LazyLoadQueue();
-  let oldFeaturedOffset = 0, loadingOldFeatured = false;
+  let oldFeaturedOffset: number | undefined = 0, loadingOldFeatured = false;
   let readObserver: IntersectionObserver;
 
   const setButtonAdded = (button: HTMLElement, added: boolean) => {
@@ -49,7 +49,7 @@ const Stickers: Component = () => {
     details.classList.add('sticker-set-details');
     details.innerHTML = '<div class="sticker-set-name"></div>';
 
-    setInnerHTML(details.firstElementChild, wrapEmojiText(set.title));
+    setInnerHTML(details.firstElementChild!, wrapEmojiText(set.title));
 
     const countDiv = document.createElement('div');
     countDiv.classList.add('sticker-set-count');
@@ -74,14 +74,14 @@ const Stickers: Component = () => {
     }
 
     tab.managers.appStickersManager.getStickerSet(getStickerSetInputById(set)).then((set) => {
-      if(!middleware()) {
+      if(!middleware() || !set) {
         return;
       }
 
       for(let i = 0; i < count; ++i) {
         const div = stickersDiv.children[i] as HTMLDivElement;
         const doc = set.documents[i];
-        if(doc._ === 'documentEmpty') {
+        if(!doc || doc._ === 'documentEmpty') {
           continue;
         }
 
@@ -151,7 +151,7 @@ const Stickers: Component = () => {
 
       if(index !== -1) {
         coveredSets.splice(index, 1);
-      } else if(!query || !el.dataset.title.toLowerCase().includes(query.toLowerCase())) {
+      } else if(!query || !el.dataset.title?.toLowerCase().includes(query.toLowerCase())) {
         readObserver.unobserve(el);
         el.remove();
       }
@@ -215,7 +215,8 @@ const Stickers: Component = () => {
       .map((entry) => {
         readObserver.unobserve(entry.target);
         return (entry.target as HTMLElement).dataset.stickerSet;
-      });
+      })
+      .filter((id): id is string => !!id);
 
       if(ids.length) {
         tab.managers.appStickersManager.readFeaturedStickerSets(ids);
@@ -240,7 +241,9 @@ const Stickers: Component = () => {
       const sticker = findUpClassName(e.target, 'sticker-set-sticker');
       if(sticker && appImManager.chat.peerId) {
         const docId = sticker.dataset.docId;
-        appImManager.chat.input.sendMessageWithDocument({document: docId, target: sticker});
+        if(docId) {
+          appImManager.chat.input.sendMessageWithDocument({document: docId, target: sticker});
+        }
         return;
       }
 
@@ -271,6 +274,10 @@ const Stickers: Component = () => {
         });
       } else {
         tab.managers.appStickersManager.getStickerSet(input).then((full) => {
+          if(!full) {
+            return;
+          }
+
           showStickersPopup(getStickerSetInputByStickerSet(full.set));
         });
       }

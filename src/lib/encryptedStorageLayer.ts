@@ -61,7 +61,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
 
   private log: Logger;
 
-  private loadingDataPromise: Promise<unknown>;
+  private loadingDataPromise: Promise<unknown> | undefined;
 
   /** Unreadable when opened is not empty: written as it is, memory would replace all that is kept (the accounts' auth keys). The next write reads the store first */
   private unread: boolean;
@@ -70,7 +70,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
   private clearsMiddleware = getMiddleware();
   /** Another thread of the site writes the store too: each write puts a revision beside the value in the same transaction, `lastRevision` is the one this thread last saw; read alone it tells whether the value changed elsewhere. */
   private readonly revised: boolean;
-  private lastRevision: string;
+  private lastRevision: string | undefined;
 
   private constructor(private db: T, private encryptedStoreName: T['stores'][number]['encryptedName']) {
     this.storage = new IDBStorage(db, encryptedStoreName);
@@ -87,7 +87,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return instance;
   }
 
-  private static getStorageKey(dbName: string, storeName: string) {
+  private static getStorageKey(dbName: string, storeName: string | undefined) {
     return `${dbName}**${storeName}`;
   }
 
@@ -95,6 +95,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     if(!Object.keys(data).length) return null;
 
     const key = await EncryptionKeyStore.get();
+    if(!key) throw new Error('No encryption key');
     const dataAsBuffer = convertToUint8Array(JSON.stringify(data));
 
     const result = await cryptoMessagePort.invokeCryptoNew({
@@ -111,12 +112,13 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
 
   /** Transfers `data`'s buffer */
   public static async decrypt(data: Uint8Array, key?: CryptoKey): Promise<StoredData> {
-    key ??= await EncryptionKeyStore.get();
+    const resolvedKey = key ?? await EncryptionKeyStore.get();
+    if(!resolvedKey) throw new Error('No encryption key');
 
     const result = await cryptoMessagePort.invokeCryptoNew({
       method: 'aes-local-decrypt',
       args: [{
-        key,
+        key: resolvedKey,
         encryptedData: data
       }],
       transfer: [data.buffer]
@@ -248,8 +250,8 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return true;
   };
 
-  private unsaved: CancellablePromise<void>;
-  private saving: Promise<void>;
+  private unsaved: CancellablePromise<void> | undefined;
+  private saving: Promise<void> | undefined;
   private uncommitted = false;
 
   private saveToIDBThrottled = asyncThrottle(async() => {
@@ -297,7 +299,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
 
   private writesAsStored: Set<Promise<unknown>> = new Set();
   private readsAsStored: Set<Promise<unknown>> = new Set();
-  private keyChanging: Promise<unknown>;
+  private keyChanging: Promise<unknown> | undefined;
 
   /** `operation` over the disk, past this copy, kept in `under` while it goes; not while the key changes (it would read with one key and write with the other) */
   private async overTheDisk<T>(under: Set<Promise<unknown>>, operation: () => Promise<T>): Promise<T> {
@@ -326,7 +328,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     }
   }
 
-  private async decryptStored(bytes: Uint8Array, copy?: boolean): Promise<StoredData> {
+  private async decryptStored(bytes: Uint8Array | null | undefined, copy?: boolean): Promise<StoredData> {
     if(bytes === null || bytes === undefined) return {};
     if(!(bytes instanceof Uint8Array)) throw new Error('Stored data in encrypted store is not a Uint8Array');
 

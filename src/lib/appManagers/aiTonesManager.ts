@@ -73,7 +73,7 @@ export class AiTonesManager extends AppManager {
   /** changes of the list told of: a read asked for before the last of them leaves it stale */
   private tonesChanges = 0;
 
-  private fetchingTonesPromise: Promise<Tone[]>;
+  private fetchingTonesPromise?: Promise<Tone[]>;
 
   /** what the server keeps: a save is in once it went through, as in tdesktop */
   private chatStyles: State['aiChatStyles'] = {};
@@ -133,7 +133,8 @@ export class AiTonesManager extends AppManager {
   public applyDraftChatStyle(peerId: PeerId, draft: DraftMessage | undefined, isChatDraft: boolean, askedAt?: number) {
     const style = draft?.ai_style;
     if(!style && !isChatDraft) return;
-    if(askedAt !== undefined && askedAt < this.chatStyleChanges.get(peerId)) return;
+    const changedAt = this.chatStyleChanges.get(peerId);
+    if(askedAt !== undefined && changedAt !== undefined && askedAt < changedAt) return;
     // * a push is the newest word: a read asked for before it is older, as with the drafts themselves
     if(askedAt === undefined) this.noteChatStyleChange(peerId);
     this.storeChatStyle(peerId, isEmptyAiComposeStyle(style) ? undefined : style);
@@ -161,7 +162,7 @@ export class AiTonesManager extends AppManager {
   }
 
   /** Nothing for a request that asks for nothing: the server reads it as none */
-  private async getInputChatStyle(request: AiChatStyleRequest): Promise<InputAiComposeStyle.inputAiComposeStyle> {
+  private async getInputChatStyle(request: AiChatStyleRequest): Promise<InputAiComposeStyle.inputAiComposeStyle | undefined> {
     let {tone} = request;
     if(!tone && request.toneNameOrId) {
       const found = await this.findToneByKey(request.toneNameOrId);
@@ -196,14 +197,14 @@ export class AiTonesManager extends AppManager {
     return this.findTone(input) ?? (input._ === 'inputAiComposeToneDefault' ? undefined : this.fetchTone(input));
   }
 
-  private findTone(input: InputAiComposeTone): Tone {
+  private findTone(input: InputAiComposeTone): Tone | undefined {
     const key = getInputAiComposeToneKey(input);
     if(key) return this.tonesMap.get(key);
     if(input._ === 'inputAiComposeToneSlug') return this.findToneBySlug(input.slug);
   }
 
-  private findToneBySlug(slug: string) {
-    return this.tones.find((tone) => tone._ === 'aiComposeTone' && tone.slug === slug) as AiComposeTone.aiComposeTone;
+  private findToneBySlug(slug: string): AiComposeTone.aiComposeTone | undefined {
+    return this.tones.find((tone): tone is AiComposeTone.aiComposeTone => tone._ === 'aiComposeTone' && tone.slug === slug);
   }
 
   private storeChatStyle(peerId: PeerId, style: InputAiComposeStyle.inputAiComposeStyle | undefined) {
@@ -221,7 +222,8 @@ export class AiTonesManager extends AppManager {
 
   /** For the labels and the editor: a tone missing from the list may be another's, or one not loaded yet */
   private async resolveChatStyleTone(peerId: PeerId, style: InputAiComposeStyle.inputAiComposeStyle) {
-    let tone: Tone;
+    if(!style.tone) return;
+    let tone: Tone | undefined;
     try {
       tone = await this.getToneOfInput(style.tone);
     } catch{}
@@ -230,14 +232,14 @@ export class AiTonesManager extends AppManager {
   }
 
   /** Whether the chat's style named its tone otherwise */
-  private retitleChatStyle(peerId: PeerId, tone: Tone) {
+  private retitleChatStyle(peerId: PeerId, tone: Tone | undefined) {
     const chatStyle = this.chatStyles[peerId];
-    if(!tone || chatStyle.toneTitle === tone.title) return false;
+    if(!tone || !chatStyle || chatStyle.toneTitle === tone.title) return false;
     this.chatStyles[peerId] = this.describeChatStyle(chatStyle.style, tone);
     return true;
   }
 
-  private describeChatStyle(style: InputAiComposeStyle.inputAiComposeStyle, tone: Tone): AiChatStyle {
+  private describeChatStyle(style: InputAiComposeStyle.inputAiComposeStyle, tone: Tone | undefined): AiChatStyle {
     return {style, toneKey: tone && getAiComposeToneKey(tone), toneTitle: tone?.title};
   }
 
@@ -290,7 +292,7 @@ export class AiTonesManager extends AppManager {
       const request = peerKey && !peerKey.includes('_') ? parseStoredJSON(kept[key]) : undefined;
       const peerId = peerKey?.toPeerId();
       // * nor over a style decided here or on another device meanwhile
-      if(isObject(request) && !request.customPrompt && !this.chatStyles[peerId] && !this.chatStyleChanges.has(peerId)) {
+      if(peerId !== undefined && isObject(request) && !request.customPrompt && !this.chatStyles[peerId] && !this.chatStyleChanges.has(peerId)) {
         await this.setChatStyle(peerId, request);
       }
     }
@@ -348,10 +350,9 @@ export class AiTonesManager extends AppManager {
     };
   }
 
-  private getToneInput(tone: Tone | undefined): InputAiComposeTone | undefined {
+  private getToneInput(tone: Tone): InputAiComposeTone {
     if(tone._ === 'aiComposeToneDefault') return getDefaultToneInput(tone.tone);
-    if(tone._ === 'aiComposeTone') return {_: 'inputAiComposeToneID', id: tone.id, access_hash: tone.access_hash};
-    return undefined;
+    return {_: 'inputAiComposeToneID', id: tone.id, access_hash: tone.access_hash};
   }
 
   async createTone({displayAuthor, emojiId, title, prompt}: CreateToneArgs): Promise<Tone> {
@@ -444,14 +445,14 @@ export class AiTonesManager extends AppManager {
   }: ComposeMessageWithAiArgs): Promise<ComposeMessageWithAiResult> {
     try {
       const hasCustomPrompt = !!customPrompt?.trim();
-      let tone: Tone;
+      let tone: Tone | undefined;
       if(toneNameOrId && !hasCustomPrompt && !chatStyleTone) {
         // tones are not loaded after a reload, and one may have been deleted since, here or on another device (the list is stale then)
         tone = await this.findToneByKey(toneNameOrId, true);
         if(!tone) return {ok: false, isPremiumFlood: false, isToneMissing: true};
       }
 
-      const toneInput: InputAiComposeTone | undefined = hasCustomPrompt ? {
+      const toneInput: InputAiComposeTone | undefined = hasCustomPrompt && customPrompt ? {
         _: 'inputAiComposeToneSingleUse',
         custom_prompt: customPrompt
       } : chatStyleTone ?? (tone ? this.getToneInput(tone) : defaultTone ? getDefaultToneInput(defaultTone) : undefined);
@@ -484,10 +485,10 @@ export class AiTonesManager extends AppManager {
           await invoke();
         resultRichMessage.documents = (resultRichMessage.documents || [])
         .map((document) => this.appDocsManager.saveDoc(document))
-        .filter(Boolean);
+        .filter((document): document is NonNullable<typeof document> => !!document);
         resultRichMessage.photos = (resultRichMessage.photos || [])
         .map((photo) => this.appPhotosManager.savePhoto(photo))
-        .filter(Boolean);
+        .filter((photo): photo is NonNullable<typeof photo> => !!photo);
 
         return {
           ok: true,

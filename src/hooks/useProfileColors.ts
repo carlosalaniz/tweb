@@ -3,7 +3,7 @@ import {HelpPeerColorOption, HelpPeerColorSet, User} from '@layer';
 import {usePeer} from '@stores/peers';
 import useIsNightTheme from '@hooks/useIsNightTheme';
 
-let signal: Signal<HelpPeerColorOption[]>;
+let signal: Signal<HelpPeerColorOption[] | undefined> | undefined;
 export default function useProfileColors() {
   return signal ??= createSignal<HelpPeerColorOption[]>();
 }

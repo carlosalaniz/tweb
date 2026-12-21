@@ -84,7 +84,7 @@ function _ripple(
   elem: HTMLElement,
   prepend: boolean | 'no' = true,
   callback: (id: number) => Promise<boolean | void> = () => Promise.resolve(),
-  onEnd: (id: number) => void = null,
+  onEnd: ((id: number) => void) | null = null,
   attachListenerTo = elem
 ) {
   if(elem.querySelector(':scope > .c-ripple')) return;
@@ -102,7 +102,7 @@ function _ripple(
     elem[prepend ? 'prepend' : 'append'](r);
   }
 
-  let handler: () => void, lastHandler: typeof handler;
+  let handler: (() => void) | null = null, lastHandler: (() => void) | undefined;
   const drawRipple = (clientX: number, clientY: number) => {
     const clickId = rippleClickId++;
 
@@ -113,8 +113,8 @@ function _ripple(
         // Same window the listeners were attached to (the element's own — the Document PiP window
         // when the client is popped out), not the main `window`.
         const win = r.ownerDocument.defaultView || window;
-        win.removeEventListener('contextmenu', handler);
-        win.removeEventListener('mousemove', handler);
+        win.removeEventListener('contextmenu', _handler);
+        win.removeEventListener('mousemove', _handler);
       }
 
       handler = null;
@@ -127,6 +127,8 @@ function _ripple(
       isStale: () => lastHandler !== _handler,
       onEnd: () => onEnd?.(clickId)
     });
+
+    return _handler;
   };
 
   const isRippleUnneeded = (e: Event) => {
@@ -195,12 +197,12 @@ function _ripple(
       }
 
       const {clientX, clientY} = e;
-      drawRipple(clientX, clientY);
+      const currentHandler = drawRipple(clientX, clientY);
       // Attach the ripple-end listeners to the element's OWN window — in a Document PiP window the
       // mouseup fires there, not on the main `window`, so binding to main left the ripple stuck.
       const win = attachListenerTo.ownerDocument.defaultView || window;
-      win.addEventListener('mouseup', handler, {once: true, passive: true});
-      win.addEventListener('contextmenu', handler, {once: true, passive: true});
+      win.addEventListener('mouseup', currentHandler, {once: true, passive: true});
+      win.addEventListener('contextmenu', currentHandler, {once: true, passive: true});
     };
 
     attachListenerTo.addEventListener('mousedown', onMouseDown, {passive: true});

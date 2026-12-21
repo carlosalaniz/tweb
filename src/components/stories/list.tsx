@@ -43,14 +43,14 @@ function _StoriesList(props: {
   resizeCallback?: (callback: () => void) => void,
   onExpand?: () => void
 }) {
-  type PeerStories = typeof stories['peers'][0];
   const [stories, actions] = useStories();
+  type PeerStories = typeof stories['peers'][0];
   const [viewerPeer, setViewerPeer] = createSignal<PeerStories>();
   const [containerRect, setContainerRect] = createSignal<DOMRect>();
   const [hasTransition, setHasTransition] = createSignal(true);
 
   const maxStackedItems = createMemo(() =>
-    containerRect()?.width > SMALL_SIDEBAR_WIDTH ? STACKED_LENGTH : 1
+    (containerRect()?.width ?? 0) > SMALL_SIDEBAR_WIDTH ? STACKED_LENGTH : 1
   );
 
   const peers = createMemo(() => {
@@ -91,10 +91,10 @@ function _StoriesList(props: {
 
     const target = createMemo(() => {
       const item = items.get(stories.peer);
-      return item?.querySelector('.avatar');
+      return item?.querySelector('.avatar') ?? undefined;
     });
 
-    hotReloadGuard.createStoriesViewer({onExit, target});
+    hotReloadGuard.createStoriesViewer({onExit, target: () => target()!});
   });
 
   const onItemClick = (peer: PeerStories, e?: MouseEvent) => {
@@ -125,6 +125,9 @@ function _StoriesList(props: {
 
     const calculateMovement = createMemo(() => {
       const rect = containerRect();
+      if(!rect) {
+        return;
+      }
       const value = progress();
       const index = idx();
       const marginEvenly = spaceEvenly();
@@ -198,7 +201,7 @@ function _StoriesList(props: {
         ref={(el) => (items.set(peer, el), itemsTarget.set(el, peer))}
         class={styles.ListItem}
         classList={{
-          [styles.isRead]: !isMyStory && peer.maxReadId && peer.maxReadId >= peer.stories[peer.stories.length - 1].id,
+          [styles.isRead]: !isMyStory && !!peer.maxReadId && peer.maxReadId >= peer.stories[peer.stories.length - 1].id,
           [styles.isMasked]: (() => {
             const movement = calculateMovement();
             return movement && !movement.isOut && !movement.isLastIn;
@@ -245,7 +248,7 @@ function _StoriesList(props: {
   const calculateMovement = (): JSX.CSSProperties => {
     const value = progress();
 
-    const scrollableX = !scrolling && getMenuScrollable();
+    const scrollableX = !scrolling ? getMenuScrollable() : undefined;
     if(scrollableX?.scrollLeft) {
       scrolling = true;
       fastSmoothScrollToStart(scrollableX, 'x').then(() => {
@@ -301,10 +304,13 @@ function _StoriesList(props: {
 
   // * every rect is read before the signals are set: what they set off writes styles
   const onResize = () => {
+    const parent = props.foldInto.parentElement;
+    const grandParent = parent?.parentElement;
+    if(!parent || !grandParent) return;
     toRect = props.foldInto.getBoundingClientRect();
-    fromRect = props.foldInto.parentElement.getBoundingClientRect();
-    const rect = props.foldInto.parentElement.parentElement.getBoundingClientRect();
-    const row = props.foldInto.closest<HTMLElement>('.sidebar-header') ?? props.foldInto.parentElement.parentElement;
+    fromRect = parent.getBoundingClientRect();
+    const rect = grandParent.getBoundingClientRect();
+    const row = props.foldInto.closest<HTMLElement>('.sidebar-header') ?? grandParent;
     const shift = FOLD_TARGET_Y - (row.getBoundingClientRect().bottom - (toRect.top + toRect.height / 2));
     batch(() => {
       setFoldShift(shift);
@@ -315,7 +321,7 @@ function _StoriesList(props: {
   onResize();
   props.resizeCallback?.(onResize);
 
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
 
   onMount(() => {
     const listenerSetter = new ListenerSetter();
@@ -367,16 +373,19 @@ function _StoriesList(props: {
 
   onMount(() => {
     const toggleHidden = async(hidden: boolean) => {
-      rootScope.managers.appStoriesManager.toggleStoriesHidden(peer.peerId, hidden);
+      if(!peer) return;
+      const {peerId} = peer;
+      rootScope.managers.appStoriesManager.toggleStoriesHidden(peerId, hidden);
 
       toastNew({
         langPackKey: hidden ? 'StoriesMovedToContacts' : 'StoriesMovedToDialogs',
-        langPackArguments: [await wrapPeerTitle({peerId: peer.peerId})]
+        langPackArguments: [await wrapPeerTitle({peerId})]
       });
     };
 
-    let peer: PeerStories, isSelf: boolean, isBroadcast: boolean, removal: 'hide' | 'remove';
+    let peer: PeerStories | undefined, isSelf = false, isBroadcast = false, removal: 'hide' | 'remove' | undefined;
     const openChat = () => {
+      if(!peer) return;
       hotReloadGuard.appImManager.setInnerPeer({
         peerId: peer.peerId,
         type: ChatType.Chat
@@ -402,12 +411,12 @@ function _StoriesList(props: {
         icon: 'message',
         text: 'SendMessage',
         onClick: openChat,
-        verify: () => !isSelf && peer.peerId.isUser()
+        verify: () => !!peer && !isSelf && peer.peerId.isUser()
       }, {
         icon: 'user',
         text: 'VoiceChat.OpenProfile',
-        onClick: () => hotReloadGuard.showPeerProfilePopup({peerId: peer.peerId}),
-        verify: () => !isSelf && peer.peerId.isUser()
+        onClick: () => peer && hotReloadGuard.showPeerProfilePopup({peerId: peer.peerId}),
+        verify: () => !!peer && !isSelf && peer.peerId.isUser()
       }, {
         icon: 'channel',
         text: 'OpenChannel2',
@@ -417,12 +426,13 @@ function _StoriesList(props: {
         icon: 'newgroup',
         text: 'OpenGroup2',
         onClick: openChat,
-        verify: () => !peer.peerId.isUser() && !isBroadcast
-      }, ...createStoriesNotifyMuteButtons(() => peer.peerId, () => !isSelf), {
+        verify: () => !!peer && !peer.peerId.isUser() && !isBroadcast
+      }, ...createStoriesNotifyMuteButtons(() => peer!.peerId, () => !!peer && !isSelf), {
         icon: 'eyecross',
         text: 'Stories.StealthMode.View',
-        verify: () => !isSelf && peer.peerId.isUser(),
+        verify: () => !!peer && !isSelf && peer.peerId.isUser(),
         onClick: () => {
+          if(!peer) return;
           const {peerId} = peer;
           showStoriesStealthModePopup({
             onActivate: () => {
@@ -443,7 +453,7 @@ function _StoriesList(props: {
       }, {
         icon: 'delete',
         text: 'StoriesRemoveFromRecent',
-        onClick: () => removeStoriesFromRecent(peer.peerId),
+        onClick: () => peer && removeStoriesFromRecent(peer.peerId),
         verify: () => !isSelf && !props.archive && removal === 'remove'
       }, {
         icon: 'unarchive',
@@ -454,10 +464,11 @@ function _StoriesList(props: {
       listenTo: container,
       middleware: createMiddleware().get(),
       findElement: (e) => {
-        return !folded() && findUpClassName(e.target, styles.ListItem);
+        return (!folded() ? findUpClassName(e.target, styles.ListItem) : undefined)!;
       },
       onOpen: async(e, target) => {
         peer = itemsTarget.get(target as HTMLDivElement);
+        if(!peer) return false;
         isSelf = peer.peerId === rootScope.myId;
         [removal, isBroadcast] = await Promise.all([
           rootScope.managers.appStoriesManager.getPeerStoriesRemoval(peer.peerId),

@@ -154,7 +154,7 @@ const connectedBot: ConnectedBot.connectedBot = {
   rights: {_: 'businessBotRights', pFlags: {}, flags: 0}
 } as any;
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 function mount(payload: {
   authorizations: Authorization.authorization[],
@@ -197,9 +197,13 @@ function mount(payload: {
   return container;
 }
 
-const rowByTitle = (container: HTMLElement, title: string) => {
-  return Array.from(container.querySelectorAll<HTMLElement>('.row'))
-  .find((row) => row.querySelector('.row-title').textContent.includes(title));
+const rowByTitle = (container: HTMLElement, title: string): HTMLElement => {
+  const row = Array.from(container.querySelectorAll<HTMLElement>('.row'))
+  .find((row) => row.querySelector('.row-title')?.textContent?.includes(title));
+  if(!row) {
+    throw new Error(`Row not found: ${title}`);
+  }
+  return row;
 };
 
 beforeEach(() => {
@@ -289,7 +293,7 @@ describe('active sessions tab', () => {
     expect(container.querySelectorAll('.row').length).toBe(1);
     expect(container.querySelector('.btn')).toBeNull();
     expect(container.querySelectorAll('.section').length).toBe(1);
-    expect(container.querySelector('.section').getAttribute('data-caption')).toBeNull();
+    expect(container.querySelector('.section')!.getAttribute('data-caption')).toBeNull();
   });
 
   it('keeps the row when the confirmation is dismissed', async() => {
@@ -314,7 +318,7 @@ describe('active sessions tab', () => {
       ]
     });
 
-    container.querySelector<HTMLButtonElement>('.btn').click();
+    container.querySelector<HTMLButtonElement>('.btn')!.click();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -331,7 +335,7 @@ describe('active sessions tab', () => {
       connectedBot
     });
 
-    container.querySelector<HTMLButtonElement>('.btn').click();
+    container.querySelector<HTMLButtonElement>('.btn')!.click();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -360,7 +364,7 @@ describe('active sessions tab', () => {
     });
 
     const row = rowByTitle(container, '777');
-    expect(row.querySelector('.row-midtitle').textContent).toBe('Pixel 8');
+    expect(row.querySelector('.row-midtitle')!.textContent).toBe('Pixel 8');
   });
 
   it('follows chat_automation_update when the bot is disconnected elsewhere', () => {
@@ -391,8 +395,8 @@ describe('active sessions tab', () => {
       'OtherSessions'
     ]);
     expect(sections[1].querySelectorAll('.row').length).toBe(1);
-    expect(sections[1].querySelector('.row-title').textContent).toContain('Telegram iOS');
-    expect(sections[2].querySelector('.row-title').textContent).toContain('Telegram Android');
+    expect(sections[1].querySelector('.row-title')!.textContent).toContain('Telegram iOS');
+    expect(sections[2].querySelector('.row-title')!.textContent).toContain('Telegram Android');
     expect(container.querySelector('.btn')).not.toBeNull();
   });
 
@@ -405,8 +409,11 @@ describe('active sessions tab', () => {
     const ttlSection = Array.from(container.querySelectorAll('.section'))
     .find((section) => section.getAttribute('data-name') === 'AuthSessions.TerminateIfAwayTitle');
     expect(ttlSection).toBeTruthy();
-    expect(ttlSection.querySelector('.row').textContent).toContain('AuthSessions.TerminateIfAwayFor');
-    expect(ttlSection.querySelector('.inline-select').getAttribute('data-value')).toBe('180');
+    if(!ttlSection) {
+      throw new Error('ttlSection not found');
+    }
+    expect(ttlSection.querySelector('.row')!.textContent).toContain('AuthSessions.TerminateIfAwayFor');
+    expect(ttlSection.querySelector('.inline-select')!.getAttribute('data-value')).toBe('180');
 
     const options = Array.from(ttlSection.querySelectorAll<HTMLElement>('.inline-select-option'));
     expect(options.map((option) => option.textContent)).toEqual(['7', '30', '90', '180', '365']);
@@ -417,7 +424,7 @@ describe('active sessions tab', () => {
     options[1].click();
     await Promise.resolve();
     expect(mocks.setAuthorizationTTL).toHaveBeenCalledWith(30);
-    expect(ttlSection.querySelector('.inline-select').getAttribute('data-value')).toBe('30');
+    expect(ttlSection.querySelector('.inline-select')!.getAttribute('data-value')).toBe('30');
   });
 
   it('rolls the period back to the one the server holds when saving it fails', async() => {
@@ -427,12 +434,12 @@ describe('active sessions tab', () => {
       ttlDays: 180
     });
 
-    container.querySelector<HTMLElement>('.inline-select-option').click();
-    expect(container.querySelector('.inline-select').getAttribute('data-value')).toBe('7');
+    container.querySelector<HTMLElement>('.inline-select-option')!.click();
+    expect(container.querySelector('.inline-select')!.getAttribute('data-value')).toBe('7');
 
     await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'}));
     expect(mocks.getAuthorizationTTL).toHaveBeenCalledOnce();
-    expect(container.querySelector('.inline-select').getAttribute('data-value')).toBe('180');
+    expect(container.querySelector('.inline-select')!.getAttribute('data-value')).toBe('180');
   });
 
   it('hides the auto-terminate section until the period is known', () => {
@@ -445,7 +452,7 @@ describe('active sessions tab', () => {
     mocks.appSettings.customDeviceModel = 'Work laptop';
     const container = mount({authorizations: [makeAuthorization({hash: 0, pFlags: {current: true}})]});
 
-    const midtitle = container.querySelector('.row-midtitle').textContent;
+    const midtitle = container.querySelector('.row-midtitle')!.textContent;
     expect(midtitle).toContain('Work laptop');
     expect(midtitle).not.toContain('MacBook Pro');
   });
@@ -460,7 +467,7 @@ describe('active sessions tab', () => {
 
     const container = mount({authorizations: [makeAuthorization({hash: 0, pFlags: {current: true}})]});
 
-    const rename = container.querySelector<HTMLElement>('.section-name-right a');
+    const rename = container.querySelector<HTMLElement>('.section-name-right a')!;
     expect(rename.textContent).toBe('AuthSessions.RenameDevice');
     rename.click();
     await Promise.resolve();

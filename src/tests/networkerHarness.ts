@@ -7,7 +7,7 @@ export function makeNetworker(options: Partial<ConstructorParameters<typeof MTPN
   return new MTPNetworker({
     timeManager: new TimeManager(),
     dcId: 2,
-    permAuthKey: undefined,
+    permAuthKey: undefined as unknown as MTAuthKey,
     isFileUpload: false,
     isFileDownload: false,
     getInitConnectionParams: () => ({id: 1}),

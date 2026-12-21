@@ -12,7 +12,7 @@ describe('extractAudioFragment', () => {
   const blob = {arrayBuffer: async() => new ArrayBuffer(1)} as Blob;
   const samples = Float32Array.from({length: 100}, (_, i) => i);
 
-  let decodeError: Error;
+  let decodeError: Error | undefined;
   const AudioContextMock = vi.fn(function() {
     return {
       close: vi.fn(async() => {}),
@@ -104,7 +104,7 @@ describe('getPositionInCropper without TouchEvent', () => {
   test('a mouse on the timeline is placed where it is in a browser without TouchEvent', () => {
     expect(typeof (globalThis as any).TouchEvent).toBe('undefined');
 
-    let position: number;
+    let position: number | undefined;
     expect(() => position = getPositionInCropper(new MouseEvent('click', {clientX: 100 + HANDLE_WIDTH_PX + 50}), makeCropper())).not.toThrow();
     expect(position).toBe(0.25);
   });
@@ -115,7 +115,7 @@ describe('getPositionInCropper without TouchEvent', () => {
       changedTouches: [{clientX: 100 + HANDLE_WIDTH_PX + 150}]
     });
 
-    let position: number;
+    let position: number | undefined;
     expect(() => position = getPositionInCropper(touch as any as TouchEvent, makeCropper())).not.toThrow();
     expect(position).toBe(0.75);
   });

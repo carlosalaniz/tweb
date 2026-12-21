@@ -35,14 +35,14 @@ async function loadPage({page, slices = [], bottomSlice, offsetId = 0, addOffset
   historyStorage.history = new SlicedArray();
   slices.forEach((slice) => historyStorage.history.insertSlice(slice));
   if(bottomSlice) {
-    historyStorage.history.insertSlice(bottomSlice).setEnd(SliceEnd.Bottom);
+    historyStorage.history.insertSlice(bottomSlice)!.setEnd(SliceEnd.Bottom);
     historyStorage._maxId = bottomSlice[0];
   }
 
   const fills: {offsetId: number}[] = [];
   const manager = new AppMessagesManager() as any;
   Object.assign(manager, {
-    appPeersManager: {getPeerMigratedTo: (): PeerId => undefined},
+    appPeersManager: {getPeerMigratedTo: (): PeerId | undefined => undefined},
     middleware: {get: () => () => true},
     getChannelAvailableMinIdGeneration: () => 0,
     mergeReplyKeyboard: () => false,
@@ -69,7 +69,7 @@ async function loadPage({page, slices = [], bottomSlice, offsetId = 0, addOffset
   await manager.fillHistoryStorage({peerId: PEER_ID, historyStorage, offsetId, addOffset, limit: page.length, leaveOutEdgeAlbums});
 
   const pageMid = page.find(([mid]) => historyStorage.history.findSlice(mid))?.[0];
-  return {history: pageMid ? Array.from(historyStorage.history.findSlice(pageMid).slice) : [], fills, maxId: historyStorage.maxId};
+  return {history: pageMid ? Array.from(historyStorage.history.findSlice(pageMid)!.slice) : [], fills, maxId: historyStorage.maxId};
 }
 
 describe('an album a page of the history ends in', () => {

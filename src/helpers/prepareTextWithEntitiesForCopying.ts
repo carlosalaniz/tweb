@@ -6,7 +6,7 @@ import {parseHtmlFragment} from '@helpers/dom/htmlToDocumentFragment';
 import {parseStoredJSON} from '@helpers/storedChoice';
 import encodeEntities from '@helpers/string/encodeEntities';
 
-type TextWithEntitiesForCopying = Omit<TextWithEntities, '_'>;
+export type TextWithEntitiesForCopying = Omit<TextWithEntities, '_' | 'entities'> & {entities?: MessageEntity[]};
 
 // Keep the text and entities beside the clipboard HTML because draft markup loses details such as code blocks and date formats.
 export const COPIED_ATTRIBUTE = 'data-text-with-entities';
@@ -54,7 +54,8 @@ const MARKUP_ELEMENTS: {[markup: string]: string} = {
 
 function markupToElements(fragment: DocumentFragment) {
   fragment.querySelectorAll<HTMLElement>('[data-markup]').forEach((element) => {
-    const tagName = MARKUP_ELEMENTS[element.dataset.markup];
+    const markup = element.dataset.markup;
+    const tagName = markup && MARKUP_ELEMENTS[markup];
     if(!tagName) {
       return;
     }
@@ -83,7 +84,7 @@ function markupToElements(fragment: DocumentFragment) {
   });
 }
 
-type CopiedTextWithEntities = TextWithEntitiesForCopying & {shape: string, blocks?: PageBlock[]};
+type CopiedTextWithEntities = Omit<TextWithEntities, '_'> & {shape: string, blocks?: PageBlock[]};
 
 /**
  * What a copy's HTML says: its text (a <br> a line break, an image its alt) and the formatting around
@@ -123,11 +124,17 @@ export function getCopiedTextWithEntities(root: ParentNode) {
     return;
   }
 
-  const copied = parseStoredJSON<CopiedTextWithEntities>(element.getAttribute(COPIED_ATTRIBUTE));
+  const raw = element.getAttribute(COPIED_ATTRIBUTE);
+  const copied = raw ? parseStoredJSON<CopiedTextWithEntities>(raw) : undefined;
+  if(!copied || typeof(copied.text) !== 'string' || !Array.isArray(copied.entities)) {
+    return;
+  }
 
   // any page can put this on the clipboard: an entity off the text's characters would not be the
   // message's, and a fractional range never ends a loop over it
   const isPlaced = (entity: MessageEntity) => typeof(entity?._) === 'string' &&
+    typeof(entity.offset) === 'number' &&
+    typeof(entity.length) === 'number' &&
     Number.isInteger(entity.offset) &&
     Number.isInteger(entity.length) &&
     entity.offset >= 0 &&
@@ -135,8 +142,6 @@ export function getCopiedTextWithEntities(root: ParentNode) {
     entity.offset + entity.length <= copied.text.length;
   // Use the saved entities only when the HTML shape matches. A partial or externally edited copy must be parsed from its HTML.
   if(
-    typeof(copied?.text) !== 'string' ||
-    !Array.isArray(copied.entities) ||
     !copied.entities.every(isPlaced) ||
     copied.shape !== getContentShape(element)
   ) {
@@ -161,7 +166,7 @@ export default function prepareTextWithEntitiesForCopying(
     textWithEntities = [textWithEntities];
   }
 
-  const copied: TextWithEntitiesForCopying = {text: '', entities: []};
+  const copied: Omit<TextWithEntities, '_'> = {text: '', entities: []};
   const htmlParts = textWithEntities.map(({text, entities}, idx) => {
     // every line break is the character, a <br> below: the draft drops the ones around a quote,
     // which only its block layout shows
@@ -171,7 +176,7 @@ export default function prepareTextWithEntitiesForCopying(
     if(meta?.[idx]) copied.text += meta[idx] + '\n';
     const offset = copied.text.length;
     copied.text += text;
-    copied.entities.push(...entities.map((entity): MessageEntity => ({...entity, offset: entity.offset + offset})));
+    copied.entities.push(...entities.map((entity): MessageEntity => ({...entity, offset: (entity.offset ?? 0) + offset})));
 
     const wrapped = wrapRichText(text, {
       entities,

@@ -36,6 +36,7 @@ import {isWidgetRenderingEnabled} from '@lib/widgetSandbox/payload';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import noop from '@helpers/noop';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
+import {NULL_PEER_ID} from '@appManagers/constants';
 
 const NBSP = '&nbsp;';
 
@@ -87,8 +88,10 @@ const makeEditedTime = (sentDate: Date, editDate: Date) => {
 };
 
 const makeEffect = (props: {
-  onlyElement?: boolean,
-  docId?: DocId,
+  onlyElement: true
+} | {
+  onlyElement?: false,
+  docId: DocId,
   middleware?: Middleware,
   loadPromises?: Promise<any>[]
 }) => {
@@ -116,14 +119,16 @@ const makeEffect = (props: {
     }
 
     const loadPromises: Promise<any>[] = [];
-    wrapSticker({
-      doc: await managers.appDocsManager.getDoc(availableEffect.static_icon_id),
-      div: span,
-      middleware: props.middleware,
-      loadPromises,
-      width: 12,
-      height: 12
-    });
+    if(availableEffect.static_icon_id) {
+      wrapSticker({
+        doc: await managers.appDocsManager.getDoc(availableEffect.static_icon_id),
+        div: span,
+        middleware: props.middleware,
+        loadPromises,
+        width: 12,
+        height: 12
+      });
+    }
 
     Promise.all(loadPromises).then(async() => {
       if(result.cached) {
@@ -145,7 +150,7 @@ const makeEffect = (props: {
 
 const getDocForEffect = async(availableEffect: AvailableEffect) => {
   const isPremiumEffect = !availableEffect.effect_animation_id;
-  const doc = await rootScope.managers.appDocsManager.getDoc(isPremiumEffect ? availableEffect.effect_sticker_id : availableEffect.effect_animation_id);
+  const doc = await rootScope.managers.appDocsManager.getDoc(availableEffect.effect_animation_id || availableEffect.effect_sticker_id);
   return {isPremiumEffect, doc, thumb: getStickerEffectThumb(doc)};
 };
 
@@ -168,6 +173,11 @@ export const fireMessageEffect = ({e, isOut, element, middleware, scrollable, ef
   };
 
   rootScope.managers.appReactionsManager.getAvailableEffect(effectId).then(async(availableEffect) => {
+    if(!availableEffect) {
+      release();
+      return;
+    }
+
     const {doc, thumb: fullThumb} = await getDocForEffect(availableEffect);
     if(!middleware()) {
       release();
@@ -209,6 +219,8 @@ export const fireMessageEffectByBubble = ({timeEffect, bubble, e, scrollable}: {
   e?: Event,
   scrollable?: Scrollable
 }) => {
+  const middleware = bubble.middlewareHelper?.get();
+  if(!middleware) return;
   const effectId = timeEffect.dataset.effectId as DocId;
   return fireMessageEffect({
     element: timeEffect,
@@ -216,7 +228,7 @@ export const fireMessageEffectByBubble = ({timeEffect, bubble, e, scrollable}: {
     e,
     scrollable,
     effectId,
-    middleware: bubble.middlewareHelper.get()
+    middleware
   });
 };
 
@@ -261,7 +273,7 @@ function getReplySourceKey(source: ReplySource) {
   } catch(err) {}
 }
 
-function isSameReplySource(shown: ReplySource, source: ReplySource) {
+function isSameReplySource(shown: ReplySource | undefined, source: ReplySource) {
   if(!shown) return false;
   if(shown.replyTo === source.replyTo && shown.original === source.original && shown.caption === source.caption) {
     return true;
@@ -289,9 +301,9 @@ export namespace MessageRender {
     }
     const date = new Date(timestamp * 1000);
 
-    const fwdFrom = isMessage && message.fwd_from;
+    const fwdFrom = isMessage ? message.fwd_from : undefined;
 
-    const editDate = isMessage && (message as Message.message).edit_date;
+    const editDate = isMessage ? (message as Message.message).edit_date : undefined;
     const editedPrimary = isMessage &&
       !!useAppConfig().message_primary_edited_date &&
       !!editDate &&
@@ -306,8 +318,8 @@ export namespace MessageRender {
     return makeEffect({docId, middleware, loadPromises});
   };
 
-  export const makeTimeOf =({date, includeDate, editDate, editedPrimary}: ReturnType<typeof getTimeParts>) => {
-    return editedPrimary ?
+  export const makeTimeOf = ({date, includeDate, editDate, editedPrimary}: ReturnType<typeof getTimeParts>) => {
+    return editedPrimary && editDate ?
       makeEditedTime(date, new Date(editDate * 1000)) :
       makeTime(date, includeDate);
   };
@@ -359,9 +371,9 @@ export namespace MessageRender {
     const {fwdFrom, editedPrimary} = timeParts;
     const args: (HTMLElement | string)[] = [];
 
-    let editedSpan: HTMLElement,
-      importedSpan: HTMLElement,
-      effectSpan: HTMLElement;
+    let editedSpan: HTMLElement | undefined,
+      importedSpan: HTMLElement | undefined,
+      effectSpan: HTMLElement | undefined;
 
     const time: HTMLElement = makeTimeOf(timeParts);
 
@@ -454,9 +466,11 @@ export namespace MessageRender {
       }
     }
 
-    let repeatSpan: HTMLElement;
-    if(isMessage && message.schedule_repeat_period) {
-      repeatSpan = makeScheduleRepeatPeriod(message.schedule_repeat_period);
+    const repeatPeriod = isMessage ? message.schedule_repeat_period : undefined;
+    const effectId = isMessage ? message.effect : undefined;
+    let repeatSpan: HTMLElement | undefined;
+    if(repeatPeriod) {
+      repeatSpan = makeScheduleRepeatPeriod(repeatPeriod);
       args.push(repeatSpan);
     }
 
@@ -481,11 +495,11 @@ export namespace MessageRender {
     if(importedSpan) {
       clonedArgs[clonedArgs.indexOf(importedSpan)] = makeImported();
     }
-    if(repeatSpan) {
-      clonedArgs[clonedArgs.indexOf(repeatSpan)] = makeScheduleRepeatPeriod((message as Message.message).schedule_repeat_period);
+    if(repeatSpan && repeatPeriod) {
+      clonedArgs[clonedArgs.indexOf(repeatSpan)] = makeScheduleRepeatPeriod(repeatPeriod);
     }
-    if(effectSpan) {
-      clonedArgs[clonedArgs.indexOf(effectSpan)] = makeTimeEffect((message as Message.message).effect, options.middleware, options.loadPromises);
+    if(effectSpan && effectId) {
+      clonedArgs[clonedArgs.indexOf(effectSpan)] = makeTimeEffect(effectId, options.middleware, options.loadPromises);
     }
     clonedArgs = clonedArgs.map((a) => {
       return a instanceof HTMLElement &&
@@ -521,8 +535,8 @@ export namespace MessageRender {
     const repliesFooter = RepliesElement.create();
     repliesFooter.message = message;
     repliesFooter.type = isFooter ? 'footer' : 'beside';
-    repliesFooter.loadPromises = loadPromises;
-    repliesFooter.lazyLoadQueue = lazyLoadQueue;
+    if(loadPromises) repliesFooter.loadPromises = loadPromises;
+    if(lazyLoadQueue) repliesFooter.lazyLoadQueue = lazyLoadQueue;
     repliesFooter.middlewareHelper = middleware.create();
     repliesFooter.init();
     bubbleContainer.append(repliesFooter);
@@ -547,11 +561,9 @@ export namespace MessageRender {
   }) => {
     const managers = bindManagersToSession(rootScope.managers);
     const isReplacing = !bubbleContainer;
-    if(isReplacing) {
-      bubbleContainer = bubble.querySelector('.bubble-content');
-    }
+    const containerEl = bubbleContainer ?? bubble.querySelector<HTMLElement>('.bubble-content');
 
-    const currentReplyDiv = isReplacing ? bubbleContainer.querySelector('.reply') as HTMLElement : null;
+    const currentReplyDiv = isReplacing ? containerEl?.querySelector<HTMLElement>('.reply') ?? null : null;
     const refresh = (replyRefreshes.get(bubble) ?? 0) + 1;
     if(currentReplyDiv) replyRefreshes.set(bubble, refresh);
     const replyTo = message.reply_to;
@@ -568,10 +580,12 @@ export namespace MessageRender {
       (
         replyTo.reply_to_peer_id ?
           getPeerId(replyTo.reply_to_peer_id) :
-          message.peerId
+          message.peerId!
       );
 
-    const originalMessage = !isStoryReply && apiManagerProxy.getMessageByPeer(replyToPeerId, message.reply_to_mid);
+    const originalMessage = !isStoryReply && message.reply_to_mid !== undefined ?
+      apiManagerProxy.getMessageByPeer(replyToPeerId, message.reply_to_mid) :
+      undefined;
     const groupedId = (originalMessage as Message.message)?.grouped_id;
     const source: ReplySource = {
       replyTo,
@@ -584,7 +598,7 @@ export namespace MessageRender {
       return currentReplyDiv;
     }
 
-    const originalStory = isStoryReply && await managers.acknowledged.appStoriesManager.getStoryById(replyToPeerId, replyTo.story_id);
+    const originalStory = isStoryReply ? await managers.acknowledged.appStoriesManager.getStoryById(replyToPeerId, replyTo.story_id) : undefined;
     let originalPeerTitle: string | HTMLElement | DocumentFragment;
     // * what the quote waits for to show all of itself before it goes in place of the one shown
     const replyLoadPromises: Promise<any>[] = [];
@@ -593,13 +607,13 @@ export namespace MessageRender {
     const titleLoadPromises = currentReplyDiv ? replyLoadPromises : loadPromises;
 
     let isReplyFromAnotherPeer = false;
-    let titlePeerId: PeerId, setColorPeerId: PeerId, forUpdate: typeof needUpdate[0];
+    let titlePeerId: PeerId | undefined, setColorPeerId: PeerId | undefined, forUpdate: typeof needUpdate[0];
 
     if(!fromUpdate) {
       if(isStoryReply) {
-        needUpdate.push(forUpdate = {replyToPeerId, replyStoryId: replyTo.story_id, mid: message.mid, peerId: message.peerId, logId});
+        needUpdate.push(forUpdate = {replyToPeerId, replyStoryId: replyTo.story_id, mid: message.mid!, peerId: message.peerId!, logId});
       } else {
-        needUpdate.push(forUpdate = {replyToPeerId, replyMid: message.reply_to_mid, mid: message.mid, peerId: message.peerId, logId});
+        needUpdate.push(forUpdate = {replyToPeerId, replyMid: message.reply_to_mid, mid: message.mid!, peerId: message.peerId!, logId});
       }
 
       middleware.onClean(() => {
@@ -608,7 +622,7 @@ export namespace MessageRender {
     }
 
     if(isStoryReply) {
-      if(!originalStory.cached) {
+      if(!originalStory?.cached) {
         managers.appMessagesManager.fetchMessageReplyTo(message);
         originalPeerTitle = i18n('Loading');
       } else {
@@ -623,7 +637,8 @@ export namespace MessageRender {
     } else if(!originalMessage) {
       if(replyTo.reply_from) {
         isReplyFromAnotherPeer = true;
-        titlePeerId = getPeerId(replyTo.reply_from?.from_id || replyTo.reply_to_peer_id);
+        const titlePeer = replyTo.reply_from.from_id || replyTo.reply_to_peer_id;
+        titlePeerId = titlePeer ? getPeerId(titlePeer) : NULL_PEER_ID;
         originalPeerTitle = createPeerTitleElement({
           peerId: titlePeerId || undefined,
           dialog: false,
@@ -647,12 +662,13 @@ export namespace MessageRender {
       setColorPeerId = message.fwdFromId && message.fwdFromId === originalMessageFwdFromId ?
         undefined :
         originalMessage.fromId;
+      const originalFwdFrom = (originalMessage as Message.message).fwd_from;
       originalPeerTitle = createPeerTitleElement({
         peerId: titlePeerId,
         dialog: false,
         onlyFirstName: false,
         plainText: false,
-        fromName: !titlePeerId ? getFwdFromName((originalMessage as Message.message).fwd_from) : undefined
+        fromName: !titlePeerId && originalFwdFrom ? getFwdFromName(originalFwdFrom) : undefined
       }, titleLoadPromises);
     }
 
@@ -680,7 +696,7 @@ export namespace MessageRender {
       }
     }
 
-    const isStoryExpired = isStoryReply && originalStory.cached && !(await originalStory.result);
+    const isStoryExpired = isStoryReply && !!originalStory?.cached && !(await originalStory.result);
     const {container, fillPromise} = wrapReply({
       title: originalPeerTitle,
       animationGroup: chat.animationGroup,
@@ -690,11 +706,11 @@ export namespace MessageRender {
         id: 0,
         date: 0,
         message: '',
-        peer_id: undefined,
+        peer_id: (replyTo as MessageReplyHeader.messageReplyHeader).reply_to_peer_id || message.peer_id,
         media: (replyTo as MessageReplyHeader.messageReplyHeader).reply_media
       } : undefined),
       isStoryExpired,
-      storyItem: originalStory?.cached && await originalStory.result,
+      storyItem: originalStory?.cached ? await originalStory.result : undefined,
       setColorPeerId: setColorPeerId || titlePeerId,
       textColor: 'primary-text-color',
       isQuote: !isStoryReply ? replyTo.pFlags.quote : undefined,
@@ -719,7 +735,7 @@ export namespace MessageRender {
         // * the quote shown by then: another refresh, asked for earlier, put in its own in place of the one this one
         // * started from; one asked for later puts in its own
         if(replyRefreshes.get(bubble) !== refresh) return;
-        const shown = bubbleContainer.querySelector<HTMLElement>('.reply') ?? currentReplyDiv;
+        const shown = containerEl?.querySelector<HTMLElement>('.reply') ?? currentReplyDiv;
         const saveClassNames = ['floating-part', 'mb-shorter'];
         const classList = shown.classList;
         saveClassNames.forEach((className) => {
@@ -731,7 +747,7 @@ export namespace MessageRender {
         bubble.classList.add('is-reply');
       });
     } else {
-      appendCallback(container);
+      appendCallback?.(container);
       bubble.classList.add('is-reply');
     }
 

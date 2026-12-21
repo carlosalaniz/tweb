@@ -27,7 +27,7 @@ const makeStorage = async(folders: MyDialogFilter[], premium = false) => {
   };
 };
 
-const newFolder = (title: string) => makeDialogFilter(0, undefined, {title: {_: 'textWithEntities', text: title, entities: []}});
+const newFolder = (title: string) => makeDialogFilter(0, undefined as unknown as number, {title: {_: 'textWithEntities', text: title, entities: []}});
 
 describe('FiltersStorage making folders', () => {
   it('gives two folders made before the server answers either of them an id each', async() => {

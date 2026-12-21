@@ -77,7 +77,7 @@ const ShortcutRow = (props: {action: LangPackKey, hint?: LangPackKey, keys: JSX.
       {i18n(props.action)}
     </Row.Title>
     <Show when={props.hint}>
-      <Row.Subtitle>{i18n(props.hint)}</Row.Subtitle>
+      {(hint) => <Row.Subtitle>{i18n(hint())}</Row.Subtitle>}
     </Show>
   </Row>
 );
@@ -273,7 +273,7 @@ const OtherSection = () => {
             when={lockKeys()}
             fallback={<span class={styles.or}>—</span>}
           >
-            <KeyCombo keys={lockKeys()} />
+            {(keys) => <KeyCombo keys={keys()} />}
           </Show>
         }
       />

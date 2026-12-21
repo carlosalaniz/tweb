@@ -22,7 +22,7 @@ export default function RangeInput(props: {
   const normalizedValue = () => nMap(props.value, props.min, props.max, 0, 1);
   const mappedCenter = createMemo(() => nMap(0, props.min, props.max, 0, 100));
 
-  const brightShadow = () => props.color && hexaToHsla(props.color).l < 32;
+  const brightShadow = () => !!props.color && hexaToHsla(props.color).l < 32;
 
   let prevValue: number | null = null;
 
@@ -63,7 +63,7 @@ export default function RangeInput(props: {
             props.onChange(newValue);
           }}
           onChange={() => {
-            props.onChangeFinish?.(prevValue, props.value);
+            props.onChangeFinish?.(prevValue ?? props.value, props.value);
             prevValue = null;
           }}
           onKeyDown={onRangeInlineArrowKey}

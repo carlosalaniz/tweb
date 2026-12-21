@@ -47,7 +47,7 @@ export function getVariantName(tag: string) {
   if(key) return I18n.format(key, true);
 
   const named = subtags.map((subtag) => {
-    const type: Intl.DisplayNamesType = /^[a-z]{4}$/i.test(subtag) ? 'script' : /^([a-z]{2}|\d{3})$/i.test(subtag) ? 'region' : undefined;
+    const type: Intl.DisplayNamesType | undefined = /^[a-z]{4}$/i.test(subtag) ? 'script' : /^([a-z]{2}|\d{3})$/i.test(subtag) ? 'region' : undefined;
     try {
       const name = type && displayNames(type)?.of(type === 'script' ? capital(subtag) : subtag.toUpperCase());
       return name && name.toLowerCase() !== subtag.toLowerCase() ? capitalizeFirstLetter(name, true) : undefined;

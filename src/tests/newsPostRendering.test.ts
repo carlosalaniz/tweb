@@ -64,7 +64,7 @@ describe('News bubbles', () => {
     const taken = await bubbles.take(post, text, 'whole');
     await bubbles.prepare(post, text, 'whole');
     expect(host.render).toHaveBeenCalledTimes(1);
-    taken.destroy();
+    taken!.destroy();
     await bubbles.prepare(post, text, 'whole');
     expect(host.render).toHaveBeenCalledTimes(2);
   });

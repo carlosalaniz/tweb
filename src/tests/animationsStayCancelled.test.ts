@@ -13,7 +13,7 @@ function fakeAnimation(target: Element, iterations = 1): FakeAnimation {
     target,
     iterations,
     playState: 'running' as AnimationPlayState,
-    startTime: null as CSSNumberish,
+    startTime: null as CSSNumberish | null,
     timeline: {currentTime: 1000},
     playbackRate: 1,
     finished: Promise.resolve(),

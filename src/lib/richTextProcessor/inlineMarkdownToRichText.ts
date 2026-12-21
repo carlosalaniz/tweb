@@ -50,7 +50,7 @@ export function matchPairs(text: string, opening: string, closing: string, inCod
     else if(ch === '\n') open.length = 0;
     else if(inCode?.(i)) continue;
     else if(ch === opening) open.push(i);
-    else if(ch === closing && open.length) closes.set(open.pop(), i);
+    else if(ch === closing && open.length) closes.set(open.pop()!, i);
   }
   return closes;
 }
@@ -108,7 +108,7 @@ export function forEachCodeSpan(
       if(ch === '[') {
         brackets.push({pos: i, runStart: runs.length});
       } else if(ch === ']' && brackets.length > 0) {
-        const {pos: open, runStart} = brackets.pop();
+        const {pos: open, runStart} = brackets.pop()!;
         if(i > open + 1 && text[i + 1] === '(') {
           const close = closeParens.get(i + 1);
           if(close !== undefined && close > i + 2) {
@@ -116,7 +116,7 @@ export function forEachCodeSpan(
             if(unscoped.length && unscoped[unscoped.length - 1] >= runStart) {
               const scope = ++nextScope;
               while(unscoped.length && unscoped[unscoped.length - 1] >= runStart) {
-                runs[unscoped.pop()].scope = scope;
+                runs[unscoped.pop()!].scope = scope;
               }
             }
             i = close + 1;
@@ -299,7 +299,12 @@ function buildSegment(text: string, entities: MessageEntity[], from: number, to:
   while(i < entities.length) {
     const e = entities[i];
     const eStart = e.offset;
-    const eEnd = e.offset + e.length;
+    const eLength = e.length;
+    if(eStart === undefined || eLength === undefined) {
+      ++i;
+      continue;
+    }
+    const eEnd = eStart + eLength;
     if(eStart < cursor || eEnd > to) {
       ++i;
       continue;
@@ -313,8 +318,8 @@ function buildSegment(text: string, entities: MessageEntity[], from: number, to:
     let j = i + 1;
     while(j < entities.length) {
       const c = entities[j];
-      if(c.offset >= eStart && c.offset + c.length <= eEnd) {
-        children.push(c);
+      if(c.offset !== undefined && c.length !== undefined && c.offset >= eStart && c.offset + c.length <= eEnd) {
+        children.push({...c, offset: c.offset - eStart});
         ++j;
       } else {
         break;
@@ -324,8 +329,7 @@ function buildSegment(text: string, entities: MessageEntity[], from: number, to:
     const innerText = text.slice(eStart, eEnd);
     let inner: RichText;
     if(children.length > 0) {
-      const adjusted = children.map((c) => ({...c, offset: c.offset - eStart}));
-      inner = buildSegment(innerText, adjusted, 0, innerText.length);
+      inner = buildSegment(innerText, children, 0, innerText.length);
     } else {
       inner = parseAndBuild(innerText);
     }

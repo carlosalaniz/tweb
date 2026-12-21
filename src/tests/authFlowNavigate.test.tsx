@@ -12,7 +12,7 @@ const ctx = {
   isLeaving: () => leaving
 } as Partial<AuthFlowContextValue> as AuthFlowContextValue;
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function mountCard() {
-  let flow: AuthFlowContextValue;
+  let flow!: AuthFlowContextValue;
   function Card() {
     flow = useAuthFlow();
     return <div/>;
@@ -48,7 +48,7 @@ describe('auth flow navigation', () => {
 
   it('takes it nowhere from a card that has gone, as an answer that came after it would', () => {
     const flow = mountCard();
-    dispose();
+    dispose!();
     dispose = undefined;
 
     flow.navigate(SPEC);

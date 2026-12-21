@@ -34,7 +34,7 @@ test.describe('links in the Document PiP window', () => {
         const link = linkButton.querySelector('a');
         if(e.target === link) return;
         e.preventDefault();
-        link.click();
+        link!.click();
       });
       message.append(linkButton);
       document.body.append(message);
@@ -210,6 +210,7 @@ test.describe('popups in the Document PiP window', () => {
     await defineHoldCalls(page);
     await page.evaluate(() => {
       const pip = window.documentPictureInPicture;
+      if(!pip) throw new Error('documentPictureInPicture is not available');
       const requestWindow = pip.requestWindow.bind(pip);
       pip.requestWindow = async(options) => {
         const win = await requestWindow(options);

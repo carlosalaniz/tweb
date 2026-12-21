@@ -8,7 +8,7 @@ import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 type CompositorGroup = {playerReqId: number, textColored: boolean, skipFade: boolean, offsets: number[], fadeStartTime: number, painted: boolean, needsFrame?: boolean};
 // `cleared`: blanked on purpose, and left blank by a lost GPU's restore until painted again.
 type CompositorTile = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, top: number, cleared?: boolean};
-type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean, paintOnce?: boolean, box?: {width: number, height: number, changed: boolean}};
+type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color?: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean, paintOnce?: boolean, box?: {width: number, height: number, changed: boolean}};
 
 const renderers: Map<number, CompositorRenderer> = new Map();
 type CompositorFrame = ImageBitmap | VideoFrame;
@@ -20,7 +20,7 @@ const decodePorts: Map<number, MessagePort> = new Map(); // lottie workerId -> p
 
 // Sticker path: a lottie item owning its own OffscreenCanvas(es) 1:1, keyed by the item reqId its decoded frames arrive with over decodePort. Separate from the emoji renderer/group model on purpose.
 type StickerSurface = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D};
-type StickerRenderer = {surfaces: StickerSurface[], color: string, latestFrame?: ImageBitmap};
+type StickerRenderer = {surfaces: StickerSurface[], color?: string, latestFrame?: ImageBitmap};
 const stickerRenderers: Map<number, StickerRenderer> = new Map();
 
 const paintSticker = (sticker: StickerRenderer) => {
@@ -31,11 +31,11 @@ const paintSticker = (sticker: StickerRenderer) => {
 
   for(const {canvas, context} of sticker.surfaces) {
     context.clearRect(0, 0, canvas.width, canvas.height);
-    paintFrameTinted(context, latestFrame, color);
+    paintFrameTinted(context, latestFrame, color ?? '');
   }
 };
 
-let flushTimeout: number;
+let flushTimeout: number | undefined;
 
 const withRenderer = (rendererId: number, callback: (renderer: CompositorRenderer) => void) => {
   const renderer = renderers.get(rendererId);
@@ -78,7 +78,7 @@ const clearTiles = (tiles: CompositorTile[]) => {
 };
 
 const makeTile = (rendererId: number, canvas: OffscreenCanvas): CompositorTile => {
-  const tile: CompositorTile = {canvas, context: canvas.getContext('2d'), top: 0};
+  const tile: CompositorTile = {canvas, context: canvas.getContext('2d')!, top: 0};
   // A lost GPU empties it, and emoji held still send no frame to draw them again: drawn with the frames kept here.
   onCanvasRestored([canvas], () => withRenderer(rendererId, (renderer) => {
     if(!tile.cleared && renderer.tiles.includes(tile)) {
@@ -92,6 +92,10 @@ const makeTile = (rendererId: number, canvas: OffscreenCanvas): CompositorTile =
 // A committed-size canvas stays at the physical top left. Leave a transparent border for filtering
 // and grow in steps so small movements don't reallocate the backing every frame.
 const fitCanvas = ({box, groups, dpr, tiles}: CompositorRenderer) => {
+  if(!box) {
+    return;
+  }
+
   box.changed = false;
   let right = 0, bottom = 0;
   for(const {offsets, playerReqId} of groups.values()) {
@@ -228,10 +232,14 @@ const resizeTile = ({canvas, context}: CompositorTile, width: number, height: nu
     return;
   }
 
-  let carried: OffscreenCanvas;
+  let carried: OffscreenCanvas | undefined;
   if(carry && oldWidth && oldHeight && width && height) {
-    carried = new OffscreenCanvas(oldWidth, oldHeight);
-    carried.getContext('2d').drawImage(canvas, 0, 0);
+    const copy = new OffscreenCanvas(oldWidth, oldHeight);
+    const copyContext = copy.getContext('2d');
+    if(copyContext) {
+      copyContext.drawImage(canvas, 0, 0);
+      carried = copy;
+    }
   }
 
   canvas.width = width;
@@ -345,8 +353,8 @@ compositorMessagePort.addMultipleEventsListeners({
 
   configRenderer: (payload) => withRenderer(payload.rendererId, (renderer) => {
     if('color' in payload) renderer.color = payload.color;
-    if('fadeEnabled' in payload) renderer.fadeEnabled = payload.fadeEnabled;
-    if('dpr' in payload) {
+    if(payload.fadeEnabled !== undefined) renderer.fadeEnabled = payload.fadeEnabled;
+    if(payload.dpr !== undefined) {
       renderer.dpr = payload.dpr;
       if(renderer.box) renderer.box.changed = true;
     }
@@ -457,7 +465,13 @@ compositorMessagePort.addMultipleEventsListeners({
 
   attachSticker: ({reqId, canvases, color}) => {
     stickerRenderers.get(reqId)?.latestFrame?.close?.();
-    const surfaces = canvases.map((canvas) => ({canvas, context: canvas.getContext('2d')}));
+    const surfaces: StickerSurface[] = [];
+    for(const canvas of canvases) {
+      const context = canvas.getContext('2d');
+      if(context) {
+        surfaces.push({canvas, context});
+      }
+    }
     const sticker: StickerRenderer = {surfaces, color};
     stickerRenderers.set(reqId, sticker);
     onCanvasRestored(canvases, () => {

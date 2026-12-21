@@ -62,7 +62,7 @@ async function download(doc: MyDocument, file: Uint8Array, options: Partial<Down
 }
 
 afterEach(() => {
-  setEnvironment(undefined);
+  setEnvironment(undefined as any);
 });
 
 describe('ApiFileManager.download: SVG pictures', () => {

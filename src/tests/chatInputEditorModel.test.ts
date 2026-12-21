@@ -54,7 +54,7 @@ describe('chat input editor Telegram entity model', () => {
     const d = collectNodes(editor.getJSON()).find((node) => node.text === 'd');
     const serialized = tiptapToTelegram(editor.state.doc);
 
-    expect(marksOf(d)).toEqual(['bold', 'italic', 'link', 'spoiler', 'strike', 'underline']);
+    expect(marksOf(d!)).toEqual(['bold', 'italic', 'link', 'spoiler', 'strike', 'underline']);
     expect(serialized.text).toBe(text);
     expect(serialized.entities).toHaveLength(source.length);
     source.forEach((entity) => expect(serialized.entities).toContainEqual(entity));
@@ -501,8 +501,8 @@ describe('chat input editor Telegram entity model', () => {
       'blockquote',
       'paragraph'
     ]);
-    expect(marksOf(code)).toEqual(['code']);
-    expect(marksOf(formattedDate)).toEqual(['formattedDate']);
+    expect(marksOf(code!)).toEqual(['code']);
+    expect(marksOf(formattedDate!)).toEqual(['formattedDate']);
     expect(JSON.stringify(editor.getJSON())).not.toContain('inlineQuote');
     expect(serialized.entities).toHaveLength(source.length);
     expect(serialized.entities.filter((entity) => entity._ === 'messageEntityBlockquote'))
@@ -662,7 +662,7 @@ describe('chat input editor Telegram entity model', () => {
     const text = 'before\nName State\nBuild 🥳\nafter';
     const positions = new Map<string, number>();
     editor.state.doc.descendants((node, position) => {
-      if(node.isText) positions.set(node.text, position);
+      if(node.isText) positions.set(node.text!, position);
       if(node.type.name === 'customEmoji') positions.set('🥳', position);
     });
 
@@ -677,7 +677,7 @@ describe('chat input editor Telegram entity model', () => {
       }
     ]);
     ['Name', 'State', 'Build', '🥳', 'after'].forEach((value) => {
-      expect(serialized.textOffsetAtPosition(positions.get(value))).toBe(text.indexOf(value));
+      expect(serialized.textOffsetAtPosition(positions.get(value)!)).toBe(text.indexOf(value));
     });
   });
 

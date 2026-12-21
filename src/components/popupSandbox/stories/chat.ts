@@ -285,7 +285,7 @@ defineStories('Chat & moderation', [
     managers: {
       appProfileManager: QR_PROFILE_ANSWERS,
       ...QR_EMOJI_ANSWERS,
-      appGiftsManager: {getProfileGifts: () => ({next: undefined as string, gifts: [] as any[], count: 0, collections: [] as any[]})}
+      appGiftsManager: {getProfileGifts: () => ({next: undefined as string | undefined, gifts: [] as any[], count: 0, collections: [] as any[]})}
     },
     open: openOwnQrCode
   },

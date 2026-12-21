@@ -7,7 +7,7 @@ declare global {
   interface Window {
     paymentCardToken: unknown,
     paymentResult: string,
-    answerHeldShippingQuery: () => void,
+    answerHeldShippingQuery?: () => void,
     answerHeldPasswordCheck: () => void,
     releaseStarsPayment: () => void,
     pageMessages: number
@@ -72,7 +72,7 @@ test.describe('payment card form', () => {
     expect(request.method()).toBe('POST');
     expect(request.url()).toBe('https://api.stripe.com/v1/tokens');
     expect(request.headers()['authorization']).toBe('Bearer pk_test_sandbox');
-    expect(Object.fromEntries(new URLSearchParams(request.postData()))).toEqual({
+    expect(Object.fromEntries(new URLSearchParams(request.postData()!))).toEqual({
       'card[number]': '4242 4242 4242 4242',
       'card[exp_month]': '12',
       'card[exp_year]': '30',
@@ -339,7 +339,7 @@ test.describe('payment checkout', () => {
     const methods = page.locator('.popup-payment-shipping-methods.active');
     await expect(methods).toBeVisible();
 
-    await page.evaluate(() => window.answerHeldShippingQuery());
+    await page.evaluate(() => window.answerHeldShippingQuery!());
     await methods.locator('.popup-footer-button').click();
     await expect(methods).toHaveCount(0);
     await expect(prices).toContainText('Standard');
@@ -396,11 +396,11 @@ test.describe('payment checkout', () => {
     await page.locator('.popup-payment-card.active').frameLocator('iframe').locator('button').click();
     await expect(page.locator('.popup-payment-card')).toHaveCount(0);
     await expect(methodRow).toContainText('Visa אa');
-    expect((await methodRow.textContent()).length).toBeLessThanOrEqual(100);
+    expect((await methodRow.textContent())!.length).toBeLessThanOrEqual(100);
   });
 
   test('a card the user takes back by closing its form while it is checked is not the payment method', async({page}) => {
-    let answerStripe: () => void;
+    let answerStripe: (() => void) | undefined;
     await page.route('https://api.stripe.com/**', async(route) => {
       await new Promise<void>((resolve) => answerStripe = resolve);
       await route.fulfill({json: {id: 'tok_sandbox', type: 'card'}});
@@ -415,7 +415,7 @@ test.describe('payment checkout', () => {
     await expect(card).toHaveCount(0);
 
     const answered = page.waitForResponse('https://api.stripe.com/**');
-    answerStripe();
+    answerStripe!();
     await answered;
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
     await expect(methodRow).not.toContainText('4242');
@@ -471,7 +471,7 @@ test.describe('payment checkout', () => {
     await overrideManagers(page, 'refusePayment');
     const checkout = await openCheckout(page, {invoiceFlags: {}, url});
     const pay = checkout.locator('.popup-footer-button');
-    const {x, y, width, height} = await pay.boundingBox();
+    const {x, y, width, height} = (await pay.boundingBox())!;
 
     await checkout.locator('.payment-item-method-row').click();
     const card = page.locator('.popup-payment-card');

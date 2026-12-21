@@ -17,7 +17,7 @@ export type DialogsPaginationOffsets = {
 export default function getDialogsPaginationOffsets(
   dialogs: Dialog[],
   messages: Message[]
-): DialogsPaginationOffsets {
+): DialogsPaginationOffsets | undefined {
   for(let i = dialogs.length - 1; i >= 0; --i) {
     const dialog = dialogs[i];
     if(dialog?._ !== 'dialog' || dialog.pFlags?.pinned || !dialog.top_message) {

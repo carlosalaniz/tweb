@@ -47,7 +47,7 @@ import {useAppConfig, useAppState} from '@stores/appState';
 import callbackify from '@helpers/callbackify';
 import useIsNightTheme from '@hooks/useIsNightTheme';
 import useStars, {releaseReservedStars, reserveStars} from '@stores/stars';
-import {getPendingPaidReactionKey, PENDING_PAID_REACTION_SENT_ABORT_REASON, PENDING_PAID_REACTIONS} from '@components/chat/reactions';
+import {getPendingPaidReactionKey, PENDING_PAID_REACTION_SENT_ABORT_REASON, PENDING_PAID_REACTIONS, PendingPaidReaction} from '@components/chat/reactions';
 import showUndoablePaidTooltip, {paidReactionLangKeys} from '@components/chat/undoablePaidTooltip';
 import namedPromises from '@helpers/namedPromises';
 import {getCurrentNewMediaPopup} from '@components/popups/newMedia';
@@ -99,7 +99,7 @@ export const CHAT_SEARCH_KEYS: (keyof ChatSearchKeys)[] = ['query', 'isCacheable
 const STUCK_SET_PEER_TIMEOUT = 15000;
 
 export default class Chat extends EventListenerBase<{
-  setPeer: (mid: number, isTopMessage: boolean) => void
+  setPeer: (mid: number | undefined, isTopMessage: boolean) => void
 }> {
   public container: HTMLElement;
   public bubblesViewport: HTMLElement;
@@ -109,15 +109,15 @@ export default class Chat extends EventListenerBase<{
   public input: ChatInput;
   public selection: ChatSelection;
   public contextMenu: ChatContextMenu;
-  public search: ChatSearch;
+  public search: ChatSearch | undefined;
 
   private priceChangedInterceptor: PriceChangedInterceptor;
 
   public wasAlreadyUsed: boolean;
 
   public peerId: PeerId;
-  public threadId: number;
-  public monoforumThreadId: number;
+  public threadId: number | undefined;
+  public monoforumThreadId: number | undefined;
   public savedReaction: (Reaction.reactionCustomEmoji | Reaction.reactionEmoji)[];
   public isPublicHashtag: boolean;
   public isCacheableSearch: boolean;
@@ -128,19 +128,19 @@ export default class Chat extends EventListenerBase<{
   public chatPaddingTop: Signal<number>;
   public chatPaddingBottom: Signal<number>;
 
-  public setPeerPromise: Promise<void>;
+  public setPeerPromise: Promise<void> | null | undefined;
   private setPeerPromiseStartedAt: number;
   private setPeerPromiseOpens: boolean;
   private setPeerPromiseChangesSearch: boolean;
-  private jumpAfterOpening: ChatSetPeerOptions;
-  private bubblelessAfterSetPeer: Promise<void>;
+  private jumpAfterOpening: ChatSetPeerOptions | undefined;
+  private bubblelessAfterSetPeer: Promise<void> | undefined;
   public peerChanged: boolean;
 
   public log: ReturnType<typeof logger>;
 
   public type: ChatType;
   public messagesStorageKey: MessagesStorageKey;
-  public disposeHistoryStorage: () => void;
+  public disposeHistoryStorage: (() => void) | undefined;
   public isStandalone: boolean;
 
   public noForwards: boolean;
@@ -151,12 +151,13 @@ export default class Chat extends EventListenerBase<{
   /** Set by the preview popup before `setPeer`: the topbar's close button tears down the popup instead of `chat.pop()` against `appImManager.chat`. */
   public onPreviewClose?: () => void;
 
-  public inited: boolean;
+  public inited: boolean | undefined;
+  private wasInited = false;
 
   public isRestricted: boolean;
   public autoDownload: ChatAutoDownloadSettings;
 
-  public sharedMediaTab: AppSharedMediaTab;
+  public sharedMediaTab: AppSharedMediaTab | undefined;
   public sharedMediaTabs: AppSharedMediaTab[];
 
   public isBot: boolean;
@@ -168,7 +169,7 @@ export default class Chat extends EventListenerBase<{
   public isForum: boolean;
   public isAllMessagesForum: boolean;
   public isAnonymousSending: boolean;
-  public isUserBlocked: boolean;
+  public isUserBlocked: boolean | undefined;
   public isPremiumRequired: boolean;
   public isMonoforum: boolean;
   public isBotforum: boolean;
@@ -185,16 +186,16 @@ export default class Chat extends EventListenerBase<{
    * Attribute reads to the recommendation that opened the channel: `opened` for that post, `neighbour` for the
    * others.
    */
-  private _newsVisit: ChatNewsVisit;
+  private _newsVisit: ChatNewsVisit | undefined;
   /** Where media opened in this chat's bubbles is told of, in place of the channel's own reporting (News). */
   public feedSink?: ChatFeedSink;
 
   /** The visit a recommendation began here: the reads on screen end under the old one and go on under the new (iOS). */
-  public get newsVisit() {
+  public get newsVisit(): ChatNewsVisit | undefined {
     return this._newsVisit;
   }
 
-  public set newsVisit(visit: ChatNewsVisit) {
+  public set newsVisit(visit: ChatNewsVisit | undefined) {
     if(this._newsVisit === visit) return;
     this._newsVisit = visit;
     this.bubbles?.scheduleReadMetricsBatch();
@@ -213,11 +214,11 @@ export default class Chat extends EventListenerBase<{
 
   public searchSignal: ReturnType<typeof createUnifiedSignal<Parameters<Chat['initSearch']>[0]>>;
 
-  public currentTheme: Parameters<typeof themeController['getThemeSettings']>[0];
-  public currentWallPaper: WallPaper;
+  public currentTheme: Parameters<typeof themeController['getThemeSettings']>[0] | undefined;
+  public currentWallPaper: WallPaper | undefined;
   public preferredBackgroundTransition?: ChatBackgroundTransition;
   public themeOverride = createSignal<{theme?: Theme, wallPaper?: WallPaper}>();
-  public themeChooser: {close: () => void};
+  public themeChooser: {close: () => void} | undefined;
 
   /**
    * Invoked by `revealPreparedBackground` from `bubbles.setPeer` in the same sync block as `scrollable.replaceChildren`,
@@ -235,7 +236,7 @@ export default class Chat extends EventListenerBase<{
    */
   private backgroundHidden = false;
 
-  public ignoreSearchCleaning: boolean;
+  public ignoreSearchCleaning: boolean | undefined;
 
   public stars: Accessor<Long>;
   public appState: ReturnType<typeof useAppState>[0];
@@ -303,7 +304,7 @@ export default class Chat extends EventListenerBase<{
   private chatInputUnderPx = {keyboard: 0, emoticons: 0};
   private bottomRoomFinish: {[kind in 'keyboard' | 'panel']?: () => void} = {};
   private inputSurplusPx = 0;
-  private bottomPanelSurplusPx: number;
+  private bottomPanelSurplusPx: number | undefined;
   private pinnedFloatingHeightPx = 0;
   private topbarBarsPx = 0;
   private preservePaddingScrollAbort?: () => void;
@@ -362,7 +363,7 @@ export default class Chat extends EventListenerBase<{
     const atEnd = !!inner?.isConnected && scrollable.isScrolledToEnd;
     const commit = () => {
       // * read before the writes, which would have it laid out for the read
-      const position = atEnd && scrollable.scrollPosition;
+      const position = atEnd ? scrollable.scrollPosition : 0;
       const roomChange = this.recomputePaddings(true);
       this.setChatInputRuleProperty(property, value());
       if(atEnd) scrollable.setScrollPositionSilently(position + delta + roomChange);
@@ -417,7 +418,7 @@ export default class Chat extends EventListenerBase<{
   }
 
   // not inherited (_chat.scss): a custom property set on the chat is recomputed for every element in it
-  private chatInputRule: ReturnType<typeof createStyleRule>;
+  private chatInputRule: ReturnType<typeof createStyleRule> | undefined;
   private setChatInputRuleProperty(property: string, px: number) {
     if(!this.container) {
       return;
@@ -799,7 +800,7 @@ export default class Chat extends EventListenerBase<{
       });
 
       this.bubbles.listenerSetter.add(rootScope)('monoforum_dialogs_drop', ({ids, parentPeerId}) => {
-        if(parentPeerId === this.peerId && ids.includes(this.monoforumThreadId)) {
+        if(parentPeerId === this.peerId && this.monoforumThreadId !== undefined && ids.includes(this.monoforumThreadId)) {
           this.appImManager.setPeer({isDeleting: true});
         }
       });
@@ -911,21 +912,21 @@ export default class Chat extends EventListenerBase<{
 
       const [needSearch, setNeedSearch] = createSignal(false);
       const [query, setQuery] = createSignal('', {equals: false});
-      const [filterPeerId, setFilterPeerId] = createSignal<PeerId>(undefined, {equals: false});
-      const [reaction, setReaction] = createSignal<Reaction>(undefined, {equals: false});
-      createEffect<HTMLElement>((topbarSearch) => {
+      const [filterPeerId, setFilterPeerId] = createSignal<PeerId | undefined>(undefined, {equals: false});
+      const [reaction, setReaction] = createSignal<Reaction | undefined>(undefined, {equals: false});
+      createEffect<HTMLElement | undefined>((prevTopbarSearch) => {
         if(!needSearch()) {
-          if(!topbarSearch) {
+          if(!prevTopbarSearch) {
             return;
           }
 
-          animateElements(topbarSearch, false).then(() => {
-            topbarSearch.remove();
+          animateElements(prevTopbarSearch, false).then(() => {
+            prevTopbarSearch.remove();
           });
           return;
         }
 
-        topbarSearch = untrack(() => TopbarSearch({
+        const topbarSearch = untrack(() => TopbarSearch({
           chat: this,
           chatType: this.type,
           peerId: this.peerId,
@@ -970,7 +971,7 @@ export default class Chat extends EventListenerBase<{
 
       createEffect(() => {
         const s = this.searchSignal();
-        setQuery(s?.query);
+        setQuery(s?.query ?? '');
         setFilterPeerId(s?.filterPeerId);
         setReaction(s?.reaction);
         setNeedSearch(!!s);
@@ -999,13 +1000,12 @@ export default class Chat extends EventListenerBase<{
     Object.values(this.bottomRoomFinish).forEach((finish) => finish?.());
     this.chatInputRule?.remove();
 
-    this.chatInputRule =
-      this.topbar =
-      this.bubbles =
-      this.input =
-      this.contextMenu =
-      this.selection =
-      undefined;
+    this.chatInputRule = undefined;
+    this.topbar = undefined!;
+    this.bubbles = undefined!;
+    this.input = undefined!;
+    this.contextMenu = undefined!;
+    this.selection = undefined!;
 
     this.container?.remove();
 
@@ -1137,7 +1137,7 @@ export default class Chat extends EventListenerBase<{
       isUserBlocked: peerId.isUser() && this.managers.appProfileManager.isCachedUserBlocked(peerId),
       isPremiumRequired: this.isPremiumRequiredToContact(peerId),
       starsAmount: this.managers.acknowledged.appPeersManager.getStarsAmount(peerId),
-      chat: peerId.isAnyChat() && this.peer as MTChat,
+      chat: peerId.isAnyChat() ? this.peer as MTChat : undefined,
       canManageDirectMessages: this.managers.appPeersManager.canManageDirectMessages(peerId)
     }, this.log));
 
@@ -1158,7 +1158,7 @@ export default class Chat extends EventListenerBase<{
     this.isAnonymousSending = isAnonymousSending;
     this.isUserBlocked = isUserBlocked;
     this.isPremiumRequired = isPremiumRequired;
-    this.isMonoforum = !!(chat?._ === 'channel' && chat?.pFlags?.monoforum);
+    this.isMonoforum = !!(chat?._ === 'channel' && chat.pFlags?.monoforum);
     this.isBotforum = isBotforum;
     this.isAgentPeer = isBot && isAgentBotPeer(peerId, this.appConfig);
     this.isAgent = this.isAgentPeer && type === ChatType.Chat;
@@ -1194,7 +1194,9 @@ export default class Chat extends EventListenerBase<{
     if(!this.excludeParts.sharedMedia) {
       this.sharedMediaTab = hotReloadGuard.appSidebarRight.createSharedMediaTab();
       this.sharedMediaTabs.push(this.sharedMediaTab);
-      const linkedMonoforumId = (chat?._ === 'channel' && chat.pFlags?.monoforum && chat.linked_monoforum_id)?.toPeerId?.(true);
+      const linkedMonoforumId = chat?._ === 'channel' && chat.pFlags?.monoforum && chat.linked_monoforum_id ?
+        chat.linked_monoforum_id.toPeerId(true) :
+        undefined;
       this.sharedMediaTab.setPeer(this.monoforumThreadId || linkedMonoforumId || peerId, threadId);
     }
 
@@ -1233,9 +1235,9 @@ export default class Chat extends EventListenerBase<{
     if(!peerId) {
       this.inited = undefined;
     } else if(!this.inited) {
-      if(this.init) {
-        this.init();
-        this.init = null;
+      if(!this.wasInited) {
+        this.init?.();
+        this.wasInited = true;
       }
 
       this.inited = true;
@@ -1254,8 +1256,8 @@ export default class Chat extends EventListenerBase<{
       this.monoforumThreadId = monoforumThreadId;
       // `onChangePeer` assigns `isForum` only after its await: set it here too, or the `chat_update` listener in bubbles resets the threadId of a just-created topic in a cold forum
       this.isForum = apiManagerProxy.isForum(this.peerId);
-      this.isTemporaryThread = isTempId(threadId);
-      this.noInput = [ChatType.Static, ChatType.Logs, ChatType.News].includes(type);
+      this.isTemporaryThread = !!threadId && isTempId(threadId);
+      this.noInput = type !== undefined && [ChatType.Static, ChatType.Logs, ChatType.News].includes(type);
       this.fromNews = !!options.fromNews;
       this.newsVisit = options.newsVisit;
       this.middlewareHelper.clean();
@@ -1299,7 +1301,7 @@ export default class Chat extends EventListenerBase<{
 
     if(!peerId) {
       this.peerIdSignal[1](this.peerId = 0);
-      let promise: Promise<any>;
+      let promise: Promise<any> | undefined;
 
       if(this === this.appImManager.chat) {
         this.currentTheme = undefined;
@@ -1367,8 +1369,8 @@ export default class Chat extends EventListenerBase<{
     this.setPeerPromiseStartedAt = Date.now();
     this.setPeerPromiseOpens = !samePeer;
     this.setPeerPromiseChangesSearch = !sameSearch;
-    const setPeerPromise = this.setPeerPromise = bubblesSetPeerPromise.then((result) => {
-      return result.promise;
+    const setPeerPromise = this.setPeerPromise = bubblesSetPeerPromise.then((result): Promise<void> | void => {
+      return result?.promise ?? undefined;
     }).catch(noop).finally(() => {
       if(this.setPeerPromise === setPeerPromise) {
         this.setPeerPromise = null;
@@ -1378,7 +1380,7 @@ export default class Chat extends EventListenerBase<{
     return bubblesSetPeerPromise;
   }
 
-  private changeHistoryStorageKey(key: HistoryStorageKey, keyNoThreadId: HistoryStorageKey) {
+  private changeHistoryStorageKey(key?: HistoryStorageKey, keyNoThreadId?: HistoryStorageKey) {
     this.disposeHistoryStorage?.();
     this.disposeHistoryStorage = undefined;
     if(!key) {
@@ -1387,7 +1389,7 @@ export default class Chat extends EventListenerBase<{
 
     this.disposeHistoryStorage = createRoot((dispose) => {
       this.historyStorage = useHistoryStorage(key);
-      this.historyStorageNoThreadId = useHistoryStorage(keyNoThreadId);
+      this.historyStorageNoThreadId = keyNoThreadId ? useHistoryStorage(keyNoThreadId) : undefined;
 
       this.managers.appMessagesManager.toggleHistoryKeySubscription(key, true);
       onCleanup(() => {
@@ -1428,7 +1430,7 @@ export default class Chat extends EventListenerBase<{
   }
 
   /** The chat on screen stays as it is until the returned function is called, in the same task as the new bubbles are mounted: a microtask in between let the composer's editor read the selection and lay out the list on its way out. */
-  public async prepareFinishPeerChange(options: FinishPeerChangeOptions, cleanupNow?: boolean): Promise<() => void> {
+  public async prepareFinishPeerChange(options: FinishPeerChangeOptions, cleanupNow?: boolean): Promise<(() => void) | undefined> {
     if(this.peerChanged) return;
 
     const peerId = this.peerId;
@@ -1448,7 +1450,7 @@ export default class Chat extends EventListenerBase<{
       topbar: this.topbar?.finishPeerChange(options),
       bubbles: this.bubbles?.finishPeerChange(),
       input: this.input?.finishPeerChange(options),
-      sharedMedia: sharedMediaShown ? sharedMediaTab.fillProfileElements() : undefined,
+      sharedMedia: sharedMediaShown && sharedMediaTab ? sharedMediaTab.fillProfileElements() : undefined,
       backgrounds: this.handleBackgrounds()
     }, this.log);
 
@@ -1535,7 +1537,12 @@ export default class Chat extends EventListenerBase<{
   }
 
   public async getMidsByMid(peerId: PeerId, mid: number) {
-    return this.managers.appMessagesManager.getMidsByMessage(this.getMessageByPeer(peerId, mid));
+    const message = this.getMessageByPeer(peerId, mid);
+    if(!message) {
+      return [];
+    }
+
+    return this.managers.appMessagesManager.getMidsByMessage(message);
   }
 
   public getHistoryStorage(ignoreThreadId?: boolean) {
@@ -1543,16 +1550,15 @@ export default class Chat extends EventListenerBase<{
   }
 
   public hasMessages() {
-    const {history} = this.getHistoryStorage(true);
-    return !!history.length;
+    return !!this.getHistoryStorage(true)?.history?.length;
   }
 
   public getDialogOrTopic() {
-    return this.managers.dialogsStorage.getAnyDialog(this.peerId, (this.isForum || this.type === ChatType.Saved) && this.threadId);
+    return this.managers.dialogsStorage.getAnyDialog(this.peerId, (this.isForum || this.type === ChatType.Saved) ? this.threadId : undefined);
   }
 
   public getHistoryMaxId() {
-    return this.getHistoryStorage().maxId;
+    return this.getHistoryStorage()?.maxId;
   }
 
   public async _isLikeGroup(peerId: PeerId) {
@@ -1613,7 +1619,7 @@ export default class Chat extends EventListenerBase<{
 
       // * only a history the server has answered as empty (`count` stays null until then):
       // * no START while it is still loading, the way iOS and Android do it
-      return (!dialog && !historyStorage.history.length && historyStorage.count === 0) || isUserBlocked;
+      return (!dialog && !!historyStorage && !historyStorage.history?.length && historyStorage.count === 0) || !!isUserBlocked;
     });
   }
 
@@ -1685,11 +1691,12 @@ export default class Chat extends EventListenerBase<{
 
   public isForwardOfForward(message: Message) {
     let is = isForwardOfForward(message);
-    const fwdFrom = (message as Message.message).fwd_from;
+    const savedFromId = (message as Message.message).fwd_from?.saved_from_id;
     if(
       is &&
-      fwdFrom.saved_from_id &&
-      this.type === ChatType.Saved ? getPeerId(fwdFrom.saved_from_id) === this.threadId : false
+      savedFromId &&
+      this.type === ChatType.Saved &&
+      getPeerId(savedFromId) === this.threadId
     ) {
       is = false;
     }
@@ -1768,55 +1775,63 @@ export default class Chat extends EventListenerBase<{
         const [count, setCount] = createSignal(0);
         const [sendTime, setSendTime] = createSignal(0);
         const abortController = new AbortController();
-        abortController.signal.addEventListener('abort', () => {
-          clearTimeout(pending.sendTimeout);
-          pending.setSendTime(0);
-          PENDING_PAID_REACTIONS.delete(key);
-
-          if(abortController.signal.reason !== PENDING_PAID_REACTION_SENT_ABORT_REASON) {
-            releaseReservedStars(pending.reservationId);
-          }
-
-          rootScope.dispatchEventSingle('messages_reactions', [{
-            message: this.getMessageByPeer(options.message.peerId, options.message.mid) as Message.message,
-            changedResults: [],
-            removedResults: []
-          }]);
-        });
-
-        PENDING_PAID_REACTIONS.set(key, pending = {
+        const created: PendingPaidReaction = {
           count,
           setCount,
           sendTime,
           setSendTime,
           sendTimeout: 0,
           abortController
+        };
+        abortController.signal.addEventListener('abort', () => {
+          clearTimeout(created.sendTimeout);
+          created.setSendTime(0);
+          PENDING_PAID_REACTIONS.delete(key);
+
+          if(abortController.signal.reason !== PENDING_PAID_REACTION_SENT_ABORT_REASON && created.reservationId) {
+            releaseReservedStars(created.reservationId);
+          }
+
+          const {peerId, mid} = options.message;
+          const message = peerId !== undefined && mid !== undefined ?
+            this.getMessageByPeer(peerId, mid) :
+            undefined;
+          if(message) {
+            rootScope.dispatchEventSingle('messages_reactions', [{
+              message,
+              changedResults: [],
+              removedResults: []
+            }]);
+          }
         });
+
+        PENDING_PAID_REACTIONS.set(key, pending = created);
       } else {
         clearTimeout(pending.sendTimeout);
       }
 
-      pending.sendAsPeerId = options.sendAsPeerId;
-      pending.setCount((_count) => _count + count);
-      pending.setSendTime(Date.now() + SEND_PAID_WITH_STARS_DELAY);
-      pending.sendTimeout = window.setTimeout(() => {
-        const count = pending.count();
-        pending.abortController.abort(PENDING_PAID_REACTION_SENT_ABORT_REASON);
+      const activePending = pending;
+      activePending.sendAsPeerId = options.sendAsPeerId;
+      activePending.setCount((_count) => _count + count);
+      activePending.setSendTime(Date.now() + SEND_PAID_WITH_STARS_DELAY);
+      activePending.sendTimeout = window.setTimeout(() => {
+        const count = activePending.count();
+        activePending.abortController.abort(PENDING_PAID_REACTION_SENT_ABORT_REASON);
         this.managers.appReactionsManager.sendReaction({
           ...options,
           count,
-          reservationId: pending.reservationId
+          reservationId: activePending.reservationId
         });
       }, SEND_PAID_WITH_STARS_DELAY);
 
-      pending.reservationId = reserveStars(count, pending.reservationId);
+      activePending.reservationId = reserveStars(count, activePending.reservationId);
 
       if(!hadPending) {
         showUndoablePaidTooltip({
-          titleCount: pending.count,
-          subtitleCount: pending.count,
-          sendTime: pending.sendTime,
-          onUndo: () => void pending.abortController.abort(),
+          titleCount: activePending.count,
+          subtitleCount: activePending.count,
+          sendTime: activePending.sendTime,
+          onUndo: () => void activePending.abortController.abort(),
           ...paidReactionLangKeys
         });
       }
@@ -1828,7 +1843,7 @@ export default class Chat extends EventListenerBase<{
       onlyReturn: isPaidReaction
     });
 
-    if(isPaidReaction) {
+    if(isPaidReaction && messageReactions) {
       const {message} = options;
       message.reactions = messageReactions;
       rootScope.dispatchEventSingle('messages_reactions', [{
@@ -1839,10 +1854,10 @@ export default class Chat extends EventListenerBase<{
     }
   }
 
-  public updateStarsAmount(starsAmount: number) {
+  public updateStarsAmount(starsAmount: number | undefined) {
     this.starsAmount = starsAmount;
     this.input.setStarsAmount(starsAmount);
-    getCurrentNewMediaPopup()?.setStarsAmount(starsAmount);
+    getCurrentNewMediaPopup()?.setStarsAmount(starsAmount || 0);
   }
 
   public async getAutoDeletePeriod(): Promise<AckedResult<number>> {
@@ -1850,7 +1865,7 @@ export default class Chat extends EventListenerBase<{
       const dialog = await this.managers.dialogsStorage.getDialogOnly(this.peerId);
       if(dialog) return {
         cached: true,
-        result: Promise.resolve(dialog.ttl_period)
+        result: Promise.resolve(dialog.ttl_period || 0)
       };
 
       const fullPeer = this.peerId.isUser() ?
@@ -1860,9 +1875,9 @@ export default class Chat extends EventListenerBase<{
       return {
         cached: fullPeer.cached,
         result: fullPeer.result.then((fullPeer) => {
-          return 'ttl_period' in fullPeer ? fullPeer.ttl_period : undefined;
+          return ('ttl_period' in fullPeer ? fullPeer.ttl_period : 0) || 0;
         })
-      }
+      };
     } catch{
       return {
         cached: true,

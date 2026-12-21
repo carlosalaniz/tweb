@@ -1,4 +1,5 @@
 import renderMediaWithFadeIn from '@helpers/dom/renderMediaWithFadeIn';
+import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import mediaSizes from '@helpers/mediaSizes';
 import {InputWebFileLocation, Message, PhotoSize, VideoSize, WebDocument} from '@layer';
 import {MyDocument} from '@appManagers/appDocsManager';
@@ -56,11 +57,11 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       full: Promise.resolve() as Promise<any>
     },
     images: {
-      thumb: null as HTMLImageElement | HTMLCanvasElement,
-      full: null as HTMLVideoElement | HTMLImageElement
+      thumb: null as HTMLImageElement | HTMLCanvasElement | null,
+      full: null as HTMLVideoElement | HTMLImageElement | null
     },
-    preloader: null as ProgressivePreloader,
-    aspecter: null as HTMLElement
+    preloader: null as ProgressivePreloader | null,
+    aspecter: null as HTMLElement | null
   };
 
   if(!container) {
@@ -70,7 +71,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
 
   const isWebFile = isWebFileLocation(photo);
   const isDocument = photo._ === 'document';
-  const isImageFromDocument = isDocument && photo.mime_type.startsWith('image/') && !size;
+  const isImageFromDocument = isDocument && !!photo.mime_type?.startsWith('image/') && !size;
   const isWebDoc = isWebDocument(photo);
   if(
     !((photo as MyPhoto).sizes || (photo as MyDocument).thumbs) &&
@@ -78,7 +79,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     !isImageFromDocument &&
     !isWebFile
   ) {
-    if(boxWidth && boxHeight && !size && isDocument) {
+    if(boxWidth && boxHeight && !size && isDocument && container) {
       setAttachmentSize({
         photo,
         element: container,
@@ -91,7 +92,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     return ret;
   }
 
-  let noAutoDownload = autoDownloadSize === 0;
+  let noAutoDownload: boolean | undefined = autoDownloadSize === 0;
 
   if(!size) {
     if(boxWidth === undefined) boxWidth = mediaSizes.active.regular.width;
@@ -103,7 +104,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
 
   let isFit = true;
   let loadThumbPromise: Promise<any> = Promise.resolve();
-  let thumbImage: HTMLImageElement | HTMLCanvasElement;
+  let thumbImage: HTMLImageElement | HTMLCanvasElement | undefined;
   let cacheContext: ThumbCache;
 
   if(boxWidth && boxHeight && !size && !isWebFile && container) {
@@ -115,9 +116,9 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       message: message as Message.message,
       photoSize: isImageFromDocument ? {
         _: 'photoSize',
-        w: photo.w,
-        h: photo.h,
-        size: photo.size,
+        w: photo.w ?? 0,
+        h: photo.h ?? 0,
+        size: photo.size ?? 0,
         type: THUMB_TYPE_FULL
       } : undefined
     });
@@ -128,7 +129,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       container.style.height = boxHeight + 'px';
       isFit = false;
     }
-    cacheContext = apiManagerProxy.getCacheContext(photo, size.type);
+    cacheContext = apiManagerProxy.getCacheContext(photo, size?.type);
 
     if(!isFit && !isWebDoc) {
       aspecter = document.createElement('div');
@@ -170,8 +171,10 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
           managers
         });
         const thumbImage = res.images.full;
-        thumbImage.classList.add('media-photo', 'thumbnail');
-        thumbImage.setAttribute('alt', '');
+        if(thumbImage) {
+          thumbImage.classList.add('media-photo', 'thumbnail');
+          thumbImage.setAttribute('alt', '');
+        }
       }
 
       container.classList.add('media-container-fitted');
@@ -202,7 +205,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     }
   }
 
-  ret.aspecter = aspecter;
+  ret.aspecter = aspecter ?? null;
 
   if((size?._ === 'photoSizeEmpty' && isDocument) || (size as PhotoSize.photoStrippedSize)?.bytes) {
     return ret;
@@ -221,11 +224,11 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     media.setAttribute('alt', '');
   }
 
-  const needFadeIn = (thumbImage || !cacheContext.downloaded) && liteMode.isAvailable('animations') && !noFadeIn;
+  const needFadeIn = (!!thumbImage || !cacheContext.downloaded) && liteMode.isAvailable('animations') && !noFadeIn;
 
-  let preloader: ProgressivePreloader;
+  let preloader: ProgressivePreloader | undefined;
   uploadingFileName ??= (message as Message.message)?.uploadingFileName?.[0];
-  if(!withoutPreloader) {
+  if(!withoutPreloader && container) {
     if(!cacheContext.downloaded || uploadingFileName) {
       preloader = new ProgressivePreloader({
         attachMethod: 'prepend',
@@ -233,7 +236,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
       });
     }
 
-    if(uploadingFileName) {
+    if(uploadingFileName && preloader) {
       preloader.attachPromise(appDownloadManager.getUpload(uploadingFileName));
       preloader.attach(container);
       noAutoDownload = undefined;
@@ -245,7 +248,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     const promise = appDownloadManager.downloadMediaURL({
       media: photo,
       thumb: size,
-      queueId: lazyLoadQueue && lazyLoadQueue.queueId,
+      queueId: lazyLoadQueue ? lazyLoadQueue.queueId : undefined,
       onlyCache: haveToDownload ? undefined : noAutoDownload
     });
 
@@ -253,6 +256,13 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
   };
 
   const renderOnLoad = (url: string) => {
+    if(!container) {
+      return renderImageFromUrlPromise(media, url, useRenderCache).then(() => {
+        onRender?.();
+        onRenderFinish?.();
+      });
+    }
+
     return renderMediaWithFadeIn({
       container,
       media,
@@ -285,7 +295,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     return renderOnLoad(url);
   };
 
-  let loadPromise: Promise<any>;
+  let loadPromise: Promise<any> | undefined;
   const canAttachPreloader = (
     !isWebFile &&
     (size as PhotoSize.photoSize).w >= 150 &&
@@ -301,6 +311,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
     const cacheContext = apiManagerProxy.getCacheContext(photo, size?.type);
     if(
       preloader &&
+      container &&
       !cacheContext.downloaded &&
       !withoutPreloader &&
       canAttachPreloader
@@ -322,7 +333,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
   if(cacheContext.downloaded) {
     loadThumbPromise = loadPromise = (await load()).render;
   } else {
-    if(!lazyLoadQueue) loadPromise = (await load()).render;
+    if(!lazyLoadQueue || !container) loadPromise = (await load()).render;
     else lazyLoadQueue.push({div: container, load: () => load().then(({download}) => download)});
   }
 
@@ -332,7 +343,7 @@ export default async function wrapPhoto({photo, message, container, boxWidth, bo
 
   ret.loadPromises.thumb = loadThumbPromise;
   ret.loadPromises.full = loadPromise || Promise.resolve();
-  ret.preloader = preloader;
+  ret.preloader = preloader ?? null;
 
   return ret;
 }

@@ -28,13 +28,13 @@ export function writeWalletCurrency(code: string) {
 
 export type WalletFiatRate = {currency: string, perGram: number};
 
-export function pickWalletFiatRate(currency: string, usdPerGram: number, rates?: WalletRates['rates']): WalletFiatRate {
+export function pickWalletFiatRate(currency: string, usdPerGram?: number, rates?: WalletRates['rates']): WalletFiatRate | undefined {
   const perGram = currency === 'USD' ? (usdPerGram || rates?.USD) : rates?.[currency];
-  return Number.isFinite(perGram) && perGram > 0 ? {currency, perGram} : undefined;
+  return perGram !== undefined && Number.isFinite(perGram) && perGram > 0 ? {currency, perGram} : undefined;
 }
 
-let rates: WalletRates;
-let loading: Promise<void>;
+let rates: WalletRates | undefined;
+let loading: Promise<void> | undefined;
 
 function loadRates() {
   return loading ??= rootScope.managers.appWalletManager.getRates().then((value) => {

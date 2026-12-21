@@ -67,7 +67,7 @@ describe('community pending request actions', () => {
 
   it('restores a staged row and skips the RPC when Undo is clicked', () => {
     const apply = vi.fn().mockResolvedValue(undefined);
-    let actions: ReturnType<typeof createCommunityPendingRequestActions>;
+    let actions!: ReturnType<typeof createCommunityPendingRequestActions>;
     const dispose = createRoot((dispose) => {
       actions = createCommunityPendingRequestActions({
         apply,
@@ -94,7 +94,7 @@ describe('community pending request actions', () => {
 
   it('commits after the Undo toast closes and flushes on cleanup', async() => {
     const apply = vi.fn().mockResolvedValue(undefined);
-    let actions: ReturnType<typeof createCommunityPendingRequestActions>;
+    let actions!: ReturnType<typeof createCommunityPendingRequestActions>;
     const dispose = createRoot((dispose) => {
       actions = createCommunityPendingRequestActions({
         apply,

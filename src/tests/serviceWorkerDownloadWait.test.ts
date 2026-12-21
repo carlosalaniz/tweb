@@ -8,10 +8,10 @@ vi.mock('@lib/serviceWorker/index.service', async() => ({
 
 async function requestFile(id: string) {
   const {default: handleDownload} = await import('@lib/serviceWorker/download');
-  let events: Record<string, (payload: any, source?: MessageEventSource) => any>;
+  let events!: Record<string, (payload: any, source?: MessageEventSource) => any>;
   const {onDownloadFetch, onPortGone} = handleDownload({addMultipleEventsListeners: (_events: any) => events = _events} as any);
 
-  let response: Promise<Response>;
+  let response!: Promise<Response>;
   onDownloadFetch({respondWith: (promise: Promise<Response>) => response = promise} as any, id);
   return {events, response, onPortGone};
 }
@@ -43,8 +43,8 @@ describe('a save to disk streamed by the service worker', () => {
     const port = new MessageChannel().port1, otherPort = new MessageChannel().port1;
     void events.download({id: '44', headers}, port).catch(() => {});
     void other.events.download({id: '45', headers}, otherPort).catch(() => {});
-    const reader = (await response).body.getReader();
-    const otherReader = (await other.response).body.getReader();
+    const reader = (await response).body!.getReader();
+    const otherReader = (await other.response).body!.getReader();
 
     onPortGone(port);
 
@@ -59,7 +59,7 @@ describe('a save to disk streamed by the service worker', () => {
     const {events, response, onPortGone} = await requestFile('46');
     const port = new MessageChannel().port1;
     void events.download({id: '46', headers: {'Content-Type': 'application/octet-stream'}}, port).catch(() => {});
-    const reader = (await response).body.getReader();
+    const reader = (await response).body!.getReader();
     void events.downloadChunk({id: '46', chunk: new Uint8Array([1, 2])});
     void events.downloadFinalize('46');
 

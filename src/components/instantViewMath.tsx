@@ -33,7 +33,10 @@ function namespaceLabelIds(element: HTMLElement) {
 
   const prefix = 'tml-label-' + ++labelIdSeed + '-';
   labelled.forEach((node) => node.setAttribute('id', prefix + node.getAttribute('id')));
-  referencing.forEach((node) => node.setAttribute('href', anchorHref(prefix + node.getAttribute('href').slice(1))));
+  referencing.forEach((node) => {
+    const href = node.getAttribute('href');
+    if(href) node.setAttribute('href', anchorHref(prefix + href.slice(1)));
+  });
 }
 
 // Temml's `maxExpand` counts macro expansions, not their size, and Chrome appends MathML siblings in quadratic time: 2 KB of message grew into 100k nodes that froze the tab for 14 s.
@@ -54,7 +57,7 @@ const NODES_PER_MS = 80;
 let frameNodes = 0;
 let frameComposerNodes = 0;
 // the frame is asked of the window the app is in (a Document PiP one too: the tab's own gives none while hidden behind it)
-let cancelFrame: () => void;
+let cancelFrame: (() => void) | undefined;
 const waiting: Array<() => number> = [];
 const waitingInComposer: Array<() => number> = [];
 
@@ -131,7 +134,7 @@ export function renderLatexInto(
   const chargesPage = !immediate && !!middleware;
   return loadTemml().then((temml) => {
     let done = false;
-    let settle: () => void;
+    let settle: (() => void) | undefined;
     let waitedForPage = false;
     const finish = () => {
       done = true;
@@ -196,11 +199,11 @@ export function Latex(props: {
   revealCoordinator?: MessageTextRevealCoordinator,
   onTextLayout?: (event: MessageTextLayoutEvent) => void
 }): JSX.Element {
-  let ref: HTMLSpanElement;
+  let ref!: HTMLSpanElement;
   let generation = getMiddleware();
   let offsetsText = '';
   let offsets = [0];
-  let renderKey: string;
+  let renderKey: string | undefined;
   const sourceRevision = () => props.sourceRevision?.() ?? 0;
   const phase = () => props.phase?.() ?? 'final';
   const value = createMemo<TextWithEntities>(() => ({
@@ -214,7 +217,7 @@ export function Latex(props: {
     element: () => ref
   });
   const revealLeaf = revealBinding?.leaf;
-  const coordinatedPhase = revealLeaf ? props.revealCoordinator.phase : undefined;
+  const coordinatedPhase = revealLeaf ? props.revealCoordinator?.phase : undefined;
   const [renderedSourceRevision, setRenderedSourceRevision] = createSignal(untrack(sourceRevision));
 
   const visibleSource = createMemo(() => {
@@ -283,7 +286,7 @@ export function Latex(props: {
         renderMode: 'replace'
       });
     };
-    const ready = renderLatexInto(ref, source, props.isBlock, middleware, false, (late) => late && resourcesReady());
+    const ready = renderLatexInto(ref, source, !!props.isBlock, middleware, false, (late) => late && resourcesReady());
     props.onTextLayout?.({
       element: ref,
       sourceRevision: revision,
@@ -298,7 +301,7 @@ export function Latex(props: {
   });
   return (
     <span
-      ref={ref!}
+      ref={ref}
       class={classNames(styles.Latex, props.isBlock && styles.LatexBlock)}
       data-source-revision={renderedSourceRevision()}
       data-block-math={props.isBlock ? '' : undefined}
@@ -318,15 +321,16 @@ export function hydrateInlineMath(
   const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
   const textNodes: Text[] = [];
   const work: Promise<unknown>[] = [];
-  let node: Node;
+  let node: Node | null;
   while((node = walker.nextNode())) {
-    if(node.nodeValue.includes('\x02')) {
+    if(node.nodeValue?.includes('\x02')) {
       textNodes.push(node as Text);
     }
   }
 
   for(const textNode of textNodes) {
     const text = textNode.nodeValue;
+    if(!text) continue;
     MATH_MARKER_RE.lastIndex = 0;
     if(!MATH_MARKER_RE.test(text)) {
       continue;
@@ -335,7 +339,7 @@ export function hydrateInlineMath(
     MATH_MARKER_RE.lastIndex = 0;
     const pieces = document.createDocumentFragment();
     let last = 0;
-    let m: RegExpExecArray;
+    let m: RegExpExecArray | null;
     while((m = MATH_MARKER_RE.exec(text))) {
       if(m.index > last) {
         pieces.append(text.slice(last, m.index));

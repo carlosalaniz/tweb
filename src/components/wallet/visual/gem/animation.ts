@@ -55,7 +55,7 @@ export class GemMotion {
   public spinDecay: number;
   public lastDragTime: number;
   public timeSinceRelease: number;
-  public tapRotation: TapRotation;
+  public tapRotation: TapRotation | null;
   public spinAtPress: number;
 
   constructor() {

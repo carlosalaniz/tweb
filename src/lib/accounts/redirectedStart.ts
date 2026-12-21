@@ -20,8 +20,8 @@ export function isOpenedFromTMe() {
   }
 }
 
-export function readExpectedAccount(): {accountNumber: ActiveAccountNumber, userId: number} {
-  let expected: string;
+export function readExpectedAccount(): {accountNumber: ActiveAccountNumber, userId: number} | undefined {
+  let expected: string | null = null;
   try {
     expected = window.sessionStorage.getItem(EXPECTED_ACCOUNT_KEY);
   } catch(err) {}

@@ -92,8 +92,11 @@ export default function SearchableDropdownMenu(props: {
       onCleanup(() => highlight.dispose());
     }
   });
-  const current = () => results()[selected()];
-  let label: HTMLDivElement, thumb: HTMLDivElement, input: HTMLInputElement;
+  const current = () => {
+    const idx = selected();
+    return idx !== undefined ? results()[idx] : undefined;
+  };
+  let label: HTMLDivElement | undefined, thumb: HTMLDivElement | undefined, input: HTMLInputElement | undefined;
 
   createEffect(() => element.classList.toggle(styles.withScrollable, scrollable()));
   createEffect(() => setSelected(search() ? 0 : undefined));
@@ -115,10 +118,11 @@ export default function SearchableDropdownMenu(props: {
   onMount(() => {
     const stop = (e: Event) => e.stopPropagation();
     thumb?.addEventListener(CLICK_EVENT_NAME, stop, true);
-    input?.parentElement.addEventListener(CLICK_EVENT_NAME, stop);
+    input?.parentElement?.addEventListener(CLICK_EVENT_NAME, stop);
     if(!input || visibleInput) return;
+    const inputEl = input;
     const timer = setTimeout(() => {
-      if(element.classList.contains('active')) input.focus({preventScroll: true});
+      if(element.classList.contains('active')) inputEl.focus({preventScroll: true});
     }, 100);
     onCleanup(() => clearTimeout(timer));
   });
@@ -158,7 +162,7 @@ export default function SearchableDropdownMenu(props: {
       <div class={visibleInput ? 'btn-menu-item btn-menu-search' : undefined}>
         {visibleInput && <IconTsx icon="search" class="btn-menu-item-icon" />}
         <input
-          ref={input}
+          ref={(el) => input = el}
           type="text"
           // The fuzzy matcher is quadratic in the query: a pasted paragraph froze the menu for seconds.
           maxLength={64}
@@ -183,7 +187,7 @@ export default function SearchableDropdownMenu(props: {
         </Show>
         <Scrollable class={styles.Scrollable} thumbRef={(el) => void (thumb = el)}>
           <Show when={!visibleInput}>
-            <div ref={label} class={styles.Label} onPointerEnter={props.onHint}>
+            <div ref={(el) => label = el} class={styles.Label} onPointerEnter={props.onHint}>
               <span class={styles.LabelText}>{i18n('AddToFolderSearch')}</span>
               {props.hint}
             </div>

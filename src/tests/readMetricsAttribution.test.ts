@@ -1,3 +1,4 @@
+import {NULL_PEER_ID} from '@appManagers/constants';
 import ReadMetricsTracker, {FinalizedReadMetric} from '@helpers/readMetricsTracker';
 import '@helpers/peerIdPolyfill';
 
@@ -8,7 +9,7 @@ describe('Read metrics of a feed', () => {
   afterEach(() => vi.useRealTimers());
 
   const read = (tracker: ReadMetricsTracker, posts: [PeerId, string][]) => {
-    tracker.startBatch(undefined, 0, 1000);
+    tracker.startBatch(NULL_PEER_ID, 0, 1000);
     posts.forEach(([peerId, role], index) => tracker.push(7, index * 100, 100, {
       peerId,
       attribution: {surface: 'feed', recommendation_id: 9, recommendation_rank: index, recommendation_role: role}

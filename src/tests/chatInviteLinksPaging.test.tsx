@@ -95,7 +95,7 @@ const page = (invites: ExportedChatInvite[], count = invites.length): MessagesEx
 const pagesOnDemand = () => {
   const answers: ((page: MessagesExportedChatInvites) => void)[] = [];
   const getExportedChatInvites = vi.fn((_options: object) => new Promise<MessagesExportedChatInvites>((resolve) => answers.push(resolve)));
-  return {getExportedChatInvites, answer: (result: MessagesExportedChatInvites) => answers.shift()(result)};
+  return {getExportedChatInvites, answer: (result: MessagesExportedChatInvites) => answers.shift()!(result)};
 };
 
 describe('appChatInvitesManager.getExportedChatInvites', () => {
@@ -157,7 +157,7 @@ describe('getChatInvitesLoader', () => {
       offsetLink: invite(PAGE).link
     }));
     answer(page(range(PAGE + 1, PAGE * 2), 120));
-    expect(links(await promise)).toEqual(links(range(PAGE + 1, PAGE * 2)));
+    expect(links((await promise)!)).toEqual(links(range(PAGE + 1, PAGE * 2)));
 
     promise = loader.loadMore(false);
     expect(getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -165,7 +165,7 @@ describe('getChatInvitesLoader', () => {
       offsetLink: invite(PAGE * 2).link
     }));
     answer(page(range(PAGE * 2 + 1, 120), 120));
-    expect(links(await promise)).toEqual(links(range(PAGE * 2 + 1, 120)));
+    expect(links((await promise)!)).toEqual(links(range(PAGE * 2 + 1, 120)));
     expect(loader.isEnd(false)).toBe(true);
     expect(await loader.loadMore(false)).toBeUndefined();
 
@@ -193,8 +193,8 @@ describe('getChatInvitesLoader', () => {
     const active = loader.loadMore(false), revoked = loader.loadMore(true);
     answer(page([invite(-1), invite(0), invite(PAGE), invite(PAGE + 1)]));
     answer(page([invite(3, true), invite(1000 + PAGE + 1, true)]));
-    expect(links(await active)).toEqual(links([invite(PAGE), invite(PAGE + 1)]));
-    expect(links(await revoked)).toEqual([invite(1000 + PAGE + 1).link]);
+    expect(links((await active)!)).toEqual(links([invite(PAGE), invite(PAGE + 1)]));
+    expect(links((await revoked)!)).toEqual([invite(1000 + PAGE + 1).link]);
   });
 
   test('a page of revoked links on its way when every revoked link is deleted is dropped, and none is asked for after', async() => {
@@ -241,7 +241,7 @@ describe('the invite links tab', () => {
     container: HTMLElement,
     append: (...nodes: Node[]) => void,
     checkForTriggers: ReturnType<typeof vi.fn>,
-    onScrolledBottom: () => void,
+    onScrolledBottom: (() => void) | null | undefined,
     onScrollOffset: number
   };
   let pages: ReturnType<typeof pagesOnDemand>;
@@ -283,7 +283,7 @@ describe('the invite links tab', () => {
   };
 
   const getSection = (name: string) => [...container.querySelectorAll<HTMLElement>('.sidebar-left-section-container')]
-  .find((element) => element.querySelector('.sidebar-left-section-name')?.textContent === name);
+  .find((element) => element.querySelector('.sidebar-left-section-name')?.textContent === name)!;
   const sectionLinks = (name: string) => [...getSection(name).querySelectorAll('.link-title')].map((title) => 'https://' + title.textContent);
 
   afterEach(() => {
@@ -320,7 +320,7 @@ describe('the invite links tab', () => {
     pages.answer(page([invite(0), invite(PAGE - 1), ...range(PAGE, PAGE * 2 - 3)], 80));
     await vi.waitFor(() => expect(sectionLinks('InviteLinks.Additional')).toEqual(links(range(1, PAGE * 2 - 3))));
     expect(observe).toHaveBeenCalledExactlyOnceWith(end);
-    expect(end.previousElementSibling.lastElementChild.querySelector('.link-title').textContent).toBe('t.me/+' + (PAGE * 2 - 3));
+    expect(end.previousElementSibling?.lastElementChild?.querySelector('.link-title')?.textContent).toBe('t.me/+' + (PAGE * 2 - 3));
 
     fireObserver(observer, true);
     expect(pages.getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -339,8 +339,8 @@ describe('the invite links tab', () => {
     await open(page([invite(0), ...range(1, 3)]), page(range(1001, 1000 + PAGE, true), 60));
     expect(ManualIntersectionObserverMock.instances).toEqual([]);
 
-    scrollable.onScrolledBottom();
-    scrollable.onScrolledBottom();
+    scrollable.onScrolledBottom!();
+    scrollable.onScrolledBottom!();
     expect(pages.getExportedChatInvites).toHaveBeenCalledOnce();
     expect(pages.getExportedChatInvites).toHaveBeenLastCalledWith(expect.objectContaining({
       revoked: true,

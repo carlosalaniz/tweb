@@ -111,7 +111,7 @@ export type TinyAsrCatalog = {
 
 export function buildTinyAsrCatalog(entries: TinyAsrCatalogEntry[], libraryVersion: number): TinyAsrCatalog {
   const usable = entries.filter((entry) => entry.languages?.length && entry.documentId && !(entry.version > libraryVersion));
-  const helper = (id: TinyAsrHelperId): TinyAsrFile => {
+  const helper = (id: TinyAsrHelperId): TinyAsrFile | undefined => {
     const entry = usable.find((entry) => entry.languages.includes(id));
     return entry && {...entry, id};
   };
@@ -125,13 +125,13 @@ export function buildTinyAsrCatalog(entries: TinyAsrCatalogEntry[], libraryVersi
 
   const models = dropSuperseded(packs);
   for(const base of new Set(models.flatMap((model) => getBases(model.languages)))) {
-    let best: TinyAsrModel, bestQuality = 0;
+    let best: TinyAsrModel | undefined, bestQuality = 0;
     for(const model of models) {
       const quality = getQuality(model, base);
       if(quality > bestQuality) [best, bestQuality] = [model, quality];
     }
 
-    best.bases.push(base);
+    best?.bases.push(base);
   }
 
   return {models, vad: helper(TINYASR_VAD), lid: helper(TINYASR_LID)};

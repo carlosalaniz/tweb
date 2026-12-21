@@ -138,14 +138,14 @@ describe('the composer\'s light', () => {
       };
       const glass = document.createElement('div');
       drawSheenBand(glass, {pass, width: 600, height: 48, offset: 0, unit: 1, rtl: false, palette: getDictationPalette([51, 144, 236], false), fill: makeGlassFill(false)});
-      const band = glass.querySelector<HTMLElement>(`.${textRevealStyles.sweepBand}`);
+      const band = glass.querySelector<HTMLElement>(`.${textRevealStyles.sweepBand}`)!;
       return calls.filter(([element, keyframes]) => element === band && keyframes.some((frame) => 'opacity' in frame));
     };
     const repeating = draw(PROCESSING_PASSES[0]);
     expect(repeating).toHaveLength(1);
     const frames = repeating[0][1];
     const share = PROCESSING_PASSES[0].crossing / PROCESSING_PASSES[0].period;
-    expect(frames.find((frame) => frame.offset === share).opacity).toBe(0);
+    expect(frames.find((frame) => frame.offset === share)!.opacity).toBe(0);
     expect(frames[0].opacity).toBe(1);
     expect(draw({...PROCESSING_PASSES[0], iterations: 1})).toHaveLength(0);
   });
@@ -164,7 +164,7 @@ describe('the composer\'s light', () => {
         palette: getDictationPalette([51, 144, 236], false),
         fill: makeGlassFill(false)
       });
-      const band = glass.querySelector<HTMLElement>(`.${textRevealStyles.sweepBand}`);
+      const band = glass.querySelector<HTMLElement>(`.${textRevealStyles.sweepBand}`)!;
       // * the band is narrower than the field, so a tint as wide as the band would leave part of it unlit
       expect(parseFloat(band.style.width)).toBeLessThan(width);
       const windows = band.querySelectorAll<HTMLElement>(`.${textRevealStyles.sweepWindow}`);

@@ -503,7 +503,7 @@ describe('encrypted transcriptions when turning passcode off', () => {
     const get = IDBStorage.prototype.get;
     let refused = 0;
     vi.spyOn(IDBStorage.prototype, 'get').mockImplementation(function(this: IDBStorage<any>, ...args: any[]) {
-      if((this as any).storeName === 'transcriptions' && [].concat(args[0]).includes('index_1') && !refused++) {
+      if((this as any).storeName === 'transcriptions' && ([] as unknown[]).concat(args[0]).includes('index_1') && !refused++) {
         return Promise.reject(new Error('refused'));
       }
 
@@ -527,7 +527,7 @@ describe('encrypted transcriptions when turning passcode off', () => {
 
     const save = IDBStorage.prototype.save;
     vi.spyOn(IDBStorage.prototype, 'save').mockImplementation(function(this: IDBStorage<any>, ...args: any[]) {
-      if((this as any).storeName === 'transcriptions' && [].concat(args[0]).includes(TRANSCRIPTIONS_CLEARED_KEY)) {
+      if((this as any).storeName === 'transcriptions' && ([] as unknown[]).concat(args[0]).includes(TRANSCRIPTIONS_CLEARED_KEY)) {
         return Promise.reject(new Error('refused'));
       }
 
@@ -559,7 +559,7 @@ describe('encrypted transcriptions read efficiency and locking', () => {
     let reads = 0, bytes = 0;
     const spy = vi.spyOn(IDBStorage.prototype, 'get').mockImplementation(function(this: any, entryName: any, ...args: any[]) {
       const result = (get as any).call(this, entryName, ...args);
-      if(this.storeName !== 'transcriptions__encrypted' || ![].concat(entryName).includes('data')) return result;
+      if(this.storeName !== 'transcriptions__encrypted' || !([] as unknown[]).concat(entryName).includes('data')) return result;
       ++reads;
       return Promise.resolve(result).then((value: any) => {
         const value_ = Array.isArray(entryName) ? value[entryName.indexOf('data')] : value;
@@ -596,7 +596,7 @@ describe('encrypted transcriptions read efficiency and locking', () => {
     await store.get(USER, 1);
 
     await saveAsAnotherWorker(raw, {...kept(), ...kept(KEPT + 1)}, KEY);
-    let found: unknown[];
+    let found!: unknown[];
     const atOnce = await countValueReads(async() => {
       found = await Promise.all(Array.from({length: PAGE}, (_, i) => store.get(USER, KEPT + 1 + i)));
     });
@@ -606,7 +606,7 @@ describe('encrypted transcriptions read efficiency and locking', () => {
   });
 
   test('a lookup holds the store\'s lock shared, a write exclusive; one that lets waiting deletions go first, exclusive', async() => {
-    const modes: LockMode[] = [];
+    const modes: (LockMode | undefined)[] = [];
     Object.defineProperty(navigator, 'locks', {
       configurable: true,
       value: {request: (_name: string, options: LockOptions, task: () => Promise<unknown>) => (modes.push(options.mode), task())}

@@ -15,7 +15,9 @@ export default function countEmojiOnly(text: string, entities: MessageEntity[]) 
     }
 
     ++count;
-    emojiLength += text.slice(entity.offset, entity.offset + entity.length).replace(NOT_TEXT, '').length;
+    if(entity.offset !== undefined && entity.length !== undefined) {
+      emojiLength += text.slice(entity.offset, entity.offset + entity.length).replace(NOT_TEXT, '').length;
+    }
   }
 
   return count && emojiLength === text.replace(NOT_TEXT, '').length ? count : 0;

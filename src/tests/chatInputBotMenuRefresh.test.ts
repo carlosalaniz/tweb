@@ -221,10 +221,10 @@ test('the bot\'s controls already shown are not drawn again; a changed menu butt
   expect(updateBotCommandsToggle).toHaveBeenCalledTimes(1);
 
   const moved = structuredClone(profile);
-  (moved.bot_info.menu_button as any).url += '?v=2';
+  (moved.bot_info!.menu_button as any).url += '?v=2';
   input.updateBotCommands(moved);
   expect(updateBotCommandsToggle).toHaveBeenCalledTimes(2);
-  expect(input.botMenuButton.url).toBe((moved.bot_info.menu_button as any).url);
+  expect(input.botMenuButton.url).toBe((moved.bot_info!.menu_button as any).url);
 
   const commandsOnly = makeUserFull(BOT_ID, makeBotInfo(BOT_ID, startCommand));
   input.updateBotCommands(commandsOnly);

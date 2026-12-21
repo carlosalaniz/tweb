@@ -20,14 +20,14 @@ export default class InputSearch {
 
   public prevValue = '';
   // the debounce runs in the window the app is in (the tab's own is held back in a PiP window); a move into or out of PiP, whose closing would take the timer with it, makes the change at once
-  private cancelTimeout: () => void;
-  private debounced: () => void;
-  private unbindWindowChange: () => void;
-  public onChange: (value: string) => void;
-  public onClear: (e?: MouseEvent, wasEmpty?: boolean) => void;
-  public onDebounce: (start: boolean) => void;
-  public onBack: () => void;
-  public onEnter: (value: string) => void;
+  private cancelTimeout?: () => void;
+  private debounced?: () => void;
+  private unbindWindowChange?: () => void;
+  public onChange?: (value: string) => void;
+  public onClear?: (e?: MouseEvent, wasEmpty?: boolean) => void;
+  public onDebounce?: (start: boolean) => void;
+  public onBack?: () => void;
+  public onEnter?: (value: string) => void;
 
   private statusPreloader: ProgressivePreloader;
   private currentLangPackKey: LangPackKey;
@@ -35,11 +35,11 @@ export default class InputSearch {
 
   private listenerSetter: ListenerSetter;
   private debounceTime: number;
-  private verifyDebounce: (value: string, prevValue: string) => boolean;
+  private verifyDebounce?: (value: string, prevValue: string) => boolean;
 
-  private alwaysShowClear: boolean;
-  private arrowBack: boolean;
-  private noPlaceholderAnimation: boolean;
+  private alwaysShowClear?: boolean;
+  private arrowBack?: boolean;
+  private noPlaceholderAnimation?: boolean;
 
   constructor(options: {
     placeholder?: LangPackKey,
@@ -114,7 +114,9 @@ export default class InputSearch {
 
     this.container.append(searchIcon, clearBtn);
 
-    this.setArrowBack(options.arrowBack);
+    if(options.arrowBack !== undefined) {
+      this.setArrowBack(options.arrowBack);
+    }
   }
 
   public setArrowBack = (arrowBack: boolean) => {
@@ -126,7 +128,9 @@ export default class InputSearch {
     if(arrowBack && !this.backBtn) {
       this.backBtn = this.createButtonIcon('arrow_prev', 'input-search-icon', 'input-search-back');
       this.container.append(this.backBtn);
-      attachClickEvent(this.backBtn, this.onBack, {listenerSetter: this.listenerSetter, cancelMouseDown: true});
+      attachClickEvent(this.backBtn, () => {
+        this.onBack?.();
+      }, {listenerSetter: this.listenerSetter, cancelMouseDown: true});
     }
 
     this.searchIcon.classList.toggle('hide', arrowBack);
@@ -189,10 +193,10 @@ export default class InputSearch {
     }
 
     this.currentPlaceholder = i18n(langPackKey);
-    this.currentPlaceholder.classList.add(...[
-      'input-search-placeholder',
-      !this.noPlaceholderAnimation && 'will-animate'
-    ].filter(Boolean));
+    this.currentPlaceholder.classList.add('input-search-placeholder');
+    if(!this.noPlaceholderAnimation) {
+      this.currentPlaceholder.classList.add('will-animate');
+    }
     this.container.append(this.currentPlaceholder);
 
     this.input.setAttribute('aria-label', I18n.format(langPackKey, true));
@@ -209,24 +213,25 @@ export default class InputSearch {
     this.prevValue = value;
     if(this.verifyDebounce?.(value, prevValue) === false) {
       this.clearTimeout(false);
-      this.onChange(value);
+      this.onChange?.(value);
       return;
     }
 
     this.clearTimeout(true);
     this.debounced = () => {
       this.onDebounce?.(false);
-      this.onChange(value);
+      this.onChange?.(value);
     };
     this.cancelTimeout = setAppWindowTimeout(this.flushDebounce, this.debounceTime);
     this.unbindWindowChange ??= onBeforeAppWindowChange(this.flushDebounce);
   };
 
   onKeyDown = (e: KeyboardEvent) => {
-    if(e.key !== 'Enter' || !this.onEnter) return;
+    const {onEnter} = this;
+    if(e.key !== 'Enter' || !onEnter) return;
     const value = this.value;
     if(!value) return;
-    this.onEnter(value);
+    onEnter(value);
   };
 
   onClearClick = (e?: MouseEvent) => {

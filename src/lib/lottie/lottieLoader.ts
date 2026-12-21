@@ -85,15 +85,15 @@ export type LottieAssetName =
 export type PreloadedLottieAsset = ReturnType<LottieLoader['loadAnimationFromURLManually']>;
 
 export class LottieLoader {
-  private loadPromise: Promise<void>;
-  private enginePromise: Promise<void>;
+  private loadPromise: Promise<void> | undefined;
+  private enginePromise: Promise<void> | undefined;
   private loaded = false;
 
   private players: {[reqId: number]: LottiePlayer} = {};
   // the players made to be shared (`sync`), by cache name and delivery: no other is handed to a second asker, and one made for the compositor that fell back to drawing in the page is still not the page's - its renderer would let it go under the one that took it
   private sharedPlayers: {[key: string]: Set<LottiePlayer>} = {};
 
-  private getSharedPlayersKey(cacheName: string, compositorDelivery: boolean) {
+  private getSharedPlayersKey(cacheName: string, compositorDelivery?: boolean) {
     return compositorDelivery ? cacheName + '-compositor' : cacheName;
   }
   private assetData = new Map<string, Promise<Blob>>();
@@ -302,13 +302,13 @@ export class LottieLoader {
       throw makeError('MIDDLEWARE');
     }
 
-    if(params.sync) {
+    if(params.sync && params.name) {
       const cacheName = LottiePlayer.CACHE.generateName(
         params.name,
-        params.width,
-        params.height,
-        params.color,
-        params.toneIndex
+        params.width!,
+        params.height!,
+        params.color!,
+        params.toneIndex!
       );
       const players = this.sharedPlayers[this.getSharedPlayersKey(cacheName, params.compositorDelivery)];
       if(players?.size) {
@@ -321,10 +321,10 @@ export class LottieLoader {
       }
     }
 
-    const containers = toArray(params.container);
+    const containers = params.container ? toArray(params.container) : [];
     if(!params.width || !params.height) {
-      params.width = parseInt(containers[0].style.width);
-      params.height = parseInt(containers[0].style.height);
+      params.width = parseInt(containers[0]?.style.width || '');
+      params.height = parseInt(containers[0]?.style.height || '');
     }
 
     if(!params.width || !params.height) {
@@ -335,14 +335,16 @@ export class LottieLoader {
 
     const player = this.initPlayer(containers, params);
 
-    animationIntersector.addAnimation({
-      animation: player,
-      group,
-      observeElement: player.el[0],
-      controlled: middleware,
-      liteModeKey: params.liteModeKey,
-      type: 'lottie'
-    });
+    if(player.el[0]) {
+      animationIntersector.addAnimation({
+        animation: player,
+        group,
+        observeElement: player.el[0],
+        controlled: middleware,
+        liteModeKey: params.liteModeKey,
+        type: 'lottie'
+      });
+    }
 
     if(!params.sync) {
       // * have to use onClean here, SuperStickerRenderer relies on it
@@ -395,7 +397,7 @@ export class LottieLoader {
 
     player.addEventListener('destroy', () => {
       this.onDestroy(reqId);
-      if(sharedPlayers?.delete(player) && !sharedPlayers.size) {
+      if(sharedKey && sharedPlayers?.delete(player) && !sharedPlayers.size) {
         delete this.sharedPlayers[sharedKey];
       }
     });

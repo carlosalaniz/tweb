@@ -76,7 +76,7 @@ describe('initWebGL lifecycle', () => {
     pending.resolve({texture: {}, media: {width: 100, height: 100}});
     const result = await task;
     expect(mocks.shader).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
-    if(interruption === 'none') expect(result.media).toMatchObject({width: 100, height: 100});
+    if(interruption === 'none') expect(result!.media).toMatchObject({width: 100, height: 100});
     else expect(result).toBeUndefined();
     middleware.destroy();
   });

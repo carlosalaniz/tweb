@@ -44,8 +44,8 @@ export type MediaPeekSource = {
 type MediaPeekOptions = {
   listenTo: HTMLElement,
   listenerSetter: ListenerSetter,
-  findTarget?: (target: HTMLElement) => HTMLElement,
-  getSource?: (element: HTMLElement) => MaybePromise<MediaPeekSource>,
+  findTarget?: (target: HTMLElement) => HTMLElement | null | undefined,
+  getSource?: (element: HTMLElement) => MaybePromise<MediaPeekSource | undefined>,
   getTextColor?: () => string,
   class?: string
 };
@@ -64,8 +64,8 @@ type Entry = {
   shift: number,
   clip: boolean,
   // * none when there is nothing to fly back to: it is put away where it is
-  origin: Accessor<MediaFlightOrigin>,
-  setOrigin: Setter<MediaFlightOrigin>,
+  origin: Accessor<MediaFlightOrigin | undefined>,
+  setOrigin: Setter<MediaFlightOrigin | undefined>,
   state: Accessor<EntryState>,
   setState: Setter<EntryState>,
   middlewareHelper: MiddlewareHelper,
@@ -80,7 +80,7 @@ const DEFAULT_SELECTOR = '.media-sticker-wrapper, .media-gif-wrapper';
 
 let isBusy = false;
 
-function getMediaPeekKind(media: MediaPeekSource['media']): MediaPeekKind {
+function getMediaPeekKind(media: MediaPeekSource['media'] | undefined): MediaPeekKind | undefined {
   if(media?._ === 'photo') {
     return 'photo';
   }
@@ -93,26 +93,26 @@ function getMediaPeekKind(media: MediaPeekSource['media']): MediaPeekKind {
   }
 }
 
-export async function getMediaPeekDocSource(element: HTMLElement): Promise<MediaPeekSource> {
+export async function getMediaPeekDocSource(element: HTMLElement): Promise<MediaPeekSource | undefined> {
   const docId = element.dataset.docId;
   if(!docId) {
     return;
   }
 
   const doc = await rootScope.managers.appDocsManager.getDoc(docId);
-  return doc && {media: doc, emoji: element.dataset.stickerEmoji};
+  return doc ? {media: doc, emoji: element.dataset.stickerEmoji} : undefined;
 }
 
 /**
  * What a message shows in its media slot, if a peek can show it: not a self-destructing one, not one
  * still being sent, not a paid one not yet bought. `index` picks an item of a paid album
  */
-export function getMessageMediaPeekSource(message: Message, index?: number, orRich?: boolean): MediaPeekSource {
+export function getMessageMediaPeekSource(message: Message | undefined, index?: number, orRich?: boolean): MediaPeekSource | undefined {
   if(message?._ !== 'message' || message.pFlags.is_outgoing) {
     return;
   }
 
-  let media: MediaPeekSource['media'];
+  let media: MediaPeekSource['media'] | undefined;
   if(orRich && !message.media && message.rich_message) {
     media = getMediaFromMessageOrRich(message, index);
   } else {
@@ -129,7 +129,7 @@ export function getMessageMediaPeekSource(message: Message, index?: number, orRi
     media = getMediaFromMessage(message, true, index);
   }
 
-  return getMediaPeekKind(media) ? {media} : undefined;
+  return media && getMediaPeekKind(media) ? {media} : undefined;
 }
 
 function getEntryLayout(kind: MediaPeekKind, media: MediaPeekSource['media'], rect: DOMRect, isOut: boolean) {
@@ -172,7 +172,7 @@ function getMediaDimensions(media: MediaPeekSource['media']) {
 function getEntryOrigin(
   entry: Pick<Entry, 'originElement' | 'size' | 'clip'>,
   {rect, closing}: {rect?: DOMRect, closing?: boolean} = {}
-): MediaFlightOrigin {
+): MediaFlightOrigin | undefined {
   const {width, height} = entry.size;
   const left = (windowSize.width - width) / 2;
   const top = (windowSize.height - height) / 2;
@@ -226,8 +226,8 @@ function MediaPeekItem(props: {
   getTextColor?: () => string
 }) {
   const {entry} = props;
-  const emoji = entry.kind === 'sticker' && (entry.source.emoji || (entry.source.media as MyDocument).stickerEmojiRaw);
-  let media: HTMLDivElement;
+  const emoji = entry.kind === 'sticker' ? (entry.source.emoji || (entry.source.media as MyDocument).stickerEmojiRaw) : undefined;
+  let media!: HTMLDivElement;
 
   onMount(() => {
     bindPromiseToDeferred(renderMediaPeek({
@@ -283,9 +283,11 @@ function MediaPeekItem(props: {
             }}
           />
           <Show when={emoji}>
-            <div class={classNames(styles.MediaPeekEmoji, entry.shift && styles.withEffect)}>
-              {wrapEmojiText(emoji)}
-            </div>
+            {(emoji) => (
+              <div class={classNames(styles.MediaPeekEmoji, !!entry.shift && styles.withEffect)}>
+                {wrapEmojiText(emoji())}
+              </div>
+            )}
           </Show>
         </div>
       </div>
@@ -361,13 +363,13 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
   isBusy = true;
 
   const resolve = async(element: HTMLElement, middleware: Middleware) => {
-    let source: MediaPeekSource;
+    let source: MediaPeekSource | undefined;
     try {
       source = await options.getSource(element);
     } catch(err) {}
 
     const kind = source && getMediaPeekKind(source.media);
-    return middleware() && kind ? {source, kind} : undefined;
+    return middleware() && source && kind ? {source, kind} : undefined;
   };
 
   const waitRendered = (entry: Entry) => entry.rendered.then((playback) => {
@@ -379,7 +381,7 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
   });
 
   const startPlaying = (entry: Entry) => {
-    if(!gesture() || shown !== entry) {
+    if(!gesture() || shown !== entry || !entry.playback) {
       return;
     }
 
@@ -447,7 +449,7 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
     // Keep every visited source's overlays hidden until the peek closes because switching does not fly back to the previous source.
     floatings.hide(entry.element);
     previous.setState('leaving');
-    previous.playback.mute?.();
+    previous.playback?.mute?.();
     entry.setState('switching');
     activeWindow.setTimeout(() => {
       peek.remove(previous);
@@ -524,7 +526,7 @@ function startMediaPeek(element: HTMLElement, options: MediaPeekOptions & Requir
 
     shown.setOrigin(shown.originElement.isConnected ? getEntryOrigin(shown, {closing: true}) : undefined);
 
-    shown.playback.mute?.();
+    shown.playback?.mute?.();
     releaseSingleMedia?.();
 
     peek.close();

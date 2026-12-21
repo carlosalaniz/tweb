@@ -91,7 +91,7 @@ export const CARD_BRANDS: {[b: string]: {
 export const detectCardBrand = cacheCallback((card: string = '') => {
   const keys = Object.keys(CARD_BRAND_REGEXP);
   const sanitizedCard = replaceNonNumber(card);
-  let brand: string;
+  let brand: string | undefined;
   let last = 0;
   keys.forEach((key) => {
     const regExp = CARD_BRAND_REGEXP[key];

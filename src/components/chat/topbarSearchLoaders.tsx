@@ -22,8 +22,8 @@ export type TopbarSearchLoadOptions = {
   middleware: Middleware,
   rowsMiddleware: Middleware,
   peerId: PeerId,
-  threadId: number,
-  monoforumThreadId: PeerId,
+  threadId?: number,
+  monoforumThreadId?: PeerId,
   query: string,
   fromPeerId?: PeerId,
   reaction?: Reaction,
@@ -33,6 +33,7 @@ export type TopbarSearchLoadOptions = {
 const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages, query, searchType}: TopbarSearchLoadOptions & {fromSavedDialog: boolean, messages: (Message.message | Message.messageService)[]}) => {
   const promises = messages.map(async(message) => {
     const fromPeerId = message.fromId;
+    const savedPeerId = (message as Message.message).saved_peer_id;
     const loadPromises: Promise<any>[] = [];
     const {dom} = hotReloadGuard.appDialogsManager.addDialogAndSetLastMessage({
       peerId: fromSavedDialog ? rootScope.myId : (fromPeerId || peerId),
@@ -45,7 +46,7 @@ const renderHistoryResult = ({rowsMiddleware, peerId, fromSavedDialog, messages,
         middleware: rowsMiddleware
       },
       loadPromises,
-      threadId: fromSavedDialog ? ((message as Message.message).saved_peer_id ? getPeerId((message as Message.message).saved_peer_id) : rootScope.myId) : undefined,
+      threadId: fromSavedDialog ? (savedPeerId ? getPeerId(savedPeerId) : rootScope.myId) : undefined,
       autonomous: true
     });
 
@@ -83,7 +84,7 @@ export const createSearchLoader = (options: TopbarSearchLoadOptions) => {
 
   // * one page at a time, and again after one that failed, is the list's own (createLoadableList): a flag of the loader's
   // * own stayed set after a refused page, and no page came any more until the query changed
-  let lastMessage: Message.message | Message.messageService, nextRate: number;
+  let lastMessage: Message.message | Message.messageService | undefined, nextRate: number | undefined;
   const loadMore = async() => {
     const requestHistoryOptions: RequestHistoryOptions = {
       ...searchOptions,
@@ -117,8 +118,8 @@ export const createSearchLoader = (options: TopbarSearchLoadOptions) => {
     }
 
     setF((value) => {
-      value.count = result.count;
       value.values.push(...messages);
+      value.count = result.count ?? value.values.length;
       lastMessage = messages[messages.length - 1];
       if(result.isEnd.top || isPageEmpty) {
         value.loadMore = undefined;

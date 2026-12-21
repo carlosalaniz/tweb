@@ -5,7 +5,7 @@
  */
 
 /** Duration by the container, read without decoding (the message's attribute may be missing or understated); undefined when it cannot be told. */
-export default async function getMessageAudioDuration(blob: Blob): Promise<number> {
+export default async function getMessageAudioDuration(blob: Blob): Promise<number | undefined> {
   try {
     const {Input, BlobSource, OGG, MP4, QTFF, WAVE} = await import('mediabunny');
     const input = new Input({source: new BlobSource(blob), formats: [OGG, MP4, QTFF, WAVE]});

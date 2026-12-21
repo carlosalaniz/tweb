@@ -63,13 +63,14 @@ describe('dictation: the composer\'s dictation screen', () => {
     await pause(0);
     const {instances} = FakeSpeechRecognition;
     const recognition = instances[instances.length - 1];
-    const {field, sendButton, emojiButton} = context.screen;
-    const byLabel = (label: string) => field.parentElement.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+    const {field, sendButton} = context.screen!;
+    const emojiButton = context.screen!.emojiButton!;
+    const byLabel = (label: string) => field.parentElement!.querySelector<HTMLElement>(`[aria-label="${label}"]`);
     return {...context, recognition, field, sendButton, emojiButton, byLabel};
   }
 
   const stopAndEnd = async(context: Awaited<ReturnType<typeof listen>>) => {
-    context.byLabel('Stop Dictation').click();
+    context.byLabel('Stop Dictation')!.click();
     context.recognition.end();
     await pause(0);
   };
@@ -82,14 +83,14 @@ describe('dictation: the composer\'s dictation screen', () => {
     expect(stop).not.toBeNull();
     expect(gear).not.toBeNull();
     expect(bin).not.toBeNull();
-    expect(bin.nextElementSibling).toBe(emojiButton);
+    expect(bin!.nextElementSibling).toBe(emojiButton);
     expect(emojiButton.classList).toHaveLength(1);
     const pill = field.querySelector<HTMLElement>('[aria-haspopup="menu"]');
-    expect(pill.getAttribute('aria-label')).toBe('Change Language, American English');
+    expect(pill!.getAttribute('aria-label')).toBe('Change Language, American English');
     expect(sendButton.querySelectorAll('svg line')).toHaveLength(3);
     const controls = [...field.querySelectorAll<HTMLElement>('[aria-label]')];
-    expect(controls.indexOf(gear)).toBeLessThan(controls.indexOf(pill));
-    expect(controls.indexOf(pill)).toBeLessThan(controls.indexOf(stop));
+    expect(controls.indexOf(gear!)).toBeLessThan(controls.indexOf(pill!));
+    expect(controls.indexOf(pill!)).toBeLessThan(controls.indexOf(stop!));
   });
 
   test('no ⚙ where the Transcription settings are not there to open (the browser\'s recognizer only): the pill stays', async() => {
@@ -104,7 +105,7 @@ describe('dictation: the composer\'s dictation screen', () => {
       changeSpeechAvailability();
       const gear = byLabel('Speech to Text Settings');
       expect(gear).not.toBeNull();
-      expect(gear.nextElementSibling).toBe(field.querySelector('[aria-haspopup="menu"]'));
+      expect(gear!.nextElementSibling).toBe(field.querySelector('[aria-haspopup="menu"]'));
       vi.mocked(isOnDeviceSpeechAvailable).mockReturnValue(false);
       changeSpeechAvailability();
       expect(byLabel('Speech to Text Settings')).toBeNull();
@@ -131,7 +132,7 @@ describe('dictation: the composer\'s dictation screen', () => {
     const gear = context.byLabel('Speech to Text Settings');
     expect(gear).not.toBeNull();
     expect(enhanceControls).toHaveLength(1);
-    expect(gear.parentElement.lastElementChild).toBe(enhanceControls[0].element);
+    expect(gear!.parentElement!.lastElementChild).toBe(enhanceControls[0].element);
     expect(enhanceControls[0].target.getText().text).toBe('Hi hello there');
     const {value, caretPos} = context.editor.getRichValue(false, true);
     expect(caretPos).toBe(value.length);
@@ -154,7 +155,7 @@ describe('dictation: the composer\'s dictation screen', () => {
     try {
       const context = await listen('Hi', {mayFocusField: () => false});
       context.recognition.emit([['hello there', true]]);
-      const stop = context.byLabel('Stop Dictation');
+      const stop = context.byLabel('Stop Dictation')!;
       stop.focus();
       expect(document.activeElement).toBe(stop);
       await stopAndEnd(context);
@@ -205,7 +206,7 @@ describe('dictation: the composer\'s dictation screen', () => {
     const context = await listen('Hi', {visuals: true, onSendHeldChange: (value) => held.push(value)});
     context.recognition.emit([['hello there', true]]);
     await stopAndEnd(context);
-    let shown: () => void;
+    let shown!: () => void;
     const spies = [
       vi.spyOn(AiRewriteEffect.prototype, 'start').mockImplementation(() => {}),
       vi.spyOn(AiRewriteEffect.prototype, 'stop').mockImplementation(() => {}),
@@ -286,7 +287,7 @@ describe('dictation: the composer\'s dictation screen', () => {
     context.button.click();
     await pause(0);
     lastRecognition().emit([['more', true]]);
-    context.byLabel('Stop Dictation').click();
+    context.byLabel('Stop Dictation')!.click();
     lastRecognition().end();
     await pause(0);
     const second = enhanceControls[1];
@@ -343,7 +344,7 @@ describe('dictation: the composer\'s dictation screen', () => {
     const context = await listen('Hi');
     context.recognition.emit([['hello there', true], ['and', false]]);
     expect(context.text()).toBe('Hi hello there and');
-    context.byLabel('Delete').click();
+    context.byLabel('Delete')!.click();
     await pause(0);
     expect(context.text()).toBe('Hi');
     expect(context.recognition.abort).toHaveBeenCalled();
@@ -378,8 +379,8 @@ describe('dictation: the composer\'s dictation screen', () => {
     test('at the full level: the bin and the emoji button crossfade in one place, the islands fade after them', async() => {
       const context = await listen('Hi');
       context.recognition.emit([['hello there', true]]);
-      const bin = context.byLabel('Delete');
-      const gear = context.byLabel('Speech to Text Settings');
+      const bin = context.byLabel('Delete')!;
+      const gear = context.byLabel('Speech to Text Settings')!;
       animations.length = 0;
       bin.click();
       await pause(0);
@@ -388,18 +389,18 @@ describe('dictation: the composer\'s dictation screen', () => {
       expect(animations.find((animation) => animation.element === context.emojiButton)?.keyframes).toEqual([{opacity: 0}, {opacity: 1}]);
       expect(bin.isConnected).toBe(true);
       expect(bin.style.position).toBe('absolute');
-      expect(fadesOut(bin).options).toMatchObject({duration: 240});
-      expect(fadesOut(bin).keyframes).toEqual([{opacity: 1}, {opacity: 0}]);
-      expect(fadesOut(gear).keyframes).toEqual([{opacity: 1}, {opacity: 0}]);
-      expect(fadesOut(gear).options).toMatchObject({duration: 240, delay: 30, easing: 'cubic-bezier(0, 0, .58, 1)'});
+      expect(fadesOut(bin)!.options).toMatchObject({duration: 240});
+      expect(fadesOut(bin)!.keyframes).toEqual([{opacity: 1}, {opacity: 0}]);
+      expect(fadesOut(gear)!.keyframes).toEqual([{opacity: 1}, {opacity: 0}]);
+      expect(fadesOut(gear)!.options).toMatchObject({duration: 240, delay: 30, easing: 'cubic-bezier(0, 0, .58, 1)'});
     });
 
     test('the controls going are inert at once', async() => {
       const context = await listen('Hi');
       context.recognition.emit([['hello there', true]]);
-      const bin = context.byLabel('Delete');
-      const gear = context.byLabel('Speech to Text Settings');
-      const stop = context.byLabel('Stop Dictation');
+      const bin = context.byLabel('Delete')!;
+      const gear = context.byLabel('Speech to Text Settings')!;
+      const stop = context.byLabel('Stop Dictation')!;
       bin.click();
       await pause(0);
       expect([bin, gear, stop].map((element) => element.isConnected && element.inert)).toEqual([true, true, true]);
@@ -409,7 +410,7 @@ describe('dictation: the composer\'s dictation screen', () => {
       level.mockReturnValue(0);
       const context = await listen('Hi');
       context.recognition.emit([['hello there', true]]);
-      const bin = context.byLabel('Delete');
+      const bin = context.byLabel('Delete')!;
       bin.click();
       await pause(0);
       expect(context.text()).toBe('Hi');
@@ -514,7 +515,7 @@ describe('dictation: the composer\'s dictation screen', () => {
     const composerListener = vi.fn();
     context.listenerSetter.add(document.body)('composer-press', composerListener);
     context.recognition.emit([['hello', true]]);
-    context.byLabel('Delete').click();
+    context.byLabel('Delete')!.click();
     await pause(0);
     await pause(0);
     document.body.dispatchEvent(new Event('composer-press'));
@@ -536,7 +537,7 @@ describe('dictation: the composer\'s dictation screen', () => {
   test('the field says "Listening…" while it listens', async() => {
     const placeholder = vi.fn<(placeholder: HTMLElement | undefined) => void>();
     await listen('', {setPlaceholder: placeholder});
-    expect(placeholder.mock.lastCall[0]?.textContent).toBe('Listening…');
+    expect(placeholder.mock.lastCall?.[0]?.textContent).toBe('Listening…');
   });
 
   test('a change of availability is told to the composer; a start while unavailable does nothing', async() => {
@@ -593,7 +594,7 @@ describe('dictation: the Stop over the send button', () => {
 
   test.each([['ltr', 400 - 370], ['rtl', 30 - 0]] as const)('%s', async(dir, inset) => {
     const context = await mount('Hi', {screen: true});
-    const {field, sendButton} = context.screen;
+    const {field, sendButton} = context.screen!;
     field.style.direction = dir;
     const rect = (left: number, width: number) => ({left, right: left + width, width, top: 0, bottom: 40, height: 40, x: left, y: 0}) as DOMRect;
     field.getBoundingClientRect = () => rect(0, 400);
@@ -638,13 +639,13 @@ describe('dictation: the islands without room above the field', () => {
     const context = await mount('Hi', {screen: true});
     context.button.click();
     await pause(0);
-    const overlay = context.screen.field.lastElementChild as HTMLElement;
+    const overlay = context.screen!.field.lastElementChild as HTMLElement;
     expect(overlay.querySelector('[aria-label="Stop Dictation"]')).not.toBeNull();
     const [observer] = observers;
     const [room] = observer.targets;
     expect(room.parentElement).toBe(overlay);
     expect(room.getAttribute('aria-hidden')).toBe('true');
-    const see = (ratio: number) => observer.callback([{target: room, intersectionRatio: ratio, isIntersecting: ratio > 0} as IntersectionObserverEntry], undefined);
+    const see = (ratio: number) => observer.callback([{target: room, intersectionRatio: ratio, isIntersecting: ratio > 0} as IntersectionObserverEntry], undefined as unknown as IntersectionObserver);
 
     see(1);
     expect(overlay.classList.contains(styles.inside)).toBe(false);
@@ -655,7 +656,7 @@ describe('dictation: the islands without room above the field', () => {
     see(1);
     expect(overlay.classList.contains(styles.inside)).toBe(false);
 
-    context.screen.field.parentElement.querySelector<HTMLElement>('[aria-label="Delete"]').click();
+    context.screen!.field.parentElement!.querySelector<HTMLElement>('[aria-label="Delete"]')!.click();
     await pause(0);
     expect(observer.disconnected).toBe(true);
   });
@@ -665,7 +666,7 @@ describe('dictation: the islands without room above the field', () => {
     const context = await mount('Hi', {screen: true});
     context.button.click();
     await pause(0);
-    const overlay = context.screen.field.lastElementChild as HTMLElement;
+    const overlay = context.screen!.field.lastElementChild as HTMLElement;
     const [tab] = observers;
     const [room] = tab.targets;
     const iframe = document.createElement('iframe');
@@ -692,9 +693,9 @@ describe('dictation: the islands without room above the field', () => {
       const moved = inPip.filter(({targets}) => targets.includes(room));
       expect(moved).toHaveLength(1);
       expect(moved[0].targets).toEqual([room]);
-      moved[0].callback([{target: room, intersectionRatio: 0} as IntersectionObserverEntry], undefined);
+      moved[0].callback([{target: room, intersectionRatio: 0} as IntersectionObserverEntry], undefined as unknown as IntersectionObserver);
       expect(overlay.classList.contains(styles.inside)).toBe(true);
-      tab.callback([{target: room, intersectionRatio: 1} as IntersectionObserverEntry], undefined);
+      tab.callback([{target: room, intersectionRatio: 1} as IntersectionObserverEntry], undefined as unknown as IntersectionObserver);
       expect(overlay.classList.contains(styles.inside)).toBe(true);
     } finally {
       setAppWindow(window);
@@ -709,7 +710,7 @@ describe('dictation: the islands without room above the field', () => {
     const context = await mount('Hi', {screen: true});
     context.button.click();
     await pause(0);
-    const {field} = context.screen;
+    const {field} = context.screen!;
     const overlay = field.lastElementChild as HTMLElement;
     const slot = [...overlay.children].find((child) => child.classList.contains(styles.slot)) as HTMLElement;
     const row = [...overlay.children].find((child) => child.classList.contains(styles.row)) as HTMLElement;
@@ -719,18 +720,18 @@ describe('dictation: the islands without room above the field', () => {
       emitResize(row, {borderBoxSize: [{inlineSize: islands}]});
     };
     const [room] = observers[0].targets;
-    observers[0].callback([{target: room, intersectionRatio: 0} as IntersectionObserverEntry], undefined);
+    observers[0].callback([{target: room, intersectionRatio: 0} as IntersectionObserverEntry], undefined as unknown as IntersectionObserver);
 
     sizes(500, 360);
     expect([overlay.classList.contains(styles.fits), field.classList.contains(styles.reserveRoom)]).toEqual([true, false]);
     sizes(300, 360);
     expect([overlay.classList.contains(styles.fits), field.classList.contains(styles.reserveRoom)]).toEqual([false, true]);
-    observers[0].callback([{target: room, intersectionRatio: 1} as IntersectionObserverEntry], undefined);
+    observers[0].callback([{target: room, intersectionRatio: 1} as IntersectionObserverEntry], undefined as unknown as IntersectionObserver);
     expect(field.classList.contains(styles.reserveRoom)).toBe(false);
-    observers[0].callback([{target: room, intersectionRatio: 0} as IntersectionObserverEntry], undefined);
+    observers[0].callback([{target: room, intersectionRatio: 0} as IntersectionObserverEntry], undefined as unknown as IntersectionObserver);
     expect(field.classList.contains(styles.reserveRoom)).toBe(true);
 
-    field.parentElement.querySelector<HTMLElement>('[aria-label="Delete"]').click();
+    field.parentElement!.querySelector<HTMLElement>('[aria-label="Delete"]')!.click();
     await pause(0);
     expect(field.classList.contains(styles.reserveRoom)).toBe(false);
     expect(findResizeObserver(slot)).toBeUndefined();
@@ -764,7 +765,7 @@ describe('dictation: the send button\'s face (the live card\'s wave)', () => {
 
   async function listen(type?: 'schedule' | 'edit') {
     const context = await mount('', {screen: true});
-    const {sendButton, field} = context.screen;
+    const {sendButton, field} = context.screen!;
     if(type) sendButton.classList.add(type);
     const own = document.createElement('span');
     own.className = 'animated-button-icon-icon';
@@ -778,37 +779,37 @@ describe('dictation: the send button\'s face (the live card\'s wave)', () => {
   test.each([[2, [{opacity: 0, scale: .6}], 200], [1, [{opacity: 0}], 150]] as const)('level %s: the button\'s own glyph makes way for the wave and comes back once the dictation is done', async(animationLevel, keyframes, duration) => {
     level.mockReturnValue(animationLevel);
     const {own, face, recognition, field, sendButton} = await listen();
-    const hold = animations.find((animation) => animation.element === own);
+    const hold = animations.find((animation) => animation.element === own)!;
     expect(hold.keyframes).toEqual(keyframes);
     expect(hold.options).toEqual({duration, easing: 'ease-in-out', fill: 'forwards'});
     expect(face).not.toBeNull();
     recognition.emit([['hello', true]]);
-    field.parentElement.querySelector<HTMLElement>('[aria-label="Stop Dictation"]').click();
+    field.parentElement!.querySelector<HTMLElement>('[aria-label="Stop Dictation"]')!.click();
     recognition.end();
     await pause(0);
     expect(hold.animation.playbackRate).toBe(-1);
     expect(animations.filter((animation) => animation.element === own)).toHaveLength(1);
-    const out = animations.find((animation) => animation.element === face && animation.options.fill === 'forwards');
+    const out = animations.find((animation) => animation.element === face && animation.options.fill === 'forwards')!;
     expect(out.options.duration).toBe(duration);
     expect(sendButton.hasAttribute('aria-busy')).toBe(false);
   });
 
   test.each([[undefined, 'logo'], ['schedule', 'schedule'], ['edit', 'check']] as const)('the button as %s: the glyph the wave gathers into is its own', async(type, icon) => {
     const {face} = await listen(type);
-    const glyph = face.querySelector<HTMLElement>('.tgico');
+    const glyph = face!.querySelector<HTMLElement>('.tgico')!;
     expect(glyph.textContent).toBe(getIconContent(icon));
   });
 
   test('a take starting within the fade of the last one\'s face leaves one face in the button', async() => {
     const {face, dictation, recognition, field, sendButton} = await listen();
     const faces = () => sendButton.querySelectorAll('[aria-hidden="true"]:has(svg)');
-    field.parentElement.querySelector<HTMLElement>('[aria-label="Stop Dictation"]').click();
+    field.parentElement!.querySelector<HTMLElement>('[aria-label="Stop Dictation"]')!.click();
     recognition.end();
     await pause(0);
-    expect(face.isConnected).toBe(true);
+    expect(face!.isConnected).toBe(true);
     expect(faces()).toHaveLength(1);
     (dictation as any).screen.buildWave(true);
-    expect(face.isConnected).toBe(false);
+    expect(face!.isConnected).toBe(false);
     expect(faces()).toHaveLength(1);
   });
 
@@ -817,8 +818,8 @@ describe('dictation: the send button\'s face (the live card\'s wave)', () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
     try {
       const {face, dictation, recognition} = await listen();
-      const glyph = face.querySelector<HTMLElement>('.tgico');
-      const wave = face.querySelector<SVGElement>('svg');
+      const glyph = face!.querySelector<HTMLElement>('.tgico')!;
+      const wave = face!.querySelector<SVGElement>('svg')!;
       now.mockReturnValue(1000 + (SILENCE_HOLD + .1) * 1000);
       (dictation as any).screen.setLevel(0);
       expect([glyph.style.opacity, wave.style.opacity]).toEqual(['1', '0']);
@@ -835,8 +836,8 @@ describe('dictation: the send button\'s face (the live card\'s wave)', () => {
     const now = vi.spyOn(performance, 'now').mockReturnValue(1000);
     try {
       const {face, own, dictation} = await listen();
-      const hold = animations.find((animation) => animation.element === own).animation;
-      const glyph = face.querySelector<HTMLElement>('.tgico');
+      const hold = animations.find((animation) => animation.element === own)!.animation;
+      const glyph = face!.querySelector<HTMLElement>('.tgico')!;
       const screen = (dictation as any).screen;
       expect([hold.playbackRate, glyph.style.visibility]).toEqual([1, '']);
       const before = animations.length;
@@ -846,8 +847,8 @@ describe('dictation: the send button\'s face (the live card\'s wave)', () => {
       const fade = animations.slice(before).find((animation) => animation.element === glyph && animation.options.fill === 'forwards');
       if(duration) {
         // the real icon fades in while the temporary glyph is still there: never a button without a glyph
-        expect(fade.keyframes).toEqual([{opacity: 1}, {opacity: 0}]);
-        expect(fade.options).toEqual({duration, easing: 'ease-in-out', fill: 'forwards'});
+        expect(fade!.keyframes).toEqual([{opacity: 1}, {opacity: 0}]);
+        expect(fade!.options).toEqual({duration, easing: 'ease-in-out', fill: 'forwards'});
         expect(glyph.style.visibility).toBe('');
       } else {
         expect(fade).toBeUndefined();
@@ -866,8 +867,8 @@ describe('dictation: the send button\'s face (the live card\'s wave)', () => {
   test('busy (the last words, a style asked for): the app\'s spinner in the face, and the button says so', async() => {
     const {face, recognition, field, sendButton, dictation} = await listen();
     recognition.emit([['hello', false]]);
-    field.parentElement.querySelector<HTMLElement>('[aria-label="Stop Dictation"]').click();
-    expect(face.querySelector('spinner-element')).not.toBeNull();
+    field.parentElement!.querySelector<HTMLElement>('[aria-label="Stop Dictation"]')!.click();
+    expect(face!.querySelector('spinner-element')).not.toBeNull();
     expect(sendButton.getAttribute('aria-busy')).toBe('true');
     expect(dictation.onSendPress()).toBe(true);
     recognition.end();

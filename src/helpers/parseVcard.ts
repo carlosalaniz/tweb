@@ -58,7 +58,7 @@ function getPhoneType(params: string): VcardItemType {
     'phone';
 }
 
-function getItemType(name: string, params: string): VcardItemType {
+function getItemType(name: string, params: string): VcardItemType | undefined {
   switch(name) {
     case 'TEL': return getPhoneType(params);
     case 'EMAIL': return 'email';

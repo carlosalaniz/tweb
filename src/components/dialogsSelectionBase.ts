@@ -39,7 +39,7 @@ const PLATE_FADE_TIME = 200;
 /** `--transition-standard-in-time`, which the rows' styles animate with */
 const ROWS_ANIMATION_TIME = 300;
 
-function moveListClass(className: string, previous: HTMLElement, list: HTMLElement) {
+function moveListClass(className: string, previous: HTMLElement | undefined, list: HTMLElement | undefined) {
   if(previous && previous !== list) {
     previous.classList.remove(className);
   }
@@ -99,17 +99,17 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
 
   protected compactPlate = false;
 
-  private header: HTMLElement;
-  private inertHeader: HTMLElement;
-  private plate: HTMLElement;
-  private plateMenu: HTMLElement;
-  private disposePlate: () => void;
-  private plateListenerSetter: ListenerSetter;
-  private count: Accessor<number>;
-  private setCount: Setter<number>;
-  private reorderableList: HTMLElement;
-  private animatingList: HTMLElement;
-  private animatingTimeout: number;
+  private header?: HTMLElement;
+  private inertHeader?: HTMLElement;
+  private plate?: HTMLElement;
+  private plateMenu?: HTMLElement;
+  private disposePlate?: () => void;
+  private plateListenerSetter?: ListenerSetter;
+  private count?: Accessor<number>;
+  private setCount?: Setter<number>;
+  private reorderableList?: HTMLElement;
+  private animatingList?: HTMLElement;
+  private animatingTimeout?: number;
   private leavingRows: Map<HTMLElement, number> = new Map();
   private middlewareHelper: MiddlewareHelper = getMiddleware();
 
@@ -164,10 +164,10 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
     }
   }
 
-  protected async confirmDeletion(options: Omit<PopupConfirmationOptions, 'button'>): Promise<boolean[]> {
+  protected async confirmDeletion(options: Omit<PopupConfirmationOptions, 'button'>): Promise<boolean[] | undefined> {
     try {
-      const checked = await confirmationPopup({...options, button: {langKey: 'Delete', isDanger: true}});
-      return (checked as boolean[]) || [];
+      const checked: unknown = await confirmationPopup({...options, button: {langKey: 'Delete', isDanger: true}});
+      return Array.isArray(checked) ? (checked as boolean[]) : [];
     } catch{
       return undefined;
     }
@@ -296,6 +296,10 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
       }
     }
 
+    if(!this.plate) {
+      return;
+    }
+
     SetTransition({
       element: this.plate,
       className: 'is-visible',
@@ -306,9 +310,9 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
           return;
         }
 
-        this.plateListenerSetter.removeAll();
-        this.plate.remove();
-        this.disposePlate();
+        this.plateListenerSetter?.removeAll();
+        this.plate?.remove();
+        this.disposePlate?.();
         this.plate = this.plateMenu = this.disposePlate = this.plateListenerSetter = undefined;
       }
     });
@@ -344,12 +348,12 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
       return;
     }
 
-    this.plateListenerSetter = new ListenerSetter();
+    const listenerSetter = this.plateListenerSetter = new ListenerSetter();
 
     const items = this.getMenuItems();
     const menu = this.plateMenu = items.length === 1 ? undefined : ButtonMenuToggle({
       buttonOptions: {noRipple: true},
-      listenerSetter: this.plateListenerSetter,
+      listenerSetter,
       direction: 'bottom-left',
       canOpen: () => !!this.length(),
       // asked right before the menu is built, so `verify` answers off a fresh answer
@@ -395,7 +399,7 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
 
     this.plate = mounted.element;
     this.disposePlate = mounted.dispose;
-    this.header.after(this.plate);
+    this.header?.after(this.plate);
 
     // reflow, so the bar is first seen transparent and the fade has something to start from
     void this.plate.offsetWidth;

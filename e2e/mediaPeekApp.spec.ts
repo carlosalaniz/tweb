@@ -30,13 +30,13 @@ test.describe('the media peek', () => {
   });
 
   test('opens on a held photo in a chat, and a click still opens the viewer', async({page}) => {
-    const photo = await openMessage(page, found);
+    const photo = await openMessage(page, found!);
     await page.waitForFunction(({x, y}) => {
       const image = document.elementFromPoint(x, y)?.closest('.attachment, .album-item')?.querySelector<HTMLImageElement>('img.media-photo');
       return !!image?.complete && image.naturalWidth > 0;
     }, photo, {timeout: 60_000});
     const thumbnail = await page.evaluate(({x, y}) => {
-      const rect = document.elementFromPoint(x, y).closest('.attachment, .album-item').getBoundingClientRect();
+      const rect = document.elementFromPoint(x, y)!.closest('.attachment, .album-item')!.getBoundingClientRect();
       return {width: rect.width, height: rect.height};
     }, photo);
 
@@ -63,7 +63,7 @@ test.describe('the media peek', () => {
     expect(startedFrom.width, `the peek starts from a blurred thumbnail, not from the picture the chat shows: ${startedFrom.element}`).toBeGreaterThan(thumbnail.width / 2);
     await page.waitForTimeout(400);
     const peeked = await page.locator(PEEK_ITEM).boundingBox();
-    expect(peeked.width * peeked.height, 'the peek is not bigger than the photo it shows').toBeGreaterThan(thumbnail.width * thumbnail.height);
+    expect(peeked!.width * peeked!.height, 'the peek is not bigger than the photo it shows').toBeGreaterThan(thumbnail.width * thumbnail.height);
     await page.mouse.up();
     await expect(page.locator(PEEK)).toHaveCount(0);
     await page.waitForTimeout(400);
@@ -78,7 +78,7 @@ test.describe('the media peek', () => {
   });
 
   test('takes the time the bubble floats over its media away, and fades it back', async({page}) => {
-    await openMessage(page, found);
+    await openMessage(page, found!);
     const target = await page.evaluate(({mediaSelector, floatings}) => {
       const bubbles = (window as any).appImManager.chat.bubbles;
       const bubble = Array.from(document.querySelectorAll<HTMLElement>('#column-center .bubble'))
@@ -88,12 +88,13 @@ test.describe('the media peek', () => {
           !bubble.querySelector('.media-spoiler-container') && !!bubbles.getMediaPeekSource(media);
       });
       const media = bubble?.querySelector(mediaSelector);
-      if(!media) return;
+      if(!bubble || !media) return;
       media.scrollIntoView({block: 'center'});
       const rect = media.getBoundingClientRect();
       return {mid: bubble.dataset.mid, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
     }, {mediaSelector: MESSAGE_MEDIA, floatings: FLOATINGS});
     test.skip(!target, 'no bubble floating its time over a photo or video in this chat');
+    if(!target) return;
 
     const opacities = () => page.evaluate(({mid, floatings}) => Array.from(
       document.querySelector(`#column-center .bubble[data-mid="${mid}"]`)?.querySelectorAll<HTMLElement>(floatings) || [],
@@ -113,7 +114,7 @@ test.describe('the media peek', () => {
 
     const fades = await page.evaluate(() => (window as any).liteMode.isAvailable('animations'));
     await page.evaluate(({mid, floatings}) => {
-      const el = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`).querySelector(floatings);
+      const el = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`)!.querySelector(floatings)!;
       (window as any).__peekFade = [];
       el.addEventListener('transitionend', (e) => (window as any).__peekFade.push((e as TransitionEvent).propertyName));
     }, {mid: target.mid, floatings: FLOATINGS});
@@ -128,10 +129,11 @@ test.describe('the media peek', () => {
   test('grows a small GIF to fill its box', async({page}) => {
     const gif = await findMessage(page, 'gif');
     test.skip(!gif, 'no small GIF in the recent chats of this account');
+    if(!gif) return;
 
     const media = await openMessage(page, gif);
     const inChat = await page.evaluate(({x, y}) => {
-      const attachment = document.elementFromPoint(x, y).closest('.attachment');
+      const attachment = document.elementFromPoint(x, y)!.closest('.attachment')!;
       const picture = attachment.querySelector(':scope > .media-container-aspecter') || attachment;
       const {width, height} = picture.getBoundingClientRect();
       return {width, height};
@@ -142,7 +144,7 @@ test.describe('the media peek', () => {
     await page.waitForTimeout(400);
     const {box, shown} = await page.locator(PEEK_ITEM).evaluate((item) => {
       const box = item.getBoundingClientRect();
-      const shown = item.querySelector('[class*="_MediaPeekMedia_"]').getBoundingClientRect();
+      const shown = item.querySelector('[class*="_MediaPeekMedia_"]')!.getBoundingClientRect();
       return {box: {width: box.width, height: box.height}, shown: {width: shown.width, height: shown.height}};
     });
     await page.mouse.up();
@@ -155,6 +157,7 @@ test.describe('the media peek', () => {
   test('opens on the media of a rich message', async({page}) => {
     const rich = await findMessage(page, 'rich');
     test.skip(!rich, 'no rich message with a photo or video in the recent chats of this account');
+    if(!rich) return;
 
     const media = await openMessage(page, rich, PAGE_MEDIA);
     await page.mouse.move(media.x, media.y);
@@ -168,7 +171,7 @@ test.describe('the media peek', () => {
   });
 
   test('switches between the tiles of shared media', async({page}) => {
-    await openMessage(page, found);
+    await openMessage(page, found!);
     await page.locator('#column-center .chat-info').first().click();
     await page.waitForFunction(() => !!(window as any).appSidebarRight?.sharedMediaTab?.searchSuper, null, {timeout: 30_000});
     await page.evaluate(() => {

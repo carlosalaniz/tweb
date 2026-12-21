@@ -16,7 +16,7 @@ function getList(page: Page) {
     const xd = w.appDialogsManager.xd;
     const rows = Array.from(xd.scrollable.container.querySelectorAll('.chatlist-chat[data-peer-id]') as NodeListOf<HTMLElement>)
     .filter((row) => row.offsetParent)
-    .map((row) => +row.dataset.peerId);
+    .map((row) => +row.dataset.peerId!);
     return {
       peerIds: xd.sortedList.getSortedItems()
       .map((item: any) => item.id)
@@ -60,7 +60,7 @@ async function openFolderMenuItem(page: Page, tabIndex: number, text: string) {
   await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: text}).click();
 }
 
-type Frame = {opacity: number, rows: string, top: number};
+type Frame = {opacity: number, rows: string, top: number | null};
 
 /**
  * Every frame of the open list while `action` switches it, until it is fully shown again: how much

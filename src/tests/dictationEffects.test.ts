@@ -352,7 +352,7 @@ describe('dictation text: the words drawn coming in', () => {
 
   test('in Document PiP, the tab under it hidden, the words are drawn in the PiP window\'s frames', async() => {
     const {windows, run} = tabAndWindow();
-    setAppWindow(windows.other);
+    setAppWindow(windows.other!);
     onTestFinished(leaveWindows);
     const {effect, write} = mount();
     write('hello');

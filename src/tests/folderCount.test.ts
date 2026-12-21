@@ -7,7 +7,7 @@ describe('a folder\'s count', () => {
     const {storage, dates, save, order} = chats;
     const receive = (userId: number, topMessage: number, date: number) => {
       dates.set(`${userId}_${topMessage}`, date);
-      const dialog = storage.getDialogOnly(userId as PeerId);
+      const dialog = storage.getDialogOnly(userId as PeerId)!;
       dialog.top_message = topMessage;
       storage.processDialogForFilters(dialog);
     };
@@ -40,7 +40,7 @@ describe('a folder\'s count', () => {
     expect(order()).toEqual([300, 200, 100]);
     expect(folder.count).toBe(11);
 
-    const dialog = storage.getDialogOnly(200 as PeerId);
+    const dialog = storage.getDialogOnly(200 as PeerId)!;
     dialog.folder_id = 1;
     storage.processDialogForFilters(dialog);
     expect(order()).toEqual([300, 100]);

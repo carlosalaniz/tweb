@@ -144,7 +144,7 @@ describe('group call join-as selection', () => {
   describe('choosing who to join a video chat as', () => {
     it('asks only when there is a choice that was not made before for this call', () => {
       expect(shouldAskGroupCallJoinAs({peerIds: [ME], defaultPeerId: ME}, ME, true)).toBe(false);
-      expect(shouldAskGroupCallJoinAs({peerIds: [], defaultPeerId: undefined}, ME, true)).toBe(false);
+      expect(shouldAskGroupCallJoinAs({peerIds: [], defaultPeerId: undefined as any}, ME, true)).toBe(false);
       expect(shouldAskGroupCallJoinAs({peerIds: [ME, CHANNEL], defaultPeerId: ME}, ME, true)).toBe(true);
       expect(shouldAskGroupCallJoinAs({peerIds: [ME, CHANNEL], savedPeerId: CHANNEL, defaultPeerId: CHANNEL}, ME, true)).toBe(false);
       expect(shouldAskGroupCallJoinAs({peerIds: [ME, CHANNEL], savedPeerId: CHANNEL, defaultPeerId: CHANNEL}, ME, false)).toBe(true);
@@ -153,7 +153,7 @@ describe('group call join-as selection', () => {
 
     it('offers "Display me as..." when anyone but the account is on the list', () => {
       expect(canSwitchGroupCallJoinAs({peerIds: [ME], defaultPeerId: ME}, ME)).toBe(false);
-      expect(canSwitchGroupCallJoinAs({peerIds: [], defaultPeerId: undefined}, ME)).toBe(false);
+      expect(canSwitchGroupCallJoinAs({peerIds: [], defaultPeerId: undefined as any}, ME)).toBe(false);
       expect(canSwitchGroupCallJoinAs({peerIds: [CHANNEL], defaultPeerId: CHANNEL}, ME)).toBe(true);
       expect(canSwitchGroupCallJoinAs({peerIds: [ME, CHANNEL], defaultPeerId: ME}, ME)).toBe(true);
     });

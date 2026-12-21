@@ -54,7 +54,7 @@ export default async function renderMediaPeek({
 }: {
   kind: MediaPeekKind,
   media: MyDocument | MyPhoto,
-  emoji: string,
+  emoji?: string,
   container: HTMLElement,
   element: HTMLElement,
   snapshot?: HTMLElement,
@@ -177,7 +177,7 @@ export default async function renderMediaPeek({
       if(preloader && doc.supportsStreaming) {
         video.addEventListener('waiting', () => {
           if(isVideoStalled(video)) {
-            preloader.attach(container, false, null);
+            preloader.attach(container, false);
           }
         });
         video.addEventListener('canplay', () => preloader.detach());

@@ -1,6 +1,6 @@
 export type BotUsernameError = 'taken' | 'invalid' | 'premiumRequired' | 'suffixMissing' | 'ownerLimit' | 'botLimit';
 
-export default function getBotUsernameError(error: ApiError): BotUsernameError {
+export default function getBotUsernameError(error: ApiError): BotUsernameError | undefined {
   switch(error?.type) {
     case 'USERNAME_OCCUPIED':
     case 'USERNAME_PURCHASE_AVAILABLE':

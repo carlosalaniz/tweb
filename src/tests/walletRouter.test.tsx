@@ -23,7 +23,7 @@ import {createWalletRouter, WalletLeaveGuard, WalletRouter} from '@components/wa
 
 type Name = 'main' | 'keys' | 'phrase' | 'amount';
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 function mount(options: {
   guards?: Partial<Record<Name, WalletLeaveGuard>>,
@@ -38,7 +38,7 @@ function mount(options: {
   const windowItem: NavigationItem = {type: 'popup', onPop: () => {}};
   const container = document.createElement('div');
   document.body.append(container);
-  let router: WalletRouter<Name>;
+  let router!: WalletRouter<Name>;
   dispose = render(() => {
     router = createWalletRouter<Name>('main', options.above, options.prepare, options.withShown === false ? undefined : shown);
     return (
@@ -127,7 +127,7 @@ describe('wallet screens that guard their leaving', () => {
     const router = mountGuarded({phrase: () => asked.promise});
     await open(router, 'keys', 'phrase');
 
-    const item = navigation.items.pop();
+    const item = navigation.items.pop()!;
     expect(item.onPop(true)).toBe(false);
     navigation.items.push(item);
     expect(router.current().name).toBe('phrase');
@@ -199,7 +199,7 @@ describe('wallet screens and the back steps', () => {
     expect(navigation.items[0]).toBe(windowItem);
     expect(navigation.items).toHaveLength(2);
 
-    const item = navigation.items.pop();
+    const item = navigation.items.pop()!;
     item.onPop(true);
     expect(router.current().name).toBe('main');
     expect(navigation.items).toEqual([windowItem]);
@@ -239,7 +239,7 @@ describe('wallet screens and the back steps', () => {
     await settle();
 
     const pushing = router.push('keys');
-    dispose();
+    dispose!();
     dispose = undefined;
     loading.resolve();
     await pushing;
@@ -288,7 +288,7 @@ describe('wallet screens and the back steps', () => {
       await router.push('keys');
       expect(animate).toHaveBeenCalled();
       await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(document.activeElement.textContent).toBe('keys: back');
+      expect(document.activeElement?.textContent).toBe('keys: back');
 
       await router.push('amount');
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -304,21 +304,21 @@ describe('wallet screens and the back steps', () => {
     show();
     await settle();
     await router.push('keys');
-    const keys = watched.keys;
+    const keys = watched.keys!;
     expect(keys()).toBe(true);
-    expect(watched.main()).toBe(false);
+    expect(watched.main!()).toBe(false);
 
     router.pop();
     expect(keys()).toBe(false);
-    expect(watched.main()).toBe(true);
+    expect(watched.main!()).toBe(true);
 
     await router.push('keys');
     expect(keys()).toBe(false);
-    expect(watched.keys()).toBe(true);
+    expect(watched.keys!()).toBe(true);
 
-    dispose();
+    dispose!();
     dispose = undefined;
-    expect(watched.keys()).toBe(false);
+    expect(watched.keys!()).toBe(false);
   });
 
   it('take a screen that ends itself away with the screens it opened above it', async() => {
@@ -330,18 +330,18 @@ describe('wallet screens and the back steps', () => {
     await router.push('amount');
     expect(navigation.items).toHaveLength(3);
 
-    leaves.keys();
+    leaves.keys!();
     expect(router.stack().map((entry) => entry.name)).toEqual(['main']);
     expect(navigation.items).toEqual([windowItem]);
 
     await router.push('keys');
-    leaves.keys();
+    leaves.keys!();
     expect(router.current().name).toBe('main');
 
-    const gone = leaves.keys;
+    const gone = leaves.keys!;
     await router.push('amount');
     gone();
-    leaves.main();
+    leaves.main!();
     expect(router.current().name).toBe('amount');
   });
 });

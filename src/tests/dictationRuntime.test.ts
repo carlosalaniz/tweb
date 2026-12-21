@@ -511,7 +511,7 @@ describe('dictation: typing what is said into the composer', () => {
     expect(writer.update(editor, '', 'three')).toBe(true);
     expect(writer.update(editor, 'three', '')).toBe(true);
     expect(writer.commit(editor)).toBe(true);
-    const heading = tiptap.state.doc.firstChild;
+    const heading = tiptap.state.doc.firstChild!;
     expect(heading.type.name).toBe('heading');
     expect(heading.textBetween(0, heading.content.size, '', '|')).toBe('T one|Two three');
   });

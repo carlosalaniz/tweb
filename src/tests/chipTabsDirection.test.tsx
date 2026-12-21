@@ -37,7 +37,7 @@ let scrolled = 0, chosenShrink = 0;
 
 function chipRect(this: Element) {
   const value = (this as HTMLElement).dataset?.value;
-  const index = VALUES.indexOf(value);
+  const index = value !== undefined ? VALUES.indexOf(value) : -1;
   if(index === -1) return new DOMRect(0, 0, STRIP_WIDTH, CHIP_HEIGHT);
   const position = I18n.getIsRTL() ? VALUES.length - 1 - index : index;
   const width = CHIP_WIDTH + (index === 0 ? grown : 0) - (value === CHOSEN ? chosenShrink : 0);
@@ -79,10 +79,10 @@ async function mountStrip(
       <For each={chips()}>{(chip) => <ChipTab value={chip.value}>{chip.value}</ChipTab>}</For>
     </ChipTabs>
   ), container);
-  const chip = (chipValue: string) => container.querySelector<HTMLElement>(`[data-value="${chipValue}"]`);
-  const strip = chip('a').parentElement;
+  const chip = (chipValue: string) => container.querySelector<HTMLElement>(`[data-value="${chipValue}"]`)!;
+  const strip = chip('a').parentElement!;
   await doubleRaf();
-  const mark = [...strip.children as HTMLCollectionOf<HTMLElement>].find((element) => element.style.width);
+  const mark = [...strip.children as HTMLCollectionOf<HTMLElement>].find((element) => element.style.width)!;
   const expectMarkLeft = async(left: number) => {
     await doubleRaf();
     expect(mark?.style.left).toBe(`${left}px`);
@@ -116,7 +116,7 @@ describe('the chosen chip\'s mark', () => {
     const {container, expectMarkLeft} = await mountStrip();
     const chips = [...container.querySelectorAll('[data-value]')];
     grown = growth;
-    const observer = emitResize(chips[0]);
+    const observer = emitResize(chips[0])!;
     // * the chips are watched for their size, and nothing else of the strip: the mark animates its own width, and
     // * watched it would measure itself every frame
     expect(observed(observer).filter((element) => container.contains(element))).toEqual(chips);

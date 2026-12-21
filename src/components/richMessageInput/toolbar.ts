@@ -60,7 +60,7 @@ export default class EditorToolbar {
   private listButton: HTMLButtonElement;
   private codeButton: HTMLButtonElement;
   private mathButton: HTMLButtonElement;
-  private languageElement: HTMLElement;
+  private languageElement?: HTMLElement;
   private languageMenu: {close: () => void, open: (element: HTMLElement) => Promise<void>};
   private listenerSetter = new ListenerSetter();
   private middlewareHelper = getMiddleware();

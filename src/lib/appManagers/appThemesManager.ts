@@ -21,7 +21,7 @@ export default class AppThemesManager extends AppManager {
     themes: ChatTheme.chatThemeUniqueGift[],
     hash: string | number,
     nextOffset?: string
-  };
+  } | undefined;
 
   protected after() {
     this.wallPapers = {};
@@ -44,10 +44,10 @@ export default class AppThemesManager extends AppManager {
       return wallPaper;
     }
 
-    let slug: string;
+    let slug: string | undefined;
     if(wallPaper._ !== 'wallPaperNoFile') {
       slug = wallPaper.slug;
-      wallPaper.document = this.appDocsManager.saveDoc(wallPaper.document, {type: 'wallPaper', wallPaperId: wallPaper.id});
+      wallPaper.document = this.appDocsManager.saveDoc(wallPaper.document, {type: 'wallPaper', wallPaperId: wallPaper.id}) ?? wallPaper.document;
     }
 
     this.wallPapers[wallPaper.id] = wallPaper;
@@ -99,9 +99,11 @@ export default class AppThemesManager extends AppManager {
     });
   }
 
-  private saveThemeSettings(settings: ThemeSettings[]) {
+  private saveThemeSettings(settings?: ThemeSettings[]) {
     settings?.forEach((themeSettings) => {
-      themeSettings.wallpaper = this.saveWallPaper(themeSettings.wallpaper);
+      if(themeSettings.wallpaper) {
+        themeSettings.wallpaper = this.saveWallPaper(themeSettings.wallpaper);
+      }
     });
   }
 
@@ -150,12 +152,19 @@ export default class AppThemesManager extends AppManager {
 
   public getUniqueGiftChatThemes(loadMore?: boolean): Promise<{themes: ChatTheme.chatThemeUniqueGift[], hasMore: boolean}> {
     const cached = this.giftChatThemes;
-    if(loadMore && !cached?.nextOffset) {
-      return Promise.resolve({themes: cached?.themes || [], hasMore: false});
+    let offset = '';
+    if(loadMore) {
+      if(!cached?.nextOffset) {
+        return Promise.resolve({themes: cached?.themes || [], hasMore: false});
+      }
+
+      offset = cached.nextOffset;
     }
 
-    const offset = loadMore ? cached.nextOffset : '';
-    return this.apiManager.invokeApiSingleProcess({
+    return this.apiManager.invokeApiSingleProcess<
+      'account.getUniqueGiftChatThemes',
+      {themes: ChatTheme.chatThemeUniqueGift[], hasMore: boolean} | undefined
+    >({
       method: 'account.getUniqueGiftChatThemes',
       params: {
         offset,
@@ -171,8 +180,8 @@ export default class AppThemesManager extends AppManager {
           // * a page further on goes after the list it was asked after: one fetched anew meanwhile is left as it is
           if(!loadMore || this.giftChatThemes === cached) {
             this.giftChatThemes = {
-              themes: loadMore ? [...cached.themes, ...themes] : themes,
-              hash: loadMore ? cached.hash : result.hash,
+              themes: loadMore && cached ? [...cached.themes, ...themes] : themes,
+              hash: loadMore && cached ? cached.hash : result.hash,
               nextOffset: result.next_offset
             };
           }
@@ -193,7 +202,7 @@ export default class AppThemesManager extends AppManager {
       const gift = theme.gift as StarGift.starGiftUnique;
       if(gift.slug === slug) {
         gift.theme_peer = this.appPeersManager.getOutputPeer(peerId);
-      } else if(getPeerId(gift.theme_peer) === peerId) {
+      } else if(gift.theme_peer && getPeerId(gift.theme_peer) === peerId) {
         delete gift.theme_peer;
       }
     });
@@ -280,8 +289,8 @@ export default class AppThemesManager extends AppManager {
       theme = undefined;
     }
 
-    const previousGiftPeerId = gift && getPeerId(gift.theme_peer);
-    if(previousGiftPeerId && previousGiftPeerId !== peerId) {
+    const previousGiftPeerId = gift?.theme_peer ? getPeerId(gift.theme_peer) : undefined;
+    if(gift && previousGiftPeerId && previousGiftPeerId !== peerId) {
       this.appProfileManager.modifyCachedFullUser(previousGiftPeerId.toUserId(), (userFull) => {
         const previousTheme = userFull.theme;
         if(previousTheme?._ !== 'chatThemeUniqueGift' || (previousTheme.gift as StarGift.starGiftUnique).slug !== gift.slug) {

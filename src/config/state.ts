@@ -135,7 +135,7 @@ export type StateSettings = {
   playbackParams: ReturnType<AppMediaPlaybackController['getPlaybackParams']>,
   translations: {
     peers: {[peerId: PeerId]: string},
-    enabledPeers: {[peerId: PeerId]: boolean},
+    enabledPeers: {[peerId: PeerId]: boolean | undefined},
     enabled: boolean,
     showInMenu: boolean,
     doNotTranslate: TranslatableLanguageISO[]
@@ -237,7 +237,7 @@ export type State = {
   authState: AuthState,
   userId?: UserId,
   hiddenPinnedMessages: {[peerIdOrThreadKey: string]: number},
-  closedReplyKeyboards: {[historyStorageKey: string]: number},
+  closedReplyKeyboards: {[historyStorageKey: string]: number | undefined},
   droppedForceReplies: {[historyStorageKey: string]: number},
   // ! DEPRECATED: the server keeps a chat's request now (aiChatStyles). What a chat, topic or direct-message
   // ! conversation kept here (`<account peer id>:<peer thread key>` → JSON) is carried over to it once
@@ -273,7 +273,7 @@ export type CommonState = {
   settings: StateSettings
 };
 
-export const DEFAULT_THEME: Theme = {
+export const DEFAULT_THEME: Theme & {settings: ThemeSettings[]} = {
   _: 'theme',
   access_hash: '',
   id: '',
@@ -290,7 +290,7 @@ export const DEFAULT_THEME: Theme = {
         pattern: true
       },
       access_hash: '',
-      document: undefined,
+      document: undefined as unknown as WallPaper.wallPaper['document'],
       id: '',
       slug: 'pattern',
       settings: {
@@ -317,7 +317,7 @@ export const DEFAULT_THEME: Theme = {
         dark: true
       },
       access_hash: '',
-      document: undefined,
+      document: undefined as unknown as WallPaper.wallPaper['document'],
       id: '',
       slug: 'pattern',
       settings: {
@@ -344,7 +344,7 @@ export const DEFAULT_THEME: Theme = {
         dark: true
       },
       access_hash: '',
-      document: undefined,
+      document: undefined as unknown as WallPaper.wallPaper['document'],
       id: '',
       slug: 'pattern',
       settings: {
@@ -373,7 +373,7 @@ export const DEFAULT_THEME: Theme = {
         pattern: true
       },
       access_hash: '',
-      document: undefined,
+      document: undefined as unknown as WallPaper.wallPaper['document'],
       id: '',
       slug: 'pattern',
       settings: {

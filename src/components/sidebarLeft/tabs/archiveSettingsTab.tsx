@@ -62,7 +62,10 @@ export default function ArchiveSettingsTab() {
   const saveGlobalSettings = wrapAsyncClickHandler(async() => {
     if(!isReady()) return;
 
-    const settings = structuredClone(globalPrivacy());
+    const current = globalPrivacy();
+    if(!current) return;
+
+    const settings = structuredClone(current);
 
     settings.pFlags ??= {};
     setBooleanFlag(settings.pFlags, 'keep_archived_unmuted', store.keepArchivedUnmutedChats);

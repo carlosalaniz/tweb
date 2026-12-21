@@ -130,7 +130,7 @@ for(let part = 0; part < PARTS; ++part) test(`every popup story is mirrored in R
       continue;
     }
 
-    if(ltr.error || rtl.error) continue;
+    if(!ltr.measured || !rtl.measured) continue;
 
     const complaints = compare(ltr.measured, rtl.measured);
     if(complaints.length) {
@@ -147,11 +147,11 @@ test('a value slider runs from the right in RTL', async({page}) => {
   await preparePopupSandbox(page, false);
 
   const readSlider = () => page.evaluate(() => {
-    const line = document.querySelector<HTMLElement>('.popup.active .progress-line');
-    const filled = line.querySelector('.progress-line__filled').getBoundingClientRect();
+    const line = document.querySelector<HTMLElement>('.popup.active .progress-line')!;
+    const filled = line.querySelector('.progress-line__filled')!.getBoundingClientRect();
     const box = line.getBoundingClientRect();
     return {
-      value: +line.querySelector('input').value,
+      value: +line.querySelector('input')!.value,
       fillFromLeft: Math.round(filled.left - box.left),
       fillFromRight: Math.round(box.right - filled.right),
       point: {x: box.left + box.width / 4, y: box.top + box.height / 2}
@@ -166,7 +166,7 @@ test('a value slider runs from the right in RTL', async({page}) => {
     let last: string;
     await expect.poll(async() => {
       const {point} = await readSlider();
-      const opacity = await page.evaluate(() => getComputedStyle(document.querySelector('.popup.active')).opacity);
+      const opacity = await page.evaluate(() => getComputedStyle(document.querySelector('.popup.active')!).opacity);
       const now = JSON.stringify(point);
       const settled = now === last && opacity === '1';
       last = now;

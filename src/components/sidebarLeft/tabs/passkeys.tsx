@@ -69,15 +69,17 @@ const PasskeyItem = (passkey: Passkey) => {
       <Row.Title class="text-bold">{wrapEmojiText(passkey.name)}</Row.Title>
       <Row.Subtitle>{subtitle()}</Row.Subtitle>
       <Show when={passkey.software_emoji_id}>
-        <Row.Media size="abitbigger">
-          {wrapAdaptiveCustomEmoji({
-            docId: passkey.software_emoji_id,
-            size: 42,
-            wrapOptions: {
-              middleware: createMiddleware().get()
-            }
-          }).container}
-        </Row.Media>
+        {(docId) => (
+          <Row.Media size="abitbigger">
+            {wrapAdaptiveCustomEmoji({
+              docId: docId(),
+              size: 42,
+              wrapOptions: {
+                middleware: createMiddleware().get()
+              }
+            }).container}
+          </Row.Media>
+        )}
       </Show>
     </Row>
   );
@@ -119,7 +121,7 @@ const PasskeysTab = () => {
         <Show
           when={
             IS_WEB_AUTHN_SUPPORTED &&
-            tab.payload.passkeys.length < appConfig.passkeys_account_passkeys_max
+            tab.payload.passkeys.length < (appConfig.passkeys_account_passkeys_max ?? 0)
           }
         >
           <Button

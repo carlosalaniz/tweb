@@ -155,7 +155,7 @@ const GLIDE_TIME = 120;
  */
 export function createItemGlide(element: Accessor<HTMLElement>, top: Accessor<number>, canGlide: Accessor<boolean>) {
   const [gliding, setGliding] = createSignal(false);
-  let glide: {animation: Animation, from: number, to: number}, lastElement: HTMLElement, lastTop: number;
+  let glide: {animation: Animation, from: number, to: number} | undefined, lastElement: HTMLElement, lastTop: number;
 
   const getDrawnTop = () => {
     if(!glide) {
@@ -293,7 +293,7 @@ function useShouldAnimate({list, scrollAmount, hostHeight, getLayout, getVisible
     const visiblePrevAndNow = Array.from(new Set([...visibleNow, ...visiblePrev]));
 
     let allChangedTheSameAmount = true;
-    let prevDiff: number;
+    let prevDiff: number | undefined;
 
     for(const item of visiblePrevAndNow) {
       const prevIdx = prev.indexOf(item);
@@ -306,7 +306,7 @@ function useShouldAnimate({list, scrollAmount, hostHeight, getLayout, getVisible
 
       const diff = prevLayout.top(prevIdx) - layout.top(currentIdx);
 
-      if(typeof prevDiff === 'undefined') {
+      if(prevDiff === undefined) {
         prevDiff = diff;
         continue;
       }
@@ -326,7 +326,7 @@ function useShouldAnimate({list, scrollAmount, hostHeight, getLayout, getVisible
 
     setShouldAnimate(!allChangedTheSameAmount);
 
-    if(allChangedTheSameAmount) {
+    if(allChangedTheSameAmount && prevDiff !== undefined) {
       onScrollShift(prevDiff);
     }
 

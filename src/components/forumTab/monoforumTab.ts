@@ -56,7 +56,7 @@ export class MonoforumTab extends ForumTab {
 
     this.listenerSetter.add(rootScope)('dialogs_multiupdate', (dialogs) => {
       for(const [, {dialog}] of dialogs) {
-        if(isDialog(dialog) && dialog.peerId === this.peerId) {
+        if(dialog && isDialog(dialog) && dialog.peerId === this.peerId) {
           this.updateAllChatsDialog(dialog);
         }
       }
@@ -64,7 +64,7 @@ export class MonoforumTab extends ForumTab {
   }
 
   private updateAllChatsDialog(dialog: Dialog.dialog) {
-    const dialogElement = this.xd.getDialogElement(this.peerId);
+    const dialogElement = this.xd?.getDialogElement(this.peerId);
     if(!dialogElement) {
       return;
     }

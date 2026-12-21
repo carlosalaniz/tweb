@@ -106,6 +106,7 @@ function randomlyChooseVersionFromSearch() {
 
 function getPermanentWebVersion() {
   const value = localStorage.getItem('kz_version');
+  if(!value) return value;
   try {
     return JSON.parse(value);
   } catch(err) {
@@ -126,7 +127,7 @@ async function checkLastActiveAccountFromTMe() {
         sessionStorage.get('xt_instance')
       ]);
 
-      if(accountNumber <= totalAccounts && accountNumber !== getCurrentAccount()) {
+      if(accountNumber && totalAccounts && accountNumber <= totalAccounts && accountNumber !== getCurrentAccount()) {
         changeAccount(accountNumber, false, true);
       }
     }
@@ -402,7 +403,7 @@ document.addEventListener('DOMContentLoaded', async() => {
   // with the passcode on or changing, no chat list is kept in the clear or shown (lib/bootSnapshot/common); without
   // Modes.snapshot, what an earlier start left goes. Snapshots are the production servers' alone: the test servers,
   // with their own accounts and passcode, leave them be
-  if(Modes.snapshot) settleBootSnapshotOnStart(readIsUsingPasscode);
+  if(Modes.snapshot) settleBootSnapshotOnStart(() => readIsUsingPasscode().then((isUsingPasscode) => isUsingPasscode ?? true));
   else if(!Modes.test) deleteLeftBootSnapshots();
   await checkLastActiveAccountFromTMe();
 
@@ -505,7 +506,8 @@ document.addEventListener('DOMContentLoaded', async() => {
   });
 
   /** won't fire if font is loaded too fast */
-  function fadeInWhenFontsReady(elem: HTMLElement, promise: Promise<any>) {
+  function fadeInWhenFontsReady(elem: HTMLElement | null, promise: Promise<any>) {
+    if(!elem) return;
     elem.style.opacity = '0';
 
     promise.then(() => {
@@ -611,7 +613,7 @@ document.addEventListener('DOMContentLoaded', async() => {
       // a page opened on a slot of its own to add an account goes back to the account it was added from
       back: accountNumber !== 1 ? async(host) => {
         await sessionStorage.set({should_animate_main: 1});
-        const previousAccount = getValidatedAccount(await sessionStorage.get('previous_account'));
+        const previousAccount = getValidatedAccount(await sessionStorage.get('previous_account') ?? 1);
         await sessionStorage.delete('previous_account');
         await host.leave();
         changeAccount(previousAccount);

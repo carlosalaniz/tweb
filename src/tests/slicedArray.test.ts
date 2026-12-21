@@ -62,7 +62,7 @@ describe('Inserting', () => {
     expect(slices.length).toEqual(length - 1);
   });
 
-  let returnedSlice: Slice<typeof arr[0]>;
+  let returnedSlice: Slice<typeof arr[0]> | undefined;
   test('Insert arrays with gap & join them', () => {
     slices[0].length = 0;
 
@@ -105,7 +105,7 @@ describe('Slicing', () => {
     values[i] = i + INCREMENTOR * i;
   }
   values.sort((a, b) => b - a);
-  const slice = sliced.insertSlice(values);
+  const slice = sliced.insertSlice(values)!;
   slice.setEnd(SliceEnd.Bottom);
 
   const addOffset = 40;
@@ -121,7 +121,7 @@ describe('Slicing', () => {
 
   describe('Positive addOffset', () => {
     test('From the start', () => {
-      const {slice} = sliced.sliceMe(0, addOffset, limit);
+      const {slice} = sliced.sliceMe(0, addOffset, limit)!;
       expect([...slice]).toEqual(values.slice(addOffset, addOffset + limit));
     });
 
@@ -129,7 +129,7 @@ describe('Slicing', () => {
       r((idx) => {
         const value = values[idx] || 1;
         idx += 1;
-        const {slice} = sliced.sliceMe(value, addOffset, limit);
+        const {slice} = sliced.sliceMe(value, addOffset, limit)!;
         expect([...slice]).toEqual(values.slice(idx + addOffset, idx + addOffset + limit));
       });
     });
@@ -137,10 +137,10 @@ describe('Slicing', () => {
 
   test('Add bottom end slice and slice from it', () => {
     const value = (VALUES_LENGTH + 1) * INCREMENTOR;
-    const slice = sliced.insertSlice([value]);
+    const slice = sliced.insertSlice([value])!;
     slice.setEnd(SliceEnd.Bottom);
 
-    const result = sliced.sliceMe(value, 0, limit);
+    const result = sliced.sliceMe(value, 0, limit)!;
 
     expect([...result.slice]).toEqual([]);
   });
@@ -149,42 +149,42 @@ describe('Slicing', () => {
 describe('offsetIdOffset', () => {
   const sliced = new SlicedArray<number>();
   const values = [5, 4, 3, 2, 1];
-  const slice = sliced.insertSlice(values);
+  const slice = sliced.insertSlice(values)!;
   slice.setEnd(SliceEnd.Both);
 
   describe('No addOffset', () => {
     test('Hit', () => {
-      const result = sliced.sliceMe(slice[1], 0, 2);
+      const result = sliced.sliceMe(slice[1], 0, 2)!;
       expect(result.offsetIdOffset).toEqual(2);
       expect([...result.slice]).toEqual(values.slice(2, 2 + 2));
     });
 
     test('Hit start', () => {
-      const result = sliced.sliceMe(slice[0], 0, 2);
+      const result = sliced.sliceMe(slice[0], 0, 2)!;
       expect(result.offsetIdOffset).toEqual(1);
       expect([...result.slice]).toEqual(values.slice(1, 1 + 2));
     });
 
     test('Hit end', () => {
-      const result = sliced.sliceMe(slice[sliced.length - 1], 0, 2);
+      const result = sliced.sliceMe(slice[sliced.length - 1], 0, 2)!;
       expect(result.offsetIdOffset).toEqual(slice.length);
       expect([...result.slice]).toEqual(values.slice(slice.length, slice.length + 2));
     });
 
     test('No hit', () => {
-      const result = sliced.sliceMe(slice[1] + 0.1, 0, 2);
+      const result = sliced.sliceMe(slice[1] + 0.1, 0, 2)!;
       expect(result.offsetIdOffset).toEqual(1);
       expect([...result.slice]).toEqual(values.slice(1, 1 + 2));
     });
 
     test('No hit start', () => {
-      const result = sliced.sliceMe(slice[0] + 0.1, 0, 2);
+      const result = sliced.sliceMe(slice[0] + 0.1, 0, 2)!;
       expect(result.offsetIdOffset).toEqual(0);
       expect([...result.slice]).toEqual(values.slice(0, 0 + 2));
     });
 
     test('No hit end', () => {
-      const result = sliced.sliceMe(slice[sliced.length - 1] - 0.1, 0, 2);
+      const result = sliced.sliceMe(slice[sliced.length - 1] - 0.1, 0, 2)!;
       expect(result.offsetIdOffset).toEqual(slice.length);
       expect([...result.slice]).toEqual(values.slice(slice.length, slice.length + 2));
     });
@@ -192,13 +192,13 @@ describe('offsetIdOffset', () => {
 
   describe('Positive addOffset', () => {
     test('Hit', () => {
-      const result = sliced.sliceMe(slice[1], 1, 2);
+      const result = sliced.sliceMe(slice[1], 1, 2)!;
       expect(result.offsetIdOffset).toEqual(2);
       expect([...result.slice]).toEqual(values.slice(3, 3 + 2));
     });
 
     test('No hit', () => {
-      const result = sliced.sliceMe(slice[1] + 0.1, 1, 2);
+      const result = sliced.sliceMe(slice[1] + 0.1, 1, 2)!;
       expect(result.offsetIdOffset).toEqual(1);
       expect([...result.slice]).toEqual(values.slice(2, 2 + 2));
     });
@@ -206,25 +206,25 @@ describe('offsetIdOffset', () => {
 
   describe('Negative addOffset', () => {
     test('Hit', () => {
-      const result = sliced.sliceMe(slice[1], -1, 2);
+      const result = sliced.sliceMe(slice[1], -1, 2)!;
       expect(result.offsetIdOffset).toEqual(2);
       expect([...result.slice]).toEqual(values.slice(1, 1 + 2));
     });
 
     test('Hit start', () => {
-      const result = sliced.sliceMe(slice[0], -1, 2);
+      const result = sliced.sliceMe(slice[0], -1, 2)!;
       expect(result.offsetIdOffset).toEqual(1);
       expect([...result.slice]).toEqual(values.slice(0, 0 + 2));
     });
 
     test('No hit', () => {
-      const result = sliced.sliceMe(slice[1] + 0.1, -1, 2);
+      const result = sliced.sliceMe(slice[1] + 0.1, -1, 2)!;
       expect(result.offsetIdOffset).toEqual(1);
       expect([...result.slice]).toEqual(values.slice(0, 0 + 2));
     });
 
     test('No hit start', () => {
-      const result = sliced.sliceMe(slice[0] + 0.1, -1, 2);
+      const result = sliced.sliceMe(slice[0] + 0.1, -1, 2)!;
       expect(result.offsetIdOffset).toEqual(0);
       expect([...result.slice]).toEqual(values.slice(0, 0 + 1));
     });

@@ -40,10 +40,10 @@ function isMemoryFailure(err: unknown) {
   return /\bno memory\b/i.test(message) || (err instanceof RangeError && /memory|allocat/i.test(message));
 }
 
-export type BrokenFile = {lineId: string, documentId: string};
+export type BrokenFile = {lineId: string, documentId?: string};
 
 /** A file that is there but does not unpack or load is deleted so the next session downloads it again; a failure for lack of memory deletes nothing. */
-export async function asModelError<T>(lineId: string, file: InstalledFile, run: () => Promise<T>, blame?: (err: unknown) => BrokenFile) {
+export async function asModelError<T>(lineId: string, file: InstalledFile, run: () => Promise<T>, blame?: (err: unknown) => BrokenFile | undefined) {
   try {
     return await run();
   } catch(err) {
@@ -62,12 +62,12 @@ export async function unpack(lineId: string) {
   return {file, bytes};
 }
 
-export type KeptHelper<T> = {documentId: string, promise: Promise<T>};
+export type KeptHelper<T> = {documentId: string | undefined, promise: Promise<T>};
 
 export async function getHelper<T>(
   lineId: string,
-  get: () => KeptHelper<T>,
-  set: (kept: KeptHelper<T>) => void,
+  get: () => KeptHelper<T> | undefined,
+  set: (kept: KeptHelper<T> | undefined) => void,
   load: () => Promise<T>
 ) {
   const documentId = await getServingDocument(lineId);

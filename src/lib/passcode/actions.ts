@@ -160,7 +160,11 @@ export function usePasscodeActions() {
     };
 
     // the key the wallet's records are sealed under, under both passcodes until the change is through: whichever way it ends, one of them opens it
-    return isWalletReleased() ? rewrapWalletStorageKey(() => EncryptionKeyStore.get(), encryptionKey, change) : change();
+    return isWalletReleased() ? rewrapWalletStorageKey(async() => {
+      const currentKey = await EncryptionKeyStore.get();
+      if(!currentKey) throw new Error('PASSCODE_DISABLED');
+      return currentKey;
+    }, encryptionKey, change) : change();
   }
 
   /**

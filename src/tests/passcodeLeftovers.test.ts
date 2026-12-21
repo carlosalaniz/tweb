@@ -5,8 +5,8 @@ import withTimeout from '@helpers/schedulers/withTimeout';
 import deferred from '@/tests/helpers/deferred';
 
 const tab = vi.hoisted(() => ({
-  storage: undefined as LocalStorage<any>,
-  beforeNextWrite: undefined as () => void
+  storage: undefined as LocalStorage<any> | undefined,
+  beforeNextWrite: undefined as (() => void) | undefined
 }));
 
 vi.mock('@helpers/context', async(importOriginal) => ({...(await importOriginal<object>()), IS_WORKER: true}));
@@ -41,7 +41,7 @@ const plainValues = () => Object.fromEntries(Object.entries(localStorage).map(([
 beforeAll(setUpFakeIndexedDB);
 
 async function start(stored: {plain?: Record<string, any>, encrypted?: Uint8Array}) {
-  const {LocalStorageController, LocalStorage, encryptedStore: encrypted} = await startWithPasscode(stored.plain, KEY);
+  const {LocalStorageController, LocalStorage, encryptedStore: encrypted} = await startWithPasscode(stored.plain ?? {}, KEY);
   tab.storage = new LocalStorage();
   if(stored.encrypted) {
     await encrypted.save('data', stored.encrypted);
@@ -121,7 +121,7 @@ describe('turning the passcode on', () => {
     }]
   ])('takes a slot as %s has filled it since the worker last wrote it', async(_, fill) => {
     const {storage, readEncrypted} = await start({plain: {account1: ACCOUNT}});
-    tab.storage.set({account2: BOB});
+    tab.storage!.set({account2: BOB});
     await fill();
 
     await storage.encryptEncryptable();

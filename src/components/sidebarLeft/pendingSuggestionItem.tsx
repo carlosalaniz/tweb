@@ -25,7 +25,7 @@ export const PendingSuggestion = (props: Parameters<typeof Row>[0] & {closable?:
           aria-label={I18n.format('Close', true)}
           onClick={(e) => {
             cancelEvent(e);
-            props.closable();
+            props.closable?.();
           }}
         />
       )}

@@ -22,7 +22,7 @@ export default class RtmpDescriptionElement {
   }
 
   public update(instance: RtmpCallInstance) {
-    let key: LangPackKey, args: FormatterArguments;
+    let key: LangPackKey, args: FormatterArguments | undefined;
     if(instance.state !== RTMP_STATE.PLAYING) {
       key = 'VoiceChat.Status.Connecting';
     } else {

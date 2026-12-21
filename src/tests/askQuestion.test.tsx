@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
   safeWindowOpen: vi.fn(),
   setInnerPeer: vi.fn(),
-  selectPeriod: undefined as (days: number) => void
+  selectPeriod: undefined as ((days: number) => void) | undefined
 }));
 
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
@@ -127,12 +127,12 @@ describe('inactivity period row', () => {
       <InactivityPeriodRow title="DeleteAccountIfAwayFor2" options={ACCOUNT_TTL_OPTIONS} days={signal} save={save} reload={vi.fn()} />
     ), container);
 
-    expect(container.querySelector('.row-title').textContent).toBe('DeleteAccountIfAwayFor2');
+    expect(container.querySelector('.row-title')!.textContent).toBe('DeleteAccountIfAwayFor2');
     expect(container.querySelector('.inline-select')).toBeNull();
 
     signal[1](730);
     await flush();
-    expect(container.querySelector('.inline-select').getAttribute('data-value')).toBe('720');
+    expect(container.querySelector('.inline-select')!.getAttribute('data-value')).toBe('720');
     expect(save).not.toHaveBeenCalled();
 
     dispose();
@@ -151,8 +151,8 @@ describe('inactivity period row', () => {
     ), container);
     const shown = () => container.querySelector('.inline-select')?.getAttribute('data-value');
 
-    mocks.selectPeriod(30);
-    mocks.selectPeriod(90);
+    mocks.selectPeriod!(30);
+    mocks.selectPeriod!(90);
     return {answers, save, reload, shown, dispose};
   };
 
@@ -266,7 +266,7 @@ describe('a setting shown before the server takes it', () => {
   it('leaves it to a save sent while the manager was asked', async() => {
     const rejects: (() => void)[] = [];
     const revert = vi.fn();
-    let answer: (value: boolean) => void;
+    let answer!: (value: boolean) => void;
     const reload = vi.fn(() => new Promise<boolean>((resolve) => answer = resolve));
     const save = createOptimisticSave((_enabled: boolean) => new Promise((_, reject) => rejects.push(() => reject(new Error()))), revert, reload);
 

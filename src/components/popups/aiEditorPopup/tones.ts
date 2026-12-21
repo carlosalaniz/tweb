@@ -15,14 +15,14 @@ export type AiEditorTones = {
   setList: SetStoreFunction<AiComposeTone[]>,
   state: Accessor<AiEditorTonesState>,
   /** the tone the chat's kept style names, once found */
-  keptTone: Accessor<AiComposeTone>,
+  keptTone: Accessor<AiComposeTone | undefined>,
   /** shown for the chat only: neither one of the account's saved tones nor theirs to manage */
   isOutOfList: (tone: AiComposeTone) => boolean,
   /**
    * The kept style's own input for a request naming its tone, in any tab: another's tone is in no list the worker has
    * (AiTonesManager looks a key up in the account's list only)
    */
-  inputOf: (key: string) => InputAiComposeTone
+  inputOf: (key: string) => InputAiComposeTone | undefined
 };
 
 /**
@@ -43,7 +43,7 @@ function loadAiEditorTones(
   const [keptTone, setKeptTone] = createSignal<AiComposeTone>();
   const [outOfList, setOutOfList] = createSignal<AiComposeTone>();
   const take = (tones: AiComposeTone[], tone?: AiComposeTone, isOutOfList?: boolean) => batch(() => {
-    setList(isOutOfList ? [...tones, tone] : tones);
+    setList(isOutOfList && tone ? [...tones, tone] : tones);
     // * the list's own: a choice is told by identity
     const listed = tone && findAiComposeToneByKey(list, getAiComposeToneKey(tone));
     setKeptTone(() => listed);
@@ -54,7 +54,7 @@ function loadAiEditorTones(
   const takeList = (tones: AiComposeTone[]) => {
     const found = findAiComposeToneByKey(tones, kept?.toneNameOrId);
     if(found || !kept?.tone) return take(tones, found);
-    managers.getToneOfInput(kept.tone).catch((): AiComposeTone => undefined).then((tone) => {
+    managers.getToneOfInput(kept.tone).catch((): AiComposeTone | undefined => undefined).then((tone) => {
       take(tones, tone, !!tone && !findAiComposeToneByKey(tones, getAiComposeToneKey(tone)));
     });
   };
@@ -68,7 +68,7 @@ function loadAiEditorTones(
     state,
     keptTone,
     isOutOfList: (tone) => !!tone && tone === outOfList(),
-    inputOf: (key) => key && key === kept?.toneNameOrId ? kept.tone : undefined
+    inputOf: (key) => kept && key && key === kept.toneNameOrId ? kept.tone : undefined
   };
 }
 
@@ -79,9 +79,9 @@ function loadAiEditorTones(
  */
 export function useKeptToneChoice(
   tones: AiEditorTones,
-  kept: AiSendStyle,
-  chosen: Accessor<AiComposeTone>,
-  choose: (tone: AiComposeTone) => void
+  kept: AiSendStyle | undefined,
+  chosen: Accessor<AiComposeTone | undefined>,
+  choose: (tone: AiComposeTone | undefined) => void
 ) {
   const [waits, setWaits] = createSignal(namesTone(kept));
   createComputed(() => {
@@ -90,13 +90,19 @@ export function useKeptToneChoice(
     if(tones.state() === 'ready') choose(tones.keptTone());
   });
 
-  const key = createMemo(() => chosen() ? getAiComposeToneKey(chosen()) : waits() ? kept.toneNameOrId : undefined);
+  const key = createMemo(() => {
+    const tone = chosen();
+    return tone ? getAiComposeToneKey(tone) : waits() ? kept?.toneNameOrId : undefined;
+  });
   return {
-    request: (): Pick<ComposeMessageWithAiArgs, 'toneNameOrId' | 'tone'> => ({
-      toneNameOrId: key(),
-      // * one named by its link alone has no key until found: asked for by its input meanwhile, not left out
-      tone: key() ? tones.inputOf(key()) : waits() ? kept.tone : undefined
-    }),
+    request: (): Pick<ComposeMessageWithAiArgs, 'toneNameOrId' | 'tone'> => {
+      const toneKey = key();
+      return {
+        toneNameOrId: toneKey,
+        // * one named by its link alone has no key until found: asked for by its input meanwhile, not left out
+        tone: toneKey ? tones.inputOf(toneKey) : waits() ? kept?.tone : undefined
+      };
+    },
     cancel: () => setWaits(false)
   };
 }

@@ -78,8 +78,8 @@ function showConferenceInPlaceOf(instance: CallInstance) {
   }
 
   const listenerSetter = new ListenerSetter();
-  let shown: GroupCallInstance;
-  const show = (conference: GroupCallInstance | undefined) => {
+  let shown: GroupCallInstance | undefined;
+  const show = (conference: GroupCallInstance | null | undefined) => {
     if(conference && conference !== shown && !conference.isClosing) {
       shown = conference;
       hotReloadGuard.showOngoingCall?.(conference);
@@ -137,11 +137,11 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
   let movablePanel: MovablePanel;
   let controlsHover: ControlsHover;
 
-  let gradientRenderers: Record<GradientStateKey, ChatBackgroundGradientRenderer>;
+  let gradientRenderers: Record<GradientStateKey, ChatBackgroundGradientRenderer> | undefined;
   let gradientCanvases: Record<GradientStateKey, HTMLCanvasElement>;
   let gradientCancels: Partial<Record<GradientStateKey, () => void>> = {};
   let gradientState: GradientStateKey = 'connecting';
-  let gradientHideTimeout: number;
+  let gradientHideTimeout: number | undefined;
 
   const videoContainers: {
     input?: HTMLElement,
@@ -227,6 +227,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       const isSmall = container.classList.contains('small');
       if(isSmall) {
         const video = container.querySelector('video');
+        if(!video) return;
         const popupWidth = movablePanel.state;
         const MAX_WIDTH_PX = 240;
         const MAX_HEIGHT_PX = 240;
@@ -263,8 +264,10 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
 
       const big = Object.values(videoContainers).find((container) => !container.classList.contains('small'));
-      big.classList.add('small');
-      big.style.cssText = container.style.cssText;
+      if(big) {
+        big.classList.add('small');
+        big.style.cssText = container.style.cssText;
+      }
       container.classList.remove('small');
       container.style.cssText = '';
 
@@ -281,6 +284,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
   function Inner() {
     const context = useContext(PopupContext);
+    if(!context) throw new Error('PopupContext is required');
     const middleware = untrack(() => context.middlewareHelper).get();
     const listenerSetter = new ListenerSetter();
 
@@ -325,6 +329,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       return name;
     };
     const requestFingerprint = () => {
+      if(!callInstance) return;
       fingerprintRequested = true;
       const onEmojis = (emojis: readonly string[]) => {
         if(gradientRenderers) {
@@ -423,7 +428,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
     };
 
-    if(!inviteInstance) {
+    if(callInstance) {
       const btnSettings = ButtonIcon('settings_filled');
       attachClickEvent(btnSettings, () => {
         showCallSettingsPopup({mode: 'p2p', instance: callInstance});
@@ -439,7 +444,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
     }
 
-    let partyStates: HTMLElement;
+    let partyStates: HTMLElement | undefined;
     let weakNetworkNotice: CallNotice;
     let mutedNotice: CallNotice;
     let lowBatteryNotice: CallNotice;
@@ -496,6 +501,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
     const [addPeopleBusy, setAddPeopleBusy] = createSignal(false);
     const onAddPeopleClick = () => {
+      if(!callInstance) return;
       setAddPeopleBusy(true);
       runControlAction(() => addPeopleToCall(callInstance), 'Error.AnError', () => setAddPeopleBusy(false));
     };
@@ -508,8 +514,8 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       });
     }
 
-    let firstButtonsRow: HTMLElement;
-    if(!inviteInstance) {
+    let firstButtonsRow: HTMLElement | undefined;
+    if(callInstance) {
       microphoneIcon = new GroupCallMicrophoneIconMini(true, true, 36);
 
       firstButtonsRow = (
@@ -565,9 +571,9 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
           icon="endcall_filled"
           color="red"
           onClick={() => runControlAction(
-            () => inviteInstance ?
-              inviteInstance.hangUp() :
-              callInstance.hangUp('phoneCallDiscardReasonHangup'),
+            () => instance instanceof ConferenceInviteInstance ?
+              instance.hangUp() :
+              instance.hangUp('phoneCallDiscardReasonHangup'),
             'Error.AnError'
           )}
         />
@@ -584,7 +590,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     ) as HTMLElement;
 
     const updateSignal = () => {
-      if(callInstance.isClosing) {
+      if(!callInstance || callInstance.isClosing) {
         return;
       }
 
@@ -610,7 +616,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         return;
       }
 
-      if(inviteInstance) {
+      if(!callInstance) {
         const isPending = connectionState === CALL_STATE.PENDING;
         setDeclineLabel(isPending ? 'Call.Decline' : 'Call.End');
         setCanAccept(isPending);
@@ -717,7 +723,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
     if(inviteInstance) {
       listenerSetter.add(inviteInstance)('state', updateInstance);
-    } else {
+    } else if(callInstance) {
       listenerSetter.add(callInstance)('state', updateInstance);
       listenerSetter.add(callInstance)('mediaState', updateInstance);
       listenerSetter.add(callInstance)('signalBars', updateSignal);
@@ -733,7 +739,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         movableOptions: {
           minWidth: MIN_WIDTH,
           minHeight: MIN_HEIGHT,
-          element: context.element,
+          element: context.element!,
           verifyTouchTarget: (e) => {
             const target = e.target;
             if(findUpClassName(target, 'call-button') ||

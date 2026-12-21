@@ -22,7 +22,7 @@ export async function loadWholeTopicList(storage: ForumTestClient['managers']['d
 
     const nextIndex = dialogs.reduce((prev, dialog) => {
       const index = storage.getDialogIndex(dialog, storage.getDialogIndexKeyByFilterId(filterId));
-      return index < prev ? index : prev;
+      return index !== undefined && index < prev ? index : prev;
     }, offsetIndex || Infinity);
     if(nextIndex === offsetIndex || nextIndex === Infinity) break;
     offsetIndex = nextIndex;

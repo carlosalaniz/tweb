@@ -23,13 +23,13 @@ describe('a hold that starts a selection', () => {
     document.body.append(root);
     const selection = new AppSelection({
       managers: {} as any,
-      getElementFromTarget: () => undefined,
+      getElementFromTarget: () => undefined as unknown as HTMLElement,
       targetLookupClassName: 'bubble',
       lookupBetweenParentClassName: 'bubbles-inner',
       lookupBetweenElementsQuery: '.bubble'
     });
     selection.attachListeners(root, new ListenerSetter());
-    release = selection.holdOn(target);
+    release = selection.holdOn(target)!;
     expect(release).toBeTypeOf('function');
     expect(document.body.classList.contains('no-select')).toBe(true);
   });

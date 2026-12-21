@@ -55,7 +55,7 @@ export const snap = (value: number) => {
 };
 export const snapBox = (box: Box): Box => ({left: snap(box.left), top: snap(box.top), right: snap(box.right), bottom: snap(box.bottom)});
 
-export function isVisible(element: Element) {
+export function isVisible(element: Element | null | undefined) {
   return !!element?.isConnected && element.getClientRects().length > 0;
 }
 
@@ -133,7 +133,7 @@ export function startOnNextFrame(animations: Animation[]) {
       // * one cancelled before this frame (the change finished at once: a window change, the safety timeout of a hidden
       // * tab) has no start time either, and given one it would run again - and hold its last frame for good
       if(animation.playState === 'idle') continue;
-      if(animation.startTime === null && time !== null) {
+      if(animation.startTime === null && time !== null && time !== undefined) {
         animation.startTime = time;
       }
     }
@@ -170,7 +170,7 @@ export function toDropShadow(boxShadow: string) {
   return boxShadow.split(/,(?![^(]*\))/).map((shadow) => {
     const color = shadow.match(/[a-z-]+\([^)]*\)|#[\da-f]+/i)?.[0];
     const lengths = color && shadow.replace(color, '').match(/-?[\d.]+px/g);
-    return lengths?.length >= 2 && !shadow.includes('inset') ?
+    return lengths && lengths.length >= 2 && !shadow.includes('inset') ?
       `drop-shadow(${lengths[0]} ${lengths[1]} ${(parseFloat(lengths[2]) || 0) / 2}px ${color})` :
       '';
   }).join(' ');
@@ -231,7 +231,10 @@ export function createShapeParts(background: BubbleBackground, tail?: HTMLElemen
   setShapeRadii(corners, background.radii);
   shape.append(...[...bands, ...corners].map(({across}) => across));
   const tailAxes = tail && createAxes(tail);
-  root.append(...[shape, tailAxes?.across].filter(Boolean));
+  root.append(shape);
+  if(tailAxes) {
+    root.append(tailAxes.across);
+  }
   return {background: root, bands, corners, tail: tailAxes};
 }
 
@@ -291,7 +294,7 @@ export function getShapeTracks(tracks: Tracks, parts: ShapeParts, from: ShapePla
 
 function getTail(content: HTMLElement) {
   const tail = content.querySelector<HTMLElement>('.bubble-tail');
-  return isVisible(tail) ? tail : undefined;
+  return tail && isVisible(tail) ? tail : undefined;
 }
 
 function getOffset(tailRect: DOMRect, contentRect: DOMRect): TailOffset {
@@ -308,7 +311,7 @@ export function getTailOffset(content: HTMLElement, contentRect: DOMRect) {
   return tail && getOffset(tail.getBoundingClientRect(), contentRect);
 }
 
-export function copyTail(content: HTMLElement, contentRect: DOMRect): {offset: TailOffset, element: HTMLElement} {
+export function copyTail(content: HTMLElement, contentRect: DOMRect): {offset: TailOffset, element: HTMLElement} | undefined {
   const tail = getTail(content);
   if(!tail) {
     return;

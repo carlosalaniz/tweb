@@ -107,8 +107,9 @@ describe('an updateDeleteMessages that names messages of several chats', () => {
 
     const histories = new Map<PeerId, number[]>();
     const historyOf = (peerId: PeerId) => {
-      if(!histories.has(peerId)) histories.set(peerId, []);
-      return histories.get(peerId);
+      let history = histories.get(peerId);
+      if(!history) histories.set(peerId, history = []);
+      return history;
     };
     vi.spyOn(manager, 'getHistoryStorage').mockImplementation((peerId: PeerId) => {
       return {history: {delete: (mid: number) => indexOfAndSplice(historyOf(peerId), mid)}} as any;
@@ -242,7 +243,7 @@ describe('deleting failed and local changelog messages', () => {
   describe('deleting the changelog put into the service chat', () => {
     function setupChangelog() {
       const idsManager = new AppMessagesIdsManager();
-      const mid = idsManager.generateTempMessageId(10, undefined);
+      const mid = idsManager.generateTempMessageId(10, undefined as any);
       const message = {
         _: 'message',
         id: mid,
@@ -342,7 +343,7 @@ describe('deleted messages that are not loaded here', () => {
     vi.spyOn(manager as any, 'forgetAnchoredEphemeralsAtMids').mockImplementation(() => {});
     vi.spyOn(manager as any, 'invalidateRichMessage').mockImplementation(() => {});
     vi.spyOn(manager as any, 'fixDialogUnreadMentionsIfNoMessage').mockImplementation(() => {});
-    const reloadConversation = vi.spyOn(manager, 'reloadConversation').mockReturnValue(undefined);
+    const reloadConversation = vi.spyOn(manager, 'reloadConversation').mockReturnValue(undefined as any);
     const storage = (manager as any).createMessageStorage(peerId, 'history');
     const deleteUnknown = (ids: number[]) => (manager as any).handleDeletedMessages(peerId, storage, ids.map(mid));
 

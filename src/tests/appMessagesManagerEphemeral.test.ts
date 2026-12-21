@@ -90,7 +90,7 @@ function makeManager() {
       getOutputPeer: (peerId: PeerId) => peerId.isUser() ?
         {_: 'peerUser', user_id: peerId.toUserId()} :
         {_: 'peerChannel', channel_id: peerId.toChatId()},
-      getPeerMigratedTo: (): PeerId => undefined,
+      getPeerMigratedTo: (): PeerId | undefined => undefined,
       getPeerUsername: () => 'helperbot',
       getInputPeerById: () => ({
         _: 'inputPeerChannel',
@@ -171,7 +171,7 @@ function makeManager() {
       return message;
     },
     setMessageToStorage: (storage: MessagesStorage, message: Message.message) => {
-      storage.set(message.mid, message);
+      storage.set(message.mid!, message);
     },
     deleteMessageFromStorage: (storage: MessagesStorage, mid: number) => storage.delete(mid),
     handleEditedMessage: vi.fn(),
@@ -498,7 +498,7 @@ describe('AppMessagesManager ephemeral messages', () => {
       ephemeral_id: 50,
       ephemeral_receiver_id: BOT_ID
     };
-    storage.set(outgoing.mid, outgoing);
+    storage.set(outgoing.mid!, outgoing);
     await manager.sendText({
       peerId: PEER_ID,
       replyToMsgId: outgoing.mid,
@@ -606,7 +606,7 @@ describe('AppMessagesManager ephemeral messages', () => {
 
     const errorEvent = dispatchEvent.mock.calls.find(([event]) => event === 'ephemeral_send_error');
     expect(errorEvent).toBeTruthy();
-    await manager.retryEphemeralMessage(errorEvent[1].retryId);
+    await manager.retryEphemeralMessage(errorEvent![1].retryId);
 
     expect(invokeApi).toHaveBeenCalledTimes(2);
     expect(invokeApi).toHaveBeenNthCalledWith(1, 'ephemeral.sendMessage', expect.objectContaining({
@@ -635,7 +635,7 @@ describe('AppMessagesManager ephemeral messages', () => {
       options
     });
     const errorEvent = dispatchEvent.mock.calls.find(([event]) => event === 'ephemeral_send_error');
-    await manager.retryEphemeralMessage(errorEvent[1].retryId);
+    await manager.retryEphemeralMessage(errorEvent![1].retryId);
 
     expect(sendFile).toHaveBeenCalledWith(options);
     expect(manager.pendingEphemeralRetries.size).toBe(0);
@@ -697,7 +697,7 @@ describe('AppMessagesManager ephemeral messages', () => {
 
     await manager.sendContact({
       peerId: PEER_ID,
-      replyToMsgId: baseHistory.replyMarkup.mid,
+      replyToMsgId: baseHistory.replyMarkup!.mid,
       contactPeerId: SELF_ID.toPeerId(false)
     }).catch(noop);
 
@@ -936,7 +936,7 @@ describe('AppMessagesManager ephemeral messages', () => {
       invokeApiWithReference: ({callback}: {callback: () => Promise<unknown>}) => callback()
     };
     manager.setTyping = vi.fn();
-    let placeholder: Message.message;
+    let placeholder!: Message.message;
     manager.beforeMessageSending = (message: Message.message, options: {
       noOutgoingMessage?: boolean,
       keepOutOfDialog?: boolean
@@ -944,7 +944,7 @@ describe('AppMessagesManager ephemeral messages', () => {
       expect(options.noOutgoingMessage).toBe(false);
       expect(options.keepOutOfDialog).toBe(true);
       placeholder = message;
-      message.send();
+      message.send!();
     };
     manager.onMessagesSendError = onMessagesSendError;
     const cancelPendingMessage = vi.fn();
@@ -1383,7 +1383,7 @@ describe('AppMessagesManager ephemeral messages', () => {
       peer: {_: 'peerChannel', channel_id: CHAT_ID},
       ids: [50]
     });
-    expect(threadHistories.get(42).replyMarkup).toBeUndefined();
+    expect(threadHistories.get(42)!.replyMarkup).toBeUndefined();
     expect(baseHistory.replyMarkup).toBeUndefined();
     expect(dispatchEvent).toHaveBeenCalledWith('history_reply_markup', {peerId: PEER_ID});
   });
@@ -1452,7 +1452,7 @@ describe('AppMessagesManager ephemeral messages', () => {
         message.peerId = PEER_ID;
         message.mid = manager.appMessagesIdsManager.generateMessageId(message.id, CHAT_ID);
         message.storageKey = storage.key;
-        storage.set(message.mid, message);
+        storage.set(message.mid!, message);
         return message;
       };
       return harness;
@@ -1476,11 +1476,11 @@ describe('AppMessagesManager ephemeral messages', () => {
       expect(manager.getEphemeralMessage(PEER_ID, 3)).toBeUndefined();
       const [stored] = [...welcome.values()] as Message.message[];
       expect(stored.pFlags.welcome_template).toBe(true);
-      expect(getServerMessageId(stored.mid)).toBe(3);
+      expect(getServerMessageId(stored.mid!)).toBe(3);
       expect(dispatchEvent).toHaveBeenCalledWith('welcome_message_new', stored);
 
       manager.onUpdateEditEphemeralMessage({_: 'updateEditEphemeralMessage', message: template(3, {message: 'hello'})});
-      expect((welcome.get(stored.mid) as Message.message).message).toBe('hello');
+      expect((welcome.get(stored.mid!) as Message.message).message).toBe('hello');
       expect(dispatchEvent).toHaveBeenCalledWith('message_edit', expect.objectContaining({
         storageKey: `${PEER_ID}_welcome`
       }));
@@ -1509,7 +1509,7 @@ describe('AppMessagesManager ephemeral messages', () => {
         message: 'Welcome aboard',
         receiver_id: {_: 'inputUserEmpty'}
       }));
-      expect(invokeApi.mock.calls.find(([method]) => method === 'ephemeral.sendMessage')[1].reply_to).toBeUndefined();
+      expect(invokeApi.mock.calls.find(([method]) => method === 'ephemeral.sendMessage')![1].reply_to).toBeUndefined();
 
       manager.onUpdateNewEphemeralMessage({_: 'updateNewEphemeralMessage', message: template(9)});
       const [message] = [...manager.getWelcomeMessagesStorage(PEER_ID).values()] as Message.message[];
@@ -1584,7 +1584,7 @@ describe('AppMessagesManager ephemeral messages', () => {
       const richMessage = {input, output: {_: 'richMessage', pFlags: {}, blocks: input.blocks, photos: [], documents: []}} as any;
 
       await manager.sendText({peerId: PEER_ID, text: 'Welcome aboard', ephemeral: true, welcome: true, richMessage});
-      const sent = invokeApi.mock.calls.find(([method]) => method === 'ephemeral.sendMessage')[1];
+      const sent = invokeApi.mock.calls.find(([method]) => method === 'ephemeral.sendMessage')![1];
       expect(sent).toMatchObject({welcome: true, message: '', rich_message: input});
       expect(sent.entities).toBeUndefined();
       expect(sent.media).toBeUndefined();
@@ -1594,7 +1594,7 @@ describe('AppMessagesManager ephemeral messages', () => {
       invokeApi.mockClear();
 
       await manager.editMessage(message, 'Welcome aboard', {richMessage});
-      const edited = invokeApi.mock.calls.find(([method]) => method === 'ephemeral.editMessage')[1];
+      const edited = invokeApi.mock.calls.find(([method]) => method === 'ephemeral.editMessage')![1];
       expect(edited).toMatchObject({welcome: true, id: 9, rich_message: input});
       expect(edited.message).toBeUndefined();
       expect(edited.entities).toBeUndefined();

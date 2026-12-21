@@ -135,16 +135,16 @@ async function enterBubble(page: Page, source: {fixture?: string, html?: string}
     const host = bubble.querySelector<HTMLElement>('.widget-shadow');
     const atEntry = {
       height: attachment.offsetHeight,
-      nodes: host?.shadowRoot.querySelectorAll('body *').length ?? 0,
+      nodes: host?.shadowRoot?.querySelectorAll('body *').length ?? 0,
       waiting: !!bubble.querySelector('[aria-busy="true"]'),
       width: host?.offsetWidth ?? 0,
       staged: container.querySelectorAll('[aria-hidden="true"] .widget-shadow').length,
-      text: host?.shadowRoot.querySelector('#out')?.textContent ?? ''
+      text: host?.shadowRoot?.querySelector('#out')?.textContent ?? ''
     };
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const later = {height: attachment.offsetHeight, width: host?.offsetWidth ?? 0};
-    const laterText = host?.shadowRoot.querySelector('#out')?.textContent ?? '';
-    const color = (id: string) => { const el = host?.shadowRoot.querySelector(id); return el ? getComputedStyle(el).color : ''; };
+    const laterText = host?.shadowRoot?.querySelector('#out')?.textContent ?? '';
+    const color = (id: string) => { const el = host?.shadowRoot?.querySelector(id); return el ? getComputedStyle(el).color : ''; };
     const colors = {p: color('#p'), own: color('#own')};
     dispose();
     container.remove();
@@ -227,7 +227,7 @@ async function runWidget(page: Page, html: string, count: number, position = 'le
 const widgetLogs = (page: Page) => page.evaluate(() => [...(window as any).__e2eLogs] as string[]);
 
 const centreOf = (page: Page, selector: string) => page.evaluate((selector) => {
-  const r = document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector(selector).getBoundingClientRect();
+  const r = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.querySelector(selector)!.getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2};
 }, selector);
 
@@ -333,6 +333,7 @@ test('a preview takes no input in the renderer\'s frame either', async({page}) =
   await expect.poll(async() => Object.values(await logs()).flat().length, FIRST_DRAW).toBe(2);
   for(const kind of ['preview', 'message']) {
     const box = await page.locator(`#e2e-frame-${kind} iframe`).boundingBox();
+    if(!box) throw new Error('missing frame box');
     await page.mouse.click(box.x + box.width / 2, box.y + 30);
   }
   await expect.poll(async() => (await logs()).message).toEqual(['ready', 'clicked']);
@@ -407,8 +408,8 @@ test('draws a canvas from another one drawn in the same task, whatever was drawn
     console.log('drawn');
   </script>`, 1);
   const pixel = (id: string, at: number) => page.evaluate(({id, at}) => {
-    const canvas = document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector<HTMLCanvasElement>('#' + id);
-    return [...canvas.getContext('2d').getImageData(at, at, 1, 1).data];
+    const canvas = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.querySelector<HTMLCanvasElement>('#' + id)!;
+    return [...canvas.getContext('2d')!.getImageData(at, at, 1, 1).data];
   }, {id, at});
   await expect.poll(() => pixel('c', 20)).toEqual([255, 0, 0, 255]);
   await expect.poll(() => pixel('q', 10)).toEqual([0, 255, 0, 255]);
@@ -443,7 +444,7 @@ test(':active applies while the widget is pressed, in every engine', async({page
   await runWidget(page, `<style>#b{width:80px;height:40px;background:#ccc}#b:active{background:#f00}</style><div id="b"></div>
     <script>console.log('ready')</script>`, 1);
   const button = await centreOf(page, '#b');
-  const colour = () => page.evaluate(() => getComputedStyle(document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector('#b')).backgroundColor);
+  const colour = () => page.evaluate(() => getComputedStyle(document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.querySelector('#b')!).backgroundColor);
   await page.mouse.move(button.x, button.y);
   await page.mouse.down();
   await expect.poll(colour).toBe('rgb(255, 0, 0)');
@@ -451,10 +452,11 @@ test(':active applies while the widget is pressed, in every engine', async({page
   await expect.poll(colour).toBe('rgb(204, 204, 204)');
 });
 
-const readConformance = (page: Page) => page.locator(SHADOW).first().evaluate((host) => JSON.parse(host.shadowRoot.querySelector('[data-conformance]')?.getAttribute('data-conformance') || 'null'));
+const readConformance = (page: Page) => page.locator(SHADOW).first().evaluate((host) => JSON.parse(host.shadowRoot?.querySelector('[data-conformance]')?.getAttribute('data-conformance') || 'null'));
 
 async function clickTarget(page: Page, name: string) {
   const box = await page.locator(SHADOW).first().boundingBox();
+  if(!box) throw new Error('missing widget bounding box');
   const [x, y, w, h] = (await readConformance(page)).targets[name];
   await page.mouse.click(box.x + x + w / 2, box.y + y + h / 2);
 }
@@ -468,6 +470,7 @@ async function openGestures(page: Page, part: 'a' | 'b') {
   const read = () => readConformance(page);
   await expect.poll(async() => (await read())?.status, FIRST_DRAW).toBe('awaiting');
   const box = await page.locator(SHADOW).first().boundingBox();
+  if(!box) throw new Error('missing widget bounding box');
   const {targets} = await read();
   const at = (name: string, dx = 0) => {
     const [x, y, w, h] = targets[name];
@@ -475,7 +478,7 @@ async function openGestures(page: Page, part: 'a' | 'b') {
   };
   await page.evaluate(() => {
     const seen: string[] = (window as any).__pastWidget = [];
-    const block = document.querySelector('section[data-story-id]');
+    const block = document.querySelector('section[data-story-id]')!;
     for(const type of ['dblclick', 'contextmenu']) block.addEventListener(type, (e) => seen.push(type + (e.defaultPrevented ? ' prevented' : '')));
   });
   const checks = async() => ((await read())?.checks || []).map((check: string[]) => check[0] + ' ' + check[2]);
@@ -526,7 +529,7 @@ test('a vertical pan stays the page\'s over touch-action: none, also in a style 
   await open(page, 'conformance/auto/23-gestures-b');
   await expect.poll(async() => (await readConformance(page))?.status, FIRST_DRAW).toBe('awaiting');
   const styles = await page.locator(SHADOW).first().evaluate((host) => ['vnone', 'vpanx', 'pad'].map((id) => {
-    const cs = getComputedStyle(host.shadowRoot.getElementById(id));
+    const cs = getComputedStyle(host.shadowRoot!.getElementById(id)!);
     return `${id}: ${cs.touchAction} (${cs.getPropertyValue('--tw-touch-action').trim()})`;
   }));
   expect(styles).toEqual(['vnone: pan-y (none)', 'vpanx: pan-x pan-y (pan-x)', 'pad: pan-y (none)']);
@@ -618,7 +621,7 @@ test('hit-tests its own elements where they are out of the viewport', async({pag
     let out = '';
     for(let i = 0; i < 100 && !out; i++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
-      out = block.querySelector('.widget-shadow')?.shadowRoot.querySelector('#out')?.textContent ?? '';
+      out = block.querySelector('.widget-shadow')?.shadowRoot?.querySelector('#out')?.textContent ?? '';
     }
     dispose();
     scroller.remove();
@@ -741,11 +744,11 @@ test('the paint count follows the shadow root\'s press marker and what a widget 
       const target = await (await page.waitForFunction(() => {
         const host = Array.from(document.querySelectorAll('.widget-shadow')).find((el) => el.shadowRoot?.getElementById('t'));
         if(!host) return null;
-        host.parentElement.style.cssText = 'position: fixed; left: 0; top: 0; width: 300px; z-index: 2147483647; background: #fff';
-        const r = host.shadowRoot.getElementById('t').getBoundingClientRect();
+        host.parentElement!.style.cssText = 'position: fixed; left: 0; top: 0; width: 300px; z-index: 2147483647; background: #fff';
+        const r = host.shadowRoot!.getElementById('t')!.getBoundingClientRect();
         return r.height ? {x: r.x + r.width / 2, y: r.y + r.height / 2} : null;
       })).jsonValue();
-      await page.mouse.move(target.x, target.y);
+      await page.mouse.move(target!.x, target!.y);
       await page.mouse.down();
       await page.waitForTimeout(600);
       await page.mouse.up();
@@ -823,11 +826,11 @@ test('the paint count follows a press let go outside the widget', async({page}) 
   const target = await (await page.waitForFunction(() => {
     const host = Array.from(document.querySelectorAll('.widget-shadow')).find((el) => el.shadowRoot?.getElementById('t'));
     if(!host) return null;
-    host.parentElement.style.cssText = 'position: fixed; left: 0; top: 0; width: 300px; z-index: 2147483647; background: #fff';
-    const r = host.shadowRoot.getElementById('t').getBoundingClientRect();
+    host.parentElement!.style.cssText = 'position: fixed; left: 0; top: 0; width: 300px; z-index: 2147483647; background: #fff';
+    const r = host.shadowRoot!.getElementById('t')!.getBoundingClientRect();
     return r.height ? {x: r.x + r.width / 2, y: r.y + r.height / 2} : null;
   })).jsonValue();
-  await page.mouse.move(target.x, target.y);
+  await page.mouse.move(target!.x, target!.y);
   await page.mouse.down();
   await page.waitForTimeout(400);
   await page.mouse.move(700, 500, {steps: 5});
@@ -978,7 +981,7 @@ test('markup that runs a hand-made renderer out of memory or time is laid out at
   await page.evaluate(async() => (await window.widgetSandbox()).open('attacks/render-var-expansion'));
   const sizes = await widget('var-expansion').locator('#fallback').evaluate((fallback) => [
     getComputedStyle(fallback).width,
-    getComputedStyle(fallback.parentElement.querySelector('#unset')).marginLeft
+    getComputedStyle(fallback.parentElement!.querySelector('#unset')!).marginLeft
   ]);
   expect(sizes).toEqual(['120px', '0px']);
   const reason = await page.evaluate(async() => {
@@ -1014,7 +1017,7 @@ test('a document nested up to the depth cap runs: built by its script, moved, re
   expect(logs).toEqual(['built deep', 'moved deep', 'removed', 'parsed 62 parsed']);
   expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();
   await expect.poll(() => page.evaluate(() => {
-    const root = document.querySelector('#e2e-widget .widget-shadow').shadowRoot;
+    const root = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     while(walker.nextNode() && walker.currentNode.nodeValue !== 'parsed');
     let divs = 0;
@@ -1109,7 +1112,7 @@ test('an inline value the page does not take leaves its property unset, as one t
   await runWidget(page, `<div id="d" style="width:20px;height:20px;background-image:url(${pngHeader(1, 1)})"></div>` +
     '<script>setTimeout(function() { document.getElementById("d").style.backgroundImage = "invalid"; console.log("done"); }, 50);</script>', 1);
   await expect.poll(() => page.locator('#e2e-widget .widget-shadow').evaluate((host) =>
-    getComputedStyle(host.shadowRoot.getElementById('d')).backgroundImage)).toBe('none');
+    getComputedStyle(host.shadowRoot!.getElementById('d')!).backgroundImage)).toBe('none');
 });
 
 test('a shared widget is polled while it watches its shared state and is in view, and the new value reaches it', async({page}) => {
@@ -1144,7 +1147,7 @@ test('a shared widget is polled while it watches its shared state and is in view
       },
       publicData
     }), block);
-    const text = () => block.querySelector('.widget-shadow')?.shadowRoot.querySelector('#out')?.textContent;
+    const text = () => block.querySelector('.widget-shadow')?.shadowRoot?.querySelector('#out')?.textContent;
     const until = async(value: string, ms: number) => {
       for(let i = 0; i < ms / 100 && text() !== value; i++) await new Promise((resolve) => setTimeout(resolve, 100));
       return text();
@@ -1155,7 +1158,7 @@ test('a shared widget is polled while it watches its shared state and is in view
     const firstAfter = performance.now() - shown;
     mock.editShared('v3');
     const second = await until('v3', 8000);
-    block.querySelector('.widget-shadow').shadowRoot.querySelector<HTMLElement>('#stop').click();
+    block.querySelector('.widget-shadow')!.shadowRoot!.querySelector<HTMLElement>('#stop')!.click();
     await new Promise((resolve) => setTimeout(resolve, 300));
     const pollsWhenStopped = polls.length;
     mock.editShared('v4');
@@ -1194,7 +1197,7 @@ test('while messages are being selected, a press on a widget is its bubble\'s', 
     for(let i = 0; i < 100 && !attachment.querySelector('tweb-widget-slot .widget-shadow'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
     (window as any).bubblePresses = 0;
     bubble.addEventListener('click', () => ++(window as any).bubblePresses);
-    const rect = attachment.querySelector('tweb-widget-slot .widget-shadow').getBoundingClientRect();
+    const rect = attachment.querySelector('tweb-widget-slot .widget-shadow')!.getBoundingClientRect();
     return {x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 60)};
   });
   await page.mouse.click(box.x, box.y);
@@ -1227,7 +1230,7 @@ test('text selected in a widget is found for the message menu\'s "Copy selected"
     window.e2eRender(() => WidgetBlock({html: SELECTABLE_TEXT, widgetKey: 'e2e:select-text'}), bubble);
     for(let i = 0; i < 100 && !bubble.querySelector(SHADOW); i++) await new Promise((resolve) => setTimeout(resolve, 50));
     await new Promise((resolve) => setTimeout(resolve, 300));
-    const rect = bubble.querySelector(SHADOW).shadowRoot.querySelector('#t').getBoundingClientRect();
+    const rect = bubble.querySelector(SHADOW)!.shadowRoot!.querySelector('#t')!.getBoundingClientRect();
     return {x: rect.left, y: rect.top + rect.height / 2, width: rect.width};
   }, {SHADOW, ON_TOP, SELECTABLE_TEXT});
   await dragAcross(page, box);
@@ -1289,8 +1292,8 @@ test('a widget\'s plain button is the client\'s own (docs/sdk-v1.md §2.4): a ri
     chat.append(bubble);
     document.body.append(chat);
     window.e2eRender(() => WidgetBlock({html: '<button id="b">Vote</button>', widgetKey: 'e2e:button-tokens'}), bubble);
-    let button: HTMLElement;
-    for(let i = 0; i < 100 && !(button = bubble.querySelector(SHADOW)?.shadowRoot.querySelector('#b')); i++) {
+    let button: HTMLElement | null | undefined;
+    for(let i = 0; i < 100 && !(button = bubble.querySelector(SHADOW)?.shadowRoot?.querySelector<HTMLElement>('#b')); i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -1310,7 +1313,7 @@ test('a widget\'s plain button is the client\'s own (docs/sdk-v1.md §2.4): a ri
       const style = getComputedStyle(element);
       return {background: style.backgroundColor, color: style.color, radius: style.borderTopLeftRadius, height: element.offsetHeight, fontSize: style.fontSize};
     };
-    return {widget: read(button), own: read(own)};
+    return {widget: read(button!), own: read(own)};
   }, {SHADOW, ON_TOP});
   const onBubble = (color: string) => {
     const [r, g, b, a] = parseColor(color);
@@ -1343,24 +1346,25 @@ test('a widget\'s emoji are the client\'s images, in its text and its canvas, wh
         setTimeout(() => document.getElementById('u').textContent = 'Go 🚀!', 200);
       </script>`;
     window.e2eRender(() => WidgetBlock({html, widgetKey: 'e2e:emoji'}), host);
-    let root: ShadowRoot;
-    for(let i = 0; i < 100 && !(root = host.querySelector(SHADOW)?.shadowRoot)?.querySelector('#c[data-w]'); i++) {
+    let foundRoot: ShadowRoot | null | undefined;
+    for(let i = 0; i < 100 && !(foundRoot = host.querySelector(SHADOW)?.shadowRoot)?.querySelector('#c[data-w]'); i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await new Promise((resolve) => setTimeout(resolve, 600));
-    const emoji = (id: string) => [...root.querySelector('#' + id).querySelectorAll('tw-emoji')].map((el) => ({
+    const root = foundRoot!;
+    const emoji = (id: string) => [...root.querySelector('#' + id)!.querySelectorAll('tw-emoji')].map((el) => ({
       text: el.textContent,
       image: getComputedStyle(el).backgroundImage,
       width: el.getBoundingClientRect().width
     }));
-    const probe = document.createElement('canvas').getContext('2d');
+    const probe = document.createElement('canvas').getContext('2d')!;
     probe.font = '20px sans-serif';
     return {
       native: isEmojiNative('1f600'),
-      t: {text: root.querySelector('#t').textContent, emoji: emoji('t'), bold: root.querySelector('#t b')?.textContent},
-      u: {text: root.querySelector('#u').textContent, emoji: emoji('u')},
-      flex: {items: root.querySelector('#f').children.length, height: root.querySelector('#f').getBoundingClientRect().height},
-      canvasWidth: +root.querySelector('#c').getAttribute('data-w'),
+      t: {text: root.querySelector('#t')!.textContent, emoji: emoji('t'), bold: root.querySelector('#t b')?.textContent},
+      u: {text: root.querySelector('#u')!.textContent, emoji: emoji('u')},
+      flex: {items: root.querySelector('#f')!.children.length, height: root.querySelector('#f')!.getBoundingClientRect().height},
+      canvasWidth: +root.querySelector('#c')!.getAttribute('data-w')!,
       expectedCanvasWidth: probe.measureText('a😀').width
     };
   }, {SHADOW, ON_TOP});
@@ -1390,13 +1394,14 @@ test('a press on the client\'s emoji is one on the widget\'s element, at its off
     </script>`, 1);
   expect(logs).toEqual(['ready']);
   const box = await page.evaluate(() => {
-    const root = document.querySelector('#e2e-widget .widget-shadow').shadowRoot;
+    const root = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!;
     const emoji = root.querySelector('#b tw-emoji');
     if(!emoji) return null;
-    const [e, b, t] = [emoji, root.querySelector('#b'), root.querySelector('#t')].map((el) => el.getBoundingClientRect());
+    const [e, b, t] = [emoji, root.querySelector('#b')!, root.querySelector('#t')!].map((el) => el.getBoundingClientRect());
     return {x: e.left + e.width / 2, y: e.top + e.height / 2, left: b.left, top: b.top, text: {x: t.left, y: t.top + t.height / 2, width: t.width}};
   });
   test.skip(!box, 'the platform draws emoji itself');
+  if(!box) return;
   await page.mouse.click(box.x, box.y);
   await expect.poll(() => widgetLogs(page)).toHaveLength(2);
   const [, target, offsetX, offsetY] = (await widgetLogs(page))[1].split(' ');
@@ -1429,11 +1434,11 @@ test('a canvas draws the client\'s emoji where it stands on the baseline, whatev
       }, 600);
     </script>`, 1);
   const bands = await page.evaluate((count) => {
-    const root = document.querySelector('#e2e-widget .widget-shadow').shadowRoot;
+    const root = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!;
     if(!root.querySelector('tw-emoji')) return null;
     const rows = (id: string) => {
-      const canvas = root.querySelector<HTMLCanvasElement>('#' + id);
-      const {data, width, height} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      const canvas = root.querySelector<HTMLCanvasElement>('#' + id)!;
+      const {data, width, height} = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
       return Array.from({length: count}, (_, i) => {
         const inked: number[] = [];
         for(let y = 0; y < height; y++) {
@@ -1445,6 +1450,7 @@ test('a canvas draws the client\'s emoji where it stands on the baseline, whatev
     return {emoji: rows('e'), h: rows('h')};
   }, baselines.length);
   test.skip(!bands, 'the platform draws emoji itself');
+  if(!bands) return;
   baselines.forEach((baseline, i) => {
     const emoji = bands.emoji[i], baselineRow = Math.max(...bands.h[i]) + 1;
     expect(emoji.length, baseline).toBeGreaterThan(10);
@@ -1466,7 +1472,7 @@ test('a widget as tall as its viewport keeps its height in a bubble of a fractio
     const seen: number[] = [];
     for(let i = 0; i < 40; i++) {
       await new Promise((resolve) => setTimeout(resolve, 50));
-      seen.push(parseFloat(container.querySelector<HTMLElement>('.widget-shadow')?.style.height) || 0);
+      seen.push(parseFloat(container.querySelector<HTMLElement>('.widget-shadow')?.style.height ?? '') || 0);
     }
     return seen;
   });
@@ -1592,7 +1598,7 @@ test('a bubble that turns out to go in out of sight stops waiting for its widget
     bubble.style.marginTop = '3000px';
     const html = '<div style="height:120px"></div><script>const t = Date.now(); while(Date.now() - t < 600) {}</script>';
     const loadPromises: Promise<unknown>[] = [];
-    let goneOutOfSight: () => void;
+    let goneOutOfSight!: () => void;
     const dispose = window.e2eRender(() => WidgetBlock({html, widgetKey: 'e2e:released', chat, loadPromises, whenOutOfSight: (callback: () => void) => {
       goneOutOfSight = callback;
       return () => {};
@@ -1711,7 +1717,7 @@ test('stops animating out of view and picks up again in view', async({page}) => 
 
 test('its CSS animations pause off screen with the engine, and go on in view', async({page}) => {
   await open(page, 'compat/css-animation');
-  const states = () => page.locator(SHADOW).evaluate((host) => host.shadowRoot.getAnimations().map((a) => a.playState));
+  const states = () => page.locator(SHADOW).evaluate((host) => host.shadowRoot!.getAnimations().map((a) => a.playState));
   await expect.poll(async() => (await states()).includes('running'), FIRST_DRAW).toBe(true);
 
   const section = page.locator('section[data-story-id]');
@@ -1953,11 +1959,11 @@ test('the widget\'s scripted animations go on in the timeline of the document it
     document.body.append(frame);
     await new Promise((r) => setTimeout(r, 100));
     const before = scripted().currentTime as number;
-    frame.contentDocument.body.append(container);
+    frame.contentDocument!.body.append(container);
     host.rebind();
     const moved = scripted();
     const after = moved.currentTime as number;
-    const result = {sameTimeline: moved.timeline === frame.contentDocument.timeline, jump: after - before};
+    const result = {sameTimeline: moved.timeline === frame.contentDocument!.timeline, jump: after - before};
     host.destroy();
     frame.remove();
     return result;
@@ -1986,15 +1992,15 @@ test('a scripted animation held while the widget was hidden goes on where the en
     host.setVisible(false);
     await new Promise((r) => setTimeout(r, 200));
     const held = scripted().playState;
-    frame.contentDocument.body.append(container);
+    frame.contentDocument!.body.append(container);
     host.rebind();
     host.setVisible(true);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     const moved = scripted();
     const result = {
-      held, playState: moved.playState, sameTimeline: moved.timeline === frame.contentDocument.timeline,
+      held, playState: moved.playState, sameTimeline: moved.timeline === frame.contentDocument!.timeline,
       drift: (moved.currentTime as number) - before - (performance.now() - t0),
-      clocksApart: frame.contentWindow.performance.timeOrigin - performance.timeOrigin
+      clocksApart: frame.contentWindow!.performance.timeOrigin - performance.timeOrigin
     };
     host.destroy();
     frame.remove();
@@ -2020,7 +2026,7 @@ test('a widget moved into another window\'s document holds its transitions there
     const frame = document.createElement('iframe');
     document.body.append(frame);
     await new Promise((r) => setTimeout(r, 100));
-    frame.contentDocument.body.append(container);
+    frame.contentDocument!.body.append(container);
     host.rebind();
     const states = () => host.element.shadowRoot.getAnimations().map((a: Animation) => a.constructor.name + ':' + a.playState);
     for(let i = 0; i < 100 && !states().length; i++) await new Promise((r) => setTimeout(r, 20));
@@ -2044,13 +2050,13 @@ test('keeps running through a move in the DOM, and measures itself through a tra
   const height = await heightOf(page, SHADOW);
   const first = await page.locator(SHADOW).elementHandle();
 
-  await page.locator('section[data-story-id]').evaluate((element) => element.parentElement.append(element));
+  await page.locator('section[data-story-id]').evaluate((element) => element.parentElement!.append(element));
   expect(await page.locator(SHADOW).evaluate((host, old) => host === old, first)).toBe(true);
   await page.locator(SHADOW).getByText('Details', {exact: true}).click();
   await expect(page.locator(SHADOW).getByText(/Details panel/)).toBeVisible();
   await page.locator(SHADOW).getByText('Overview', {exact: true}).click();
 
-  await page.locator('section[data-story-id]').evaluate((element: HTMLElement) => element.parentElement.style.transform = 'scale(0.8)');
+  await page.locator('section[data-story-id]').evaluate((element: HTMLElement) => element.parentElement!.style.transform = 'scale(0.8)');
   await page.evaluate(async() => (await window.widgetSandbox()).open('compat/calculator'));
   await expect(page.locator(SHADOW).locator('#display')).toHaveCount(1, FIRST_DRAW);
   await page.evaluate(async() => (await window.widgetSandbox()).open('compat/tabs'));
@@ -2117,11 +2123,11 @@ test('a widget past the live limit keeps its picture without an engine, and come
 test('the time over the corner: the widget is told the band and the corner it takes, on the left right to left', async({page}) => {
   await open(page, 'safe-area/01-what-the-client-passed');
   const measure = () => page.evaluate(() => {
-    const section = document.querySelector('section[data-story-id="safe-area/01-what-the-client-passed"]');
+    const section = document.querySelector('section[data-story-id="safe-area/01-what-the-client-passed"]')!;
     const html = section.querySelector<HTMLElement>('tweb-widget-slot .widget-shadow')?.shadowRoot?.querySelector('html');
-    const got = ['inset-bottom', 'corner-left', 'corner-right'].map((name) => parseFloat(html?.style.getPropertyValue('--tg-content-safe-area-' + name)) || 0);
+    const got = ['inset-bottom', 'corner-left', 'corner-right'].map((name) => parseFloat(html?.style.getPropertyValue('--tg-content-safe-area-' + name) ?? '') || 0);
     const time = section.querySelector('[class*="_Time_"]')?.getBoundingClientRect();
-    const block = section.querySelector('tweb-widget-slot').parentElement.getBoundingClientRect();
+    const block = section.querySelector('tweb-widget-slot')!.parentElement!.getBoundingClientRect();
     const takes = time ? [
       Math.round(time.height + 2 * (block.bottom - time.bottom)),
       Math.round(time.width + 2 * (time.left - block.left)),
@@ -2149,12 +2155,12 @@ test('the sandbox on a short screen and a narrow one: the list stays to pick fro
   await open(page, 'compat/calculator');
   await page.setViewportSize({width: 1000, height: 600});
   const item = page.getByRole('complementary', {name: 'Widget sandbox'}).locator('[data-story-id="compat/tabs"]');
-  expect(await item.evaluate((element) => element.parentElement.clientHeight)).toBeGreaterThan(150);
+  expect(await item.evaluate((element) => element.parentElement!.clientHeight)).toBeGreaterThan(150);
   await item.getByRole('button').click();
   await expect(page.locator('section[data-story-id="compat/tabs"]')).toHaveCount(1);
 
   await page.setViewportSize({width: 390, height: 800});
-  const columnWidth = () => page.locator('section[data-story-id]').evaluate((section) => section.parentElement.getBoundingClientRect().width);
+  const columnWidth = () => page.locator('section[data-story-id]').evaluate((section) => section.parentElement!.getBoundingClientRect().width);
   expect(await columnWidth()).toBeGreaterThan(300);
   await page.evaluate(async() => (await window.e2eImport('/src/lib/langPack.ts')).default.forceRTL(true));
   await expect.poll(() => page.evaluate(() => document.documentElement.dir)).toBe('rtl');
@@ -2279,12 +2285,12 @@ test('over the app in its Document PiP window the sandbox opens there, and goes 
   const pip = page.frameLocator('#e2e-pip');
   await expect(pip.getByRole('complementary', {name: 'Widget sandbox'})).toHaveCount(1);
   await expect(page.getByRole('complementary', {name: 'Widget sandbox'})).toHaveCount(1);
-  expect(await page.evaluate(() => (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument.body.className)).toMatch(/_Open_/);
+  expect(await page.evaluate(() => (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument!.body.className)).toMatch(/_Open_/);
   expect(await overlays()).toBe(before + 1);
 
   await page.evaluate(async() => (await window.e2eImport('/src/helpers/appWindow.ts')).setAppWindow(window));
   await expect(pip.getByRole('complementary', {name: 'Widget sandbox'})).toHaveCount(0);
-  expect(await page.evaluate(() => (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument.body.className)).not.toMatch(/_Open_/);
+  expect(await page.evaluate(() => (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument!.body.className)).not.toMatch(/_Open_/);
   expect(await overlays()).toBe(before);
   expect(await page.evaluate(() => document.body.className)).toMatch(/_Open_/);
 });
@@ -2300,7 +2306,7 @@ test('the scripted bench runs its widgets in the window the app is shown in, its
     (await window.e2eImport('/src/helpers/appWindow.ts')).setAppWindow(frame.contentWindow);
   });
   const widgets = (selector: string) => page.evaluate((selector) => ({
-    pip: (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument.querySelectorAll(selector).length,
+    pip: (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument!.querySelectorAll(selector).length,
     tab: document.querySelectorAll(selector).length
   }), selector);
   const before = await widgets('.widget-shadow');
@@ -2383,19 +2389,19 @@ test('the Bench view runs the widgets it measures all in sight, none under the p
   // the panel widened by half again, as its handle (`resize: horizontal`) does it: the handle writes the element's width
   // (a drag of it moves nothing in Playwright's WebKit, a textarea's neither)
   const panelBox = page.getByRole('complementary', {name: 'Widget sandbox'});
-  const {width} = await panelBox.boundingBox();
+  const {width} = (await panelBox.boundingBox())!;
   await panelBox.evaluate((panel, width) => panel.style.width = width + 'px', width * 1.5);
-  expect((await panelBox.boundingBox()).width).toBeGreaterThan(width * 1.4);
+  expect((await panelBox.boundingBox())!.width).toBeGreaterThan(width * 1.4);
   const run = box.evaluate(async(container) => (await window.e2eImport('/src/lib/widgetSandbox/bench.ts')).runWidgetBench({container, modes: ['frame'], scenarios: ['anim']}));
   await expect.poll(() => box.evaluate((container) => container.querySelectorAll('iframe').length), FIRST_DRAW).toBe(8);
   const {panel, cells} = await box.evaluate((container) => ({
-    panel: document.querySelector('[role="complementary"][aria-label="Widget sandbox"]').getBoundingClientRect().right,
-    cells: [...container.firstElementChild.children].map((cell) => {
+    panel: document.querySelector('[role="complementary"][aria-label="Widget sandbox"]')!.getBoundingClientRect().right,
+    cells: [...container.firstElementChild!.children].map((cell) => {
       const {left, right, top, bottom} = cell.getBoundingClientRect();
       return {left, right, top, bottom, frames: cell.querySelectorAll('iframe').length};
     })
   }));
-  const viewport = page.viewportSize();
+  const viewport = page.viewportSize()!;
   expect(cells).toHaveLength(8);
   for(const cell of cells) {
     expect(cell.frames).toBe(1);
@@ -2456,10 +2462,10 @@ test.describe('chromium: the debug transports, switched live', () => {
 
 const onHost = (page: Page, call: string) => page.evaluate((call) => new Function('host', call)((window as any).__e2eHost), call);
 const styleOf = (page: Page, selector: string, property: string) => page.evaluate(({selector, property}) => {
-  const root = document.querySelector('#e2e-widget .widget-shadow').shadowRoot;
-  return (getComputedStyle(root.querySelector(selector)) as any)[property] as string;
+  const root = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!;
+  return (getComputedStyle(root.querySelector(selector)!) as any)[property] as string;
 }, {selector, property});
-const widgetOut = (page: Page) => page.evaluate(() => document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector('#out')?.textContent ?? '');
+const widgetOut = (page: Page) => page.evaluate(() => document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.querySelector('#out')?.textContent ?? '');
 
 const LEAK_WIDGET = `<style>html{--leak:inherit;--x:blue}p{color:var(--leak,green)}#own{color:var(--x)}</style>
   <p id="p">p</p><p id="own">own</p><p id="out"></p><script>
@@ -2482,7 +2488,7 @@ test('the page\'s custom properties stop at the widget: not read, not fallen int
 
   await page.evaluate(() => {
     document.body.style.setProperty('--leak2', 'red');
-    document.querySelector<HTMLElement>('#e2e-widget').style.setProperty('--x', 'red');
+    document.querySelector<HTMLElement>('#e2e-widget')!.style.setProperty('--x', 'red');
   });
   await onHost(page, 'host.setTheme("dark")');
   await page.waitForTimeout(500);
@@ -2513,7 +2519,7 @@ test('media queries follow the widget\'s width, not the window\'s; change reache
       only.onchange = (e) => console.log('onchange ' + e.matches);
       console.log('init ' + m.matches);
     </script>`, 1);
-  const widgetWidth = (width: number) => page.evaluate((width) => document.querySelector<HTMLElement>('#e2e-widget').style.width = width + 'px', width);
+  const widgetWidth = (width: number) => page.evaluate((width) => document.querySelector<HTMLElement>('#e2e-widget')!.style.width = width + 'px', width);
   const colorOfB = () => styleOf(page, '#b', 'color');
   expect(logs).toEqual(['init true']);
   expect(await colorOfB()).toBe('rgb(1, 2, 3)');
@@ -2567,7 +2573,7 @@ test('the client\'s animation level below full is the widget\'s reduced motion, 
     return true;
   }, {ON_TOP});
   expect(bubble).toBe(true);
-  const out = () => page.evaluate((SHADOW) => document.querySelector('.bubble ' + SHADOW)?.shadowRoot.querySelector('#out')?.textContent ?? '', SHADOW);
+  const out = () => page.evaluate((SHADOW) => document.querySelector('.bubble ' + SHADOW)?.shadowRoot?.querySelector('#out')?.textContent ?? '', SHADOW);
   await level(2);
   await expect.poll(out, FIRST_DRAW).toBe('reduce=false');
   expect(await level(1)).toBe(1);
@@ -2579,13 +2585,13 @@ test('the client\'s animation level below full is the widget\'s reduced motion, 
 test.describe('protected content', () => {
   async function dragAndRead(page: Page) {
     const box = await page.evaluate(() => {
-      const rect = document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector('#t').getBoundingClientRect();
+      const rect = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.querySelector('#t')!.getBoundingClientRect();
       return {x: rect.left, y: rect.top + rect.height / 2, width: rect.width};
     });
     await dragAcross(page, box);
     return selectedWidgetText(page);
   }
-  const copyGoesOn = (page: Page, type: string) => page.evaluate((type) => document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector('#t')
+  const copyGoesOn = (page: Page, type: string) => page.evaluate((type) => document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.querySelector('#t')!
   .dispatchEvent(new ClipboardEvent(type, {bubbles: true, cancelable: true, composed: true})), type);
 
   test('a drag over selectable text selects nothing and copy is cancelled; unprotecting restores both', async({page}) => {
@@ -2629,8 +2635,8 @@ test('canvas: addPath of a path made from SVG data paints; a path added to itsel
       console.log('drawn');
     </script>`, 1);
   const alpha = (id: string, x: number, y: number) => page.evaluate(({id, x, y}) => {
-    const canvas = document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector<HTMLCanvasElement>(id);
-    return canvas.getContext('2d').getImageData(x, y, 1, 1).data[3];
+    const canvas = document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.querySelector<HTMLCanvasElement>(id)!;
+    return canvas.getContext('2d')!.getImageData(x, y, 1, 1).data[3];
   }, {id, x, y});
   await expect.poll(() => alpha('#c', 30, 10)).toBe(255);
   expect(await alpha('#c', 5, 30)).toBe(0);
@@ -2701,7 +2707,7 @@ test('a thousand animations started at once hold the page no longer than their b
   await page.evaluate(() => {
     const w = window as any;
     w.__e2eStarts = 0;
-    document.querySelector('#e2e-widget .widget-shadow').shadowRoot.addEventListener('animationstart', () => w.__e2eStarts++, true);
+    document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.addEventListener('animationstart', () => w.__e2eStarts++, true);
   });
   const at = await centreOf(page, '#b');
   const longest = await longestHoldDuring(page, async() => {
@@ -2737,7 +2743,7 @@ test('a hover the widget\'s own content makes under a resting pointer waits for 
   await page.evaluate((types) => {
     const w = window as any;
     w.__e2eHovers = 0;
-    for(const type of types) document.querySelector('#e2e-widget .widget-shadow').shadowRoot.addEventListener(type, () => w.__e2eHovers++, true);
+    for(const type of types) document.querySelector('#e2e-widget .widget-shadow')!.shadowRoot!.addEventListener(type, () => w.__e2eHovers++, true);
   }, HOVER_TYPES);
   await page.waitForTimeout(2500);
   expect(await page.evaluate(() => (window as any).__e2eHovers)).toBeGreaterThan(0);
@@ -2748,7 +2754,7 @@ test('a hover the widget\'s own content makes under a resting pointer waits for 
   await expect.poll(pressed, {timeout: 3000, intervals: [20]}).toBeTruthy();
   expect(Date.now() - before).toBeLessThan(1000);
   await page.mouse.up();
-  const runs = Number((await pressed()).split(' ')[1]);
+  const runs = Number((await pressed())!.split(' ')[1]);
   expect(runs).toBeGreaterThan(0);
   expect(runs).toBeLessThan(15);
   expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();

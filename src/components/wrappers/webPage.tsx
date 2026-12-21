@@ -104,7 +104,10 @@ function WebPageMedia(props: {
   const _className = `${className}-preview`;
   const withDocument = props.hasDocument && `${_className}-with-document`;
   if(props.content) {
-    props.content.classList.add(...[_className, withDocument].filter(Boolean));
+    props.content.classList.add(_className);
+    if(withDocument) {
+      props.content.classList.add(withDocument);
+    }
   }
 
   return (
@@ -126,10 +129,10 @@ export default function WebPageBox(props: {
   minContent?: boolean,
   clickable?: boolean
 }) {
-  const viewButton = WebPageFooter(props.footer);
-  const siteName = WebPageName(props.name);
+  const viewButton = props.footer && WebPageFooter(props.footer);
+  const siteName = props.name && WebPageName(props.name);
   const titleDiv = WebPageTitle(props.title);
-  const previewResizer = WebPageMedia(props.media);
+  const previewResizer = props.media && WebPageMedia(props.media);
   const texts = (
     <>
       {siteName}

@@ -3,7 +3,7 @@ import stopTrack from '@lib/calls/helpers/stopTrack';
 
 export type StreamAcquisition = {
   // `undefined` if disposed before getUserMedia resolved; once disposed a rejection is swallowed.
-  promise: Promise<MediaStream>,
+  promise: Promise<MediaStream | undefined>,
   // Idempotent; stops the stream the moment it resolves if it has not yet.
   dispose: () => void
 };

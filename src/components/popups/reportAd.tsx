@@ -40,8 +40,8 @@ type ChooseOrComment =
 type RenderedSection = {
   container: HTMLDivElement,
   transition: Accessor<boolean>,
-  maxHeight: Accessor<number>,
-  prevText: string,
+  maxHeight: Accessor<number | undefined>,
+  prevText?: string,
   readyPromise: Promise<any>,
   isComment: boolean
 };
@@ -50,7 +50,7 @@ export default function showReportAdPopup(
   type: 'ad' | 'message' | 'story' | 'peer' | 'photo',
   report: ReportFn,
   onAdHide?: () => void,
-  onError?: (err: ApiError, option?: Uint8Array, text?: string) => boolean | void,
+  onError?: (err: ApiError, option: Uint8Array, text?: string) => boolean | void,
   initial?: {option: Uint8Array, text?: string}
 ) {
   const managers = bindManagersToSession(rootScope.managers);
@@ -61,7 +61,7 @@ export default function showReportAdPopup(
     toastNew({langPackKey: type === 'ad' ? (hasReported ? 'Ads.Reported' : 'AdHidden') : 'Reported2'});
   };
 
-  const handleError = (err: ApiError, option?: Uint8Array, text?: string) => {
+  const handleError = (err: ApiError, option: Uint8Array, text?: string) => {
     if(err?.type === 'MIDDLEWARE') {
       return true;
     }
@@ -83,18 +83,18 @@ export default function showReportAdPopup(
     const [activeSection, setActiveSection] = createSignal<RenderedSection>();
 
     function renderSection(result: ChooseOrComment, prevText?: string): RenderedSection {
-      const [option, setOption] = createSignal<SponsoredMessageReportOption | MessageReportOption>(undefined, {equals: false});
+      const [option, setOption] = createSignal<SponsoredMessageReportOption | MessageReportOption | undefined>(undefined, {equals: false});
       const [data] = createResource(() => option()?.option, (option) => report(option).catch((err: ApiError) => {
         if(handleError(err, option)) {
-          context.hide();
+          context?.hide();
         }
 
         setOption();
-        return undefined as ReportAdResult;
+        return undefined;
       }));
 
       const onReport = (hasReported: boolean) => {
-        context.hide();
+        context?.hide();
         finishReport(hasReported);
       };
 
@@ -110,7 +110,7 @@ export default function showReportAdPopup(
           return;
         }
 
-        const rendered = renderSection(_data as typeof result, untrack(option).text);
+        const rendered = renderSection(_data as typeof result, untrack(option)?.text);
         const middleware = createMiddleware().get();
         rendered.readyPromise.then(() => {
           if(!middleware()) return;
@@ -124,7 +124,7 @@ export default function showReportAdPopup(
 
       const [transition, setTransition] = createSignal(false);
 
-      let timeout: number;
+      let timeout: number | undefined;
       const onTransition = (e: TransitionEvent) => {
         if(e.target !== container) {
           return;
@@ -140,8 +140,8 @@ export default function showReportAdPopup(
         }
       };
 
-      let maxHeight: Accessor<number>, setMaxHeight: Setter<number>;
-      let stickerDiv: HTMLDivElement, inputField: InputField, sendButton: HTMLButtonElement;
+      let maxHeight: Accessor<number | undefined>, setMaxHeight!: Setter<number | undefined>;
+      let stickerDiv!: HTMLDivElement, inputField!: InputField, sendButton!: HTMLButtonElement;
       let readyPromise: Promise<any> = Promise.resolve();
       const isComment = result._ === 'reportResultAddComment';
       if(isComment) {
@@ -167,10 +167,11 @@ export default function showReportAdPopup(
         maxHeight = () => 48 * result.options.length;
       }
 
-      let container: HTMLDivElement, caption: HTMLDivElement;
+      let container!: HTMLDivElement, caption!: HTMLDivElement;
       const activeHeight = createMemo(() => {
         const section = activeSection();
-        const height = section?.maxHeight();
+        if(!section) return;
+        const height = section.maxHeight();
         return height && section.isComment && !isComment ? height - 64 : height;
       });
 
@@ -229,7 +230,7 @@ export default function showReportAdPopup(
                 onReport(true);
               } catch(err) {
                 if(handleError(err as ApiError, result.option, inputField.value)) {
-                  context.hide();
+                  context?.hide();
                   return;
                 }
 
@@ -268,7 +269,7 @@ export default function showReportAdPopup(
       }
     });
 
-    let container: HTMLDivElement;
+    let container!: HTMLDivElement;
     const body = (
       <div ref={container} class="popup-report-ad-tabs tabs-container">
         <TransitionGroup transitions={transitions}>
@@ -287,10 +288,10 @@ export default function showReportAdPopup(
       }
     });
 
-    const prevText = createMemo<string>((prev) => activeSection()?.prevText ?? prev);
+    const prevText = createMemo<string>((prev) => activeSection()?.prevText ?? prev, '');
 
     const titleKey: LangPackKey = type === 'ad' ? 'ReportAd' : 'ReportChat';
-    let titleRef: HTMLDivElement;
+    let titleRef!: HTMLDivElement;
     const title = (
       <div ref={titleRef} class="transition slide-fade">
         <div class="transition-item">{i18n(titleKey)}</div>

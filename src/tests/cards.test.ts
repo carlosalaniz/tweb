@@ -17,7 +17,7 @@ describe('Card number', () => {
   });
 
   test('Validate', () => {
-    const data = [
+    const data: Array<[string, string | null]> = [
       ['4242424242424242', null],
       ['4242424242424241', 'invalid'],
       ['424242424242424', 'incomplete']
@@ -26,7 +26,7 @@ describe('Card number', () => {
     data.forEach(([cardNumber, code]) => {
       const result = validateCardNumber(cardNumber);
       if(code) {
-        expect(result.code).toEqual(code);
+        expect(result!.code).toEqual(code);
       } else {
         expect(result).toEqual(null);
       }

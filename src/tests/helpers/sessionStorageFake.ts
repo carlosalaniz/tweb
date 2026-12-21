@@ -35,7 +35,7 @@ export const storage = {
   delete: vi.fn(kept.delete),
   setIfEqual: vi.fn(kept.setIfEqual),
   deleteIfEqual: vi.fn((key: string, value: any) => kept.setIfEqual(key, undefined, value)),
-  clearsOf: async(): Promise<number> => undefined
+  clearsOf: async(): Promise<number | undefined> => undefined
 };
 
 export function clearStorage() {

@@ -23,7 +23,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-type Sent = {text: string, replyToMsgId: number, silent: boolean, scheduleDate: number};
+type Sent = {text: string, replyToMsgId?: number, silent?: boolean, scheduleDate?: number};
 
 function setup() {
   mounted = mountChatInputEditor();
@@ -47,7 +47,7 @@ function setup() {
   });
 
   let chatGeneration = 0;
-  let effect: DocId;
+  let effect: DocId | undefined;
   const host = Object.assign(Object.create(ChatInput.prototype), {
     chat: {
       type: ChatType.Chat,
@@ -156,7 +156,7 @@ test('a dictation stops before the field is read: the message goes with the word
     finishForSend: vi.fn()
   };
   const sendMessageWithForward = vi.mocked(ChatInput.sendMessageWithForward);
-  const read = sendMessageWithForward.getMockImplementation();
+  const read = sendMessageWithForward.getMockImplementation()!;
   sendMessageWithForward.mockImplementation((options) => {
     order.push('field read');
     if(listening) editor.replaceSelection(' are you');
@@ -574,7 +574,7 @@ describe('the draft of a chat while a message that left its field is on its way'
   test('is cleared by its send once for each message its text goes as', async() => {
     const {host, type} = setup();
     vi.mocked(ChatInput.sendMessageWithForward).mockImplementationOnce(async({onSending}) => {
-      onSending(2);
+      onSending!(2);
       return {value: 'long', messageCount: 2};
     });
     type('long');
@@ -740,7 +740,7 @@ test('a sticker suggestion that clears the draft: the clear that comes back late
 
 test('a sticker whose checks outlast the dictation it was chosen in does not end the dictation started since', async() => {
   const {host} = setup();
-  let releaseDoc: () => void;
+  let releaseDoc: (() => void) | undefined;
   const dictation = host.dictation = dictationDouble(3);
   stickerSendHost(host, () => new Promise((resolve) => releaseDoc = () => resolve({_: 'document', id: 7, type: 'sticker'})));
   host.managers.appMessagesManager.sendFile = vi.fn();
@@ -748,7 +748,7 @@ test('a sticker whose checks outlast the dictation it was chosen in does not end
   const sending = host.sendMessageWithDocument({document: 7});
   dictation.turn = 4;
   await vi.waitFor(() => expect(releaseDoc).toBeDefined());
-  releaseDoc();
+  releaseDoc!();
   expect(await sending).toBe(true);
   expect(dictation.finishForSend).toHaveBeenCalledWith(3);
 });
@@ -756,7 +756,7 @@ test('a sticker whose checks outlast the dictation it was chosen in does not end
 test('a sticker suggestion that clears the draft leaves the draft alone when a dictation started while it was checked', async() => {
   const {host, type, field} = setup();
   type('new words');
-  let releaseDoc: () => void;
+  let releaseDoc: (() => void) | undefined;
   const dictation = host.dictation = dictationDouble(3);
   stickerSendHost(host, () => new Promise((resolve) => releaseDoc = () => resolve({_: 'document', id: 7, type: 'sticker'})));
   const getDoc = host.managers.appDocsManager.getDoc;
@@ -765,21 +765,21 @@ test('a sticker suggestion that clears the draft leaves the draft alone when a d
   const sending = host.sendMessageWithDocument({document: 7, clearDraft: true});
   dictation.turn = 4;
   await vi.waitFor(() => expect(releaseDoc).toBeDefined());
-  releaseDoc();
+  releaseDoc!();
   expect(await sending).toBe(true);
   expect(sendFile).toHaveBeenCalledWith(expect.objectContaining({clearDraft: false}));
   expect(field()).toBe('new words');
 
   const again = host.sendMessageWithDocument({document: 7, clearDraft: true});
   await vi.waitFor(() => expect(getDoc).toHaveBeenCalledTimes(2));
-  releaseDoc();
+  releaseDoc!();
   expect(await again).toBe(true);
   expect(sendFile).toHaveBeenLastCalledWith(expect.objectContaining({clearDraft: true}));
   expect(field()).toBe('');
 });
 
 test('an edit being saved holds the field as a message on its way out does: no dictation starts into it meanwhile', async() => {
-  let release: () => void;
+  let release!: () => void;
   const host = Object.assign(Object.create(ChatInput.prototype), {
     editMsgId: 5,
     dictation: {onSendPress: () => false, settleForSend: vi.fn(), finishForSend: vi.fn()},
@@ -885,7 +885,7 @@ describe('the send button while a bot streams its answer and the composer is dic
 
 test('a scheduled sticker whose checks outlast the dictation it was chosen in leaves the dictation started since listening: at the scheduler and at its retry', async() => {
   const {host} = setup();
-  let releaseDoc: () => void;
+  let releaseDoc: (() => void) | undefined;
   const dictation = host.dictation = dictationDouble(3, true);
   stickerSendHost(host, () => new Promise((resolve) => releaseDoc = () => resolve({_: 'document', id: 7, type: 'sticker'})));
   host.chat.type = ChatType.Scheduled;
@@ -903,12 +903,12 @@ test('a scheduled sticker whose checks outlast the dictation it was chosen in le
   dictation.turn = 5;
   dictation.listening = true;
   await vi.waitFor(() => expect(releaseDoc).toBeDefined());
-  releaseDoc();
+  releaseDoc!();
   expect(await sending).toBe(false);
   expect(dictation.listening).toBe(true);
   const retry = scheduled[0]() as any as Promise<boolean>;
   await vi.waitFor(() => expect(host.managers.appDocsManager.getDoc).toHaveBeenCalledTimes(2));
-  releaseDoc();
+  releaseDoc!();
   expect(await retry).toBe(true);
   expect(dictation.listening).toBe(true);
   expect(dictation.finishForSend).toHaveBeenCalledWith(4);
@@ -940,7 +940,7 @@ describe('a schedule of the field and a dictation started while its picker is on
     showPicker();
     await pending;
     dictation.turn = 4;
-    schedulePopup.mock.lastCall[0].onPick(tsNow(true) + 3600);
+    schedulePopup.mock.lastCall![0].onPick(tsNow(true) + 3600);
     expect(host.setScheduleTimestamp).not.toHaveBeenCalled();
   });
 
@@ -948,7 +948,7 @@ describe('a schedule of the field and a dictation started while its picker is on
     const {host, pending, showPicker} = scheduling();
     showPicker();
     await pending;
-    schedulePopup.mock.lastCall[0].onPick(tsNow(true) + 3600);
+    schedulePopup.mock.lastCall![0].onPick(tsNow(true) + 3600);
     expect(host.setScheduleTimestamp).toHaveBeenCalledOnce();
   });
 });

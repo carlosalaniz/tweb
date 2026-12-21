@@ -17,7 +17,7 @@ vi.mock('@helpers/dom/createContextMenu', () => ({
   default: () => ({open: () => {}})
 }));
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -37,8 +37,8 @@ describe('Row.Icon', () => {
       </Row>
     ), mount);
 
-    const container = mount.querySelector('.row-icon');
-    const icon = container.firstElementChild;
+    const container = mount.querySelector('.row-icon')!;
+    const icon = container.firstElementChild!;
 
     expect(container.classList.contains('row-icon-colored')).toBe(true);
     expect(container.classList.contains('tgico')).toBe(false);
@@ -58,12 +58,12 @@ describe('Row.Icon', () => {
       </Row>
     ), mount);
 
-    const container = mount.querySelector('.row-icon');
+    const container = mount.querySelector('.row-icon')!;
 
     expect(container.classList.contains('row-icon-colored')).toBe(true);
     expect(container.getAttribute('style')).toContain('linear-gradient');
-    expect(container.firstElementChild.classList.contains('tgico')).toBe(true);
-    expect(container.firstElementChild.textContent).toBe(getIconContent('data'));
+    expect(container.firstElementChild!.classList.contains('tgico')).toBe(true);
+    expect(container.firstElementChild!.textContent).toBe(getIconContent('data'));
   });
 
   test('without a background it is a plain icon, not a white glyph meant for a tile', () => {
@@ -77,11 +77,11 @@ describe('Row.Icon', () => {
       </Row>
     ), mount);
 
-    const container = mount.querySelector('.row-icon');
+    const container = mount.querySelector('.row-icon')!;
 
     expect(container.classList.contains('row-icon-colored')).toBe(false);
     expect(container.getAttribute('style') ?? '').not.toContain('background');
-    expect(container.firstElementChild.textContent).toBe(getIconContent('link'));
+    expect(container.firstElementChild!.textContent).toBe(getIconContent('link'));
   });
 });
 
@@ -102,8 +102,8 @@ describe('Row.RadioField', () => {
       </Row>
     ), mount);
 
-    const row = mount.querySelector('.row');
-    const radio = mount.querySelector('[data-radio="right"]');
+    const row = mount.querySelector('.row')!;
+    const radio = mount.querySelector('[data-radio="right"]')!;
     const titleRight = mount.querySelector('.row-title-right');
 
     expect(radio.parentElement).toBe(titleRight);
@@ -127,8 +127,8 @@ describe('Row.RadioField', () => {
       </Row>
     ), mount);
 
-    const titleRight = mount.querySelector('.row-title-right');
-    const radio = mount.querySelector('[data-radio="right"]');
+    const titleRight = mount.querySelector('.row-title-right')!;
+    const radio = mount.querySelector('[data-radio="right"]')!;
 
     expect(titleRight.querySelector('[data-title-right]')).not.toBe(null);
     expect(radio.parentElement).toBe(titleRight);
@@ -152,8 +152,8 @@ describe('Row.RadioField', () => {
       </Row>
     ), mount);
 
-    const row = mount.querySelector('.row');
-    const titleRow = mount.querySelector('.row-title-row');
+    const row = mount.querySelector('.row')!;
+    const titleRow = mount.querySelector('.row-title-row')!;
 
     expect(row.classList.contains('row-grid')).toBe(true);
     expect(titleRow.parentElement).toBe(row);
@@ -174,7 +174,7 @@ describe('Row.RadioField', () => {
       </Row>
     ), mount);
 
-    const row = mount.querySelector('.row');
+    const row = mount.querySelector('.row')!;
 
     expect(row.querySelector('.row-right')).toBe(null);
     expect(row.classList.contains('row-grid')).toBe(false);
@@ -195,8 +195,8 @@ describe('Row.RadioField', () => {
       </Row>
     ), mount);
 
-    const row = mount.querySelector('.row');
-    const radio = mount.querySelector('[data-radio="left"]');
+    const row = mount.querySelector('.row')!;
+    const radio = mount.querySelector('[data-radio="left"]')!;
 
     expect(radio.parentElement).toBe(row);
     expect(row.classList.contains('row-with-padding')).toBe(true);

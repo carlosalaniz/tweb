@@ -18,9 +18,9 @@ function build() {
 
   return {
     link: document.getElementById('skip-to-content') as HTMLAnchorElement,
-    left: document.getElementById('column-left'),
-    center: document.getElementById('column-center'),
-    right: document.getElementById('column-right')
+    left: document.getElementById('column-left')!,
+    center: document.getElementById('column-center')!,
+    right: document.getElementById('column-right')!
   };
 }
 
@@ -71,8 +71,8 @@ describe('app landmarks', () => {
 
     setLandmarkLabels(left, right);
 
-    expect(left.getAttribute('aria-label').length).toBeGreaterThan(0);
-    expect(right.getAttribute('aria-label').length).toBeGreaterThan(0);
+    expect(left.getAttribute('aria-label')!.length).toBeGreaterThan(0);
+    expect(right.getAttribute('aria-label')!.length).toBeGreaterThan(0);
     expect(left.getAttribute('aria-label')).not.toBe(right.getAttribute('aria-label'));
   });
 });

@@ -86,6 +86,7 @@ export function playWalletCardBurst(options: {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   const ctx = canvas.getContext('2d');
+  if(!ctx) return Promise.resolve();
   starPath ??= new Path2D(STAR_PATH);
   const stars = makeStars();
   const extent = width;

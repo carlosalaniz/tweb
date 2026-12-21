@@ -26,12 +26,12 @@ export const getMediaEditorTabId = (key: string) => `media-editor-tab-${key}`;
 export const getMediaEditorTabPanelId = (key: string) => `media-editor-tab-panel-${key}`;
 
 export default function Tabs() {
-  const {editorState} = useMediaEditorContext();
+  const {editorState} = useMediaEditorContext()!;
 
   const [noTransition, setNoTransition] = createSignal(true);
 
-  let container: HTMLDivElement;
-  let underline: HTMLDivElement;
+  let container!: HTMLDivElement;
+  let underline!: HTMLDivElement;
 
   const tabs = config.map((item) => ({
     ...item,

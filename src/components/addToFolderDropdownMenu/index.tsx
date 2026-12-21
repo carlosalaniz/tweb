@@ -21,10 +21,10 @@ type Props = {
 const AddToFolderDropdownMenu = defineSolidElement({
   name: 'add-to-folder-dropdown-menu',
   component: (props: PassedProps<Props>, _, controls: {closeTooltip: () => void}) => {
-    let infoIcon: HTMLElement;
+    let infoIcon!: HTMLElement;
     const isInFilter = createSelector(
       () => props.dialog,
-      (filter: MyDialogFilter, dialog) => !!dialog?.[`index_${filter.localId}`]
+      (filter: MyDialogFilter, dialog) => filter.localId !== undefined && !!dialog?.[`index_${filter.localId}`]
     );
     const toggleDialogInFilter = useToggleDialogInFilter({
       dialog: () => props.dialog,

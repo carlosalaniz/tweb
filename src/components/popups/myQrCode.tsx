@@ -21,6 +21,7 @@ import {insetClipPath} from '@helpers/dom/boxGeometry';
 import liteMode from '@helpers/liteMode';
 import {lerp} from '@helpers/lerp';
 import noop from '@helpers/noop';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import {nodeFrame} from '@helpers/schedulers';
 import {useMediaSizes} from '@helpers/mediaSizes';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
@@ -115,7 +116,8 @@ function Backdrop(props: {
   return host;
 }
 
-function fadedIn(popup: HTMLElement) {
+function fadedIn(popup: HTMLElement | null) {
+  if(!popup) return Promise.resolve();
   return new Promise<void>((resolve) => {
     const done = () => {
       clearTimeout(timer);
@@ -159,7 +161,7 @@ function MyQrCodePopup(props: {
   });
   managers.appProfileManager.getProfileByPeerId(peerId).catch(noop);
 
-  const [backdrops] = createResource(() => managers.appProfileManager.getShareThemeBackdrops().catch((): ShareThemeBackdropOption[] => undefined));
+  const [backdrops] = createResource(() => managers.appProfileManager.getShareThemeBackdrops().catch((): ShareThemeBackdropOption[] | undefined => undefined));
   const palette = createMemo(() => usableBackdrops(backdrops()));
   const appearance = createMemo(() => shareThemeToAppearance(shareTheme(), palette()));
   const colors = createMemo(() => backdropColors(appearance().backdrop));
@@ -181,7 +183,7 @@ function MyQrCodePopup(props: {
   });
 
   const [size, setSize] = createSignal({width: 0, height: 0});
-  let surfaceElement: HTMLDivElement;
+  let surfaceElement!: HTMLDivElement;
   useObserveResize(() => surfaceElement, (entry) => {
     const {width, height} = entry.contentRect;
     setSize({width: Math.round(width), height: Math.round(height)});
@@ -222,13 +224,13 @@ function MyQrCodePopup(props: {
     const toSave = appearanceToShareTheme(next, giftInput);
     waitsForIds = waitsForServedId(next);
     if(waitsForIds) {
-      setShareTheme(toSave.shown);
+      if(toSave) setShareTheme(toSave.shown);
       saver.cancel();
     } else if(toSave) {
       setShareTheme(toSave.shown);
       saver.schedule(toSave);
     } else if(next.kind === 'gift') {
-      setShareTheme({_: 'shareThemeGift', stargift: next.gift});
+      if(next.gift) setShareTheme({_: 'shareThemeGift', stargift: next.gift});
       saver.cancel();
     }
   };
@@ -241,8 +243,10 @@ function MyQrCodePopup(props: {
 
   const saveWhenServed = () => {
     if(!waitsForIds) return;
+    const shown = untrack(shareTheme);
+    if(!shown) return;
     const waiting = untrack(appearance);
-    saver.sendWhenReady(untrack(shareTheme), accountManagers.appProfileManager.getShareThemeBackdrops().then((served) => {
+    saver.sendWhenReady(shown, accountManagers.appProfileManager.getShareThemeBackdrops().then((served) => {
       const list = usableBackdrops(served);
       if(list === BUILT_IN_BACKDROPS) return;
       return appearanceToShareTheme(withBackdrop(waiting, list, list.find((option) => option.name === waiting.backdrop.name)));
@@ -272,7 +276,7 @@ function MyQrCodePopup(props: {
   const [shownPanel, setShownPanel] = createSignal<PanelId>();
   const [visited, setVisited] = createSignal<PanelId[]>([]);
   const buttons: {[id in PanelId]?: HTMLElement} = {};
-  let sheetElement: HTMLDivElement;
+  let sheetElement!: HTMLDivElement;
 
   const panelTitle = () => {
     const shown = PANELS.find((item) => item.id === panel());
@@ -296,7 +300,7 @@ function MyQrCodePopup(props: {
     }
   };
 
-  let islandElement: HTMLDivElement;
+  let islandElement!: HTMLDivElement;
   let morph: Animation[] = [], closeTimer: number;
   // the card moves for a panel over its transition, and only then: the screen's geometry changing (its first measure as
   // it opens, a pill or a caption that comes later, a resize) puts it in its place at once
@@ -404,7 +408,7 @@ function MyQrCodePopup(props: {
 
   let getQr: () => HTMLCanvasElement | undefined = noop as any;
   let getField: () => HTMLCanvasElement | undefined = noop as any;
-  let cached: {key: string, qr: HTMLCanvasElement, field: HTMLCanvasElement | undefined, image: Promise<Blob>};
+  let cached: {key: string, qr: HTMLCanvasElement, field: HTMLCanvasElement | undefined, image: Promise<Blob>} | undefined;
 
   const makeImage = () => {
     const qr = getQr(), field = getField();
@@ -414,7 +418,7 @@ function MyQrCodePopup(props: {
     const key = [url(), a.kind, a.backdropId, a.gift?.id, a.emojis.map(themeEmojiKey).join(), colors().ink, caption()?.text, size().width, size().height].join('|');
     if(cached?.key === key && cached.qr === qr && cached.field === field) return cached.image;
 
-    const image = exportImage({
+    const image = forgetFailedRequest(exportImage({
       surface: surface(),
       gradient: gradient(),
       ink: colors().ink,
@@ -422,6 +426,8 @@ function MyQrCodePopup(props: {
       caption: caption(),
       qr,
       field
+    }), () => cached?.image, () => {
+      cached = undefined;
     });
     cached = {key, qr, field, image};
     return image;
@@ -437,7 +443,7 @@ function MyQrCodePopup(props: {
 
   const colorsKey = () => [colors().center, colors().mid, colors().edge, colors().vertical].join();
   const cardMiddle = () => cardRect().top + (cardLayout()?.shift ?? 0) + surface().card.height * (cardLayout()?.scale ?? 1) / 2;
-  let cardPlace: HTMLDivElement;
+  let cardPlace!: HTMLDivElement;
 
   // Android keeps the free-minute code on screen only. While a mode change is pending, the visible QR still belongs to the previous mode.
   const exportAway = () => !!panel() || own.fee.mode() === 'temporary' || own.fee.pending();

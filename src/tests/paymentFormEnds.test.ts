@@ -6,7 +6,7 @@ import pause from '@helpers/schedulers/pause';
 
 const mocks = vi.hoisted(() => ({
   drawPopups: true,
-  content: undefined as Promise<{title: HTMLElement, media: HTMLElement}>
+  content: undefined as Promise<{title: HTMLElement, media: HTMLElement}> | undefined
 }));
 
 vi.mock('@components/popups/stars', async(importOriginal) => ({
@@ -17,7 +17,7 @@ vi.mock('@components/popups/stars', async(importOriginal) => ({
 // * the picture over a Stars form: an image the test's browser cannot decode
 vi.mock('@components/popups/starsHero', async(importOriginal) => ({
   ...await importOriginal<typeof import('@components/popups/starsHero')>(),
-  createStarsParticles: (): HTMLElement => undefined
+  createStarsParticles: (): HTMLElement | undefined => undefined
 }));
 
 vi.mock('@components/popups/indexTsx', async(importOriginal) => {

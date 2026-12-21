@@ -17,7 +17,7 @@ export function renderTextUrlVerdict(block: PageBlock) {
   const {entities} = wrapTelegramRichText(text);
   const entity: any = entities?.find((e) => e._ === 'messageEntityTextUrl');
   if(!entity) {
-    return {safe: undefined as boolean, href: undefined as string, onclick: undefined as string};
+    return {safe: undefined as unknown as boolean, href: undefined as unknown as string, onclick: undefined as unknown as string};
   }
   const wrapped = wrapUrl(entity.url, entity.safe);
   return {safe: !!entity.safe, href: wrapped.url, onclick: wrapped.onclick};

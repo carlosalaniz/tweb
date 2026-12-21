@@ -55,7 +55,7 @@ describe('SearchSelection: Delete deletes in the chat the selected messages are 
     ['a supergroup\'s and its old group\'s messages: the supergroup', [[PROFILE_PEER_ID, 9], [MIGRATED_FROM_PEER_ID, 4]], PROFILE_PEER_ID, [4, 9]]
   ] as [string, [PeerId, number][], PeerId, number[]][])('%s', async(_, selected, peerId, mids) => {
     const selection = await select(selected);
-    simulateClickEvent(selection.selectionDeleteBtn);
+    simulateClickEvent(selection.selectionDeleteBtn!);
 
     expect(mocks.showDeleteMessagesPopup).toHaveBeenCalledOnce();
     expect(mocks.showDeleteMessagesPopup.mock.calls[0].slice(0, 3)).toEqual([peerId, mids, ChatType.Chat]);
@@ -63,9 +63,9 @@ describe('SearchSelection: Delete deletes in the chat the selected messages are 
 
   it('offers no Delete for Saved Messages and the profile\'s chat picked together', async() => {
     const selection = await select([[MY_ID, 5], [PROFILE_PEER_ID, 9]]);
-    await vi.waitFor(() => expect(selection.selectionDeleteBtn.classList.contains('hide')).toBe(true));
+    await vi.waitFor(() => expect(selection.selectionDeleteBtn!.classList.contains('hide')).toBe(true));
 
-    simulateClickEvent(selection.selectionDeleteBtn);
+    simulateClickEvent(selection.selectionDeleteBtn!);
     expect(mocks.showDeleteMessagesPopup).not.toHaveBeenCalled();
   });
 });

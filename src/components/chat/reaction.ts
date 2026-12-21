@@ -228,7 +228,7 @@ type ComputedFrameTransformations = {
   scale?: Position
 };
 
-let reactionGenericPromise: ReturnType<typeof loadReactionGeneric>;
+let reactionGenericPromise: ReturnType<typeof loadReactionGeneric> | undefined;
 function loadReactionGeneric(): Promise<{layersPositions: ComputedFrameTransformations[][], op: number}> {
   if(reactionGenericPromise) {
     return reactionGenericPromise;
@@ -317,7 +317,12 @@ type SourceSquare = {left: number, top: number, size: number};
 
 function getReactionSourceSquare(canvas: HTMLCanvasElement): SourceSquare {
   const {width, height} = canvas;
-  const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+  const ctx = canvas.getContext('2d');
+  if(!ctx) {
+    throw new Error('rendered media has no 2d context');
+  }
+
+  const data = ctx.getImageData(0, 0, width, height).data;
   let left = width, top = height, right = -1, bottom = -1;
   for(let y = 0; y < height; ++y) {
     for(let x = 0; x < width; ++x) {
@@ -355,7 +360,7 @@ function getReactionSourceSquare(canvas: HTMLCanvasElement): SourceSquare {
 function normalizeReactionSource(canvas: HTMLCanvasElement, square = getReactionSourceSquare(canvas)) {
   const normalized = document.createElement('canvas');
   normalized.width = normalized.height = square.size;
-  normalized.getContext('2d').drawImage(canvas, -square.left, -square.top);
+  normalized.getContext('2d')!.drawImage(canvas, -square.left, -square.top);
   return normalized;
 }
 
@@ -365,20 +370,19 @@ export type ReactionPicture = {
   media: HTMLElement
 };
 
-export function captureReactionPicture(container: HTMLElement): ReactionPicture {
+export function captureReactionPicture(container?: HTMLElement): ReactionPicture | undefined {
   if(!container) {
     return;
   }
 
   try {
-    let snapshot: HTMLCanvasElement, rect: DOMRect;
+    let snapshot: HTMLCanvasElement | undefined, rect: DOMRect, targetMedia: HTMLElement;
     const media = container instanceof HTMLImageElement || container instanceof HTMLCanvasElement || container instanceof HTMLVideoElement ?
       container :
       Array.from(
         container.querySelectorAll<HTMLCanvasElement | HTMLImageElement | HTMLVideoElement>('canvas, img.media-sticker, video.media-sticker, img.emoji')
       ).find((media) => !media.closest('.hide'));
 
-    let customEmoji: CustomEmojiElement;
     if(media) {
       snapshot = drawMediaToCanvas(media);
       if(!snapshot) {
@@ -386,12 +390,13 @@ export function captureReactionPicture(container: HTMLElement): ReactionPicture 
       }
 
       rect = media.getBoundingClientRect();
+      targetMedia = media;
     } else {
-      customEmoji = container instanceof CustomEmojiElement ?
+      const customEmoji = container instanceof CustomEmojiElement ?
         container :
         container.querySelector<CustomEmojiElement>('custom-emoji-element');
       const rendererCanvas = customEmoji?.renderer?.canvas;
-      if(!rendererCanvas) {
+      if(!customEmoji || !rendererCanvas) {
         return;
       }
 
@@ -406,7 +411,12 @@ export function captureReactionPicture(container: HTMLElement): ReactionPicture 
       snapshot = document.createElement('canvas');
       snapshot.width = Math.max(1, Math.round(rect.width * scaleX));
       snapshot.height = Math.max(1, Math.round(rect.height * scaleY));
-      snapshot.getContext('2d').drawImage(
+      const ctx = snapshot.getContext('2d');
+      if(!ctx) {
+        return;
+      }
+
+      ctx.drawImage(
         rendererCanvas,
         (rect.left - canvasRect.left) * scaleX,
         (rect.top - canvasRect.top) * scaleY,
@@ -417,6 +427,7 @@ export function captureReactionPicture(container: HTMLElement): ReactionPicture 
         snapshot.width,
         snapshot.height
       );
+      targetMedia = customEmoji;
     }
 
     // * crop the transparent document/menu padding. Both the optimistic
@@ -431,14 +442,14 @@ export function captureReactionPicture(container: HTMLElement): ReactionPicture 
         top: rect.top + square.top * (rect.height / snapshot.height),
         size: square.size * scale
       },
-      media: media || customEmoji
+      media: targetMedia
     };
   } catch{
     return;
   }
 }
 
-function captureClickedSnapshot(container: HTMLElement): HTMLCanvasElement {
+function captureClickedSnapshot(container?: HTMLElement): HTMLCanvasElement | undefined {
   return captureReactionPicture(container)?.canvas;
 }
 
@@ -518,8 +529,8 @@ function renderReactionFirstFrame(reaction: Reaction, managers: ReadingManagers)
   }).finally(() => middlewareHelper.destroy());
 }
 
-type StashedFlightSource = {snapshot: HTMLCanvasElement, firstFrame: Promise<HTMLCanvasElement>};
-let stashedFlightSource: StashedFlightSource & {reaction: Reaction, time: number};
+type StashedFlightSource = {snapshot?: HTMLCanvasElement, firstFrame: Promise<HTMLCanvasElement>};
+let stashedFlightSource: (StashedFlightSource & {reaction: Reaction, time: number}) | undefined;
 export function stashFlightSource(reaction: Reaction, container?: HTMLElement, managers: ReadingManagers = rootScope.managers) {
   if(
     !liteMode.isAvailable('effects_reactions') ||
@@ -564,8 +575,8 @@ function peekStashedFlightSource(reaction: Reaction): StashedFlightSource | unde
   return {snapshot: stashed.snapshot, firstFrame: stashed.firstFrame};
 }
 
-let cachedGenericEffect: Document.document;
-function getGenericEffect(managers: ReadingManagers): MaybePromise<Document.document> {
+let cachedGenericEffect: Document.document | undefined;
+function getGenericEffect(managers: ReadingManagers): MaybePromise<Document.document | undefined> {
   const cached = cachedGenericEffect;
   const promise = Promise.resolve(managers.appReactionsManager.getRandomGenericAnimation()).then((doc) => {
     return cachedGenericEffect = doc || cached;
@@ -580,7 +591,7 @@ type PreparedGenericEffect = {
   flight: LottiePlayer
 };
 
-let preparedGenericEffect: PreparedGenericEffect;
+let preparedGenericEffect: PreparedGenericEffect | undefined;
 let preparingGenericEffect = false;
 function prepareGenericEffect(managers: ReadingManagers = rootScope.managers) {
   if(preparingGenericEffect || preparedGenericEffect || !liteMode.isAvailable('effects_reactions')) {
@@ -680,21 +691,21 @@ export default class ReactionElement extends HTMLElement {
   }
 
   private type: ReactionLayoutType;
-  private counter: HTMLElement;
+  private counter?: HTMLElement;
   public stickerContainer: HTMLElement;
-  private stackedAvatars: StackedAvatars;
+  private stackedAvatars?: StackedAvatars;
   private canRenderAvatars: boolean;
   private _reactionCount: ReactionCount;
   public wrapStickerPromise: Awaited<ReturnType<typeof wrapSticker>>['render'];
   public managers: ReadingManagers;
   public middleware: Middleware;
   private customEmojiElement: CustomEmojiElement;
-  public hasAroundAnimation: Promise<void>;
-  public flight: ReactionFlight;
+  public hasAroundAnimation?: Promise<void>;
+  public flight?: ReactionFlight;
   public isUnread: boolean;
   private hasTitle: boolean;
-  private paidReactionCounter: AnimatedCounter;
-  private stickerPlaceholderCleanup: () => void;
+  private paidReactionCounter?: AnimatedCounter;
+  private stickerPlaceholderCleanup?: () => void;
   private stickerPlaceholderPending: boolean;
 
   constructor() {
@@ -761,6 +772,10 @@ export default class ReactionElement extends HTMLElement {
     if(reaction._ === 'reactionEmoji') {
       const availableReaction = apiManagerProxy.getReaction(reaction.emoticon);
       return callbackify(availableReaction, (availableReaction) => {
+        if(!availableReaction) {
+          return;
+        }
+
         if(!availableReaction.center_icon) {
           this.stickerContainer.classList.add('is-static');
         } else {
@@ -865,28 +880,34 @@ export default class ReactionElement extends HTMLElement {
       return;
     }
 
-    let placeholder: HTMLCanvasElement;
-    const mount = (source: HTMLCanvasElement) => {
+    let placeholder: HTMLCanvasElement | undefined;
+    const mount = (source?: HTMLCanvasElement) => {
       if(!source || !this.middleware() || this.stickerPlaceholderCleanup || !this.stickerContainer || this.hasRealStickerMedia()) {
         return;
       }
 
-      placeholder = document.createElement('canvas');
-      placeholder.width = source.width;
-      placeholder.height = source.height;
-      placeholder.getContext('2d').drawImage(source, 0, 0);
-      placeholder.classList.add(CLASS_NAME + '-sticker-placeholder');
-      placeholder.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;';
+      const canvas = document.createElement('canvas');
+      canvas.width = source.width;
+      canvas.height = source.height;
+      const context = canvas.getContext('2d');
+      if(!context) {
+        return;
+      }
+
+      placeholder = canvas;
+      context.drawImage(source, 0, 0);
+      canvas.classList.add(CLASS_NAME + '-sticker-placeholder');
+      canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;';
       const prevPosition = this.stickerContainer.style.position;
       this.stickerContainer.style.position = 'relative';
-      this.stickerContainer.append(placeholder);
+      this.stickerContainer.append(canvas);
 
       const observer = new MutationObserver(() => this.maybeRemoveStickerPlaceholder());
       observer.observe(this.stickerContainer, {childList: true, subtree: true});
 
       const cleanup = () => {
         observer.disconnect();
-        placeholder.remove();
+        canvas.remove();
         this.stickerContainer.style.position = prevPosition;
         if(this.stickerPlaceholderCleanup === cleanup) {
           this.stickerPlaceholderCleanup = undefined;
@@ -909,8 +930,10 @@ export default class ReactionElement extends HTMLElement {
       this.stickerPlaceholderPending = false;
       if(placeholder?.isConnected && !this.hasRealStickerMedia()) {
         const context = placeholder.getContext('2d');
-        context.clearRect(0, 0, placeholder.width, placeholder.height);
-        context.drawImage(firstFrame, 0, 0, placeholder.width, placeholder.height);
+        if(context) {
+          context.clearRect(0, 0, placeholder.width, placeholder.height);
+          context.drawImage(firstFrame, 0, 0, placeholder.width, placeholder.height);
+        }
       } else if(!placeholder) {
         mount(firstFrame);
       }
@@ -940,7 +963,7 @@ export default class ReactionElement extends HTMLElement {
   }
 
   public findTitle() {
-    let title: string;
+    let title: string | undefined;
     if(this.type === ReactionLayoutType.Tag) {
       const tag = savedReactionTags.find((tag) => reactionsEqual(tag.reaction, this.reactionCount.reaction));
       title = tag?.title;
@@ -949,7 +972,7 @@ export default class ReactionElement extends HTMLElement {
     return title;
   }
 
-  public renderCounter(force?: boolean, title: string | HTMLElement = this.findTitle()) {
+  public renderCounter(force?: boolean, title: string | HTMLElement | undefined = this.findTitle()) {
     const displayOn = REACTIONS_DISPLAY_COUNTER_AT[this.type];
     if(displayOn === undefined && !force && !title && !this.hasTitle) return;
     const reactionCount = this.reactionCount;
@@ -964,7 +987,7 @@ export default class ReactionElement extends HTMLElement {
     }
 
     let setTitle = false;
-    if(force || title || reactionCount.count >= displayOn || (this.type === ReactionLayoutType.Block && !this.canRenderAvatars)) {
+    if(force || title || (displayOn !== undefined && reactionCount.count >= displayOn) || (this.type === ReactionLayoutType.Block && !this.canRenderAvatars)) {
       if(!this.counter) {
         this.counter = document.createElement(this.type === ReactionLayoutType.Inline ? 'i' : 'span');
         this.counter.classList.add(CLASS_NAME + '-counter');
@@ -1000,7 +1023,8 @@ export default class ReactionElement extends HTMLElement {
       return;
     }
 
-    if(this.reactionCount.count >= REACTIONS_DISPLAY_COUNTER_AT[this.type] || !this.canRenderAvatars) {
+    const displayOn = REACTIONS_DISPLAY_COUNTER_AT[this.type];
+    if((displayOn !== undefined && this.reactionCount.count >= displayOn) || !this.canRenderAvatars) {
       if(this.stackedAvatars) {
         this.stackedAvatars.container.remove();
         this.stackedAvatars = undefined;
@@ -1070,7 +1094,7 @@ export default class ReactionElement extends HTMLElement {
     landingPromise?: Promise<any>,
     followUntil?: Promise<any>,
     cache?: {
-      hasAroundAnimation: ReactionElement['hasAroundAnimation'],
+      hasAroundAnimation?: ReactionElement['hasAroundAnimation'],
       wrapStickerPromise?: ReactionElement['wrapStickerPromise']
     },
     reaction: Reaction,
@@ -1086,11 +1110,11 @@ export default class ReactionElement extends HTMLElement {
     textColor?: string,
     scrollable?: Scrollable
   }) {
-    if(options.cache.hasAroundAnimation || !liteMode.isAvailable('effects_reactions')) {
+    if(options.cache?.hasAroundAnimation || !liteMode.isAvailable('effects_reactions')) {
       return;
     }
 
-    options.managers ??= rootScope.managers;
+    const managers = options.managers ??= rootScope.managers;
 
     const reaction = options.reaction;
     if(reaction._ === 'reactionEmpty') return;
@@ -1125,19 +1149,20 @@ export default class ReactionElement extends HTMLElement {
 
       const textColor = options.textColor || 'primary-text-color';
 
-      const aroundParams: Parameters<typeof wrapStickerAnimation>[0] = {
-        doc: genericEffect || availableReaction?.around_animation,
+      const aroundDoc = genericEffect || availableReaction?.around_animation;
+      const aroundParams: Parameters<typeof wrapStickerAnimation>[0] | undefined = aroundDoc ? {
+        doc: aroundDoc,
         size: genericEffect ? genericEffectSize : options.sizes.effectSize,
         target: options.stickerContainer,
         side: 'center',
         skipRatio: 1,
         play: false,
-        managers: options.managers,
+        managers,
         middleware: options.middleware,
         scrollable: options.scrollable
-      };
+      } : undefined;
 
-      const aroundWrap = assetName ? undefined : wrapStickerAnimation({
+      const aroundWrap = assetName || !aroundParams ? undefined : wrapStickerAnimation({
         ...aroundParams,
         animation: prepared?.around
       });
@@ -1149,8 +1174,8 @@ export default class ReactionElement extends HTMLElement {
         middleware: options.middleware,
         container: div,
         noCache: true
-      }, assetName) : aroundWrap.stickerPromise;
-      const genericResult = genericEffect && wrapStickerAnimation({
+      }, assetName) : aroundWrap?.stickerPromise;
+      const genericResult = genericEffect && aroundParams ? wrapStickerAnimation({
         ...aroundParams,
         animation: prepared?.flight,
         size: genericEffectSize,
@@ -1158,7 +1183,7 @@ export default class ReactionElement extends HTMLElement {
         loopEffect: true,
         textColor,
         noOffscreen: true
-      });
+      }) : undefined;
       const liveMediaCandidate = isGenericMasked ? Array.from(
         options.stickerContainer.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img.media-sticker, video.media-sticker')
       )[0] : undefined;
@@ -1170,9 +1195,10 @@ export default class ReactionElement extends HTMLElement {
       // * the masked generic flight always flies the icon's first frame (a
       // * separate static render) - never a mid-animation frame; the native
       // * effect keeps its animated overlay (rendered here, played explicitly)
-      const stickerResult = (!genericEffect || (isGenericMasked && !liveMaskedMedia)) && !onlyAround && wrapSticker({
+      const stickerDoc = sticker || availableReaction?.center_icon;
+      const stickerResult = (!genericEffect || (isGenericMasked && !liveMaskedMedia)) && !onlyAround && stickerDoc ? wrapSticker({
         div: div || document.createElement('div'),
-        doc: sticker || availableReaction.center_icon,
+        doc: stickerDoc,
         width: size,
         height: size,
         withThumb: false,
@@ -1181,7 +1207,7 @@ export default class ReactionElement extends HTMLElement {
         skipRatio: 1,
         group: 'none',
         needFadeIn: false,
-        managers: options.managers,
+        managers,
         middleware: options.middleware,
         textColor,
         loop: false,
@@ -1189,16 +1215,16 @@ export default class ReactionElement extends HTMLElement {
         // This player's consumer grabs contexts[0], re-parents canvas[0] and
         // installs overrideRender after load.
         noOffscreen: true
-      }).then(({render}) => render as Promise<LottiePlayer>);
+      }).then(({render}) => render as Promise<LottiePlayer>) : undefined;
 
       return Promise.all([
-        genericEffect ?
+        genericResult ?
           genericResult.stickerPromise :
           stickerResult,
 
         aroundResult,
 
-        genericEffect && loadReactionGeneric(),
+        genericResult ? loadReactionGeneric() : undefined,
 
         options.waitPromise
       ]).then(([iconPlayer, aroundPlayer, reactionGeneric, _]) => {
@@ -1206,7 +1232,7 @@ export default class ReactionElement extends HTMLElement {
           iconPlayer = aroundPlayer;
         }
 
-        let flightSourcePlayer: LottiePlayer;
+        let flightSourcePlayer: LottiePlayer | undefined;
         const deferred = deferredPromise<void>();
         let removed = false;
         const remove = () => {
@@ -1223,20 +1249,20 @@ export default class ReactionElement extends HTMLElement {
           return deferred;
         }
 
-        if(genericEffect) {
+        if(genericResult && reactionGeneric) {
           const canvas = iconPlayer.canvas[0];
           canvas.classList.add('hide');
           const context = iconPlayer.contexts[0];
-          const dpr = canvas.dpr;
+          const dpr = canvas.dpr ?? 1;
           const newCanvasSize = genericEffectSize * dpr;
           const size = canvas.width;
           genericResult.animationDiv.append(canvas);
           genericResult.animationDiv.style.transform = 'scaleX(-1)';
 
-          let maskedMedia: HTMLCanvasElement;
+          let maskedMedia: HTMLCanvasElement | undefined;
           let maskedMediaRank = 0;
           const setMaskedMedia = (
-            media: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
+            media: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement | undefined,
             rank: number
           ) => {
             if(!media || rank <= maskedMediaRank) {
@@ -1265,8 +1291,8 @@ export default class ReactionElement extends HTMLElement {
             }, {once: true});
           }
 
-          if(!maskedMedia) {
-            const strippedThumb = (sticker.thumbs as PhotoSize[])?.find((thumb) => thumb._ === 'photoStrippedSize') as PhotoSize.photoStrippedSize;
+          if(!maskedMedia && sticker) {
+            const strippedThumb = (sticker.thumbs as PhotoSize[])?.find((thumb) => thumb._ === 'photoStrippedSize') as PhotoSize.photoStrippedSize | undefined;
             if(strippedThumb?.bytes?.length) {
               const {image, loadPromise} = getImageFromStrippedThumb(sticker, strippedThumb, true);
               loadPromise.then(() => setMaskedMedia(image, 1)).catch(noop);
@@ -1307,7 +1333,7 @@ export default class ReactionElement extends HTMLElement {
                 return;
               }
 
-              frame = maskedMedia as any as HTMLCanvasElement;
+              frame = maskedMedia;
             }
 
             const isImageData = frame instanceof ImageData;
@@ -1316,7 +1342,7 @@ export default class ReactionElement extends HTMLElement {
             for(let i = 0; i < layersPositions.length; ++i) {
               const frames = layersPositions[i];
               const transformations = frames[frameNo];
-              if(!transformations) {
+              if(!transformations?.translation || !transformations.anchor) {
                 continue;
               }
 
@@ -1380,7 +1406,7 @@ export default class ReactionElement extends HTMLElement {
 
         !genericEffect && iconPlayer.addEventListener('enterFrame', (frameNo) => {
           if(frameNo === iconPlayer.maxFrame) {
-            if(options.cache.wrapStickerPromise) {
+            if(options.cache?.wrapStickerPromise) {
               options.cache.wrapStickerPromise.then(() => {
                 setTimeout(removeOnFrame, 1e3);
               });
@@ -1442,10 +1468,11 @@ export default class ReactionElement extends HTMLElement {
       });
     };
 
-    const onEmoticon = (sticker: Document.document, emoticon: string = sticker.stickerEmojiRaw) => {
-      return callbackify(apiManagerProxy.getReaction(emoticon), (availableReaction) => {
+    const onEmoticon = (sticker?: Document.document, emoticon?: string) => {
+      emoticon ??= sticker?.stickerEmojiRaw;
+      return callbackify(emoticon ? apiManagerProxy.getReaction(emoticon) : undefined, (availableReaction) => {
         const onlyAround = !!sticker;
-        let staticSticker: boolean;
+        let staticSticker: boolean | undefined;
         if(availableReaction) {
           const docs = [
             availableReaction.around_animation,
@@ -1477,7 +1504,7 @@ export default class ReactionElement extends HTMLElement {
           return onAvailableReaction({genericEffect: prepared.doc, sticker, staticSticker, prepared});
         }
 
-        return callbackify(getGenericEffect(options.managers), (genericEffect) => {
+        return callbackify(getGenericEffect(managers), (genericEffect) => {
           if(!genericEffect) {
             return availableReaction && onAvailableReaction({availableReaction, onlyAround});
           }
@@ -1497,21 +1524,24 @@ export default class ReactionElement extends HTMLElement {
         assetName: `StarReactionEffect${getUnsafeRandomInt(1, 3)}` as LottieAssetName
       })
     } else {
-      promise = callbackify(options.managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id), (doc) => {
+      promise = callbackify(managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id), (doc) => {
         return onEmoticon(doc);
       });
     }
 
-    options.middleware.onDestroy(() => {
-      options.cache.hasAroundAnimation = undefined;
-    });
+    if(options.cache) {
+      const cache = options.cache;
+      options.middleware.onDestroy(() => {
+        cache.hasAroundAnimation = undefined;
+      });
 
-    options.cache.hasAroundAnimation = promise;
-    promise.finally(() => {
-      if(options.cache.hasAroundAnimation === promise) {
-        options.cache.hasAroundAnimation = undefined;
-      }
-    }).catch(noop);
+      cache.hasAroundAnimation = promise;
+      promise.finally(() => {
+        if(cache.hasAroundAnimation === promise) {
+          cache.hasAroundAnimation = undefined;
+        }
+      }).catch(noop);
+    }
   }
 }
 

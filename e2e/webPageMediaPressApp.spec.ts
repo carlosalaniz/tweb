@@ -3,7 +3,7 @@ import {editMessageLocally, openChat, openChatList} from './chatList.helpers';
 
 type Faked = {peerId: number, mid: number, original: any, autoDownloadOff: boolean};
 
-async function prepare(page: Page): Promise<Faked> {
+async function prepare(page: Page): Promise<Faked | undefined> {
   return page.evaluate(async() => {
     const w = window as any;
     const managers = w.rootScope.managers;
@@ -78,7 +78,8 @@ function armPress(page: Page, {mid}: Faked) {
     const w = window as any;
     const bubble = w.appImManager.chat.bubbles.chatInner.querySelector(`.bubble[data-mid="${mid}"]`);
     const media: HTMLElement = bubble.querySelector('.webpage .webpage-preview');
-    const button: HTMLElement = media.querySelector('.preloader-container.manual');
+    const button = media.querySelector<HTMLElement>('.preloader-container.manual');
+    if(!button) return;
     const counts = w.__webPageMediaPress = {button: 0, preview: 0, followed: 0};
     const box: HTMLElement = bubble.querySelector('.webpage');
     const callbacks: WeakMap<HTMLElement, Function> = w.appImManager.chat.bubbles.webPageClickCallbacks;
@@ -114,6 +115,7 @@ async function pressPhoto(page: Page, faked: Faked, press: (x: number, y: number
   await fakeLinkPreview(page, faked);
   const at = await armPress(page, faked);
   expect(at, 'the preview has no Instant View to open').toBeTruthy();
+  if(!at) return;
   expect(at.onPhoto && at.clear, 'nowhere on the photo to press off its download button').toBe(true);
   await press(at.x, at.y);
   await page.waitForTimeout(500);
@@ -127,12 +129,13 @@ async function pressPhoto(page: Page, faked: Faked, press: (x: number, y: number
 test.describe('a link preview\'s photo waiting to be downloaded', () => {
   test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'needs an authorized preview (PLAYWRIGHT_BASE_URL)');
 
-  let faked: Faked;
+  let faked: Faked | undefined;
   test.beforeEach(async({page}) => {
     test.setTimeout(5 * 60_000);
     await openChatList(page);
     faked = await prepare(page);
     test.skip(!faked, 'no message in Saved Messages to stand in for a link preview');
+    if(!faked) return;
     await openChat(page, faked.peerId);
     await page.waitForTimeout(1000);
   });
@@ -142,14 +145,14 @@ test.describe('a link preview\'s photo waiting to be downloaded', () => {
   });
 
   test('takes a click as the photo\'s, and the preview does nothing with it', async({page}) => {
-    await pressPhoto(page, faked, (x, y) => page.mouse.click(x, y));
+    await pressPhoto(page, faked!, (x, y) => page.mouse.click(x, y));
   });
 
   test.describe('on a touch screen', () => {
     test.use({hasTouch: true});
 
     test('takes a tap as the photo\'s, and the preview\'s link is not followed', async({page}) => {
-      await pressPhoto(page, faked, (x, y) => page.touchscreen.tap(x, y));
+      await pressPhoto(page, faked!, (x, y) => page.touchscreen.tap(x, y));
     });
   });
 });

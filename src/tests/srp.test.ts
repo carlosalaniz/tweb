@@ -44,8 +44,8 @@ function makeState(srp_B: Uint8Array): AccountPassword.accountPassword {
     srp_B,
     secure_random: new Uint8Array(256),
     pFlags: {},
-    new_algo: null,
-    new_secure_algo: null
+    new_algo: {_: 'passwordKdfAlgoUnknown'},
+    new_secure_algo: {_: 'securePasswordKdfAlgoUnknown'}
   };
 }
 
@@ -155,7 +155,7 @@ test('SRP accepts even when g^a mod p has a leading zero byte (padding regressio
 
 test('isNew path returns the verifier v padded to 256 bytes', async() => {
   const state = makeState(new Uint8Array(256));
-  state.new_algo = state.current_algo;
+  state.new_algo = state.current_algo!;
   const out = await computeSRP(password, state, true);
   assumeType<Uint8Array>(out);
   expect(out.length).toEqual(256);

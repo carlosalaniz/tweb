@@ -75,7 +75,7 @@ Never write or keep prose that retells the code, field restatements, file-walkth
 
 ## TypeScript Notes
 
-- `strict: true`, `strictNullChecks: false`, `strictPropertyInitialization: false`, `useDefineForClassFields: false`, `jsxImportSource: solid-js`.
+- `strict: true` (including `strictNullChecks: true`), `strictPropertyInitialization: false`, `useDefineForClassFields: false`, `jsxImportSource: solid-js`.
 - MTProto types live in `src/layer.d.ts` (import from `@layer`); utility types in `src/types.d.ts` (`@types`); globals (`PeerId`, `UserId`, `ChatId`, `BotId`, `DocId`, `Long`, `Icon`, `ApiError`, `ErrorType`, `MaybePromise<T>`) in `src/global.d.ts`.
 
 ## Key Patterns & Strict Rules

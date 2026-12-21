@@ -34,7 +34,7 @@ export function getFeedLinkAction(pressed: HTMLAnchorElement, e?: MouseEvent): F
     return {action: 'open_iv'};
   }
 
-  const inApp = url?.protocol === 'tg:' || !!matchTelegramUrlHost(url) || !!getNewsLinkTarget(anchor);
+  const inApp = url?.protocol === 'tg:' || !!(url && matchTelegramUrlHost(url)) || !!getNewsLinkTarget(anchor);
   return {action: 'open_link', kind: inApp ? 'in_app' : 'external'};
 }
 
@@ -47,13 +47,13 @@ export function getNewsLinkTarget(anchor: Element): NewsLinkTarget | undefined {
   if(handler !== 'im' && handler !== 'tg_resolve' && handler !== 'tg_privatepost') return;
   const url = parseHref(anchor);
   if(!url || NOT_THE_CHAT.some((param) => url.searchParams.has(param))) return;
-  const named = (username: string) => username ? {username: username.toLowerCase()} : undefined;
-  const byId = (id: string) => /^\d+$/.test(id ?? '') ? {chatId: +id as ChatId} : undefined;
+  const named = (username: string | null | undefined) => username ? {username: username.toLowerCase()} : undefined;
+  const byId = (id: string | null | undefined) => id && /^\d+$/.test(id) ? {chatId: +id as ChatId} : undefined;
   if(handler === 'tg_resolve') return named(url.searchParams.get('domain'));
   if(handler === 'tg_privatepost') return byId(url.searchParams.get('channel'));
 
   const prefix = matchTelegramUrlHost(url)?.prefix;
-  let path = [prefix, ...url.pathname.split('/')].filter(Boolean);
+  let path = [prefix, ...url.pathname.split('/')].filter((part): part is string => !!part);
   if(path[0] === 's' && path.length > 1) path = path.slice(1);
   if(path[0] === 'c') return byId(path[1]);
   if(['s', 'a', 'c'].includes(path[1]) || (path[1] && isWebAppNameValid(path[1]))) return;
@@ -63,6 +63,6 @@ export function getNewsLinkTarget(anchor: Element): NewsLinkTarget | undefined {
 export function isNewsLinkTarget(peerId: PeerId, target: NewsLinkTarget) {
   if(target.peerId) return peerId === target.peerId;
   if(target.chatId) return peerId.isAnyChat() && peerId.toChatId() === target.chatId;
-  const usernames = getPeerActiveUsernames(apiManagerProxy.getPeer(peerId)).map((username) => username.toLowerCase());
+  const usernames = getPeerActiveUsernames(apiManagerProxy.getPeer(peerId)).map((username) => username?.toLowerCase());
   return !!target.username && usernames.includes(target.username);
 }

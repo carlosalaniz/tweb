@@ -20,7 +20,7 @@ import styles from '@components/wallet/wallet.module.scss';
 
 export const WALLET_NO_FIAT = '—';
 
-export function formatWalletBalanceFiat(nanos: string, fiatPerGram: number, currency: string) {
+export function formatWalletBalanceFiat(nanos: string, fiatPerGram: number | undefined, currency: string) {
   return fiatPerGram ? formatFiat(nanos, fiatPerGram, currency, nanos === '0' ? 0 : undefined) : '';
 }
 
@@ -33,27 +33,27 @@ export type WalletCardHandle = {
 
 export default function WalletCardView(props: {
   balance: Accessor<string>,
-  fiatPerGram: Accessor<number>,
+  fiatPerGram: Accessor<number | undefined>,
   currency: Accessor<string>,
   name: Accessor<string>,
   address: Accessor<string>,
   visible: Accessor<boolean>,
   balanceParts?: (nanos: string) => {whole: string, fraction: string},
-  scroller?: Accessor<HTMLElement>,
+  scroller?: Accessor<HTMLElement | undefined>,
   header?: Accessor<WalletCardScrollHeader>,
-  overlay?: Accessor<HTMLElement>,
-  room?: Accessor<HTMLElement>,
+  overlay?: Accessor<HTMLElement | undefined>,
+  room?: Accessor<HTMLElement | undefined>,
   onReady?: (handle: WalletCardHandle) => void,
   onClick?: (e: MouseEvent) => void
 }) {
-  let root: HTMLDivElement, fold: HTMLDivElement, shadow: HTMLDivElement, background: HTMLCanvasElement,
-    face: HTMLDivElement, design: HTMLDivElement, shading: HTMLDivElement, gem: HTMLCanvasElement,
-    balance: HTMLDivElement, gemSlot: HTMLSpanElement, gemClip: HTMLDivElement, amount: HTMLSpanElement,
-    fraction: HTMLSpanElement, currency: HTMLSpanElement, fiat: HTMLDivElement, fiatValue: HTMLSpanElement,
-    name: HTMLDivElement, address: HTMLDivElement, chip: HTMLSpanElement;
+  let root!: HTMLDivElement, fold!: HTMLDivElement, shadow!: HTMLDivElement, background!: HTMLCanvasElement,
+    face!: HTMLDivElement, design!: HTMLDivElement, shading!: HTMLDivElement, gem!: HTMLCanvasElement,
+    balance!: HTMLDivElement, gemSlot!: HTMLSpanElement, gemClip!: HTMLDivElement, amount!: HTMLSpanElement,
+    fraction!: HTMLSpanElement, currency!: HTMLSpanElement, fiat!: HTMLDivElement, fiatValue!: HTMLSpanElement,
+    name!: HTMLDivElement, address!: HTMLDivElement, chip!: HTMLSpanElement;
 
   const [flat, setFlat] = createSignal(!liteMode.isAvailable('animations'));
-  let card: WalletCard;
+  let card: WalletCard | undefined;
 
   const fiatText = (value: string) => value || WALLET_NO_FIAT;
   const balanceParts = props.balanceParts ?? splitGrams;
@@ -64,10 +64,10 @@ export default function WalletCardView(props: {
     fiatValue.textContent = fiatText(formatWalletBalanceFiat(props.balance(), props.fiatPerGram(), props.currency()));
   };
 
-  let flightRoot: HTMLDivElement, flightGroup: HTMLDivElement, flightPrimary: HTMLDivElement,
-    flightIcon: HTMLDivElement, flightGem: HTMLCanvasElement, flightText: HTMLSpanElement,
-    flightAmount: HTMLSpanElement, flightFraction: HTMLSpanElement, flightCurrency: HTMLSpanElement,
-    flightSecondary: HTMLDivElement;
+  let flightRoot!: HTMLDivElement, flightGroup!: HTMLDivElement, flightPrimary!: HTMLDivElement,
+    flightIcon!: HTMLDivElement, flightGem: HTMLCanvasElement | undefined, flightText!: HTMLSpanElement,
+    flightAmount!: HTMLSpanElement, flightFraction!: HTMLSpanElement, flightCurrency!: HTMLSpanElement,
+    flightSecondary!: HTMLDivElement;
   const flight = (
     <div ref={flightRoot} class={styles.flight} hidden aria-hidden="true">
       <div ref={flightGroup} class={styles.flightGroup}>
@@ -91,7 +91,7 @@ export default function WalletCardView(props: {
     </div>
   ) as HTMLDivElement;
 
-  let scroll: WalletCardScroll;
+  let scroll: WalletCardScroll | undefined;
 
   // A balance long enough to reach the flat card's chip drops the chip; a folding card's ticker comes nearer, so the balance must leave that room at every animation level.
   const fitFlatChip = () => {
@@ -122,12 +122,12 @@ export default function WalletCardView(props: {
       onCleanup(cancel);
     }, {defer: true}));
 
-    const scroller = props.scroller?.(), header = props.header?.(), overlay = props.overlay?.();
-    if(scroller && header && overlay) {
+    const scroller = props.scroller?.(), header = props.header?.(), overlay = props.overlay?.(), room = props.room?.();
+    if(scroller && header && overlay && room) {
       overlay.append(flight);
-      scroll = new WalletCardScroll({
+      const cardScroll = new WalletCardScroll({
         scroller,
-        room: props.room(),
+        room,
         card: {
           root, fold, shadow, shading, design, balance, gemSlot, gemClip, amount, fraction, currency, fiat,
           details: [name, address, chip],
@@ -147,9 +147,10 @@ export default function WalletCardView(props: {
         },
         header
       });
+      scroll = cardScroll;
 
       onCleanup(() => {
-        scroll.destroy();
+        cardScroll.destroy();
         flight.remove();
       });
     }
@@ -183,17 +184,18 @@ export default function WalletCardView(props: {
       return;
     }
 
-    card.setBalanceFormatter(balanceParts);
-    createEffect(on(props.balance, (nanos) => card.setBalance(nanos)));
+    const activeCard = card;
+    activeCard.setBalanceFormatter(balanceParts);
+    createEffect(on(props.balance, (nanos) => activeCard.setBalance(nanos)));
 
     createEffect(() => {
       const perGram = props.fiatPerGram(), code = props.currency();
-      card.setFiatFormatter((nanos) => fiatText(formatWalletBalanceFiat(nanos, perGram, code)));
+      activeCard.setFiatFormatter((nanos) => fiatText(formatWalletBalanceFiat(nanos, perGram, code)));
     });
 
     const detach = addWalletFrameClient({
       frame: (now) => {
-        card.frame(now);
+        activeCard.frame(now);
         if(scroll?.isFlying) {
           scroll.syncText();
           scroll.onCardFrame();
@@ -201,16 +203,16 @@ export default function WalletCardView(props: {
       },
       isVisible: props.visible,
       element: background,
-      onHidden: () => card.resetClock()
+      onHidden: () => activeCard.resetClock()
     });
 
     onCleanup(() => {
       detach();
-      card.destroy();
+      activeCard.destroy();
     });
   });
 
-  let down: [number, number];
+  let down: [number, number] | undefined;
   const onPointerDown = (e: PointerEvent) => {
     down = [e.clientX, e.clientY];
   };

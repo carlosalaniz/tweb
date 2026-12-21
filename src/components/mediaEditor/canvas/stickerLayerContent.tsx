@@ -9,16 +9,19 @@ import {ResizableLayerProps} from '@components/mediaEditor/types';
 import {ResizableContainer} from '@components/mediaEditor/canvas/resizableLayers';
 
 export default function StickerLayerContent(props: ResizableLayerProps) {
-  const {editorState, canImageResultInGIF} = useMediaEditorContext();
+  const {editorState, canImageResultInGIF} = useMediaEditorContext()!;
 
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
 
   onMount(() => {
+    const sticker = props.layer.sticker;
+    if(!sticker) return;
+
     const middleware = createMiddleware();
 
     wrapSticker({
       div: container,
-      doc: props.layer.sticker,
+      doc: sticker,
       group: 'none',
       width: 500,
       height: 500,

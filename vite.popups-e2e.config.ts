@@ -9,14 +9,14 @@ const bundled = process.env.TWEB_E2E_BUNDLED !== '0';
 const staticBuild = process.env.TWEB_E2E_STATIC_BUILD === '1';
 // a cache per mode: the two servers of a run start side by side
 const cacheDir = resolve(__dirname, bundled ? 'node_modules/.vite-popup-e2e' : 'node_modules/.vite-popup-e2e-modules');
-const rolldownOptions = e2eConfig.build.rolldownOptions;
+const rolldownOptions = e2eConfig.build?.rolldownOptions;
 
 function without(plugins: PluginOption[], name: string): PluginOption[] {
   return plugins.flatMap((plugin) => Array.isArray(plugin) ? without(plugin, name) : (plugin as Plugin)?.name === name ? [] : [plugin]);
 }
 
 const bundledOutput = {
-  ...rolldownOptions.output,
+  ...rolldownOptions?.output,
   // the app's import cycles run in the order their importers ask for them (vite.preview.config.ts)
   strictExecutionOrder: true
 };
@@ -33,7 +33,7 @@ export default {
   }),
   plugins: [
     // the hot updates' transform keeps state per module, and in a bundle every module is the one file: the page took each boot for an edit and reloaded for ever
-    ...(bundled || staticBuild ? without(e2eConfig.plugins, 'tweb-hot-reload') : e2eConfig.plugins),
+    ...(bundled || staticBuild ? without(e2eConfig.plugins ?? [], 'tweb-hot-reload') : (e2eConfig.plugins ?? [])),
     ...(staticBuild ? [] : [cacheModulesForTheRun])
   ],
   ...(staticBuild ? {

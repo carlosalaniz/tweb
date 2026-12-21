@@ -1,7 +1,7 @@
 import I18n from '@lib/langPack';
 import Modes from '@config/modes';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
-import {Message, Reaction, ReactionCount} from '@layer';
+import {Message, MessageReactions, Reaction, ReactionCount} from '@layer';
 import ReactionsElement from '@components/chat/reactions';
 import {horizontalMenu} from '@components/horizontalMenu';
 import Scrollable from '@components/scrollable';
@@ -44,8 +44,8 @@ export async function processDialogElementForReaction({
   dialogElement: DialogElement,
   reaction?: Reaction,
   middleware: Middleware,
-  isMine: boolean,
-  date: number,
+  isMine?: boolean,
+  date?: number,
   mediaSize?: MediaSize,
   icon?: Icon,
   after?: (string | Node)[]
@@ -59,13 +59,15 @@ export async function processDialogElementForReaction({
     if(reaction._ === 'reactionEmoji') {
       const availableReaction = await managers.appReactionsManager.getReaction(reaction.emoticon);
 
-      wrapSticker({
-        doc: availableReaction.static_icon,
-        div: stickerContainer,
-        width: 24,
-        height: 24,
-        middleware
-      });
+      if(availableReaction) {
+        wrapSticker({
+          doc: availableReaction.static_icon,
+          div: stickerContainer,
+          width: 24,
+          height: 24,
+          middleware
+        });
+      }
     } else if(reaction._ === 'reactionCustomEmoji') {
       stickerContainer.append(wrapCustomEmoji({
         docIds: [reaction.document_id],
@@ -175,27 +177,28 @@ export default async function showReactedListPopup(message$: Message.message, in
   if(!middleware()) return;
   const [canViewReadParticipants, canDeleteReactions] = await Promise.all([
     managers.appMessagesManager.canViewMessageReadParticipants(message),
-    managers.appReactionsManager.canDeleteParticipantReactions(message.peerId)
+    managers.appReactionsManager.canDeleteParticipantReactions(message.peerId!)
   ]);
   if(!middleware()) return;
 
   const reactionsElement = ReactionsElement.create();
+  const reactions: MessageReactions = {
+    _: 'messageReactions',
+    results: [],
+
+    ...message.reactions,
+
+    pFlags: {},
+    recent_reactions: []
+  };
   const newMessage: Message.message = {
     ...message,
     mid: 0,
     id: 0,
-    reactions: {
-      _: 'messageReactions',
-      results: [],
-
-      ...message.reactions,
-
-      pFlags: {},
-      recent_reactions: []
-    }
+    reactions
   };
 
-  newMessage.reactions.results = newMessage.reactions.results.map((reactionCount) => {
+  reactions.results = reactions.results.map((reactionCount) => {
     const _reactionCount: ReactionCount = {
       ...reactionCount,
       chosen_order: undefined
@@ -221,18 +224,18 @@ export default async function showReactedListPopup(message$: Message.message, in
   const loaders: Map<HTMLElement, ScrollableLoader> = new Map();
 
   let hasAllReactions = false;
-  if(newMessage.reactions.results.length) {
-    const reaction = createFakeReaction('reactions', newMessage.reactions.results.reduce((acc, r) => acc + r.count, 0));
+  if(reactions.results.length) {
+    const reaction = createFakeReaction('reactions', reactions.results.reduce((acc, r) => acc + r.count, 0));
 
     reactionsElement.prepend(reaction);
-    newMessage.reactions.results.unshift(reaction.reactionCount);
+    reactions.results.unshift(reaction.reactionCount);
     hasAllReactions = true;
   }
 
   let hasReadParticipants = false;
   if(canViewReadParticipants) {
     try {
-      const readUserIds = await managers.appMessagesManager.getMessageReadParticipants(message.peerId, message.mid);
+      const readUserIds = await managers.appMessagesManager.getMessageReadParticipants(message.peerId!, message.mid!);
       if(!middleware()) return;
       if(!readUserIds.length) {
         throw '';
@@ -241,7 +244,7 @@ export default async function showReactedListPopup(message$: Message.message, in
       const reaction = createFakeReaction('checks', readUserIds.length);
 
       reactionsElement.prepend(reaction);
-      newMessage.reactions.results.unshift(reaction.reactionCount);
+      reactions.results.unshift(reaction.reactionCount);
       hasReadParticipants = true;
     } catch(err) {
 
@@ -252,11 +255,11 @@ export default async function showReactedListPopup(message$: Message.message, in
     reactionsElement.append(reactionsElement.customEmojiRenderer);
   }
 
-  const initialTabIndex = initialReaction ? newMessage.reactions.results.findIndex((reactionCount) => {
+  const initialTabIndex = initialReaction ? reactions.results.findIndex((reactionCount) => {
     return reactionsEqual(reactionCount.reaction, initialReaction);
   }) : 0;
 
-  newMessage.reactions.results.forEach((reactionCount) => {
+  reactions.results.forEach((reactionCount) => {
     const scrollable = new Scrollable(undefined);
     scrollable.container.classList.add('tabs-tab');
 
@@ -278,15 +281,13 @@ export default async function showReactedListPopup(message$: Message.message, in
 
     const skipReadParticipants = (reactionCount.reaction as any) !== 'checks';
     const skipReactionsList = (reactionCount.reaction as any) === 'checks';
-    if(['checks', 'reactions'].includes(reactionCount.reaction as any)) {
-      reactionCount.reaction = undefined;
-    }
+    const reactionFilter: Reaction | undefined = ['checks', 'reactions'].includes(reactionCount.reaction as any) ? undefined : reactionCount.reaction;
 
-    let nextOffset: string;
+    let nextOffset: string | undefined;
     const loader = new ScrollableLoader({
       scrollable,
       getPromise: async() => {
-        const result = await rootScope.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(message, undefined, reactionCount.reaction, nextOffset, skipReadParticipants, skipReactionsList);
+        const result = await rootScope.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(message, undefined, reactionFilter, nextOffset, skipReadParticipants, skipReactionsList);
         nextOffset = result.nextOffset;
 
         await Promise.all(result.combined.map(async({peerId, reaction, date, isMyReaction}) => {
@@ -355,7 +356,7 @@ export default async function showReactedListPopup(message$: Message.message, in
     reaction.setIsChosen(true);
 
     const loader = loaders.get(tabContent);
-    loader.load();
+    loader?.load();
   }, undefined, undefined, undefined, listenerSetter);
 
   selectTab(initialTabIndex === -1 ? 0 : initialTabIndex, false);
@@ -366,7 +367,8 @@ export default async function showReactedListPopup(message$: Message.message, in
     let headerEl!: HTMLDivElement, bodyEl!: HTMLDivElement;
 
     onMount(() => {
-      if(!Modes.a11y) reactionsElement.append(headerEl.querySelector('.popup-close'));
+      const closeBtn = !Modes.a11y && headerEl.querySelector('.popup-close');
+      if(closeBtn) reactionsElement.append(closeBtn);
       headerEl.append(reactionsElement);
       bodyEl.append(tabsContainer);
     });

@@ -204,9 +204,9 @@ export function createMessageTextRevealCoordinator(
   let nextSequence = 0;
   let flushPending = false;
   let disposed = false;
-  let frameId: number;
-  let previousFrameTime: number;
-  let lastRevealTime: number;
+  let frameId: number | undefined;
+  let previousFrameTime: number | undefined;
+  let lastRevealTime: number | undefined;
   let carry = 0;
   let adaptiveRevealSpeed = getAdaptiveMessageTextRevealSpeed('streaming', 0);
   let finalizedRevision = -1;
@@ -532,8 +532,10 @@ function getIncrementalRenderStart(
     if(previousEntity && currentEntity && areEntityAttributesEqual(previousEntity, currentEntity, true)) {
       if(previousEntity.length !== currentEntity.length) {
         const safelyExtendedFormatting = isSplittableTextEntity(currentEntity) &&
+          currentEntity.length !== undefined &&
+          previousEntity.length !== undefined &&
           currentEntity.length >= previousEntity.length &&
-          (previousEntity.offset || 0) + (previousEntity.length || 0) === previous.text.length;
+          (previousEntity.offset || 0) + previousEntity.length === previous.text.length;
         if(!safelyExtendedFormatting) {
           dirtyStart = Math.min(dirtyStart, previousEntity.offset || 0, currentEntity.offset || 0);
         }
@@ -597,7 +599,7 @@ function getStaticTextLeaf(node: ChildNode): Text | undefined {
   let current = node;
   while(current.nodeType === Node.ELEMENT_NODE) {
     const element = current as HTMLElement;
-    if(!STATIC_TEXT_WRAPPERS.has(element.tagName) || element.childNodes.length !== 1) return;
+    if(!STATIC_TEXT_WRAPPERS.has(element.tagName) || element.childNodes.length !== 1 || !element.firstChild) return;
     current = element.firstChild;
   }
   return current.nodeType === Node.TEXT_NODE ? current as Text : undefined;
@@ -616,7 +618,9 @@ function haveSameStaticTextShell(left: ChildNode, right: ChildNode): boolean {
     !STATIC_TEXT_WRAPPERS.has(leftElement.tagName) ||
     leftElement.attributes.length !== rightElement.attributes.length ||
     leftElement.childNodes.length !== 1 ||
-    rightElement.childNodes.length !== 1
+    rightElement.childNodes.length !== 1 ||
+    !leftElement.firstChild ||
+    !rightElement.firstChild
   ) {
     return false;
   }
@@ -629,19 +633,19 @@ function haveSameStaticTextShell(left: ChildNode, right: ChildNode): boolean {
 
 /** Stable Solid owner for one inline-rich-text leaf: revisions replace only this leaf's children, never the bubble or this owner. Async resources are generation-gated and never add a deferred to the bubble render batch */
 export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
-  let element: HTMLElement;
+  let element!: HTMLElement;
   let latestSourceRevision = -1;
   let latestPhase: MessageTextPhase = 'final';
-  let previousPhase: MessageTextPhase;
-  let previousValue: TextWithEntities;
-  let previousOptions: WrapRichTextOptions;
+  let previousPhase: MessageTextPhase | undefined;
+  let previousValue: TextWithEntities | undefined;
+  let previousOptions: WrapRichTextOptions | undefined;
   let previousProcessFragment: SolidInlineTextProps['processFragment'];
   let previousProcessFragmentMode: SolidInlineTextProps['processFragmentMode'];
   // * grapheme boundaries are found only once a reveal or a rewrite asks for them: a text shown whole, which most
   // * are, is never segmented
-  let graphemeOffsetsText: string;
-  let graphemeOffsets: number[];
-  let previousSource: {text: string, offsets: number[]} = {text: '', offsets: [0]};
+  let graphemeOffsetsText: string | undefined;
+  let graphemeOffsets: number[] | undefined;
+  let previousSource: {text: string, offsets: number[] | undefined} = {text: '', offsets: [0]};
   const getSourceOffsets = () => graphemeOffsets ??= getGraphemeOffsets(graphemeOffsetsText ?? '');
   const getPreviousSourceOffsets = () => previousSource.offsets ??= getGraphemeOffsets(previousSource.text);
   const rememberSource = () => previousSource = {text: graphemeOffsetsText ?? '', offsets: graphemeOffsets};
@@ -652,7 +656,7 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
     element: () => element
   });
   const revealLeaf = revealBinding?.leaf;
-  const coordinatedPhase = revealLeaf ? props.revealCoordinator.phase : undefined;
+  const coordinatedPhase = revealLeaf ? props.revealCoordinator?.phase : undefined;
   const [renderedSourceRevision, setRenderedSourceRevision] = createSignal(untrack(props.sourceRevision));
 
   const destroyChunk = (chunk: RenderedTextChunk, removeNodes: boolean) => {
@@ -764,9 +768,9 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
       const quote = element.querySelectorAll<HTMLElement>('blockquote.quote-block')[ordinal];
       if(quote?.textContent !== current.text.slice(start, end)) continue;
       const walker = document.createTreeWalker(quote, NodeFilter.SHOW_TEXT);
-      let last: Text;
+      let last: Text | undefined;
       for(let node = walker.nextNode(); node; node = walker.nextNode()) if((node as Text).length) last = node as Text;
-      last.deleteData(last.length - 1, 1);
+      last?.deleteData(last.length - 1, 1);
     }
   };
 
@@ -839,7 +843,7 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
         currentEntity._ === 'messageEntitySpoiler' ? wrapper?.querySelector('.spoiler-text') : wrapper;
       if(!wrapper || !target) return;
 
-      let chunk: RenderedTextChunk;
+      let chunk: RenderedTextChunk | undefined;
       for(let chunkIndex = renderedChunks.length - 1; chunkIndex >= 0; --chunkIndex) {
         const candidate = renderedChunks[chunkIndex];
         if(
@@ -995,7 +999,7 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
         return;
       }
 
-      let owner: RenderedTextChunk;
+      let owner: RenderedTextChunk | undefined;
       let ownerNodeIndex = -1;
       for(const chunk of renderedChunks) {
         const nodeIndex = chunk.nodes.findIndex((node) => node === currentPre || node.contains(currentPre));
@@ -1054,7 +1058,7 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
     const sameEntities = previousValue && areEntitiesEqual(previousValue.entities, value.entities);
     const completingPre = phase === 'final' && previousPhase !== 'final' &&
       value.entities?.some((entity) => entity._ === 'messageEntityPre');
-    if(sameRenderPipeline && sameEntities && previousValue.text === value.text) {
+    if(sameRenderPipeline && sameEntities && previousValue && previousValue.text === value.text) {
       const renderMode = completingPre && finalizePreRanges(value, options) ? 'replace' : 'none';
       previousValue = value;
       previousOptions = options;
@@ -1133,7 +1137,7 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
       return;
     }
 
-    if(incrementalStart === undefined) {
+    if(incrementalStart === undefined || !previousValue) {
       const pool = collectCustomEmojis(element.childNodes);
       const prepared = prepareChunk(value, 0, value.text.length, options, pool);
       destroyChunks(false);
@@ -1141,7 +1145,7 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
       destroyLeftCustomEmojis(pool);
       renderedChunks = prepared.chunk.nodes.length || prepared.chunk.middlewares.length ? [prepared.chunk] : [];
     } else {
-      let pool: Map<DocId, CustomEmojiElement[]>, dirtyChunks: RenderedTextChunk[];
+      let pool: Map<DocId, CustomEmojiElement[]> | undefined, dirtyChunks: RenderedTextChunk[] | undefined;
       let renderStart = incrementalStart;
       let dirtyChunkIndex: number;
       if(incrementalStart === previousValue.text.length) {
@@ -1244,7 +1248,7 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
   const scheduler = props.frameScheduler ?? makeDefaultFrameScheduler();
   const [revealState, setRevealState] = createSignal(model.getState());
   // Skip grapheme segmentation for initially final text until a later revision needs a reveal baseline.
-  let deferredFinal: TextRevealSnapshot;
+  let deferredFinal: TextRevealSnapshot | undefined;
   const updateModel = (snapshot: TextRevealSnapshot): TextRevealState => {
     if(snapshot.phase === 'final' && (deferredFinal || model.getState().sourceRevision === -1)) {
       deferredFinal = snapshot;
@@ -1260,14 +1264,14 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
   };
   let currentAcceptedSnapshot = props.snapshot();
   const [acceptedSnapshot, setAcceptedSnapshot] = createSignal(currentAcceptedSnapshot);
-  let element: HTMLElement;
-  let frameId: number;
-  let previousFrameTime: number;
-  let lastRevealTime: number;
+  let element!: HTMLElement;
+  let frameId: number | undefined;
+  let previousFrameTime: number | undefined;
+  let lastRevealTime: number | undefined;
   let carry = 0;
   let adaptiveRevealSpeed = getAdaptiveMessageTextRevealSpeed('streaming', 0);
   let finalizedRevision = -1;
-  let lastRevealSource: string;
+  let lastRevealSource: string | undefined;
 
   // The pace starts anew; the cap on reveals per second still counts from the last one.
   const pauseFrame = () => {

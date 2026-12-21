@@ -21,7 +21,7 @@ const channel = () => {
   return created;
 };
 
-const busy = () => cryptoMessagePort.onBusy();
+const busy = () => cryptoMessagePort.onBusy!();
 // the tab a request went to (none: every tab), by its place among the test's tabs - a port is not printed on a mismatch
 const askedOf = (tabs: MessagePort[]) => asked.map(({payload, tab}) => ({...payload, tab: tab ? tabs.indexOf(tab) : 'all'}));
 const pool = () => manager['threadedSharedWorkers'].crypto;

@@ -18,7 +18,7 @@ const READ = {
 
 type Frame = {
   width: number,
-  text: string,
+  text: string | null,
   rows: {text: string, opacity: number, y: number}[]
 };
 
@@ -31,7 +31,7 @@ function findRows(page: Page, max: number, cutShort?: boolean) {
     const w = window as any;
     const rows = Array.from(document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]')).filter((row) => {
       const rect = row.getBoundingClientRect();
-      const dialogElement = w.appDialogsManager.xd.getDialogElement(+row.dataset.peerId);
+      const dialogElement = w.appDialogsManager.xd.getDialogElement(+row.dataset.peerId!);
       if(rect.top < 0 || rect.bottom > innerHeight || !dialogElement?.isMainList) return false;
       const subtitle: HTMLElement = dialogElement.subtitle;
       return !cutShort || (
@@ -40,7 +40,7 @@ function findRows(page: Page, max: number, cutShort?: boolean) {
         !row.querySelector('.dialog-subtitle-badge.is-visible')
       );
     });
-    return rows.slice(0, max).map((row) => +row.dataset.peerId);
+    return rows.slice(0, max).map((row) => +row.dataset.peerId!);
   }, {max, cutShort});
 }
 
@@ -97,7 +97,7 @@ function setUnreadBadges(page: Page, peerIds: number[], state: {
 function renderDialog(page: Page, peerId: number, patch?: Record<string, any>, isBatch?: boolean) {
   return page.evaluate(async({peerId, patch, isBatch}) => {
     const w = window as any;
-    const row = document.querySelector(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
+    const row = document.querySelector(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`)!;
     const frames: Frame[] = [];
     const snapshot = () => {
       const badge = row.querySelector<HTMLElement>('.dialog-subtitle-badge-unread');
@@ -205,7 +205,7 @@ test.describe('the unread count of a chat-list row', () => {
   test('keeps to the width of its count in a list that has a `--width` of its own, as the topics column does', async({page}) => {
     await renderDialog(page, peerId, {...READ, unread_count: 9});
     const setListWidth = (width?: string) => page.evaluate((width) => {
-      const list = document.querySelector<HTMLElement>('#column-left');
+      const list = document.querySelector<HTMLElement>('#column-left')!;
       if(width) list.style.setProperty('--width', width);
       else list.style.removeProperty('--width');
     }, width);
@@ -233,7 +233,7 @@ test.describe('the unread count of a chat-list row', () => {
     await renderDialog(page, peerId, {...READ, unread_count: 9});
     const {rolling, hidden, label, avatar} = await page.evaluate(async(peerId) => {
       const w = window as any;
-      const row = document.querySelector(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
+      const row = document.querySelector(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`)!;
       const dialog = await w.rootScope.managers.appMessagesManager.getDialogOnly(peerId);
       await w.appDialogsManager.setUnreadMessagesN({
         dialog: {...dialog, unread_count: 10, unread_mentions_count: 0, unread_reactions_count: 0, unread_poll_votes_count: 0, pFlags: {...dialog.pFlags, unread_mark: undefined}},
@@ -289,7 +289,7 @@ test.describe('the unread count of a chat-list row', () => {
         const dialogElement = () => w.appDialogsManager.xd.getDialogElement(peerId);
         const badge: HTMLElement = dialogElement().dom.unreadBadge;
         const dialog = await w.rootScope.managers.appMessagesManager.getDialogOnly(peerId);
-        const frames: {message: number, at: number, scale: number}[] = [];
+        const frames: {message: number, at: number | null, scale: number}[] = [];
         const snapshot = () => frames.push({
           message: dialogElement().subtitle.getBoundingClientRect().width,
           at: badge.isConnected ? badge.offsetLeft : null,
@@ -317,7 +317,8 @@ test.describe('the unread count of a chat-list row', () => {
       const taken = frames.findIndex((frame) => Math.abs(frame.message - final) <= 0.5);
       expect(frames[taken].scale, 'the message took the room only once the badge was gone').toBeGreaterThanOrEqual(0.8);
       expect(frames.slice(taken).every((frame) => Math.abs(frame.message - final) <= 0.5), 'the message widened in steps').toBe(true);
-      expect(frames.filter((frame) => frame.at !== null).every((frame) => Math.abs(frame.at - frames[0].at) <= 0.5), 'the badge moved as it left').toBe(true);
+      const startAt = frames[0].at;
+      expect(startAt !== null && frames.every((frame) => frame.at === null || Math.abs(frame.at - startAt!) <= 0.5), 'the badge moved as it left').toBe(true);
     } finally {
       await renderDialog(page, longPeerId).catch(() => {});
     }
@@ -378,7 +379,7 @@ function setUnreadCount(page: Page, peerId: number, count: number) {
   return page.evaluate(async({peerId, count}) => {
     const w = window as any;
     const dialog = await w.rootScope.managers.appMessagesManager.getDialogOnly(peerId);
-    const state = (badge: HTMLElement): BadgeState => ({
+    const state = (badge: HTMLElement | null): BadgeState => ({
       shown: !!badge && !badge.classList.contains('is-badge-empty'),
       rolling: !!badge?.querySelector('.animated-counter'),
       text: badge?.querySelector('.sr-only')?.textContent ?? badge?.textContent ?? ''
@@ -427,7 +428,7 @@ test.describe('the unread counters of a chat', () => {
     const peerId = await page.evaluate(async() => {
       const w = window as any;
       for(const row of Array.from(document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]'))) {
-        const peerId = +row.dataset.peerId;
+        const peerId = +row.dataset.peerId!;
         const user = peerId > 0 && w.apiManagerProxy.getUser(peerId);
         if(!user || user.pFlags.self || user.pFlags.support) continue;
         const dialog = await w.rootScope.managers.appMessagesManager.getDialogOnly(peerId);
@@ -439,6 +440,7 @@ test.describe('the unread counters of a chat', () => {
       }
     });
     test.skip(!peerId, 'no user\'s chat with nothing unread in the chat list of this account');
+    if(!peerId) return;
 
     await page.waitForFunction((peerId) => {
       const chat = (window as any).appImManager.chat;

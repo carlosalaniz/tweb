@@ -26,13 +26,13 @@ export function toss(a: Vec2, b: Vec2, apex: number, t: number): Vec2 {
   return [a[0] + (b[0] - a[0]) * t, a[1] + B * t + C * t * t];
 }
 
-export function rowLift(now: number, liftStart: number, settleStart: number): number {
+export function rowLift(now: number, liftStart: number, settleStart: number | null): number {
   let v = spring(now - liftStart);
   if(settleStart !== null) v *= 1 - spring(now - settleStart, 8, 13);
   return v;
 }
 
-export function rowBig(now: number, settleStart: number): number {
+export function rowBig(now: number, settleStart: number | null): number {
   if(settleStart === null) return 1;
   const u = Math.min(1, Math.max(0, (now - settleStart) / 0.3));
   return Math.pow(1 - u, 3);

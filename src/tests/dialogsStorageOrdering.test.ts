@@ -37,7 +37,7 @@ describe('a page of the chat list asked for across a change of the folders', () 
     save(200, 1, DIALOG_DATE + 1);
 
     (storage as any).appMessagesManager.getTopMessages = async() => {
-      listeners.get('filter_order')([FOLDER_ID_ALL]);
+      listeners.get('filter_order')!([FOLDER_ID_ALL]);
       save(300, 1, DIALOG_DATE + 2);
       save(400, 1, DIALOG_DATE - 1);
       return {isEnd: true, count: 4};
@@ -45,7 +45,7 @@ describe('a page of the chat list asked for across a change of the folders', () 
 
     const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 20});
 
-    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([300, 200, 100, 400]);
+    expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([300, 200, 100, 400]);
     expect(page.isEnd).toBe(true);
   });
 
@@ -61,7 +61,7 @@ describe('a page of the chat list asked for across a change of the folders', () 
     (storage as any).appUsersManager.fillContacts = () => ({cached: true});
 
     (storage as any).appMessagesManager.getTopMessages = async() => {
-      listeners.get('filter_delete')(folder);
+      listeners.get('filter_delete')!(folder);
       delete folders[2];
       return {isEnd: true, count: 0};
     };
@@ -89,7 +89,7 @@ describe('dialogs of one date', () => {
   test('keep their order when one of them is read or opened', () => {
     const {storage, order} = setup();
 
-    storage.processDialogForFilters(storage.getDialogOnly(100 as PeerId));
+    storage.processDialogForFilters(storage.getDialogOnly(100 as PeerId)!);
 
     expect(order()).toEqual([200, 100]);
   });
@@ -114,7 +114,7 @@ describe('dialogs of one date', () => {
   test('let the one with a new top message go first', () => {
     const {storage, dates, order} = setup();
 
-    const dialog = storage.getDialogOnly(100 as PeerId);
+    const dialog = storage.getDialogOnly(100 as PeerId)!;
     dates.set(`${100}_${2}`, DIALOG_DATE);
     dialog.top_message = 2;
     storage.processDialogForFilters(dialog);
@@ -132,7 +132,7 @@ describe('a chat found by the chat list\'s search', () => {
 
     const find = async(query: string) => {
       const {dialogs} = await storage.getDialogs({query, filterId: FOLDER_ID_ALL, limit: 20});
-      return dialogs.map((dialog) => +dialog.peerId);
+      return dialogs.map((dialog) => +dialog.peerId!);
     };
 
     return {...chats, names, find};

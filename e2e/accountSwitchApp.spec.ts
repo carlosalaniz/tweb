@@ -145,7 +145,7 @@ test.describe('switching accounts over open screens', () => {
 
     const enabled = await page.evaluate(() => (window as any).rootScope.managers.appNotificationsManager.getContactSignUpNotification());
     try {
-      await page.evaluate(() => document.getElementById('column-left').classList.add('is-collapsed'));
+      await page.evaluate(() => document.getElementById('column-left')!.classList.add('is-collapsed'));
       await page.locator('#column-left .sidebar-tools-button').click();
       await page.locator('.btn-menu-item', {hasText: 'Settings'}).first().click();
       await expect(page.locator('.popup:has(.sidebar-slider)')).toBeVisible();
@@ -204,7 +204,7 @@ test.describe('switching accounts over open screens', () => {
   test('a notification clicked while a switch is under way still opens its chat', async({page}) => {
     const myId = await page.evaluate(() => (window as any).rootScope.myId);
     const peerId = await page.evaluate(() => {
-      return document.querySelector<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]').dataset.peerId.toPeerId();
+      return document.querySelector<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]')!.dataset.peerId!.toPeerId();
     });
 
     await page.evaluate((peerId) => {
@@ -258,7 +258,7 @@ test.describe('switching accounts over open screens', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 320;
       canvas.height = 240;
-      canvas.getContext('2d').fillRect(0, 0, 320, 240);
+      canvas.getContext('2d')!.fillRect(0, 0, 320, 240);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     const chooser = page.waitForEvent('filechooser');
@@ -293,7 +293,7 @@ test.describe('switching accounts over open screens', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 2400;
       canvas.height = 1800;
-      canvas.getContext('2d').fillRect(0, 0, 2400, 1800);
+      canvas.getContext('2d')!.fillRect(0, 0, 2400, 1800);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     const chooser = page.waitForEvent('filechooser');
@@ -323,7 +323,7 @@ test.describe('switching accounts over open screens', () => {
       const w = window as any;
       const rows = [...document.querySelectorAll<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]')].slice(0, 20);
       for(const row of rows) {
-        const peerId = row.dataset.peerId.toPeerId();
+        const peerId = row.dataset.peerId!.toPeerId();
         const history = await w.rootScope.managers.appMessagesManager.getHistory({
           peerId,
           inputFilter: {_: 'inputMessagesFilterPhotos'},
@@ -333,6 +333,7 @@ test.describe('switching accounts over open screens', () => {
       }
     });
     test.skip(!found, 'account 1 has no chat with photos to page through');
+    if(!found) return;
 
     await page.evaluate(({peerId, mid}) => (window as any).appImManager.setInnerPeer({peerId, lastMsgId: mid}), found);
     await page.locator(`.chat.active .bubble[data-mid="${found.mid}"] .media-photo`).first().click();
@@ -443,7 +444,7 @@ test.describe('switching accounts while the browser is asked', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 640;
       canvas.height = 480;
-      canvas.getContext('2d').fillRect(0, 0, 640, 480);
+      canvas.getContext('2d')!.fillRect(0, 0, 640, 480);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     await fileChooser.setFiles({name: 'wall.png', mimeType: 'image/png', buffer: png});
@@ -468,7 +469,7 @@ test.describe('switching accounts while the browser is asked', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 640;
       canvas.height = 640;
-      canvas.getContext('2d').fillRect(0, 0, 640, 640);
+      canvas.getContext('2d')!.fillRect(0, 0, 640, 640);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     const editorNotOpened = page.waitForEvent('console', {
@@ -501,7 +502,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
       const w = window as any;
       const rows = [...document.querySelectorAll<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]')].slice(0, 30);
       for(const row of rows) {
-        const peerId = row.dataset.peerId.toPeerId();
+        const peerId = row.dataset.peerId!.toPeerId();
         if(!peerId.isUser() || peerId === w.rootScope.myId) continue;
         const photo = await w.rootScope.managers.appProfileManager.getFullPhoto(peerId).catch((): undefined => undefined);
         if(photo?._ === 'photo') {
@@ -567,7 +568,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
       const w = window as any;
       w.__getAsEntry = DataTransferItem.prototype.webkitGetAsEntry;
       DataTransferItem.prototype.webkitGetAsEntry = function(this: DataTransferItem) {
-        const file = this.getAsFile();
+        const file = this.getAsFile()!;
         return {
           isDirectory: true,
           createReader: () => ({readEntries: (callback: (entries: File[]) => void) => w.__finishReading = () => callback([file])})
@@ -576,7 +577,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
 
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 64;
-      canvas.getContext('2d').fillRect(0, 0, 64, 64);
+      canvas.getContext('2d')!.fillRect(0, 0, 64, 64);
       const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (char) => char.charCodeAt(0));
       const data = new DataTransfer();
       data.items.add(new File([bytes], 'folder.png', {type: 'image/png'}));
@@ -628,6 +629,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
       .find((peerId) => !peerId.isUser() && w.apiManagerProxy.getChat(peerId.toChatId())?.pFlags?.forum);
     });
     test.skip(!peerId, 'account 1 is in no forum');
+    if(!peerId) return;
 
     await page.evaluate((peerId) => {
       const w = window as any;
@@ -724,7 +726,7 @@ test.describe('adding an account', () => {
 
     const readApp = () => page.evaluate(() => {
       const w = window as any;
-      const page = document.getElementById('page-chats');
+      const page = document.getElementById('page-chats')!;
       const opened: HTMLElement = w.__chatOpened;
       return {
         sameDocument: !!w.__sameDocument,
@@ -898,7 +900,7 @@ async function readAccount(page: Page) {
   return page.evaluate(async() => {
     const w = window as any;
     const elements = [...document.querySelectorAll<HTMLElement>('#folders-container .chatlist-chat')];
-    const rows = elements.map((row) => row.dataset.peerId).filter(Boolean);
+    const rows = elements.map((row) => row.dataset.peerId).filter((peerId): peerId is string => !!peerId);
     const texts = elements.slice(0, 8).map((row) => {
       return row.dataset.peerId ?
         row.querySelector('.peer-title')?.textContent :

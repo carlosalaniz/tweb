@@ -1,7 +1,7 @@
 import type lang from '@/lang';
 import type langSign from '@/langSign';
 import langPackLocalVersion from '@/langPackLocalVersion';
-import type {State} from '@config/state';
+import type {StateSettings} from '@config/state';
 import {IS_BETA, MOUNT_CLASS_TO} from '@config/debug';
 import Modes from '@config/modes';
 import {HelpCountry, LangPackDifference, LangPackString} from '@layer';
@@ -95,11 +95,11 @@ namespace I18n {
   export const countriesList: HelpCountry[] = [];
   let pluralRules: Intl.PluralRules;
 
-  let cacheLangPackPromise: Promise<LangPackDifference>;
+  let cacheLangPackPromise: Promise<LangPackDifference> | undefined;
   let lastRequestedLangCode: string;
   let lastRequestedNormalizedLangCode: string;
   let lastAppliedLangCode: string;
-  let timeFormat: State['settings']['timeFormat'];
+  let timeFormat: StateSettings['timeFormat'];
   // a signal so what JS lays out (icons, menus, transitions) follows a language switched on the fly; outside a reactive scope read it untracked through `getIsRTL()`
   export const [isRTL, setIsRTL] = createSignal(false);
 
@@ -119,7 +119,7 @@ namespace I18n {
     return Promise.all([localStrings.lang ?? import('../lang'), localStrings.langSign ?? import('../langSign')]);
   }
 
-  let forcedRTL: boolean = Modes.rtl || undefined;
+  let forcedRTL: boolean | undefined = Modes.rtl || undefined;
   let languageRTL: boolean;
 
   export function forceRTL(rtl: boolean | undefined) {
@@ -148,7 +148,10 @@ namespace I18n {
     setLangCodeNormalized(lastRequestedNormalizedLangCode.split('-')[0] as any);
   }
 
-  export function getCacheLangPack(dontLoadLocal?: boolean) {
+  export function getCacheLangPack(dontLoadLocal: true): Promise<LangPackDifference | undefined>;
+  export function getCacheLangPack(dontLoadLocal?: false): Promise<LangPackDifference>;
+  export function getCacheLangPack(dontLoadLocal?: boolean): Promise<LangPackDifference | undefined>;
+  export function getCacheLangPack(dontLoadLocal?: boolean): Promise<LangPackDifference | undefined> {
     return Promise.all([
       commonStateStorage.get('langPack').then((langPack) => langPack || (dontLoadLocal ? undefined : loadLocalLangPack())),
       polyfillPromise
@@ -182,7 +185,7 @@ namespace I18n {
   }
 
   export function setTimeFormat(
-    format: State['settings']['timeFormat'],
+    format: StateSettings['timeFormat'],
     haveToUpdate = !!timeFormat && timeFormat !== format
   ) {
     if(timeFormat !== format) {
@@ -227,7 +230,7 @@ namespace I18n {
     web = true;
     return Promise.all([
       rootScope.managers.appLangPackManager.getLangPack(langCode, web ? 'web' : App.langPack, ignoreCache),
-      !web && rootScope.managers.appLangPackManager.getLangPack(langCode, 'android', ignoreCache),
+      !web ? rootScope.managers.appLangPackManager.getLangPack(langCode, 'android', ignoreCache) : undefined,
       importLocalStrings(),
       rootScope.managers.appLangPackManager.getCountriesList(langCode, ignoreCache),
       polyfillPromise,
@@ -280,7 +283,7 @@ namespace I18n {
       throw err;
     }).then(([langPack1, langPack2, modules, countries, _, language]) => {
       const local = localFallbacks(modules);
-      const translated = langPack1.strings.concat(langPack2.strings || []);
+      const translated = langPack1.strings.concat(langPack2?.strings || []);
       langPack1.strings = TEST_LOCAL ? translated.concat(local) : local.concat(translated);
       langPack1.countries = countries;
       langPack1.localVersion = localVersion;
@@ -459,19 +462,7 @@ namespace I18n {
       }
 
       if(p1) {
-        let element: HTMLElement;
-        switch(p1) {
-          case '**': {
-            element = document.createElement('b');
-            break;
-          }
-
-          case '__': {
-            element = document.createElement('i');
-            break;
-          }
-        }
-
+        const element = document.createElement(p1 === '**' ? 'b' : 'i');
         element.append(...superFormatter(p2, args, indexHolder) as any);
         out.push(element);
       } else if(p3) {
@@ -481,7 +472,7 @@ namespace I18n {
         const text = p4.slice(1, idx);
 
         const url = p4.slice(idx + 2, p4.length - 1);
-        let a: HTMLAnchorElement;
+        let a: HTMLAnchorElement | undefined;
         if(url && matchUrlProtocol(url)) {
           a = document.createElement('a');
           const wrappedUrl = wrapUrl(url);
@@ -598,7 +589,7 @@ namespace I18n {
   };
 
   abstract class IntlElementBase<Options extends IntlElementBaseOptions> {
-    public element: IntlElementBaseOptions['element'];
+    public element: HTMLElement;
     public property: IntlElementBaseOptions['property'];
 
     constructor(options?: Options) {
@@ -618,7 +609,7 @@ namespace I18n {
     isolate.dir = 'ltr';
     isolate.append(...Array.from(element.childNodes));
 
-    const edge = (node: ChildNode, pattern: RegExp) => {
+    const edge = (node: ChildNode | null, pattern: RegExp) => {
       if(node?.nodeType !== Node.TEXT_NODE) return;
       const text = node as Text;
       const match = pattern.exec(text.data);
@@ -630,7 +621,7 @@ namespace I18n {
     // Keep joining whitespace outside the LTR isolate so the surrounding line controls its direction.
     const leading = edge(isolate.firstChild, /^\s+/);
     const trailing = edge(isolate.lastChild, /\s+$/);
-    element.append(...[leading, isolate, trailing].filter(Boolean));
+    element.append(...[leading, isolate, trailing].filter((part): part is string | HTMLSpanElement => Boolean(part)));
   }
 
   export type IntlElementOptions = IntlElementBaseOptions & {
@@ -657,7 +648,8 @@ namespace I18n {
         return;
       }
 
-      if(this.property === 'innerHTML') {
+      const property = this.property ?? 'innerHTML';
+      if(property === 'innerHTML') {
         this.element.replaceChildren(...format(this.key, false, this.args) as any);
         if(this.args?.length) {
           this.element.normalize();
@@ -668,17 +660,17 @@ namespace I18n {
         }
       } else {
         // @ts-ignore
-        const v = this.element[this.property];
+        const v = this.element[property];
         const formatted = format(this.key, true, this.args);
 
         // * hasOwnProperty won't work here
-        if(v === undefined) this.element.dataset[this.property] = formatted;
-        else (this.element as HTMLInputElement)[this.property] = formatted;
+        if(v === undefined) this.element.dataset[property] = formatted;
+        else (this.element as HTMLInputElement)[property] = formatted;
       }
     }
 
     public compareAndUpdateBool(options?: IntlElementOptions): boolean {
-      if(this.key === options.key && deepEqual(this.args, options.args)) {
+      if(this.key === options?.key && deepEqual(this.args, options?.args)) {
         return false;
       }
 
@@ -687,7 +679,7 @@ namespace I18n {
     }
 
     public compareAndUpdate(options?: IntlElementOptions) {
-      if(this.key === options.key && deepEqual(this.args, options.args)) {
+      if(this.key === options?.key && deepEqual(this.args, options?.args)) {
         return;
       }
 
@@ -781,7 +773,7 @@ namespace I18n {
       safeAssign(this, options);
 
       let text: string;
-      if(this.options.hour && this.options.minute && Object.keys(this.options).length === 2) {
+      if(this.date && this.options.hour && this.options.minute && Object.keys(this.options).length === 2) {
         // * no capitalizeFirstLetter here — hu renders 'de. 12:05' and must not become 'De. 12:05'
         text = formatTimeString(this.date);
       } else {
@@ -789,7 +781,7 @@ namespace I18n {
         text = capitalizeFirstLetter(dateTimeFormat.format(this.date));
       }
 
-      (this.element as any)[this.property] = text;
+      (this.element as any)[this.property ?? 'textContent'] = text;
     }
   }
 

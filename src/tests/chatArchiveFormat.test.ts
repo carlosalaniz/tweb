@@ -58,8 +58,8 @@ describe('chat archive format', () => {
 
   test('attributes senders without from_id', () => {
     const ctx = makeContext();
-    expect(archiveMessage(message({}), ctx).from.name).toBe('Alice');
-    expect(archiveMessage(message({pFlags: {out: true}}), ctx).from.name).toBe('Me');
+    expect(archiveMessage(message({}), ctx).from!.name).toBe('Alice');
+    expect(archiveMessage(message({pFlags: {out: true}}), ctx).from!.name).toBe('Me');
     expect(archiveMessage(message({from_id: {_: 'peerUser', user_id: 3}}), ctx).from).toEqual({key: 'user3', name: 'Bob', username: 'bob'});
   });
 
@@ -89,7 +89,7 @@ describe('chat archive format', () => {
     const empty = markDone(archiveMessage(message({rich_message: richMessage}), {...ctx, flattenRichMessage: undefined}), 'spec read');
     const filled = mergeArchivedMessage(empty, rich);
     expect(filled.text).toBe(rich.text);
-    expect(filled.done.note).toBe('spec read');
+    expect(filled.done!.note).toBe('spec read');
     expect(isDoneStale(filled)).toBe(false);
   });
 

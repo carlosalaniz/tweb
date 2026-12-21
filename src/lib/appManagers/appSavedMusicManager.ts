@@ -16,12 +16,12 @@ export type SavedMusicPage = {
 const RELOAD_IDS_EVERY = 30e3;
 
 export default class AppSavedMusicManager extends AppManager {
-  private myIds: DocId[];
-  private myIdsSet: Set<DocId>;
-  private myIdsPromise: Promise<DocId[]>;
+  private myIds?: DocId[];
+  private myIdsSet?: Set<DocId>;
+  private myIdsPromise?: Promise<DocId[]>;
   private myIdsReceivedAt: number;
   private firstPages: Map<UserId, SavedMusicPage>;
-  private lastTopDocId: Map<UserId, DocId>;
+  private lastTopDocId: Map<UserId, DocId | undefined>;
 
   protected after() {
     this.clear(true);
@@ -40,7 +40,7 @@ export default class AppSavedMusicManager extends AppManager {
   private saveDocs(userId: UserId, documents: Document[]) {
     return documents
     .map((doc) => this.appDocsManager.saveDoc(doc, {type: 'savedMusic', userId, docId: doc.id} as ReferenceContext))
-    .filter(Boolean);
+    .filter((doc): doc is MyDocument => Boolean(doc));
   }
 
   public async getSavedMusic(userId: UserId, offset: number = 0, limit: number = 50): Promise<SavedMusicPage> {

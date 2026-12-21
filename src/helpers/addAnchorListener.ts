@@ -94,12 +94,12 @@ export default function addAnchorListener<
       window.event;
     !options.noCancelEvent && cancelEvent(event);
 
-    let href = element.href;
-    if(!href) {
+    let href = element?.href;
+    if(!element || !href) {
       return;
     }
 
-    let pathnameParams: any[];
+    let pathnameParams: any[] | undefined;
     let uriParams: any;
 
     const u = new URL(href);
@@ -112,7 +112,7 @@ export default function addAnchorListener<
     if(!options.noPathnameParams) pathnameParams = new URL(href).pathname.split('/').slice(1);
     if(!options.noUriParams) uriParams = parseUriParams(href);
 
-    const masked = (element.href !== wrapUrl(element.textContent).url || element.hasAttribute(UNDRAWN_TEXT_ANCHOR_ATTRIBUTE)) &&
+    const masked = (element.href !== wrapUrl(element.textContent ?? '').url || element.hasAttribute(UNDRAWN_TEXT_ANCHOR_ATTRIBUTE)) &&
       element.getAttribute('safe') === null;
     const result = options.callback({
       ...{pathnameParams, uriParams} as Params,
@@ -148,7 +148,11 @@ export function getAnchorCallbackName(anchor: HTMLAnchorElement) {
   }
 
   const onclick = anchor.getAttribute('onclick');
-  const index = onclick ? onclick.indexOf('(') : -1;
+  if(!onclick) {
+    return undefined;
+  }
+
+  const index = onclick.indexOf('(');
   return index > 0 ? onclick.slice(0, index) : undefined;
 }
 

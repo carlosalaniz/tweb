@@ -4,7 +4,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import {appSettings} from '@stores/appSettings';
 
-const loading = vi.hoisted(() => ({states: undefined as Promise<any>}));
+const loading = vi.hoisted(() => ({states: undefined as Promise<any> | undefined}));
 vi.mock('@appManagers/utils/state/loadState', () => ({default: () => loading.states}));
 vi.mock('@lib/accounts/accountController', () => ({default: {get: async() => ({})}}));
 vi.stubGlobal('fetch', () => new Promise(() => {}));

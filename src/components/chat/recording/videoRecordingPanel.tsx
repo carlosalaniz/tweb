@@ -69,10 +69,10 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
     const [playing, setPlayingSignal] = createSignal(false);
     const [progress, setProgressSignal] = createSignal(0);
 
-    let element: HTMLDivElement;
-    let previewVideo: HTMLVideoElement;
+    let element!: HTMLDivElement;
+    let previewVideo!: HTMLVideoElement;
     let liveToken = 0;
-    let clearVideoTimer: number;
+    let clearVideoTimer: number | undefined;
 
     VideoRecordingPanel({
       mode,
@@ -108,7 +108,7 @@ export function createVideoRecordingPanel(overStories?: boolean): VideoRecording
       previewVideo.muted = true;
       previewVideo.play().catch(() => {});
 
-      let safety: number;
+      let safety: number | undefined;
       const reveal = () => {
         if(safety) {
           clearTimeout(safety);

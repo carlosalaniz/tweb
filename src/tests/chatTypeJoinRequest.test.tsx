@@ -73,12 +73,12 @@ async function open(chat: Partial<Chat.channel>) {
 
   // * no language pack here: a row's title is its key
   const approvalRow = Array.from(content.querySelectorAll('.row'))
-  .find((row) => row.querySelector('.row-title')?.textContent === 'ChannelSettingsJoinRequest');
+  .find((row) => row.querySelector('.row-title')?.textContent === 'ChannelSettingsJoinRequest')!;
 
   return {
     approvalShown: !approvalRow.closest('.hide'),
-    approvalOn: approvalRow.querySelector<HTMLInputElement>('input[type=checkbox]').checked,
-    saveShown: content.querySelector('.btn-corner').classList.contains('is-visible'),
+    approvalOn: approvalRow.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked,
+    saveShown: content.querySelector('.btn-corner')!.classList.contains('is-visible'),
     appChatsManager
   };
 }

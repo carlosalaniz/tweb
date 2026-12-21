@@ -20,13 +20,13 @@ export type NewsForYouEntry = {messages: Message.message[]} | {interests: true};
 
 export type NewsInterests = Omit<FeedInterestCategories.feedInterestCategories, '_'>;
 
-export type NewsPostOrigin = {id: string | number, rank: number};
+export type NewsPostOrigin = {id?: string | number, rank: number};
 
 export type NewsForYouBatch = {
   entries: NewsForYouEntry[],
   origins?: Record<FullMid, NewsPostOrigin>,
   ofDismissed?: FullMid[],
-  recommendationId: string | number,
+  recommendationId?: string | number,
   given: FullMid[],
   dates: Record<string, number>
 };
@@ -89,21 +89,21 @@ const unpackBytes = (value: any): any => {
 };
 
 export default class AppNewsManager extends AppManager {
-  private interests: NewsInterests;
+  private interests: NewsInterests | undefined;
 
-  private savedInterests: {ids: number[]};
+  private savedInterests: {ids: number[]} | undefined;
   private events: PendingNewsEvent[] = [];
-  private eventsUser: PeerId;
-  private eventsRead: Promise<void>;
-  private eventsTimeout: number;
-  private holdsTimeout: number;
+  private eventsUser: PeerId | undefined;
+  private eventsRead: Promise<void> | undefined;
+  private eventsTimeout: number | undefined;
+  private holdsTimeout: number | undefined;
   private eventsSending = false;
   private eventsFailures = 0;
   private eventsBatchLimit = EVENTS_BATCH;
   // The server delivers each For you batch only once. Restore the last feed before asking for more.
-  private forYouStorage: AppStorage<Record<string, ForYouSnapshot | KeptNewsEvents | KeptForYouSeen>, AccountDatabase>;
-  private forYou: Promise<ForYouSnapshot>;
-  private forYouUser: PeerId;
+  private forYouStorage: AppStorage<Record<string, ForYouSnapshot | KeptNewsEvents | KeptForYouSeen>, AccountDatabase> | undefined;
+  private forYou: Promise<ForYouSnapshot> | undefined;
+  private forYouUser: PeerId | undefined;
   private eventsSent = new Map<string | number, () => void>();
   private asking = 0;
   private editsCount = 0;
@@ -140,7 +140,11 @@ export default class AppNewsManager extends AppManager {
         this.dropForYouMessages(channelId.toPeerId(true), new Set(mids));
         this.rootScope.dispatchEvent('news_posts_deleted', {peerId: channelId.toPeerId(true), mids});
       },
-      updateChannelReload: (update: Update.updateChannelReload) => this.markForYouChannelStale(update.channel_id.toPeerId(true)),
+      updateChannelReload: (update: Update.updateChannelReload) => {
+        if(update.channel_id !== undefined) {
+          this.markForYouChannelStale(update.channel_id.toPeerId(true));
+        }
+      },
       updateEditChannelMessage: (update: Update.updateEditChannelMessage) => {
         const id = this.getChannelMessageId(update.message);
         if(!id) return;
@@ -166,15 +170,15 @@ export default class AppNewsManager extends AppManager {
     return this.forYouStorage ??= new AppStorage(getDatabaseState(this.getAccountNumber()), 'messages');
   }
 
-  private readForYou() {
+  private readForYou(): Promise<ForYouSnapshot> {
     if(this.forYouUser !== this.rootScope.myId) {
       this.forYouUser = this.rootScope.myId;
       this.forYou = undefined;
     }
 
     return this.forYou ??= this.getForYouStorage().get(getForYouKey(this.rootScope.myId)).then(
-      (snapshot) => snapshot?.userId === this.rootScope.myId ? unpackBytes(snapshot) as ForYouSnapshot : undefined as ForYouSnapshot,
-      (): ForYouSnapshot => undefined
+      (snapshot): ForYouSnapshot | undefined => snapshot?.userId === this.rootScope.myId ? unpackBytes(snapshot) as ForYouSnapshot : undefined,
+      (): ForYouSnapshot | undefined => undefined
     ).then((snapshot) => snapshot ?? {userId: this.rootScope.myId, batches: []});
   }
 
@@ -234,7 +238,7 @@ export default class AppNewsManager extends AppManager {
         if(mapped.every((message, idx) => message === messages[idx])) return item;
         changed = true;
         if(item._ === 'feedItemMessage' && mapped[0]) return {...item, message: mapped[0]};
-        return {_: 'feedItemMessageGroup', messages: mapped.filter(Boolean)};
+        return {_: 'feedItemMessageGroup', messages: mapped.filter((message): message is Message => !!message)};
       })
     }));
     return changed ? next : undefined;
@@ -257,11 +261,19 @@ export default class AppNewsManager extends AppManager {
   }
 
   private replaceForYouMessages(messages: Message[]) {
-    const byFullMid = new Map(messages.map((message) => [this.getForYouFullMid(message), message]));
+    const byFullMid = new Map<FullMid, Message>();
+    messages.forEach((message) => {
+      const fullMid = this.getForYouFullMid(message);
+      if(fullMid) byFullMid.set(fullMid, message);
+    });
     this.changeForYou((snapshot) => {
-      const batches = this.mapForYouMessages(snapshot.batches, (message) => byFullMid.get(this.getForYouFullMid(message)) ?? message);
+      const batches = this.mapForYouMessages(snapshot.batches, (message) => {
+        const fullMid = this.getForYouFullMid(message);
+        return (fullMid && byFullMid.get(fullMid)) || message;
+      });
       const stale = snapshot.stale?.filter((fullMid) => !byFullMid.has(fullMid));
-      return (batches || stale?.length !== snapshot.stale?.length) && {...snapshot, batches: batches ?? snapshot.batches, stale};
+      if(!batches && stale?.length === snapshot.stale?.length) return;
+      return {...snapshot, batches: batches ?? snapshot.batches, stale};
     });
   }
 
@@ -285,12 +297,12 @@ export default class AppNewsManager extends AppManager {
     this.editsTold.set(fullMid, message);
   }
 
-  private editedSince(fullMid: FullMid, seenBefore: number) {
+  private editedSince(fullMid: FullMid, seenBefore?: number) {
     return seenBefore !== undefined && (this.editsSeen.get(fullMid) ?? 0) > seenBefore;
   }
 
   // Edits in the same second tie. Prefer an update received since the request started.
-  private isToldOver(fullMid: FullMid, told: Message, message: Message, seenBefore: number) {
+  private isToldOver(fullMid: FullMid, told: Message, message: Message, seenBefore?: number) {
     const editDate = (copy: Message) => (copy as Message.message)?.edit_date || 0;
     return editDate(told) > editDate(message) || (editDate(told) === editDate(message) && this.editedSince(fullMid, seenBefore));
   }
@@ -299,6 +311,7 @@ export default class AppNewsManager extends AppManager {
     const savedByFullMid = new Map(saved.map((post) => [makeFullMid(post), post]));
     return copies.filter((copy) => {
       const fullMid = this.getForYouFullMid(copy);
+      if(!fullMid) return true;
       const post = savedByFullMid.get(fullMid);
       if(!outdone.has(fullMid) && !(post && (post.edit_date || 0) > ((copy as Message.message).edit_date || 0))) return true;
       const {peerId, mid} = splitFullMid(fullMid);
@@ -320,7 +333,7 @@ export default class AppNewsManager extends AppManager {
     this.changeForYou((snapshot) => {
       const fullMids = snapshot.batches.flatMap((batch) => this.getForYouMessages(batch))
       .map((message) => this.getChannelMessageId(message))
-      .filter((id) => id && (peerId === undefined || id.peerId === peerId))
+      .filter((id): id is NonNullable<typeof id> => !!id && (peerId === undefined || id.peerId === peerId))
       .map((id) => makeFullMid(id.peerId, id.mid))
       .filter((fullMid) => !snapshot.stale?.includes(fullMid));
       if(!fullMids.length) return;
@@ -332,7 +345,7 @@ export default class AppNewsManager extends AppManager {
     this.changeForYou((snapshot) => {
       const asked = new Set(fullMids);
       const card = snapshot.batches.flatMap((batch) => batch.items.map(getFeedItemMessages))
-      .map((messages) => messages.map((message) => this.getForYouFullMid(message)))
+      .map((messages) => messages.map((message) => this.getForYouFullMid(message)).filter((fullMid): fullMid is FullMid => !!fullMid))
       .filter((fullMidsOfCard) => fullMidsOfCard.some((fullMid) => asked.has(fullMid)))
       .flat();
       const kept = [...new Set([...card, ...fullMids])].filter((fullMid) => this.isKeptForYou(snapshot, fullMid));
@@ -377,17 +390,23 @@ export default class AppNewsManager extends AppManager {
       const grouping: NewsGrouping<Card> = {byMessage: new Map(), byAlbum: new Map()};
       const albumOf = (message: Message) => {
         const id = this.getChannelMessageId(message);
-        return id && (message as Message.message).grouped_id ? getNewsAlbumKey(id.peerId, (message as Message.message).grouped_id) : undefined;
+        const groupedId = (message as Message.message).grouped_id;
+        return id && groupedId ? getNewsAlbumKey(id.peerId, groupedId) : undefined;
       };
       const messagesOf = (item: FeedItem) => getFeedItemMessages(item).filter((message) => this.getForYouFullMid(message));
       kept.forEach((item, batchIdx) => item.items.forEach((feedItem, itemIdx) => {
         const card: Card = {messages: [], kept: [batchIdx, itemIdx].join()};
-        messagesOf(feedItem).forEach((message) => setNewsGroup(grouping, this.getForYouFullMid(message), albumOf(message), card));
+        messagesOf(feedItem).forEach((message) => {
+          const fullMid = this.getForYouFullMid(message);
+          if(fullMid) setNewsGroup(grouping, fullMid, albumOf(message), card);
+        });
       }));
       const itemMessages = batch.items.map(messagesOf);
-      const latest = new Map<string, Message>();
+      const latest = new Map<FullMid, Message>();
       itemMessages.flat().forEach((message) => {
-        const key = this.getForYouFullMid(message), was = latest.get(key) as Message.message;
+        const key = this.getForYouFullMid(message);
+        if(!key) return;
+        const was = latest.get(key) as Message.message | undefined;
         if(!was || ((message as Message.message).edit_date ?? 0) >= (was.edit_date ?? 0)) latest.set(key, message);
       });
       const made = new Map<number, Card>();
@@ -395,7 +414,7 @@ export default class AppNewsManager extends AppManager {
       groupNewsItems<Message, Card>({
         items: itemMessages,
         grouping,
-        keyOf: (message) => this.getForYouFullMid(message),
+        keyOf: (message) => this.getForYouFullMid(message)!,
         albumOf,
         make: (index) => {
           const card: Card = {messages: []};
@@ -403,7 +422,7 @@ export default class AppNewsManager extends AppManager {
           return card;
         },
         add: (card, given) => {
-          const message = latest.get(this.getForYouFullMid(given));
+          const message = latest.get(this.getForYouFullMid(given)!) ?? given;
           if(card.kept !== undefined) joining.set(card.kept, [...joining.get(card.kept) ?? [], message]);
           else card.messages.push(message);
         }
@@ -428,8 +447,11 @@ export default class AppNewsManager extends AppManager {
           const added = joining.get([batchIdx, itemIdx].join());
           if(!added || feedItem._ === 'feedItemInterestCategories') return feedItem;
           const messages = getFeedItemMessages(feedItem);
-          if(messages.some((message) => dismissed.has(this.getForYouFullMid(message)))) {
-            dismissedNow.push(...added.map((message) => this.getForYouFullMid(message)));
+          if(messages.some((message) => {
+            const fullMid = this.getForYouFullMid(message);
+            return !!fullMid && dismissed.has(fullMid);
+          })) {
+            dismissedNow.push(...added.map((message) => this.getForYouFullMid(message)).filter((fullMid): fullMid is FullMid => !!fullMid));
           }
 
           return {_: 'feedItemMessageGroup', messages: [...messages, ...added]};
@@ -441,14 +463,15 @@ export default class AppNewsManager extends AppManager {
       const isMin = (peer: object) => !!(peer as {pFlags?: {min?: true}})?.pFlags?.min;
       const newer = <T extends object>(own: T, now: T) => !(isMin(now) && !isMin(own)) ? now : own;
       const best = <T extends {id: any}>(records: T[]) => records.reduce((map, record) => {
-        return map.set(record.id, map.has(record.id) ? newer(map.get(record.id), record) : record);
+        const prev = map.get(record.id);
+        return map.set(record.id, prev ? newer(prev, record) : record);
       }, new Map<T['id'], T>());
       const bestChats = best([...joined.flatMap((item) => item.chats), ...batch.chats]);
       const bestUsers = best([...joined.flatMap((item) => item.users), ...batch.users]);
       const withBest = (item: FeedForYouFeed): FeedForYouFeed => ({
         ...item,
-        chats: item.chats.map((chat) => bestChats.get(chat.id)),
-        users: item.users.map((user) => bestUsers.get(user.id))
+        chats: item.chats.map((chat) => bestChats.get(chat.id) ?? chat),
+        users: item.users.map((user) => bestUsers.get(user.id) ?? user)
       });
       const current = joined.map(withBest);
       const all = [...current, withBest(fresh)];
@@ -461,7 +484,7 @@ export default class AppNewsManager extends AppManager {
           if(feedItem._ === 'feedItemInterestCategories') return feedItem;
           const fresh = getFeedItemMessages(feedItem)
           .map((message) => this.getForYouFullMid(message))
-          .filter((fullMid) => !counted.has(fullMid));
+          .filter((fullMid): fullMid is FullMid => !!fullMid && !counted.has(fullMid));
           if(fresh.length && counted.size + fresh.length > FOR_YOU_SNAPSHOT_LIMIT) {
             return {_: 'feedItemMessageGroup', messages: []};
           }
@@ -475,7 +498,7 @@ export default class AppNewsManager extends AppManager {
         if(keep && asks) asksInterests = true;
         if(!keep) return;
         return items.every((feedItem, idx) => feedItem === item.items[idx]) ? item : {...item, items};
-      }).filter(Boolean);
+      }).filter((item): item is FeedForYouFeed => !!item);
       const origins = {...ranked, ...snapshot.origins};
       return {
         ...snapshot,
@@ -504,7 +527,10 @@ export default class AppNewsManager extends AppManager {
     if(snapshot.userId !== this.rootScope.myId) return [];
     const dismissed = new Set(snapshot.dismissed);
     return snapshot.batches.map((batch) => {
-      const shown = this.mapForYouMessages([batch], (message) => dismissed.has(this.getForYouFullMid(message)) ? undefined : message);
+      const shown = this.mapForYouMessages([batch], (message) => {
+        const fullMid = this.getForYouFullMid(message);
+        return fullMid && dismissed.has(fullMid) ? undefined : message;
+      });
       return this.takeForYouBatch(structuredClone(shown?.[0] ?? batch), snapshot.origins, true);
     });
   }
@@ -516,7 +542,7 @@ export default class AppNewsManager extends AppManager {
     });
   }
 
-  private takeForYouBatch(result: FeedForYouFeed, origins: Record<FullMid, NewsPostOrigin>, restored?: boolean, seenBefore?: number, outdone?: Set<FullMid>): NewsForYouBatch {
+  private takeForYouBatch(result: FeedForYouFeed, origins: Record<FullMid, NewsPostOrigin> | undefined, restored?: boolean, seenBefore?: number, outdone?: Set<FullMid>): NewsForYouBatch {
     if(restored) this.saveKeptPeers(result);
     else this.appPeersManager.saveApiPeers(result);
     const entries: NewsForYouEntry[] = [];
@@ -591,8 +617,10 @@ export default class AppNewsManager extends AppManager {
 
     const cachedBefore = new Map<Message, Message.message>();
     available.forEach((message) => {
-      const id = !kept.has(message) && this.getChannelMessageId(message);
-      const cached = id && this.appMessagesManager.getMessageByPeer(id.peerId, id.mid) as Message.message;
+      if(kept.has(message)) return;
+      const id = this.getChannelMessageId(message);
+      if(!id) return;
+      const cached = this.appMessagesManager.getMessageByPeer(id.peerId, id.mid);
       if(cached?._ === 'message') cachedBefore.set(message, cached);
     });
     const said = (copy: Message.message) => JSON.stringify([copy.message, copy.entities ?? [], copy.edit_date]);
@@ -606,7 +634,7 @@ export default class AppNewsManager extends AppManager {
       const post = saved[idx++] as Message.message;
       const cached = cachedBefore.get(message);
       if(post?._ !== 'message' || !cached) return post;
-      if(cached.views !== undefined && (post.views ?? 0) > cached.views) {
+      if(cached.views !== undefined && post.views !== undefined && post.views > cached.views && post.peerId !== undefined && post.mid !== undefined) {
         viewed.push({peerId: post.peerId, mid: post.mid, views: post.views});
       }
 
@@ -671,7 +699,7 @@ export default class AppNewsManager extends AppManager {
 
         this.appPeersManager.saveApiPeers(result);
         // Derive both cursors before filtering: even a page with no visible messages must advance.
-        const positionOf = (message: Message): NewsFeedPosition => message?._ === 'message' ?
+        const positionOf = (message?: Message): NewsFeedPosition | undefined => message?._ === 'message' ?
           {_: 'feedPosition', date: message.date, peer: message.peer_id, id: message.id} :
           undefined;
         const lastPosition = positionOf(result.messages[result.messages.length - 1]);
@@ -712,7 +740,7 @@ export default class AppNewsManager extends AppManager {
       method: 'channels.getMessages',
       params: {
         channel: this.appChatsManager.getChannelInput(channelId),
-        id: mids.map((mid) => ({_: 'inputMessageID' as const, id: getServerMessageId(mid)}))
+        id: mids.map((mid) => ({_: 'inputMessageID' as const, id: getServerMessageId(mid)!}))
       },
       processResult: (result) => {
         if(result._ === 'messages.messagesNotModified') {
@@ -762,7 +790,7 @@ export default class AppNewsManager extends AppManager {
     });
   }
 
-  public getInterests(): Promise<NewsInterests> {
+  public getInterests(): Promise<NewsInterests | undefined> {
     const saved = this.savedInterests;
     return this.apiManager.invokeApiSingleProcess({
       method: 'feed.getInterestCategories',
@@ -802,7 +830,7 @@ export default class AppNewsManager extends AppManager {
     const userId = this.rootScope.myId;
     return this.apiManager.invokeApi(like ? 'feed.likePost' : 'feed.dislikePost', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid)
+      msg_id: getServerMessageId(mid)!
     }).then((taken) => {
       if(taken && this.rootScope.myId === userId) this.setForYouDismissed(parts, !like);
       return taken;
@@ -817,14 +845,19 @@ export default class AppNewsManager extends AppManager {
   /** Posts the feed let go of unseen: a restart must not show them either. */
   public dropForYouPosts(fullMids: FullMid[]) {
     const gone = new Set(fullMids);
-    if(gone.size) this.dropForYouWhere((message) => gone.has(this.getForYouFullMid(message)));
+    if(gone.size) {
+      this.dropForYouWhere((message) => {
+        const fullMid = this.getForYouFullMid(message);
+        return !!fullMid && gone.has(fullMid);
+      });
+    }
   }
 
   /** When For you was last in front of the user, and whether anything of it is kept. */
   public async getForYouState(): Promise<{seenAt?: number, kept: boolean}> {
     const userId = this.rootScope.myId;
     const [seen, snapshot] = await Promise.all([
-      this.getForYouStorage().get(getForYouSeenKey(userId)).catch((): undefined => undefined) as Promise<KeptForYouSeen>,
+      this.getForYouStorage().get(getForYouSeenKey(userId)).catch((): undefined => undefined) as Promise<KeptForYouSeen | undefined>,
       this.readForYou()
     ]);
     return {
@@ -851,14 +884,15 @@ export default class AppNewsManager extends AppManager {
   public reportEvent(event: NewsFeedEvent, held?: boolean) {
     if(this.rootScope.myId) this.readEvents();
     const {peerId, mid, ...rest} = event;
+    const randomId = randomLong();
     const pending: PendingNewsEvent = {
       event: {
         _: 'inputFeedEvent',
         ...rest,
         peer: this.appPeersManager.getInputPeerById(peerId),
-        msg_id: getServerMessageId(mid),
+        msg_id: getServerMessageId(mid)!,
         event_time: this.timeManager.getServerTime(),
-        random_id: randomLong()
+        random_id: randomId
       },
       at: Date.now(),
       held: held || undefined
@@ -866,7 +900,7 @@ export default class AppNewsManager extends AppManager {
     this.events.push(pending);
     this.changeEvents();
     this.scheduleEvents(EVENTS_DELAY);
-    return pending.event.random_id;
+    return randomId;
   }
 
   /** Settles once the event has left the outbox: taken by the server, or given up on. */
@@ -878,13 +912,14 @@ export default class AppNewsManager extends AppManager {
     });
   }
 
-  private settleSent(ids: ReadonlySet<string | number>) {
-    ids.forEach((id) => {
+  private settleSent(ids: Iterable<string | number | undefined>) {
+    for(const id of ids) {
+      if(id === undefined) continue;
       const settle = this.eventsSent.get(id);
-      if(!settle) return;
+      if(!settle) continue;
       this.eventsSent.delete(id);
       settle();
-    });
+    }
   }
 
   public releaseEvent(randomId: string | number, durationMs?: number) {
@@ -902,9 +937,9 @@ export default class AppNewsManager extends AppManager {
   }
 
   // After a restart a held action has no known end time. Send it without a duration.
-  private readEvents() {
+  private readEvents(): Promise<void> {
     const userId = this.rootScope.myId;
-    if(this.eventsUser === userId) {
+    if(this.eventsUser === userId && this.eventsRead) {
       return this.eventsRead;
     }
 
@@ -980,7 +1015,7 @@ export default class AppNewsManager extends AppManager {
       return;
     }
 
-    let failed = false, error: ApiError;
+    let failed = false, error: ApiError | undefined;
     try {
       await this.apiManager.invokeApi('messages.reportFeedEvents', {events: batch.map((pending) => pending.event)}, {floodMaxTimeout: 0, noRetry: true});
     } catch(err) {
@@ -989,13 +1024,13 @@ export default class AppNewsManager extends AppManager {
     }
 
     if(handedOn()) return;
-    let retryIn: number;
-    const floodWait = getFloodWaitTime(error);
+    let retryIn: number | undefined;
+    const floodWait = error ? getFloodWaitTime(error) : undefined;
     if(!failed || error?.type === 'ACCESS_DENIED') {
       this.dropEvents(batch);
-    } else if(floodWait.hasWaitTime) {
+    } else if(floodWait?.hasWaitTime) {
       retryIn = Math.max(floodWait.waitTime * 1000, EVENTS_RETRY_DELAY);
-    } else if(error?.code >= 400 && error.code < 500) {
+    } else if(error?.code !== undefined && error.code >= 400 && error.code < 500) {
       if(batch.length > 1) {
         this.eventsBatchLimit = batch.length >> 1;
       } else if((batch[0].refusals = (batch[0].refusals ?? 0) + 1) >= EVENTS_REFUSALS) {

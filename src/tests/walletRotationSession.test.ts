@@ -136,9 +136,9 @@ const fake = vi.hoisted(() => {
 
   const disk = {
     secrets: new Map<string, Uint8Array>(),
-    custody: undefined as WalletCustodyRecord,
+    custody: undefined as WalletCustodyRecord | undefined,
     parked: new Map<string, WalletCustodyRecord>(),
-    afterCustodyRead: undefined as () => Promise<void>
+    afterCustodyRead: undefined as (() => Promise<void>) | undefined
   };
 
   class WalletVaultLockedError extends Error {}
@@ -256,7 +256,7 @@ import pause from '@helpers/schedulers/pause';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 
 const hosts = () => (WalletStatuslessHostImpl as any).made as {closed: boolean, managers: unknown, submission?: () => WalletSubmission}[];
-const routedNow = () => hosts().map((host) => host.submission?.()).filter(Boolean);
+const routedNow = () => hosts().map((host) => host.submission?.()).filter((submission): submission is WalletSubmission => Boolean(submission));
 
 const OLD_KEY = bytesToHex(fake.signingOf(fake.OLD_WORDS));
 const NEW_KEY = bytesToHex(fake.signingOf(fake.NEW_WORDS));
@@ -333,7 +333,7 @@ describe('quoting the update', () => {
     expect(base64ToBytes(payload.boc).length).toBe(base64ToBytes(fake.SIGNED_ROTATION).length);
     expect(fake.engine.sendBoc).not.toHaveBeenCalled();
     expect(fake.engine.prepared[0].validUntil).toBe(fake.NOW + 120);
-    expect(fake.disk.custody.pendingRotation).toBeUndefined();
+    expect(fake.disk.custody!.pendingRotation).toBeUndefined();
   });
 
   it('asks for a top-up when the balance does not cover the fee', async() => {
@@ -357,29 +357,29 @@ describe('sending the update', () => {
     const session = newSession();
     expect(await prepare(session)).toEqual(fake.NEW_WORDS);
 
-    let atBroadcast: WalletCustodyRecord, routed: WalletSubmission[];
+    let atBroadcast!: WalletCustodyRecord, routed!: WalletSubmission[];
     fake.engine.sendBoc.mockImplementation(async(request: any, config: any) => {
-      atBroadcast = structuredClone(fake.disk.custody);
+      atBroadcast = structuredClone(fake.disk.custody!);
       routed = routedNow();
       expect(config.recordId).toBe('record-old');
       expect(request.signedBoc).toBe(fake.SIGNED_ROTATION);
       expect(request.validUntil).toBe(fake.NOW + 300);
       return {operationId: request.operationId, phase: 'submitted'};
     });
-    fake.engine.resolvePending.mockImplementation(async() => ({operationId: atBroadcast.pendingRotation.operationId, phase: 'confirmed'}));
+    fake.engine.resolvePending.mockImplementation(async() => ({operationId: atBroadcast.pendingRotation!.operationId, phase: 'confirmed'}));
 
     await session.submitRotation(status(OLD_KEY));
 
     expect(atBroadcast.secretRef).toBe(OLD_SECRET);
     expect(atBroadcast.signingKey).toBe(OLD_KEY);
     expect(atBroadcast.pendingRotation).toMatchObject({newSigningKey: NEW_KEY, validUntil: fake.NOW + 300});
-    expect(fake.engine.sendBoc.mock.calls[0][0].operationId).toBe(atBroadcast.pendingRotation.operationId);
+    expect(fake.engine.sendBoc.mock.calls[0][0].operationId).toBe(atBroadcast.pendingRotation!.operationId);
     expect(routed).toEqual([]);
 
-    const record = fake.disk.custody;
+    const record = fake.disk.custody!;
     expect(record).toMatchObject({
-      recordId: atBroadcast.pendingRotation.recordId,
-      secretRef: atBroadcast.pendingRotation.secretRef,
+      recordId: atBroadcast.pendingRotation!.recordId,
+      secretRef: atBroadcast.pendingRotation!.secretRef,
       signingKey: NEW_KEY,
       awaitingServerKey: OLD_KEY,
       rotatedSinceBackup: true
@@ -394,8 +394,8 @@ describe('sending the update', () => {
     const args = fake.managers.appWalletManager.disableBackup.mock.calls[0][0];
     expect(bytesToHex(args.newPublicKey)).toBe(NEW_KEY);
     expect(args.proof._).toBe('walletOwnershipProof');
-    expect(fake.disk.custody.rotatedSinceBackup).toBeUndefined();
-    expect(fake.disk.custody.awaitingServerKey).toBeUndefined();
+    expect(fake.disk.custody!.rotatedSinceBackup).toBeUndefined();
+    expect(fake.disk.custody!.awaitingServerKey).toBeUndefined();
   });
 
   it('drops the new phrase when the provider refuses the update', async() => {
@@ -405,7 +405,7 @@ describe('sending the update', () => {
 
     await expect(session.submitRotation(status(OLD_KEY))).rejects.toMatchObject({type: 'ROTATION_REFUSED'});
     expect(fake.disk.custody).toMatchObject({recordId: 'record-old', secretRef: OLD_SECRET, signingKey: OLD_KEY});
-    expect(fake.disk.custody.pendingRotation).toBeUndefined();
+    expect(fake.disk.custody!.pendingRotation).toBeUndefined();
     expect([...fake.disk.secrets.keys()]).toEqual([OLD_SECRET]);
   });
 
@@ -413,10 +413,10 @@ describe('sending the update', () => {
     const session = newSession();
     await prepare(session);
     fake.engine.sendBoc.mockImplementation(async(request: any) => ({operationId: request.operationId, phase: 'submitted'}));
-    fake.engine.resolvePending.mockImplementation(async() => ({operationId: fake.disk.custody.pendingRotation.operationId, phase: 'expired'}));
+    fake.engine.resolvePending.mockImplementation(async() => ({operationId: fake.disk.custody!.pendingRotation!.operationId, phase: 'expired'}));
 
     await expect(session.submitRotation(status(OLD_KEY))).rejects.toMatchObject({type: 'ROTATION_EXPIRED'});
-    expect(fake.disk.custody.pendingRotation).toBeUndefined();
+    expect(fake.disk.custody!.pendingRotation).toBeUndefined();
     expect([...fake.disk.secrets.keys()]).toEqual([OLD_SECRET]);
   });
 
@@ -429,7 +429,7 @@ describe('sending the update', () => {
     await prepare(session);
     await expect(session.submitRotation(status(OLD_KEY, '1'))).rejects.toMatchObject({type: 'ROTATION_FEES'});
     expect(fake.engine.sendBoc).not.toHaveBeenCalled();
-    expect(fake.disk.custody.pendingRotation).toBeUndefined();
+    expect(fake.disk.custody!.pendingRotation).toBeUndefined();
   });
 
   it('forgets a prepared update that is abandoned', async() => {
@@ -444,7 +444,7 @@ const NEW_SECRET = 'secret:record-new';
 
 function addPendingRotation() {
   fake.disk.secrets.set(NEW_SECRET, textEncoder.encode(fake.NEW_WORDS.join(' ')));
-  fake.disk.custody.pendingRotation = {
+  fake.disk.custody!.pendingRotation = {
     recordId: 'record-new',
     secretRef: NEW_SECRET,
     operationId: 'op-rotation',
@@ -459,8 +459,8 @@ describe('an update from before a reload', () => {
   it('is promoted as soon as the server serves its key', async() => {
     const record = await newSession().getMatchingRecord(status(NEW_KEY));
     expect(record).toMatchObject({recordId: 'record-new', secretRef: NEW_SECRET, signingKey: NEW_KEY, rotatedSinceBackup: true});
-    expect(record.awaitingServerKey).toBeUndefined();
-    expect(fake.disk.custody.pendingRotation).toBeUndefined();
+    expect(record!.awaitingServerKey).toBeUndefined();
+    expect(fake.disk.custody!.pendingRotation).toBeUndefined();
     expect([...fake.disk.secrets.keys()]).toEqual([NEW_SECRET]);
   });
 
@@ -480,7 +480,7 @@ describe('an update from before a reload', () => {
     await session.getMatchingRecord(status(OLD_KEY));
     await (session as any).rotationResume;
     expect(fake.disk.custody).toMatchObject({recordId: 'record-old', secretRef: OLD_SECRET, signingKey: OLD_KEY});
-    expect(fake.disk.custody.pendingRotation).toBeUndefined();
+    expect(fake.disk.custody!.pendingRotation).toBeUndefined();
     expect([...fake.disk.secrets.keys()]).toEqual([OLD_SECRET]);
   });
 
@@ -490,7 +490,7 @@ describe('an update from before a reload', () => {
     await expect(session.send(status(OLD_KEY), {destination: fake.ADDRESS, bounce: false, nanograms: '1'})).rejects.toMatchObject({type: 'WALLET_SEND_IN_PROGRESS'});
     await expect(session.disableBackup(status(OLD_KEY))).rejects.toMatchObject({type: 'ROTATION_PENDING'});
     expect(await session.isRotationOffered(status(OLD_KEY))).toBe(false);
-    expect(fake.disk.custody.pendingRotation).toBeDefined();
+    expect(fake.disk.custody!.pendingRotation).toBeDefined();
   });
 });
 
@@ -500,11 +500,11 @@ describe('an update another tab is sending', () => {
     const tabB = newSession();
     await prepare(tabA);
 
-    let journaled: string, seenByB: WalletCustodyRecord, newPhraseKept: boolean;
+    let journaled!: string, seenByB!: WalletCustodyRecord, newPhraseKept!: boolean;
     fake.engine.sendBoc.mockImplementation(async(request: any) => {
       await tabB.getMatchingRecord(status(OLD_KEY));
       await (tabB as any).rotationResume;
-      seenByB = structuredClone(fake.disk.custody);
+      seenByB = structuredClone(fake.disk.custody!);
       newPhraseKept = !!seenByB.pendingRotation && fake.disk.secrets.has(seenByB.pendingRotation.secretRef);
       journaled = request.operationId;
       return {operationId: request.operationId, phase: 'submitted'};
@@ -514,7 +514,7 @@ describe('an update another tab is sending', () => {
     await tabA.submitRotation(status(OLD_KEY));
     expect(seenByB.pendingRotation?.operationId).toBe(journaled);
     expect(newPhraseKept).toBe(true);
-    expect(fake.disk.custody).toMatchObject({signingKey: NEW_KEY, secretRef: seenByB.pendingRotation.secretRef});
+    expect(fake.disk.custody).toMatchObject({signingKey: NEW_KEY, secretRef: seenByB.pendingRotation!.secretRef});
   });
 
   it('is left alone by the other tabs while one holds it', async() => {
@@ -531,11 +531,11 @@ describe('an update another tab is sending', () => {
         resolvesByB = fake.engine.resolvePending.mock.calls.length - before;
         return {operationId: request.operationId, phase: 'submitted'};
       });
-      fake.engine.resolvePending.mockImplementation(async() => ({operationId: fake.disk.custody.pendingRotation?.operationId, phase: 'confirmed'}));
+      fake.engine.resolvePending.mockImplementation(async() => ({operationId: fake.disk.custody!.pendingRotation?.operationId, phase: 'confirmed'}));
 
       await tabA.submitRotation(status(OLD_KEY));
       expect(resolvesByB).toBe(0);
-      expect(fake.disk.custody.signingKey).toBe(NEW_KEY);
+      expect(fake.disk.custody!.signingKey).toBe(NEW_KEY);
     } finally {
       removeWebLocks();
     }
@@ -553,7 +553,7 @@ describe('an update another tab is sending', () => {
         refusal = await tabB.submitRotation(status(OLD_KEY)).catch((err) => err);
         return {operationId: request.operationId, phase: 'submitted'};
       });
-      fake.engine.resolvePending.mockImplementation(async() => ({operationId: fake.disk.custody.pendingRotation?.operationId, phase: 'confirmed'}));
+      fake.engine.resolvePending.mockImplementation(async() => ({operationId: fake.disk.custody!.pendingRotation?.operationId, phase: 'confirmed'}));
 
       await tabA.submitRotation(status(OLD_KEY));
       expect(refusal).toMatchObject({type: 'ROTATION_ALREADY_SENDING'});
@@ -570,7 +570,7 @@ describe('an update from before a reload, while its window is open', () => {
     const session = newSession();
     await session.getMatchingRecord(status(OLD_KEY));
     await (session as any).rotationResume;
-    expect(fake.disk.custody.pendingRotation?.operationId).toBe('op-rotation');
+    expect(fake.disk.custody!.pendingRotation?.operationId).toBe('op-rotation');
     expect(fake.disk.secrets.has(NEW_SECRET)).toBe(true);
   });
 });
@@ -579,10 +579,10 @@ describe('the custody records', () => {
   const OTHER_ADDRESS = 'UQ-another-wallet';
 
   it('keep a key restored while an old one is being dropped', async() => {
-    fake.disk.custody.address = OTHER_ADDRESS;
-    const old = structuredClone(fake.disk.custody);
+    fake.disk.custody!.address = OTHER_ADDRESS;
+    const old = structuredClone(fake.disk.custody!);
     const session = newSession();
-    let restoring: Promise<WalletCustodyRecord>;
+    let restoring!: Promise<WalletCustodyRecord>;
     fake.disk.afterCustodyRead = async() => {
       restoring = session.restoreFromWords(fake.NEW_WORDS, status(NEW_KEY));
       for(let i = 0; i < 20; ++i) await pause(0);
@@ -597,7 +597,7 @@ describe('the custody records', () => {
   });
 
   it('never take a wallet whose address could not be read for an old one', async() => {
-    fake.disk.custody.address = 'bad:' + fake.ADDRESS;
+    fake.disk.custody!.address = 'bad:' + fake.ADDRESS;
     fake.managers.appWalletManager.getAddressFunds.mockResolvedValue({nanos: '0', neverUsed: true});
     const state = await newSession().getParkedState(status(OLD_KEY));
     expect(state.wallets).toEqual([]);
@@ -607,7 +607,7 @@ describe('the custody records', () => {
 
   it('drop an old wallet\'s key with the new phrase of its update', async() => {
     addPendingRotation();
-    fake.disk.custody.address = OTHER_ADDRESS;
+    fake.disk.custody!.address = OTHER_ADDRESS;
     fake.managers.appWalletManager.getAddressFunds.mockResolvedValue({nanos: '0', neverUsed: true});
 
     const state = await newSession().getParkedState(status(OLD_KEY));
@@ -618,7 +618,7 @@ describe('the custody records', () => {
 
   it('keep the new phrase of a confirmed update when the old one is restored against a stale status', async() => {
     fake.disk.secrets.set(NEW_SECRET, textEncoder.encode(fake.NEW_WORDS.join(' ')));
-    Object.assign(fake.disk.custody, {secretRef: NEW_SECRET, signingKey: NEW_KEY, awaitingServerKey: OLD_KEY, rotatedSinceBackup: true});
+    Object.assign(fake.disk.custody!, {secretRef: NEW_SECRET, signingKey: NEW_KEY, awaitingServerKey: OLD_KEY, rotatedSinceBackup: true});
     fake.disk.secrets.delete(OLD_SECRET);
 
     await expect(newSession().restoreFromWords(fake.OLD_WORDS, status(OLD_KEY))).rejects.toMatchObject({type: 'WALLET_PHRASE_OUTDATED'});
@@ -648,17 +648,17 @@ describe('the custody records', () => {
     await expect(session.revealPhrase(status(OLD_KEY))).rejects.toMatchObject({type: 'ROTATION_PENDING'});
     expect(askPassword).not.toHaveBeenCalled();
     expect([...fake.disk.secrets.keys()].sort()).toEqual([NEW_SECRET, OLD_SECRET].sort());
-    expect(fake.disk.custody.pendingRotation.secretRef).toBe(NEW_SECRET);
+    expect(fake.disk.custody!.pendingRotation!.secretRef).toBe(NEW_SECRET);
   });
 });
 
 describe('a transfer whose outcome is unknown', () => {
   const params = {destination: fake.ADDRESS, bounce: false, nanograms: '1000000000'};
   let broadcasted: WalletSubmission;
-  const broadcast = (answer?: Parameters<WalletSubmission['onAnswer']>[0]) => {
-    const submission = broadcasted = routedNow().pop();
+  const broadcast = (answer?: Parameters<NonNullable<WalletSubmission['onAnswer']>>[0]) => {
+    const submission = broadcasted = routedNow().pop()!;
     submission.rpcStarted = true;
-    if(answer) submission.onAnswer(answer);
+    if(answer) submission.onAnswer!(answer);
   };
 
   it('is a transfer still sending, not an error, when the engine cannot tell', async() => {
@@ -769,11 +769,11 @@ describe('a transfer whose outcome is unknown', () => {
   });
 
   it('takes its turn the moment nothing sends, leaving no moment another transfer could take it in', async() => {
-    let finishOwn: () => void;
+    let finishOwn = undefined as (() => void) | undefined;
     fake.engine.send.mockImplementation((request: any) => request.operationId.startsWith('ton-connect') ?
       submitted(request) :
       new Promise((resolve) => finishOwn = () => resolve(submitted(request))));
-    let release: () => void;
+    let release!: () => void;
     const late = new Promise<void>((resolve) => release = resolve);
     fake.managers.timeManager.getServerTime.mockImplementation(async() => {
       await late;
@@ -792,7 +792,7 @@ describe('a transfer whose outcome is unknown', () => {
   });
 
   it('lets a dApp\'s transfer approved while another one sends wait its turn, as long as the request lasts', async() => {
-    let release: () => void;
+    let release!: () => void;
     fake.engine.send
     .mockImplementationOnce(() => new Promise((resolve) => release = () => resolve({operationId: 'op-first', phase: 'submitted'})))
     .mockImplementation(async(request: any) => ({operationId: request.operationId, phase: 'submitted'}));
@@ -1101,7 +1101,7 @@ describe('old wallets on this device', () => {
       await expect(session.revealParked(parked)).rejects.toMatchObject({type: 'ROTATION_PENDING'});
       expect(fake.disk.secrets.has('secret:rotating')).toBe(true);
       expect(fake.disk.secrets.has('secret:new')).toBe(true);
-      expect(fake.disk.parked.get('rotating').pendingRotation).toBeDefined();
+      expect(fake.disk.parked.get('rotating')!.pendingRotation).toBeDefined();
     });
 
     it('keeps the update\'s phrase once the chain holds its key', async() => {
@@ -1118,10 +1118,10 @@ describe('old wallets on this device', () => {
       fake.managers.appWalletManager.getAddressSigningKey.mockResolvedValue(PARKED_OLD_KEY);
       fake.managers.timeManager.getServerTime.mockResolvedValue(5000);
       expect(await session.revealParked(parked)).toEqual(['old', 'words']);
-      expect(fake.disk.parked.get('rotating').pendingRotation).toBeUndefined();
+      expect(fake.disk.parked.get('rotating')!.pendingRotation).toBeUndefined();
       expect(fake.disk.secrets.has('secret:new')).toBe(false);
 
-      await session.dropParked(fake.disk.parked.get('rotating'));
+      await session.dropParked(fake.disk.parked.get('rotating')!);
       expect(fake.disk.parked.size).toBe(0);
       expect(fake.disk.secrets.has('secret:rotating')).toBe(false);
     });
@@ -1205,7 +1205,7 @@ function expectDisarmed(original: string, signatureAt: number) {
   const disarmed = breakRotationSignature(original);
   expect(disarmed).toBeTruthy();
   const was = base64ToBytes(original);
-  const now = base64ToBytes(disarmed);
+  const now = base64ToBytes(disarmed!);
   expect(now.length).toBe(was.length);
   let changed = 0;
   for(let i = 0; i < was.length; ++i) {
@@ -1260,7 +1260,7 @@ describe('disarming the fee quote', () => {
   });
 
   it('keeps the checksum of a checksummed message valid', () => {
-    const disarmed = base64ToBytes(breakRotationSignature(withChecksum(EXTERNAL)));
+    const disarmed = base64ToBytes(breakRotationSignature(withChecksum(EXTERNAL))!);
     const till = disarmed.length - 4;
     const found = (disarmed[till] | (disarmed[till + 1] << 8) | (disarmed[till + 2] << 16) | (disarmed[till + 3] << 24)) >>> 0;
     expect(found).toBe(crc32c(disarmed.subarray(0, till)));
@@ -1290,7 +1290,7 @@ describe('pricing the update', () => {
     expect(request.post).toBe(true);
     expect(request.endpoint).toBe(EMULATE_TRACE_ENDPOINT);
     expect(request.endpoint).toBe('/api/emulate/v1/emulateTrace');
-    expect(JSON.parse(request.payload)).toEqual({
+    expect(JSON.parse(request.payload!)).toEqual({
       boc: 'AAAA',
       ignore_chksig: true,
       include_code_data: false,
@@ -1356,7 +1356,7 @@ describe('pricing the update', () => {
     expect(makeRotationQuote('4200000', '4200000')).toEqual({fee: '4200000', insufficient: false});
     expect(makeRotationQuote('4200000', '4199999')).toEqual({fee: '4200000', insufficient: true});
     expect(makeRotationQuote('4200000', 0)).toEqual({fee: '4200000', insufficient: true});
-    expect(isRotationFeeCovered('1', undefined)).toBe(false);
+    expect(isRotationFeeCovered('1', undefined as unknown as string)).toBe(false);
     expect(isRotationFeeCovered('99999999999999999999', '100000000000000000000')).toBe(true);
   });
 });
@@ -1449,10 +1449,10 @@ describe('settling a sent update', () => {
     expect(isRecordSigningFor(promoted, ROT_THIRD_KEY)).toBe(false);
 
     expect(settleAwaitingServerKey(promoted, ROT_OLD_KEY)).toBeUndefined();
-    const caughtUp = settleAwaitingServerKey(promoted, ROT_NEW_KEY);
+    const caughtUp = settleAwaitingServerKey(promoted, ROT_NEW_KEY)!;
     expect(caughtUp.awaitingServerKey).toBeUndefined();
     expect(isRecordSigningFor(caughtUp, ROT_NEW_KEY)).toBe(true);
-    const movedOn = settleAwaitingServerKey(promoted, ROT_THIRD_KEY);
+    const movedOn = settleAwaitingServerKey(promoted, ROT_THIRD_KEY)!;
     expect(movedOn.awaitingServerKey).toBeUndefined();
     expect(isRecordSigningFor(movedOn, ROT_OLD_KEY)).toBe(false);
     expect(settleAwaitingServerKey(caughtUp, ROT_NEW_KEY)).toBeUndefined();

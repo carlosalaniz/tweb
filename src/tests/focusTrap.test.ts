@@ -32,12 +32,12 @@ it('retains focus and traps Tab after an open dialog is adopted into another app
   trap.activate();
   last.focus();
 
-  setAppWindow(iframe.contentWindow);
-  iframe.contentDocument.body.append(trigger, dialog);
+  setAppWindow(iframe.contentWindow!);
+  iframe.contentDocument!.body.append(trigger, dialog);
   await Promise.resolve();
-  expect(iframe.contentDocument.activeElement).toBe(last);
+  expect(iframe.contentDocument!.activeElement).toBe(last);
   last.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', bubbles: true, cancelable: true}));
-  expect(iframe.contentDocument.activeElement).toBe(first);
+  expect(iframe.contentDocument!.activeElement).toBe(first);
 
   setAppWindow(window);
   document.body.append(trigger, dialog);
@@ -54,7 +54,7 @@ it('traps and restores focus in the container ownerDocument', () => {
   document.body.append(iframe);
   mounted.push(iframe);
 
-  const targetDocument = iframe.contentDocument;
+  const targetDocument = iframe.contentDocument!;
   const trigger = targetDocument.createElement('button');
   const dialog = targetDocument.createElement('div');
   const first = targetDocument.createElement('button');

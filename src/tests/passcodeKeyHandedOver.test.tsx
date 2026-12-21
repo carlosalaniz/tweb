@@ -25,7 +25,7 @@ vi.mock('@lib/apiManagerProxy', () => ({
 vi.mock('@lib/passcode/keyStore', async() => {
   const {fakeEncryptionKey} = await import('@/tests/helpers/fakeLocalEncryption');
   return {
-    default: {save: (key: CryptoKey) => tab.saved.push(key), get: async(): Promise<CryptoKey> => undefined},
+    default: {save: (key: CryptoKey) => tab.saved.push(key), get: async(): Promise<CryptoKey | undefined> => undefined},
     importEncryptionKey: async(bytes: Uint8Array) => fakeEncryptionKey(bytes[0])
   };
 });

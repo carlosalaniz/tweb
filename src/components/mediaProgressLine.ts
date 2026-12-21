@@ -30,10 +30,10 @@ export default class MediaProgressLine extends RangeSelector {
   protected currentTimeElement?: HTMLDivElement;
   protected currentSegmentElement?: HTMLDivElement;
 
-  protected progressTicker: ReturnType<typeof createMediaProgressTicker>;
+  protected progressTicker?: ReturnType<typeof createMediaProgressTicker>;
 
   protected media: HTMLMediaElement;
-  protected streamable: boolean;
+  protected streamable?: boolean;
 
   protected static svgClipPathIdSeed = 0;
   protected usedClipPathId: number;
@@ -42,7 +42,7 @@ export default class MediaProgressLine extends RangeSelector {
   protected segments: VideoTimestampSegment[] = [];
 
   protected unobserveResize?: () => void;
-  protected activeSegmentIdx: number;
+  protected activeSegmentIdx?: number;
   private hoverX?: number;
 
   constructor(protected options: {
@@ -127,6 +127,7 @@ export default class MediaProgressLine extends RangeSelector {
 
   protected initResizeObserver() {
     this.unobserveResize?.();
+    if(!this.filledContainer) return;
     this.unobserveResize = observeResize(this.filledContainer, () => {
       this.setTimestampsClipPath();
     });
@@ -162,9 +163,13 @@ export default class MediaProgressLine extends RangeSelector {
 
   private setActiveSegment(idx: number | undefined) {
     if(this.activeSegmentIdx === idx) return;
-    if(this.activeSegmentIdx >= 0) this.toggleSegment(this.activeSegmentIdx, false);
+    if(this.activeSegmentIdx !== undefined && this.activeSegmentIdx >= 0) {
+      this.toggleSegment(this.activeSegmentIdx, false);
+    }
     this.activeSegmentIdx = idx;
-    if(idx >= 0) this.toggleSegment(idx, true);
+    if(idx !== undefined && idx >= 0) {
+      this.toggleSegment(idx, true);
+    }
   }
 
   protected toggleSegment(idx: number, active: boolean) {
@@ -199,11 +204,10 @@ export default class MediaProgressLine extends RangeSelector {
     this.currentSegmentElement = document.createElement('div');
     this.currentTimeInfoElement.classList.add('media-progress-line__current-segment');
 
-    this.currentTimeInfoElement.append(...[
-      this.options.appendToTimeElement,
-      this.currentSegmentElement,
-      this.currentTimeElement
-    ].filter(Boolean));
+    if(this.options.appendToTimeElement) {
+      this.currentTimeInfoElement.append(this.options.appendToTimeElement);
+    }
+    this.currentTimeInfoElement.append(this.currentSegmentElement, this.currentTimeElement);
 
     this.filledContainer.append(this.filled, this.filledLoad);
 
@@ -214,8 +218,8 @@ export default class MediaProgressLine extends RangeSelector {
   }
 
   protected clearTimeAndSegment() {
-    this.currentTimeElement.textContent = '';
-    this.currentSegmentElement.textContent = '';
+    if(this.currentTimeElement) this.currentTimeElement.textContent = '';
+    if(this.currentSegmentElement) this.currentSegmentElement.textContent = '';
   }
 
   protected updateTimeAndSegment(x: number, width: number) {
@@ -230,13 +234,18 @@ export default class MediaProgressLine extends RangeSelector {
     }
 
     const formattedTime = toHHMMSS(x / width * this.max | 0);
-    if(this.currentTimeElement.textContent !== formattedTime) this.currentTimeElement.textContent = formattedTime;
+    if(this.currentTimeElement && this.currentTimeElement.textContent !== formattedTime) {
+      this.currentTimeElement.textContent = formattedTime;
+    }
 
     if(this.segments?.length > 0) {
-      this.setActiveSegment(this.segments.findIndex((segment) => segment.left <= x && x <= segment.right));
-      const segment = this.segments[this.activeSegmentIdx];
+      const activeSegmentIdx = this.segments.findIndex((segment) => segment.left <= x && x <= segment.right);
+      this.setActiveSegment(activeSegmentIdx);
+      const segment = this.segments[activeSegmentIdx];
       const timestamp = this.options.videoTimestamps?.find((timestamp) => timestamp.time === segment?.time);
-      this.currentSegmentElement.textContent = limitSymbols(timestamp?.text || '', 24, 27);
+      if(this.currentSegmentElement) {
+        this.currentSegmentElement.textContent = limitSymbols(timestamp?.text || '', 24, 27);
+      }
     }
 
     // Percentages in translateX refer to the tooltip's own width, even as its text changes.
@@ -253,9 +262,10 @@ export default class MediaProgressLine extends RangeSelector {
     }
 
     this.wrapProgressLinesInContainer();
-    if(!this.options.videoTimestamps?.length) return;
+    const filledContainer = this.filledContainer;
+    if(!this.options.videoTimestamps?.length || !filledContainer) return;
 
-    const bcr = this.filledContainer.getBoundingClientRect();
+    const bcr = filledContainer.getBoundingClientRect();
     const totalWidth = bcr.width;
 
     const segments = this.segments = this.getTimestampSegments(totalWidth);
@@ -288,7 +298,7 @@ export default class MediaProgressLine extends RangeSelector {
 
     getOverlayRoot().append(this.clipPathSvg);
 
-    this.filledContainer.style.clipPath = `url(#${clipPathId})`;
+    filledContainer.style.clipPath = `url(#${clipPathId})`;
   }
 
   protected getTimestampSegments(totalWidth: number) {
@@ -367,13 +377,13 @@ export default class MediaProgressLine extends RangeSelector {
 
   protected onPlay = () => {
     this.progressTicker?.stop();
-    this.progressTicker = createMediaProgressTicker(this.media, this.container, () => this.setProgress());
+    const progressTicker = this.progressTicker = createMediaProgressTicker(this.media, this.container, () => this.setProgress());
 
     if(this.streamable) {
       this.setLoadProgress();
     }
 
-    this.progressTicker.start();
+    progressTicker.start();
   };
 
   protected onTimeUpdate = () => {
@@ -433,7 +443,7 @@ export default class MediaProgressLine extends RangeSelector {
   }
 
   protected setSeekMax(duration?: number) {
-    if(this.max = getKnownDuration(this.media.duration, duration)) {
+    if(this.max = getKnownDuration(this.media.duration, duration ?? 0)) {
       this.seek.setAttribute('max', '' + this.max);
     } else {
       this.media.addEventListener('loadeddata', this.onLoadedData);
@@ -442,7 +452,7 @@ export default class MediaProgressLine extends RangeSelector {
 
   public setProgress() {
     if(appMediaPlaybackController.isSafariBuffering(this.media)) {
-      return;
+      return 0;
     }
 
     const currentTime = this.media.currentTime;

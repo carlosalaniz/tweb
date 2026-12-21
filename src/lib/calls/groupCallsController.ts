@@ -112,34 +112,35 @@ type ConferenceStartOptions = {
 
 class ConferenceTransitionCancelledError extends Error {}
 
-export function makeSsrcsFromParticipant(participant: GroupCallParticipant) {
+export function makeSsrcsFromParticipant(participant: GroupCallParticipant): Ssrc[] {
   // A source group's semantics goes into `a=ssrc-group:` verbatim and its
   // sources into every `a=ssrc:` line, the endpoint into the stream name — a
   // malformed one is dropped here rather than handed to the SDP builder.
-  const isSafeVideo = (video: GroupCallParticipantVideo) => {
-    return video && isSdpSafeSourceGroups(video.source_groups) && isSdpSafeString(video.endpoint);
+  const isSafeVideo = (video: GroupCallParticipantVideo | undefined): video is GroupCallParticipantVideo => {
+    return !!video && isSdpSafeSourceGroups(video.source_groups) && isSdpSafeString(video.endpoint);
   };
   const video = isSafeVideo(participant.video) ? participant.video : undefined;
   const presentation = isSafeVideo(participant.presentation) ? participant.presentation : undefined;
   return [
     makeSsrcFromParticipant(participant, 'audio', participant.source),
-    video?.audio_source && makeSsrcFromParticipant(participant, 'audio', video.audio_source),
-    video && makeSsrcFromParticipant(participant, 'video', video.source_groups, video.endpoint),
-    presentation?.audio_source && makeSsrcFromParticipant(participant, 'audio', presentation.audio_source),
-    presentation && makeSsrcFromParticipant(participant, 'video', presentation.source_groups, presentation.endpoint)
-  ].filter(Boolean);
+    video?.audio_source ? makeSsrcFromParticipant(participant, 'audio', video.audio_source) : undefined,
+    video ? makeSsrcFromParticipant(participant, 'video', video.source_groups, video.endpoint) : undefined,
+    presentation?.audio_source ? makeSsrcFromParticipant(participant, 'audio', presentation.audio_source) : undefined,
+    presentation ? makeSsrcFromParticipant(participant, 'video', presentation.source_groups, presentation.endpoint) : undefined
+  ].filter((ssrc): ssrc is Ssrc => !!ssrc);
 };
 
-export function makeSsrcFromParticipant(participant: GroupCallParticipant, type: WebRTCLineType, source?: number | GroupCallParticipantVideoSourceGroup[], endpoint?: string): Ssrc {
+export function makeSsrcFromParticipant(participant: GroupCallParticipant, type: WebRTCLineType, source?: number | GroupCallParticipantVideoSourceGroup[], endpoint?: string): Ssrc | undefined {
+  if(source === undefined) return;
   return generateSsrc(type, source, endpoint);
 }
 
-export function generateSelfVideo(source: Ssrc, audioSource?: number): GroupCallParticipantVideo {
+export function generateSelfVideo(source?: Ssrc, audioSource?: number): GroupCallParticipantVideo | undefined {
   return source && {
     _: 'groupCallParticipantVideo',
     pFlags: {},
     endpoint: '',
-    source_groups: source.sourceGroups,
+    source_groups: source.sourceGroups || [],
     audio_source: audioSource
   };
 }
@@ -149,9 +150,9 @@ export class GroupCallsController extends EventListenerBase<{
 }> {
   private audioAsset: ReturnType<typeof getGroupCallAudioAsset>;
   private log: ReturnType<typeof logger>;
-  private currentGroupCall: GroupCallInstance;
+  private currentGroupCall: GroupCallInstance | null | undefined;
   // * the current call while it is made in the background, before anything shows it (`unpublished`)
-  private unpublishedGroupCall: GroupCallInstance;
+  private unpublishedGroupCall: GroupCallInstance | undefined;
   // * calls made in the background make no sound until they are published: the call on screen, the
   // * 1-on-1 they are to replace, goes on meanwhile; one dropped unpublished goes without its end tone
   private silentGroupCalls = new WeakSet<GroupCallInstance>();
@@ -182,7 +183,7 @@ export class GroupCallsController extends EventListenerBase<{
 
     rootScope.addEventListener('group_call_update', (groupCall) => {
       const {currentGroupCall} = this;
-      if(currentGroupCall?.id === groupCall.id) {
+      if(currentGroupCall && currentGroupCall.id === groupCall.id) {
         currentGroupCall.groupCall = groupCall;
 
         if(groupCall._ === 'groupCallDiscarded') {
@@ -196,7 +197,7 @@ export class GroupCallsController extends EventListenerBase<{
 
     rootScope.addEventListener('group_call_participant', ({groupCallId, participant}) => {
       const {currentGroupCall} = this;
-      if(currentGroupCall?.id === groupCallId) {
+      if(currentGroupCall && currentGroupCall.id === groupCallId) {
         currentGroupCall.onParticipantUpdate(participant);
       }
     });
@@ -244,9 +245,9 @@ export class GroupCallsController extends EventListenerBase<{
     return this.currentGroupCall === instance && !instance.isClosing;
   }
 
-  public setCurrentGroupCall(groupCall: GroupCallInstance, isRecovery = false, publish = true) {
+  public setCurrentGroupCall(groupCall: GroupCallInstance | null | undefined, isRecovery = false, publish = true) {
     this.currentGroupCall = groupCall;
-    this.unpublishedGroupCall = publish ? undefined : groupCall;
+    this.unpublishedGroupCall = publish ? undefined : (groupCall ?? undefined);
 
     if(groupCall && publish) {
       this.dispatchEvent('instance', groupCall, isRecovery);
@@ -382,7 +383,7 @@ export class GroupCallsController extends EventListenerBase<{
     groupCallId: GroupCallId,
     streamManager: StreamManager,
     muted: boolean,
-    joinVideo: boolean,
+    joinVideo: boolean | undefined,
     account: CallAccount,
     joinAs?: PeerId,
     inviteHash?: string
@@ -601,6 +602,9 @@ export class GroupCallsController extends EventListenerBase<{
     const muted = instance.isMuted;
     const joinVideo = instance.isSharingVideo;
     const replacing = instance.prepareMainConnectionRejoin();
+    if(!replacing) {
+      throw new Error('No main connection to rejoin');
+    }
     await this.connectMainConnection(instance, replacing.streamManager, {
       muted,
       joinVideo,
@@ -761,7 +765,7 @@ export class GroupCallsController extends EventListenerBase<{
 
     const connectionTypes = Object.keys(instance.connections) as GroupCallConnectionType[];
     for(const type of connectionTypes) {
-      instance.connections[type].closeConnectionAndStream(true);
+      instance.connections[type]?.closeConnectionAndStream(true);
     }
     if(!connectionTypes.length) streamManager.stop();
     if(this.currentGroupCall === instance) {
@@ -809,11 +813,11 @@ export class GroupCallsController extends EventListenerBase<{
   }
 
   public startConference(opts: ConferenceStartOptions): Promise<GroupCallInstance> {
-    opts = {...opts, account: opts.account ?? captureCallAccount(this.managers)};
-    return this.runConferenceAttemptWithRetry(() => this.startConferenceAttempt(opts));
+    const resolvedOpts = {...opts, account: opts.account ?? captureCallAccount(this.managers)};
+    return this.runConferenceAttemptWithRetry(() => this.startConferenceAttempt(resolvedOpts));
   }
 
-  private async startConferenceAttempt(opts: ConferenceStartOptions): Promise<GroupCallInstance> {
+  private async startConferenceAttempt(opts: ConferenceStartOptions & {account: CallAccount}): Promise<GroupCallInstance> {
     const {publicKey, selfParticipant, worker} = await this.createConferenceCrypto(opts.selfUserId);
     try {
       const zeroBlock = await worker.createZeroBlock({
@@ -845,10 +849,10 @@ export class GroupCallsController extends EventListenerBase<{
   public inviteConferenceParticipant(
     userId: UserId,
     video?: boolean,
-    conference: GroupCallInstance = this.currentGroupCall
+    conference: GroupCallInstance | null | undefined = this.currentGroupCall
   ): Promise<Updates> {
     const call = conference && this.isCurrentGroupCall(conference) && conference.e2e && conference.toInputGroupCall();
-    if(!call) {
+    if(!conference || !call) {
       return Promise.reject(new Error('No active conference call'));
     }
     return conference.managers.appCallsManager.inviteConferenceCallParticipant(call, userId, video);
@@ -859,8 +863,8 @@ export class GroupCallsController extends EventListenerBase<{
   }
 
   public joinConference(opts: ConferenceJoinOptions): Promise<GroupCallInstance> {
-    opts = {...opts, account: opts.account ?? captureCallAccount(this.managers)};
-    const key = this.conferenceInputKey(opts.input);
+    const resolvedOpts = {...opts, account: opts.account ?? captureCallAccount(this.managers)};
+    const key = this.conferenceInputKey(resolvedOpts.input);
     const pending = this.pendingConferenceJoin;
     if(pending) {
       if(pending.key === key) return pending.promise;
@@ -868,7 +872,7 @@ export class GroupCallsController extends EventListenerBase<{
     }
 
     const promise = this.runConferenceAttemptWithRetry(
-      () => this.joinConferenceAttempt(opts),
+      () => this.joinConferenceAttempt(resolvedOpts),
       true
     ).finally(() => {
       if(this.pendingConferenceJoin?.promise === promise) {
@@ -905,7 +909,7 @@ export class GroupCallsController extends EventListenerBase<{
     }
   }
 
-  private async joinConferenceAttempt(opts: ConferenceJoinOptions): Promise<GroupCallInstance> {
+  private async joinConferenceAttempt(opts: ConferenceJoinOptions & {account: CallAccount}): Promise<GroupCallInstance> {
     this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
     // All three InputGroupCall variants are accepted by phone.getGroupCallChainBlocks and phone.joinGroupCall; the slug and
     // invite-message forms return the real id+access_hash in the join response (tdesktop inputCallSafe).
@@ -1067,12 +1071,12 @@ export class GroupCallsController extends EventListenerBase<{
       createdInstance.addEventListener('rejoinRequired', (reason) => {
         void this.recoverGroupCall(createdInstance, reason);
       });
-      instance.fixSafariAudio();
-      instance.attachE2e(opts.worker, opts.selfUserId, opts.initialOffsets);
+      createdInstance.fixSafariAudio();
+      createdInstance.attachE2e(opts.worker, opts.selfUserId, opts.initialOffsets);
       // Run by the encryption worker; before the description, which it shapes.
-      await instance.setupOpusDred();
+      await createdInstance.setupOpusDred();
 
-      connectionInstance = instance.createConnectionInstance({
+      const createdConnectionInstance = createdInstance.createConnectionInstance({
         streamManager,
         type: 'main',
         options: {
@@ -1090,22 +1094,23 @@ export class GroupCallsController extends EventListenerBase<{
           e2eRebuildBlock: opts.rebuildBlock,
           e2eCommitRebuiltBlock: opts.commitRebuiltBlock && (async() => {
             await opts.commitRebuiltBlock?.();
-            instance.advanceE2eChainOffsets(opts.initialOffsets || {});
+            createdInstance.advanceE2eChainOffsets(opts.initialOffsets || {});
           }),
-          e2eActivate: () => instance.activateE2e()
+          e2eActivate: () => createdInstance.activateE2e()
         }
       });
+      connectionInstance = createdConnectionInstance;
 
       await opts.worker.init({
         userId: opts.selfUserId,
         lastBlockServer: opts.lastBlockServer
       });
 
-      instance.addEventListener('state', (state) => {
-        if(this.currentGroupCall === instance && state === GROUP_CALL_STATE.CLOSED) {
+      createdInstance.addEventListener('state', (state) => {
+        if(this.currentGroupCall === createdInstance && state === GROUP_CALL_STATE.CLOSED) {
           this.setCurrentGroupCall(null);
           this.stopConnectingSound();
-          if(joinedSuccessfully && !this.recoveringConferences.has(instance) && !this.silentGroupCalls.has(instance)) {
+          if(joinedSuccessfully && !this.recoveringConferences.has(createdInstance) && !this.silentGroupCalls.has(createdInstance)) {
             this.audioAsset.play({name: 'end'});
           }
           if(joinedSuccessfully) {
@@ -1115,41 +1120,41 @@ export class GroupCallsController extends EventListenerBase<{
       });
 
       if(opts.input && opts.input._ === 'inputGroupCall') {
-        instance.groupCall = await instance.managers.appGroupCallsManager
+        createdInstance.groupCall = await createdInstance.managers.appGroupCallsManager
         .getGroupCallFull(opts.input.id)
         .catch((): GroupCallInstance['groupCall'] => undefined);
       }
 
-      const connection = connectionInstance.createPeerConnection();
+      const connection = createdConnectionInstance.createPeerConnection();
       connection.addEventListener('negotiationneeded', () => {
-        void connectionInstance.requestNegotiation().catch((err) => {
+        void createdConnectionInstance.requestNegotiation().catch((err) => {
           // The initial request below observes the same Promise and owns the rollback; runtime negotiation failures must not become
           // unhandled rejections.
-          if(!joinedSuccessfully || instance.isClosing || this.currentGroupCall !== instance) return;
+          if(!joinedSuccessfully || createdInstance.isClosing || this.currentGroupCall !== createdInstance) return;
           this.log.error('conference runtime negotiation failed', err);
-          void this.recoverConference(instance, 'renegotiation-failed');
+          void this.recoverConference(createdInstance, 'renegotiation-failed');
         });
       });
-      connection.addEventListener('track', (event) => instance.onTrack(event));
-      this.watchMainConnectionIce(instance, connection, {
+      connection.addEventListener('track', (event) => createdInstance.onTrack(event));
+      this.watchMainConnectionIce(createdInstance, connection, {
         // Without the roster refresh the SFU never sends our own participant row (`instance.participant` stays undefined). The join
         // chime is the audible "media is live", not repeated for a recovery replacement.
         onFirstConnected: () => {
-          if(opts.transitionGeneration === undefined && !this.silentGroupCalls.has(instance)) {
+          if(opts.transitionGeneration === undefined && !this.silentGroupCalls.has(createdInstance)) {
             this.audioAsset.play({name: 'start'});
           }
-          instance.requestSelfParticipantHydration();
+          createdInstance.requestSelfParticipantHydration();
         }
       });
 
-      connectionInstance.createDescription();
-      connectionInstance.createDataChannel();
+      createdConnectionInstance.createDescription();
+      createdConnectionInstance.createDataChannel();
 
       // Senders: attach the transform between createTransceiver and replaceTrack, the only window Chrome accepts; the description
       // iterates audio first so the kind sequence matches `types`.
-      await connectionInstance.appendStreamToConference((sender) => {
+      await createdConnectionInstance.appendStreamToConference((sender) => {
         // sender.track isn't bound yet: infer the kind from the transceiver's receiver track. Main connection → default channel 0.
-        instance.attachE2eSendTransform(sender, senderKind(connection, sender), undefined, true);
+        createdInstance.attachE2eSendTransform(sender, senderKind(connection, sender), undefined, true);
       }, true);
 
       // Receive-side e2e transforms are attached per remote SSRC in GroupCallInstance.onParticipantUpdate, right after each recvonly
@@ -1158,34 +1163,34 @@ export class GroupCallsController extends EventListenerBase<{
       // so it reports a receiver it had to attach, whose media may reach the decoder unauthenticated.
       connection.addEventListener('track', (event) => {
         const kind = event.track.kind === 'video' ? 'video' : 'audio';
-        instance.attachE2eRecvTransformLate(event.receiver, kind);
+        createdInstance.attachE2eRecvTransformLate(event.receiver, kind);
       });
 
       const isRecovery = opts.transitionGeneration !== undefined;
       this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
       if(!isRecovery) {
-        this.setCurrentGroupCall(instance, false, !opts.unpublished);
-        if(!opts.unpublished) opts.onPublished?.(instance);
+        this.setCurrentGroupCall(createdInstance, false, !opts.unpublished);
+        if(!opts.unpublished) opts.onPublished?.(createdInstance);
       }
-      this.startConnectingSound(instance);
-      await connectionInstance.requestNegotiation();
+      this.startConnectingSound(createdInstance);
+      await createdConnectionInstance.requestNegotiation();
       this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
       joinedSuccessfully = true;
       if(isRecovery) {
         // the call on the screen as connecting goes first, then this one takes its place (topbarCall)
         opts.replacing?.endConferenceRejoin();
-        this.setCurrentGroupCall(instance, true);
-        if(instance.joined) instance.requestSelfParticipantHydration();
+        this.setCurrentGroupCall(createdInstance, true);
+        if(createdInstance.joined) createdInstance.requestSelfParticipantHydration();
         // Roster rows dispatched while `currentGroupCall` was null (the whole recovery join) were saved to the cache but never routed
         // to this instance (no recv transceivers, no e2e SSRC mappings): replay the cache now rather than wait for the next poll.
-        this.replayCachedParticipants(instance, 'cached participant replay after recovery failed');
+        this.replayCachedParticipants(createdInstance, 'cached participant replay after recovery failed');
       }
       window.setTimeout(() => {
-        if(this.currentGroupCall === instance && !instance.isClosing) {
-          this.startTransportLiveness(instance);
+        if(this.currentGroupCall === createdInstance && !createdInstance.isClosing) {
+          this.startTransportLiveness(createdInstance);
         }
       }, 0);
-      return instance;
+      return createdInstance;
     } catch(err) {
       await this.rollbackFailedJoin({
         instance,
@@ -1209,10 +1214,10 @@ export class GroupCallsController extends EventListenerBase<{
    */
   private startTransportLiveness(
     instance: GroupCallInstance,
-    connectionInstance: GroupCallConnectionInstance = instance.connections.main
+    connectionInstance: GroupCallConnectionInstance | undefined = instance.connections.main
   ): void {
     const connection = connectionInstance?.connection;
-    if(!connection) return;
+    if(!connectionInstance || !connection) return;
 
     const isConference = instance.isConference;
     let stopped = false;
@@ -1589,7 +1594,7 @@ export class GroupCallsController extends EventListenerBase<{
     // there (or the server ending it) ends the rejoin: the replacement's capture stops at once and the rest of
     // its join at its next step. A press on the microphone or the camera that the replacement has captured
     // otherwise asks for its join again, with what the press asked for.
-    let attempt: AbortController;
+    let attempt: AbortController | undefined;
     let restart = false;
     instance.holdForConferenceRejoin({
       onEnd: () => {

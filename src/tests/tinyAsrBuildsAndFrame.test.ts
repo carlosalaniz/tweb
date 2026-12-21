@@ -25,7 +25,7 @@ describe('build choice', () => {
     expect(getTinyAsrThreads(4)).toBe(4);
     expect(getTinyAsrThreads(3)).toBe(3);
     expect(getTinyAsrThreads(1)).toBe(1);
-    expect(getTinyAsrThreads(undefined)).toBe(1);
+    expect(getTinyAsrThreads(undefined as unknown as number)).toBe(1);
   });
 
   test('tiers: the threaded build decodes greedy (beam 1) at full rate, as tinyasr\'s demo; a single thread with beam 4 and tinyasr\'s low-CPU mode', () => {
@@ -136,7 +136,7 @@ describe('starting a build', () => {
     vi.restoreAllMocks();
   });
 
-  const builtFrom = () => fetched.map((url) => url.match(/tinyasr(-[a-z-]+)?\.wasm/)[0]);
+  const builtFrom = () => fetched.map((url) => url.match(/tinyasr(-[a-z-]+)?\.wasm/)![0]);
 
   test('a page that is not isolated: relaxed, one thread, no helper', async() => {
     const loaded = await instantiateTinyAsr();
@@ -291,12 +291,12 @@ describe('glue', () => {
     const lid = new TinyLidWasm({exports} as unknown as WebAssembly.Instance, new Uint8Array(8));
     expect(lid.languages).toEqual(['en', 'ru', 'uk', 'other']);
 
-    const probabilities = lid.predict(new Float32Array(160), 16000, ['ru', 'en']);
+    const probabilities = lid.predict(new Float32Array(160), 16000, ['ru', 'en'])!;
     expect(restricted).toEqual(['ru,en']);
     expect(probabilities.get('ru')).toBeCloseTo(0.8);
     expect(probabilities.get('uk')).toBe(0);
 
-    expect(lid.predict(new Float32Array(160), 16000).get('uk')).toBeCloseTo(0.6);
+    expect(lid.predict(new Float32Array(160), 16000)!.get('uk')).toBeCloseTo(0.6);
     expect(restricted).toHaveLength(1);
   });
 
@@ -357,7 +357,7 @@ describe('tinyasr engine frame isolation', () => {
   const frames = () => [...document.querySelectorAll('iframe')];
 
   function connectOf(frame: HTMLIFrameElement) {
-    const post = vi.spyOn(frame.contentWindow, 'postMessage').mockImplementation(() => {});
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
     frame.dispatchEvent(new Event('load'));
     expect(post).toHaveBeenCalledTimes(1);
     const [data, targetOrigin, transfer] = post.mock.calls[0] as unknown as [PageToEngineFrame, string, Transferable[]];
@@ -545,7 +545,7 @@ describe('tinyasr engine frame isolation', () => {
   describe('the frame\'s document', () => {
     async function runFrame() {
       const html = (await import('node:fs')).readFileSync('public/tinyasr-engine.html', 'utf8');
-      const code = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+      const code = html.match(/<script>([\s\S]*?)<\/script>/)![1];
       const listeners: ((event: Partial<MessageEvent>) => void)[] = [];
       const parent = {};
       const worker = new FakeWorker('');
@@ -632,16 +632,16 @@ describe('tinyasr engine frame isolation', () => {
       await fetchEngineFrame(navigation, 'assets');
       await vi.waitFor(() => expect(kept.has(url)).toBe(true));
 
-      let answer: (response: Response) => void;
+      let answer!: (response: Response) => void;
       vi.stubGlobal('fetch', () => new Promise<Response>((resolve) => answer = resolve));
       vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       try {
-        let response: Response;
+        let response: Response | undefined;
         fetchEngineFrame(navigation, 'assets').then((value) => response = value);
         await vi.advanceTimersByTimeAsync(TINYASR_FRAME_NETWORK_WAIT);
         expect(TINYASR_FRAME_NETWORK_WAIT).toBeLessThan(TINYASR_FRAME_TIMEOUT);
         expect(response?.headers.get('Document-Isolation-Policy')).toBe('isolate-and-credentialless');
-        expect(await response.text()).toBe('<p>old</p>');
+        expect(await response!.text()).toBe('<p>old</p>');
       } finally {
         vi.useRealTimers();
       }

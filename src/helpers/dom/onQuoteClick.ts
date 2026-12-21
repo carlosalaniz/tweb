@@ -31,7 +31,7 @@ export const FOLDABLE_QUOTE_SELECTOR = '.quote-like-collapsable.is-truncated, .q
 
 function* quotesAround(element: Element, selector: string) {
   let quote = element.closest<HTMLElement>(selector);
-  for(; quote; quote = quote.parentElement?.closest<HTMLElement>(selector)) {
+  for(; quote; quote = quote.parentElement?.closest<HTMLElement>(selector) ?? null) {
     yield quote;
   }
 }
@@ -125,7 +125,7 @@ export default function onQuoteClick(
   // * and the next one, on the whole link, opens it
   const isTruncated = quoteDiv.classList.contains('is-truncated');
   const isExpanded = quoteDiv.classList.contains('is-expanded');
-  const anchor = findUpAnchorWithin(e.target, quoteDiv);
+  const anchor = e.target ? findUpAnchorWithin(e.target, quoteDiv) : undefined;
   // * only the primary button presses a link here: another one's `mousedown` (a touch screen's press) is followed by no
   // * click to cancel
   const isPrimary = !(e as MouseEvent).button;
@@ -142,12 +142,12 @@ export default function onQuoteClick(
   }
 
   const isGood = isTruncated || isExpanded;
-  if(isGood && quoteDiv.ownerDocument.defaultView.getSelection().isCollapsed) {
+  if(isGood && quoteDiv.ownerDocument.defaultView?.getSelection()?.isCollapsed) {
     // * a touch presses on `mousedown`: the link's own click after it is not to open it either
     if(anchor) cancelClickOrNextIfNotClick(e);
     else cancelEvent(e);
 
-    if(createScrollSaver) {
+    if(scrollable && createScrollSaver) {
       const hasAnimations = liteMode.isAvailable('animations');
       if(hasAnimations) {
         (quoteDiv as any).ignoreQuoteResize = Infinity;

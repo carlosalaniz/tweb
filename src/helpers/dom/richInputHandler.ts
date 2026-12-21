@@ -18,8 +18,8 @@ export default class RichInputHandler {
 
   private listenerSetter: ListenerSetter;
 
-  private lastNode: Node;
-  private lastOffset: number;
+  private lastNode: Node | undefined;
+  private lastOffset: number | undefined;
   private savedRanges: WeakMap<HTMLElement, Range>;
 
   private log: ReturnType<typeof logger>;
@@ -51,22 +51,22 @@ export default class RichInputHandler {
 
   private get input() {
     const selection = getAppWindow().getSelection();
-    const {anchorNode: node} = selection;
+    const node = selection?.anchorNode;
     if(!node) return;
-    return ((node as HTMLElement).closest ? node as HTMLElement : node.parentElement).closest<HTMLElement>('[contenteditable="true"]');
+    return ((node as HTMLElement).closest ? node as HTMLElement : node.parentElement)?.closest<HTMLElement>('[contenteditable="true"]') ?? undefined;
   }
 
-  private saveRangeForElement(element: HTMLElement) {
+  private saveRangeForElement(element: HTMLElement | null) {
     if(element && (element.isContentEditable || element.tagName === 'INPUT')) {
-      const selection = element.ownerDocument.defaultView.getSelection();
-      if(selection.rangeCount) {
-        this.savedRanges.set(element as HTMLElement, selection.getRangeAt(0));
+      const selection = element.ownerDocument.defaultView?.getSelection();
+      if(selection?.rangeCount) {
+        this.savedRanges.set(element, selection.getRangeAt(0));
       }
     }
   }
 
   private saveSelectionOnChange = (e: Event) => {
-    const element = getAppWindow().document.activeElement as HTMLElement;
+    const element = getAppWindow().document.activeElement as HTMLElement | null;
     this.saveRangeForElement(element);
   };
 
@@ -96,14 +96,14 @@ export default class RichInputHandler {
       move(toLeft);
     }
 
-    const c = this.getCaretPosN();
+    const c = this.getCaretPosN(input);
     if(c.node?.nodeValue === BOM && (!fromSelectionChange || node === this.lastNode)) {
       const idx = this.findPreviousSmthIndex(input, c.node, something);
 
       let moved = !fromSelectionChange;
 
       do {
-        const c = this.getCaretPosN();
+        const c = this.getCaretPosN(input);
         const idxidx = this.findPreviousSmthIndex(input, c.node, something);
         r[toLeft ? 'setStart' : 'setEnd'](c.node, c.offset);
         const rangeString = r.toString();
@@ -121,7 +121,7 @@ export default class RichInputHandler {
         } else if(!moved) {
           break;
         } else {
-          if((!this.getFiller(node as HTMLElement).classList.contains('input-filler-text') && idx !== smthIndex) || c.offset === BOM.length) {
+          if((!this.getFiller(node as HTMLElement)?.classList.contains('input-filler-text') && idx !== smthIndex) || c.offset === BOM.length) {
             move(!toLeft);
           }
 
@@ -138,12 +138,12 @@ export default class RichInputHandler {
       return;
     }
 
-    let caret = this.getCaretPosN();
+    let caret = this.getCaretPosN(input);
     do {
       const {node, offset, selection, move} = caret;
 
       const nodeValue = node?.nodeValue;
-      if(nodeValue !== BOM || !this.lastNode) {
+      if(nodeValue !== BOM || !this.lastNode || this.lastOffset === undefined) {
         break;
       }
 
@@ -157,23 +157,25 @@ export default class RichInputHandler {
         }
       }
 
+      const nodeFiller = this.getFiller(node);
+      const lastNodeFiller = this.getFiller(this.lastNode);
       this.log('selectionchange',
         node,
         offset,
         this.lastNode,
         this.lastOffset,
         node === this.lastNode,
-        whichChild(this.getFiller(node)),
-        whichChild(this.getFiller(this.lastNode)),
+        nodeFiller ? whichChild(nodeFiller) : -1,
+        lastNodeFiller ? whichChild(lastNodeFiller) : -1,
         toLeft,
         selection,
-        input.ownerDocument.defaultView.getSelection(),
-        input.ownerDocument.defaultView.getSelection().getRangeAt(0),
+        input.ownerDocument.defaultView?.getSelection(),
+        input.ownerDocument.defaultView?.getSelection()?.getRangeAt(0),
         node?.parentNode,
         this.lastNode?.parentNode
       );
 
-      caret = this.getCaretPosN();
+      caret = this.getCaretPosN(input);
       this.lastNode = node;
       this.lastOffset = offset;
 
@@ -191,7 +193,11 @@ export default class RichInputHandler {
       return false;
     }
 
-    const selection = input.ownerDocument.defaultView.getSelection();
+    const selection = input.ownerDocument.defaultView?.getSelection();
+    if(!selection) {
+      return false;
+    }
+
     selection.removeAllRanges();
     selection.addRange(range);
 
@@ -216,21 +222,27 @@ export default class RichInputHandler {
 
   private fixBuggedCaret() {
     const selection = getAppWindow().getSelection();
+    if(!selection?.rangeCount) {
+      return;
+    }
+
     const range = selection.getRangeAt(0);
     selection.removeAllRanges();
     selection.addRange(range);
   }
 
   public onBeforeInput = (e: Pick<InputEvent, 'inputType'>) => {
-    const {input, log} = this;
-    if(!input) {
+    const {input: _input, log} = this;
+    if(!_input) {
       return;
     }
+    const input: HTMLElement = _input;
 
     const addInputCallback = this.addInputCallback.bind(this, input);
 
-    const caretPos = this.getCaretPosN();
-    let {node, offset, selection, move} = caretPos;
+    const caretPos = this.getCaretPosN(input);
+    let node: ChildNode | null | undefined = caretPos.node;
+    let {offset, selection} = caretPos;
     log('beforeinput', e, node, offset, selection, caretPos);
     this.lastNode = this.lastOffset = undefined;
 
@@ -249,21 +261,24 @@ export default class RichInputHandler {
       }
     } else if(e.inputType.startsWith('insert')) {
       if((node as HTMLElement)?.classList?.contains('input-something')) {
-        node = node.previousSibling.firstChild;
-        const range = selection.getRangeAt(0);
-        range.setStart(node, 0);
-        range.setEnd(node, 0);
-        range.collapse(true);
+        const prevFirstChild = node?.previousSibling?.firstChild;
+        if(prevFirstChild) {
+          node = prevFirstChild;
+          const range = selection.getRangeAt(0);
+          range.setStart(node, 0);
+          range.setEnd(node, 0);
+          range.collapse(true);
 
-        const c = this.getCaretPosN();
-        node = c.node;
-        selection = c.selection;
-        offset = c.offset;
+          const c = this.getCaretPosN(input);
+          node = c.node;
+          selection = c.selection;
+          offset = c.offset;
+        }
       }
       if(node && node.textContent === BOM && offset === BOM.length) {
         selection.modify('move', 'backward', 'character');
 
-        const c = this.getCaretPosN();
+        const c = this.getCaretPosN(input);
         node = c.node;
         selection = c.selection;
         offset = c.offset;
@@ -278,23 +293,25 @@ export default class RichInputHandler {
 
           const isBOM = node?.nodeValue === BOM;
           log('inserting line break', isBOM, node, `"${node?.nodeValue}"`, node?.parentElement ? Array.from(node.parentElement.childNodes).slice() : []);
-          if(isBOM) {
+          if(isBOM && node) {
             const parentElement = node.parentElement;
-            parentElement.classList.replace('input-filler', 'input-filler-text');
-            const childNodesLength = parentElement.childNodes.length;
-            addInputCallback(() => {
-              const newChildNodesLength = parentElement.childNodes.length;
-              if(newChildNodesLength > 1) {
-                log('inserting line break, remove');
-                node = Array.from(parentElement.childNodes).find((node) => node.nodeValue === BOM);
-                (parentElement as any).t = node;
-              } else if(node.nodeValue !== BOM) {
-                log('inserting line break, deleteData');
-                (node as CharacterData).deleteData(node.nodeValue.indexOf(BOM), BOM.length);
-              }
+            if(parentElement) {
+              parentElement.classList.replace('input-filler', 'input-filler-text');
+              const childNodesLength = parentElement.childNodes.length;
+              addInputCallback(() => {
+                const newChildNodesLength = parentElement.childNodes.length;
+                if(newChildNodesLength > 1) {
+                  log('inserting line break, remove');
+                  node = Array.from(parentElement.childNodes).find((node) => node.nodeValue === BOM);
+                  (parentElement as any).t = node;
+                } else if(node?.nodeValue && node.nodeValue !== BOM) {
+                  log('inserting line break, deleteData');
+                  (node as CharacterData).deleteData(node.nodeValue.indexOf(BOM), BOM.length);
+                }
 
-              this.fixInsertedLineBreaks(input);
-            });
+                this.fixInsertedLineBreaks(input);
+              });
+            }
           } else if(e.inputType === 'insertLineBreak') {
             addInputCallback(() => {
               this.fixInsertedLineBreaks(input);
@@ -306,13 +323,14 @@ export default class RichInputHandler {
       }
 
       if(node?.nodeValue === BOM) {
+        const bomNode = node!;
         if(e.inputType === 'insertLineBreak') {
           if(offset === BOM.length) {
             selection.modify('move', 'backward', 'character');
           }
 
           addInputCallback(() => {
-            node.remove();
+            bomNode.remove();
 
             setTimeout(() => {
               selection.modify('move', 'forward', 'character');
@@ -323,21 +341,22 @@ export default class RichInputHandler {
         if(e.inputType === 'insertLineBreak') {
         } else {
           addInputCallback(() => {
-            (node as CharacterData).deleteData(node.nodeValue.indexOf(BOM), BOM.length);
-            if(!node.nodeValue) {
-              node.remove();
+            if(bomNode.nodeValue) {
+              (bomNode as CharacterData).deleteData(bomNode.nodeValue!.indexOf(BOM), BOM.length);
+            }
+            if(!bomNode.nodeValue) {
+              bomNode.remove();
             }
           });
         }
 
         if(selection.isCollapsed && false) {
-          node.parentElement.replaceWith(node);
-          node.remove();
+          bomNode.parentElement?.replaceWith(bomNode);
+          bomNode.remove();
         }
       } else if(e.inputType === 'insertLineBreak' &&
-        node &&
-        node.nodeType === node.TEXT_NODE &&
-        node.nodeValue.length === offset) {
+        node?.nodeType === Node.TEXT_NODE &&
+        node?.nodeValue?.length === offset) {
         log('inserting line break');
 
         input.querySelectorAll<HTMLElement>('.input-something').forEach((el) => {
@@ -377,19 +396,25 @@ export default class RichInputHandler {
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
+    const {input} = this;
+    if(!input) {
+      this.lastNode = this.lastOffset = undefined;
+      return;
+    }
+
     const key = e.key;
 
     if(key === 'ArrowDown' || key === 'ArrowUp') {
       this.lastNode = this.lastOffset = undefined;
     } else {
-      const {node, offset} = this.getCaretPosN();
+      const {node, offset} = this.getCaretPosN(input);
       this.lastNode = node, this.lastOffset = offset;
-      if(this.lastNode === this.input) {
+      if(this.lastNode === input) {
         this.lastNode = this.lastOffset = undefined;
       }
     }
 
-    this.log('keydown', this.lastNode, this.lastNode?.parentNode, this.lastOffset, this.getCaretPosN(), e);
+    this.log('keydown', this.lastNode, this.lastNode?.parentNode, this.lastOffset, this.getCaretPosN(input), e);
   };
 
   private addInputCallback(input: HTMLElement, callback: () => void, capture = true) {
@@ -403,15 +428,15 @@ export default class RichInputHandler {
   }
 
   public removeExtraBOMs(input: HTMLElement) {
-    const c = (sibling: ChildNode) => {
-      return (sibling as HTMLElement)?.classList?.contains('input-something');
+    const c = (sibling: ChildNode | null) => {
+      return !!(sibling as HTMLElement)?.classList?.contains('input-something');
     };
 
     input.querySelectorAll('.input-filler').forEach((el) => {
       const {previousSibling, nextSibling} = el;
       let needed = false;
 
-      if(!(nextSibling as HTMLElement)?.classList?.contains('input-filler') && isCustomFillerNeededBySiblingNode(nextSibling)) {
+      if(!(nextSibling as HTMLElement)?.classList?.contains('input-filler') && (!nextSibling || isCustomFillerNeededBySiblingNode(nextSibling))) {
         needed = c(previousSibling) || c(nextSibling);
       }
 
@@ -426,8 +451,8 @@ export default class RichInputHandler {
     return node && node.nodeType === node.TEXT_NODE && node.parentElement !== this.input ? node.parentElement : node as HTMLElement;
   }
 
-  private getCaretPosN() {
-    const ret = getCaretPosNew(this.input);
+  private getCaretPosN(input: HTMLElement) {
+    const ret = getCaretPosNew(input);
 
     return {...ret, move: this.move.bind(this, ret.selection)};
   }
@@ -447,9 +472,9 @@ export default class RichInputHandler {
     }
   }
 
-  private removePossibleBOMSiblings(previousSibling: ChildNode, nextSibling: ChildNode) {
+  private removePossibleBOMSiblings(previousSibling: ChildNode | null, nextSibling: ChildNode | null) {
     [previousSibling, nextSibling].forEach((sibling) => {
-      if((sibling as HTMLElement)?.classList?.contains('input-filler')) {
+      if(sibling && (sibling as HTMLElement).classList?.contains('input-filler')) {
         sibling.remove();
       }
     });
@@ -492,9 +517,9 @@ export default class RichInputHandler {
     input.querySelectorAll('.input-filler').forEach((el) => {
       if(el.textContent !== BOM) {
         el.classList.replace('input-filler', 'input-filler-text');
-        const t = (el as any).t as ChildNode;
-        const bomNode = Array.from(el.childNodes).find((node) => node.nodeType === node.TEXT_NODE && node.nodeValue.includes(BOM));
-        if(bomNode && !t?.nodeValue) {
+        const t = (el as any).t as ChildNode | undefined;
+        const bomNode = Array.from(el.childNodes).find((node) => node.nodeType === node.TEXT_NODE && node.nodeValue?.includes(BOM));
+        if(bomNode?.nodeValue && !t?.nodeValue) {
           const idx = bomNode.nodeValue.indexOf(BOM);
           if(idx !== -1) {
             (bomNode as CharacterData).deleteData(idx, BOM.length);
@@ -504,8 +529,8 @@ export default class RichInputHandler {
     });
   }
 
-  private setSelectionClassName(selection: Selection, input?: HTMLElement) {
-    if(selection.rangeCount) {
+  private setSelectionClassName(selection: Selection | null, input?: HTMLElement) {
+    if(selection?.rangeCount) {
       const range = selection.getRangeAt(0);
 
       if(input) {
@@ -518,7 +543,11 @@ export default class RichInputHandler {
     }
   }
 
-  private move(selection: Selection, left: boolean) {
+  private move(selection: Selection | null, left: boolean) {
+    if(!selection) {
+      return;
+    }
+
     const {focusNode: focusNodeBefore, focusOffset: focusOffsetBefore} = selection;
     selection.modify('extend', left ? 'backward' : 'forward', 'character');
     if(left) selection.collapseToStart();
@@ -528,16 +557,19 @@ export default class RichInputHandler {
       'moving cursor',
       left,
       focusNodeBefore,
-      focusNodeBefore.nodeType === focusNodeBefore.ELEMENT_NODE ? focusNodeBefore : focusNodeBefore.parentElement,
+      focusNodeBefore?.nodeType === Node.ELEMENT_NODE ? focusNodeBefore : focusNodeBefore?.parentElement,
       focusOffsetBefore,
       focusNodeAfter,
-      focusNodeAfter.nodeType === focusNodeAfter.ELEMENT_NODE ? focusNodeAfter : focusNodeAfter.parentElement,
+      focusNodeAfter?.nodeType === Node.ELEMENT_NODE ? focusNodeAfter : focusNodeAfter?.parentElement,
       focusOffsetAfter
     );
   }
 
   public prepareApplyingMarkdown() {
     const {input} = this;
+    if(!input) {
+      return () => {};
+    }
 
     const fillers = input.querySelectorAll<HTMLElement>('.input-filler');
 

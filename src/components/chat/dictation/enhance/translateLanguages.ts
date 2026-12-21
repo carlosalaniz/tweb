@@ -11,7 +11,7 @@ import {getBaseLanguage} from '@lib/dictation/tinyasr/catalog';
 const CODES: string[] = Languages.map(([code]) => code);
 
 // * a browser's tag as the translator names the language: as it is (`zh-TW`), else its base (`en-US` → `en`)
-const toTranslatable = (tag: string) => {
+const toTranslatable = (tag: string | undefined) => {
   if(!tag) return;
   const exact = CODES.find((code) => code.toLowerCase() === tag.toLowerCase());
   if(exact) return exact;
@@ -21,7 +21,7 @@ const toTranslatable = (tag: string) => {
 
 export default function getEnhanceTranslateLanguages(
   first: string,
-  suggested: string[] = [I18n.langCodeNormalized(), ...(navigator.languages || [navigator.language])]
+  suggested: readonly (string | undefined)[] = [I18n.langCodeNormalized(), ...(navigator.languages || [navigator.language])]
 ) {
   const seen = new Set<string>();
   const result: string[] = [];

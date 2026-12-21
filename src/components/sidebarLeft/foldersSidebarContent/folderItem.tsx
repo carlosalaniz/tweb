@@ -15,7 +15,7 @@ keepMe(ripple);
 
 
 type FolderItemProps = FolderItemPayload & {
-  ref?: (el: HTMLDivElement | null) => void,
+  ref?: (el: HTMLDivElement) => void,
   class?: string,
   selected?: boolean,
   onClick?: () => void,
@@ -44,7 +44,7 @@ export default function FolderItem(props: FolderItemProps) {
     const fragment = wrapFolderTitle(props.title, middleware, true);
 
     createEffect(() => {
-      const renderer: CustomEmojiRendererElement = span.querySelector('custom-emoji-renderer-element');
+      const renderer: CustomEmojiRendererElement | null = span.querySelector('custom-emoji-renderer-element');
       renderer?.setTextColor(props.selected ? 'primary-color' : 'folders-sidebar-item-color')
     });
 
@@ -65,7 +65,7 @@ export default function FolderItem(props: FolderItemProps) {
       }}
       class="folders-sidebar__folder-item"
       classList={{
-        [props.class]: !!props.class,
+        [props.class || '']: !!props.class,
         'folders-sidebar__folder-item--selected': props.selected
       }}
       role="button"
@@ -101,9 +101,9 @@ export default function FolderItem(props: FolderItemProps) {
         <Badge
           class="folders-sidebar__folder-item-badge"
           tag="div"
-          color={props.notifications.muted/*  && !props.selected */ ? 'gray' : 'primary'}
+          color={props.notifications?.muted/*  && !props.selected */ ? 'gray' : 'primary'}
           size={18}
-          count={props.notifications.count}
+          count={props.notifications?.count}
         />
       </Show>
     </div>

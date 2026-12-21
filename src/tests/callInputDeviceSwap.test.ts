@@ -1483,7 +1483,7 @@ describe('P2P exclusive video transactions', () => {
 
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
     const oldTrack = makeTrack('video');
     const newTrack = makeTrack('video');
     const stream = new FakeMediaStream([oldTrack]);

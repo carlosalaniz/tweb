@@ -5,13 +5,15 @@
  * (a worker that stops replying, a request that never completes). Such a promise is invisible
  * to `.catch()`, so without a deadline it parks every `await` behind it for the tab's lifetime.
  */
+export default function withTimeout<T>(promise: PromiseLike<T>, ms: number): Promise<T | undefined>;
+export default function withTimeout<T, F>(promise: PromiseLike<T>, ms: number, fallback: F): Promise<T | F>;
 export default function withTimeout<T, F = undefined>(
   promise: PromiseLike<T>,
   ms: number,
   fallback?: F
-): Promise<T | F> {
+): Promise<T | F | undefined> {
   let timeout: ReturnType<typeof setTimeout>;
-  const deadline = new Promise<F>((resolve) => {
+  const deadline = new Promise<F | undefined>((resolve) => {
     timeout = setTimeout(() => resolve(fallback), ms);
   });
 

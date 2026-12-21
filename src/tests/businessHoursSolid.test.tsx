@@ -89,7 +89,7 @@ vi.mock('@components/rowTsx', async() => {
 import BusinessHours from '@components/businessHours';
 
 describe('BusinessHours Solid row', () => {
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   afterEach(() => {
     dispose?.();
@@ -107,8 +107,8 @@ describe('BusinessHours Solid row', () => {
       />
     ), document.body);
 
-    const row = document.querySelector<HTMLElement>('.business-hours-container');
-    const title = row.querySelector<HTMLElement>('.row-title');
+    const row = document.querySelector<HTMLElement>('.business-hours-container')!;
+    const title = row.querySelector<HTMLElement>('.row-title')!;
 
     expect(title.textContent).toContain('BusinessHoursProfileNowOpen');
     expect(title.classList.contains('green')).toBe(true);

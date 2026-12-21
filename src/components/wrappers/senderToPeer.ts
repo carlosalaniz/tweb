@@ -20,7 +20,7 @@ export default async function wrapSenderToPeer(message: MyMessage) {
       })
   );
 
-  if(await managers.appPeersManager.isAnyGroup(message.peerId) || fromMe) {
+  if(message.peerId !== undefined && (await managers.appPeersManager.isAnyGroup(message.peerId) || fromMe)) {
     const peerTitle = await wrapPeerTitle({peerId: message.peerId});
     senderTitle.append(' ➝ ', peerTitle);
   }

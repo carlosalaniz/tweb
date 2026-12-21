@@ -123,16 +123,16 @@ describe('computeChatSkeletonLayout', () => {
 
     const outgoing = items.find((item) => item.isOut);
     expect(outgoing).toBeDefined();
-    expect(outgoing.bars).toBeUndefined();
-    expect(outgoing.hasTail).toBe(false);
-    expect(outgoing.outerRadius).toBe(18);
-    expect(outgoing.avatar).toBeUndefined();
+    expect(outgoing!.bars).toBeUndefined();
+    expect(outgoing!.hasTail).toBe(false);
+    expect(outgoing!.outerRadius).toBe(18);
+    expect(outgoing!.avatar).toBeUndefined();
 
     const incomingWithAuthor = items.find((item) => !item.isOut && item.avatar);
     expect(incomingWithAuthor).toBeDefined();
-    expect(incomingWithAuthor.bars?.length).toBeGreaterThanOrEqual(3);
-    expect(incomingWithAuthor.avatar).toEqual({cx: 20, cy: incomingWithAuthor.y + 20, r: 20});
-    expect(incomingWithAuthor.x).toBe(50);
+    expect(incomingWithAuthor!.bars?.length).toBeGreaterThanOrEqual(3);
+    expect(incomingWithAuthor!.avatar).toEqual({cx: 20, cy: incomingWithAuthor!.y + 20, r: 20});
+    expect(incomingWithAuthor!.x).toBe(50);
   });
 
   it('caps top pagination items to match getTopPaginationHeight', () => {
@@ -310,8 +310,8 @@ describe('ChatLoadingSkeleton DOM lifecycle', () => {
     expect(subscribe).not.toHaveBeenCalled();
 
     show();
-    const column = container.querySelector<HTMLElement>('[class*="column"]');
-    const surface = container.querySelector<HTMLElement>('[class*="surface"]');
+    const column = container.querySelector<HTMLElement>('[class*="column"]')!;
+    const surface = container.querySelector<HTMLElement>('[class*="surface"]')!;
     // Surface starts `hidden` (`display: none`, zero rect); gradient alignment must measure the visible column.
     expect(surface?.hidden).toBe(true);
     vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue({left: 0, top: 0, width: 0, height: 0} as DOMRect);
@@ -369,7 +369,7 @@ describe('ChatLoadingSkeleton DOM lifecycle', () => {
       topScrollContainer,
       false
     );
-    const topHost = topScrollContainer.querySelector<HTMLElement>('[class*="topPagination"]');
+    const topHost = topScrollContainer.querySelector<HTMLElement>('[class*="topPagination"]')!;
     const topSurface = topHost.querySelector<HTMLElement>('[class*="surface"]');
     vi.spyOn(topHost, 'getBoundingClientRect').mockReturnValue({left: 370, top: -310, width: 700, height: 224} as DOMRect);
     (skeleton as any).renderTopPagination(700, 224);
@@ -389,7 +389,7 @@ describe('ChatLoadingSkeleton DOM lifecycle', () => {
     show();
 
     const anim = deferred<void>();
-    const fillLayer = container.querySelector<HTMLElement>('[class*="fillLayer"]');
+    const fillLayer = container.querySelector<HTMLElement>('[class*="fillLayer"]')!;
     fillLayer.getAnimations = () => [{
       playState: 'running',
       effect: {getTiming: () => ({iterations: 1})},

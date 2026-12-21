@@ -68,7 +68,7 @@ export default function getMessagePreviewIcon(
       if(document?.type === 'audio') {
         return 'music_filled';
       }
-      if(!['video', 'voice', 'round', 'gif', 'sticker'].includes(document?.type)) {
+      if(!document?.type || !['video', 'voice', 'round', 'gif', 'sticker'].includes(document.type)) {
         return 'document';
       }
       break;

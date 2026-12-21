@@ -10,9 +10,9 @@ const AVATAR_CONTAINER_CLASS_NAME = AVATAR_CLASS_NAME + '-container';
 
 export default class StackedAvatars {
   public container: HTMLElement;
-  private lazyLoadQueue: LazyLoadQueue;
+  private lazyLoadQueue?: LazyLoadQueue;
   private avatarSize: number;
-  private accountNumber: ActiveAccountNumber;
+  private accountNumber?: ActiveAccountNumber;
   private middlewareHelper: MiddlewareHelper;
   private peerIdByContainer: WeakMap<HTMLElement, PeerId> = new WeakMap();
 
@@ -33,7 +33,7 @@ export default class StackedAvatars {
     this.container.style.setProperty('--avatar-size', options.avatarSize + 'px');
   }
 
-  public setAccountNumber(accountNumber: ActiveAccountNumber) {
+  public setAccountNumber(accountNumber?: ActiveAccountNumber) {
     this.accountNumber = accountNumber;
   }
 
@@ -62,11 +62,13 @@ export default class StackedAvatars {
         avatarContainer.classList.add(AVATAR_CONTAINER_CLASS_NAME);
         avatarContainer.middlewareHelper = this.middlewareHelper.get().create();
       } else {
-        avatarContainer.middlewareHelper.clean();
+        avatarContainer.middlewareHelper?.clean();
       }
 
+      const middlewareHelper = avatarContainer.middlewareHelper ??= this.middlewareHelper.get().create();
+
       const avatarElem = avatarNew({
-        middleware: avatarContainer.middlewareHelper.get(),
+        middleware: middlewareHelper.get(),
         size: this.avatarSize,
         isDialog: false,
         lazyLoadQueue: this.lazyLoadQueue,
@@ -88,7 +90,7 @@ export default class StackedAvatars {
     });
 
     (Array.from(children) as HTMLElement[]).slice(peerIds.length).forEach((el) => {
-      el.middlewareHelper.destroy();
+      el.middlewareHelper?.destroy();
       el.remove();
     });
 

@@ -58,7 +58,7 @@ describe('VideoPlayer keyboard shortcuts', () => {
   });
 
   test('a player mounted in Document PiP takes shortcuts back to the tab until disposed', () => {
-    let mounted: ReturnType<typeof mount>;
+    let mounted!: ReturnType<typeof mount>;
     withAppInFrame((win) => {
       mounted = mount();
       pressKey(document.body, 'f', {code: 'KeyF'});
@@ -104,16 +104,16 @@ describe('VideoPlayer picture-in-picture placeholder', () => {
 
     player.cleanup();
 
-    expect(standIn.isConnected).toBe(false);
+    expect(standIn!.isConnected).toBe(false);
     expect(track.stop).toHaveBeenCalled();
   });
 
   test('a stand-in that loads after its player went is not shown', async() => {
     const {player, request, standIn} = requestBeforeLoad();
-    const showStandIn = standIn.requestPictureInPicture = vi.fn();
+    const showStandIn = standIn!.requestPictureInPicture = vi.fn();
 
     player.cleanup();
-    standIn.dispatchEvent(new Event('canplay'));
+    standIn!.dispatchEvent(new Event('canplay'));
 
     await expect(request).resolves.toBeUndefined();
     expect(showStandIn).not.toHaveBeenCalled();

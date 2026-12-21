@@ -29,13 +29,13 @@ test.describe('rich button links', () => {
 
   function cutOff(page: Page, selector: string) {
     return page.evaluate((selector) => {
-      const root = document.querySelector('[data-rich-page] [dir]');
+      const root = document.querySelector('[data-rich-page] [dir]')!;
       const box = root.getBoundingClientRect();
       const cut: string[] = [];
       document.querySelectorAll(`[data-rich-page] ${selector}`).forEach((element) => {
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         for(let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const text = node.textContent;
+          const text = node.textContent!;
           for(let i = 0; i < text.length; ++i) {
             const range = document.createRange();
             range.setStart(node, i);
@@ -365,8 +365,8 @@ test.describe('rich text styles and fonts', () => {
       expect.soft(snapshots.editor[name], `editor: ${name}`).not.toBeNull();
       expect.soft(snapshots[surface][name], `${surface}: ${name}`).not.toBeNull();
       expect.soft(snapshots[surface][name]?.styles, `${surface}: ${name}`).toEqual(snapshots.editor[name]?.styles);
-      expect.soft(snapshots[surface][name]?.width, `${surface}: ${name} width`).toBeCloseTo(snapshots.editor[name]?.width, 0);
-      expect.soft(snapshots[surface][name]?.height, `${surface}: ${name} height`).toBeCloseTo(snapshots.editor[name]?.height, 0);
+      expect.soft(snapshots[surface][name]?.width, `${surface}: ${name} width`).toBeCloseTo(snapshots.editor[name]?.width ?? NaN, 0);
+      expect.soft(snapshots[surface][name]?.height, `${surface}: ${name} height`).toBeCloseTo(snapshots.editor[name]?.height ?? NaN, 0);
     }
   });
 

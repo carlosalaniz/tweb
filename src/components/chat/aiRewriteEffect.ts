@@ -23,12 +23,12 @@ export default class AiRewriteEffect {
   private stage: Stage = 'idle';
   private level: AnimationLevel;
   private rtl: boolean;
-  private light: DictationGlow;
-  private text: HTMLElement;
-  private old: HTMLElement;
-  private words: HTMLElement;
-  private inputFade: Animation;
-  private finishReveal: () => void;
+  private light: DictationGlow | undefined;
+  private text: HTMLElement | undefined;
+  private old: HTMLElement | undefined;
+  private words: HTMLElement | undefined;
+  private inputFade: Animation | undefined;
+  private finishReveal: (() => void) | undefined;
 
   private field: HTMLElement;
   private root: HTMLElement;
@@ -49,7 +49,7 @@ export default class AiRewriteEffect {
     this.rtl = getComputedStyle(this.input).direction === 'rtl';
     const {level, rtl, field, root} = this;
     const light = this.light = new DictationGlow(field, {shape: 'composer'});
-    let clock: Animation;
+    let clock: Animation | undefined;
     if(level !== 2) {
       light.startProcessing({clock: () => 0, rtl});
       return;
@@ -92,11 +92,13 @@ export default class AiRewriteEffect {
 
     let duration: number;
     if(this.level > 1) {
-      this.old.prepend(...before.map((piece) => drawPiece(piece, piece.text, textRevealStyles.piece, true)));
-      animateHeld(this.old, [
-        {opacity: 1, transform: 'none', filter: 'blur(0)'},
-        {opacity: 0, transform: 'translateY(-6px)', filter: 'blur(6px)'}
-      ], {duration: DISSOLVE, easing: 'ease-in-out'});
+      if(this.old && before) {
+        this.old.prepend(...before.map((piece) => drawPiece(piece, piece.text, textRevealStyles.piece, true)));
+        animateHeld(this.old, [
+          {opacity: 1, transform: 'none', filter: 'blur(0)'},
+          {opacity: 0, transform: 'translateY(-6px)', filter: 'blur(6px)'}
+        ], {duration: DISSOLVE, easing: 'ease-in-out'});
+      }
 
       duration = this.revealWords();
     } else {

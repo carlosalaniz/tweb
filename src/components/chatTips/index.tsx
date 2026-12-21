@@ -58,7 +58,7 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
   const carouselId = createUniqueId();
 
   const [announcement, setAnnouncement] = createSignal('');
-  let carousel: HTMLDivElement;
+  let carousel!: HTMLDivElement;
 
   const step = (by: number) => {
     const next = (index() + by + TIPS.length) % TIPS.length;

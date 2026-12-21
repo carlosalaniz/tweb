@@ -101,7 +101,7 @@ describe('parseVcard', () => {
 
   test('an empty or missing vCard has no fields', () => {
     expect(parseVcard('')).toEqual([]);
-    expect(parseVcard(undefined)).toEqual([]);
+    expect(parseVcard(undefined as unknown as string)).toEqual([]);
   });
 });
 
@@ -129,7 +129,7 @@ describe('makeContactPhoneFormatter', () => {
   });
 
   test('the number an account was found by is international, whatever the viewer\'s country', () => {
-    const format = makeContactPhoneFormatter([undefined, '971585165713'], '66');
+    const format = makeContactPhoneFormatter([undefined as unknown as string, '971585165713'], '66');
     expect(format('971585165713')).toBe('+971 58 516 5713');
     expect(format('+971 58 516 5713')).toBe('+971 58 516 5713');
   });

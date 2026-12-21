@@ -6,11 +6,11 @@ export default function getAiComposeToneKey(tone: AiComposeTone) {
 }
 
 /** The same name for a tone the server names: none for one by its link, found only by looking it up */
-export function getInputAiComposeToneKey(tone: InputAiComposeTone) {
+export function getInputAiComposeToneKey(tone: InputAiComposeTone | undefined) {
   if(tone?._ === 'inputAiComposeToneDefault') return tone.tone;
   if(tone?._ === 'inputAiComposeToneID') return tone.id.toString();
 }
 
-export function findAiComposeToneByKey<T extends AiComposeTone>(tones: T[], key: string): T {
+export function findAiComposeToneByKey<T extends AiComposeTone>(tones: T[], key: string | undefined): T | undefined {
   return key ? tones.find((tone) => getAiComposeToneKey(tone) === key) : undefined;
 }

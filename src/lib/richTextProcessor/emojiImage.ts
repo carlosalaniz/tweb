@@ -36,7 +36,7 @@ export function getImageEmojis(text: string, limit = Infinity): ImageEmoji[] {
   // made at first use: the pattern is long, and most importers never scan
   const regExp = emojiRegExpGlobal ??= new RegExp(emojiRegExp, 'g');
   regExp.lastIndex = 0;
-  for(let match: RegExpExecArray; found.length < limit && (match = regExp.exec(text));) {
+  for(let match: RegExpExecArray | null; found.length < limit && (match = regExp.exec(text));) {
     const unicode = getEmojiUnified(match[0]);
     if(unicode && !isEmojiNative(unicode)) found.push({index: match.index, emoji: match[0], unicode});
   }

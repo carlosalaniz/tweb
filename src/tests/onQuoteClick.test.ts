@@ -22,7 +22,7 @@ const below = <T extends Element>(element: T, top = 80, height = 20) => {
 const mutationRecords = () => Promise.resolve();
 
 function press(quote: HTMLElement, target: Element) {
-  let handled: boolean;
+  let handled!: boolean;
   const event = new MouseEvent('click', {bubbles: true, cancelable: true});
   quote.addEventListener('click', (e) => handled = onQuoteClick(e, quote), {once: true});
   target.dispatchEvent(event);
@@ -35,28 +35,28 @@ afterEach(() => {
 
 test.each(['is-truncated', 'is-expanded'] as const)('a link in a quote that %s opens and leaves the quote as it is', (state) => {
   const quote = makeQuote(state);
-  expect(press(quote, quote.querySelector('b'))).toEqual({handled: false, prevented: false});
+  expect(press(quote, quote.querySelector('b')!)).toEqual({handled: false, prevented: false});
   expect(quote.classList.contains(state)).toBe(true);
 });
 
 test('a press on the quote\'s text folds and unfolds it', () => {
   const quote = makeQuote('is-truncated');
-  expect(press(quote, quote.querySelector('.plain'))).toEqual({handled: true, prevented: true});
+  expect(press(quote, quote.querySelector('.plain')!)).toEqual({handled: true, prevented: true});
   expect(quote.classList.contains('is-expanded')).toBe(true);
-  expect(press(quote, quote.querySelector('.plain')).handled).toBe(true);
+  expect(press(quote, quote.querySelector('.plain')!).handled).toBe(true);
   expect(quote.classList.contains('is-truncated')).toBe(true);
 });
 
 describe('a link the fold of a folded quote cuts', () => {
   // the link's lines, its second line below the fold
   function cutLink(quote: HTMLElement) {
-    const link = quote.querySelector('a');
+    const link = quote.querySelector('a')!;
     link.getClientRects = () => [new DOMRect(10, 40, 280, 20), new DOMRect(0, 60, 120, 20)] as unknown as DOMRectList;
     return link;
   }
 
   function pressWith(quote: HTMLElement, target: Element, type: 'click' | 'mousedown', button = 0) {
-    let handled: boolean;
+    let handled!: boolean;
     const event = new MouseEvent(type, {bubbles: true, cancelable: true, button});
     quote.addEventListener(type, (e) => handled = onQuoteClick(e, quote), {once: true});
     target.dispatchEvent(event);
@@ -65,7 +65,7 @@ describe('a link the fold of a folded quote cuts', () => {
 
   test('unfolds the quote at a press instead of opening', () => {
     const quote = makeQuote('is-truncated');
-    expect(pressWith(quote, cutLink(quote).querySelector('b'), 'click')).toEqual({handled: true, prevented: true});
+    expect(pressWith(quote, cutLink(quote).querySelector('b')!, 'click')).toEqual({handled: true, prevented: true});
     expect(quote.classList.contains('is-expanded')).toBe(true);
   });
 
@@ -89,7 +89,7 @@ test('a control in a quote acts as itself: a button, a code block\'s header, med
     '<pre class="code"><div class="code-header"><span class="code-header-name">JS</span></div><code class="code-code">x</code></pre>' +
     `<div class="${OWN_PRESS_CLASS}"><div class="audio"><div class="audio-toggle"></div></div></div>`);
   for(const selector of ['.action', '.code-header-name', '.audio-toggle']) {
-    expect(press(quote, quote.querySelector(selector))).toEqual({handled: false, prevented: false});
+    expect(press(quote, quote.querySelector(selector)!)).toEqual({handled: false, prevented: false});
     expect(quote.classList.contains('is-expanded')).toBe(true);
   }
 });

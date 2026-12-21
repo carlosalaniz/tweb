@@ -14,9 +14,15 @@ const sizesOf = (group: SentGroup) => group.files.map(({width, height}) => [widt
 
 const LONG_NAME = 'sandbox-third-with-a-name-far-too-long-to-be-shown-whole-in-its-row.txt';
 
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if(!box) throw new Error('missing bounding box');
+  return box;
+}
+
 async function drag(page: Page, item: Locator, target: Locator, whileHeld?: () => Promise<void>) {
-  const from = await item.boundingBox();
-  const to = await target.boundingBox();
+  const from = await boxOf(item);
+  const to = await boxOf(target);
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {steps: 12});
@@ -25,14 +31,16 @@ async function drag(page: Page, item: Locator, target: Locator, whileHeld?: () =
 }
 
 async function middleOf(locator: Locator): Promise<[number, number]> {
-  const box = await locator.boundingBox();
+  const box = await boxOf(locator);
   return [box.x + box.width / 2, box.y + box.height / 2];
 }
 
 function focusedPhotoIndex(page: Page) {
   return page.evaluate(() => {
-    const item = document.activeElement.closest('.popup-item-media');
-    return Array.from(item.closest('.popup-photo').querySelectorAll('.popup-item-media')).indexOf(item);
+    const item = document.activeElement?.closest('.popup-item-media');
+    const container = item?.closest('.popup-photo');
+    if(!item || !container) return -1;
+    return Array.from(container.querySelectorAll('.popup-item-media')).indexOf(item);
   });
 }
 
@@ -80,6 +88,7 @@ test('a photo dragged onto another takes its place in the album', async({page}) 
 
   const third = items.nth(2);
   const held = await third.elementHandle();
+  if(!held) throw new Error('missing item handle');
   await drag(page, third, items.nth(0), async() => {
     await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
     await expect(popup.locator('.is-sortable-target')).toHaveCount(1);
@@ -188,7 +197,7 @@ test('cancelled mouse drags on an album leave its order unchanged', async({page}
   }, [...PHOTOS.slice(0, 4), [500, 300]]);
 
   await runAlbumStep('let go where it was taken', async(popup, items) => {
-    const box = await items.nth(1).boundingBox();
+    const box = await boxOf(items.nth(1));
     await drag(page, items.nth(1), items.nth(0), async() => {
       await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 6});
@@ -320,7 +329,7 @@ test('a photo held just inside the media\'s lower edge scrolls them on, a place 
   const items = popup.locator('.popup-item-media');
   await expect(items).toHaveCount(11);
   const scrollable = popup.locator('.scrollable').first();
-  const view = await scrollable.boundingBox();
+  const view = await boxOf(scrollable);
   const scrollTop = () => scrollable.evaluate((element) => element.scrollTop);
   const before = await scrollTop();
 
@@ -344,7 +353,9 @@ test('the media go under the background fading out at an edge they go on past: a
   await expect(popup.locator('.popup-item-media')).toHaveCount(11);
   const scrollable = popup.locator('.popup-scrollable').first();
   const shown = () => popup.evaluate((popup) => ['top', 'bottom'].map((edge) => {
-    return getComputedStyle(popup.querySelector(`.popup-new-media-fade-${edge}-container`)).opacity === '1';
+    const container = popup.querySelector(`.popup-new-media-fade-${edge}-container`);
+    if(!container) return null;
+    return getComputedStyle(container).opacity === '1';
   }));
   await expect.poll(shown).toEqual([false, true]);
   await scrollable.evaluate((element) => element.scrollTop = (element.scrollHeight - element.clientHeight) / 2);
@@ -368,13 +379,14 @@ test('a photo let go as the media scroll goes to the place under the pointer the
 
   const to = await page.evaluate(([x, y]) => {
     const scrollable = document.querySelector('.popup-new-media.active .scrollable');
+    if(!scrollable) throw new Error('missing scrollable');
     scrollable.scrollTop += 150;
     const all = Array.from(document.querySelectorAll('.popup-new-media.active .popup-item-media'));
     const under = document.elementsFromPoint(x, y)
     .map((element) => element.closest('.popup-item-media'))
     .find((item) => item && !item.classList.contains('is-dragging'));
     document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
-    return all.indexOf(under);
+    return under ? all.indexOf(under) : -1;
   }, [x, y]);
   await page.mouse.up();
   expect(to).toBeGreaterThan(1);
@@ -401,7 +413,7 @@ test('mouse drags on files and mixed media reorder or cancel cleanly', async({pa
     await expect(file).toHaveCount(1);
 
     await items.nth(1).scrollIntoViewIfNeeded();
-    const box = await file.boundingBox();
+    const box = await boxOf(file);
     await page.mouse.move(...await middleOf(items.nth(1)));
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2, box.y + 4, {steps: 12});
@@ -439,6 +451,7 @@ test('mouse drags on files and mixed media reorder or cancel cleanly', async({pa
       await page.evaluate(() => window.addEventListener('mouseup', () => {
         (window as any).sentWhileSettling = !!document.querySelector('.popup-new-media.active .popup-send-photo-documents .is-reordering');
         const caption = document.querySelector<HTMLElement>('.popup-new-media.active .input-message-input');
+        if(!caption) throw new Error('missing caption');
         caption.focus();
         caption.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
       }, {once: true}));
@@ -512,8 +525,8 @@ test('with the keyboard layer, a photo held as a menu is opened from the keyboar
     await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
   });
   await expect(popup.locator('.popup-photo.is-reordering')).toHaveCount(0);
-  const button = await actions.boundingBox();
-  const menu = await page.locator('.btn-menu.active').boundingBox();
+  const button = await boxOf(actions);
+  const menu = await boxOf(page.locator('.btn-menu.active'));
   expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThan(2);
   expect(Math.min(Math.abs(menu.y - (button.y + button.height)), Math.abs(menu.y + menu.height - button.y))).toBeLessThan(8);
   await page.keyboard.press('Escape');
@@ -534,6 +547,7 @@ test('a photo goes from one album to the place of a photo after it, which takes 
   const last = items.nth(10);
   await last.scrollIntoViewIfNeeded();
   const [held, alone] = await Promise.all([items.nth(9).elementHandle(), last.elementHandle()]);
+  if(!held || !alone) throw new Error('missing item handles');
   await drag(page, items.nth(9), last);
 
   await expect.poll(() => held.evaluate((element) => !element.closest('.popup-item-album') && !element.nextElementSibling)).toBe(true);
@@ -599,8 +613,8 @@ test('with the keyboard layer, an actions menu opened as its photo moves stands 
   await expect(page.getByRole('menuitem').first()).toBeVisible();
   await expect(popup.locator('.popup-photo.is-moving-items')).toHaveCount(0);
 
-  const button = await items.nth(1).getByRole('button', {name: 'Media actions', exact: true}).boundingBox();
-  const menu = await page.locator('.btn-menu.active').boundingBox();
+  const button = await boxOf(items.nth(1).getByRole('button', {name: 'Media actions', exact: true}));
+  const menu = await boxOf(page.locator('.btn-menu.active'));
   expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThan(2);
   expect(Math.min(Math.abs(menu.y - (button.y + button.height)), Math.abs(menu.y + menu.height - button.y))).toBeLessThan(8);
 
@@ -661,6 +675,7 @@ test('a silent .mov being converted is laid out as the GIF it goes out as from t
     const layouts: number[] = [];
     (window as any).albumCounts = layouts;
     const popup = document.querySelector('.popup-new-media.active');
+    if(!popup) throw new Error('missing active popup');
     const tick = () => {
       if(!popup.isConnected) return;
       layouts.push(popup.querySelectorAll('.popup-item-album').length);
@@ -767,14 +782,16 @@ test('with the keyboard layer, the focus taken elsewhere as a GIF is converted i
   const moves = popup.locator('.popup-item-media-moves');
   await moves.focus();
   await page.evaluate(() => {
+    const popup = document.querySelector('.popup-new-media.active');
     const caption = document.querySelector<HTMLElement>('.popup-new-media.active .input-message-input');
+    if(!popup || !caption) throw new Error('missing active popup or caption');
     const observer = new MutationObserver(() => {
       if(!document.querySelector('.popup-new-media.active .popup-item-media-moves')) {
         observer.disconnect();
         caption.focus();
       }
     });
-    observer.observe(document.querySelector('.popup-new-media.active'), {childList: true, subtree: true});
+    observer.observe(popup, {childList: true, subtree: true});
     (window as any).releaseGifConversion();
   });
   await expect(moves).toHaveCount(0);
@@ -794,13 +811,15 @@ test('with the keyboard layer, a modifier pressed as a GIF is converted leaves t
   const moves = popup.locator('.popup-item-media-moves');
   await moves.focus();
   await page.evaluate(() => {
+    const popup = document.querySelector('.popup-new-media.active');
+    if(!popup) throw new Error('missing active popup');
     const observer = new MutationObserver(() => {
       if(!document.querySelector('.popup-new-media.active .popup-item-media-moves')) {
         observer.disconnect();
-        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Shift', shiftKey: true, bubbles: true}));
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Shift', shiftKey: true, bubbles: true}));
       }
     });
-    observer.observe(document.querySelector('.popup-new-media.active'), {childList: true, subtree: true});
+    observer.observe(popup, {childList: true, subtree: true});
     (window as any).releaseGifConversion();
   });
   await expect(moves).toHaveCount(0);
@@ -848,7 +867,7 @@ test('a photo\'s hover toolbar takes no press once it goes: what moves under it 
   await expect.poll(() => toolbar.evaluate((element: HTMLElement) => element.style.opacity)).toBe('1');
   expect(await page.evaluate(() => {
     document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Shift', bubbles: true}));
-    return document.querySelector<HTMLElement>('.popup-item-media-action-menu').inert;
+    return document.querySelector<HTMLElement>('.popup-item-media-action-menu')?.inert;
   })).toBe(true);
 
   await closeStory(page, {surface: undefined});
@@ -865,8 +884,8 @@ test('a photo of an album to be paid for is taken up through the price over it',
   const price = popup.locator('.popup-item-album > .extended-media-buy');
   await expect(price).toBeVisible();
 
-  const box = await price.boundingBox();
-  const {x, y, under} = await page.evaluate((box) => {
+  const box = await boxOf(price);
+  const hit = await page.evaluate((box) => {
     const all = Array.from(document.querySelectorAll('.popup-new-media.active .popup-item-media'));
     for(const dx of [.25, .75, .5]) {
       const x = box.x + box.width * dx, y = box.y + box.height / 2;
@@ -874,6 +893,8 @@ test('a photo of an album to be paid for is taken up through the price over it',
       if(item) return {x, y, under: all.indexOf(item)};
     }
   }, box);
+  if(!hit) throw new Error('no media item under price');
+  const {x, y, under} = hit;
   expect(under).toBeGreaterThanOrEqual(0);
   const other = items.nth(under === 0 ? 1 : 0);
   await page.mouse.move(x, y);
@@ -891,6 +912,7 @@ test('a photo added is laid out with the ones shown, which stay as they are draw
   const items = popup.locator('.popup-item-media');
   await expect(items).toHaveCount(4);
   const first = await items.nth(0).elementHandle();
+  if(!first) throw new Error('missing item handle');
 
   await addPicture(page, 500, 300, 'sandbox-added.png');
 
@@ -978,7 +1000,7 @@ test.describe('by touch', () => {
     const items = popup.locator('.popup-item-media');
     await expect(items).toHaveCount(11);
     const scrollable = popup.locator('.scrollable').first();
-    const view = await scrollable.boundingBox();
+    const view = await boxOf(scrollable);
     const scrollTop = () => scrollable.evaluate((element) => element.scrollTop);
     const before = await scrollTop();
 
@@ -1014,7 +1036,7 @@ test.describe('by touch', () => {
     }, names);
     await expect(rows).toHaveCount(15);
     const scrollable = popup.locator('.scrollable').first();
-    const view = await scrollable.boundingBox();
+    const view = await boxOf(scrollable);
     const scrollTop = () => scrollable.evaluate((element) => element.scrollTop);
     const before = await scrollTop();
     const cut = await rows.evaluateAll((rows: HTMLElement[], bottom) => rows.findIndex((row) => {
@@ -1022,7 +1044,7 @@ test.describe('by touch', () => {
       return rect.top < bottom - 8 && rect.bottom > bottom;
     }), view.y + view.height);
     expect(cut).toBeGreaterThan(0);
-    const box = await rows.nth(cut).boundingBox();
+    const box = await boxOf(rows.nth(cut));
 
     const touch = await createTouchDispatcher(page);
     const point = {x: box.x + box.width / 2, y: (box.y + view.y + view.height) / 2, id: 0};
@@ -1059,14 +1081,14 @@ test.describe('by touch', () => {
       await touch('touchCancel');
       await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
 
-      const title = await popup.locator('.popup-title').boundingBox();
+      const title = await boxOf(popup.locator('.popup-title'));
       await touch('touchStart', [{x: title.x + 4, y: title.y + title.height / 2}]);
       await touch('touchEnd');
     });
 
     await runTouchStep('a second finger down ends the drag where it began', async(popup) => {
       const holding = await holdOverFirstOn(page, popup, touch);
-      const title = await popup.locator('.popup-title').boundingBox();
+      const title = await boxOf(popup.locator('.popup-title'));
       const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
       await touch('touchStart', [holding, second]);
       await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
@@ -1079,7 +1101,7 @@ test.describe('by touch', () => {
       await expect(items).toHaveCount(4);
       const [x1, y1] = await middleOf(items.nth(2));
       const [x2, y2] = await middleOf(items.nth(0));
-      const title = await popup.locator('.popup-title').boundingBox();
+      const title = await boxOf(popup.locator('.popup-title'));
       const held = {x: x1, y: y1, id: 0};
       const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
 
@@ -1101,7 +1123,7 @@ test.describe('by touch', () => {
       await expect(items).toHaveCount(4);
       const [x1, y1] = await middleOf(items.nth(2));
       const [x2, y2] = await middleOf(items.nth(0));
-      const title = await popup.locator('.popup-title').boundingBox();
+      const title = await boxOf(popup.locator('.popup-title'));
       const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
 
       await touch('touchStart', [{x: x1, y: y1, id: 0}]);

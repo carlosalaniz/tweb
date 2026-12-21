@@ -676,8 +676,9 @@ export function filterRemoteVideoPayloadTypes(
   } = {}
 ): P2PPayloadType[] | undefined {
   let payloadTypes = content?.payloadTypes;
-  if(options.allowed && payloadTypes) {
-    payloadTypes = payloadTypes.filter((payloadType) => options.allowed.some((allowed) => {
+  const allowedPayloadTypes = options.allowed;
+  if(allowedPayloadTypes && payloadTypes) {
+    payloadTypes = payloadTypes.filter((payloadType) => allowedPayloadTypes.some((allowed) => {
       return allowed.id === payloadType.id && allowed.name.toUpperCase() === payloadType.name.toUpperCase();
     }));
   }

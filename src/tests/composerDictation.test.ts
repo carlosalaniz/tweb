@@ -190,7 +190,7 @@ describe('dictation: the composer button', () => {
     });
 
     test('is not listened to once the person has typed', async() => {
-      let resolve: (text: string) => void;
+      let resolve!: (text: string) => void;
       answer = () => new Promise((r) => resolve = r);
       const {recognition, button, text, tiptap} = await startListening('');
       recognition.emit([['hello there', true]]);
@@ -229,7 +229,7 @@ describe('dictation: the composer button', () => {
     });
 
     test('is not put in once the message is being sent', async() => {
-      let resolve: (text: string) => void;
+      let resolve!: (text: string) => void;
       answer = () => new Promise((r) => resolve = r);
       const {recognition, button, text, dictation} = await startListening('');
       recognition.emit([['hello there', true]]);
@@ -434,7 +434,7 @@ describe('dictation: the composer button', () => {
     setAppSettingsSilent('sendShortcut', 'enter');
     const onKeyDown = (e: KeyboardEvent) => {
       if(!isSendShortcutPressed(e)) return false;
-      presses.push(made.dictation.onSendPress() ? 'held' : 'sent');
+      presses.push(made.dictation!.onSendPress() ? 'held' : 'sent');
       return true;
     };
     const enter = (init: KeyboardEventInit = {}) => new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true, ...init});
@@ -776,12 +776,12 @@ describe('dictation: the composer button', () => {
     items[items.length - 1].click();
     await pause(0);
     await pause(0);
-    const submenu = document.querySelector<HTMLElement>('.btn-menu-submenu');
+    const submenu = document.querySelector<HTMLElement>('.btn-menu-submenu')!;
     const ukrainian = [...submenu.querySelectorAll<HTMLElement>('.btn-menu-item')].find((item) => item.textContent === 'Ukrainian');
     expect(ukrainian).toBeDefined();
     expect(submenu.textContent).not.toContain('Russian');
 
-    ukrainian.click();
+    ukrainian!.click();
     contextMenuController.close();
     button.click();
     await pause(0);
@@ -814,15 +814,15 @@ describe('dictation: the composer button', () => {
     const menu = await buttonMenuModule.default({buttons});
     document.body.append(menu);
     buttons.forEach((button) => button.onOpen?.());
-    buttons[buttons.length - 1].element.click();
+    buttons[buttons.length - 1].element!.click();
     await pause(0);
     await pause(0);
-    const submenu = document.querySelector<HTMLElement>('.btn-menu-submenu');
+    const submenu = document.querySelector<HTMLElement>('.btn-menu-submenu')!;
     const rows = [...submenu.querySelectorAll<HTMLElement>('.btn-menu-item')];
     const row = (name: string) => rows.find((item) => item.textContent.trim() === name);
-    expect(row('Ukrainian').getAttribute('role')).toBe('menuitemcheckbox');
-    expect(row('Ukrainian').getAttribute('aria-checked')).toBe('true');
-    expect(row('German').getAttribute('aria-checked')).toBe('false');
+    expect(row('Ukrainian')!.getAttribute('role')).toBe('menuitemcheckbox');
+    expect(row('Ukrainian')!.getAttribute('aria-checked')).toBe('true');
+    expect(row('German')!.getAttribute('aria-checked')).toBe('false');
     submenu.remove();
     menu.remove();
   });
@@ -839,7 +839,7 @@ describe('dictation: the composer button', () => {
       items[items.length - 1].click();
       await pause(0);
       await pause(0);
-      const submenu = document.querySelector<HTMLElement>('.btn-menu-submenu');
+      const submenu = document.querySelector<HTMLElement>('.btn-menu-submenu')!;
       expect(submenu.style.maxHeight).toBe(`${300 - DEFAULT_MENU_WINDOW_MARGIN * 2}px`);
     } finally {
       vi.mocked(getAppWindow).mockReset().mockReturnValue(actual);
@@ -871,7 +871,7 @@ describe('dictation: the composer button', () => {
       (editor: any) => editor.replaceSelection('😀')
     ]) {
       FakeSpeechRecognition.instances.length = 0;
-      let resolve: (value?: boolean) => void;
+      let resolve!: (value: boolean) => void;
       const pending = new Promise<boolean>((r) => resolve = r);
       if(waiting === 'the language download') {
         FakeSpeechRecognition.available.mockResolvedValue('downloadable');

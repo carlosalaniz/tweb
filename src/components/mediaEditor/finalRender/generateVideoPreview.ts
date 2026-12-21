@@ -1,4 +1,5 @@
 import {unwrap} from 'solid-js/store';
+import {canvasToOptionalBlob} from '@helpers/canvas/canvasToBlob';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 import useProcessPoint from '@components/mediaEditor/canvas/useProcessPoint';
 import {useMediaEditorContext} from '@components/mediaEditor/context';
@@ -14,15 +15,19 @@ type Args = {
 
 export async function generateVideoPreview({scaledWidth, scaledHeight}: Args) {
   const context = useMediaEditorContext();
+  if(!context) throw new Error('MediaEditorContext is not available');
 
   const {
     editorState: {
-      canvasSize: [cw, ch], imageCanvas, brushCanvas, currentTab, stickersLayersInfo, finalTransform: {scale}
+      canvasSize, imageCanvas, brushCanvas, currentTab, stickersLayersInfo, finalTransform: {scale}
     },
     mediaState: {
       resizableLayers, rotation
     }
   } = context;
+
+  if(!canvasSize || !imageCanvas) throw new Error('Media editor canvas is not initialized');
+  const [cw, ch] = canvasSize;
 
   const processPoint = useProcessPoint(false);
   const cropOffset = useCropOffset();
@@ -42,9 +47,10 @@ export async function generateVideoPreview({scaledWidth, scaledHeight}: Args) {
 
   const previewCtx = previewCanvas.getContext('2d');
   const mirrorCtx = mirrorCanvas.getContext('2d');
+  if(!previewCtx || !mirrorCtx) throw new Error('Failed to get 2D canvas context');
 
   mirrorCtx.drawImage(imageCanvas, 0, 0, cw, ch);
-  mirrorCtx.drawImage(brushCanvas, 0, 0, cw, ch);
+  if(brushCanvas) mirrorCtx.drawImage(brushCanvas, 0, 0, cw, ch);
 
   const processedLayers = unwrap(resizableLayers).map(layer => ({
     ...layer,
@@ -61,7 +67,7 @@ export async function generateVideoPreview({scaledWidth, scaledHeight}: Args) {
     if(layer.type === 'text') drawTextLayer(context, mirrorCtx, layer, false);
 
     if(layer.type === 'sticker') {
-      const {container} = stickersLayersInfo[layer.id];
+      const container = stickersLayersInfo[layer.id]?.container;
       const stickerChild = container?.lastElementChild;
 
       let ratio: number;
@@ -92,7 +98,5 @@ export async function generateVideoPreview({scaledWidth, scaledHeight}: Args) {
     );
   }
 
-  const previewBlob = await new Promise<Blob>((resolve) => previewCanvas.toBlob(resolve));
-
-  return previewBlob;
+  return canvasToOptionalBlob(previewCanvas);
 }

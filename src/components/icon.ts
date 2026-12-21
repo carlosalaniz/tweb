@@ -17,7 +17,7 @@ export function OverlayedIcon(icons: (Icon | IconWithClass)[], className?: strin
   span.setAttribute('aria-hidden', 'true');
 
   const getIcon = (icon: Icon | IconWithClass) => icon instanceof Object ? icon.icon : icon;
-  const getClasses = (icon: Icon | IconWithClass) => icon instanceof Object ? [icon.className] : [];
+  const getClasses = (icon: Icon | IconWithClass) => icon instanceof Object && icon.className ? [icon.className] : [];
 
   span.append(Icon(getIcon(icons[0]), ...getClasses(icons[0])));
   span.append(...icons.slice(1).map(icon => Icon(getIcon(icon), 'overlayed-icon__floating-icon', ...getClasses(icon))));

@@ -32,7 +32,7 @@ const ChatInviteLinkTab: Component = () => {
     }
 
     {
-      const isExpiring = chatInvite.expire_date && chatInvite.expire_date > getServerTime();
+      const expiringDate = chatInvite.expire_date && chatInvite.expire_date > getServerTime() ? chatInvite.expire_date : undefined;
       const isUsageLimit = chatInvite.usage_limit && chatInvite.usage_limit <= (chatInvite.usage || 0);
       const inviteLink = new ChatInviteLink({
         buttons: menuButtons,
@@ -46,8 +46,8 @@ const ChatInviteLinkTab: Component = () => {
       tab.scrollable.append(wrapSolidComponent(() => (
         <Section
           name="InviteLink"
-          caption={isUsageLimit ? 'LinkIsExpiredLimitReached' : (isExpiring ? 'InviteLinks.ExpiresCaption' : (chatInvite.expire_date ? 'LinkIsExpired' : undefined))}
-          captionArgs={isExpiring ? [formatFullSentTime(chatInvite.expire_date)] : undefined}
+          caption={isUsageLimit ? 'LinkIsExpiredLimitReached' : (expiringDate ? 'InviteLinks.ExpiresCaption' : (chatInvite.expire_date ? 'LinkIsExpired' : undefined))}
+          captionArgs={expiringDate ? [formatFullSentTime(expiringDate)] : undefined}
         >
           {inviteLink.container}
         </Section>
@@ -106,10 +106,11 @@ const ChatInviteLinkTab: Component = () => {
     }
 
     if(chatInvite.usage_limit && !chatInvite.usage && (!chatInvite.expire_date || chatInvite.expire_date > getServerTime())) {
+      const usageLimit = chatInvite.usage_limit;
       tab.scrollable.append(wrapSolidComponent(() => (
         <Section>
           <Row>
-            <Row.Title>{i18n('PeopleCanJoinViaLinkCount', [chatInvite.usage_limit])}</Row.Title>
+            <Row.Title>{i18n('PeopleCanJoinViaLinkCount', [usageLimit])}</Row.Title>
           </Row>
         </Section>
       ), tab.middlewareHelper.get()));
@@ -141,24 +142,36 @@ const ChatInviteLinkTab: Component = () => {
           });
 
           dialogElements.set(peerId, dialogElement);
-          dialogElement.dom.lastMessageSpan.append(formatFullSentTime(importersMap.get(peerId).date));
+          const importer = importersMap.get(peerId);
+          if(importer) {
+            dialogElement.dom.lastMessageSpan.append(formatFullSentTime(importer.date));
+          }
         });
 
         return Promise.all(loadPromises);
       };
 
       const chatlist = hotReloadGuard.appDialogsManager.createChatList();
+      const requestedCount = chatInvite.requested;
       const section = wrapSolidComponent(() => (
-        <Section name="JoinRequests" nameArgs={[chatInvite.requested]}>
+        <Section name="JoinRequests" nameArgs={[requestedCount]}>
           {chatlist}
         </Section>
       ), tab.middlewareHelper.get());
       tab.scrollable.append(section);
 
-      let target: HTMLElement;
+      let target: HTMLElement | undefined;
       const toggleRequest = async(add: boolean) => {
-        const peerId = target.dataset.peerId.toPeerId();
+        const peerId = target?.dataset.peerId?.toPeerId();
+        if(!peerId) {
+          return;
+        }
+
         const dialogElement = dialogElements.get(peerId);
+        if(!dialogElement) {
+          return;
+        }
+
         const toggle = dialogElement.toggleDisability(true);
         try {
           await tab.managers.appChatsManager.hideChatJoinRequest(chatId, peerId, add);
@@ -169,7 +182,8 @@ const ChatInviteLinkTab: Component = () => {
             chatInvite.usage = (chatInvite.usage || 0) + 1;
           }
 
-          if(!--chatInvite.requested) {
+          chatInvite.requested = (chatInvite.requested || 0) - 1;
+          if(chatInvite.requested <= 0) {
             delete chatInvite.requested;
             section.remove();
           }
@@ -216,7 +230,10 @@ const ChatInviteLinkTab: Component = () => {
         },
         peerType: ['custom'],
         getMoreCustom: load,
-        getSubtitleForElement: (peerId) => formatFullSentTime(importersMap.get(peerId)?.date),
+        getSubtitleForElement: (peerId) => {
+          const date = importersMap.get(peerId)?.date;
+          return date !== undefined ? formatFullSentTime(date) : undefined;
+        },
         sectionNameLangPackKey: i18n('PeopleJoined', [chatInvite.usage]),
         onFirstRender: () => {
           deferred.resolve();
@@ -233,7 +250,7 @@ const ChatInviteLinkTab: Component = () => {
       if(chatInvite.usage_limit) {
         const i = i18n('PeopleJoinedRemaining', [chatInvite.usage_limit - chatInvite.usage]);
         i.classList.add('sidebar-left-section-name-right');
-        selector.section.title.append(i);
+        selector.section.title?.append(i);
       }
 
       promises.push(deferred);

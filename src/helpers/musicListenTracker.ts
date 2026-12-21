@@ -29,13 +29,13 @@ type PlayDetails = {
 };
 
 export default class MusicListenTracker {
-  private session: MusicListenSession;
-  private pauseTimeout: number;
+  private session: MusicListenSession | undefined;
+  private pauseTimeout: number | undefined;
 
   constructor(private onReport: (inputDoc: InputDocument.inputDocument, listenedDuration: number) => void) {}
 
   public onPlay(details: PlayDetails) {
-    if(details?.doc?.type !== 'audio') {
+    if(details?.doc?.type !== 'audio' || !details.media) {
       this.finish();
       return;
     }

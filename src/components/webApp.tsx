@@ -120,7 +120,7 @@ export type WebAppLaunchOptions = {
 };
 
 export function getWebAppCacheKey(options: Partial<RequestWebViewOptions>, joinChatQueryId?: Long) {
-  const parts: (string | number)[] = [options.botId, options.startParam || undefined, options.url || undefined];
+  const parts: (string | number | undefined)[] = [options.botId, options.startParam || undefined, options.url || undefined];
   if(options.fromBotMenu || options.fromSideMenu || options.main) {
     parts.push('main');
   } else if(options.isSimpleWebView) {
@@ -152,15 +152,15 @@ export default class WebApp {
   private webViewResultUrl: WebViewResult.webViewResultUrl;
   private webViewOptions: RequestWebViewOptions;
   private attachMenuBot: AttachMenuBot;
-  private botInfo: BotInfo.botInfo;
+  private botInfo: BotInfo.botInfo | undefined;
   private isCloseConfirmationNeeded: boolean;
   private closeConfirmation: PopupPeerHandle;
   private lastHeaderColor: TelegramWebViewEventMap['web_app_set_header_color'];
   private showSettingsButton: boolean;
-  private readyResult: TelegramWebViewEventMap['iframe_ready'];
-  private reloadTimeout: number;
+  private readyResult: TelegramWebViewEventMap['iframe_ready'] | undefined;
+  private reloadTimeout: number | undefined;
   private isDataSent: boolean;
-  private iconElement: HTMLElement | SVGElement;
+  private iconElement: HTMLElement | SVGElement | undefined;
   private frameLabel: string;
   private listenerSetter: ListenerSetter;
   private destroyed: boolean;
@@ -169,7 +169,7 @@ export default class WebApp {
   private invoicesAsked: WeakSet<Promise<unknown>>;
   private _mediaAccess: ReturnType<typeof createWebAppMediaAccess>;
   private webViewMounted: boolean;
-  private mediaReloadPanel: HTMLElement;
+  private mediaReloadPanel: HTMLElement | undefined;
 
   public header: HTMLElement;
   public title: HTMLElement;
@@ -371,7 +371,7 @@ export default class WebApp {
   private loadExternal(url: string) {
     this.webViewResultUrl.url = url;
     this.readyResult = undefined;
-    this.telegramWebView?.setOrigin(this.getSameOrigin());
+    this.telegramWebView?.setOrigin(this.getSameOrigin() ?? '');
 
     const iframe = this.telegramWebView?.iframe;
     if(!iframe) {
@@ -423,7 +423,7 @@ export default class WebApp {
       has_shine_effect: false,
       icon_custom_emoji_id: undefined
     });
-    let mainButtonRef: HTMLElement;
+    let mainButtonRef!: HTMLElement;
     const [secondaryButtonState, setSecondaryButtonState] = createSignal<TelegramWebViewEventMap['web_app_setup_secondary_button']>({
       is_visible: false,
       is_active: false,
@@ -435,7 +435,7 @@ export default class WebApp {
       has_shine_effect: false,
       icon_custom_emoji_id: undefined
     });
-    let secondaryButtonRef: HTMLElement;
+    let secondaryButtonRef!: HTMLElement;
 
     this.setMainButtonState = (state) => {
       setMainButtonState(state)
@@ -583,11 +583,14 @@ export default class WebApp {
     }, {
       icon: 'privacypolicy',
       text: 'BotPrivacyPolicy',
-      onClick: () => openBotPrivacyPolicy(this.botInfo, () => {
-        this.forceHide();
-        hotReloadGuard.appImManager.setInnerPeer({peerId: botPeerId});
-        this.managers.appMessagesManager.sendText({peerId: botPeerId, text: '/privacy'});
-      }),
+      onClick: () => {
+        if(!this.botInfo) return;
+        openBotPrivacyPolicy(this.botInfo, () => {
+          this.forceHide();
+          hotReloadGuard.appImManager.setInnerPeer({peerId: botPeerId});
+          this.managers.appMessagesManager.sendText({peerId: botPeerId, text: '/privacy'});
+        });
+      },
       verify: async() => !!(await this.getBotInfo())
     }, {
       icon: 'flag',
@@ -643,9 +646,13 @@ export default class WebApp {
   }
 
   protected setHeaderColor = (color: WebApp['lastHeaderColor'] = this.lastHeaderColor) => {
+    if(!color) {
+      return;
+    }
+
     this.lastHeaderColor = color;
 
-    let backgroundColor: string;
+    let backgroundColor: string | undefined;
     const hex = color.color;
     if(hex) {
       const rgb = hexToRgb(hex);
@@ -661,7 +668,7 @@ export default class WebApp {
       this.header.style.setProperty('--light-secondary-text-color', `rgba(${textColor.join(', ')}, ${0.08})`);
       this.header.style.setProperty('--border-color', `rgba(${textColor.join(', ')}, ${0.08})`);
     } else {
-      backgroundColor = this.getThemeParams()[color.color_key];
+      backgroundColor = color.color_key && this.getThemeParams()[color.color_key];
       this.title.style.color = '';
       this.header.style.removeProperty('--primary-text-color');
       this.header.style.removeProperty('--secondary-text-color');
@@ -669,7 +676,9 @@ export default class WebApp {
       this.header.style.removeProperty('--border-color');
     }
 
-    this.header.style.backgroundColor = backgroundColor;
+    if(backgroundColor) {
+      this.header.style.backgroundColor = backgroundColor;
+    }
   };
 
   protected setBodyColor = (color: string) => {
@@ -693,7 +702,7 @@ export default class WebApp {
     this.forceHide(true);
 
     const {appImManager} = hotReloadGuard;
-    let peerId: PeerId, threadId: number, canSend = true;
+    let peerId: PeerId, threadId: number | undefined, canSend = true;
     if(chat_types?.length) {
       peerId = await showPickUser3Popup(chat_types, ['send_inline']);
       const {chat} = appImManager;
@@ -774,7 +783,7 @@ export default class WebApp {
     this._mediaAccess?.destroy();
     clearTimeout(this.reloadTimeout);
     Object.values(this.motionSensors).forEach(({timeoutId}) => clearTimeout(timeoutId));
-    clearTimeout(this._deviceOrientationTimeoutId);
+    clearTimeout(this._deviceOrientationTimeoutId ?? undefined);
     // * removed as they were added, in the capture phase: a listener removed without it stays
     window.removeEventListener('devicemotion', this.handleDeviceMotion, true);
     window.removeEventListener('deviceorientation', this.handleDeviceOrientation, true);
@@ -915,7 +924,7 @@ export default class WebApp {
     const defaultEmojis = await managers.appStickersManager.getLocalStickerSet('inputStickerSetEmojiDefaultStatuses')
     showWebAppEmojiStatusAccessPopup({
       botId: webViewOptions.botId.toPeerId(),
-      defaultStatusEmojis: defaultEmojis.documents as MyDocument[],
+      defaultStatusEmojis: (defaultEmojis?.documents ?? []) as MyDocument[],
       onFinish: async(result) => {
         if(result) {
           if(!(await managers.rootScope.getPremium())) {
@@ -1035,7 +1044,7 @@ export default class WebApp {
     this.onMotionReading('accelerometer', a && a.x !== null && a.y !== null && a.z !== null ? {x: a.x, y: a.y, z: a.z} : undefined);
   };
 
-  protected onMotionReading(name: MotionSensorName, reading: MotionReading) {
+  protected onMotionReading(name: MotionSensorName, reading: MotionReading | undefined) {
     const sensor = this.motionSensors[name];
     if(sensor.freqMs === -1 || !reading) {
       return;
@@ -1072,7 +1081,7 @@ export default class WebApp {
     }
 
     const shouldEmit = this._deviceOrientationFreqMs !== -1 && performance.now() - this._deviceOrientationLastEvent > this._deviceOrientationFreqMs;
-    if(!shouldEmit) return;
+    if(!shouldEmit || event.alpha === null || event.beta === null || event.gamma === null) return;
 
     this._deviceOrientationLastEvent = performance.now();
     this.telegramWebView.dispatchWebViewEvent('device_orientation_changed', {
@@ -1392,7 +1401,7 @@ export default class WebApp {
       }, 'requested_chat_failed', {req_id: ''}),
       web_app_invoke_custom_method: ({req_id, method, params}) => {
         const invoke = async() => {
-          let result: DataJSON.dataJSON, error: ApiError;
+          let result: DataJSON.dataJSON | undefined, error: ApiError | undefined;
           try {
             result = await this.managers.appAttachMenuBotsManager.invokeWebViewCustomMethod(
               this.webViewOptions.botId,
@@ -1439,7 +1448,7 @@ export default class WebApp {
       web_app_stop_gyroscope: () => this.stopMotionSensor('gyroscope'),
       web_app_start_device_orientation: (data) => {
         this._deviceOrientationFreqMs = sensorPeriod(data.refresh_rate);
-        this._deviceOrientationAbsolute = data.need_absolute && !IS_SAFARI;
+        this._deviceOrientationAbsolute = !!data.need_absolute && !IS_SAFARI;
         const eventName = this._deviceOrientationAbsolute ? 'deviceorientationabsolute' : 'deviceorientation';
         window.addEventListener(eventName, this.handleDeviceOrientation, true);
 
@@ -1450,7 +1459,7 @@ export default class WebApp {
         const eventName = this._deviceOrientationAbsolute ? 'deviceorientationabsolute' : 'deviceorientation';
         window.removeEventListener(eventName, this.handleDeviceOrientation, true);
         this.telegramWebView.dispatchWebViewEvent('device_orientation_stopped', undefined);
-        clearTimeout(this._deviceOrientationTimeoutId);
+        clearTimeout(this._deviceOrientationTimeoutId ?? undefined);
       },
       web_app_add_to_home_screen: (data) => {
         telegramWebView.dispatchWebViewEvent('home_screen_failed', {error: 'UNSUPPORTED'});
@@ -1558,7 +1567,7 @@ export default class WebApp {
         // * third-party Mini App could self-enable sensitive content
         const verifyAgeBotUsername = (config.verify_age_bot_username ?? 'TelegramAge').toLowerCase();
         const usernames = await managers.appPeersManager.getPeerActiveUsernames(this.getPeerId());
-        if(!usernames.some((username) => username.toLowerCase() === verifyAgeBotUsername)) {
+        if(!usernames.some((username) => username?.toLowerCase() === verifyAgeBotUsername)) {
           return;
         }
 
@@ -1619,7 +1628,7 @@ export default class WebApp {
   public async init(mountCallback: () => MaybePromise<void>, plainTitle?: string) {
     const managers = bindManagersToSession(this.managers);
     const [title, label] = await Promise.all([
-      (!this.attachMenuBot || !IS_WEB_APP_BROWSER_SUPPORTED) && this.getTitle(false),
+      (!this.attachMenuBot || !IS_WEB_APP_BROWSER_SUPPORTED) ? this.getTitle(false) : undefined,
       plainTitle ?? this.getTitle(true)
     ]);
     if(this.destroyed) {
@@ -1633,7 +1642,8 @@ export default class WebApp {
     }
 
     let hasIcon = false;
-    this.iconElement = document.createElement('span');
+    const iconSpan = document.createElement('span');
+    this.iconElement = iconSpan;
     try {
       const attachMenuBot = this.attachMenuBot ?? await managers.appAttachMenuBotsManager.getAttachMenuBot(this.webViewOptions.botId);
       if(this.destroyed) {
@@ -1643,7 +1653,7 @@ export default class WebApp {
       const icon = getAttachMenuBotIcon(attachMenuBot);
       if(icon) {
         await wrapAttachBotIcon({
-          element: this.iconElement,
+          element: iconSpan,
           doc: icon.icon as Document.document,
           size: 80,
           textColor: () => 'secondary-text-color',
@@ -1666,8 +1676,8 @@ export default class WebApp {
       return;
     }
 
-    const bodyColorFromSettings = themeController.isNight() ? botInfo.app_settings?.background_dark_color : botInfo.app_settings?.background_color;
-    const headerColorFromSettings = themeController.isNight() ? botInfo.app_settings?.header_dark_color : botInfo.app_settings?.header_color;
+    const bodyColorFromSettings = themeController.isNight() ? botInfo?.app_settings?.background_dark_color : botInfo?.app_settings?.background_color;
+    const headerColorFromSettings = themeController.isNight() ? botInfo?.app_settings?.header_dark_color : botInfo?.app_settings?.header_color;
 
     if(botInfo?.app_settings?.placeholder_path) {
       const {svg, path} = createSvgFromBytes(botInfo.app_settings.placeholder_path);
@@ -1677,7 +1687,7 @@ export default class WebApp {
     }
 
     if(hasIcon) {
-      this.iconElement.classList.add('web-app-icon');
+      this.iconElement?.classList.add('web-app-icon');
     } else {
       this.iconElement = undefined;
     }
@@ -1691,7 +1701,11 @@ export default class WebApp {
 
     this.setBodyColor(bodyColorFromSettings ? rgbIntToHex(bodyColorFromSettings) : this.getThemeParams().bg_color);
     this.setHeaderColor(headerColorFromSettings ? {color: rgbIntToHex(headerColorFromSettings)} : {color_key: 'bg_color'});
-    this.body.prepend(...[this.iconElement, telegramWebView.iframe].filter(Boolean));
+    if(this.iconElement) {
+      this.body.prepend(this.iconElement, telegramWebView.iframe);
+    } else {
+      this.body.prepend(telegramWebView.iframe);
+    }
 
     this.listenerSetter.add(this.body)('fullscreenchange', () => {
       const isFullscreen = document.fullscreenElement === this.body;
@@ -1727,12 +1741,13 @@ export default class WebApp {
 
   private prolongWebView() {
     // * the first prolongation is 50s after the mount: the app may be closed by then, the account switched
-    if(this.destroyed) {
+    const queryId = this.webViewResultUrl.query_id;
+    if(this.destroyed || !queryId) {
       return;
     }
 
     this.managers.appAttachMenuBotsManager.prolongWebView({
-      queryId: (this.webViewResultUrl as WebViewResult.webViewResultUrl).query_id,
+      queryId,
       ...this.webViewOptions
     }).then(() => {
       if(this.destroyed) {

@@ -23,7 +23,7 @@ vi.mock('@components/peerTitleTsx', () => ({
 
 import {TablePeer} from '@components/table';
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   dispose = undefined;

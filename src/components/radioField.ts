@@ -9,7 +9,7 @@ export default class RadioField {
   public input: HTMLInputElement;
   public container: HTMLSpanElement;
   public main: HTMLElement;
-  public lockIcon: HTMLElement;
+  public lockIcon?: HTMLElement;
 
   constructor(options: {
     name: string,
@@ -35,12 +35,13 @@ export default class RadioField {
       const getValueForState = () => 'valueForState' in options ? options.valueForState : options.value;
 
       if(options.stateKey) {
+        const stateKey = options.stateKey;
         apiManagerProxy.getState().then((state) => {
-          input.checked = getDeepProperty(state, options.stateKey) === getValueForState();
+          input.checked = getDeepProperty(state, stateKey) === getValueForState();
         });
 
         input.addEventListener('change', () => {
-          rootScope.managers.appStateManager.setByKey(options.stateKey, getValueForState());
+          rootScope.managers.appStateManager.setByKey(stateKey, getValueForState());
         });
       }
     }

@@ -83,6 +83,7 @@ export async function planChosenDictation(chosen: string[], candidates: string[]
   if(!getDictationModel(lang)) return {engine: 'webSpeech', lang: getWebSpeechTag(lang)};
   const installed = await getInstalledTinyAsrModels();
   const model = pickDictationModel(lang, installed, chosen);
+  if(!model) return {engine: 'webSpeech', lang: getWebSpeechTag(lang)};
   // Live recognition can only wait for the starting pack. Other picks can join it if already installed.
   const models = [model];
   if(chosen.length > 1) coverLanguages(models, getInstalledModels(installed), chosen);
@@ -107,7 +108,9 @@ export async function planAutomaticDictation(candidates: string[], webSpeechLang
   const isServed = (lang: string) => installedModels.some((model) => serves(model, lang));
   let ready = served.filter(isServed);
   if(!ready.length) {
-    installedModels = [pickDictationModel(served[0], [], served)];
+    const fallback = pickDictationModel(served[0], [], served);
+    if(!fallback) return webSpeechLang ? {engine: 'webSpeech', lang: webSpeechLang} : undefined;
+    installedModels = [fallback];
     ready = served.filter(isServed);
   }
 
@@ -143,7 +146,7 @@ export function getModelServedLanguages(languages: string[]) {
  */
 export async function planOnDeviceDictation(candidates: string[], picked: string[]) {
   const chosen = getModelServedLanguages(picked);
-  let plan: DictationPlan;
+  let plan: DictationPlan | undefined;
   if(chosen.length) plan = await planChosenDictation(chosen, candidates);
   else if(!picked.length) plan = await planAutomaticDictation(candidates);
   return {plan, chosen};
@@ -178,6 +181,8 @@ export async function startDictationEngine(plan: DictationPlan, options: {
     callbacks.onStart();
     return session;
   }
+
+  if(!options.context) throw new Error('AudioContext is required');
 
   return startTinyAsr({
     track: options.track,

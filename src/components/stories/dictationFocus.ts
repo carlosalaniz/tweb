@@ -20,7 +20,7 @@ export default function createStoryDictationFocus(options: {
 }) {
   let focusedByDictation = false;
   let releasedByDictation = false;
-  let unlistenClicks: () => void;
+  let unlistenClicks: (() => void) | undefined;
   const stopListening = () => {
     unlistenClicks?.();
     unlistenClicks = undefined;

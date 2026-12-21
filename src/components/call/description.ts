@@ -7,8 +7,8 @@ import {i18n, LangPackKey} from '@lib/langPack';
 
 export default class CallDescriptionElement {
   private container: HTMLElement;
-  private state: CALL_STATE;
-  private interval: number;
+  private state: CALL_STATE | undefined;
+  private interval: number | undefined;
 
   constructor(private appendTo: HTMLElement) {
     this.container = document.createElement('div');

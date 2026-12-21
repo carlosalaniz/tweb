@@ -16,7 +16,7 @@ const START_DELAY = 400;
 const WORD_STAGGER = 140;
 
 function SpeechSample() {
-  let box: HTMLDivElement, text: HTMLDivElement;
+  let box!: HTMLDivElement, text!: HTMLDivElement;
   const cancels: Array<() => void> = [];
   const later = (callback: () => void, delay: number) => cancels.push(nodeWindowTimeout(() => text, callback, delay));
   onCleanup(() => cancels.forEach((cancel) => cancel()));

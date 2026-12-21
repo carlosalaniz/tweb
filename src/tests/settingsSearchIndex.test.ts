@@ -27,8 +27,8 @@ describe('settings search index', () => {
     }
 
     for(const section of generated.sections) {
-      for(const key of [section.titleLangKey, ...(section.aliasLangKeys || [])].filter(Boolean)) {
-        expect(strings, `section ${section.id}`).toHaveProperty(key);
+      for(const key of [section.titleLangKey, ...(section.aliasLangKeys || [])]) {
+        if(key) expect(strings, `section ${section.id}`).toHaveProperty(key);
       }
     }
   });
@@ -50,11 +50,13 @@ describe('settings search index', () => {
       if(section.parentId) expect(sectionIds.has(section.parentId)).toBe(true);
 
       const seen = new Set<string>();
-      let current = section;
-      while(current?.parentId) {
+      let current: typeof section | undefined = section;
+      while(current) {
+        const parentId: string | undefined = current.parentId;
+        if(!parentId) break;
         expect(seen.has(current.id), `cycle at ${current.id}`).toBe(false);
         seen.add(current.id);
-        current = generated.sections.find((other) => other.id === current.parentId);
+        current = generated.sections.find((other) => other.id === parentId);
       }
     }
   });

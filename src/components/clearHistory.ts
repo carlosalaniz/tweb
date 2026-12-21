@@ -31,8 +31,8 @@ export default async function clearHistoryWithConfirmation(options: {
   const isBroadcast = chat?._ === 'channel' && !chat.pFlags.megagroup;
 
   let descriptionLangKey: LangPackKey,
-    descriptionLangArgs: any[],
-    checkbox: PopupPeerCheckboxOptions;
+    descriptionLangArgs: any[] | undefined,
+    checkbox: PopupPeerCheckboxOptions | undefined;
   if(peer._ === 'user') {
     if(peerId === rootScope.myId) {
       descriptionLangKey = 'AreYouSureClearHistorySavedMessages';
@@ -53,24 +53,28 @@ export default async function clearHistoryWithConfirmation(options: {
   } else {
     descriptionLangKey = 'AreYouSureClearHistory';
 
-    if(chat.pFlags.creator) {
+    if(chat?.pFlags.creator) {
       checkbox = {text: 'DeleteMessagesOptionAlsoChat'};
     }
   }
 
-  let revoke: boolean;
+  let revoke = false;
   try {
-    revoke = await confirmationPopup({
+    const popupOptions = {
       peerId,
-      titleLangKey: 'AlertClearHistory',
+      titleLangKey: 'AlertClearHistory' as const,
       descriptionLangKey,
       descriptionLangArgs,
-      checkbox,
       button: {
-        langKey: 'AlertClearHistory',
+        langKey: 'AlertClearHistory' as const,
         isDanger: true
       }
-    });
+    };
+    if(checkbox) {
+      revoke = await confirmationPopup({...popupOptions, checkbox});
+    } else {
+      await confirmationPopup({...popupOptions, checkbox: undefined});
+    }
   } catch{
     return false;
   }
@@ -95,20 +99,26 @@ export async function clearHistoryDaysWithConfirmation({peerId, managers, minDat
   minDate: number,
   maxDate: number
 }) {
-  const revoke = await confirmationPopup({
-    descriptionLangKey: 'Calendar.ClearHistory.Confirm',
+  const checkbox: PopupPeerCheckboxOptions | undefined = canRevokeUserHistory(peerId) ? {
+    text: 'DeleteMessagesOptionAlso',
+    textArgs: [await getPeerTitle({peerId, plainText: true, onlyFirstName: true})]
+  } : undefined;
+  const popupOptions = {
+    descriptionLangKey: 'Calendar.ClearHistory.Confirm' as const,
     descriptionLangArgs: [i18n('Calendar.ClearHistory.SelectedDays', [Math.round((maxDate - minDate) / 86400)])],
-    checkbox: canRevokeUserHistory(peerId) ? {
-      text: 'DeleteMessagesOptionAlso',
-      textArgs: [await getPeerTitle({peerId, plainText: true, onlyFirstName: true})]
-    } : undefined,
-    button: {langKey: 'Delete', isDanger: true}
-  });
+    button: {langKey: 'Delete' as const, isDanger: true}
+  };
+  let revoke = false;
+  if(checkbox) {
+    revoke = await confirmationPopup({...popupOptions, checkbox});
+  } else {
+    await confirmationPopup({...popupOptions, checkbox: undefined});
+  }
 
   managers.appMessagesManager.flushHistory({
     peerId,
     justClear: true,
-    revoke: !!revoke,
+    revoke,
     minDate,
     maxDate
   });

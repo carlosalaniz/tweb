@@ -40,7 +40,6 @@ export default function createChatAudio(
   managers: TabManagers
 ): ChatAudioController {
   const listenerSetter = new ListenerSetter();
-  let duration: number;
 
   const [title, setTitle] = createSignal<JSX.Element>();
   const [subtitle, setSubtitle] = createSignal<JSX.Element>();
@@ -188,8 +187,13 @@ export default function createChatAudio(
       return;
     }
 
-    const mid = +plate.container.dataset.mid;
-    const peerId = plate.container.dataset.peerId.toPeerId();
+    const peerIdStr = plate.container.dataset.peerId;
+    if(!peerIdStr) {
+      return;
+    }
+
+    const mid = +(plate.container.dataset.mid ?? 0);
+    const peerId = peerIdStr.toPeerId();
     const savedMusicDocId = plate.container.dataset.savedMusicDocId;
     if(savedMusicDocId) {
       openSavedMusicTab(hotReloadGuard.appSidebarRight, peerId);
@@ -200,8 +204,8 @@ export default function createChatAudio(
     appImManager.setInnerPeer({
       peerId,
       lastMsgId: mid,
-      type: searchContext.isScheduled ? ChatType.Scheduled : undefined,
-      threadId: searchContext.threadId
+      type: searchContext?.isScheduled ? ChatType.Scheduled : undefined,
+      threadId: searchContext?.threadId
     });
   }, {listenerSetter});
 
@@ -230,15 +234,15 @@ export default function createChatAudio(
     repeatEl.classList.toggle('active', playbackParams.loop || playbackParams.round);
   };
 
-  const onMediaPlay = ({doc, message, media, playbackParams, isSavedMusic, isLocal, isSlotted}: ReturnType<AppMediaPlaybackController['getPlayingDetails']>) => {
+  const onMediaPlay = ({doc, message, media, playbackParams, isSavedMusic, isLocal, isSlotted}: NonNullable<ReturnType<AppMediaPlaybackController['getPlayingDetails']>>) => {
     let titleVal: JSX.Element, subtitleVal: JSX.Element;
     const isMusic = doc.type !== 'voice' && doc.type !== 'round';
     if(!isMusic) {
-      titleVal = new PeerTitle({peerId: message.fromId, fromName: getFwdFromName(message.fwd_from)}).element;
+      titleVal = new PeerTitle({peerId: message.fromId, fromName: message.fwd_from ? getFwdFromName(message.fwd_from) : undefined}).element;
       subtitleVal = formatFullSentTime(message.date);
     } else {
       const titles = getAudioTitles(doc);
-      titleVal = wrapEmojiText(titles?.title);
+      titleVal = wrapEmojiText(titles?.title ?? '');
       subtitleVal = titles?.performer ? wrapEmojiText(titles.performer) : i18n('AudioUnknownArtist');
     }
 
@@ -251,7 +255,7 @@ export default function createChatAudio(
     volumeSelector.setMaxVolume(isMusic ? 1 : 2);
     volumeSelector.setGlobalVolume();
 
-    progressLine.setMedia({media, duration: duration = doc.duration});
+    progressLine.setMedia({media, duration: doc.duration});
     toggleDisability([prevEl, nextEl], !message.peerId);
     nextEl.classList.toggle('pinned-audio-no-next', isSlotted);
 

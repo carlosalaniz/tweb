@@ -1,4 +1,4 @@
-import {createEffect, mergeProps, on, splitProps} from 'solid-js';
+import {createEffect, on, splitProps} from 'solid-js';
 
 import {i18n, LangPackKey} from '@lib/langPack';
 import {InstanceOf} from '@types';
@@ -19,16 +19,15 @@ export interface InputFieldTsxProps<T extends typeof InputField> extends InputFi
   disabled?: boolean
 }
 
-export const InputFieldTsx = <T extends typeof InputField>(inProps: InputFieldTsxProps<T>) => {
-  const props = mergeProps({InputFieldClass: InputField}, inProps);
-
+export const InputFieldTsx = <T extends typeof InputField>(props: InputFieldTsxProps<T>) => {
   const [, options] = splitProps(
     props,
     ['class', 'value', 'InputFieldClass', 'errorLabel', 'errorLabelOptions', 'errorDescriptionId', 'disabled']
-  )
+  );
 
-  const obj = new props.InputFieldClass(options)
-  props.instanceRef?.(obj as InstanceOf<T>)
+  const InputFieldClass: typeof InputField = props.InputFieldClass ?? InputField;
+  const obj = new InputFieldClass(options);
+  props.instanceRef?.(obj as InstanceOf<T>);
 
   createEffect(on(
     () => props.class,
@@ -81,7 +80,7 @@ export const InputFieldTsx = <T extends typeof InputField>(inProps: InputFieldTs
       // A field labelled by labelText keeps the label the constructor set.
       if(value === undefined) return;
       if(value !== obj.label?.textContent) {
-        obj.label.replaceChildren(i18n(value, options))
+        obj.label?.replaceChildren(i18n(value, options));
       }
     }
   ))

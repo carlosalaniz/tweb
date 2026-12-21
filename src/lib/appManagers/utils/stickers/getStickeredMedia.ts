@@ -1,6 +1,6 @@
 import type {Document, MessageMedia, Photo} from '@layer';
 
-export default function getStickeredMedia(media: MessageMedia): {type: 'photo' | 'document', id: Long} {
+export default function getStickeredMedia(media?: MessageMedia): {type: 'photo' | 'document', id: Long} | undefined {
   if(media?._ === 'messageMediaPhoto') {
     const photo = media.photo as Photo.photo;
     return photo?.pFlags?.has_stickers ? {type: 'photo', id: photo.id} : undefined;

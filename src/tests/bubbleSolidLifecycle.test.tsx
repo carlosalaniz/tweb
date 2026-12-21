@@ -155,9 +155,9 @@ describe('Solid bubble replacement and rollback', () => {
       const chatDestroyMiddlewareHelper = getMiddleware();
       const chatInnerMiddlewareHelper = chatDestroyMiddlewareHelper.get().create();
       const disposed = vi.fn();
-      let renderedBubble: HTMLElement;
-      let resolveRender: () => void;
-      let queuedRender: Promise<unknown>;
+      let renderedBubble!: HTMLElement;
+      let resolveRender!: () => void;
+      let queuedRender!: Promise<unknown>;
       chatInner.append(oldBubble);
       document.body.append(chatInner);
 
@@ -334,7 +334,7 @@ describe('Solid bubble replacement and rollback', () => {
         expect(batchGroups).toEqual([group]);
         expect(harness.bubblesToReplace.size).toBe(0);
         latestCandidate.remove();
-        latestCandidate.middlewareHelper.destroy();
+        latestCandidate.middlewareHelper!.destroy();
       }
 
       realMiddlewareHelper.destroy();
@@ -365,10 +365,10 @@ describe('Solid bubble replacement and rollback', () => {
       const chatInnerMiddlewareHelper = chatDestroyMiddlewareHelper.get().create();
       const bubbles: Record<string, HTMLElement> = {[fullMid]: oldBubble};
       const candidateDisposed = vi.fn();
-      let candidate: HTMLElement;
-      let resolveRender: (value: unknown) => void;
-      let rejectRender: (error: Error) => void;
-      let itemBubble: HTMLElement = oldBubble;
+      let candidate!: HTMLElement;
+      let resolveRender!: (value: unknown) => void;
+      let rejectRender!: (error: Error) => void;
+      let itemBubble: HTMLElement | undefined = oldBubble;
       const bubbleGroups = {
         changeBubbleByBubble: vi.fn((from: HTMLElement, to: HTMLElement) => {
           if(itemBubble === from) itemBubble = to;
@@ -467,9 +467,9 @@ describe('Solid bubble replacement and rollback', () => {
     const bubbles: Record<string, HTMLElement> = {[tempFullMid]: oldBubble};
     const serverMessage = message();
     let itemBubble: HTMLElement = oldBubble;
-    let candidate: HTMLElement;
-    let rejectRender: (error: Error) => void;
-    let queuedRender: Promise<unknown>;
+    let candidate!: HTMLElement;
+    let rejectRender!: (error: Error) => void;
+    let queuedRender!: Promise<unknown>;
     const bubbleGroups = {
       getItemByBubble: (): undefined => undefined,
       changeBubbleByBubble: vi.fn((from: HTMLElement, to: HTMLElement) => {
@@ -592,7 +592,7 @@ describe('message_sent rekeying, albums, and BubbleGroup regrouping', () => {
       })
     };
     const scrollSaver = {save: vi.fn(), restore: vi.fn()};
-    const groupMetadata = {timestamp: 1, fromId: peerId, message: undefined as Message.message};
+    const groupMetadata = {timestamp: 1, fromId: peerId as PeerId | undefined, message: undefined as Message.message | undefined};
     const repositionMessageBubble = vi.fn((_bubble: HTMLElement, nextMessage: Message.message) => {
       groupMetadata.timestamp = nextMessage.date;
       groupMetadata.fromId = nextMessage.fromId;
@@ -694,7 +694,7 @@ describe('message_sent rekeying, albums, and BubbleGroup regrouping', () => {
       refreshPolicy: vi.fn()
     };
     const entries = new Map([[tempId, entry]]);
-    let resolveBatch: () => void;
+    let resolveBatch!: () => void;
     const queuePromise = new Promise<void>((resolve) => resolveBatch = resolve);
     const middlewareHelper = getMiddleware();
     const safeRenderMessage = vi.fn();
@@ -715,7 +715,7 @@ describe('message_sent rekeying, albums, and BubbleGroup regrouping', () => {
 
     expect(entry.structure).toBe(oldStructure);
     expect(entries.get(tempId)).toBeUndefined();
-    expect(entries.get(finalMessage.mid)).toBe(entry);
+    expect(entries.get(finalMessage.mid!)).toBe(entry);
     expect(safeRenderMessage).not.toHaveBeenCalled();
 
     resolveBatch();
@@ -796,7 +796,7 @@ describe('message_sent rekeying, albums, and BubbleGroup regrouping', () => {
         expect(bubbles[tempFullMid]).toBeUndefined();
         expect(bubbles[finalFullMid]).not.toBe(oldBubble);
         expect(oldBubble.dataset.mid).toBe('100');
-        expect(entries.get(finalMessage.mid)).toBe(entry);
+        expect(entries.get(finalMessage.mid!)).toBe(entry);
         expect(controller.getSnapshot().phase).toBe('finalizing');
       }
       return Promise.reject(new Error('structural render failed'));
@@ -845,7 +845,7 @@ describe('message_sent rekeying, albums, and BubbleGroup regrouping', () => {
     expect(bubbles[finalFullMid]).toBe(oldBubble);
     expect(harness.skippedMids.has(finalFullMid)).toBe(false);
     expect(entries.get(tempId)).toBeUndefined();
-    expect(entries.get(finalMessage.mid)).toBe(entry);
+    expect(entries.get(finalMessage.mid!)).toBe(entry);
     expect(oldBubble.dataset.mid).toBe('100');
     expect(entry.structure).toBe(oldStructure);
     expect(controller.getSnapshot().phase).toBe('finalizing');
@@ -906,11 +906,11 @@ describe('message_sent rekeying, albums, and BubbleGroup regrouping', () => {
     type TestGroupItem = {
       bubble: HTMLElement,
       message: Message.message,
-      mid: number,
+      mid: number | undefined,
       mounted: boolean,
       timestamp: number,
       dateTimestamp: number,
-      fromId: PeerId,
+      fromId: PeerId | undefined,
       single: boolean,
       group?: {items: TestGroupItem[]}
     };
@@ -1013,7 +1013,7 @@ describe('message_sent rekeying, albums, and BubbleGroup regrouping', () => {
     expect(item.timestamp).toBe(tempMessage.date);
     expect(item.dateTimestamp).toBe(0);
     expect(item.group).toBe(group);
-    expect(bubblesToReplace.get(newBubble).regroupMessage).toBe(finalMessage);
+    expect(bubblesToReplace.get(newBubble)!.regroupMessage).toBe(finalMessage);
     expect(newBubble.isConnected).toBe(false);
 
     const batchGroups: typeof finalGroup[] = [];
@@ -1076,9 +1076,9 @@ describe('streamed initial render reconciliation and processResult root scoping'
     const pendingStreamedMessageUpdates = new Map();
     const updateSolidMessageBody = vi.fn(() => true);
     const onMessageEdit = vi.fn();
-    let renderedBubble: HTMLElement;
-    let resolveRender: () => void;
-    let queuedRender: Promise<unknown>;
+    let renderedBubble!: HTMLElement;
+    let resolveRender!: () => void;
+    let queuedRender!: Promise<unknown>;
     document.body.append(chatInner);
 
     const harness = Object.assign(Object.create(ChatBubbles.prototype), {
@@ -1141,7 +1141,7 @@ describe('streamed initial render reconciliation and processResult root scoping'
     const chatInnerMiddlewareHelper = chatDestroyMiddlewareHelper.get().create();
     const latest = streamedMessage('latest');
     const renderTransientHistoryMessage = vi.fn();
-    let rejectRender: (error: Error) => void;
+    let rejectRender!: (error: Error) => void;
     document.body.append(chatInner);
 
     const harness = Object.assign(Object.create(ChatBubbles.prototype), {
@@ -1188,9 +1188,9 @@ describe('streamed initial render reconciliation and processResult root scoping'
     const chatDestroyMiddlewareHelper = getMiddleware();
     const chatInnerMiddlewareHelper = chatDestroyMiddlewareHelper.get().create();
     const disposed = vi.fn();
-    let renderedBubble: HTMLElement;
-    let resolveRender: () => void;
-    let queuedRender: Promise<unknown>;
+    let renderedBubble!: HTMLElement;
+    let resolveRender!: () => void;
+    let queuedRender!: Promise<unknown>;
     document.body.append(oldChatInner, newChatInner);
 
     const harness = Object.assign(Object.create(ChatBubbles.prototype), {
@@ -1252,8 +1252,8 @@ describe('streamed initial render reconciliation and processResult root scoping'
     const chatDestroyMiddlewareHelper = getMiddleware();
     const chatInnerMiddlewareHelper = chatDestroyMiddlewareHelper.get().create();
     const disposed = vi.fn();
-    let renderedBubble: HTMLElement;
-    let queuedRender: Promise<unknown>;
+    let renderedBubble!: HTMLElement;
+    let queuedRender!: Promise<unknown>;
     chatInner.append(parentBubble);
     document.body.append(chatInner);
 
@@ -1586,7 +1586,7 @@ describe('hidden-link guards and peer link policy retention', () => {
     replacementBubble.dataset.hiddenLinks = '1';
     document.body.append(oldBubble);
     let currentBubble = oldBubble;
-    let resolvePendingRender: () => void;
+    let resolvePendingRender!: () => void;
     const messagesQueuePromise = new Promise<void>((resolve) => resolvePendingRender = resolve);
     const {harness, safeRenderMessage} = makeHiddenLinksRefreshHarness(ChatBubbles, {
       message: currentMessage,
@@ -1691,7 +1691,7 @@ describe('hidden-link guards and peer link policy retention', () => {
     };
     const currentPolicy = {
       peerId: trustedPeerId,
-      peerSettings: undefined as PeerSettings,
+      peerSettings: undefined as PeerSettings | undefined,
       forceHide: false,
       callbacks: new Set<() => void>()
     };
@@ -1720,13 +1720,13 @@ describe('hidden-link guards and peer link policy retention', () => {
     bubble.append(anchor);
     const retainedState = {
       peerId,
-      peerSettings: undefined as PeerSettings,
+      peerSettings: undefined as PeerSettings | undefined,
       forceHide: false,
       callbacks: new Set<() => void>()
     };
     const currentState = {
       peerId,
-      peerSettings: undefined as PeerSettings,
+      peerSettings: undefined as PeerSettings | undefined,
       forceHide: false,
       callbacks: new Set<() => void>()
     };
@@ -1801,7 +1801,7 @@ describe('streamed bubble tracking and modification batch flushing', () => {
     bubble.dataset.peerId = '' + peerId;
     bubble.dataset.mid = '100';
     const bubbles = new Map([['10_100', bubble]]);
-    const getBubble = (fullMid: string) => bubbles.get(fullMid);
+    const getBubble = (fullMid: string) => bubbles.get(fullMid)!;
 
     expect(isBubbleUiCurrent(middleware, bubble, getBubble)).toBe(true);
 

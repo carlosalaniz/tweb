@@ -72,12 +72,12 @@ describe('a bubble taken off the list', () => {
   test('can be collected while its chat stays open', async() => {
     const {harness, bubbles, chatInner, peerMiddlewareHelper} = setup();
     await harness.safeRenderMessage({message: message(100)});
-    let bubble = bubbles['10_100'];
+    let bubble: HTMLElement | undefined = bubbles['10_100'];
     chatInner.append(bubble);
 
     bubble.remove();
     delete bubbles['10_100'];
-    bubble.middlewareHelper.destroy();
+    bubble.middlewareHelper!.destroy();
     const ref = new WeakRef(bubble);
     bubble = undefined;
 
@@ -90,7 +90,7 @@ describe('a bubble taken off the list', () => {
     await harness.safeRenderMessage({message: message(100)});
     const bubble = bubbles['10_100'];
     const stopped = vi.fn();
-    bubble.middlewareHelper.get().onClean(stopped);
+    bubble.middlewareHelper!.get().onClean(stopped);
 
     peerMiddlewareHelper.clean();
     expect(stopped).toHaveBeenCalledOnce();
@@ -126,7 +126,7 @@ describe('a group left with no bubbles', () => {
         groups.prepareForGrouping(bubble, message, false);
         const modified = [...groups.groupUngrouped()];
         if(mount) groups.mountUnmountGroups(modified);
-        return {bubble, group: groups.getItemByBubble(bubble).group};
+        return {bubble, group: groups.getItemByBubble(bubble)!.group!};
       }
     };
   }
@@ -156,7 +156,7 @@ describe('a group left with no bubbles', () => {
     const {bubble, group} = add(1, false);
     const avatarLoaded = group.createAvatar(group.firstItem.message);
     let settled = false;
-    avatarLoaded.then(() => settled = true);
+    avatarLoaded!.then(() => settled = true);
 
     groups.removeAndUnmountBubble(bubble);
     await new Promise((resolve) => setTimeout(resolve, 50));

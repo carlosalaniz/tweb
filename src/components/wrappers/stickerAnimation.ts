@@ -66,7 +66,7 @@ export default function wrapStickerAnimation({
   animationDiv.style.width = size + 'px';
   animationDiv.style.height = size + 'px';
 
-  let animation: LottiePlayer;
+  let animation: LottiePlayer | undefined;
 
   const unmountAnimation = () => {
     if(NO_UNMOUNT) {
@@ -78,7 +78,7 @@ export default function wrapStickerAnimation({
     animation = undefined;
     a?.remove();
     animationDiv.remove();
-    onScroll && scrollable.container.removeEventListener('scroll', onScroll);
+    onScroll && scrollable?.container.removeEventListener('scroll', onScroll);
     if(a) {
       onUnmount?.();
     }
@@ -122,7 +122,7 @@ export default function wrapStickerAnimation({
 
     animation = _animation;
     animation.addEventListener('enterFrame', (frameNo) => {
-      if((!loopEffect && frameNo === animation.maxFrame) || !isInDOM(target)) {
+      if((!loopEffect && frameNo === _animation.maxFrame) || !isInDOM(target)) {
         unmountAnimation();
       }
     });
@@ -151,7 +151,7 @@ export default function wrapStickerAnimation({
 
   const randomOffsetX = withRandomOffset ? generateRandomSigned(16) : 0;
   const randomOffsetY = withRandomOffset ? generateRandomSigned(4) : 0;
-  let placedBy: DOMRect;
+  let placedBy: DOMRect | undefined;
   const setPosition = (rect?: DOMRect) => {
     if(!isInDOM(target)) {
       unmountAnimation();
@@ -189,7 +189,7 @@ export default function wrapStickerAnimation({
     }
   };
 
-  let onScroll: () => void;
+  let onScroll: (() => void) | undefined;
   if(scrollable) {
     onScroll = throttleWithRaf(() => setPosition());
     scrollable.container.addEventListener('scroll', onScroll);
@@ -197,7 +197,7 @@ export default function wrapStickerAnimation({
 
   if(relativeEffect) {
     animationDiv.classList.add('is-relative');
-    target.parentElement.append(animationDiv);
+    target.parentElement?.append(animationDiv);
   } else {
     emojiAnimationContainer.append(animationDiv);
   }

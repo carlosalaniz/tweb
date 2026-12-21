@@ -19,7 +19,7 @@ export const ButtonIconTsx = (inProps: {icon?: Icon, noRipple?: boolean} & JSX.B
       // Out of the tab order by default without the a11y layer — most of these
       // sit inside something already focusable.
       tabIndex={props.tabIndex ?? (Modes.a11y ? restProps.tabindex : -1)}
-      aria-label={restProps['aria-label'] || (!restProps['aria-labelledby'] && !restProps.title ? iconButtonLabel(props.icon) : undefined)}
+      aria-label={restProps['aria-label'] || (!restProps['aria-labelledby'] && !restProps.title && props.icon ? iconButtonLabel(props.icon) : undefined)}
     >
       {props.icon && Icon(props.icon)}
       {props.children}

@@ -177,7 +177,7 @@ function matchingNode(
   occurrence: number
 ): {node: ProseMirrorNode, position: number} | undefined {
   let current = 0;
-  let match: {node: ProseMirrorNode, position: number};
+  let match: {node: ProseMirrorNode, position: number} | undefined;
   tiptap.state.doc.descendants((node, position) => {
     if(node.type.name !== type || current++ !== occurrence) return;
     match = {node, position};
@@ -322,7 +322,7 @@ function textRangeDescriptors(): TextRangeDescriptor[] {
     ranges.push({
       from: position,
       path: block.path,
-      text: node.text,
+      text: node.text!,
       to: position + node.nodeSize,
       visible: block.visible
     });
@@ -429,7 +429,7 @@ window.chatInputEditorHarness = {
   },
   textPastes: () => textPastes,
   value: () => chatEditor.getRichValue(true),
-  revision: () => chatEditor.captureSelection().revision,
+  revision: () => chatEditor.captureSelection().revision!,
   roundTripSelection: (remount) => {
     if(remount) {
       reloadScheduler.run(() => {

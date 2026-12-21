@@ -87,11 +87,11 @@ export default function ContactsList(props: {
   // * page is busy with, and a list of contacts is busy with avatars. It is made with `animate()`
   // * rather than a transition, since the row that moves furthest has its node moved in the list,
   // * and a node put back into the document has no style of before to transition from.
-  let list: HTMLUListElement;
-  let reorderTimeout: number;
-  let moves: {element: HTMLElement, from: number, to: number}[];
+  let list!: HTMLUListElement;
+  let reorderTimeout: number | undefined;
+  let moves: {element: HTMLElement, from: number, to: number}[] | undefined;
   type Removal = {element: HTMLElement, remove: () => void};
-  let removals: Removal[];
+  let removals: Removal[] | undefined;
   let animations: Animation[] = [];
   let fading: Removal[] = [];
 
@@ -153,7 +153,7 @@ export default function ContactsList(props: {
   const content = createMemo(() => {
     const {peerIds, sections} = sorted();
     if(!sections || props.query) {
-      return {items: peerIds as ContactsListItem[], sectionByIdx: undefined as string[]};
+      return {items: peerIds as ContactsListItem[], sectionByIdx: undefined as string[] | undefined};
     }
 
     const items: ContactsListItem[] = [];
@@ -181,6 +181,9 @@ export default function ContactsList(props: {
     }
 
     const itemsLayout = layout();
+    if(!itemsLayout) {
+      return [];
+    }
     const letters: SectionIndexLetter[] = [];
     items.forEach((item, idx) => {
       if(isSection(item)) {
@@ -204,6 +207,9 @@ export default function ContactsList(props: {
     }
 
     const itemsLayout = layout();
+    if(!itemsLayout) {
+      return visible;
+    }
     const top = scrollTop(), bottom = top + viewportHeight();
     for(let idx = findItemAtOffset(itemsLayout, items.length, top); idx < items.length && itemsLayout.top(idx) < bottom; ++idx) {
       if(!isSection(items[idx])) {
@@ -230,7 +236,7 @@ export default function ContactsList(props: {
     });
   };
 
-  let sortTimeout: number;
+  let sortTimeout: number | undefined;
   const cancelSortTimeout = () => {
     clearTimeout(sortTimeout);
     sortTimeout = undefined;
@@ -256,7 +262,7 @@ export default function ContactsList(props: {
     }
   });
 
-  let reloadTimeout: number;
+  let reloadTimeout: number | undefined;
   listenerSetter.add(rootScope)('contacts_update', () => {
     clearTimeout(reloadTimeout);
     reloadTimeout = window.setTimeout(() => load(true), 0);
@@ -271,7 +277,7 @@ export default function ContactsList(props: {
   });
 
   const placeItem = (element: HTMLElement, top: Accessor<number>) => {
-    let lastTop: number;
+    let lastTop: number | undefined;
     createRenderEffect(() => {
       const _top = top();
       if(moves && lastTop !== undefined && lastTop !== _top) {
@@ -324,7 +330,7 @@ export default function ContactsList(props: {
   const ListItem = (itemProps: VerticalVirtualListItemProps<ContactsListItem>) => {
     const {item} = itemProps;
     if(isSection(item)) {
-      let name: HTMLDivElement;
+      let name!: HTMLDivElement;
       const section = <SectionName ref={name} class={classNames(VIRTUAL_LIST_ITEM_CLASS_NAME, styles.section)}>{item}</SectionName>;
       placeItem(name, () => itemProps.top);
       return section;

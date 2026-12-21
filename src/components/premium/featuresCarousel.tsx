@@ -47,7 +47,7 @@ export default function FeaturesCarousel(props: FeaturesCarouselProps) {
   // is selected while this slide is still off screen and on its way in: sliding
   // there too would run a second transition inside the first, tilting both
   // frames and showing the old page through the new one's empty screen.
-  let slideTo: number;
+  let slideTo: number | undefined;
 
   onMount(() => {
     selectTab = TransitionSlider({
@@ -127,7 +127,7 @@ function Slide(props: {
   if(feature.videoPosition) {
     content = <DeviceFrame feature={feature} middleware={props.middleware} near={props.near} />;
   } else if(feature.type === 'limits') {
-    content = <LimitsList limits={feature.content} managers={props.managers} />;
+    content = <LimitsList limits={feature.content ?? []} managers={props.managers} />;
   } else if(feature.type === 'upgraded-stories') {
     content = <UpgradedStoriesList features={feature.content} />;
   } else if(feature.type === 'premium-stickers') {

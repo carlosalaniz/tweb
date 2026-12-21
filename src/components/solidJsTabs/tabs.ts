@@ -1,4 +1,4 @@
-import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
+import deferredPromise from '@helpers/cancellablePromise';
 import {AccountPasskeys, AccountPassword, Authorization, ChannelParticipant, Chat, ChatAdminRights, ChatParticipant, ConnectedBot, DialogFilter, ExportedChatlistInvite, GlobalPrivacySettings, MediaArea, Passkey, WebAuthorization} from '@layer';
 import type SidebarSlider from '@components/slider';
 import type {SliderSuperTab} from '@components/slider';
@@ -34,14 +34,14 @@ import type {AppChatFull} from '@appManagers/appProfileManager';
 
 
 // Route every passcode settings entry through this check. The settings screen can change or disable the passcode without asking again.
-async function openPasscodeLockTabChecked(slider: SidebarSlider): Promise<SliderSuperTab> {
+async function openPasscodeLockTabChecked(slider: SidebarSlider): Promise<SliderSuperTab | undefined> {
   if(!appSettings.passcode?.enabled) {
     const tab = slider.createTab(AppPasscodeLockTab);
     await tab.open();
     return tab;
   }
 
-  const opened = deferredPromise<SliderSuperTab>();
+  const opened = deferredPromise<SliderSuperTab | undefined>();
   const checkTab = slider.createTab(AppPasscodeEnterPasswordTab);
   checkTab.middlewareHelper.onDestroy(() => opened.resolve(undefined));
   await checkTab.open({
@@ -92,7 +92,7 @@ export const AppPasscodeEnterPasswordTab =
 
 
 type AppPrivacyMessagesTabPayload = {
-  onSaved: (globalPrivacy: CancellablePromise<GlobalPrivacySettings.globalPrivacySettings>) => void;
+  onSaved: (globalPrivacy: Promise<GlobalPrivacySettings.globalPrivacySettings>) => void;
 };
 
 export const AppPrivacyMessagesTab =
@@ -815,7 +815,7 @@ export const AppIncludedChatsTab =
 
 type AppSharedFolderTabPayload = {
   filter: DialogFilter.dialogFilterChatlist,
-  chatlistInvite: ExportedChatlistInvite
+  chatlistInvite?: ExportedChatlistInvite
 };
 
 export const AppSharedFolderTab =
@@ -1092,9 +1092,9 @@ type AppTwoStepVerificationTabPayload = {
   plainPassword?: string
 };
 
-async function openTwoStepVerificationTabChecked(slider: SidebarSlider, state: AccountPassword): Promise<SliderSuperTab> {
+async function openTwoStepVerificationTabChecked(slider: SidebarSlider, state: AccountPassword): Promise<SliderSuperTab | undefined> {
   if(state.pFlags.has_password) {
-    const opened = deferredPromise<SliderSuperTab>();
+    const opened = deferredPromise<SliderSuperTab | undefined>();
     let passed = false;
     const checkTab = slider.createTab(AppTwoStepVerificationEnterPasswordTab);
     checkTab.middlewareHelper.onDestroy(() => {

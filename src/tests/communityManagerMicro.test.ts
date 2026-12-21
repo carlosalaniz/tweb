@@ -78,7 +78,7 @@ describe('Community conversation previews', () => {
     const manager = createPreviewManager();
     const peerId = 1 as PeerId;
     const message = {mid: 7};
-    let resolveHistory: (result: {history: number[]}) => void;
+    let resolveHistory!: (result: {history: number[]}) => void;
     manager.getHistory.mockReturnValue(new Promise((resolve) => {
       resolveHistory = resolve;
     }));

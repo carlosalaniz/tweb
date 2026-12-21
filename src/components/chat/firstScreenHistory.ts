@@ -167,8 +167,12 @@ function getMediaSize(message: Message.message) {
   }
 
   const media = message.media;
+  if(!media) {
+    return;
+  }
+
   if(media._ === 'messageMediaPhoto') {
-    let w: number, h: number;
+    let w = 0, h = 0;
     for(const size of (media.photo as Photo.photo)?.sizes || []) {
       if('w' in size && size.w && size.h && (!w || size.w * size.h > w * h)) {
         w = size.w;
@@ -176,7 +180,7 @@ function getMediaSize(message: Message.message) {
       }
     }
 
-    return w && {w, h};
+    return w ? {w, h} : undefined;
   } else if(media._ === 'messageMediaDocument') {
     const attributes = (media.document as Document.document)?.attributes || [];
     const attribute = attributes.find((attribute) => attribute._ === 'documentAttributeVideo') as DocumentAttribute.documentAttributeVideo;
@@ -216,9 +220,12 @@ export function getBubbleHeightAtLeast(message: HistoryMessage, inAlbum?: boolea
   return height + getWidgetBlockHeight(message, getWidgetHeight);
 }
 
-let measureContext: CanvasRenderingContext2D, measureFont: string;
+let measureContext: CanvasRenderingContext2D | null | undefined, measureFont: string | undefined;
 export function measureTextWidth(text: string, font: string) {
   measureContext ??= document.createElement('canvas').getContext('2d');
+  if(!measureContext) {
+    return 0;
+  }
   if(measureFont !== font) {
     measureContext.font = measureFont = font;
   }
@@ -278,7 +285,7 @@ type GetHeight = (message: HistoryMessage, inAlbum: boolean) => number;
 const getGroupedId = (message: HistoryMessage) => (message as Message.message)?.grouped_id;
 
 function getAlbumHeight(items: HistoryMessage[], getHeight: GetHeight) {
-  const sorted = (items as Message.message[]).slice().sort((a, b) => a.mid - b.mid);
+  const sorted = (items as Message.message[]).slice().sort((a, b) => (a.mid ?? 0) - (b.mid ?? 0));
   return getHeight(getAlbumBubbleMessage(sorted), true);
 }
 
@@ -336,7 +343,7 @@ export function countFirstScreen(
   const older = messages.slice(oldest + 1);
   const newer = messages.slice(0, newest).reverse();
   const fill = (side: HistoryMessage[], need: number) => fillHeight(side, Math.max(0, need + margin), getHeight);
-  const leftBy = (side: HistoryMessage[], sideFill: ReturnType<typeof fillHeight>, endsWithChat: boolean) => {
+  const leftBy = (side: HistoryMessage[], sideFill: ReturnType<typeof fillHeight>, endsWithChat?: boolean) => {
     return endsWithChat && sideFill.count === side.length ? height - messageHeight - sideFill.filled : -Infinity;
   };
 
@@ -353,7 +360,7 @@ export function keepFrom<T extends {
 }>(historyResult: T, oldestMid: number, newerThanMid?: number): T {
   const isKept = (item: unknown) => {
     const mid = typeof(item) === 'number' ? item : (item as {mid?: number}).mid;
-    return mid >= oldestMid && (newerThanMid === undefined || mid < newerThanMid);
+    return mid !== undefined && mid >= oldestMid && (newerThanMid === undefined || mid < newerThanMid);
   };
 
   return {
@@ -400,7 +407,7 @@ export function joinHistories<T extends {
   return {
     ...older,
     history: [...newer.history, ...older.history],
-    ...(older.messages && {messages: [...newer.messages, ...older.messages]}),
-    ...(older.isEnd && {isEnd: {...older.isEnd, top: atTop.isEnd.top, bottom: atBottom.isEnd.bottom, both: false}})
+    ...(older.messages && {messages: [...(newer.messages || []), ...older.messages]}),
+    ...(older.isEnd && {isEnd: {...older.isEnd, top: atTop.isEnd?.top, bottom: atBottom.isEnd?.bottom, both: false}})
   };
 }

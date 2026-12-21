@@ -6,9 +6,9 @@ export default function createVisibleWindowInterval(
   defaultDelay: number,
   onChange: (owner: Window | undefined, previous: Window | undefined) => void
 ) {
-  let owner: Window, id: number;
+  let owner: Window | undefined, id: number | undefined;
   let delay = defaultDelay;
-  let offVisibility: () => void, offWindow: () => void;
+  let offVisibility: (() => void) | undefined, offWindow: (() => void) | undefined;
 
   const update = (initial = false) => {
     const win = getAppWindow();
@@ -42,7 +42,7 @@ export default function createVisibleWindowInterval(
     stop() {
       if(!offVisibility) return;
       offVisibility();
-      offWindow();
+      offWindow?.();
       offVisibility = offWindow = undefined;
       update();
     }

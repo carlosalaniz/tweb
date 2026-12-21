@@ -73,9 +73,10 @@ export function StarGiftBackdrop(props: {
       positions: props.small ? POSITIONS_SMALL : POSITIONS,
       color: rgbIntToHex(props.backdrop.pattern_color)
     }).then((canvas) => {
-      if(!middleware()) return;
+      if(!middleware() || !canvas) return;
       if(currentEmoji !== props.patternEmoji) return
-      canvas.classList.add(styles.canvas, props.canvasClass);
+      canvas.classList.add(styles.canvas);
+      if(props.canvasClass) canvas.classList.add(props.canvasClass);
       setPatternCanvas(canvas);
     });
   }

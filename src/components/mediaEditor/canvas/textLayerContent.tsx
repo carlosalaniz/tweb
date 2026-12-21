@@ -11,18 +11,20 @@ import {modifyMutable, reconcile} from 'solid-js/store';
 
 
 export default function TextLayerContent(props: ResizableLayerProps) {
-  const {editorState, mediaState, actions} = useMediaEditorContext();
+  const {editorState, mediaState, actions} = useMediaEditorContext()!;
 
-  if(!props.layer.textInfo) return;
+  const _textInfo = props.layer.textInfo;
+  if(!_textInfo) return;
+  const textInfo = _textInfo;
 
   const onFocus = () => {
     batch(() => {
       editorState.selectedResizableLayer = props.layer.id;
-      modifyMutable(editorState.currentTextLayerInfo, reconcile(props.layer.textInfo));
+      modifyMutable(editorState.currentTextLayerInfo, reconcile(textInfo));
     });
   };
 
-  const fontInfo = () => fontInfoMap[props.layer.textInfo.font];
+  const fontInfo = () => fontInfoMap[textInfo.font];
 
   function deleteThisLayer() {
     const layers = mediaState.resizableLayers;
@@ -60,18 +62,20 @@ export default function TextLayerContent(props: ResizableLayerProps) {
       // Firefox cursor reset
       const child = contentEditable.children[0];
       const range = contentEditable.ownerDocument.createRange();
-      const sel = contentEditable.ownerDocument.defaultView.getSelection();
+      const sel = contentEditable.ownerDocument.defaultView?.getSelection();
 
       range.setStart(child, 0);
       range.collapse(true);
 
-      sel.removeAllRanges();
-      sel.addRange(range);
+      if(sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
     }
 
     // Firefox puts the cursor outside the inner divs and messes up everything
-    const selection = contentEditable.ownerDocument.defaultView.getSelection();
-    if(selection.rangeCount > 0) {
+    const selection = contentEditable.ownerDocument.defaultView?.getSelection();
+    if(selection && selection.rangeCount > 0) {
       const range = selection.getRangeAt(0);
       if(range.startContainer === contentEditable && range.startOffset === 0) {
         const innerDiv = contentEditable.children[0];
@@ -85,11 +89,11 @@ export default function TextLayerContent(props: ResizableLayerProps) {
     }
 
     container.querySelector('.media-editor__text-layer-background')?.remove();
-    const lines = getLinesRenderingInfo(contentEditable, props.layer.textInfo.alignment);
+    const lines = getLinesRenderingInfo(contentEditable, textInfo.alignment);
     const path = createTextBackgroundPath(lines);
 
-    if(props.layer.textInfo.style === 'background') updateBackgroundStyle(container, path.join(' '), props.layer.textInfo);
-    if(props.layer.textInfo.style === 'outline') updateOutlineStyle(container, contentEditable, props.layer.textInfo);
+    if(textInfo.style === 'background') updateBackgroundStyle(container, path.join(' '), textInfo);
+    if(textInfo.style === 'outline') updateOutlineStyle(container, contentEditable, textInfo);
 
     props.layer.textRenderingInfo =  {
       width: container.clientWidth,
@@ -102,13 +106,14 @@ export default function TextLayerContent(props: ResizableLayerProps) {
   function selectAll() {
     const range = contentEditable.ownerDocument.createRange();
     range.selectNodeContents(contentEditable.children[0]);
-    const selection = contentEditable.ownerDocument.defaultView.getSelection();
+    const selection = contentEditable.ownerDocument.defaultView?.getSelection();
+    if(!selection) return;
     selection.removeAllRanges();
     selection.addRange(range);
   }
 
   createEffect(() => {
-    track(() => ({...props.layer.textInfo}));
+    track(() => ({...textInfo}));
     updateBackground();
   });
 
@@ -132,7 +137,7 @@ export default function TextLayerContent(props: ResizableLayerProps) {
   createEffect(
     on(() => ({...editorState.currentTextLayerInfo}), () => {
       if(editorState.selectedResizableLayer !== props.layer.id) return;
-      modifyMutable(props.layer.textInfo, reconcile(editorState.currentTextLayerInfo));
+      modifyMutable(textInfo, reconcile(editorState.currentTextLayerInfo));
     })
   );
 
@@ -142,12 +147,12 @@ export default function TextLayerContent(props: ResizableLayerProps) {
     });
   });
 
-  let container: HTMLDivElement;
-  let contentEditable: HTMLDivElement;
+  let container!: HTMLDivElement;
+  let contentEditable!: HTMLDivElement;
 
   const color = () => {
-    if(props.layer.textInfo.style === 'normal') return props.layer.textInfo.color;
-    return getContrastColor(props.layer.textInfo.color);
+    if(textInfo.style === 'normal') return textInfo.color;
+    return getContrastColor(textInfo.color);
   };
 
   const intialContent = (() => {
@@ -161,14 +166,14 @@ export default function TextLayerContent(props: ResizableLayerProps) {
       ref={container}
       class="media-editor__text-layer"
       classList={{
-        'media-editor__text-layer--with-bg': props.layer.textInfo.style === 'background'
+        'media-editor__text-layer--with-bg': textInfo.style === 'background'
       }}
       style={{
         'color': color(),
-        'font-size': props.layer.textInfo.size + 'px',
+        'font-size': textInfo.size + 'px',
         'font-family': fontInfo().fontFamily,
         'font-weight': fontInfo().fontWeight,
-        '--align-items': flexAlignMap[props.layer.textInfo.alignment]
+        '--align-items': flexAlignMap[textInfo.alignment]
       }}
     >
       {/* * translate="no": the typed text is read back out of this element and baked into the image */}
@@ -246,7 +251,7 @@ function updateOutlineStyle(container: HTMLDivElement, contentEditable: HTMLDivE
       </div>
     `);
     // the line is text anyone could have typed or pasted: written into the markup, it would be markup
-    svg.querySelector('text').textContent = div.innerText;
+    svg.querySelector('text')!.textContent = div.innerText;
     div.prepend(svg);
   }
 

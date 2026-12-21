@@ -28,9 +28,9 @@ export async function openSubtitleAudio(source: SubtitleSource, signal: AbortSig
 
   return async(start: number, end: number, signal: AbortSignal) => {
     const pcm = new Float32Array(Math.ceil((end - start) * TINYASR_SAMPLE_RATE));
-    let position: number;
-    let resampler: Resampler16k;
-    let next: number;
+    let position = 0;
+    let resampler: Resampler16k | undefined;
+    let next = 0;
     // Timestamp each continuous run separately: gaps in the audio track are silence, not a shorter video.
     const buffers = sink.buffers(start, end);
     // Ends the read at once: a seek must not leave the old position's packets queued ahead of the new one's.

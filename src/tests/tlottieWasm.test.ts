@@ -108,7 +108,7 @@ const createWasmResponse = (name: TLottieVariantName = 'tlottie.wasm') => ({
     return this;
   },
   async arrayBuffer() {
-    return variantBytes.get(name).slice().buffer;
+    return variantBytes.get(name)!.slice().buffer;
   }
 }) as Response;
 
@@ -150,7 +150,7 @@ describe('tlottie WebAssembly', () => {
 
   beforeAll(async() => {
     const instantiate = async(name: TLottieVariantName) => {
-      const result = await WebAssembly.instantiate(variantBytes.get(name), {});
+      const result = await WebAssembly.instantiate(variantBytes.get(name)!, {});
       return result.instance.exports as TLottieTestExports;
     };
 
@@ -165,7 +165,7 @@ describe('tlottie WebAssembly', () => {
 
   for(const variant of VARIANTS) {
     test(`${variant.name} is the pinned web build without debug sections`, () => {
-      const bytes = variantBytes.get(variant.name);
+      const bytes = variantBytes.get(variant.name)!;
       expect(createHash('sha256').update(bytes).digest('hex')).toBe(variant.sha256);
       // 'simd128' only survives in target_features - the name section is stripped
       expect(Buffer.from(bytes).includes(Buffer.from('simd128'))).toBe(variant.simd);
@@ -441,7 +441,7 @@ describe('tlottie memory', () => {
     const [first] = tlottie.peaks.events;
     expect(first.value).toBeGreaterThanOrEqual(16 * MB);
     expect(first.details).toMatchObject({frameBytes: 1024 * 1024 * 4});
-    expect(first.details.awake).toBeGreaterThan(0);
+    expect(first.details!.awake).toBeGreaterThan(0);
     const recorded = tlottie.peaks.events.length;
 
     tlottie.recycle();
@@ -506,7 +506,7 @@ describe('tlottie memory', () => {
     }
 
     expect(failed).toBe(600);
-    let after: string[];
+    let after!: string[];
     expect(() => after = hashFrames(tlottie, fine.handle, fine.frameCount)).not.toThrow();
     expect(after).toEqual(before);
     let other: ReturnType<TLottieWasm['createAnimation']>;

@@ -4,6 +4,7 @@ import {Modify} from '@types';
 
 export default async function wrapStickerEmoji(options: Modify<Parameters<typeof wrapSticker>[0], {
   div: HTMLElement,
+  emoji: string,
   doc?: never
 }>) {
   const {

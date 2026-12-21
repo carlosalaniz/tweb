@@ -37,7 +37,7 @@ export default function openPdfInNewTab(options: PdfTabFileInfo & {
 
   // no way back from the tab to this one from its first moment: no page it shows can navigate the app's tab (reverse tabnabbing); nor anything of
   // this tab's own storage, which the browser copies into a tab opened this way (the passcode's key handed over for a reload, keyHandoff.ts)
-  let blank: Document;
+  let blank: Document | undefined;
   try {
     tab.opener = null;
     blank = tab.document;
@@ -73,7 +73,7 @@ export default function openPdfInNewTab(options: PdfTabFileInfo & {
 
   // the tab still shows this file: not closed, nor taken elsewhere by the reader. Till answered, its first document (about:blank) and its page at its
   // very address are its own; after, the very page answered (one loaded again has heard nothing of this one)
-  let answered: Document;
+  let answered: Document | undefined;
   const isOurs = () => {
     try {
       return !tab.closed && (answered ?

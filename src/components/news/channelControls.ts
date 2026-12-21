@@ -302,7 +302,7 @@ export default class NewsChannelControls {
     this.animateNext = true;
     // Let the menu restore focus to the old button before replacing it.
     queueMicrotask(() => this.options.onChange());
-    const detach = attachClickEvent(this.addButton.ownerDocument.defaultView, (e) => {
+    const detach = attachClickEvent(this.addButton.ownerDocument.defaultView || window, (e) => {
       if(
         this.leaving.get(peerId) === leaving && leaving.waits && this.options.getPeerId() === peerId &&
         this.addButton.contains(e.target as Node)
@@ -340,7 +340,8 @@ export default class NewsChannelControls {
   }
 
   private async isArchived(peerId: PeerId) {
-    return isArchivedDialog(await this.options.managers.appMessagesManager.getDialogOnly(peerId));
+    const dialog = await this.options.managers.appMessagesManager.getDialogOnly(peerId);
+    return !!dialog && isArchivedDialog(dialog);
   }
 
   private archive(peerId: PeerId, archived: boolean) {

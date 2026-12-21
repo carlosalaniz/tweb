@@ -30,7 +30,7 @@ export default class ConnectionStatusComponent {
   public static ANIMATION_DURATION = 250;
 
   private hadConnect = false;
-  private retryAt: number;
+  private retryAt: number | undefined;
   private connecting = false;
   private timedOut = false;
   private updating = false;
@@ -43,10 +43,10 @@ export default class ConnectionStatusComponent {
   private managers: TabManagers;
   private title: HTMLElement;
   private titleKey: LangPackKey = APP_TITLE_KEY;
-  private status: HTMLElement;
-  private unobserveTitle: () => void;
+  private status: HTMLElement | undefined;
+  private unobserveTitle: (() => void) | undefined;
   private announcement: HTMLElement;
-  private announcedKey: LangPackKey;
+  private announcedKey: LangPackKey | undefined;
   private rAF: number;
 
   /** `title` holds the app's name, which a status takes the place of while there is one */
@@ -184,7 +184,7 @@ export default class ConnectionStatusComponent {
   private fitStatus = () => {
     const status = this.status;
     if(!status) return;
-    let fontSize: string;
+    let fontSize: string | undefined;
     sequentialDom.measure(() => {
       if(status !== this.status || !status.isConnected) return;
       const style = getComputedStyle(this.title);

@@ -38,7 +38,7 @@ export default function CallButton(props: {
     props.buttonClass
   );
 
-  let button: HTMLButtonElement;
+  let button!: HTMLButtonElement;
   const element = (
     <div class={classNames(
       'call-button-container',

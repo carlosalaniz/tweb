@@ -98,7 +98,7 @@ describe('code highlighter', () => {
   });
 
   test('detects and highlights in the worker, one request after another', async() => {
-    let messageListener: (event: MessageEvent<CodeHighlighterRequest>) => void;
+    let messageListener!: (event: MessageEvent<CodeHighlighterRequest>) => void;
     const responses: CodeHighlighterMessage[] = [];
     vi.stubGlobal('self', {
       addEventListener: (type: string, listener: typeof messageListener) => {

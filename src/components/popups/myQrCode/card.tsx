@@ -4,7 +4,7 @@ import liteMode from '@helpers/liteMode';
 import {Caption, captionPlacement} from '@components/popups/myQrCode/caption';
 import {CardGeometry} from '@components/popups/myQrCode/layout';
 import createLayerStack from '@components/popups/myQrCode/layerStack';
-import renderQr, {RenderedQr} from '@components/popups/myQrCode/qr';
+import renderQr, {QrModules, RenderedQr} from '@components/popups/myQrCode/qr';
 import createQrIntro from '@components/popups/myQrCode/qrIntro';
 import styles from '@components/popups/myQrCode.module.scss';
 
@@ -20,11 +20,11 @@ export function QrCard(props: {
   introStart: Accessor<number | undefined>,
   qrRef?: (get: () => HTMLCanvasElement | undefined) => void
 }) {
-  let qrHost: HTMLDivElement;
+  let qrHost!: HTMLDivElement;
   let stack: ReturnType<typeof createLayerStack<HTMLCanvasElement>>;
   let middleware = getMiddleware();
-  let code: HTMLCanvasElement, codeUrl: string;
-  let intro: {replace: (rendered: RenderedQr, ink: string) => void, stop: () => void};
+  let code: HTMLCanvasElement | undefined, codeUrl: string | undefined;
+  let intro: {replace: (canvas: HTMLCanvasElement, modules: QrModules, ink: string) => void, stop: () => void} | undefined;
   const [first, setFirst] = createSignal<RenderedQr>();
   let firstShown = false;
 
@@ -54,7 +54,7 @@ export function QrCard(props: {
 
       code = rendered.canvas;
       codeUrl = rendered.url;
-      if(intro && rendered.modules) intro.replace(rendered, ink);
+      if(intro && rendered.modules) intro.replace(rendered.canvas, rendered.modules, ink);
       else {
         intro?.stop();
         stack.set(rendered.canvas);
@@ -80,7 +80,7 @@ export function QrCard(props: {
       stack.set(code, {instant: true});
     });
     intro = {
-      replace: (next, ink) => build.replace(next.canvas, next.modules, ink),
+      replace: (canvas, modules, ink) => build.replace(canvas, modules, ink),
       stop: () => {
         stop();
         intro = undefined;
@@ -121,18 +121,20 @@ export function QrCard(props: {
         }}
       />
       <Show when={placement()}>
-        <div
-          class={styles.caption}
-          aria-hidden="true"
-          dir={props.caption().kind === 'name' ? 'auto' : 'ltr'}
-          style={{
-            top: placement().top + 'px',
-            'font-size': placement().fontSize + 'px',
-            'line-height': placement().lineHeight + 'px'
-          }}
-        >
-          <For each={placement().lines}>{(line) => <div class={styles.captionLine}>{line}</div>}</For>
-        </div>
+        {(p) => (
+          <div
+            class={styles.caption}
+            aria-hidden="true"
+            dir={props.caption()?.kind === 'name' ? 'auto' : 'ltr'}
+            style={{
+              top: p().top + 'px',
+              'font-size': p().fontSize + 'px',
+              'line-height': p().lineHeight + 'px'
+            }}
+          >
+            <For each={p().lines}>{(line) => <div class={styles.captionLine}>{line}</div>}</For>
+          </div>
+        )}
       </Show>
     </div>
   );

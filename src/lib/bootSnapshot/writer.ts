@@ -80,20 +80,20 @@ export function isDeletedPreviewShown(row: HTMLElement) {
 
 class BootSnapshotWriter {
   private timeout: number;
-  private cancelIdle: () => void;
+  private cancelIdle: (() => void) | undefined;
   private capturing: boolean;
   private changedWhileCapturing: boolean;
   private lastCaptureStart = 0;
   private lastRecord: string;
   private lastEpoch: string;
   private pictures = new Map<string, string>();
-  private picturesUsed: Map<string, string>;
+  private picturesUsed: Map<string, string> | undefined;
   private sheetsChecked = new Map<string, boolean>();
   private classes = new Set<string>();
 
   constructor(private api: BootSnapshotApi) {
     const column = document.getElementById('column-left');
-    new MutationObserver(this.schedule).observe(column, {
+    column && new MutationObserver(this.schedule).observe(column, {
       subtree: true,
       childList: true,
       characterData: true,
@@ -140,8 +140,8 @@ class BootSnapshotWriter {
   private picture = (element: HTMLImageElement) => {
     const width = element.offsetWidth, height = element.offsetHeight;
     const key = `${element.currentSrc}|${width}x${height}`;
-    const url = this.picturesUsed.get(key) ?? this.pictures.get(key) ?? pictureToDataURL(element, width, height);
-    if(url) this.picturesUsed.set(key, url);
+    const url = this.picturesUsed?.get(key) ?? this.pictures.get(key) ?? pictureToDataURL(element, width, height);
+    if(url) this.picturesUsed?.set(key, url);
     return url;
   };
 
@@ -176,7 +176,7 @@ class BootSnapshotWriter {
     // * read before capturing: a deletion from now on, in any tab, is not undone by this write (`storeBootSnapshot`)
     const epoch = getBootSnapshotEpoch();
     const column = document.getElementById('column-left');
-    if(!this.getCapture(column)) return;
+    if(!column || !this.getCapture(column)) return;
     const accountNumber = getCurrentAccount();
     const userId = String(rootScope.myId);
     if(await DeferredIsUsingPasscode.isUsingPasscode() || !isBootSnapshotWritable(accountNumber, userId, epoch)) return;
@@ -202,8 +202,8 @@ class BootSnapshotWriter {
     const style = sanitizeStyleElement(rules
     .map((rule) => rule.selectorText.includes(':root') ? rule.cssText.replace(rule.selectorText, rule.selectorText.replace(/:root\b/g, 'html')) : rule.cssText)
     .join('\n'));
-    let maxRows = Infinity, html: string;
-    this.picturesUsed = new Map();
+    let maxRows = Infinity, html = '';
+    const picturesUsed = this.picturesUsed = new Map<string, string>();
     for(let attempt = 0; attempt < 4; ++attempt) {
       const result = serializeColumn(column, {bottom: rect.bottom, maxRows, picture: this.picture, skipRow: isDeletedPreviewShown});
       html = style + result.html;
@@ -211,7 +211,7 @@ class BootSnapshotWriter {
       maxRows = Math.max(0, Math.floor(result.rows * MAX_SIZE / html.length) - 1);
     }
 
-    this.pictures = this.picturesUsed;
+    this.pictures = picturesUsed;
     this.picturesUsed = undefined;
     if(!html || html.length > MAX_SIZE || html.length > MAX_SNAPSHOT_HTML) return;
 

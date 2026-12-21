@@ -28,7 +28,7 @@ export default function SessionTab() {
   const location = () => [authorization().region, authorization().country].filter(Boolean).join(', ');
 
   const terminate = async() => {
-    if(await tab.payload.onTerminate()) {
+    if(await tab.payload.onTerminate?.()) {
       tab.close();
     }
   };

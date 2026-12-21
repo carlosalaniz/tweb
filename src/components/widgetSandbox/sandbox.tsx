@@ -87,9 +87,9 @@ let actionLog: LoggedAction[] = [];
 const [stageWidth, setStageWidth] = createSignal<number>();
 
 let ownsLocationHash = false;
-let readyPromise: Promise<void>;
-let showPromise: Promise<void>;
-let closeOverlay: () => void;
+let readyPromise: Promise<void> | undefined;
+let showPromise: Promise<void> | undefined;
+let closeOverlay: (() => void) | undefined;
 
 export {actions};
 
@@ -118,7 +118,7 @@ const logBubbleGesture = ({action, gesture}: BubbleGesture) => {
   setActions((list) => [`bubble: ${action} (${gesture})`, ...list].slice(0, MAX_ACTIONS));
 };
 
-type Mount = {list: StoryList<SandboxStory>, stage?: HTMLDivElement, root: HTMLElement};
+type Mount = {list?: StoryList<SandboxStory>, stage?: HTMLDivElement, root: HTMLElement};
 const mounts: Mount[] = [];
 
 function scrollToWidget(id: string) {
@@ -140,18 +140,20 @@ function selectWidget(id: string) {
 
 export function openWidget(id: string) {
   selectWidget(id);
-  const listed = lastItem(mounts)?.list.visible().some((story) => story.id === id);
+  const listed = lastItem(mounts)?.list?.visible().some((story) => story.id === id);
   if(view() === 'bench' || (view() === 'all' && !listed)) setWidgetSandboxView('one');
 }
 
 const stageScroller = (mount: Mount): WidgetScroller => ({
   get container() {
-    return mount.stage;
+    return mount.stage!;
   },
   get scrollPosition() {
-    return mount.stage.scrollTop;
+    return mount.stage?.scrollTop ?? 0;
   },
-  setScrollPositionSilently: (value) => mount.stage.scrollTop = value
+  setScrollPositionSilently: (value) => {
+    if(mount.stage) mount.stage.scrollTop = value;
+  }
 });
 
 const copyText = (text: string) => {
@@ -175,10 +177,10 @@ function StageWidget(props: {story: SandboxStory, scroller: WidgetScroller}) {
         {props.story.id}
         <Show when={mockWidgetContext().canQuery}> · 🌐 a tap may send data to the bot</Show>
       </div>
-      <Show when={html() && message()} keyed>
+      <Show when={html() ? message() : undefined} keyed>
         {(current) => {
-          const mock = createMockWidget(props.story.id, html());
-          let timeElement: HTMLDivElement;
+          const mock = createMockWidget(props.story.id, html()!);
+          let timeElement: HTMLDivElement | undefined;
           return (
             <div class={styles.Bubble}>
               <Show when={current.time === 'corner'}>
@@ -187,7 +189,7 @@ function StageWidget(props: {story: SandboxStory, scroller: WidgetScroller}) {
                 </div>
               </Show>
               <WidgetBlock
-                html={html()}
+                html={html() ?? ''}
                 widgetKey={'sandbox:' + props.story.id}
                 storage={createMemoryWidgetStorage('sandbox:' + props.story.id)}
                 onBubbleGesture={logBubbleGesture}
@@ -210,21 +212,21 @@ function StageWidget(props: {story: SandboxStory, scroller: WidgetScroller}) {
 
 const BenchView = lazy(() => import('@components/widgetSandbox/benchView'));
 
-function Stage(props: {mount: Mount}) {
+function Stage(props: {mount: Mount, list: StoryList<SandboxStory>}) {
   const active = createMemo(() => stories.find((story) => story.id === activeId()));
   const empty = <div class={styles.Empty}>Nothing to show: pick a widget, or loosen the filter.</div>;
   const scroller = stageScroller(props.mount);
 
   return (
     <div class={styles.Stage} ref={(element) => props.mount.stage = element}>
-      <Show when={view() === 'bench'} fallback={<WidgetColumn list={props.mount.list} scroller={scroller} active={active} empty={empty} />}>
+      <Show when={view() === 'bench'} fallback={<WidgetColumn list={props.list} scroller={scroller} active={active} empty={empty} />}>
         <BenchView />
       </Show>
     </div>
   );
 }
 
-function WidgetColumn(props: {list: StoryList<SandboxStory>, scroller: WidgetScroller, active: () => SandboxStory, empty: JSX.Element}) {
+function WidgetColumn(props: {list: StoryList<SandboxStory>, scroller: WidgetScroller, active: () => SandboxStory | undefined, empty: JSX.Element}) {
   return (
     <>
       {/* where the chat's input would hold the focus: a widget must never take it (docs/integration.md, "Input") */}
@@ -267,7 +269,7 @@ function coverApp(container: HTMLElement, close: () => void) {
   // screens do
   const onAccountSwitched = () => close();
   rootScope.addEventListener('account_switched', onAccountSwitched);
-  const releaseAnimations = [...container.parentElement.children]
+  const releaseAnimations = [...(container.parentElement?.children ?? [])]
   .filter((element) => element !== container)
   .map((element) => animationIntersector.holdUnder(element));
   return () => {
@@ -282,7 +284,7 @@ function coverApp(container: HTMLElement, close: () => void) {
 
 function mountSandbox(onClose?: () => void) {
   const container = appendToOverlayRoot();
-  const root = container.parentElement;
+  const root = container.parentElement!;
   if(onClose) {
     container.setAttribute('role', 'dialog');
     container.setAttribute('aria-modal', 'true');
@@ -291,7 +293,7 @@ function mountSandbox(onClose?: () => void) {
 
   const stopIntercepting = interceptWidgetActions(logAction);
 
-  const mount: Mount = {list: undefined, root};
+  const mount: Mount = {root};
   mounts.push(mount);
   root.classList.add(styles.Open);
   const dispose = render(() => {
@@ -300,7 +302,7 @@ function mountSandbox(onClose?: () => void) {
     createEffect(() => storeChoice(QUERY_STORAGE_KEY, list.query()));
     return (
       <>
-        <Stage mount={mount} />
+        <Stage mount={mount} list={list} />
         <SandboxPanel
           title={TITLE}
           searchPlaceholder="Filter widgets…"

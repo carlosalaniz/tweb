@@ -1,6 +1,6 @@
 import {Timezone} from '@layer';
 
-export function findTimezone(timezones: Timezone[], id: string) {
+export function findTimezone(timezones: Timezone[], id?: string) {
   return id ? timezones?.find((timezone) => timezone.id === id) : undefined;
 }
 

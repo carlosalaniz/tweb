@@ -483,26 +483,26 @@ export interface ShowOverlayOptions extends ChatSkeletonOptions {
 }
 
 export default class ChatLoadingSkeleton {
-  private overlayEl: HTMLDivElement;
-  private overlayColumn: HTMLDivElement;
-  private overlayNodes: SurfaceNodes;
-  private overlayOptions: ShowOverlayOptions;
-  private overlayUnobserve: () => void;
-  private overlayLastKey: string;
+  private overlayEl?: HTMLDivElement;
+  private overlayColumn?: HTMLDivElement;
+  private overlayNodes?: SurfaceNodes;
+  private overlayOptions?: ShowOverlayOptions;
+  private overlayUnobserve?: () => void;
+  private overlayLastKey?: string;
   private overlayVisible = false;
   private overlayScheduled = false;
 
-  private topEl: HTMLDivElement;
-  private topNodes: SurfaceNodes;
-  private topOptions: ChatSkeletonOptions;
-  private topUnobserve: () => void;
-  private topLastKey: string;
-  private topScrollable: Scrollable;
+  private topEl?: HTMLDivElement;
+  private topNodes?: SurfaceNodes;
+  private topOptions?: ChatSkeletonOptions;
+  private topUnobserve?: () => void;
+  private topLastKey?: string;
+  private topScrollable?: Scrollable;
   private topHeight = 0;
   private topToken = 0;
   private topScheduled = false;
 
-  private busyTarget: HTMLElement;
+  private busyTarget?: HTMLElement;
 
   private gradientSource?: SkeletonGradientSource;
   private unsubscribeGradient?: () => void;
@@ -547,11 +547,14 @@ export default class ChatLoadingSkeleton {
       this.overlayEl.append(this.overlayColumn);
     }
 
+    const overlayColumn = this.overlayColumn!;
+    const overlayNodes = this.overlayNodes!;
+
     this.overlayEl.classList.toggle(styles.isBubbleless, options.bubbleless);
 
     const wasConnected = this.overlayEl.parentElement === container;
     if(!wasConnected || !this.overlayUnobserve) {
-      resetSurface(this.overlayNodes);
+      resetSurface(overlayNodes);
     }
 
     if(!wasConnected) {
@@ -573,7 +576,7 @@ export default class ChatLoadingSkeleton {
 
     this.overlayLastKey = undefined;
     if(!this.overlayUnobserve) {
-      this.overlayUnobserve = observeResize(this.overlayColumn, (entry) => {
+      this.overlayUnobserve = observeResize(overlayColumn, (entry) => {
         this.renderOverlay(entry.contentRect.width, entry.contentRect.height);
       });
     } else if(wasConnected) {
@@ -658,9 +661,10 @@ export default class ChatLoadingSkeleton {
     this.topEl.classList.toggle(styles.isBubbleless, options.bubbleless);
 
     if(!wasConnected && afterElement.parentElement === scrollable.container) {
+      const topEl = this.topEl;
       let nextScroll = prevScroll;
       withoutScrollAnchoring(scrollable.container, () => {
-        afterElement.after(this.topEl);
+        afterElement.after(topEl);
         if(adjustScroll) {
           // Shift silently without calling `onSizeChange`/`onScroll`, so pagination never re-arms itself.
           const maxScroll = Math.max(0, prevScrollSize + height - clientSize);
@@ -723,7 +727,7 @@ export default class ChatLoadingSkeleton {
         if(nextScroll !== prevScroll) {
           scrollable.setScrollPositionSilently(nextScroll);
         }
-        this.topEl.remove();
+        this.topEl?.remove();
       });
       scrollable.updateThumb(nextScroll);
     } else {
@@ -814,7 +818,7 @@ export default class ChatLoadingSkeleton {
     const attach = !!this.currentRenderer && isGradientEligible(host);
     nodes.surface.classList.toggle(styles.hasGradient, attach);
     nodes.surface.classList.toggle(styles.isDarkPattern, attach && this.currentDarkPattern);
-    return attach ? this.currentRenderer.attachMirror(nodes.gradientCanvas) : undefined;
+    return attach ? this.currentRenderer!.attachMirror(nodes.gradientCanvas) : undefined;
   }
 
   private applyGradientMirrors() {
@@ -976,6 +980,9 @@ export default class ChatLoadingSkeleton {
     topPadding: number,
     bottomPadding: number
   }) {
+    if(!this.overlayNodes || !this.overlayOptions) {
+      return;
+    }
     this.applyGradientBox(this.overlayNodes.surface, measured.gradientBox);
     this.overlayLastKey = this.renderSurface({
       nodes: this.overlayNodes,
@@ -1000,6 +1007,9 @@ export default class ChatLoadingSkeleton {
     height: number,
     gradientBox?: {left: number, top: number, width: number, height: number}
   }) {
+    if(!this.topNodes || !this.topOptions) {
+      return;
+    }
     this.applyGradientBox(this.topNodes.surface, measured.gradientBox);
     this.topLastKey = this.renderSurface({
       nodes: this.topNodes,

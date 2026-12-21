@@ -169,25 +169,22 @@ export class AccountController extends StaticUtilityClass {
   private static async compareAndWrite<T>(
     accountNumber: ActiveAccountNumber,
     clears: Clears,
-    decide: (stored: StoredAccountSessionData, attempt: number) => {
-      answer: T,
-      writes?: boolean,
-      value?: StoredAccountSessionData,
-      unwritten?: T
-    }
+    decide: (stored: StoredAccountSessionData, attempt: number) =>
+      {answer: T, writes?: false} |
+      {answer: T, writes: true, value?: StoredAccountSessionData, unwritten: T}
   ): Promise<T> {
     const key = getAccountKey(accountNumber);
     const counted = await clears;
     for(let attempt = 0; ; ++attempt) {
       const stored: StoredAccountSessionData = await sessionStorage.get(key, false);
-      const {answer, writes, value, unwritten} = decide(stored, attempt);
-      if(!writes) {
-        return answer;
+      const decision = decide(stored, attempt);
+      if(!decision.writes) {
+        return decision.answer;
       }
 
-      const written = await sessionStorage.setIfEqual(key, value, stored, counted);
+      const written = await sessionStorage.setIfEqual(key, decision.value, stored, counted);
       if(written || written === undefined) {
-        return written ? answer : unwritten;
+        return written ? decision.answer : decision.unwritten;
       }
     }
   }
@@ -327,11 +324,11 @@ export class AccountController extends StaticUtilityClass {
     }
 
     accountData['auth_key_fingerprint'] && set('auth_key_fingerprint', accountData['auth_key_fingerprint']);
-    set('user_auth', accountData['userId'] && {
+    set('user_auth', accountData.userId ? {
       date: tsNow(true),
       id: accountData.userId,
       dcID: accountData.dcId || 0
-    });
+    } : undefined);
     set('dc', accountData.dcId);
 
     await Promise.all([

@@ -32,6 +32,9 @@ export const SEND_WHEN_ONLINE_TIMESTAMP = 0x7FFFFFFE;
 export const SERVER_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/bmp', 'image/gif']);
 export const STARS_CURRENCY = 'XTR';
 export const TON_CURRENCY = 'TON';
+// tdesktop AppConfig::giftResaleNanoTonMax() / giftResaleStarsMax()
+export const STARGIFT_RESALE_DEFAULT_TON_MAX = 1_000_000_000_000_000;
+export const STARGIFT_RESALE_DEFAULT_STARS_MAX = 35_000;
 export const SEND_PAID_WITH_STARS_DELAY = 5e3;
 export const SEND_PAID_REACTION_ANONYMOUS_PEER_ID: PeerId = -1;
 export const SUGGESTED_POST_WAIT_FOR_REWARD_HOURS = 24;

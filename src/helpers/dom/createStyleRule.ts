@@ -13,7 +13,7 @@ export default function createStyleRule(parent: HTMLElement, selector: string) {
   const values: Map<string, string> = new Map();
   // * the rule the values were last given to: a sheet made anew (the `<style>` taken out of the
   // * document and put back) has another, written from the text
-  let rule: CSSStyleRule;
+  let rule: CSSStyleRule | undefined;
 
   const write = () => {
     if(style.parentElement !== parent) {

@@ -97,7 +97,7 @@ async function ticket(num: number, fields: Record<string, string | number>) {
   // detached: the lock is inherited by flock's command, so both go
   const holder = track(spawn('flock', [file, 'sleep', '600'], {stdio: 'ignore', detached: true}));
   while(!holdsLock(file)) await pause(10);
-  return {file, end: () => process.kill(-holder.pid)};
+  return {file, end: () => process.kill(-holder.pid!)};
 }
 const other = (need: number) => ({NEED: need, LABEL: 'other', CHECKOUT: 'other', SINCE: now() - 300});
 const running = (need: number, extra: Record<string, string | number> = {}) =>
@@ -141,7 +141,7 @@ function join(need: number, options: JoinOptions = {}) {
     end: () => {
       run.kill();
       try {
-        process.kill(-holder.pid);
+        if(holder.pid) process.kill(-holder.pid);
       } catch{}
     }
   };
@@ -224,7 +224,7 @@ describe.skipIf(!canRun)('test queue', () => {
     clearInterval(machine.timer);
     for(const child of processes) {
       try {
-        process.kill(-child.pid, 'SIGKILL');
+        if(child.pid) process.kill(-child.pid, 'SIGKILL');
       } catch{}
       try {
         child.kill('SIGKILL');

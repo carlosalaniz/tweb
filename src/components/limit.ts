@@ -20,7 +20,7 @@ export default class LimitLine {
   protected left: HTMLElement;
   protected right: HTMLElement;
   protected hint: HTMLElement;
-  protected hintNoStartEnd: boolean;
+  protected hintNoStartEnd?: boolean;
   protected lastProgress: number;
 
   constructor(options: {
@@ -37,7 +37,7 @@ export default class LimitLine {
     slider?: (progress: number) => void
     sliderValue?: number
   }) {
-    let container: HTMLElement;
+    let container: HTMLElement | undefined;
     let hint: HTMLElement;
 
     if(options.hint) {
@@ -133,7 +133,8 @@ export default class LimitLine {
     if(this.hint) {
       this.hint.classList.remove('is-locked');
       if(hintContent) {
-        this.hint.replaceChildren(this.hint.firstElementChild, hintContent);
+        const icon = this.hint.firstElementChild;
+        this.hint.replaceChildren(...(icon ? [icon, hintContent] : [hintContent]));
       }
     }
 

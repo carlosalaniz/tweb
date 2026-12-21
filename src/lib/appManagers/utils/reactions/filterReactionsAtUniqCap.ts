@@ -5,11 +5,11 @@ import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
 export const DEFAULT_REACTIONS_UNIQ_MAX = 11;
 
 export function resolveReactionsUniqMax(chatLimit?: number, configMax?: number): number {
-  if(chatLimit > 0) {
+  if(chatLimit && chatLimit > 0) {
     return chatLimit;
   }
 
-  return configMax > 0 ? configMax : DEFAULT_REACTIONS_UNIQ_MAX;
+  return configMax && configMax > 0 ? configMax : DEFAULT_REACTIONS_UNIQ_MAX;
 }
 
 /** `reactionPaid` (the star counter) is not a normal distinct reaction, so it is excluded (Android's `chosenCount`) */
@@ -50,6 +50,6 @@ export default function filterReactionsAtUniqCap(
       return true;
     }
 
-    return messageResults.some((reactionCount) => reactionsEqual(reactionCount.reaction, reaction));
+    return !!messageResults?.some((reactionCount) => reactionsEqual(reactionCount.reaction, reaction));
   });
 }

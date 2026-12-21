@@ -31,7 +31,7 @@ export type MediaEditorFinalResultPayload = {
 };
 
 export type MediaEditorFinalResult = {
-  preview: Blob;
+  preview?: Blob;
   getResult: () => MediaEditorFinalResultPayload | Promise<MediaEditorFinalResultPayload>;
   cancel?: () => void;
   isVideo: boolean;
@@ -48,6 +48,7 @@ const log = logger('MediaEditor.createFinalResult');
 
 export async function createFinalResult(): Promise<MediaEditorFinalResult> {
   const context = useMediaEditorContext();
+  if(!context) throw new Error('MediaEditorContext is not available');
   const {editorState, mediaState, mediaSrc, mediaType, canImageResultInGIF} = context;
   const {resizableLayers, adjustments} = mediaState;
 
@@ -61,23 +62,38 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
 
   const videoType = mediaType === 'video' ? 'video' : hasAnimatedStickers ? 'gif' : undefined;
 
+  const imageCanvas = document.createElement('canvas');
+  const gl = imageCanvas.getContext('webgl', {
+    preserveDrawingBuffer: true
+  });
+  if(!gl) throw new Error('Failed to get WebGL context');
+
+  const payload = await initWebGL({gl, mediaSrc, mediaType, videoTime: mediaState.videoCropStart, waitToSeek: false});
+  if(!payload) {
+    cleanupWebGl(gl);
+    throw new Error('Failed to initialize WebGL');
+  }
+
+  const sourceWidth = editorState.renderingPayload?.media.width || payload.media.width;
+  const sourceRatio = editorState.mediaRatio || (payload.media.width / payload.media.height);
+
   const [, maxHeight] = getResultSize({
-    imageWidth: editorState.renderingPayload?.media.width,
+    imageWidth: sourceWidth,
     newRatio: mediaState.currentImageRatio,
     scale: mediaState.scale,
     videoType,
-    imageRatio: editorState.mediaRatio,
+    imageRatio: sourceRatio,
     cropOffset: cropOffset()
   });
 
   const maxQuality = snapToAvailableQuality(maxHeight);
 
   let [scaledWidth, scaledHeight] = getResultSize({
-    imageWidth: editorState.renderingPayload?.media.width,
+    imageWidth: sourceWidth,
     newRatio: mediaState.currentImageRatio,
     scale: mediaState.scale,
     videoType,
-    imageRatio: editorState.mediaRatio,
+    imageRatio: sourceRatio,
     cropOffset: cropOffset(),
     quality: willResultInVideo ? Math.min(maxQuality, mediaState.videoQuality) : undefined
   });
@@ -104,21 +120,18 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
     }
   }
 
-  const imageCanvas = document.createElement('canvas');
   imageCanvas.width = scaledWidth;
   imageCanvas.height = scaledHeight;
-
-  const gl = imageCanvas.getContext('webgl', {
-    preserveDrawingBuffer: true
-  });
-
-  const payload = await initWebGL({gl, mediaSrc, mediaType, videoTime: mediaState.videoCropStart, waitToSeek: false});
 
   if(mediaType === 'video' && !context.hasModifications()) {
     const originalBlob = await context.getMediaBlob();
     if(!originalBlob) throw new Error('Failed to get original media blob');
 
     const videoEl = payload.media.video;
+    if(!videoEl) {
+      cleanupWebGl(gl);
+      throw new Error('Failed to load video element');
+    }
     const poster = await createPosterFromMedia(videoEl);
     const hasSound = await detectVideoHasSound(videoEl);
 
@@ -179,6 +192,10 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
   resultCanvas.width = scaledWidth;
   resultCanvas.height = scaledHeight;
   const ctx = resultCanvas.getContext('2d', {willReadFrequently: true});
+  if(!ctx) {
+    cleanupWebGl(gl);
+    throw new Error('Failed to get 2D canvas context');
+  }
 
   const renderPromise = (() => {
     if(mediaType === 'video')
@@ -217,7 +234,17 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
     });
   })();
 
-  const renderResult = await renderPromise;
+  let renderResult: Awaited<typeof renderPromise>;
+  try {
+    renderResult = await renderPromise;
+  } catch(err) {
+    cleanupWebGl(gl);
+    throw err;
+  }
+  if(!renderResult) {
+    cleanupWebGl(gl);
+    throw new Error('Failed to render media');
+  }
 
   const animatedPreview = renderResult.preview ? await spawnAnimatedPreview({
     context,

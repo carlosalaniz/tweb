@@ -15,7 +15,7 @@ export type MessageScope = Pick<Message.message, '_' | 'mid' | 'date' | 'fromId'
 type ScopeReplyHeader = Pick<MessageReplyHeader.messageReplyHeader, '_' | 'pFlags' | 'reply_to_msg_id' | 'reply_to_top_id'>;
 // Persist only the reply identifiers needed to match a thread so the scope record never stores quoted text or media.
 
-function getScopeReplyTo(replyTo: MessageReplyHeader): ScopeReplyHeader {
+function getScopeReplyTo(replyTo?: MessageReplyHeader): ScopeReplyHeader | undefined {
   if(replyTo?._ !== 'messageReplyHeader') return;
   const scoped: ScopeReplyHeader = {_: 'messageReplyHeader', pFlags: replyTo.pFlags.forum_topic ? {forum_topic: true} : {}};
   if(replyTo.reply_to_msg_id !== undefined) scoped.reply_to_msg_id = replyTo.reply_to_msg_id;
@@ -51,8 +51,11 @@ export function isInMessageScope(message: Message.message | Message.messageServi
   }
 
   if(filter.fromId !== undefined && message.fromId !== filter.fromId) return false;
-  if(filter.topics && !filter.topics.includes(getMessageThreadId(message as Message.message, filter.isBotforum ? {isBotforum: true} : {isForum: true}))) {
-    return false;
+  if(filter.topics) {
+    const threadId = getMessageThreadId(message as Message.message, filter.isBotforum ? {isBotforum: true} : {isForum: true});
+    if(threadId === undefined || !filter.topics.includes(threadId)) {
+      return false;
+    }
   }
 
   return (filter.minDate === undefined || message.date >= filter.minDate) &&
@@ -99,8 +102,12 @@ export default class MessageDeletions {
   }
 
   public isMessageCutOff(peerId: PeerId, mid: number) {
-    return (this.deletedLegacyMids.has(mid) && !this.isChannel(peerId)) ||
-      getServerMessageId(mid) <= (this.clearedUpTo.get(peerId) ?? 0);
+    if(this.deletedLegacyMids.has(mid) && !this.isChannel(peerId)) {
+      return true;
+    }
+
+    const serverMid = getServerMessageId(mid);
+    return serverMid !== undefined && serverMid <= (this.clearedUpTo.get(peerId) ?? 0);
   }
 
   public isClearedSince(peerId: PeerId, mid: number, since: number, scope?: MessageScope) {

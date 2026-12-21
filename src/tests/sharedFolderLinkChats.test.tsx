@@ -105,7 +105,7 @@ describe('a shared folder\'s link, its chats saved', () => {
     stubBrowserGlobals();
     const {default: SharedFolder} = await import('@components/sidebarLeft/tabs/sharedFolder');
     dispose = render(() => <SharedFolder />, document.createElement('div'));
-    (mocks.tab.header as HTMLElement).querySelector<HTMLElement>('.btn-confirm').click();
+    (mocks.tab.header as HTMLElement).querySelector<HTMLElement>('.btn-confirm')!.click();
 
     expect(editExportedInvite).toHaveBeenCalledWith(FILTER_ID, URL, CHANNEL_PEER_IDS);
   });

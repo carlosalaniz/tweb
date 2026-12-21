@@ -18,7 +18,7 @@ export type FakeAppWindowObserver = {
  */
 export default function fakeAppWindowObservers() {
   const observers: FakeAppWindowObserver[] = [];
-  const create = (callback: FakeAppWindowObserver['callback'], options?: IntersectionObserverInit) => {
+  const create = (callback: FakeAppWindowObserver['callback'], options: IntersectionObserverInit = {}) => {
     const fake: FakeAppWindowObserver = {callback, options, observed: new Set(), disconnected: false};
     observers.push(fake);
     return {

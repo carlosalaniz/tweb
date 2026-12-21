@@ -40,7 +40,7 @@ const HEADER_GAP = 8;
 type PageDefinition = Pick<BotProfileWidget, 'payload'> & {canQuery: boolean, backgroundQuery: boolean};
 
 // a new page is a new widget or new rights; a change of its data is handed to the running one
-function sameDefinition(a: PageDefinition, b: PageDefinition) {
+function sameDefinition(a: PageDefinition | undefined, b: PageDefinition | undefined) {
   if(a === b) return true;
   if(!a || !b || a.canQuery !== b.canQuery || a.backgroundQuery !== b.backgroundQuery) return false;
   return compareUint8Arrays(a.payload, b.payload);
@@ -67,7 +67,7 @@ export default function BotProfileWidgetPage(props: {
   const peerId = botId.toPeerId(false);
   // the full user comes from a store that changes it in place: its fields are read to follow it
   const widget = () => props.userFull().bot_profile_widget;
-  const definition = createMemo((): PageDefinition => {
+  const definition = createMemo((): PageDefinition | undefined => {
     const current = widget();
     return current && {
       payload: current.payload,
@@ -88,11 +88,11 @@ export default function BotProfileWidgetPage(props: {
   const [columnShown, setColumnShown] = createSignal(true);
   const [windowIdle, setWindowIdle] = createSignal(idleController.isIdle);
   const inView = () => intersecting() && columnShown() && !windowIdle();
-  let page: HTMLDivElement, frame: HTMLDivElement, chrome: HTMLDivElement, actionBar: HTMLDivElement;
-  let host: WidgetHost;
+  let page!: HTMLDivElement, frame!: HTMLDivElement, chrome!: HTMLDivElement, actionBar: HTMLDivElement | undefined;
+  let host: WidgetHost | undefined;
   const getPageTheme = () => getWidgetTheme(page, themeController.isNight() ? 'dark' : 'light');
 
-  const action = createMemo((): PageAction => {
+  const action = createMemo((): PageAction | undefined => {
     if(props.userFull().pFlags.blocked) return 'restart';
     if(!definition()?.canQuery) return 'start';
     if(props.user().pFlags.bot_has_main_app) return 'openApp';
@@ -121,7 +121,7 @@ export default function BotProfileWidgetPage(props: {
 
   createEffect(on([definition, laidOut, parked], ([current, laidOut, parked]) => {
     if(!current || !laidOut || parked) return;
-    let destroyed = false, created: WidgetHost;
+    let destroyed = false, created: WidgetHost | undefined;
     live.visible = untrack(inView);
     onCleanup(registerLiveWidget(live));
     setFailed(false);
@@ -236,7 +236,7 @@ export default function BotProfileWidgetPage(props: {
   });
 
   // one Start at a time: without the a11y layer the button is no <button> a pending click could disable
-  let starting: Promise<void>;
+  let starting: Promise<void> | undefined;
   const onAction = () => {
     const kind = action();
     if(kind === 'openApp') {

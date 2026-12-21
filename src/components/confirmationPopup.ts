@@ -5,8 +5,8 @@ import showPeerPopup, {PopupPeerButton, PopupPeerCheckboxOptions, PopupPeerHandl
 export type ConfirmationPopupRejectReason = 'canceled' | 'closed';
 
 export type PopupConfirmationOptions = PopupPeerOptions & {
-  button: PopupPeerOptions['buttons'][0],
-  checkbox?: PopupPeerOptions['checkboxes'][0],
+  button: PopupPeerButton,
+  checkbox?: PopupPeerCheckboxOptions,
   inputField?: PopupPeerOptions['inputField'],
   rejectWithReason?: boolean,
   className?: string;
@@ -22,10 +22,10 @@ export default function confirmationPopup<T extends PopupConfirmationOptions>(
     const ownCallback = button.callback;
     button.callback = (e, set) => {
       const settle = () => {
-        if(checkbox || !set) {
+        if(checkbox || !set || !options.checkboxes) {
           resolve(set ? !!set.size : undefined);
         } else {
-          resolve(options.checkboxes.map((checkbox) => set.has(checkbox.text)));
+          resolve(options.checkboxes.map((checkbox) => checkbox.text ? set.has(checkbox.text) : !!checkbox.checkboxField?.checked));
         }
       };
 
@@ -52,7 +52,7 @@ export default function confirmationPopup<T extends PopupConfirmationOptions>(
       buttons.push(customCancelButton);
     }
     addCancelButton(buttons);
-    const cancelButton = buttons.find((button) => button.isCancel);
+    const cancelButton = buttons.find((button) => button.isCancel)!;
     const cancelCallback = cancelButton.callback;
     cancelButton.callback = (event, checkboxes) => {
       cancelCallback?.(event, checkboxes);

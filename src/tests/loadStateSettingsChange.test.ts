@@ -19,7 +19,7 @@ test('settings with nothing to fill in or move are not written', async() => {
 
 test('a setting the settings read lack is the one written, where it is still missing', async() => {
   const read = structuredClone(SETTINGS_INIT);
-  delete read.stickers.loop;
+  delete (read.stickers as Partial<typeof read.stickers>).loop;
   common.settings = structuredClone(read);
 
   const loaded = await load();

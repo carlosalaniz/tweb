@@ -3,7 +3,7 @@ import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import type {MessageEntity} from '@layer';
 
 const pre = (entities: ReturnType<typeof parseMarkdown>[1]) =>
-  entities.find((e) => e._ === 'messageEntityPre');
+  entities.find((e) => e._ === 'messageEntityPre')!;
 
 const bold = (offset: number, length: number): MessageEntity => ({_: 'messageEntityBold', offset, length});
 const italic = (offset: number, length: number): MessageEntity => ({_: 'messageEntityItalic', offset, length});
@@ -12,7 +12,7 @@ const formatted = (text: string, entities: MessageEntity[]) => {
   const [newText, newEntities] = parseMarkdown(text, entities);
   return {
     text: newText,
-    parts: newEntities.map((entity) => [entity._, newText.slice(entity.offset, entity.offset + entity.length), entity.length])
+    parts: newEntities.map((entity) => [entity._, newText.slice(entity.offset, entity.offset! + entity.length!), entity.length])
   };
 };
 
@@ -22,7 +22,7 @@ const parsed = (text: string) => {
     text: newText,
     parts: entities.map((entity) => [
       entity._,
-      newText.slice(entity.offset, entity.offset + entity.length),
+      newText.slice(entity.offset, entity.offset! + entity.length!),
       ...('url' in entity ? [entity.url] : []),
       ...('language' in entity ? [entity.language] : [])
     ])
@@ -88,7 +88,7 @@ describe('parseMarkdown ``` code block language detection', () => {
     const [text, out] = parseMarkdown(value, entities, true);
     expect(text).toBe(value);
     for(const e of out) {
-      expect(text.slice(e.offset, e.offset + e.length)).toBe(e.offset === value.indexOf('```') ? '```' : '{x}');
+      expect(text.slice(e.offset, e.offset! + e.length!)).toBe(e.offset === value.indexOf('```') ? '```' : '{x}');
     }
   });
 });

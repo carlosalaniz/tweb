@@ -16,7 +16,7 @@ import timeout from '@lib/serviceWorker/timeout';
 
 const ctx = self as any as ServiceWorkerGlobalScope;
 
-const deferredPromises: Map<MessagePort, {[taskId: string]: CancellablePromise<MyUploadFile>}> = new Map();
+const deferredPromises: Map<MessagePort | undefined, {[taskId: string]: CancellablePromise<MyUploadFile>}> = new Map();
 const cacheStorage = new CacheStorageController('cachedStreamChunks');
 const USE_CACHE = true;
 const TEST_SLOW = false;
@@ -40,6 +40,7 @@ setInterval(() => {
 
 type StreamRange = [number, number];
 type StreamId = `${ActiveAccountNumber}-${DocId}`;
+type StreamInfo = DownloadOptions & {accountNumber: ActiveAccountNumber};
 
 // The mime type comes from the request URL, so it is attacker-controlled: echoing it would serve file bytes as markup from the app origin, where script reads the auth keys. Only streamable media is served; anything else is an opaque download.
 const STREAMABLE_MIME_TYPE = /^(?:video|audio|image)\/[\w.+-]+$/;
@@ -59,13 +60,13 @@ class Stream {
   private shouldPatchMp4: boolean | number;
   private inUse: number;
 
-  constructor(private info: DownloadOptions) {
+  constructor(private info: StreamInfo) {
     this.id = Stream.getId(info);
     streams.set(this.id, this);
     this.inUse = 0;
 
     // ! a very large video in 512 KB chunks does not start in mobile Safari
-    this.limitPart = info.size > (75 * 1024 * 1024) ? STREAM_CHUNK_UPPER_LIMIT : STREAM_CHUNK_MIDDLE_LIMIT;
+    this.limitPart = (info.size ?? 0) > (75 * 1024 * 1024) ? STREAM_CHUNK_UPPER_LIMIT : STREAM_CHUNK_MIDDLE_LIMIT;
     this.destroyDebounced = debounce(this.destroy, 150000, false, true);
   }
 
@@ -190,9 +191,10 @@ class Stream {
   }
 
   private preloadChunks(from: number, size: number) {
+    const fileSize = this.info.size;
     if(!from) {
-      if(this.info.size) {
-        this.preloadChunk(alignOffset(this.info.size - 1, this.limitPart));
+      if(fileSize) {
+        this.preloadChunk(alignOffset(fileSize - 1, this.limitPart));
       }
       return;
     }
@@ -200,8 +202,8 @@ class Stream {
     // Align the preload start to the chunk grid because MTProto requires aligned file offsets.
     let offset = alignOffset(from, this.limitPart);
     let end = offset + size;
-    if(end > this.info.size) {
-      end = this.info.size;
+    if(fileSize !== undefined && end > fileSize) {
+      end = fileSize;
     }
 
     for(; offset < end; offset += this.limitPart) {
@@ -225,21 +227,21 @@ class Stream {
     const alignedOffset = alignOffset(offset, limit);
 
     if(!end) {
-      end = Math.min(offset + limit, this.info.size - 1);
+      end = this.info.size !== undefined ? Math.min(offset + limit, this.info.size - 1) : offset + limit;
     }
 
-    let overflow: number;
+    let overflow = 0;
     if(offset !== alignedOffset || end !== (alignedOffset + limit)) {
       overflow = end - alignedOffset - limit + 1;
     }
 
     const parts = Promise.all([
       this.requestFilePart(alignedOffset, limit, false, preload),
-      overflow > 0 && this.requestFilePart(alignedOffset + limit, limit, false, preload)
+      overflow > 0 ? this.requestFilePart(alignedOffset + limit, limit, false, preload) : undefined
     ]);
 
     return parts.then((parts) => {
-      let ab = bufferConcats(...parts.filter(Boolean));
+      let ab = bufferConcats(...parts.filter((part): part is Uint8Array => !!part));
 
       if(offset !== alignedOffset || end !== (alignedOffset + limit)) {
         const sliceStart = offset - alignedOffset;
@@ -279,15 +281,15 @@ class Stream {
     this.shouldPatchMp4 = true;
   }
 
-  public static get(info: DownloadOptions) {
+  public static get(info: StreamInfo) {
     return streams.get(this.getId(info)) ?? new Stream(info);
   }
 
-  public static getExisting(info: DownloadOptions) {
+  public static getExisting(info: StreamInfo) {
     return streams.get(this.getId(info));
   }
 
-  private static getId(info: DownloadOptions): StreamId {
+  private static getId(info: StreamInfo): StreamId {
     return `${info.accountNumber}-${this.getDocId(info)}`;
   }
 
@@ -320,9 +322,16 @@ export default function onStreamFetch(event: FetchEvent, params: string, search:
     const info = parseInfo(params);
 
     const client = await ctx.clients.get(event.clientId);
-    if(client?.type === 'window') info.accountNumber = await getClientAccount(client);
+    const accountNumber = client?.type === 'window' ?
+      await getClientAccount(client) :
+      info.accountNumber;
+    if(!accountNumber) {
+      return new Response('', {status: 400, statusText: 'Bad Request'});
+    }
 
-    const stream = Stream.get(info);
+    const streamInfo: StreamInfo = {...info, accountNumber};
+
+    const stream = Stream.get(streamInfo);
 
     if(search === '_crbug1250841') {
       stream.patchChromiumMp4();
@@ -342,13 +351,13 @@ export function toggleStreamInUse({url, inUse, accountNumber}: {url: string, inU
   const needle = 'stream/';
   const index = url.indexOf(needle);
   const info = parseInfo(url.slice(index + needle.length));
-  info.accountNumber = accountNumber;
+  const streamInfo: StreamInfo = {...info, accountNumber};
   // create a stream only when marking it in use: releasing a destroyed one (the idle debounce) must not resurrect a zombie
-  const stream = inUse ? Stream.get(info) : Stream.getExisting(info);
+  const stream = inUse ? Stream.get(streamInfo) : Stream.getExisting(streamInfo);
   stream?.toggleInUse(inUse);
 }
 
-function responseForSafariFirstRange(range: StreamRange, mimeType: string, size: number): Response {
+function responseForSafariFirstRange(range: StreamRange, mimeType?: string, size?: number): Response | null {
   if(range[0] === 0 && range[1] === 1) {
     return new Response(new Uint8Array(2).buffer, {
       status: 206,
@@ -370,7 +379,7 @@ const STREAM_CHUNK_UPPER_LIMIT = 1024 * 1024;
 // MTProto's upload.getFile requires `limit` to be a multiple of 4 KB and to divide 1 MB
 const SMALLEST_CHUNK_LIMIT = 4 * 1024;
 
-export function parseRange(header: string): StreamRange {
+export function parseRange(header?: string | null): StreamRange {
   if(!header) return [0, 0];
   const [, chunks] = header.split('=');
   const ranges = chunks.split(', ');

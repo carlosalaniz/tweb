@@ -187,9 +187,10 @@ describe('InputFieldAnimated', () => {
   test('disconnects the real editor observer on destroy', () => {
     const inputField = mountInputField();
     const observer = findResizeObserver(inputField.input);
+    expect(observer).toBeDefined();
 
     inputField.destroy();
 
-    expect(observer.unobserve).toHaveBeenCalledWith(inputField.input);
+    expect(observer!.unobserve).toHaveBeenCalledWith(inputField.input);
   });
 });

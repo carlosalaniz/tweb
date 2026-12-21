@@ -54,7 +54,7 @@ describe('createButtonMenuVisibility', () => {
 
   it('ignores a check that a newer one has already replaced', async() => {
     const element = document.createElement('div');
-    let resolveFirst: (value: boolean) => void;
+    let resolveFirst!: (value: boolean) => void;
     let isFirst = true;
     const update = createButtonMenuVisibility(element, [button(() => {
       if(!isFirst) {

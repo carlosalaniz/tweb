@@ -35,12 +35,12 @@ describe('A refused paid message', () => {
     const balance = makeStarsBalance();
     const dispatchEvent = vi.fn();
     const handler = new RepayRequestHandler({rootScope: {dispatchEvent} as any, apiUpdatesManager: balance.updates});
-    const refuse = (error: ApiError, reservationId = RESERVATION) => handler.tryRegisterRequest({
+    const refuse = (error: ApiError, reservationId: string | null = RESERVATION) => handler.tryRegisterRequest({
       error,
       messageCount: 1,
       repayCallback: vi.fn(),
       paidStars: STARS,
-      reservationId
+      reservationId: reservationId ?? undefined
     });
 
     return {...balance, refuse, repayAsks: () => dispatchedEvents(dispatchEvent, 'insufficent_stars_for_message')};
@@ -196,7 +196,7 @@ describe('Stars held back for an undoable paid send', () => {
       {balance: 80, fulfilledReservedStars: {r1: 10}, ton: false},
       {balance: 80, fulfilledReservedStars: undefined, ton: false}
     ]);
-    expect(h.payments.getCachedStarsStatus().balance).toEqual(starsStatus(80).balance);
+    expect(h.payments.getCachedStarsStatus()!.balance).toEqual(starsStatus(80).balance);
     expect((await older).balance).toEqual(starsStatus(80).balance);
   });
 
@@ -231,7 +231,7 @@ describe('Stars held back for an undoable paid send', () => {
       }
 
       expect(h.balanceEvents()).toEqual([{balance: 90, fulfilledReservedStars: {r1: 10}, ton: false}]);
-      expect(h.payments.getCachedStarsStatus().balance).toEqual(starsStatus(90).balance);
+      expect(h.payments.getCachedStarsStatus()!.balance).toEqual(starsStatus(90).balance);
       expect((await older).balance).toEqual(starsStatus(90).balance);
     });
   }
@@ -344,13 +344,17 @@ describe('Stars held back in one tab of the account', () => {
   function makeRepay() {
     const repay = new RepayRequestHandler({rootScope: {dispatchEvent: vi.fn()} as any, apiUpdatesManager: {releaseReservedStars: vi.fn()} as any});
     const repayCallback = vi.fn();
-    const register = (messageCount: number) => repay.tryRegisterRequest({
-      error: {code: 403, type: 'ALLOW_PAYMENT_REQUIRED_100', invokeApiArgs: ['messages.sendMessage', {}]} as any,
-      messageCount,
-      repayCallback,
-      paidStars: 100 * messageCount,
-      reservationId: undefined
-    });
+    const register = (messageCount: number) => {
+      const request = repay.tryRegisterRequest({
+        error: {code: 403, type: 'ALLOW_PAYMENT_REQUIRED_100', invokeApiArgs: ['messages.sendMessage', {}]} as any,
+        messageCount,
+        repayCallback,
+        paidStars: 100 * messageCount,
+        reservationId: undefined
+      });
+      if(!request) throw new Error('expected repay request');
+      return request;
+    };
     return {repay, repayCallback, register};
   }
 

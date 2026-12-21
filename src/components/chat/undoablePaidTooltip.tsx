@@ -74,7 +74,10 @@ export default function showUndoablePaidTooltip(props: {
     const circumference = radius * 2 * Math.PI;
 
     const countdown = new AnimatedCounter({reverse: false});
-    createEffect(() => countdown.setCount(secondsLeft()));
+    createEffect(() => {
+      const value = secondsLeft();
+      if(value !== undefined) countdown.setCount(value);
+    });
 
     const {hide} = showChatToast({
       animation: 'fade',

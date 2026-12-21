@@ -16,12 +16,12 @@ const LottieAnimation: Component<{
 }> = (inProps) => {
   const props = mergeProps({size: 100}, inProps);
 
-  let animationPromise: Promise<LottiePlayer>;
+  let animationPromise: Promise<LottiePlayer> | undefined;
 
   const div = (
     <div
       classList={{
-        [props.class]: !!props.class
+        [props.class || '']: !!props.class
       }}
       style={{
         '--size': props.size + 'px'
@@ -51,10 +51,14 @@ const LottieAnimation: Component<{
       group: 'none',
       ...props.lottieOptions
     };
-    animationPromise = props.animationData ?
+    const promise = props.animationData ?
       props.animationData.then((load) => load(params)) :
-      props.lottieLoader.loadAnimationAsAsset(params, props.name);
-    props.onPromise?.(animationPromise);
+      props.name ?
+        props.lottieLoader.loadAnimationAsAsset(params, props.name) :
+        undefined;
+    if(!promise) return;
+    animationPromise = promise;
+    props.onPromise?.(promise);
   }
 
   createRenderEffect(loadAnimation);

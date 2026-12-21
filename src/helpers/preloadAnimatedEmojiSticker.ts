@@ -18,7 +18,7 @@ export default function preloadAnimatedEmojiSticker(emoji: string, width?: numbe
       const toneIndex = getEmojiToneIndex(emoji);
       const middlewareHelper = getMiddleware();
       const animation = await lottieLoader.loadAnimationWorker({
-        container: undefined,
+        container: document.createElement('div'),
         animationData: blob,
         width: width ?? mediaSize.width,
         height: height ?? mediaSize.height,

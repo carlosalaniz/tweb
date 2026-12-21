@@ -74,8 +74,8 @@ vi.mock('@lib/calls/groupCallInstance', () => {
     }
 
     public managers: any;
-    public accountNumber: number;
-    public myId: PeerId;
+    public accountNumber?: number;
+    public myId?: PeerId;
 
     public get participants() {
       return this.managers.appGroupCallsManager.getCachedParticipants(this.id);
@@ -535,12 +535,12 @@ describe('GroupCallsController conference transactions', () => {
   it('stops an abandoned start\'s capture at once, and rolls the rest back when the start comes to its next step', async() => {
     const {appGroupCallsManager, controller} = makeController();
     const streamManager = {inputError: undefined as Error | undefined, stop: vi.fn()};
-    let initDone: () => void;
+    let initDone!: () => void;
     const worker = {
       init: vi.fn(() => new Promise<void>((resolve) => initDone = resolve)),
       terminate: vi.fn(async() => {})
     };
-    let negotiated: () => void;
+    let negotiated!: () => void;
     callMocks.createMainStreamManager.mockResolvedValue(streamManager);
     callMocks.joinAccepted = true;
     callMocks.acceptedCallInput = INPUT;
@@ -588,7 +588,7 @@ describe('GroupCallsController conference transactions', () => {
       createZeroBlock: vi.fn(async() => new Uint8Array([1])),
       terminate: vi.fn(async() => {})
     };
-    let cryptoDone: () => void;
+    let cryptoDone!: () => void;
     vi.spyOn(controller as any, 'createConferenceCrypto').mockImplementation(() => new Promise((resolve) => {
       cryptoDone = () => resolve({publicKey: new Uint8Array(32), selfParticipant: {}, worker});
     }));
@@ -1287,7 +1287,7 @@ describe('GroupCallsController conference transactions', () => {
         if(instance.conferenceRejoinMedia) order.push('closed');
         instance.conferenceRejoinMedia = undefined;
       });
-      controller.addEventListener('instance', (published: any, isRecovery: boolean) => {
+      controller.addEventListener('instance', (published: any, isRecovery?: boolean) => {
         order.push(published === instance ? 'same' : `published${isRecovery ? ' as recovery' : ''}`);
       });
 

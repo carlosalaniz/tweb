@@ -337,7 +337,7 @@ describe('Tiptap chat input editor: Math', () => {
 
     const inlineMath = input.querySelector<HTMLElement>('[data-inline-math]')!;
     const blockMath = input.querySelector<HTMLElement>('[data-block-math]')!;
-    let inlinePosition: number;
+    let inlinePosition!: number;
     tiptap.state.doc.descendants((node, position) => {
       if(node.type.name === 'inlineMath') inlinePosition = position;
     });

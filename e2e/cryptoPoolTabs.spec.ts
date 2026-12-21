@@ -36,7 +36,7 @@ test('the crypto pool goes on answering after the tab it grew with is closed, an
     await expect.poll(members, {timeout: 20_000}).toBe(1);
     await inWorker('cryptoMessagePort.onBusy()');
     await expect.poll(members, {timeout: 20_000}).toBe(2);
-    const grown = (await cryptoWorkers()).find((target) => target.url.startsWith('blob:')).targetId;
+    const grown = (await cryptoWorkers()).find((target) => target.url.startsWith('blob:'))!.targetId;
 
     const later = await context.newPage();
     await openClient(later, '/');
@@ -50,7 +50,7 @@ test('the crypto pool goes on answering after the tab it grew with is closed, an
 
     // a member goes with the worker alive: the browser lets go of the lock it told, its port is dropped, and the tab
     // that stays connects to it again, which makes it anew - the first member as well
-    const first0 = (await cryptoWorkers()).find((target) => target.targetId !== grown).targetId;
+    const first0 = (await cryptoWorkers()).find((target) => target.targetId !== grown)!.targetId;
     for(const gone of [grown, first0]) {
       await cdp.send('Target.closeTarget', {targetId: gone});
       await expect.poll(async() => {

@@ -22,7 +22,7 @@ vi.mock('@components/popups', () => ({
 vi.mock('@components/chat/controlPlate', () => ({
   default: ({left, center, right}: {left?: HTMLElement, center?: HTMLElement, right?: HTMLElement}) => {
     const plate = document.createElement('div');
-    plate.append(...[left, center, right].filter(Boolean));
+    plate.append(...[left, center, right].filter((el): el is HTMLElement => Boolean(el)));
     return plate;
   }
 }));
@@ -377,19 +377,19 @@ describe('a click on a selection checkbox itself', () => {
   const click = (selection: ChatSelection, element: HTMLElement) => {
     const onClick = (e: MouseEvent) => {
       const target = e.target as HTMLElement;
-      const element = target.closest<HTMLElement>('.grouped-item') || target.closest<HTMLElement>('.bubble');
+      const element = (target.closest<HTMLElement>('.grouped-item') || target.closest<HTMLElement>('.bubble'))!;
       selection.cancelElementClick(e, element);
       selection.toggleByElement(element);
     };
 
     document.body.addEventListener('click', onClick);
-    element.querySelector<HTMLInputElement>(':scope > .checkbox-field > .checkbox-field-input').click();
+    element.querySelector<HTMLInputElement>(':scope > .checkbox-field > .checkbox-field-input')!.click();
     document.body.removeEventListener('click', onClick);
     return flushPromises();
   };
 
   const checked = (element: HTMLElement) => {
-    return element.querySelector<HTMLInputElement>(':scope > .checkbox-field > .checkbox-field-input').checked;
+    return element.querySelector<HTMLInputElement>(':scope > .checkbox-field > .checkbox-field-input')!.checked;
   };
 
   it('ticks and unticks the box together with the selection', async() => {
@@ -536,7 +536,7 @@ describe('deleting selected messages across chats', () => {
       await flushPromises();
     };
     const pressDelete = () => {
-      selection.selectionDeleteBtn.click();
+      selection.selectionDeleteBtn!.click();
       return showDeleteMessagesPopup.mock.lastCall?.slice(0, 2);
     };
 
@@ -558,7 +558,7 @@ describe('deleting selected messages across chats', () => {
   test('in a search over other chats, messages of several chats are not deleted together', async() => {
     const {bubbleOf, select, selection, pressDelete} = createDeleteHarness(true);
     await select(bubbleOf(GROUP_ID, 57), bubbleOf(OTHER_GROUP_ID, 58));
-    expect(selection.selectionDeleteBtn.hasAttribute('disabled')).toBe(true);
+    expect(selection.selectionDeleteBtn!.hasAttribute('disabled')).toBe(true);
     expect(pressDelete()).toBeUndefined();
   });
 });

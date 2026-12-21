@@ -47,7 +47,7 @@ const prepareArguments = async(managers: AppManagers, obj: {
 
 const filterOrder = (
   premiumPromo: HelpPremiumPromo,
-  order: PremiumPromoFeatureType[],
+  order: PremiumPromoFeatureType[] | undefined,
   known: {[type in PremiumPromoFeatureType]?: PremiumPromoFeature}
 ) => {
   return (order || []).filter((feature) => {
@@ -72,7 +72,7 @@ const createFeatures = async(
   known: {[type in PremiumPromoFeatureType]?: PremiumPromoFeature}
 ) => {
   return Promise.all(order.map(async(feature) => {
-    const f = known[feature];
+    const f = known[feature]!;
 
     let content = f.content;
     if(content) {
@@ -82,7 +82,8 @@ const createFeatures = async(
       })));
     }
 
-    const video = premiumPromo.videos[premiumPromo.video_sections.indexOf(feature)];
+    const rawVideo = premiumPromo.videos[premiumPromo.video_sections.indexOf(feature)];
+    const video = rawVideo?._ === 'document' ? rawVideo : undefined;
     const built = {
       ...(await prepareArguments(managers, f)),
       ...f,
@@ -119,6 +120,7 @@ export default function showPremiumPopup(options: ShowPremiumPopupOptions = {}):
 
   function Inner() {
     const context = useContext(PopupContext);
+    if(!context) throw new Error('PopupContext is not provided');
     const controller = usePopupController();
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
@@ -180,12 +182,12 @@ export default function showPremiumPopup(options: ShowPremiumPopupOptions = {}):
       if(!middleware()) return;
       toastError(err, 'premium promo error');
       // Dispose a promo that never showed so a failed load leaves other popups' overlays and tooltips alone.
-      controller.dispose();
+      controller?.dispose();
     });
 
     return (
       <Show when={data()}>
-        <PremiumContent data={data()} initialFeature={options.feature} source={source} close={close} />
+        {(promoData) => <PremiumContent data={promoData()} initialFeature={options.feature} source={source} close={close} />}
       </Show>
     );
   }
@@ -273,10 +275,12 @@ function PremiumContent(props: {
     });
   };
 
+  const giftSlug = data.gift?._ === 'payments.checkedGiftCode' ? data.gift.slug : undefined;
+
   // every branch closes the popup through `close` itself, so the button is told not to
   const onActionClick = () => {
     if(data.type === 'gift') {
-      applyGiftCode((data.gift as PaymentsCheckedGiftCode).slug, actionButton, () => props.close());
+      if(giftSlug) applyGiftCode(giftSlug, actionButton, () => props.close());
     } else if(isDismiss()) {
       props.close();
     } else {
@@ -287,7 +291,7 @@ function PremiumContent(props: {
   };
 
   let actionButton!: HTMLButtonElement;
-  const showActionButton = data.type !== 'gift' || (!giftDetails?.isOutbound && !!giftDetails?.isUnclaimed);
+  const showActionButton = data.type !== 'gift' || (!!giftSlug && !giftDetails?.isOutbound && !!giftDetails?.isUnclaimed);
 
   return (
     <>
@@ -324,7 +328,7 @@ function PremiumContent(props: {
           >
             {buttonText()}
             <Show when={feature()?.actionIcon}>
-              <IconTsx icon={feature().actionIcon} class="row-icon action-button-icon" />
+              {(icon) => <IconTsx icon={icon()} class="row-icon action-button-icon" />}
             </Show>
           </PopupElement.FooterButton>
         </PopupElement.Footer>

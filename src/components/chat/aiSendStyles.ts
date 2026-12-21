@@ -15,14 +15,14 @@ export type AiSendStyle = AiChatStyleRequest & {
 const REQUEST_KEYS: Array<keyof AiChatStyleRequest> = ['toneNameOrId', 'proofRead', 'translateTo', 'emojify'];
 
 /** The Prompt chip chosen, a prompt written or not (the style tab asks for an empty one then) */
-export function asksPrompt(request: ComposeMessageWithAiArgs) {
+export function asksPrompt(request: ComposeMessageWithAiArgs | undefined) {
   return request?.customPrompt !== undefined;
 }
 
 /** Nothing for a prompt: the server keeps none */
-export function getAiSendStyleOfRequest(request: ComposeMessageWithAiArgs, toneTitle?: string): AiSendStyle {
+export function getAiSendStyleOfRequest(request: ComposeMessageWithAiArgs | undefined, toneTitle?: string): AiSendStyle | undefined {
   if(!request || asksPrompt(request)) return;
-  let style: AiSendStyle;
+  let style: AiSendStyle | undefined;
   for(const key of REQUEST_KEYS) {
     const value = request[key];
     if(value) (style ??= {})[key] = value as never;
@@ -39,7 +39,7 @@ export function getAiSendStyleOfChatStyle({style, toneKey, toneTitle}: AiChatSty
   return {
     // * a copy: the state's mirror changes the stored one in place, and a send compares the one it asked with
     tone: tone && {...tone},
-    toneNameOrId: toneKey ?? getInputAiComposeToneKey(tone),
+    toneNameOrId: toneKey ?? (tone ? getInputAiComposeToneKey(tone) : undefined),
     toneTitle,
     translateTo: style.to_lang,
     emojify: style.pFlags.emojify,
@@ -47,26 +47,26 @@ export function getAiSendStyleOfChatStyle({style, toneKey, toneTitle}: AiChatSty
   };
 }
 
-export const namesTone = (style: AiSendStyle) => !!(style?.tone || style?.toneNameOrId);
+export const namesTone = (style: AiSendStyle | undefined) => !!(style?.tone || style?.toneNameOrId);
 
 /** By what is asked; by the tones themselves where both have one: one by its link may be named only once it is found */
-export function isSameAiSendStyle(a: AiSendStyle, b: AiSendStyle) {
+export function isSameAiSendStyle(a: AiSendStyle | undefined, b: AiSendStyle | undefined) {
   if(!a || !b) return !a === !b;
   if(namesTone(a) !== namesTone(b)) return false;
   const byTones = !!(a.tone && b.tone);
   return REQUEST_KEYS.every((key) => (byTones && key === 'toneNameOrId') || (a[key] || undefined) === (b[key] || undefined)) &&
-    (!byTones || isSameAiComposeTone(a.tone, b.tone));
+    (!a.tone || !b.tone || isSameAiComposeTone(a.tone, b.tone));
 }
 
 /** The editor's tab a request is made on: a tone with a fix is a style's, as tdesktop opens it */
-export function getAiSendStyleTab(style: AiSendStyle): 'translate' | 'style' | 'fix' {
+export function getAiSendStyleTab(style: AiSendStyle | undefined): 'translate' | 'style' | 'fix' {
   if(style?.translateTo) return 'translate';
   return style?.proofRead && !namesTone(style) && !style.emojify ? 'fix' : 'style';
 }
 
-
 // * what the parser finds that nothing rewrites, and that takes the rest of its word with it: a link (the parser stops
 // * a long one short), an email, a bot command
+type CuttingEntity = MessageEntity.messageEntityUrl | MessageEntity.messageEntityEmail | MessageEntity.messageEntityBotCommand;
 const CUTTING_ENTITIES: Set<MessageEntity['_']> = new Set([
   'messageEntityUrl',
   'messageEntityEmail',
@@ -96,7 +96,7 @@ export function hasTextToRewrite(text: string) {
   const trimmed = text.trim();
   if(!trimmed) return false;
   const entities = parseEntities(trimmed)
-  .filter((entity) => CUTTING_ENTITIES.has(entity._))
+  .filter((entity): entity is CuttingEntity => CUTTING_ENTITIES.has(entity._))
   .sort((a, b) => a.offset - b.offset);
   if(entities[0]?._ === 'messageEntityBotCommand' && !entities[0].offset) return false;
 
@@ -105,7 +105,8 @@ export function hasTextToRewrite(text: string) {
     if(LINK_START_REG_EXP.test(word.replace(OPENING_REG_EXP, ''))) continue;
     const end = start + word.length;
     while(next < entities.length && entities[next].offset + entities[next].length <= start) ++next;
-    const cut = entities[next]?.offset < end ? entities[next] : undefined;
+    const nextEntity = entities[next];
+    const cut = nextEntity && nextEntity.offset < end ? nextEntity : undefined;
     rest += withoutTags(cut ? word.slice(0, Math.max(0, cut.offset - start)) : word) + ' ';
   }
 
@@ -113,7 +114,7 @@ export function hasTextToRewrite(text: string) {
 }
 
 export function formatAiSendStyleLabel(style: AiSendStyle): string {
-  let label: string;
+  let label: string | undefined;
   // * a tone is named by its title only: one another device chose may not have been found yet. A language may be one
   // * another client chose and this one's pack has no name for
   const language = style.translateTo && getEnhanceLanguageName(style.translateTo);

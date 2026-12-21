@@ -57,7 +57,7 @@ async function confirmVerify(botId: BotId, peerId: PeerId, settings: BotVerifier
   if(isSessionLeaving(getManagersSession(managers))) return;
 
   // the verifier's own description goes unless the bot may set one for each peer
-  let inputField: InputField, editor: ReturnType<typeof attachPlainMessageEditor>;
+  let inputField: InputField | undefined, editor: ReturnType<typeof attachPlainMessageEditor> | undefined;
   if(settings.pFlags.can_modify_custom_description) {
     inputField = new InputField({
       label: 'DescriptionPlaceholder',
@@ -72,7 +72,7 @@ async function confirmVerify(botId: BotId, peerId: PeerId, settings: BotVerifier
   }
 
   const verify = async() => {
-    let description: TextWithEntities;
+    let description: TextWithEntities | undefined;
     if(editor) {
       const {value: text, entities} = editor.getRichValue(true);
       description = {

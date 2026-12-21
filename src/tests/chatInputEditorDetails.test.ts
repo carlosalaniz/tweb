@@ -599,15 +599,15 @@ describe('Tiptap chat input editor: Details', () => {
     expect(content?.inert).toBe(true);
     expect(editor.getDocument().content?.[0]).toMatchObject({type: 'details', attrs: {open: false}});
     expect(tiptap.state.selection.$from.parent.type.name).toBe('detailsSummary');
-    expect(editor.toggleDetailsOpen(details)).toBe(true);
+    expect(editor.toggleDetailsOpen(details!)).toBe(true);
     expect(details?.dataset.editorOpen).toBe('true');
     expect(content?.classList.contains(instantViewStyles.DetailsContentOpen)).toBe(true);
     expect(content?.inert).toBe(false);
     expect(tiptap.commands.setTextSelection(bodySelectionPosition)).toBe(true);
-    expect(editor.toggleDetailsOpen(details)).toBe(true);
+    expect(editor.toggleDetailsOpen(details!)).toBe(true);
     expect(details?.dataset.editorOpen).toBe('false');
     expect(tiptap.state.selection.$from.parent.type.name).toBe('detailsSummary');
-    expect(editor.toggleDetailsOpen(details)).toBe(true);
+    expect(editor.toggleDetailsOpen(details!)).toBe(true);
     expect(tiptap.commands.setTextSelection(bodySelectionPosition)).toBe(true);
 
     toggle?.dispatchEvent(new MouseEvent('click', {
@@ -671,10 +671,10 @@ describe('Tiptap chat input editor: Details', () => {
     const outer = disclosure(details[0]);
     const inner = disclosure(details[1]);
 
-    expect(outer.icon.classList.contains(instantViewStyles.DetailsIconOpen)).toBe(false);
+    expect(outer.icon!.classList.contains(instantViewStyles.DetailsIconOpen)).toBe(false);
     expect(outer.content.classList.contains(instantViewStyles.DetailsContentOpen)).toBe(false);
     expect(outer.content.inert).toBe(true);
-    expect(inner.icon.classList.contains(instantViewStyles.DetailsIconOpen)).toBe(true);
+    expect(inner.icon!.classList.contains(instantViewStyles.DetailsIconOpen)).toBe(true);
     expect(inner.content.classList.contains(instantViewStyles.DetailsContentOpen)).toBe(true);
     expect(inner.content.inert).toBe(false);
   });
@@ -744,7 +744,7 @@ describe('Tiptap chat input editor: Details', () => {
       expect(send).toHaveBeenCalledOnce();
       if(blockName === 'pullquote') {
         expect(tiptap.state.selection.$from.parent.type.name).toBe('pullquoteText');
-        expect(tiptap.state.doc.firstChild.firstChild.lastChild.type.name).toBe('hardBreak');
+        expect(tiptap.state.doc.firstChild!.firstChild!.lastChild!.type.name).toBe('hardBreak');
         input.dispatchEvent(new KeyboardEvent('keydown', {
           bubbles: true,
           cancelable: true,

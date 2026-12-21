@@ -10,7 +10,7 @@ import wrapTextWithEntities from '@lib/richTextProcessor/wrapTextWithEntities';
 import {Show, untrack} from 'solid-js';
 import {createLoadableList, MoreButton} from '@components/sidebarRight/tabs/statistics';
 import {formatFullSentTimeRaw} from '@helpers/date';
-import {getRoundedPercentsFromResults} from '@components/chat/bubbleParts/pollMessageContent/roundPercents';
+import {getRoundedPercentsFromResults, sumPollAnswerVoters} from '@components/chat/bubbleParts/pollMessageContent/roundPercents';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 
@@ -25,18 +25,28 @@ export default class AppPollResultsTab extends SliderSuperTab {
 
     this.setTitle(poll.poll.pFlags.quiz ? 'PollResults.Title.Quiz' : 'PollResults.Title.Poll');
 
+    const results = poll.results.results;
+    const hasCompleteAnswerCounts =
+      !poll.poll.pFlags.multiple_choice &&
+      !!results &&
+      results.length === poll.poll.answers.length &&
+      results.every((r) => typeof(r.voters) === 'number');
+    const totalVoters = poll.results.total_voters ?? (hasCompleteAnswerCounts ? sumPollAnswerVoters(results) : undefined);
+
     this.header.append((
       <div class="sidebar-header__rows">
         {this.title}
-        <div class="sidebar-header__subtitle">
-          {i18n('Chat.Poll.MembersVoted', [poll.results.total_voters])}
-        </div>
+        {totalVoters !== undefined && (
+          <div class="sidebar-header__subtitle">
+            {i18n('Chat.Poll.MembersVoted', [totalVoters])}
+          </div>
+        )}
       </div>
     ) as HTMLElement);
 
     const percents = getRoundedPercentsFromResults(poll.results);
 
-    const getSections = () => poll.results.results.map((result, idx) => {
+    const getSections = () => (poll.results.results || []).map((result, idx) => {
       if(!result.voters) {
         return;
       }
@@ -65,7 +75,7 @@ export default class AppPollResultsTab extends SliderSuperTab {
 
       list.style.minHeight = Math.min(result.voters, 4) * 48 + 'px';
 
-      let offset: string, limit = 4;
+      let offset: string | undefined, limit = 4;
       const load = async() => {
         if(answer._ !== 'pollAnswer') return;
 
@@ -89,7 +99,7 @@ export default class AppPollResultsTab extends SliderSuperTab {
             },
             dontSetActive: true
           });
-          dom.lastMessageSpan.parentElement.remove();
+          dom.lastMessageSpan.parentElement?.remove();
           const {dateEl, timeEl} = formatFullSentTimeRaw(vote.date);
           dom.containerEl.append((
             <span class="vote-time-container disable-hover">
@@ -114,7 +124,7 @@ export default class AppPollResultsTab extends SliderSuperTab {
       };
 
       const [loader, setLoader] = createLoadableList({loadMore: load});
-      loader().loadMore();
+      loader().loadMore?.();
 
       return (
         <Section
@@ -125,7 +135,7 @@ export default class AppPollResultsTab extends SliderSuperTab {
           <Show when={!!loader().loadMore}>
             <MoreButton
               count={loader().count - loader().rendered.length}
-              callback={() => loader().loadMore()}
+              callback={() => loader().loadMore?.()}
             />
           </Show>
         </Section>

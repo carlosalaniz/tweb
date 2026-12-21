@@ -17,7 +17,7 @@ const possible: [string, string][] = [
 
 const promises = possible.map(([mime, data]) => {
   const img = new Image();
-  const promise = new Promise<string>((resolve) => {
+  const promise = new Promise<string | undefined>((resolve) => {
     img.onload = img.onerror = () => {
       const supported = img.height === 2;
       resolve(supported ? mime : undefined);
@@ -27,6 +27,6 @@ const promises = possible.map(([mime, data]) => {
   return promise;
 });
 
-export const IMAGE_MIME_TYPES_SUPPORTED_PROMISE = Promise.all(promises).then((mimeTypes) => mimeTypes.filter(Boolean));
+export const IMAGE_MIME_TYPES_SUPPORTED_PROMISE = Promise.all(promises).then((mimeTypes) => mimeTypes.filter((mimeType): mimeType is string => Boolean(mimeType)));
 
 export default IMAGE_MIME_TYPES_SUPPORTED;

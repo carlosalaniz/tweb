@@ -59,7 +59,7 @@ async function setup(kind: Kind, source: 'received' | 'restored') {
   const invokeApiSingleProcess = vi.fn(async({processResult}: {processResult: (updates: Updates) => unknown}) => (
     processResult(allDrafts)
   ));
-  let onUpdateDraftMessage: (update: Update.updateDraftMessage) => void;
+  let onUpdateDraftMessage!: (update: Update.updateDraftMessage) => void;
 
   Object.assign(references, {log, appDraftsManager: drafts, apiFileManager: {cancelDownloadByReference: vi.fn()}});
   Object.assign(docs, {

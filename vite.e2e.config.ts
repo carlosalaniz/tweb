@@ -79,7 +79,7 @@ export const bundleReady: Plugin = {
  */
 export function optimizeDepsFor(cacheDir: string, optimizeDeps = baseConfig.optimizeDeps): UserConfig['optimizeDeps'] {
   const metadata = resolve(cacheDir, 'deps/_metadata.json');
-  const built = existsSync(metadata) && statSync(metadata).mtimeMs;
+  const built = existsSync(metadata) ? statSync(metadata).mtimeMs : 0;
   const hasNewer = (directory: string): boolean => readdirSync(directory, {withFileTypes: true}).some((entry) => {
     const path = resolve(directory, entry.name);
     return entry.isDirectory() ? hasNewer(path) : statSync(path).mtimeMs > built;
@@ -94,7 +94,7 @@ const config: UserConfig = {
   // Its own dependency cache, so a dev server re-optimising `node_modules/.vite` does not pull modules out from under a run.
   cacheDir,
   optimizeDeps: optimizeDepsFor(cacheDir),
-  plugins: [...baseConfig.plugins, e2eImport, bundleReady],
+  plugins: [...(baseConfig.plugins ?? []), e2eImport, bundleReady],
   // No Playwright spec reads source maps; skip CSS dev sourcemaps and Vite helper sourcemaps.
   build: {
     ...baseConfig.build,

@@ -23,7 +23,7 @@ type RequestData = {
 
 export type ChatRequestsPlate = TopbarPlateController & {
   set: (peerId: PeerId, peerIds: PeerId[], length: number) => Promise<() => void>,
-  unset: (peerId: PeerId) => void,
+  unset: (peerId?: PeerId) => void,
   setPeerId: (peerId: PeerId) => Promise<AckedResult<() => void>>
 };
 
@@ -93,7 +93,7 @@ export default function createChatRequestsPlate(
     render: () => <RequestsPlateBody data={data} onOpen={onOpen} onClose={onClose} />
   });
 
-  const unset = (peerId: PeerId) => {
+  const unset = (peerId?: PeerId) => {
     currentPeerId = peerId;
     const prev = data();
     if(prev) prev.avatarsMiddleware.destroy();
@@ -134,7 +134,7 @@ export default function createChatRequestsPlate(
             return set(
               peerId,
               recentRequesters.slice(0, 3).map((userId) => userId.toPeerId(false)),
-              (peerFull as ChatFull.channelFull).requests_pending
+              (peerFull as ChatFull.channelFull).requests_pending ?? 0
             );
           } else {
             return set(peerId, [], 0);

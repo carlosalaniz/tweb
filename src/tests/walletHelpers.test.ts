@@ -172,7 +172,7 @@ describe('a pasted amount', () => {
 
 describe('a pasted amount, typed', () => {
   const typed = (entry: AmountEntry, text: string) => {
-    const next = entry.typed(parseTypedAmount(text));
+    const next = entry.typed(parseTypedAmount(text)!);
     return next && next.decimal;
   };
 
@@ -300,7 +300,7 @@ describe('wallet addresses', () => {
   });
 
   test('parses a friendly address and checks its checksum', () => {
-    const parts = parseTonAddress(BOUNCEABLE);
+    const parts = parseTonAddress(BOUNCEABLE)!;
     expect(parts.bounceable).toBe(true);
     expect(parts.testnet).toBe(false);
     expect(parts.workchain).toBe(0);
@@ -404,7 +404,7 @@ describe('send links', () => {
         asset: {kind: 'gram'},
         amount: '1500000000',
         payload: search.has('bin') ? {kind: 'boc', boc: search.get('bin')} : {kind: 'text', text: search.get('text')},
-        expiration: search.has('exp') ? {kind: 'exact', unixTimestamp: BigInt(search.get('exp'))} : {kind: 'engineDefault'}
+        expiration: search.has('exp') ? {kind: 'exact', unixTimestamp: BigInt(search.get('exp')!)} : {kind: 'engineDefault'}
       };
     }
   };
@@ -429,7 +429,7 @@ describe('send links', () => {
   it('cuts a long comment to what a transfer carries, never inside a character', async() => {
     const {comment} = await resolveSendRequest(store, {to: SEND_LINK_ADDRESS, comment: 'a' + '💎'.repeat(300)});
     expect(new TextEncoder().encode(comment).length).toBe(957);
-    expect(comment.endsWith('💎')).toBe(true);
+    expect(comment!.endsWith('💎')).toBe(true);
   });
 
   it('refuses a link with a message body of its own: no screen says what that body does', async() => {
@@ -458,7 +458,7 @@ describe('server comment body', () => {
 
   it('wraps the payload into one cell chain behind the encrypted-comment opcode', () => {
     const payload = new Uint8Array(64).map((_, i) => i + 1);
-    const boc = base64ToBytes(serverCommentBody(payload));
+    const boc = base64ToBytes(serverCommentBody(payload)!);
     expect(Array.from(boc.slice(0, 9))).toEqual([0xb5, 0xee, 0x9c, 0x72, 0x01, 1, 2, 1, 0]);
     const total = boc[9];
     expect(boc[10]).toBe(0);
@@ -475,13 +475,13 @@ describe('server comment body', () => {
   });
 
   it('switches to two-byte offsets past 255 bytes', () => {
-    const boc = base64ToBytes(serverCommentBody(new Uint8Array(400)));
+    const boc = base64ToBytes(serverCommentBody(new Uint8Array(400))!);
     expect(boc[5]).toBe(2);
   });
 
   it('prices a comment by a zero payload of the same size', () => {
-    const short = base64ToBytes(encryptedCommentFeeBody('hi'));
-    const long = base64ToBytes(encryptedCommentFeeBody('x'.repeat(200)));
+    const short = base64ToBytes(encryptedCommentFeeBody('hi')!);
+    const long = base64ToBytes(encryptedCommentFeeBody('x'.repeat(200))!);
     expect(long.length).toBeGreaterThan(short.length);
   });
 });
@@ -634,7 +634,7 @@ describe('top-up rows', () => {
     expect(isCryptoTopUp(' Wallet ')).toBe(true);
     expect(isCryptoTopUp('moonpay')).toBe(false);
     expect(isCryptoTopUp('waltz')).toBe(false);
-    expect(isCryptoTopUp(undefined)).toBe(false);
+    expect(isCryptoTopUp(undefined as any)).toBe(false);
   });
 
   it('writes the provider with its first letter up', () => {

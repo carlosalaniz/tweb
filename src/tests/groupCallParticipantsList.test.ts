@@ -145,7 +145,7 @@ describe('group call participant row lifecycle', () => {
 
   it('does not mutate a destroyed row after its async update resolves', async() => {
     mocks.frames = [];
-    let resolveUpdate: (value: typeof participant) => void;
+    let resolveUpdate!: (value: typeof participant) => void;
     const pendingUpdate = new Promise<typeof participant>((resolve) => {
       resolveUpdate = resolve;
     });
@@ -223,9 +223,9 @@ describe('a group call\'s invitations in its list', () => {
     await list.add(userId as PeerId);
   }
 
-  const rowOrder = (list: GroupCallParticipantsList) => Array.from(list.list.children, (row) => +(row as HTMLElement).dataset.peerId);
+  const rowOrder = (list: GroupCallParticipantsList) => Array.from(list.list.children, (row) => +(row as HTMLElement).dataset.peerId!);
   const row = (list: GroupCallParticipantsList, peerId: number) => list.list.querySelector<HTMLElement>(`[data-peer-id="${peerId}"]`);
-  const statusKey = (list: GroupCallParticipantsList, peerId: number) => row(list, peerId).querySelector<HTMLElement>('[data-key]')?.dataset.key;
+  const statusKey = (list: GroupCallParticipantsList, peerId: number) => row(list, peerId)?.querySelector<HTMLElement>('[data-key]')?.dataset.key;
 
   it('says calling... while ringing and invited otherwise', () => {
     expect(getPendingInviteStatusLangKey({calling: true})).toBe('VoiceChat.Status.Calling');
@@ -250,7 +250,7 @@ describe('a group call\'s invitations in its list', () => {
     await list.setPendingInvites([invite(40, true)]);
     list.refreshState(40 as PeerId);
 
-    const pendingRow = row(list, 40);
+    const pendingRow = row(list, 40)!;
     expect(mocks.icons).toHaveLength(0);
     expect(pendingRow.querySelector('.muted-icon')).toBeNull();
     expect(pendingRow.querySelector('.group-call-participant-pending-icon')).not.toBeNull();
@@ -292,7 +292,7 @@ describe('a group call\'s invitations in its list', () => {
     await addParticipant(list, 40, 7);
 
     expect(list.isPendingRow(40 as PeerId)).toBe(false);
-    expect(row(list, 40).querySelector('.muted-icon')).not.toBeNull();
+    expect(row(list, 40)!.querySelector('.muted-icon')).not.toBeNull();
     await list.setPendingInvites([invite(40, true)]);
     expect(list.isPendingRow(40 as PeerId)).toBe(false);
     list.destroy();
@@ -349,7 +349,7 @@ describe('group call video grid in Document PiP', () => {
   it('schedules its layout on the frame of the PiP window', () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
     const pipFrame = vi.fn(() => 1);
     pipWindow.requestAnimationFrame = pipFrame as any;
     pipWindow.cancelAnimationFrame = vi.fn();
@@ -369,7 +369,7 @@ describe('group call video grid in Document PiP', () => {
   it('asks the tab for the frame again when the PiP window closes before the one asked of it came', () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
     pipWindow.requestAnimationFrame = vi.fn(() => 1) as any;
     pipWindow.cancelAnimationFrame = vi.fn();
     const tabFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 2);

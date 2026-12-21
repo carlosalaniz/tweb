@@ -184,8 +184,8 @@ const seedScript = `(function(){
 
 // Module scope, not per-plugin-instance: Vite re-instantiates plugins on a config edit, and a per-instance builder would leave the old watcher running
 // next to the new one (two builds into one dir) and add an exit handler per restart.
-let builder: ChildProcess;
-let builderIdleTimer: ReturnType<typeof setInterval>;
+let builder: ChildProcess | undefined;
+let builderIdleTimer: ReturnType<typeof setInterval> | undefined;
 let builderLastUsed = 0;
 let builderStoppedAt = 0;
 let ensureRemoteBuilder: (() => void) | undefined;
@@ -531,7 +531,7 @@ async function listPreviews() {
     } catch{
       // an entry start-preview.sh is still writing, or has just removed
     }
-  }).filter(Boolean);
+  }).filter((preview): preview is NonNullable<typeof preview> => Boolean(preview));
 
   const up = await Promise.all(previews.map((preview) => portAnswers(preview.port)));
   return previews.map((preview, i) => ({...preview, up: up[i]}));

@@ -210,14 +210,14 @@ export function getSponsoredMessageButtons(options: {
       regularText: message.sponsor_info ? wrapEmojiText(message.sponsor_info) : undefined,
       separator: true,
       secondary: true,
-      onClick: () => copyTextToClipboard(message.sponsor_info),
+      onClick: () => message.sponsor_info && copyTextToClipboard(message.sponsor_info),
       verify: () => extraVerify() && !!message.sponsor_info,
       isSponsored: true
     }, {
       regularText: message.additional_info ? wrapEmojiText(message.additional_info) : undefined,
       separator: true,
       secondary: true,
-      onClick: () => copyTextToClipboard(message.additional_info),
+      onClick: () => message.additional_info && copyTextToClipboard(message.additional_info),
       verify: () => extraVerify() && !!message.additional_info,
       isSponsored: true
     }]
@@ -257,11 +257,11 @@ function isMessageTapTaken(target: EventTarget) {
 
 export default class ChatContextMenu {
   private buttons: ChatContextMenuButton[];
-  private element: HTMLElement;
+  private element: HTMLElement | undefined;
 
   private isSelectable: boolean;
   private isSelected: boolean;
-  private target: HTMLElement;
+  private target: HTMLElement | null;
   private isTargetAGroupedItem: boolean;
   /** `message.media` holds nothing of a rich message's photos and videos: they are its page's blocks. */
   private richMedia: CopyableMedia;
@@ -276,41 +276,41 @@ export default class ChatContextMenu {
   private isOverBubble: boolean;
   private isTag: boolean;
   private reactionElement: ReactionElement;
-  private peerId: PeerId;
+  private peerId: PeerId | undefined;
   private mid: number;
   private message: Message.message | Message.messageService;
-  private messageFromLog: Message.message | Message.messageService;
+  private messageFromLog: Message.message | Message.messageService | undefined;
   private mainMessage: Message.message | Message.messageService;
   private sponsoredMessage: SponsoredMessage;
   private noForwards: boolean;
-  private checklistItem: {item: TodoItem, completion?: TodoCompletion};
+  private checklistItem: {item: TodoItem, completion?: TodoCompletion} | undefined;
   private pollAnswer: {
     idx: number;
     value: PollAnswer.pollAnswer;
-  };
+  } | undefined;
 
   private reactionsMenu: ChatReactionsMenu;
   private listenerSetter: ListenerSetter;
   private attachListenerSetter: ListenerSetter;
 
-  private viewerPeerId: PeerId;
+  private viewerPeerId: PeerId | undefined;
   private middleware: ReturnType<typeof getMiddleware>;
-  private canOpenReactedList: boolean;
+  private canOpenReactedList: boolean | undefined;
 
   private emojiInputsPromise: CancellablePromise<InputStickerSet.inputStickerSetID[]>;
-  private groupedMessages: Message.message[];
+  private groupedMessages: Message.message[] | undefined;
   private linkToMessage: Awaited<ReturnType<ChatContextMenu['getUrlToMessage']>>;
-  private selectedMessagesText: PartialByKeys<Awaited<ReturnType<ChatContextMenu['getSelectedMessagesText']>>, 'html'>;
-  private selectedMessages: MyMessage[];
-  private avatarPeerId: number;
-  private avatarElement: HTMLElement;
+  private selectedMessagesText: PartialByKeys<NonNullable<Awaited<ReturnType<ChatContextMenu['getSelectedMessagesText']>>>, 'html'> | undefined;
+  private selectedMessages: MyMessage[] | undefined;
+  private avatarPeerId: number | undefined;
+  private avatarElement: HTMLElement | undefined;
   private copyMediaButton: ChatContextMenuButton;
 
   private isLegacy: boolean;
-  private messagePeerId: number;
+  private messagePeerId: number | undefined;
 
-  private canViewReadTime: boolean;
-  private messageLanguage: TranslatableLanguageISO;
+  private canViewReadTime: boolean | undefined;
+  private messageLanguage: TranslatableLanguageISO | undefined;
   private bubble?: HTMLElement;
 
   constructor(
@@ -365,7 +365,7 @@ export default class ChatContextMenu {
         element,
         listenerSetter: this.attachListenerSetter,
         getBubble: (e) => {
-          if(this.chat.selection.isSelecting || isMessageTapTaken(e.target)) {
+          if(this.chat.selection.isSelecting || !e.target || isMessageTapTaken(e.target)) {
             return;
           }
 
@@ -395,7 +395,7 @@ export default class ChatContextMenu {
       }
 
       if(this.chat.selection.isSelecting && this.selectedMessages) {
-        const hasDeletedSelectedMessage = this.selectedMessages.some((message) => msgs.has(message.mid));
+        const hasDeletedSelectedMessage = this.selectedMessages.some((message) => message.mid !== undefined && msgs.has(message.mid));
         if(hasDeletedSelectedMessage) {
           contextMenuController.close();
           return;
@@ -403,7 +403,7 @@ export default class ChatContextMenu {
       }
 
       if(this.groupedMessages) {
-        const hasDeletedGroupedMessage = this.groupedMessages.some((message) => msgs.has(message.mid));
+        const hasDeletedGroupedMessage = this.groupedMessages.some((message) => message.mid !== undefined && msgs.has(message.mid));
         if(hasDeletedGroupedMessage) {
           contextMenuController.close();
         }
@@ -420,7 +420,7 @@ export default class ChatContextMenu {
         return;
       }
 
-      if(this.groupedMessages?.some((message) => msgs.has(message.mid))) {
+      if(this.groupedMessages?.some((message) => message.mid !== undefined && msgs.has(message.mid))) {
         contextMenuController.close();
       }
     });
@@ -438,8 +438,10 @@ export default class ChatContextMenu {
       return;
     }
 
-    const message = chat.getMessage(getBubbleFullMid(bubble));
-    return canReactToMessage(message) ? message : undefined;
+    const fullMid = getBubbleFullMid(bubble);
+    if(!fullMid) return;
+    const message = chat.getMessage(fullMid);
+    return message && canReactToMessage(message) ? message : undefined;
   }
 
   private quickReactions = new WeakMap<HTMLElement, QuickReaction | null>();
@@ -467,7 +469,7 @@ export default class ChatContextMenu {
   public onContextMenu = (e: MouseEvent | Touch | TouchEvent) => {
     if(this.chat.type === ChatType.Static) return;
 
-    let bubble: HTMLElement, contentWrapper: HTMLElement, avatar: HTMLElement;
+    let bubble: HTMLElement | null | undefined, contentWrapper: HTMLElement | undefined, avatar: HTMLElement | undefined;
 
     try {
       contentWrapper = findUpClassName(e.target, 'bubble-content-wrapper');
@@ -486,7 +488,7 @@ export default class ChatContextMenu {
     }
     if(!('touches' in e) && 'cancelBubble' in e) (e as any).cancelBubble = true;
 
-    let mid = avatar ? 0 : +bubble.dataset.mid;
+    let mid = avatar ? 0 : +(bubble?.dataset.mid ?? NaN);
     if(!mid && mid !== 0) {
       return;
     }
@@ -498,7 +500,9 @@ export default class ChatContextMenu {
 
     const paidReactionElement = (e.target as HTMLElement).closest('.reaction.is-paid');
     if(paidReactionElement) {
-      showStarReactionPopup(bubble.dataset.peerId.toPeerId(), mid, this.chat);
+      if(bubble?.dataset.peerId) {
+        showStarReactionPopup(bubble.dataset.peerId.toPeerId(), mid, this.chat);
+      }
       return;
     }
 
@@ -517,7 +521,7 @@ export default class ChatContextMenu {
         const canOpenReactionMenu =
           reaction._ === 'reactionCustomEmoji' ||
           !!context.reactions?.pFlags.can_see_list ||
-          context.peerId.isUser();
+          !!context.peerId?.isUser();
         if(canOpenReactionMenu) {
           void this.openReactionContextMenu(reactionElement, reactionsElement);
           return;
@@ -525,32 +529,32 @@ export default class ChatContextMenu {
       }
     }
 
-    let checklistItemId: number;
-    const checklistItemElement = (e.target as HTMLElement).closest('[data-checklist-item-id]');
-    if(checklistItemElement) {
-      checklistItemId = +(checklistItemElement as HTMLElement).dataset.checklistItemId;
+    let checklistItemId: number | undefined;
+    const checklistItemElement = (e.target as HTMLElement).closest<HTMLElement>('[data-checklist-item-id]');
+    if(checklistItemElement?.dataset.checklistItemId !== undefined) {
+      checklistItemId = +checklistItemElement.dataset.checklistItemId;
     }
 
-    let pollOptionIdx: number;
-    const pollOptionElement = (e.target as HTMLElement).closest('[data-poll-option-idx]');
-    if(pollOptionElement) {
-      pollOptionIdx = +(pollOptionElement as HTMLElement).dataset.pollOptionIdx;
+    let pollOptionIdx: number | undefined;
+    const pollOptionElement = (e.target as HTMLElement).closest<HTMLElement>('[data-poll-option-idx]');
+    if(pollOptionElement?.dataset.pollOptionIdx !== undefined) {
+      pollOptionIdx = +pollOptionElement.dataset.pollOptionIdx;
     }
 
     const prepareForMessage = async() => {
       const isSponsored = this.isSponsored = mid < 0;
-      this.isSelectable = this.chat.selection.canSelectBubble(bubble);
-      this.messagePeerId = bubble ? bubble.dataset.peerId.toPeerId() : undefined;
-      this.peerId = this.messagePeerId ?? this.chat.peerId;
-      this.target = e.target as HTMLElement;
+      this.isSelectable = !!(bubble && this.chat.selection.canSelectBubble(bubble));
+      const messagePeerId = this.messagePeerId = bubble?.dataset.peerId ? bubble.dataset.peerId.toPeerId() : undefined;
+      const peerId = this.peerId = messagePeerId ?? this.chat.peerId;
+      const target = this.target = e.target as HTMLElement;
       this.isWidgetTextSelected = !!(bubble && getWidgetSelectedText(bubble));
       this.isTextSelected = !this.isWidgetTextSelected && !isSelectionEmpty();
-      this.isAnchorTarget = this.target.tagName === 'A' && (
-        (this.target as HTMLAnchorElement).target === '_blank' ||
-        this.target.classList.contains('anchor-url')
+      this.isAnchorTarget = target.tagName === 'A' && (
+        (target as HTMLAnchorElement).target === '_blank' ||
+        target.classList.contains('anchor-url')
       );
-      this.isEmailTarget = this.isAnchorTarget && (this.target as HTMLAnchorElement).href.startsWith('mailto:');
-      this.isUsernameTarget = this.target.tagName === 'A' && this.target.classList.contains('mention');
+      this.isEmailTarget = this.isAnchorTarget && (target as HTMLAnchorElement).href.startsWith('mailto:');
+      this.isUsernameTarget = target.tagName === 'A' && target.classList.contains('mention');
       this.isTag = !!tagReactionElement;
       this.reactionElement = tagReactionElement as ReactionElement;
 
@@ -560,23 +564,24 @@ export default class ChatContextMenu {
       }
 
       // a triple click puts the selection's ends on the elements around a line, not in its text
-      this.selectedText = this.isTextSelected ?
-        getSingleTextSelection(getAppWindow().getSelection().getRangeAt(0), '.spoilers-container') :
+      const selection = this.isTextSelected ? getAppWindow().getSelection() : null;
+      this.selectedText = selection?.rangeCount ?
+        getSingleTextSelection(selection.getRangeAt(0), '.spoilers-container') :
         undefined;
       this.isTextFromMultipleMessagesSelected = this.isTextSelected && !this.selectedText;
 
       this.sponsoredMessage = isSponsored ? (bubble as any).message.sponsoredMessage : undefined;
 
-      const mids = avatar ? [] : await this.chat.getMidsByMid(this.messagePeerId, mid);
+      const mids = avatar || messagePeerId === undefined ? [] : await this.chat.getMidsByMid(messagePeerId, mid);
       if(this.chat.selection.isSelecting && !contentWrapper && mid) {
         if(isSponsored) {
           return;
         }
 
-        if(mids.length > 1) {
-          const selectedMid = this.chat.selection.isMidSelected(this.messagePeerId, mid) ?
+        if(mids.length > 1 && messagePeerId !== undefined) {
+          const selectedMid = this.chat.selection.isMidSelected(messagePeerId, mid) ?
             mid :
-            mids.find((mid) => this.chat.selection.isMidSelected(this.messagePeerId, mid));
+            mids.find((mid) => mid !== undefined && this.chat.selection.isMidSelected(messagePeerId, mid));
           if(selectedMid) {
             mid = selectedMid;
           }
@@ -585,21 +590,22 @@ export default class ChatContextMenu {
 
       this.isOverBubble = !!contentWrapper;
 
-      this.avatarPeerId = avatar && avatar.dataset.peerId.toPeerId();
+      this.avatarPeerId = avatar?.dataset.peerId ? avatar.dataset.peerId.toPeerId() : undefined;
       this.avatarElement = avatar;
 
       // a rich message's collage items have no mid of their own (`+undefined` left no message at all): the menu is the whole message's
-      const groupedItem = findUpClassName(this.target, 'grouped-item');
-      const groupedItemMid = groupedItem && +groupedItem.dataset.mid;
+      const groupedItem = findUpClassName(target, 'grouped-item');
+      const groupedItemMid = groupedItem?.dataset.mid ? +groupedItem.dataset.mid : undefined;
       this.isTargetAGroupedItem = !!groupedItemMid;
       this.mid = groupedItemMid || mid;
 
       this.richMedia = this.getTargetRichMedia();
 
-      this.isLegacy = this.messagePeerId && this.messagePeerId !== this.peerId;
-      this.isSelected = this.chat.selection.isMidSelected(this.messagePeerId, this.mid);
-      this.message = avatar ? undefined : (bubble as any).message || this.chat.getMessageByPeer(this.messagePeerId, this.mid);
-      this.groupedMessages = (this.message as Message.message)?.grouped_id ? await this.managers.appMessagesManager.getMessagesByGroupedId((this.message as Message.message).grouped_id) : undefined;
+      this.isLegacy = !!(messagePeerId && messagePeerId !== peerId);
+      this.isSelected = messagePeerId !== undefined && this.chat.selection.isMidSelected(messagePeerId, this.mid);
+      this.message = avatar ? undefined : (bubble as any).message || (messagePeerId !== undefined ? this.chat.getMessageByPeer(messagePeerId, this.mid) : undefined);
+      const groupedId = (this.message as Message.message)?.grouped_id;
+      this.groupedMessages = groupedId ? await this.managers.appMessagesManager.getMessagesByGroupedId(groupedId) : undefined;
       if(!groupedItem && this.groupedMessages) this.message = getMainGroupedMessage(this.groupedMessages);
       this.mainMessage = this.groupedMessages ? getMainGroupedMessage(this.groupedMessages) : this.message;
       this.selectedMessages = this.chat.selection.isSelecting && !avatar ? await this.chat.selection.getSelectedMessages() : undefined;
@@ -613,10 +619,11 @@ export default class ChatContextMenu {
 
       if(checklistItemId) {
         const media = (this.message as Message.message).media as MessageMedia.messageMediaToDo;
-        this.checklistItem = {
-          item: media.todo.list.find((item) => item.id === checklistItemId),
+        const item = media.todo.list.find((item) => item.id === checklistItemId);
+        this.checklistItem = item ? {
+          item,
           completion: media.completions?.find((completion) => completion.id === checklistItemId)
-        };
+        } : undefined;
       } else {
         this.checklistItem = undefined;
       }
@@ -631,12 +638,14 @@ export default class ChatContextMenu {
     };
 
     const prepareForLog = async() => {
-      const log = this.chat.bubbles.logsByBubble.get(bubble);
+      const log = bubble && this.chat.bubbles.logsByBubble.get(bubble);
+      if(!log) return;
       try {
         const entry = await this.chat.bubbles.resolveAdminLog({
           log,
           noJsx: true
         });
+        if(!entry) return;
 
         this.selectedMessagesText = await runWithHotReloadGuard(entry.getCopyText);
         this.messageFromLog = entry.type === 'default' ? entry.message : undefined;
@@ -657,16 +666,16 @@ export default class ChatContextMenu {
 
       element = initResult.element;
       const {cleanup, destroy, menuPadding, reactionsMenu, reactionsMenuPosition} = initResult;
-      const reactionsCallbacks = reactionsMenu && ChatContextMenu.appendReactionsMenu({element, reactionsMenu, reactionsMenuPosition});
+      const reactionsCallbacks = reactionsMenu && reactionsMenuPosition && ChatContextMenu.appendReactionsMenu({element, reactionsMenu, reactionsMenuPosition});
 
       const side: 'left' | 'right' = !bubble || bubble.classList.contains('is-in') ? 'left' : 'right';
       positionMenu((e as TouchEvent).touches ? (e as TouchEvent).touches[0] : e as MouseEvent, element, side, menuPadding);
 
       const cleanupHighlight = this.highlightPollAnswer();
 
-      const activeElement = bubble && getSelectionElementFromTarget(e.target);
+      const activeElement = bubble && e.target && getSelectionElementFromTarget(e.target);
       activeElement && this.chat.bubbles.toggleActiveBubble(activeElement, true);
-      const releaseLinkPlate = holdLinkPlate(e.target);
+      const releaseLinkPlate = e.target ? holdLinkPlate(e.target) : undefined;
 
       contextMenuController.openBtnMenu(element, () => {
         reactionsCallbacks?.onClose();
@@ -687,7 +696,7 @@ export default class ChatContextMenu {
         setTimeout(() => {
           destroy();
         }, 300);
-      }, Modes.a11y ? (e.target as HTMLElement).closest<HTMLElement>('[tabindex], button, a[href]') || bubble : undefined);
+      }, Modes.a11y ? (e.target as HTMLElement).closest<HTMLElement>('[tabindex], button, a[href]') || bubble || undefined : undefined);
 
       reactionsCallbacks?.onAfterInit();
     };
@@ -718,7 +727,7 @@ export default class ChatContextMenu {
     appDocument.addEventListener('keydown', cancelPending, {capture: true, once: true});
     middleware.onClean(removePendingListeners);
     reactionListenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
-      if(peerId !== context.peerId || !msgs.has(context.mid)) {
+      if(peerId !== context.peerId || context.mid === undefined || !msgs.has(context.mid)) {
         return;
       }
 
@@ -781,14 +790,14 @@ export default class ChatContextMenu {
   private highlightPollAnswer() {
     if(!this.pollAnswer || !this.bubble) return;
 
-    const bubbleContext = this.chat.bubbles.contexts.get(this.bubble);
-    if(!bubbleContext?.pollMessageContentControls) return;
+    const controls = this.chat.bubbles.contexts.get(this.bubble)?.pollMessageContentControls;
+    if(!controls) return;
 
-    bubbleContext.pollMessageContentControls.highlightAnswer?.(this.pollAnswer.idx);
+    controls.highlightAnswer?.(this.pollAnswer.idx);
 
     return () => {
-      bubbleContext.pollMessageContentControls.highlightAnswer?.(null);
-    }
+      controls.highlightAnswer?.(null);
+    };
   }
 
   public cleanup() {
@@ -802,7 +811,7 @@ export default class ChatContextMenu {
     this.attachListenerSetter.removeAll();
   }
 
-  private async filterButtons(buttons: ChatContextMenu['buttons']) {
+  private filterButtons(buttons: ChatContextMenu['buttons']): Promise<ChatContextMenuButton[]> {
     return filterAsync(buttons, async(button) => {
       let good: boolean;
 
@@ -817,9 +826,10 @@ export default class ChatContextMenu {
       if(this.chat.selection.isSelecting && !button.withSelection) {
         good = false;
       } else {
+        const {notDirect} = button;
         good = this.isOverBubble || IS_TOUCH_SUPPORTED || true ?
           await verifyMenuItem(button) :
-          button.notDirect && await verifyMenuItem(button) && button.notDirect();
+          !!(notDirect && await verifyMenuItem(button) && notDirect?.());
       }
 
       return !!good;
@@ -827,17 +837,16 @@ export default class ChatContextMenu {
   }
 
   /** An admin's tag needs that admin to be mine to edit, which only the participant itself tells. */
-  private getAvatarMemberTagButton(): ChatContextMenuButton {
-    const peerId = this.avatarPeerId;
+  private getAvatarMemberTagButton(peerId: PeerId): ChatContextMenuButton {
     const rank = this.avatarElement && this.chat.bubbles.getAvatarAuthorRank(this.avatarElement);
     const chatId = this.chat.peerId.isAnyChat() ? this.chat.peerId.toChatId() : undefined;
     return {
       icon: rank ? 'edit' : 'tag_add',
       text: rank ? 'MemberTag.EditMember' : 'MemberTag.AddMember',
-      onClick: () => openEditMemberTag(chatId, peerId),
+      onClick: () => chatId && openEditMemberTag(chatId, peerId),
       verify: async() => {
         const chat = chatId && apiManagerProxy.getChat(chatId);
-        if(!chat || !peerId.isUser() || peerId === rootScope.myId || (chat as MTChat.channel).pFlags.has_link) {
+        if(!chatId || !chat || !peerId.isUser() || peerId === rootScope.myId || (chat as MTChat.channel).pFlags.has_link) {
           return false;
         }
 
@@ -866,7 +875,7 @@ export default class ChatContextMenu {
             if(!media) return;
             appDownloadManager.downloadToDisc({media, queueId: this.chat.bubbles.lazyLoadQueue.queueId});
           },
-          verify: () => this.messageFromLog && !!getMediaFromMessage(this.messageFromLog)
+          verify: () => !!this.messageFromLog && !!getMediaFromMessage(this.messageFromLog)
         }
       ];
       return;
@@ -931,10 +940,11 @@ export default class ChatContextMenu {
     }
 
     if(this.avatarPeerId !== undefined) {
-      const getStack = () => this.chat.appImManager.getStackFromElement(this.target);
+      const avatarPeerId = this.avatarPeerId;
+      const getStack = () => this.target ? this.chat.appImManager.getStackFromElement(this.target) : undefined;
       const openPeer = () => {
         this.chat.appImManager.setInnerPeer({
-          peerId: this.avatarPeerId,
+          peerId: avatarPeerId,
           stack: getStack()
         });
       };
@@ -943,40 +953,40 @@ export default class ChatContextMenu {
         icon: 'user',
         text: 'VoiceChat.OpenProfile',
         onClick: () => void hotReloadGuard.showPeerProfilePopup({
-          peerId: this.avatarPeerId,
+          peerId: avatarPeerId,
           stack: getStack()
         }),
-        verify: () => this.avatarPeerId !== NULL_PEER_ID
+        verify: () => avatarPeerId !== NULL_PEER_ID
       }, {
         icon: 'message',
         text: 'SendMessage',
         onClick: openPeer,
-        verify: () => this.chat.peerId !== this.avatarPeerId && this.avatarPeerId.isUser()
+        verify: () => this.chat.peerId !== avatarPeerId && avatarPeerId.isUser()
       }, {
         icon: 'newgroup',
         text: 'OpenGroup2',
         onClick: openPeer,
-        verify: () => this.chat.peerId !== this.avatarPeerId && this.managers.appPeersManager.isAnyGroup(this.avatarPeerId)
+        verify: () => this.chat.peerId !== avatarPeerId && this.managers.appPeersManager.isAnyGroup(avatarPeerId)
       }, {
         icon: 'newchannel',
         text: 'OpenChannel2',
         onClick: openPeer,
-        verify: () => this.chat.peerId !== this.avatarPeerId && this.managers.appPeersManager.isBroadcast(this.avatarPeerId)
+        verify: () => this.chat.peerId !== avatarPeerId && this.managers.appPeersManager.isBroadcast(avatarPeerId)
       }, {
         icon: 'mention',
         text: 'Mention',
         onClick: () => {
-          this.chat.input.mentionUser(this.avatarPeerId, false);
+          this.chat.input.mentionUser(avatarPeerId, false);
         },
         verify: () => this.chat.canSend('send_plain')
       }, {
         icon: 'search',
         text: 'Search',
         onClick: () => {
-          this.chat.initSearch({filterPeerId: this.avatarPeerId});
+          this.chat.initSearch({filterPeerId: avatarPeerId});
         },
         verify: () => this.chat.isAnyGroup
-      }, this.getAvatarMemberTagButton()];
+      }, this.getAvatarMemberTagButton(avatarPeerId)];
       return;
     }
 
@@ -1027,11 +1037,11 @@ export default class ChatContextMenu {
       verify: () => isAnchoredEphemeralMessage(this.message)
     }, {
       onClick: () => {
-        if(this.canViewReadTime === false) {
+        if(this.canViewReadTime === false && this.peerId !== undefined) {
           showToggleReadDatePopup(this.peerId, 'readTime');
         }
       },
-      verify: () => this.peerId.isUser() && this.managers.appMessagesManager.canViewMessageReadParticipants(this.message),
+      verify: () => !!this.peerId?.isUser() && this.managers.appMessagesManager.canViewMessageReadParticipants(this.message),
       notDirect: () => true,
       localName: 'views',
       checkForClose: () => {
@@ -1068,6 +1078,7 @@ export default class ChatContextMenu {
       onClick: this.onSendScheduledClick,
       verify: () => this.chat.type === ChatType.Scheduled &&
         this.isSelected &&
+        !!this.chat.selection.selectionSendNowBtn &&
         !this.chat.selection.selectionSendNowBtn.hasAttribute('disabled'),
       notDirect: () => true,
       withSelection: true
@@ -1104,11 +1115,13 @@ export default class ChatContextMenu {
         // * a reply that cannot be typed here goes to another chat, which a protected message never may
         (this.chat.bubbles.canForward(this.message) || await this.chat.canReplyHere()) &&
         ((this.message as Message.message).rich_message ? (() => {
-          const selected = getRichQuoteSelection(this.selectedText.range);
+          const selected = this.selectedText && getRichQuoteSelection(this.selectedText.range);
           return !!selected && !!makeRichQuoteOfSelection(selected, Infinity);
         })() : (() => {
           const {date} = getMarkupInSelection(['date'], true);
-          return !date.elements[0] || isNodeFullyInsideRange(getAppWindow().getSelection().getRangeAt(0), getLinkFirstChild(date.elements[0]));
+          const firstChild = date.elements[0] && getLinkFirstChild(date.elements[0]);
+          const selection = getAppWindow().getSelection();
+          return !date.elements[0] || !!(firstChild && selection?.rangeCount && isNodeFullyInsideRange(selection.getRangeAt(0), firstChild));
         })())
     }, {
       icon: 'reply',
@@ -1122,8 +1135,9 @@ export default class ChatContextMenu {
     }, {
       icon: 'bubblereply',
       text: 'ViewReplies',
-      textArgs: [(this.message as Message.message)?.replies?.replies],
+      textArgs: [(this.message as Message.message)?.replies?.replies ?? 0],
       onClick: () => {
+        if(this.message.peerId === undefined || this.message.mid === undefined) return;
         this.chat.appImManager.openThread({
           peerId: this.message.peerId,
           threadId: this.message.mid,
@@ -1139,9 +1153,11 @@ export default class ChatContextMenu {
       icon: 'bubblereply',
       text: 'ViewAllReplies',
       onClick: () => {
+        const threadId = (this.message.reply_to as MessageReplyHeader.messageReplyHeader)?.reply_to_top_id;
+        if(this.message.peerId === undefined || threadId === undefined) return;
         this.chat.appImManager.openThread({
           peerId: this.message.peerId,
-          threadId: (this.message.reply_to as MessageReplyHeader.messageReplyHeader).reply_to_top_id,
+          threadId,
           lastMsgId: this.message.mid
         });
       },
@@ -1168,7 +1184,7 @@ export default class ChatContextMenu {
       onClick: this.onEditClick,
       verify: async() => (await this.managers.appMessagesManager.canEditMessage(this.message, 'text')) &&
         this.hasComposer() ||
-        (this.message._ === 'message' && this.message.pFlags?.out && this.message.suggested_post && !this.message.suggested_post.pFlags?.accepted && !this.message.suggested_post.pFlags?.rejected)
+        !!(this.message._ === 'message' && this.message.pFlags?.out && this.message.suggested_post && !this.message.suggested_post.pFlags?.accepted && !this.message.suggested_post.pFlags?.rejected)
     }, {
       icon: 'brush',
       text: getEditMediaLangKey(this.message as Message.message),
@@ -1183,13 +1199,15 @@ export default class ChatContextMenu {
       verify: async() => {
         if(this.message._ !== 'message' || this.message.media?._ !== 'messageMediaToDo') return false
         if(this.message.pFlags.is_outgoing) return false
-        return this.message.pFlags.out || this.message.media.todo.pFlags.others_can_append
+        return !!(this.message.pFlags.out || this.message.media.todo.pFlags.others_can_append);
       }
     }, {
       icon: 'factcheck',
       text: (this.mainMessage as Message.message)?.factcheck ? 'EditFactCheck' : 'AddFactCheck',
       onClick: this.onEditFactCheckClick,
-      verify: () => this.mainMessage && this.managers.appMessagesManager.canUpdateFactCheck(this.mainMessage.peerId, this.mainMessage.mid)
+      verify: () => this.mainMessage?.peerId !== undefined &&
+        this.mainMessage.mid !== undefined &&
+        this.managers.appMessagesManager.canUpdateFactCheck(this.mainMessage.peerId, this.mainMessage.mid)
     }, {
       icon: 'copy',
       text: 'Copy',
@@ -1199,11 +1217,14 @@ export default class ChatContextMenu {
         !!this.selectedMessagesText &&
         !this.isTextSelected &&
         !this.isWidgetTextSelected &&
-        (!this.isAnchorTarget || (this.message as Message.message).message !== this.target.innerText)
+        (!this.isAnchorTarget || (this.message as Message.message).message !== this.target?.innerText)
     }, {
       icon: 'copy',
       text: 'Text.CopyLabel_PhoneNumber',
-      onClick: () => copyPhoneNumber(this.getContactPhone()),
+      onClick: () => {
+        const phone = this.getContactPhone();
+        if(phone) copyPhoneNumber(phone);
+      },
       verify: () => !!this.getContactPhone()
     }, this.createGiftMessageButton(), {
       icon: 'copy',
@@ -1220,7 +1241,7 @@ export default class ChatContextMenu {
         !this.contentNoForwards && canCopyMediaToClipboard(this.richMedia) :
         ChatContextMenu.canCopyMedia(
           this.message,
-          this.target,
+          this.target || undefined,
           this.contentNoForwards,
           this.chat.container
         ),
@@ -1230,7 +1251,7 @@ export default class ChatContextMenu {
       text: 'Chat.SearchSelected',
       onClick: () => {
         const selection = getAppWindow().getSelection();
-        this.chat.initSearch({query: selection.toString()});
+        if(selection) this.chat.initSearch({query: selection.toString()});
       },
       // Searching selected text would expose protected content in the search field.
       verify: canCopySelectedText
@@ -1272,7 +1293,7 @@ export default class ChatContextMenu {
       text: 'Text.Context.Copy.Username',
       welcome: true,
       onClick: () => {
-        copyTextToClipboard(this.target.textContent);
+        this.target?.textContent && copyTextToClipboard(this.target.textContent);
       },
       verify: () => this.isUsernameTarget,
       withSelection: true
@@ -1281,9 +1302,9 @@ export default class ChatContextMenu {
       text: 'Text.Context.Copy.Hashtag',
       welcome: true,
       onClick: () => {
-        copyTextToClipboard(this.target.textContent);
+        this.target?.textContent && copyTextToClipboard(this.target.textContent);
       },
-      verify: () => this.target.classList.contains('anchor-hashtag'),
+      verify: () => !!this.target?.classList.contains('anchor-hashtag'),
       withSelection: true
     }, {
       icon: 'premium_translate',
@@ -1298,19 +1319,22 @@ export default class ChatContextMenu {
 
         if(!this.chat.peerTranslation.canTranslate(true)) {
           hotReloadGuard.showPremiumPopup({feature: 'translations'});
-        } else {
-          let textWithEntities: TextWithEntities;
+        } else if(messageLanguage) {
+          let textWithEntities: TextWithEntities | undefined;
           if(isTextSelected) {
-            const {text, entities} = this.getQuotedText();
+            const {text, entities = []} = this.getQuotedText();
             textWithEntities = {_: 'textWithEntities', text, entities};
           }
           if(message?._ === 'message' && message.media?._ === 'messageMediaPoll') {
             textWithEntities = await this.getPollTextWithEntities(message);
           }
 
+          const resolvedPeerId = textWithEntities ? peerId : message.peerId;
+          if(resolvedPeerId === undefined) return;
+
           const {openTranslatePopup} = await import('@components/popups/translate');
           openTranslatePopup({
-            peerId: textWithEntities ? peerId : message.peerId,
+            peerId: resolvedPeerId,
             textWithEntities,
             message: textWithEntities ? undefined : message as Message.message,
             detectedLanguage: messageLanguage,
@@ -1323,17 +1347,22 @@ export default class ChatContextMenu {
       icon: 'wallet',
       text: 'WalletSendMoney',
       onClick: () => {
+        if(this.peerId === undefined) return;
         const userId = this.peerId.toUserId();
         import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup({send: {userId}, fromChat: true}));
       },
-      verify: async() => isWalletReleased() &&
-        this.message?._ === 'messageService' &&
-        this.message.action._ === 'messageActionGramTransfer' &&
-        this.peerId.isUser() &&
-        this.peerId !== rootScope.myId &&
-        this.chat.type === ChatType.Chat &&
-        await this.managers.appUsersManager.isRegularUser(this.peerId.toUserId()) &&
-        isWalletAvailable(await this.managers.apiManager.getAppConfig())
+      verify: async() => {
+        const peerId = this.peerId;
+        return isWalletReleased() &&
+          this.message?._ === 'messageService' &&
+          this.message.action._ === 'messageActionGramTransfer' &&
+          peerId !== undefined &&
+          peerId.isUser() &&
+          peerId !== rootScope.myId &&
+          this.chat.type === ChatType.Chat &&
+          await this.managers.appUsersManager.isRegularUser(peerId.toUserId()) &&
+          isWalletAvailable(await this.managers.apiManager.getAppConfig());
+      }
     }, {
       icon: 'link',
       text: 'MessageContext.CopyMessageLink1',
@@ -1341,6 +1370,7 @@ export default class ChatContextMenu {
       verify: async() => !isEphemeralMessage(this.message) &&
         !isAnchoredEphemeralMessage(this.message) &&
         !this.isLegacy &&
+        this.peerId !== undefined &&
         await this.managers.appPeersManager.isChannel(this.peerId) &&
         !this.chat.isMonoforum &&
         !isLocalMessage(this.message)
@@ -1355,6 +1385,7 @@ export default class ChatContextMenu {
         !isLocalMessage(this.message) &&
         this.message._ !== 'messageService' &&
         !this.message.pFlags.pinned &&
+        this.message.peerId !== undefined &&
         await this.managers.appPeersManager.canPinMessage(this.message.peerId) &&
         this.chat.type !== ChatType.Scheduled &&
         !useIsFrozen()
@@ -1364,7 +1395,8 @@ export default class ChatContextMenu {
       onClick: this.onUnpinClick,
       verify: async() => !isEphemeralMessage(this.message) &&
         !isAnchoredEphemeralMessage(this.message) &&
-        (this.message as Message.message).pFlags.pinned &&
+        !!(this.message as Message.message).pFlags.pinned &&
+        this.message.peerId !== undefined &&
         await this.managers.appPeersManager.canPinMessage(this.message.peerId) &&
         !useIsFrozen()
     }, {
@@ -1382,7 +1414,7 @@ export default class ChatContextMenu {
         !this.contentNoForwards :
         ChatContextMenu.canDownload(
           this.message,
-          this.target,
+          this.target || undefined,
           this.contentNoForwards,
           this.chat.container
         )
@@ -1394,17 +1426,26 @@ export default class ChatContextMenu {
     }, {
       icon: 'copy',
       text: 'Message.Context.CopyFilename',
-      onClick: () => copyTextToClipboard(getDocumentNameToCopy(this.getMessageDocument())),
+      onClick: () => {
+        const name = getDocumentNameToCopy(this.getMessageDocument());
+        if(name) copyTextToClipboard(name);
+      },
       verify: () => this.canCopyText() && !!getDocumentNameToCopy(this.getMessageDocument())
     }, {
       icon: 'note',
       text: 'SavedMusic.AddToProfile',
-      onClick: () => addToProfileMusic(this.getSavedMusicDocId()),
+      onClick: () => {
+        const docId = this.getSavedMusicDocId();
+        if(docId) addToProfileMusic(docId);
+      },
       verify: () => this.verifySavedMusic(false)
     }, {
       icon: 'note_crossed',
       text: 'SavedMusic.RemoveFromProfile',
-      onClick: () => removeFromProfileMusic(this.getSavedMusicDocId()),
+      onClick: () => {
+        const docId = this.getSavedMusicDocId();
+        if(docId) removeFromProfileMusic(docId);
+      },
       verify: () => this.verifySavedMusic(true)
     }, {
       icon: 'checkretract',
@@ -1450,7 +1491,7 @@ export default class ChatContextMenu {
       icon: 'forward',
       text: 'Message.Context.Selection.Forward',
       onClick: this.onForwardClick,
-      verify: () => this.chat.selection.selectionForwardBtn &&
+      verify: () => !!this.chat.selection.selectionForwardBtn &&
         this.isSelected &&
         !this.chat.selection.selectionForwardBtn.hasAttribute('disabled'),
       notDirect: () => true,
@@ -1458,12 +1499,12 @@ export default class ChatContextMenu {
     }, {
       icon: 'download',
       text: 'Message.Context.Selection.Download',
-      onClick: () => ChatContextMenu.onDownloadClick(
+      onClick: () => this.selectedMessages && ChatContextMenu.onDownloadClick(
         this.selectedMessages,
         this.noForwards,
         this.chat.container
       ),
-      verify: () => this.selectedMessages && ChatContextMenu.canDownload(
+      verify: () => !!this.selectedMessages && ChatContextMenu.canDownload(
         this.selectedMessages,
         undefined,
         this.noForwards,
@@ -1474,10 +1515,12 @@ export default class ChatContextMenu {
       icon: 'flag',
       text: 'ReportChat',
       onClick: () => {
+        const messagePeerId = this.messagePeerId;
+        if(messagePeerId === undefined) return;
         const {selection} = this.chat;
-        const selectedMids = selection.isSelecting && this.isSelected ? selection.selectedMids.get(this.messagePeerId) : undefined;
+        const selectedMids = selection.isSelecting && this.isSelected ? selection.selectedMids.get(messagePeerId) : undefined;
         showMessageReport(
-          this.messagePeerId,
+          messagePeerId,
           selectedMids?.size ? [...selectedMids] : [this.mid],
           selectedMids?.size ? () => selection.cancelSelection() : undefined
         );
@@ -1488,17 +1531,21 @@ export default class ChatContextMenu {
         (
           isEphemeralMessage(this.message) || isAnchoredEphemeralMessage(this.message) ?
             !this.chat.selection.isSelecting :
-            this.managers.appPeersManager.isChannel(this.messagePeerId)
+            this.messagePeerId !== undefined && this.managers.appPeersManager.isChannel(this.messagePeerId)
         ),
       notDirect: () => true,
       withSelection: true
     }, {
       icon: 'lock',
       text: 'BlockUser',
-      onClick: () => blockUserWithConfirmation({
-        peerId: this.getRepliesSenderPeerId(),
-        fromRepliesMid: this.message.mid
-      }),
+      onClick: () => {
+        const peerId = this.getRepliesSenderPeerId();
+        if(peerId === undefined) return;
+        blockUserWithConfirmation({
+          peerId,
+          fromRepliesMid: this.message.mid
+        });
+      },
       verify: () => this.getRepliesSenderPeerId() !== undefined
     }, {
       icon: 'select',
@@ -1518,7 +1565,7 @@ export default class ChatContextMenu {
       onClick: () => {
         if(this.viewerPeerId && false) {
           this.chat.appImManager.setInnerPeer({
-            peerId: this.viewerPeerId
+            peerId: this.viewerPeerId!
           });
         } else if(this.canOpenReactedList) {
           showReactedListPopup(this.message as Message.message);
@@ -1526,7 +1573,8 @@ export default class ChatContextMenu {
           return false;
         }
       },
-      verify: () => !this.peerId.isUser() &&
+      verify: () => this.peerId !== undefined &&
+        !this.peerId.isUser() &&
         !isEphemeralMessage(this.message) &&
         (!!(this.message as Message.message).reactions?.recent_reactions?.length || this.managers.appMessagesManager.canViewMessageReadParticipants(this.message)),
       notDirect: () => true,
@@ -1567,6 +1615,7 @@ export default class ChatContextMenu {
       },
       onClick: () => {
         const {peerId, mid} = this.message;
+        if(peerId === undefined || mid === undefined) return;
         this.managers.appMessagesManager.deleteEphemeralMessage(peerId, mid);
       },
       verify: () => isAnchoredEphemeralMessage(this.message)
@@ -1594,7 +1643,9 @@ export default class ChatContextMenu {
       handleReportAd: () => {
         const {peerId, mid} = this.message;
         showAdReport(this.sponsoredMessage, () => {
-          this.chat.bubbles.deleteMessagesByIds([makeFullMid(peerId, mid)], true)
+          if(peerId !== undefined) {
+            this.chat.bubbles.deleteMessagesByIds([makeFullMid(peerId, mid)], true);
+          }
         });
       },
       handleCopy: this.onCopyClick
@@ -1626,6 +1677,7 @@ export default class ChatContextMenu {
       onClick: undefined,
       verify: async() => {
         const {message, bubble} = this;
+        const {peerId, mid} = message;
         const type = this.getMessageDocument()?.type;
         // * a scheduled message's id is one a message of the history may have too: the lookup holds the history's only.
         // * The rating is of the server's transcription: never offered over one this device made (the server's of the
@@ -1633,13 +1685,15 @@ export default class ChatContextMenu {
         if(
           (type !== 'voice' && type !== 'round') ||
           (message as Message.message).pFlags.is_scheduled ||
-          isTranscriptOnDevice(bubble) ||
-          !await this.managers.appMessagesManager.canRateTranscription(message.peerId, message.mid)
+          (bubble && isTranscriptOnDevice(bubble)) ||
+          peerId === undefined ||
+          mid === undefined ||
+          !await this.managers.appMessagesManager.canRateTranscription(peerId, mid)
         ) {
           return false;
         }
 
-        button.element = this.createRateTranscriptionElement(message.peerId, message.mid);
+        button.element = this.createRateTranscriptionElement(peerId, mid);
         return true;
       }
     };
@@ -1687,10 +1741,10 @@ export default class ChatContextMenu {
       get text(): LangPackKey {
         return action === 'another' ? 'SendAnotherGift' : 'Chat.Menu.SendGift';
       },
-      onClick: () => hotReloadGuard.showSendGiftPopup({peerId: this.message.peerId}),
+      onClick: () => this.message.peerId !== undefined && hotReloadGuard.showSendGiftPopup({peerId: this.message.peerId}),
       verify: async() => {
         const {message} = this;
-        if(message?._ !== 'messageService') {
+        if(message?._ !== 'messageService' || message.peerId === undefined) {
           return false;
         }
 
@@ -1729,6 +1783,10 @@ export default class ChatContextMenu {
         }
 
         const {peerId} = message;
+        if(peerId === undefined) {
+          return false;
+        }
+
         if(!message.pFlags.noforwards && !await managers.appPeersManager.noForwards(peerId)) {
           return false;
         }
@@ -1750,7 +1808,7 @@ export default class ChatContextMenu {
   }
 
   private createMessageAuthorButton(): ChatContextMenuButton {
-    let authorPeerId: PeerId;
+    let authorPeerId: PeerId | undefined;
     const button: ChatContextMenuButton = {
       icon: 'user',
       text: 'Loading',
@@ -1763,12 +1821,15 @@ export default class ChatContextMenu {
       verify: () => canLookupMessageAuthor(this.message, this.chat.isMonoforum && this.chat.canManageDirectMessages),
       onOpen: () => {
         const {element, textElement} = button;
-        if(!element) {
+        if(!element || !textElement) {
           return;
         }
 
         const middleware = this.middleware.get();
         const {peerId, mid} = this.message;
+        if(peerId === undefined || mid === undefined) {
+          return;
+        }
         setButtonMenuItemDisabled(button, true);
         this.managers.appChatsManager.getMessageAuthor(peerId.toChatId(), mid).then((peerId) => {
           if(!middleware()) {
@@ -1792,6 +1853,7 @@ export default class ChatContextMenu {
   }
 
   private createChecklistItemSubmenu = async({middleware}: CreateSubmenuArgs) => {
+    if(!this.checklistItem) throw new Error('Cancelled');
     const {item, completion} = this.checklistItem;
     const message = this.message as Message.message & {media: MessageMedia.messageMediaToDo};
     const canEdit = await this.managers.appMessagesManager.canEditMessage(message, 'text');
@@ -1809,12 +1871,13 @@ export default class ChatContextMenu {
         verify: () => !message.fwd_from && !message.pFlags.is_outgoing && !(message as Message.message).pFlags.is_scheduled &&
           (message.media.todo.pFlags.others_can_complete || this.chat.isOurMessage(message)),
         onClick: () => {
+          if(message.peerId === undefined || message.mid === undefined) return;
           this.managers.appMessagesManager.updateTodo({
             peerId: message.peerId,
             mid: message.mid,
             taskId: item.id,
             action: completion ? 'uncomplete' : 'complete'
-          })
+          });
         }
       },
       {
@@ -1856,16 +1919,17 @@ export default class ChatContextMenu {
 
     const filteredButtons = await filterAsync(buttons, verifyMenuItem);
 
-    if(!middleware()) return;
+    if(!middleware()) throw new Error('Cancelled');
 
     return ButtonMenu({
       buttons: filteredButtons
-    })
-  }
+    });
+  };
 
   private createPollAnswerSubmenu = async({middleware}: CreateSubmenuArgs) => {
     const {managers} = this;
     const pollAnswer = this.pollAnswer?.value;
+    if(!pollAnswer) throw new Error('Cancelled');
     const message = this.message as Message.message & {media: MessageMedia.messageMediaPoll};
     const deletePeriod = this.chat.appConfig.poll_answer_delete_period;
     const canReply = !this.isLegacy &&
@@ -1881,8 +1945,8 @@ export default class ChatContextMenu {
       now: serverNow(await managers.timeManager.getServerTimeOffset()),
       deletePeriod
     });
-    const addedByPeerId = pollAnswer?.added_by && getPeerId(pollAnswer.added_by);
-    const addedByButton: ButtonMenuItemOptionsVerifiable = addedByPeerId && {
+    const addedByPeerId = pollAnswer.added_by && getPeerId(pollAnswer.added_by);
+    const addedByButton: ButtonMenuItemOptionsVerifiable | undefined = addedByPeerId ? {
       avatarInfo: {peerId: addedByPeerId},
       multiline: true,
       separator: true,
@@ -1891,7 +1955,7 @@ export default class ChatContextMenu {
         pollAnswer.date ? formatFullSentTime(pollAnswer.date, false) : ''
       ]),
       onClick: () => hotReloadGuard.showPeerProfilePopup({peerId: addedByPeerId})
-    };
+    } : undefined;
 
     const buttons: ButtonMenuItemOptionsVerifiable[] = [
       {
@@ -1910,6 +1974,7 @@ export default class ChatContextMenu {
         text: 'Chat.Poll.CopyOptionLink',
         verify: () => canCopyLink,
         onClick: () => {
+          if(!this.linkToMessage) return;
           const {url, isPrivate} = this.linkToMessage;
           const optionParam = pollOptionToLink(pollAnswer.option);
           const fullUrl = url + (url.includes('?') ? '&' : '?') + 'option=' + optionParam;
@@ -1933,13 +1998,13 @@ export default class ChatContextMenu {
 
     const filteredButtons = await filterAsync(buttons, verifyMenuItem);
 
-    if(!middleware()) return;
+    if(!middleware()) throw new Error('Cancelled');
     addedByButton && middleware.onClean(() => addedByButton.dispose?.());
 
     return ButtonMenu({
       buttons: filteredButtons
-    })
-  }
+    });
+  };
 
   private getSavedMusicDocId() {
     return getSavedMusicDocument(
@@ -1996,7 +2061,8 @@ export default class ChatContextMenu {
         findUpClassName(withTarget, 'media-video'));
     }
 
-    if(container && (message as Message.message).restriction_reason && isSensitive((message as Message.message).restriction_reason)) {
+    const restrictionReason = (message as Message.message).restriction_reason;
+    if(container && restrictionReason && isSensitive(restrictionReason)) {
       const item = container.querySelector(
         `[data-peer-id="${message.peerId}"][data-mid="${message.mid}"]`
       ) || container.querySelector(`[data-mid="${message.mid}"]:not([data-peer-id])`);
@@ -2018,8 +2084,9 @@ export default class ChatContextMenu {
 
   /** The pinned messages show their bar in the composer's place, and start neither a reply nor an edit there. */
   private isShownTranslated() {
-    if(!this.chat.bubbles.contexts.get(this.bubble)?.canTranslate) return false;
+    if(!this.bubble || !this.chat.bubbles.contexts.get(this.bubble)?.canTranslate) return false;
     const {peerId} = this.message;
+    if(peerId === undefined) return false;
     if(peerId === this.chat.peerId) return this.chat.peerTranslation.enabled();
     return createRoot((dispose) => {
       const enabled = usePeerTranslation(peerId).enabled();
@@ -2057,144 +2124,151 @@ export default class ChatContextMenu {
     element.classList.add('contextmenu');
 
     const viewsButton = filteredButtons.find((button) => button.localName === 'views');
-    if(viewsButton && this.peerId.isUser()) {
-      viewsButton.element.prepend(Icon('checks', 'btn-menu-item-icon'));
-      const loader = document.createElement('div');
-      loader.classList.add('btn-menu-item-loader', 'shimmer');
-      viewsButton.textElement.append(loader);
+    if(viewsButton?.element && viewsButton.textElement) {
+      const viewsElement = viewsButton.element;
+      const viewsTextElement = viewsButton.textElement;
+      if(this.peerId?.isUser()) {
+        viewsElement.prepend(Icon('checks', 'btn-menu-item-icon'));
+        const loader = document.createElement('div');
+        loader.classList.add('btn-menu-item-loader', 'shimmer');
+        viewsTextElement.append(loader);
 
-      viewsButton.element.after(document.createElement('hr'));
-      const delimiter = viewsButton.element.nextElementSibling;
+        const delimiter = document.createElement('hr');
+        viewsElement.after(delimiter);
 
-      const middleware = this.middleware.get();
-      this.managers.appMessagesManager.getOutboxReadDate(this.message.peerId, this.message.mid).then((outboxReadDate) => {
-        if(!middleware()) {
-          return;
-        }
+        const middleware = this.middleware.get();
+        if(this.message.peerId !== undefined && this.message.mid !== undefined) {
+          this.managers.appMessagesManager.getOutboxReadDate(this.message.peerId, this.message.mid).then((outboxReadDate) => {
+            if(!middleware()) {
+              return;
+            }
 
-        this.canViewReadTime = true;
-        loader.replaceWith(formatFullSentTime(outboxReadDate.date, true, false));
-      }, (err) => {
-        if(!middleware()) {
-          return;
-        }
+            this.canViewReadTime = true;
+            loader.replaceWith(formatFullSentTime(outboxReadDate.date, true, false));
+          }, (err) => {
+            if(!middleware()) {
+              return;
+            }
 
-        if((err as ApiError).type !== 'YOUR_PRIVACY_RESTRICTED') {
-          delimiter.remove();
-          viewsButton.element.remove();
-          return;
-        }
+            if((err as ApiError).type !== 'YOUR_PRIVACY_RESTRICTED') {
+              delimiter.remove();
+              viewsElement.remove();
+              return;
+            }
 
-        this.canViewReadTime = false;
-        const when = i18n('PmReadShowWhen');
-        when.classList.add('show-when');
-        loader.replaceWith(i18n('Chat.ContextMenu.Read'), ' ', when);
-      });
-    } else if(viewsButton) {
-      const reactions = (this.message as Message.message).reactions;
-      const recentReactions = reactions?.recent_reactions;
-      const isViewingReactions = !!recentReactions?.length;
-      const participantsCount = await this.managers.appMessagesManager.canViewMessageReadParticipants(this.message) ?
-        ((await this.managers.appPeersManager.getPeer(this.peerId)) as MTChat.chat).participants_count :
-        undefined;
-      const reactedLength = reactions ? reactions.results.reduce((acc, r) => acc + r.count, 0) : undefined;
-
-      viewsButton.element.prepend(Icon(isViewingReactions ? 'reactions' : 'checks', 'btn-menu-item-icon'));
-      const i18nElem = new I18n.IntlElement({
-        key: isViewingReactions ? (
-          participantsCount === undefined ? 'Chat.Context.ReactedFast' : 'Chat.Context.Reacted'
-        ) : 'NobodyViewed',
-        args: isViewingReactions ? (
-          participantsCount === undefined ? [reactedLength] : [participantsCount, participantsCount]
-        ) : undefined,
-        element: viewsButton.textElement
-      });
-
-      let fakeText: HTMLElement;
-      if(isViewingReactions) {
-        if(participantsCount === undefined) {
-          fakeText = i18n('Chat.Context.ReactedFast', [reactedLength]);
-        } else {
-          fakeText = i18n(
-            recentReactions.length === participantsCount ? 'Chat.Context.ReactedFast' : 'Chat.Context.Reacted',
-            [recentReactions.length, participantsCount]
-          );
+            this.canViewReadTime = false;
+            const when = i18n('PmReadShowWhen');
+            when.classList.add('show-when');
+            loader.replaceWith(i18n('Chat.ContextMenu.Read'), ' ', when);
+          });
         }
       } else {
-        fakeText = i18n('Loading');
-      }
+        const reactions = (this.message as Message.message).reactions;
+        const recentReactions = reactions?.recent_reactions;
+        const isViewingReactions = !!recentReactions?.length;
+        const peerId = this.peerId;
+        const participantsCount = peerId !== undefined && await this.managers.appMessagesManager.canViewMessageReadParticipants(this.message) ?
+          ((await this.managers.appPeersManager.getPeer(peerId)) as MTChat.chat).participants_count :
+          undefined;
+        const reactedLength = reactions ? reactions.results.reduce((acc, r) => acc + r.count, 0) : 0;
 
-      fakeText.classList.add('btn-menu-item-text-fake');
-      viewsButton.element.append(fakeText);
+        viewsElement.prepend(Icon(isViewingReactions ? 'reactions' : 'checks', 'btn-menu-item-icon'));
+        const i18nElem = new I18n.IntlElement({
+          key: isViewingReactions ? (
+            participantsCount === undefined ? 'Chat.Context.ReactedFast' : 'Chat.Context.Reacted'
+          ) : 'NobodyViewed',
+          args: isViewingReactions ? (
+            participantsCount === undefined ? [reactedLength] : [participantsCount, participantsCount]
+          ) : undefined,
+          element: viewsTextElement
+        });
 
-      const AVATAR_SIZE = 22;
-      const MAX_AVATARS = 3;
-      const PADDING_PER_AVATAR = 1.125;
-      // by the layout's direction: a name's `dir="auto"` would turn a logical side around
-      const avatarsPaddingSide = I18n.getIsRTL() ? 'paddingLeft' : 'paddingRight';
-      i18nElem.element.style.visibility = 'hidden';
-      i18nElem.element.style[avatarsPaddingSide] = isViewingReactions ? PADDING_PER_AVATAR * Math.min(MAX_AVATARS, recentReactions.length) + 'rem' : '1rem';
-      const middleware = this.middleware.get();
-      this.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(this.message as Message.message).then((result) => {
-        if(!middleware()) {
-          return;
-        }
-
-        fakeText?.remove();
-
-        const reactions = result.combined;
-        const reactedLength = participantsCount === undefined ?
-          result.reactionsCount :
-          (
-            isViewingReactions ?
-              reactions.filter((reaction) => reaction.reaction).length :
-              reactions.length
-          );
-
-        let fakeElem: HTMLElement;
-        if(reactions.length === 1) {
-          fakeElem = new PeerTitle({
-            peerId: reactions[0].peerId,
-            onlyFirstName: true,
-            dialog: false
-          }).element;
-
-          if(!isViewingReactions || result.readParticipantDates.length <= 1) {
-            this.viewerPeerId = reactions[0].peerId;
-          }
-        } else if(isViewingReactions) {
-          const isFull = reactedLength === reactions.length || participantsCount === undefined;
-          fakeElem = i18n(
-            isFull ? 'Chat.Context.ReactedFast' : 'Chat.Context.Reacted',
-            isFull ? [reactedLength] : [reactedLength, reactions.length]
-          );
-        } else {
-          if(!reactions.length) {
-            i18nElem.element.style.visibility = '';
+        let fakeText: HTMLElement;
+        if(isViewingReactions) {
+          if(participantsCount === undefined) {
+            fakeText = i18n('Chat.Context.ReactedFast', [reactedLength]);
           } else {
-            fakeElem = i18n('MessageSeen', [reactions.length]);
+            fakeText = i18n(
+              recentReactions.length === participantsCount ? 'Chat.Context.ReactedFast' : 'Chat.Context.Reacted',
+              [recentReactions.length, participantsCount]
+            );
           }
+        } else {
+          fakeText = i18n('Loading');
         }
 
-        if(fakeElem) {
-          fakeElem.style[avatarsPaddingSide] = PADDING_PER_AVATAR * Math.min(MAX_AVATARS, reactedLength) + 'rem';
-          fakeElem.classList.add('btn-menu-item-text-fake');
-          viewsButton.element.append(fakeElem);
-        }
+        fakeText.classList.add('btn-menu-item-text-fake');
+        viewsElement.append(fakeText);
 
-        if(reactions.length) {
-          const avatars = new StackedAvatars({avatarSize: AVATAR_SIZE, middleware});
-          avatars.render(recentReactions ? recentReactions.map((r) => getPeerId(r.peer_id)) : reactions.map((reaction) => reaction.peerId));
-          viewsButton.element.append(avatars.container);
+        const AVATAR_SIZE = 22;
+        const MAX_AVATARS = 3;
+        const PADDING_PER_AVATAR = 1.125;
+        // by the layout's direction: a name's `dir="auto"` would turn a logical side around
+        const avatarsPaddingSide = I18n.getIsRTL() ? 'paddingLeft' : 'paddingRight';
+        i18nElem.element.style.visibility = 'hidden';
+        i18nElem.element.style[avatarsPaddingSide] = isViewingReactions ? PADDING_PER_AVATAR * Math.min(MAX_AVATARS, recentReactions.length) + 'rem' : '1rem';
+        const middleware = this.middleware.get();
+        this.managers.appMessagesManager.getMessageReactionsListAndReadParticipants(this.message as Message.message).then((result) => {
+          if(!middleware()) {
+            return;
+          }
 
-          this.canOpenReactedList = true;
-        }
-      });
+          fakeText?.remove();
+
+          const reactions = result.combined;
+          const reactedLength = participantsCount === undefined ?
+            result.reactionsCount :
+            (
+              isViewingReactions ?
+                reactions.filter((reaction) => reaction.reaction).length :
+                reactions.length
+            );
+
+          let fakeElem: HTMLElement | undefined;
+          if(reactions.length === 1) {
+            fakeElem = new PeerTitle({
+              peerId: reactions[0].peerId,
+              onlyFirstName: true,
+              dialog: false
+            }).element;
+
+            if(!isViewingReactions || result.readParticipantDates.length <= 1) {
+              this.viewerPeerId = reactions[0].peerId;
+            }
+          } else if(isViewingReactions) {
+            const isFull = reactedLength === reactions.length || participantsCount === undefined;
+            fakeElem = i18n(
+              isFull ? 'Chat.Context.ReactedFast' : 'Chat.Context.Reacted',
+              isFull ? [reactedLength] : [reactedLength, reactions.length]
+            );
+          } else {
+            if(!reactions.length) {
+              i18nElem.element.style.visibility = '';
+            } else {
+              fakeElem = i18n('MessageSeen', [reactions.length]);
+            }
+          }
+
+          if(fakeElem) {
+            fakeElem.style[avatarsPaddingSide] = PADDING_PER_AVATAR * Math.min(MAX_AVATARS, reactedLength) + 'rem';
+            fakeElem.classList.add('btn-menu-item-text-fake');
+            viewsElement.append(fakeElem);
+          }
+
+          if(reactions.length) {
+            const avatars = new StackedAvatars({avatarSize: AVATAR_SIZE, middleware});
+            avatars.render(recentReactions ? recentReactions.map((r) => getPeerId(r.peer_id)) : reactions.map((reaction) => reaction.peerId));
+            viewsElement.append(avatars.container);
+
+            this.canOpenReactedList = true;
+          }
+        });
+      }
     }
 
-    let menuPadding: MenuPositionPadding;
-    let reactionsMenu: ChatReactionsMenu;
-    let reactionsMenuPosition: 'horizontal' | 'vertical';
+    let menuPadding: MenuPositionPadding | undefined;
+    let reactionsMenu: ChatReactionsMenu | undefined;
+    let reactionsMenuPosition: 'horizontal' | 'vertical' | undefined;
     if(
       this.chat.type !== ChatType.Logs &&
       canReactToMessage(this.message) &&
@@ -2219,7 +2293,9 @@ export default class ChatContextMenu {
           }
 
           if(reaction._ === 'reactionPaid') {
-            showStarReactionPopup(reactionsMessage.peerId, reactionsMessage.mid, this.chat);
+            if(reactionsMessage.peerId !== undefined && reactionsMessage.mid !== undefined) {
+              showStarReactionPopup(reactionsMessage.peerId, reactionsMessage.mid, this.chat);
+            }
             return;
           }
 
@@ -2243,9 +2319,11 @@ export default class ChatContextMenu {
     }
 
     const emojisButton = filteredButtons.find((button) => button.localName === 'emojis');
-    if(emojisButton) {
-      emojisButton.element.classList.add('is-multiline');
-      emojisButton.element.parentElement.insertBefore(document.createElement('hr'), emojisButton.element);
+    if(emojisButton?.element && emojisButton.textElement) {
+      const emojisElement = emojisButton.element;
+      const emojisTextElement = emojisButton.textElement;
+      emojisElement.classList.add('is-multiline');
+      emojisElement.parentElement?.insertBefore(document.createElement('hr'), emojisElement);
 
       const setPadding = () => {
         menuPadding ??= {};
@@ -2258,10 +2336,10 @@ export default class ChatContextMenu {
       const inputsPromise = this.emojiInputsPromise = deferredPromise();
 
       await this.managers.appEmojiManager.getCachedCustomEmojiDocuments(docIds).then(async(docs) => {
-        const p = async(docs: Document.document[]) => {
+        const p = async(docs: (Document.document | undefined)[]) => {
           const s: Map<StickerSet['id'], InputStickerSet.inputStickerSetID> = new Map();
           docs.forEach((doc) => {
-            if(!doc || s.has(doc.stickerSetInput.id)) {
+            if(!doc?.stickerSetInput || s.has(doc.stickerSetInput.id)) {
               return;
             }
 
@@ -2273,17 +2351,18 @@ export default class ChatContextMenu {
           if(s.size === 1) {
             const result = await this.managers.acknowledged.appStickersManager.getStickerSet(inputs[0]);
             const promise = result.result.then((set) => {
+              if(!set) return;
               const el = i18n(
                 this.isTag ? 'Reaction.Tag.From' : (this.reactionElement ? 'MessageContainsReactionPack' : 'MessageContainsEmojiPack'),
                 [wrapEmojiText(set.set.title)]
               );
-              replaceContent(emojisButton.textElement, el);
+              replaceContent(emojisTextElement, el);
             });
 
             return result.cached ? promise : (setPadding(), undefined);
           }
 
-          replaceContent(emojisButton.textElement, i18n('MessageContainsEmojiPacks', [s.size]));
+          replaceContent(emojisTextElement, i18n('MessageContainsEmojiPacks', [s.size]));
         };
 
         if(docs.some((doc) => !doc)) {
@@ -2317,34 +2396,39 @@ export default class ChatContextMenu {
   }
 
   private async getUrlToMessage() {
-    if(!this.message || this.messagePeerId.isUser()) {
+    if(!this.message || !this.messagePeerId || this.messagePeerId.isUser()) {
       return;
     }
 
-    let threadMessage: Message.message;
+    let threadMessage: Message.message | undefined;
     const {peerId, mid} = this.message;
+    if(peerId === undefined || mid === undefined) {
+      return;
+    }
     const threadId = this.chat.threadId;
-    if(this.chat.type === ChatType.Discussion) {
-      threadMessage = (await this.managers.appMessagesManager.getMessageByPeer(peerId, threadId)) as Message.message;
+    if(this.chat.type === ChatType.Discussion && threadId !== undefined) {
+      threadMessage = (await this.managers.appMessagesManager.getMessageByPeer(peerId, threadId)) as Message.message | undefined;
     }
 
     const isDiscussionFromChannel = isChannelPostDiscussion(threadMessage);
-    const username = await this.managers.appPeersManager.getPeerUsername(isDiscussionFromChannel ? threadMessage.fromId : peerId);
+    const channelPost = isDiscussionFromChannel ? threadMessage?.fwd_from?.channel_post : undefined;
+    const usernamePeerId = isDiscussionFromChannel && threadMessage?.fromId !== undefined ? threadMessage.fromId : peerId;
+    const username = await this.managers.appPeersManager.getPeerUsername(usernamePeerId);
     const msgId = getServerMessageId(mid);
     let url = 'https://t.me/';
     if(username) {
       url += username;
-      if(isDiscussionFromChannel) url += `/${getServerMessageId(threadMessage.fwd_from.channel_post)}?comment=${msgId}`;
+      if(channelPost) url += `/${getServerMessageId(channelPost)}?comment=${msgId}`;
       else if(threadId) url += `/${getServerMessageId(threadId)}/${msgId}`;
       else url += '/' + msgId;
     } else {
       url += 'c/' + peerId.toChatId();
-      if(threadMessage) url += `/${msgId}?thread=${getServerMessageId(threadMessage.mid)}`;
+      if(threadMessage?.mid !== undefined) url += `/${msgId}?thread=${getServerMessageId(threadMessage.mid)}`;
       else if(threadId) url += `/${getServerMessageId(threadId)}/${msgId}`;
       else url += '/' + msgId;
     }
 
-    if(this.isTargetAGroupedItem && this.groupedMessages?.length > 1) {
+    if(this.isTargetAGroupedItem && (this.groupedMessages?.length ?? 0) > 1) {
       url += (url.includes('?') ? '&' : '?') + 'single';
     }
 
@@ -2375,14 +2459,14 @@ export default class ChatContextMenu {
       const richMessage = (message as Message.message)?.rich_message;
       return message?.message || richMessage;
     }) as Message.message[])
-    .sort((a, b) => a.date - b.date || a.mid - b.mid);
+    .sort((a, b) => a.date - b.date || (a.mid ?? 0) - (b.mid ?? 0));
     if(!messages.length) {
       return;
     }
 
     const meta = messages.length > 1 ? await Promise.all(messages.map(async(message) => {
       const peerTitle = await getPeerTitle({
-        peerId: message.fromId,
+        peerId: message.fromId ?? rootScope.myId,
         plainText: true
       });
 
@@ -2405,16 +2489,21 @@ export default class ChatContextMenu {
 
       return {
         text: message.message,
-        entities: (message as Message.message).totalEntities || message.entities
+        entities: (message as Message.message).totalEntities || message.entities || parseEntities(message.message)
       };
     }), meta, richMessage && !isRichMessagePart(richMessage) ? richMessage.blocks : undefined);
   }
 
   private onSendScheduledClick = async() => {
     if(this.chat.selection.isSelecting) {
-      simulateClickEvent(this.chat.selection.selectionSendNowBtn);
+      if(this.chat.selection.selectionSendNowBtn) {
+        simulateClickEvent(this.chat.selection.selectionSendNowBtn);
+      }
     } else {
-      showSendNowPopup(this.peerId, await this.chat.getMidsByMid(this.messagePeerId, this.mid));
+      const {peerId, messagePeerId, mid} = this;
+      if(peerId === undefined || messagePeerId === undefined) return;
+      const mids = (await this.chat.getMidsByMid(messagePeerId, mid)).filter((mid): mid is number => mid !== undefined);
+      showSendNowPopup(peerId, mids);
     }
   };
 
@@ -2448,6 +2537,7 @@ export default class ChatContextMenu {
   private onAttachedStickersClick = async() => {
     const {managers, chat} = this;
     const stickered = getStickeredMedia((this.message as Message.message).media);
+    if(!stickered) return;
     const sets = await managers.appStickersManager.getAttachedStickers(stickered.type, stickered.id).catch((): StickerSet.stickerSet[] => []);
     if(!sets.length) {
       return;
@@ -2482,15 +2572,16 @@ export default class ChatContextMenu {
     }
 
     if(message?._ === 'message' && message.suggested_post) {
-      this.chat.input.initSuggestPostChange(message.mid);
+      if(message.mid !== undefined) this.chat.input.initSuggestPostChange(message.mid);
       return;
     }
 
-    this.chat.input.initMessageEditing(this.isTargetAGroupedItem ? this.mid : message.mid);
+    const editMid = this.isTargetAGroupedItem ? this.mid : message.mid;
+    if(editMid !== undefined) this.chat.input.initMessageEditing(editMid);
   };
 
   private onEditMediaClick = () => {
-    this.chat.input.initMessageMediaEditing(this.message.mid);
+    if(this.message.mid !== undefined) this.chat.input.initMessageMediaEditing(this.message.mid);
   };
 
   private onEditFactCheckClick = async() => {
@@ -2517,7 +2608,7 @@ export default class ChatContextMenu {
     });
 
     const editor = attachPlainMessageEditor(inputField.input);
-    if(factCheck) {
+    if(factCheck?.text) {
       inputField.setValueSilently(factCheck.text);
     }
 
@@ -2536,14 +2627,19 @@ export default class ChatContextMenu {
       editor.destroy();
     }
 
-    const newTextWithEntities: TextWithEntities = text ? {_: 'textWithEntities', text, entities} : undefined;
+    const newTextWithEntities: TextWithEntities | undefined = text ? {_: 'textWithEntities', text, entities} : undefined;
     if(factCheck && deepEqual(factCheck.text, newTextWithEntities)) {
       return;
     }
 
+    const {peerId, mid} = message;
+    if(peerId === undefined || mid === undefined) {
+      return;
+    }
+
     this.managers.appMessagesManager.updateFactCheck(
-      message.peerId,
-      message.mid,
+      peerId,
+      mid,
       newTextWithEntities
     ).then(() => {
       toastNew({
@@ -2566,6 +2662,7 @@ export default class ChatContextMenu {
 
   private onCopyClick = async() => {
     if(!this.isWidgetTextSelected && isSelectionEmpty()) {
+      if(!this.selectedMessagesText) return;
       const {text, html} = this.selectedMessagesText;
       copyTextToClipboard(text, html);
     } else {
@@ -2588,12 +2685,14 @@ export default class ChatContextMenu {
   }
 
   private onCopyAnchorLinkClick = () => {
-    let href = (this.target as HTMLAnchorElement).href;
+    let href = (this.target as HTMLAnchorElement | null)?.href;
+    if(!href) return;
     href = href.replace(/^mailto:/, '');
     copyTextToClipboard(href);
   };
 
   private onCopyLinkClick = () => {
+    if(!this.linkToMessage) return;
     const {url, isPrivate} = this.linkToMessage;
     const key: LangPackKey = isPrivate ? 'LinkCopiedPrivateInfo' : 'LinkCopied';
     toastNew({langPackKey: key});
@@ -2602,11 +2701,11 @@ export default class ChatContextMenu {
   };
 
   private onPinClick = () => {
-    showPinMessagePopup(this.messagePeerId, this.mid);
+    if(this.messagePeerId !== undefined) showPinMessagePopup(this.messagePeerId, this.mid);
   };
 
   private onUnpinClick = () => {
-    showPinMessagePopup(this.messagePeerId, this.mid, true);
+    if(this.messagePeerId !== undefined) showPinMessagePopup(this.messagePeerId, this.mid, true);
   };
 
   private onRetractVote = () => {
@@ -2632,10 +2731,15 @@ export default class ChatContextMenu {
 
   private onForwardClick = async() => {
     if(this.chat.selection.isSelecting) {
-      simulateClickEvent(this.chat.selection.selectionForwardBtn);
+      if(this.chat.selection.selectionForwardBtn) {
+        simulateClickEvent(this.chat.selection.selectionForwardBtn);
+      }
     } else {
       const peerId = this.messagePeerId, message = this.message as Message.message;
-      const mids = this.isTargetAGroupedItem ? [this.mid] : await this.chat.getMidsByMid(peerId, this.mid);
+      if(peerId === undefined) return;
+      const mids = this.isTargetAGroupedItem ?
+        [this.mid] :
+        (await this.chat.getMidsByMid(peerId, this.mid)).filter((mid): mid is number => mid !== undefined);
       hotReloadGuard.showForwardPopup({
         [peerId]: mids
       }, undefined, undefined, undefined, undefined, undefined, undefined, () => this.chat.bubbles.feedActions.copyLink(message));
@@ -2643,7 +2747,7 @@ export default class ChatContextMenu {
   };
 
   private onSelectClick = () => {
-    this.chat.selection.toggleByElement(getSelectionElementFromTarget(this.target));
+    if(this.target) this.chat.selection.toggleByElement(getSelectionElementFromTarget(this.target));
   };
 
   private onClearSelectionClick = () => {
@@ -2652,22 +2756,29 @@ export default class ChatContextMenu {
 
   private onDeleteClick = async() => {
     if(this.chat.selection.isSelecting) {
-      simulateClickEvent(this.chat.selection.selectionDeleteBtn);
+      if(this.chat.selection.selectionDeleteBtn) {
+        simulateClickEvent(this.chat.selection.selectionDeleteBtn);
+      }
       return;
     }
 
     const {message} = this;
     const {peerId, mid} = message;
+    if(peerId === undefined || mid === undefined) return;
 
+    const mids = this.isTargetAGroupedItem ?
+      [mid] :
+      (await this.chat.getMidsByMid(peerId, mid)).filter((mid): mid is number => mid !== undefined);
     showDeleteMessagesPopup(
       peerId,
-      this.isTargetAGroupedItem ? [mid] : await this.chat.getMidsByMid(peerId, mid),
+      mids,
       this.chat.type
     );
   };
 
   private getQuotedText() {
-    return getRichSelection(this.selectedText?.element ?? this.target, this.selectedText?.range);
+    const target = this.selectedText?.element ?? this.target;
+    return getRichSelection(target!, this.selectedText?.range);
   }
 
   private onQuoteClick = async() => {
@@ -2695,9 +2806,9 @@ export default class ChatContextMenu {
     if(value.length > maxLength) {
       value = value.slice(0, maxLength);
       entities = entities
-      .filter((entity) => entity.offset < maxLength)
+      .filter((entity) => entity.offset !== undefined && entity.offset < maxLength)
       .map((entity) => {
-        if((entity.offset + entity.length) > maxLength) {
+        if(entity.offset !== undefined && entity.length !== undefined && (entity.offset + entity.length) > maxLength) {
           entity.length = maxLength - entity.offset;
         }
 
@@ -2725,15 +2836,18 @@ export default class ChatContextMenu {
   }
 
   private onStatisticsClick = () => {
+    if(this.messagePeerId === undefined) return;
     this.chat.topbar.appSidebarRight.createTab(AppStatisticsTab).open(this.messagePeerId.toChatId(), this.mid);
     this.chat.topbar.appSidebarRight.toggleSidebar(true);
   };
 
   private canViewMessageStatistics = async() => {
-    return !isEphemeralMessage(this.message) &&
+    const peerId = this.messagePeerId;
+    return peerId !== undefined &&
+      !isEphemeralMessage(this.message) &&
       !isAnchoredEphemeralMessage(this.message) &&
-      await this.managers.appPeersManager.isBroadcast(this.messagePeerId) &&
-      await this.managers.appProfileManager.canViewStatistics(this.messagePeerId) &&
+      await this.managers.appPeersManager.isBroadcast(peerId) &&
+      await this.managers.appProfileManager.canViewStatistics(peerId) &&
       !this.message.pFlags.is_outgoing;
   };
 
@@ -2780,6 +2894,7 @@ export default class ChatContextMenu {
   };
 
   private onPollStatisticsClick = () => {
+    if(this.messagePeerId === undefined) return;
     this.chat.topbar.appSidebarRight.createTab(AppStatisticsTab).open(this.messagePeerId, this.mid, undefined, 'poll');
     this.chat.topbar.appSidebarRight.toggleSidebar(true);
   };
@@ -2796,18 +2911,23 @@ export default class ChatContextMenu {
     paidMessageInterceptor.confirmRepayRequests([repayRequest], preparedPaymentResult);
   }
 
-  public static onDownloadClick(messages: MyMessage | MyMessage[], noForwards?: boolean, container?: HTMLElement): DownloadBlob | DownloadBlob[] {
+  public static onDownloadClick(messages: MyMessage | MyMessage[], noForwards?: boolean, container?: HTMLElement): DownloadBlob | DownloadBlob[] | undefined {
     if(Array.isArray(messages)) {
       return messages.map((message) => {
-        return this.onDownloadClick(message, noForwards, container) as any;
-      });
+        return this.onDownloadClick(message, noForwards, container);
+      }).filter((blob): blob is DownloadBlob => !!blob && !Array.isArray(blob));
     }
 
     if(!this.canDownload(messages, undefined, noForwards, container)) {
       return;
     }
 
-    return appDownloadManager.downloadToDisc({media: getMediaFromMessage(messages, true)});
+    const media = getMediaFromMessage(messages, true);
+    if(!media) {
+      return;
+    }
+
+    return appDownloadManager.downloadToDisc({media});
   };
 
   public static getReactionsMenuPadding(position: 'vertical' | 'horizontal') {
@@ -2933,7 +3053,7 @@ export default class ChatContextMenu {
       {
         _: 'textWithEntities',
         text: message.message,
-        entities: message.entities
+        entities: message.entities ?? []
       },
       lineBreak,
       poll.question,

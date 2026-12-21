@@ -38,6 +38,8 @@ for(const goes of ['closed', 'started again'] as const) {
       await underServiceWorker(tabs[1]);
       await countsTabs(context, 2);
       const firstWorker = (await mtprotoWorkers(cdp)).find((target) => !target.url.includes(SECOND_WORKER_FLAG));
+      expect(firstWorker).toBeDefined();
+      if(!firstWorker) throw new Error('missing first MTProto worker');
 
       if(goes === 'closed') {
         await tabs[0].close();

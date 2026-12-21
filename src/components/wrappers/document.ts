@@ -202,7 +202,7 @@ export default async function wrapDocument({
   const extSplitted = doc.file_name ? doc.file_name.split('.') : '';
   let ext = '';
   ext = extSplitted.length > 1 && Array.isArray(extSplitted) ?
-    clearBadCharsAndTrim(extSplitted.pop().split(/\s/, 1)[0].toLowerCase()) :
+    clearBadCharsAndTrim(extSplitted.pop()!.split(/\s/, 1)[0].toLowerCase()) :
     'file';
 
   const docDiv = document.createElement('div');
@@ -213,22 +213,22 @@ export default async function wrapDocument({
 
   const canActivate = !(!uploadingFileName && message.pFlags.is_outgoing && !message.mid);
   const canOpen = canActivate && !draft;
-  const canSaveToCache = doc.size <= MAX_FILE_SAVE_SIZE;
+  const canSaveToCache = doc.size !== undefined && doc.size <= MAX_FILE_SAVE_SIZE;
   // * a PDF by its type, or by its name when its type says nothing (none, or any bytes at all); the viewer holds the whole
   // * file in memory and draws in the app's own process: a heavy one would take the app down too
   // * (a MIME type is the same in any case, and with any parameters after it)
   const mimeTypeOf = (doc: MyDocument) => doc.mime_type?.split(';')[0].trim().toLowerCase();
-  const isTypedPdf = (doc: MyDocument) => doc.type === 'pdf' || PDF_MIME_TYPES.has(mimeTypeOf(doc));
+  const isTypedPdf = (doc: MyDocument) => doc.type === 'pdf' || PDF_MIME_TYPES.has(mimeTypeOf(doc) ?? '');
   const isPdf = (doc: MyDocument) => {
     const mimeType = mimeTypeOf(doc);
     return isTypedPdf(doc) || (ext === 'pdf' && (!mimeType || mimeType === 'application/octet-stream'));
   };
   const isMarkdown = (doc: MyDocument) => !isTypedPdf(doc) &&
     (ext === 'md' || ext === 'markdown' || /^text\/(x-)?markdown\b/i.test(doc.mime_type || ''));
-  const isReadable = (doc: MyDocument) => IS_PDF_VIEWER_SUPPORTED && isPdf(doc) && doc.size <= MAX_PDF_READ_SIZE;
-  const isViewable = (doc: MyDocument) => MEDIA_MIME_TYPES_SUPPORTED.has(doc.mime_type) && !!doc.thumbs?.length && canSaveToCache;
+  const isReadable = (doc: MyDocument) => IS_PDF_VIEWER_SUPPORTED && isPdf(doc) && doc.size !== undefined && doc.size <= MAX_PDF_READ_SIZE;
+  const isViewable = (doc: MyDocument) => !!doc.mime_type && MEDIA_MIME_TYPES_SUPPORTED.has(doc.mime_type) && !!doc.thumbs?.length && canSaveToCache;
   const canOpenNewTab = () => canOpen && !(docDiv as any).message?.pending && isReadable((docDiv as any).doc);
-  const opensNewTab = (e: Event) => canOpenNewTab() && asksForNewTab(e);
+  const opensNewTab = (e?: Event) => canOpenNewTab() && asksForNewTab(e);
   const icoDiv = canOpen && Modes.a11y ? Button('', {noRipple: true}) : document.createElement('div');
   if(canOpen && Modes.a11y) {
     const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
@@ -237,12 +237,7 @@ export default async function wrapDocument({
   icoDiv.classList.add('document-ico');
   let icoTextEl: HTMLElement;
 
-  const hadContext = !!cacheContext;
-  const getCacheContext = () => {
-    return hadContext ? cacheContext : apiManagerProxy.getCacheContext(doc);
-  };
-
-  cacheContext = getCacheContext();
+  cacheContext ||= apiManagerProxy.getCacheContext(doc);
   let hasThumb = false;
   if((doc.thumbs?.length || (message.pFlags.is_outgoing && cacheContext.url && doc.type === 'photo'))) {
     docDiv.classList.add('document-with-thumb');
@@ -250,7 +245,7 @@ export default async function wrapDocument({
 
     const imgs: (HTMLImageElement | HTMLCanvasElement | HTMLVideoElement)[] = [];
     // ! WARNING, use thumbs for check when thumb will be generated for media
-    if(message.pFlags.is_outgoing && ['photo', 'video'].includes(doc.type) && cacheContext.url) {
+    if(message.pFlags.is_outgoing && (doc.type === 'photo' || doc.type === 'video') && cacheContext.url) {
       const image = document.createElement('img');
       image.src = cacheContext.url;
       image.alt = '';
@@ -260,7 +255,7 @@ export default async function wrapDocument({
       const perf = performance.now();
       const wrapped = await wrapPhoto({
         photo: doc,
-        message: null,
+        message: undefined,
         container: icoDiv,
         boxWidth: 54,
         boxHeight: 54,
@@ -287,7 +282,7 @@ export default async function wrapDocument({
   const descriptionEl = document.createElement('div');
   descriptionEl.classList.add('document-description');
   const bytesContainer = document.createElement('span');
-  const bytesEl = formatBytes(doc.size);
+  const bytesEl = formatBytes(doc.size ?? 0);
   const bytesJoiner = ' / ';
 
   const descriptionParts: (HTMLElement | string | DocumentFragment)[] = [bytesEl];
@@ -300,10 +295,10 @@ export default async function wrapDocument({
     descriptionParts.push(await wrapSenderToPeer(message));
   }
 
-  let progressRoom: HTMLElement;
+  let progressRoom: HTMLElement | undefined;
   if(!withTime && !showSender) {
     progressRoom = document.createElement('span');
-    progressRoom.append(bytesJoiner, formatBytes(doc.size));
+    progressRoom.append(bytesJoiner, formatBytes(doc.size ?? 0));
     progressRoom.style.visibility = 'hidden';
   }
 
@@ -342,15 +337,17 @@ export default async function wrapDocument({
     return docDiv;
   }
 
-  let downloadDiv: HTMLElement, preloader: ProgressivePreloader = null;
+  let downloadDiv: HTMLElement | null = null, preloader: ProgressivePreloader | null = null;
   const onLoad = () => {
     docDiv.classList.remove('downloading');
 
-    if((doc.size > MAX_FILE_SAVE_SIZE && !uploadingFileName)) {
-      preloader.setManual();
-      preloader.attach(downloadDiv);
-      preloader.preloader.classList.add('manual');
-      preloader.setDownloadFunction(load);
+    if(doc.size !== undefined && doc.size > MAX_FILE_SAVE_SIZE && !uploadingFileName) {
+      if(preloader && downloadDiv) {
+        preloader.setManual();
+        preloader.attach(downloadDiv);
+        preloader.preloader.classList.add('manual');
+        preloader.setDownloadFunction(load);
+      }
       return;
     }
 
@@ -378,7 +375,7 @@ export default async function wrapDocument({
     docDiv.classList.add('downloading');
 
     const sizeContainer = document.createElement('span');
-    const _bytesContainer = formatBytes(doc.size);
+    const _bytesContainer = formatBytes(doc.size ?? 0);
     sizeContainer.style.position = 'absolute';
     sizeContainer.style.insetInlineStart = '0';
     promise.then(() => preloader?.whenCaughtUp()).then(onLoad, () => docDiv.classList.remove('downloading')).finally(() => {
@@ -390,7 +387,7 @@ export default async function wrapDocument({
     let d = format(0);
     bytesContainer.style.visibility = 'hidden';
     sizeContainer.append(d, bytesJoiner, _bytesContainer);
-    bytesContainer.parentElement.append(sizeContainer);
+    bytesContainer.parentElement?.append(sizeContainer);
     promise.addNotifyListener((progress: Progress) => {
       const _d = format(progress.done);
       d.replaceWith(_d);
@@ -473,12 +470,12 @@ export default async function wrapDocument({
       warnOfSaved();
     }
 
-    const rowBusy = !!downloadDiv && preloader.isBusy();
+    const rowBusy = !!downloadDiv && !!preloader?.isBusy();
     if(!rowBusy) download.catch(() => {
       docDiv.classList.remove('downloading');
     });
 
-    if(downloadDiv && !rowBusy) {
+    if(downloadDiv && preloader && !rowBusy) {
       preloader.attach(downloadDiv, true, download);
       addByteProgress(download);
     }
@@ -486,7 +483,7 @@ export default async function wrapDocument({
 
   const downloadFileNames = ['1', undefined].map((downloadId) => getDownloadMediaDetails({media: doc, downloadId}).fileName);
   if(await managers.apiFileManager.isDownloading(downloadFileNames)) {
-    downloadDiv = docDiv.querySelector('.document-download') || icoDiv;
+    downloadDiv = docDiv.querySelector<HTMLElement>('.document-download') || icoDiv;
     const promise = appDownloadManager.attachToDownloadToDisc(doc);
 
     preloader = new ProgressivePreloader();
@@ -494,7 +491,7 @@ export default async function wrapDocument({
     preloader.setDownloadFunction(load);
     addByteProgress(promise);
   } else if(!cacheContext.downloaded || uploadingFileName) {
-    downloadDiv = docDiv.querySelector('.document-download') || icoDiv;
+    downloadDiv = docDiv.querySelector<HTMLElement>('.document-download') || icoDiv;
     preloader = new ProgressivePreloader({
       isUpload: !!uploadingFileName
     });
@@ -505,7 +502,7 @@ export default async function wrapDocument({
       preloader.attach(downloadDiv);
       preloader.setDownloadFunction(load);
 
-      if(autoDownloadSize !== undefined && autoDownloadSize >= doc.size) {
+      if(autoDownloadSize !== undefined && doc.size !== undefined && autoDownloadSize >= doc.size) {
         simulateClickEvent(preloader.preloader);
       }
     } else {
@@ -535,7 +532,7 @@ export default async function wrapDocument({
   // * Listened for on a row that can be one only (the message being sent is asked at the press)
   // * (on a touch-capable device: where the mousedown held back from the row below began - the shared moved-since-down
   // * guard, which listens on the document, misses it)
-  let heldDownOn: EventTarget;
+  let heldDownOn: EventTarget | null | undefined;
   // * (`asked`: the press asks for it - by its event, or, for the click of a mousedown held back, by that mousedown)
   const takesNewTabPress = (e: MouseEvent, asked = opensNewTab(e)) => {
     const moved = heldDownOn && e.type === 'click' ? e.target !== heldDownOn : hasMouseMovedSinceDown(e);

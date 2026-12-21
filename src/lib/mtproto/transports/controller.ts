@@ -31,10 +31,10 @@ export class MTTransportController extends EventListenerBase<{
   }
 
   private probes: Set<MTTransport> = new Set();
-  private pingPromise: Promise<PingResult>;
+  private pingPromise: Promise<PingResult> | undefined;
 
   public isOpened(type: TransportType) {
-    return this.opened.get(type) > 0;
+    return (this.opened.get(type) ?? 0) > 0;
   }
 
   public pingTransports() {
@@ -59,38 +59,45 @@ export class MTTransportController extends EventListenerBase<{
   private async _pingTransports(): Promise<PingResult> {
     const dcConfigurator = this.dcConfigurator ??= new DcConfigurator();
     const timeout = 2000;
-    const transports: {[k in TransportType]?: MTTransport} = this.transports = {
-      https: dcConfigurator.chooseServer(App.baseDcId, 'client', 'https', false),
-      websocket: dcConfigurator.chooseServer(App.baseDcId, 'client', 'websocket', false)
-    };
-    this.probes.add(transports.https);
-    this.probes.add(transports.websocket);
+    const https = dcConfigurator.chooseServer(App.baseDcId, 'client', 'https', false) || undefined;
+    const websocket = dcConfigurator.chooseServer(App.baseDcId, 'client', 'websocket', false) || undefined;
+    this.transports = {https, websocket};
+    if(https) this.probes.add(https);
+    if(websocket) this.probes.add(websocket);
 
     const httpPromise = deferredPromise<boolean>();
-    ((this.transports.https as HTTP)._send(new Uint8Array(), 'no-cors') as any as Promise<any>)
-    .then(() => httpPromise.resolve(true), () => httpPromise.resolve(false));
-    setTimeout(() => httpPromise.resolve(false), timeout);
-    httpPromise.finally(() => this.dropProbe(transports.https));
+    if(https) {
+      ((https as HTTP)._send(new Uint8Array(), 'no-cors') as any as Promise<any>)
+      .then(() => httpPromise.resolve(true), () => httpPromise.resolve(false));
+      setTimeout(() => httpPromise.resolve(false), timeout);
+      httpPromise.finally(() => this.dropProbe(https));
+    } else {
+      httpPromise.resolve(false);
+    }
 
     const websocketPromise = deferredPromise<boolean>();
-    const socket = transports.websocket as TcpObfuscated;
-    socket.setAutoReconnect(false);
-    socket.connection.addEventListener('close', () => websocketPromise.resolve(false), {once: true});
-    socket.connection.addEventListener('open', () => websocketPromise.resolve(true), {once: true});
-    setTimeout(() => {
-      if(websocketPromise.isFulfilled || websocketPromise.isRejected) {
-        return;
-      }
+    const socket = websocket as TcpObfuscated | undefined;
+    if(socket) {
+      socket.setAutoReconnect(false);
+      socket.connection?.addEventListener('close', () => websocketPromise.resolve(false), {once: true});
+      socket.connection?.addEventListener('open', () => websocketPromise.resolve(true), {once: true});
+      setTimeout(() => {
+        if(websocketPromise.isFulfilled || websocketPromise.isRejected) {
+          return;
+        }
 
-      if(socket.connection) {
-        socket.connection.close();
-      }
+        if(socket.connection) {
+          socket.connection.close();
+        }
 
+        websocketPromise.resolve(false);
+      }, timeout);
+    } else {
       websocketPromise.resolve(false);
-    }, timeout);
+    }
 
     const isWebSocketAvailable = await websocketPromise;
-    this.dropProbe(transports.websocket);
+    if(websocket) this.dropProbe(websocket);
     const isHttpAvailable = isWebSocketAvailable ? httpPromise.isFulfilled && await httpPromise : await httpPromise;
 
     const result: PingResult = {

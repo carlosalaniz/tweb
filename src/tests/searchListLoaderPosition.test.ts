@@ -22,7 +22,7 @@ function createLoader(reverse: boolean, given: {previous: number[], next: number
     const newestFirst = RESULTS.slice().reverse();
     let mids: number[];
     if(options.needRealOffsetIdOffset) {
-      const mid = newestFirst.find((mid) => mid <= options.offsetId);
+      const mid = newestFirst.find((mid) => mid <= options.offsetId)!;
       return {
         count: RESULTS.length,
         history: [mid],
@@ -49,7 +49,7 @@ function createLoader(reverse: boolean, given: {previous: number[], next: number
 
   const loader = new SearchListLoader<Item>({
     managers: managers as any,
-    processItem: (item) => ({mid: item.mid, peerId: item.peerId})
+    processItem: (item) => ({mid: item.mid!, peerId: item.peerId!})
   });
   loader.setSearchContext({peerId: PEER_ID, inputFilter: {_: 'inputMessagesFilterPhotoVideo'}} as any);
   loader.setTargets(given.previous.map(message), given.next.map(message), reverse);
@@ -70,13 +70,13 @@ describe('SearchListLoader places', () => {
       const {loader, positionRequests} = createLoader(reverse);
       await Promise.all([loader.load(true), loader.load(false)]);
 
-      expect(loader.getPosition(loader.current)).toBeUndefined();
-      expect(await loader.loadPosition(loader.current)).toEqual(serverPosition(OPENED, reverse));
+      expect(loader.getPosition(loader.current!)).toBeUndefined();
+      expect(await loader.loadPosition(loader.current!)).toEqual(serverPosition(OPENED, reverse));
 
       for(const step of [-1, -1, -1, 2, 2, 1, 1, -3, 12, -20, 5]) {
         expect(loader.go(step), `a step by ${step}`).toBeTruthy();
-        const {mid} = loader.current;
-        expect(loader.getPosition(loader.current), `the place of ${mid}`).toEqual(serverPosition(mid, reverse));
+        const {mid} = loader.current!;
+        expect(loader.getPosition(loader.current!), `the place of ${mid}`).toEqual(serverPosition(mid, reverse));
       }
 
       expect(positionRequests()).toBe(1);
@@ -86,12 +86,12 @@ describe('SearchListLoader places', () => {
   it('counts the results between the targets it was opened with, and gives no place to one that is no result', async() => {
     const {loader, positionRequests} = createLoader(true, {previous: [94, 98], next: [101, 102]});
     await Promise.all([loader.load(true), loader.load(false)]);
-    expect(await loader.loadPosition(loader.current)).toEqual(serverPosition(OPENED, true));
+    expect(await loader.loadPosition(loader.current!)).toEqual(serverPosition(OPENED, true));
 
     const places: Record<number, unknown> = {};
     for(const step of [-1, -1, 1, 1, 1, 1]) {
       loader.go(step);
-      places[loader.current.mid] = loader.getPosition(loader.current);
+      places[loader.current!.mid] = loader.getPosition(loader.current!);
     }
 
     expect(places).toEqual({
@@ -120,27 +120,27 @@ describe('SearchListLoader places', () => {
     const onLoadedMore = loader.onLoadedMore = vi.fn();
     await Promise.all([loader.load(true), loader.load(false)]);
     onLoadedMore.mockClear();
-    await loader.loadPosition(loader.current);
+    await loader.loadPosition(loader.current!);
 
     (loader as any).onHistoryDelete({peerId: PEER_ID, msgs: new Set([999])});
-    expect(loader.getPosition(loader.current)).toBeUndefined();
+    expect(loader.getPosition(loader.current!)).toBeUndefined();
     expect(onLoadedMore).not.toHaveBeenCalled();
 
     (loader as any).onHistoryDelete({peerId: PEER_ID, msgs: new Set([OPENED - 2])});
     expect(onLoadedMore).toHaveBeenCalledTimes(1);
-    await loader.loadPosition(loader.current);
+    await loader.loadPosition(loader.current!);
     expect(positionRequests()).toBe(2);
   });
 
   it('asks again once the search has changed', async() => {
     const {loader, positionRequests} = createLoader(true);
     await Promise.all([loader.load(true), loader.load(false)]);
-    await loader.loadPosition(loader.current);
+    await loader.loadPosition(loader.current!);
 
     loader.go(-1);
     (loader as any).onHistoryDelete({peerId: PEER_ID, msgs: new Set([RESULTS[0]])});
-    expect(loader.getPosition(loader.current)).toBeUndefined();
-    await loader.loadPosition(loader.current);
+    expect(loader.getPosition(loader.current!)).toBeUndefined();
+    await loader.loadPosition(loader.current!);
     expect(positionRequests()).toBe(2);
   });
 
@@ -148,10 +148,10 @@ describe('SearchListLoader places', () => {
     const {loader} = createLoader(true);
     await Promise.all([loader.load(true), loader.load(false)]);
 
-    const pending = loader.loadPosition(loader.current);
+    const pending = loader.loadPosition(loader.current!);
     (loader as any).onHistoryDelete({peerId: PEER_ID, msgs: new Set([RESULTS[0]])});
     expect(await pending).toBeUndefined();
-    expect(loader.getPosition(loader.current)).toBeUndefined();
+    expect(loader.getPosition(loader.current!)).toBeUndefined();
   });
 });
 
@@ -166,7 +166,7 @@ describe('SearchListLoader loading newer', () => {
       appMessagesManager: {
         getHistory: async(options: {offsetId: number, limit: number, backLimit?: number}) => {
           requests.push(options);
-          const mids = newestFirst.filter((mid) => mid >= options.offsetId).slice(-options.backLimit);
+          const mids = newestFirst.filter((mid) => mid >= options.offsetId).slice(-options.backLimit!);
           return {count: RESULTS.length, history: mids, messages: mids.map(message)};
         },
         filterMessagesByInputFilterFromStorage: async(_filter: string, mids: number[]) =>
@@ -177,7 +177,7 @@ describe('SearchListLoader loading newer', () => {
     const loader = new SearchListLoader<Item>({
       managers: managers as any,
       loadCount: LOAD_COUNT,
-      processItem: (item) => ({mid: item.mid, peerId: item.peerId})
+      processItem: (item) => ({mid: item.mid!, peerId: item.peerId!})
     });
     loader.setSearchContext({peerId: PEER_ID, inputFilter: {_: 'inputMessagesFilterPhotoVideo'}} as any);
     loader.setTargets([], [], true);

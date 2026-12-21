@@ -9,7 +9,7 @@ export type PatternValidationOptions = Partial<{
 
 const nbspRegExp = new RegExp(NBSP, 'g');
 
-function makeValidationError(code?: string) {
+function makeValidationError(code?: string | null) {
   return code ? {
     type: 'invalid',
     code
@@ -31,7 +31,7 @@ function validateCompleteCardNumber(card: string) {
 }
 
 function validateExpiry(year: number, month: number, options?: PatternValidationOptions & {date?: Date}) {
-  const date = options.date || new Date();
+  const date = options?.date || new Date();
   const _year = year < 100 ? date.getFullYear() % 100 : date.getFullYear();
   const nextMonth = date.getMonth() + 1;
 
@@ -60,7 +60,7 @@ function getCardInfoByNumber(card: string) {
   };
 }
 
-function makeCardNumberError(str: string, length: number, ignoreIncomplete: boolean) {
+function makeCardNumberError(str: string, length: number, ignoreIncomplete?: boolean) {
   if(str.length >= length) {
     return validateCompleteCardNumber(str) || detectCardBrand(str) === 'mir' ? null : makeValidationError('invalid');
   }

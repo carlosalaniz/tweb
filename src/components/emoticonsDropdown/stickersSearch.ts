@@ -11,13 +11,13 @@ export default function createStickersSearch(managers: ReadingManagers, query: s
   const shownIds: Set<DocId> = new Set(shown.map((doc) => doc.id));
   const take = (stickers: MyDocument[]) => stickers.filter((doc) => !shownIds.has(doc.id) && !!shownIds.add(doc.id));
 
-  let nextOffset = 0;
+  let nextOffset: number | undefined = 0;
   let failed = false;
   let loading = false, destroyed = false;
-  let observer: IntersectionObserver, disarm: () => void;
+  let observer: IntersectionObserver, disarm: (() => void) | undefined;
 
   /** Pages on until one brings a sticker not shown yet; nothing while a page is on its way or all came. */
-  const more = (): Promise<MyDocument[]> => {
+  const more = (): Promise<MyDocument[]> | undefined => {
     if(loading || destroyed || nextOffset === undefined) {
       return;
     }

@@ -53,7 +53,7 @@ export type WidgetStage = {
  */
 export function reachPoint(frame: HTMLElement, x: number, y: number, mover: HTMLElement): () => void {
   const doc = frame.ownerDocument;
-  const view = doc.defaultView;
+  const view = doc.defaultView ?? window;
   const rect = frame.getBoundingClientRect();
   const scale = frame.offsetWidth ? rect.width / frame.offsetWidth : 1;
   const px = rect.left + x * scale, py = rect.top + y * scale;
@@ -78,7 +78,7 @@ const REVEALED = 'pointer-events:auto;overflow:visible;contain:none;clip-path:no
 function revealer(copy: HTMLElement, layer: HTMLElement, clipping?: HTMLElement) {
   return () => {
     const style = layer.style.cssText;
-    const overflow = clipping?.style.overflow;
+    const overflow = clipping?.style.overflow ?? '';
     layer.style.cssText = style + REVEALED;
     copy.inert = false;
     if(clipping) clipping.style.overflow = 'visible';
@@ -119,7 +119,7 @@ export async function stageInChat(
   column.inert = true;
 
   const path: HTMLElement[] = [];
-  for(let node: HTMLElement = block; node; node = node === bubble ? null : node.parentElement) path.unshift(node);
+  for(let node: HTMLElement | null = block; node; node = node === bubble ? null : node.parentElement) path.unshift(node);
   let parent: HTMLElement = group;
   const copies = new Map<Element, HTMLElement>();
   for(const node of path) {
@@ -130,8 +130,8 @@ export async function stageInChat(
   }
 
   // after the block's chain, as the bubble has it (the time comes last in its content)
-  const overlayParent = overlay && copies.get(overlay.parentElement);
-  const overlayCopy = overlayParent?.appendChild(overlay.cloneNode(true) as HTMLElement);
+  const overlayParent = overlay?.parentElement ? copies.get(overlay.parentElement) : undefined;
+  const overlayCopy = overlay && overlayParent ? overlayParent.appendChild(overlay.cloneNode(true) as HTMLElement) : undefined;
 
   entry.layer.append(column);
   return {

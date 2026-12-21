@@ -127,7 +127,7 @@ export function isWidgetSandboxSupported() {
   return IS_WEB_ASSEMBLY_SUPPORTED;
 }
 
-export type WidgetPreparation = {runtime: WidgetRuntime, storage: WidgetStorage, transport: WidgetSyncTransport, engine?: WidgetEngine};
+export type WidgetPreparation = {runtime: WidgetRuntime, storage?: WidgetStorage, transport: WidgetSyncTransport, engine?: WidgetEngine};
 
 // what a widget needs before its host is made: the runtime, an engine on the transport chosen, and its storage as kept
 export async function prepareWidget(storage?: Pick<WidgetStorageBinding, 'load'>): Promise<WidgetPreparation> {
@@ -150,7 +150,7 @@ export function getWidgetHostDefaults() {
   };
 }
 
-let runtimePromise: Promise<WidgetRuntime>;
+let runtimePromise: Promise<WidgetRuntime> | undefined;
 
 export function loadWidgetRuntime(): Promise<WidgetRuntime> {
   return runtimePromise ??= Promise.all([
@@ -173,7 +173,7 @@ export function loadWidgetRuntime(): Promise<WidgetRuntime> {
       shadow: ShadowDomRenderer.factory
     };
 
-    let pool: WorkerPool;
+    let pool: WorkerPool | undefined;
     dropBootedWorkers = () => {
       pool?.destroy();
       pool = undefined;
@@ -221,6 +221,7 @@ export function checkLiveWidgets() {
   .sort((a, b) => a.lastVisibleAt - b.lastVisibleAt);
   while(liveWidgets.size > MAX_LIVE_WIDGETS && parkable.length) {
     const widget = parkable.shift();
+    if(!widget) break;
     liveWidgets.delete(widget);
     widget.park();
   }

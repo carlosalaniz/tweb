@@ -12,5 +12,6 @@ export default function getPeerActiveUsernames(peer: User | Chat) {
     .map((username) => username.username);
   }
 
-  return (peer as Chat.channel).username ? [(peer as Chat.channel).username] : [];
+  const username = (peer as Chat.channel).username;
+  return username ? [username] : [];
 }

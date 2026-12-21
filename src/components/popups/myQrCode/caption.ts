@@ -83,6 +83,8 @@ export function layoutCaption(text: string, width: number, fonts: number[], meas
 
     return {fontSize, lines};
   }
+
+  return {fontSize: 0, lines: []};
 }
 
 export const captionFont = (fontSize: number) => `${FontWeightBold} ${fontSize}px ${FontFamily}`;

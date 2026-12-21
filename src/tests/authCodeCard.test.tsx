@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
   monkeys: 0,
   // * the links the card writes into its lines, by when they were made: the language pack is not loaded here
   anchors: [] as (() => void)[],
-  onFill: undefined as (code: string) => void
+  onFill: undefined as ((code: string) => void) | undefined
 }));
 
 // * the card's imports reach the proxy, which would start the crypto worker
@@ -100,7 +100,7 @@ const sentCode = (type: SentCode['type'], hash = 'hash-1') => makeSentCode(type,
 const SMS = {_: 'auth.sentCodeTypeSms', length: 5} as SentCode['type'];
 const EMAIL = {_: 'auth.sentCodeTypeEmailCode', email_pattern: 'a***@b.c', length: 6, reset_available_period: 60} as SentCode['type'];
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -126,7 +126,7 @@ async function mount(code: SentCode) {
 }
 
 async function leave() {
-  dispose();
+  dispose!();
   dispose = undefined;
   await flush();
   mocks.pushToState.mockClear();
@@ -189,7 +189,7 @@ describe('code card: an answer after it has gone', () => {
     mocks.signIn.mockReturnValue(answer.promise);
 
     await mount(sentCode(SMS));
-    mocks.onFill('12345');
+    mocks.onFill!('12345');
     expect(mocks.signIn).toHaveBeenCalled();
 
     await leave();
@@ -203,7 +203,7 @@ describe('code card: an answer after it has gone', () => {
     mocks.signIn.mockRejectedValue({type: 'SESSION_PASSWORD_NEEDED', code: 401});
 
     await mount(sentCode(SMS));
-    mocks.onFill('12345');
+    mocks.onFill!('12345');
     await flush();
 
     expect(mocks.navigate).toHaveBeenCalledWith({name: 'password'});

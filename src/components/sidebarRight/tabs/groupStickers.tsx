@@ -73,7 +73,7 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
 
   const lazyLoadQueue = new LazyLoadQueue();
   const [chat, setChat] = createSignal(props.data.chat);
-  const [currentSet, setCurrentSet] = createSignal(props.data.currentSet);
+  const [currentSet, setCurrentSet] = createSignal<StickerSet.stickerSet | undefined>(props.data.currentSet);
   const [query, setQuery] = createSignal(props.data.currentSet?.short_name || '');
   const [searching, setSearching] = createSignal(false);
   const [searchFinished, setSearchFinished] = createSignal(false);
@@ -84,7 +84,7 @@ function GroupStickersForm(props: {data: GroupStickersData}) {
   let applyRevision = 0;
   let pendingApplyCount = 0;
   let applyQueue = Promise.resolve();
-  let confirmedSet = props.data.currentSet;
+  let confirmedSet: StickerSet.stickerSet | undefined = props.data.currentSet;
   let disposed = false;
 
   onCleanup(() => {

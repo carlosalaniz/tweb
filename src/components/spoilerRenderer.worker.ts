@@ -163,7 +163,7 @@ type DustMask = {
 
 const createDustMask = (width: number, height: number): DustMask => {
   const mask = new OffscreenCanvas(width, height);
-  const context = mask.getContext('2d');
+  const context = mask.getContext('2d')!;
   return {image: context.createImageData(width, height), mask, context};
 };
 
@@ -197,13 +197,22 @@ type MediaDust = {
   focus: DustMask,
   baseKey?: string,
   base?: Float32Array,
-  lastKey?: number
+  lastKey: number
 };
 
 type MediaAssembly = {
   data: Float32Array,
   buckets: {color: string, start: number, end: number}[],
   lastKey: number
+};
+
+type MediaReveal = {
+  coords: {x: number, y: number},
+  maxDist: number,
+  duration: number,
+  startTime: number,
+  frames?: number,
+  over?: boolean
 };
 
 type MediaTarget = {
@@ -224,14 +233,17 @@ type MediaTarget = {
   painted?: boolean,
   needsRedraw?: boolean,
   revealed?: boolean,
-  reveal?: {
-    coords: {x: number, y: number},
-    maxDist: number,
-    duration: number,
-    startTime: number,
-    frames?: number,
-    over?: boolean
-  }
+  reveal?: MediaReveal
+};
+
+type OverlayUnwrap = {
+  coords: [number, number],
+  maxDist: number,
+  from: number,
+  to: number,
+  duration: number,
+  startTime: number,
+  easing: (progress: number) => number
 };
 
 type OverlayTarget = {
@@ -249,18 +261,10 @@ type OverlayTarget = {
   particleColor: string,
   playing?: boolean,
   needsRedraw?: boolean,
-  unwrap?: {
-    coords: [number, number],
-    maxDist: number,
-    from: number,
-    to: number,
-    duration: number,
-    startTime: number,
-    easing: (progress: number) => number
-  }
+  unwrap?: OverlayUnwrap
 };
 
-type Port = {postMessage: (message: any, transfer?: Transferable[]) => void};
+type Port = {postMessage: (message: any) => void};
 
 type PortState = {
   port: Port,
@@ -281,7 +285,7 @@ type Sim = {core: DotRendererCore};
 const textSims = new Map<number, Sim>();
 const mediaSims = new Map<number, Sim>();
 
-let timerId: number;
+let timerId: number | undefined;
 
 // Redraw on both target and simulation context restoration. After GPU loss either one can come back last.
 const redrawOverlayTarget = (target: OverlayTarget) => {
@@ -308,7 +312,7 @@ const onMediaSimRestored = (dpr: number) => {
   redrawRestored();
 };
 
-let restoredTimeout: number;
+let restoredTimeout: number | undefined;
 const redrawRestored = () => {
   restoredTimeout ??= ctx.setTimeout(() => {
     restoredTimeout = undefined;
@@ -465,12 +469,12 @@ const drawPlaced = (context: OffscreenCanvasRenderingContext2D, image: CanvasIma
   context.restore();
 };
 
-const getImagePlacement = (target: MediaTarget, scale: number): MediaPlacement => {
+const getImagePlacement = (target: MediaTarget, image: ImageBitmap, scale: number): MediaPlacement => {
   if(target.imagePlacement) {
     return {rect: scaleRect(target.imagePlacement.rect, scale), clip: scaleRect(target.imagePlacement.clip, scale)};
   }
 
-  const {image, canvas} = target;
+  const {canvas} = target;
   const clip = {x: 0, y: 0, width: canvas.width * scale, height: canvas.height * scale};
   return {rect: placeCoverAtMiddle(image.width, image.height, clip.width, clip.height), clip};
 };
@@ -518,7 +522,8 @@ const ensureMediaDust = (target: MediaTarget): MediaDust => {
     edge: buildEdgeNoise(grainsX, grainsY),
     dust: createDustMask(grainsX, grainsY),
     cover: createDustMask(grainsX, grainsY),
-    focus: createDustMask(grainsX, grainsY)
+    focus: createDustMask(grainsX, grainsY),
+    lastKey: -Infinity
   };
 };
 
@@ -532,22 +537,22 @@ const ensureSoftImage = (target: MediaTarget, dpr: number) => {
   if(soft && soft.width === width && soft.height === height) return soft;
 
   const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext('2d');
-  const placement = getImagePlacement(target, width / target.canvas.width);
+  const context = canvas.getContext('2d')!;
+  const placement = getImagePlacement(target, image, width / target.canvas.width);
   drawPlaced(context, image, placement);
   context.filter = 'blur(' + (MEDIA_FOCUS_BLUR * dpr / 2) + 'px)';
   drawPlaced(context, image, placement);
   return target.softImage = canvas;
 };
 
-const ensureTintedThumbnail = (target: MediaTarget, width: number, height: number) => {
+const ensureTintedThumbnail = (target: MediaTarget, thumbnail: ImageBitmap, width: number, height: number) => {
   const tinted = target.tintedThumbnail;
   if(tinted && tinted.width === width && tinted.height === height) return tinted;
 
   const canvas = new OffscreenCanvas(width, height);
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d')!;
   context.filter = MEDIA_DUST_FILTER;
-  context.drawImage(target.thumbnail, 0, 0, width, height);
+  context.drawImage(thumbnail, 0, 0, width, height);
   context.filter = 'none';
   context.globalAlpha = MEDIA_DUST_WHITE;
   context.fillStyle = '#fff';
@@ -583,9 +588,9 @@ const buildMediaAssembly = (target: MediaTarget, dust: MediaDust, dpr: number) =
   const sampleWidth = Math.max(1, Math.ceil(width / MEDIA_SAMPLE_STEP));
   const sampleHeight = Math.max(1, Math.ceil(height / MEDIA_SAMPLE_STEP));
   const sampler = new OffscreenCanvas(sampleWidth, sampleHeight);
-  const samplerContext = sampler.getContext('2d', {willReadFrequently: true});
+  const samplerContext = sampler.getContext('2d', {willReadFrequently: true})!;
   const full = {x: 0, y: 0, width: sampleWidth, height: sampleHeight};
-  const placement = source === target.image ? getImagePlacement(target, sampleWidth / width) : {rect: full, clip: full};
+  const placement = target.image ? getImagePlacement(target, target.image, sampleWidth / width) : {rect: full, clip: full};
   drawPlaced(samplerContext, source, placement);
   const pixels = samplerContext.getImageData(0, 0, sampleWidth, sampleHeight).data;
 
@@ -710,7 +715,7 @@ const drawMediaAssembly = (target: MediaTarget, dust: MediaDust, progress: numbe
   context.restore();
 };
 
-const getMediaRevealBase = (dust: MediaDust, reveal: MediaTarget['reveal']) => {
+const getMediaRevealBase = (dust: MediaDust, reveal: MediaReveal) => {
   const key = reveal.coords.x + ',' + reveal.coords.y + ',' + reveal.maxDist;
   if(dust.base && dust.baseKey === key) return dust.base;
 
@@ -739,8 +744,8 @@ const getMediaRevealBase = (dust: MediaDust, reveal: MediaTarget['reveal']) => {
 const MEDIA_DUST_ALPHA = 255 / MEDIA_DUST_OUT;
 const MEDIA_FOCUS_ALPHA = 255 / (MEDIA_FOCUS_END - MEDIA_FOCUS_START);
 
-const applyMediaReveal = (target: MediaTarget, dust: MediaDust, progress: number, focused: boolean) => {
-  const {reveal, context} = target;
+const applyMediaReveal = (target: MediaTarget, reveal: MediaReveal, dust: MediaDust, progress: number, focused: boolean) => {
+  const {context} = target;
   const {grainsX, grainsY, cover, focus} = dust;
   const dustPixels = dust.dust.image.data;
   const coverPixels = cover.image.data;
@@ -810,7 +815,7 @@ const drawMediaDust = (sim: Sim, target: MediaTarget, dpr: number) => {
   if(thumbnail) {
     context.save();
     context.globalCompositeOperation = 'source-in';
-    context.drawImage(ensureTintedThumbnail(target, width, height), 0, 0);
+    context.drawImage(ensureTintedThumbnail(target, thumbnail, width, height), 0, 0);
     context.restore();
   } else if(target.color) {
     applyColorOnContext(context, target.color, 0, 0, width, height);
@@ -820,7 +825,7 @@ const drawMediaDust = (sim: Sim, target: MediaTarget, dpr: number) => {
 
   const dust = ensureMediaDust(target);
   const softImage = ensureSoftImage(target, dpr);
-  applyMediaReveal(target, dust, progress, !!softImage);
+  applyMediaReveal(target, reveal, dust, progress, !!softImage);
 
   if(thumbnail) drawMediaLayer(target, dust, dust.cover, thumbnail);
   if(softImage) drawMediaLayer(target, dust, dust.focus, softImage);
@@ -867,12 +872,12 @@ const drawMediaTarget = (sim: Sim, target: MediaTarget, dpr: number) => {
   }
 };
 
-const getUnwrapProgress = (unwrap: OverlayTarget['unwrap'], now = Date.now()) => {
+const getUnwrapProgress = (unwrap: OverlayUnwrap, now = Date.now()) => {
   const linear = Math.min((now - unwrap.startTime) / unwrap.duration, 1);
   return unwrap.from + (unwrap.to - unwrap.from) * unwrap.easing(linear);
 };
 
-const isUnwrapSettled = (unwrap: OverlayTarget['unwrap']) => (Date.now() - unwrap.startTime) >= unwrap.duration;
+const isUnwrapSettled = (unwrap: OverlayUnwrap) => (Date.now() - unwrap.startTime) >= unwrap.duration;
 
 const buildAssembly = (target: OverlayTarget) => {
   const {glyphs, rects, dpr, unwrap} = target;
@@ -1042,7 +1047,7 @@ const drawDustOverlay = (sourceCanvas: OffscreenCanvas | undefined, target: Over
     context.drawImage(scratch, left, top, width, height, left, top, width, height);
   });
 
-  if(target.overlayDust?.length > groups.length) {
+  if(target.overlayDust && target.overlayDust.length > groups.length) {
     target.overlayDust.length = groups.length;
   }
 
@@ -1090,7 +1095,7 @@ const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
     context.drawImage(scratch, x, y, width, height, x, y, width, height);
   }
 
-  if(coords && unwrap.maxDist) {
+  if(unwrap && coords && unwrap.maxDist) {
     context.save();
     context.globalCompositeOperation = 'destination-out';
     context.fillStyle = 'white';
@@ -1133,6 +1138,7 @@ const frame = () => {
 
   const mediaDprsNeeded = new Set<number>();
   ports.forEach((state) => {
+    if(state.mediaDpr === undefined) return;
     for(const target of state.mediaTargets.values()) {
       if(isMediaTargetActive(target)) {
         mediaDprsNeeded.add(state.mediaDpr);
@@ -1143,14 +1149,15 @@ const frame = () => {
   mediaDprsNeeded.forEach((dpr) => mediaSims.get(dpr)?.core.draw());
 
   ports.forEach((state) => {
-    const mediaSim = mediaSims.get(state.mediaDpr);
-    if(mediaSim) {
+    const mediaDpr = state.mediaDpr;
+    const mediaSim = mediaDpr !== undefined ? mediaSims.get(mediaDpr) : undefined;
+    if(mediaSim && mediaDpr !== undefined) {
       state.mediaTargets.forEach((target, id) => {
         if(!isMediaTargetActive(target)) return;
         const wasRevealed = target.revealed;
         target.needsRedraw = false;
         try {
-          drawMediaTarget(mediaSim, target, state.mediaDpr);
+          drawMediaTarget(mediaSim, target, mediaDpr);
           target.painted = true;
         } catch(err) {
           reportDustError(err);
@@ -1243,7 +1250,7 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
     case 'media-attach': {
       const target: MediaTarget = {
         canvas: message.canvas,
-        context: message.canvas.getContext('2d'),
+        context: message.canvas.getContext('2d')!,
         x: message.x,
         y: message.y,
         color: message.color,
@@ -1323,9 +1330,9 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
       const scratch = new OffscreenCanvas(message.canvas.width, message.canvas.height);
       const target: OverlayTarget = {
         canvas: message.canvas,
-        context: message.canvas.getContext('2d'),
+        context: message.canvas.getContext('2d')!,
         scratch,
-        scratchContext: scratch.getContext('2d'),
+        scratchContext: scratch.getContext('2d')!,
         dpr: message.dpr,
         dust: true,
         rects: [],
@@ -1402,14 +1409,16 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
       if(target) {
         const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
         const glyphContext = canvas.getContext('2d', {willReadFrequently: true});
-        glyphContext.drawImage(bitmap, 0, 0);
-        const pixels = glyphContext.getImageData(0, 0, bitmap.width, bitmap.height).data;
-        const alpha = new Uint8Array(bitmap.width * bitmap.height);
-        for(let index = 0; index < alpha.length; ++index) {
-          alpha[index] = pixels[index * 4 + 3];
+        if(glyphContext) {
+          glyphContext.drawImage(bitmap, 0, 0);
+          const pixels = glyphContext.getImageData(0, 0, bitmap.width, bitmap.height).data;
+          const alpha = new Uint8Array(bitmap.width * bitmap.height);
+          for(let index = 0; index < alpha.length; ++index) {
+            alpha[index] = pixels[index * 4 + 3];
+          }
+          target.glyphs = {width: bitmap.width, height: bitmap.height, alpha};
+          target.assembly = undefined;
         }
-        target.glyphs = {width: bitmap.width, height: bitmap.height, alpha};
-        target.assembly = undefined;
       }
       bitmap.close();
       break;

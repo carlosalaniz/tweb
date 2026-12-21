@@ -324,7 +324,7 @@ describe('appGiftsManager: what the gift screens used to send by themselves', ()
     await expect(collectionsBefore).resolves.toHaveLength(2);
     await expect(after).resolves.toMatchObject({chatNotificationsEnabled: true});
     await expect(notificationsAfter).resolves.toBe(true);
-    expect((await collectionsAfter).map((collection) => collection.collection_id)).toEqual([2, 1]);
+    expect((await collectionsAfter)?.map((collection) => collection.collection_id)).toEqual([2, 1]);
   });
 
   test('checks a locked gift and asks for a withdrawal link', async() => {
@@ -385,7 +385,7 @@ describe('appGiftsManager: a gift hidden, shown or converted', () => {
   });
 
   test('and taken, is shown once it is', async() => {
-    let take: (value?: unknown) => void;
+    let take!: (value?: unknown) => void;
     const {manager, shown} = withAnswer(new Promise((resolve) => take = resolve));
     const hiding = manager.toggleGiftHidden(input, true);
     await Promise.resolve();
@@ -485,7 +485,7 @@ describe('appGiftsManager: the gifts pinned to the top', () => {
   function holdNext(manager: AppGiftsManager, method: string) {
     const invokeApi = (manager as any).apiManager.invokeApi as ReturnType<typeof vi.fn>;
     const answerAsUsual = invokeApi.getMockImplementation() as (method: string, params: any) => Promise<unknown>;
-    let answer: (value?: unknown) => void;
+    let answer: ((value?: unknown) => void) | undefined;
     invokeApi.mockImplementation((name: string, params: any) => {
       if(name !== method || answer) {
         return answerAsUsual(name, params);
@@ -493,7 +493,7 @@ describe('appGiftsManager: the gifts pinned to the top', () => {
 
       return new Promise((resolve) => answer = (value) => resolve(value ?? answerAsUsual(name, params)));
     });
-    return {asked: () => vi.waitFor(() => expect(answer).toBeDefined()), answer: (value?: unknown) => answer(value)};
+    return {asked: () => vi.waitFor(() => expect(answer).toBeDefined()), answer: (value?: unknown) => answer!(value)};
   }
 
   async function holdHeaderRead(manager: AppGiftsManager) {
@@ -551,8 +551,8 @@ describe('appGiftsManager: the gifts pinned to the top', () => {
     await pin;
     pages.all = page(saved('1', true), saved('2', true), saved('3', true));
 
-    expect((await manager.getSavedGiftBySlug('Cake-3', PEER_ID)).saved.pFlags.pinned_to_top).toBe(true);
-    expect((await before).saved.pFlags.pinned_to_top).toBeUndefined();
+    expect((await manager.getSavedGiftBySlug('Cake-3', PEER_ID))!.saved!.pFlags.pinned_to_top).toBe(true);
+    expect((await before)!.saved!.pFlags.pinned_to_top).toBeUndefined();
   });
 
   test('asked by its slug, without the pinned ones answered, keeps its address, and its pin is not known', async() => {
@@ -566,7 +566,7 @@ describe('appGiftsManager: the gifts pinned to the top', () => {
     const {manager} = makePinningManager({all: page(pinnedUnique as any, saved('2', false))});
     const found = await manager.getSavedGiftBySlug('Cake-1', PEER_ID);
     expect(found?.input).toEqual(input('1'));
-    expect(found?.saved.pFlags.pinned_to_top).toBe(true);
+    expect(found?.saved?.pFlags.pinned_to_top).toBe(true);
     expect(await manager.getSavedGiftBySlug('Cake-2', PEER_ID)).toBeUndefined();
   });
 
@@ -575,8 +575,8 @@ describe('appGiftsManager: the gifts pinned to the top', () => {
     const {manager} = makePinningManager({all: whole(), bySlug: page(elsewhere as any)});
     expect(await manager.getSavedGiftBySlug('Cake-3', PEER_ID)).toBeUndefined();
 
-    const personal = {...saved('3', true), saved_id: undefined as string, msg_id: 10};
-    const other = makePinningManager({all: whole(), bySlug: page(personal)});
+    const personal = {...saved('3', true), saved_id: undefined, msg_id: 10};
+    const other = makePinningManager({all: whole(), bySlug: page(personal as any)});
     expect(await other.manager.getSavedGiftBySlug('Cake-3', PEER_ID)).toBeUndefined();
   });
 

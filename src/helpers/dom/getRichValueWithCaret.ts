@@ -15,9 +15,9 @@ import {SINGLE_ENTITIES} from '@lib/richTextProcessor';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 
 export function getCaretPos(field: Node) {
-  const sel = field.ownerDocument.defaultView.getSelection();
-  let selNode: Node;
-  let selOffset: number;
+  const sel = field.ownerDocument?.defaultView?.getSelection();
+  let selNode: Node | undefined;
+  let selOffset: number | undefined;
   if(sel?.rangeCount) {
     const range = sel.getRangeAt(0);
     const startOffset = range.startOffset;
@@ -53,9 +53,19 @@ export function getCaretPos(field: Node) {
 
 export default function getRichValueWithCaret(
   field: Node | HTMLElement | DocumentFragment,
+  withEntities?: true,
+  withCaret?: boolean
+): {value: string, entities: MessageEntity[], caretPos: number};
+export default function getRichValueWithCaret(
+  field: Node | HTMLElement | DocumentFragment,
+  withEntities: boolean,
+  withCaret?: boolean
+): {value: string, entities: MessageEntity[] | undefined, caretPos: number};
+export default function getRichValueWithCaret(
+  field: Node | HTMLElement | DocumentFragment,
   withEntities = true,
   withCaret = true
-) {
+): {value: string, entities: MessageEntity[] | undefined, caretPos: number} {
   if(field.nodeType === field.ELEMENT_NODE) {
     const editor = getChatInputEditor(field as HTMLElement);
     if(editor) return editor.getRichValue(withEntities, withCaret);
@@ -64,9 +74,11 @@ export default function getRichValueWithCaret(
   const lines: string[] = [];
   const line: string[] = [];
 
-  const {node: selNode, offset: selOffset} = !(field instanceof DocumentFragment) && withCaret && getCaretPos(field);
+  const {node: selNode, offset: selOffset} = !(field instanceof DocumentFragment) && withCaret ?
+    getCaretPos(field) :
+    {node: undefined, offset: undefined};
 
-  const entities: MessageEntity[] = withEntities ? [] : undefined;
+  const entities: MessageEntity[] | undefined = withEntities ? [] : undefined;
   const offset = {offset: 0};
   if(field instanceof DocumentFragment) {
     let curChild = field.firstChild as HTMLElement;
@@ -104,8 +116,9 @@ export default function getRichValueWithCaret(
         continue;
       }
 
-      entity.length = conflictingEntity.offset - entity.offset;
-      if(entity.length <= 0) {
+      const nextLength = (conflictingEntity.offset ?? 0) - (entity.offset ?? 0);
+      entity.length = nextLength;
+      if(nextLength <= 0) {
         entities.splice(i--, 1);
       }
     }

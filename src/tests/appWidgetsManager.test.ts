@@ -80,12 +80,12 @@ function createManager() {
   const messages = {
     cutoff: 0,
     deleted: new Set<string>(),
-    loaded: undefined as Set<string>,
+    loaded: undefined as Set<string> | undefined,
     fields: new Map<string, any>()
   };
   Object.assign(manager, {
     getAccountNumber: () => 1,
-    appStoragesManager: {...SETTLED_BOT_STORES, getBotStore: () => new AppStorage(undefined, 'widgets')},
+    appStoragesManager: {...SETTLED_BOT_STORES, getBotStore: () => new AppStorage(undefined as any, 'widgets')},
     rootScope: {
       dispatchEvent: (name: string, arg: any) => dispatched.push([name, arg]),
       dispatchEventOfAccount: (accountNumber: number, name: string, arg: any) => dispatched.push([name, arg])
@@ -177,14 +177,14 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
       [`${USER}_4.0001`, 70, '904_16'], [`${USER}_-1000000001`, 60, '904_16'],
       [`${CHANNEL}_${MESSAGE_ID_OFFSET + 1}`, 100, '904_16'], [`${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`, 110, '904_16']
     ], MAX_REMEMBERED_HEIGHTS);
-    expect((await manager.getWidgetHeights()).map(([key]) => key)).toEqual([
+    expect((await manager.getWidgetHeights())!.map(([key]) => key)).toEqual([
       `${USER}_1`, `${USER}_2`, `${CHANNEL}_${MESSAGE_ID_OFFSET + 1}`, `${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`
     ]);
     expect(await manager.getWidgetStorage(USER, 1)).toBeUndefined();
 
     await manager.deleteWidgetStorage(USER, [1]);
     await manager.deletePeerWidgetStorage(CHANNEL, 5);
-    expect((await manager.getWidgetHeights()).map(([key]) => key)).toEqual([`${USER}_2`, `${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`]);
+    expect((await manager.getWidgetHeights())!.map(([key]) => key)).toEqual([`${USER}_2`, `${CHANNEL}_${MESSAGE_ID_OFFSET + 9}`]);
 
     await manager.setWidgetHeights([[`${USER}_5`, 50, '904_16'], [`${USER}_6`, 60, '904_16'], [`${USER}_7`, 70, '904_16']], MAX_REMEMBERED_HEIGHTS);
     manager.messages.deleted.add(`${USER}_5`).add(`${USER}_6`);
@@ -257,7 +257,7 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     await manager.deleteWidgetStorageOf(CHANNEL, (message) => message.date >= 150);
     expect([...disk.keys()].filter((key) => key !== 'heights')).toEqual([`${CHANNEL}_${inTopic}`]);
     expect(dispatched).toEqual([['widget_storage_delete', {accountNumber: 1, peerId: CHANNEL, mids: [later]}]]);
-    expect((await manager.getWidgetHeights()).map(([key]) => key)).toEqual([`${CHANNEL}_${inTopic}`]);
+    expect((await manager.getWidgetHeights())!.map(([key]) => key)).toEqual([`${CHANNEL}_${inTopic}`]);
     await manager.deleteWidgetStorageOf(CHANNEL, (message) => (message.reply_to as any)?.reply_to_msg_id === 7);
     expect([...disk.keys()]).toEqual(['heights']);
     expect(await manager.getWidgetHeights()).toEqual([]);
@@ -312,7 +312,7 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     const manager = createManager();
     manager.messages.loaded = new Set();
     const boundAt = Date.now() - 1;
-    let read: () => void;
+    let read!: () => void;
     reads.ready = new Promise((resolve) => read = resolve);
     const committed = manager.setWidgetStorage(USER, 1, {a: '1'}, boundAt);
     const cleared = manager.clearWidgetStorage();
@@ -482,7 +482,7 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
   test('a read while "Clear cache" is on its way, or asked for meanwhile, answers what it leaves: a widget built again now would write back what it reads', async() => {
     const manager = createManager();
     await manager.setWidgetStorage(USER, 1, {a: '1'});
-    let read: () => void;
+    let read!: () => void;
     const holdReads = () => reads.ready = new Promise((resolve) => read = resolve);
 
     manager.messages.loaded = new Set();
@@ -513,7 +513,7 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     const manager = createManager();
     await manager.setWidgetStorage(USER, 1, {a: '1'});
     cache.clear();
-    let read: () => void;
+    let read!: () => void;
     reads.ready = new Promise((resolve) => read = resolve);
     const reading = manager.getWidgetStorage(USER, 1);
     const committed = manager.setWidgetStorage(USER, 1, {a: '2'});
@@ -529,7 +529,7 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
     encrypted.on = true;
     try {
       const manager = createManager();
-      let encrypt: () => void;
+      let encrypt!: () => void;
       encrypted.saving = new Promise((resolve) => encrypt = resolve);
       await manager.setWidgetStorage(USER, 1, {a: '1'});
       await manager.clearWidgetStorage();
@@ -575,7 +575,7 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     vi.useFakeTimers();
     try {
       const {manager} = createConnectedManager(undefined);
-      let answer: (value: any) => void;
+      let answer!: (value: any) => void;
       const invokeApi = vi.fn(() => new Promise((resolve) => answer = resolve));
       (manager as any).apiManager = {invokeApi};
       const request = manager.getBotWidgetQueryAnswer(USER, 7, 'vote');
@@ -804,7 +804,7 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
   test('two tabs whose polls meet with carriers in common: the answer goes once to all of them', async() => {
     const media: Record<string, any> = Object.fromEntries([7, 8, 9].map((mid) => [`${USER}_${mid}`, {_: 'messageMediaWidget', pFlags: {}, widget_id: '7', public_data_hash: '77'}]));
     const {manager, calls} = createConnectedManager(undefined);
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     Object.assign((manager as any).apiManager, {
       invokeApi: (method: string, params: any) => (calls.push({method, params}), new Promise((resolve) => answer = resolve))
     });

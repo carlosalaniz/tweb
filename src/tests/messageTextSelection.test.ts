@@ -63,17 +63,18 @@ beforeEach(() => {
 
 const quoteOf = (range: Range) => {
   const selected = getSingleTextSelection(range, SELECTOR);
-  return selected && getRichSelection(selected.element, selected.range);
+  expect(selected).toBeDefined();
+  return getRichSelection(selected!.element, selected!.range);
 };
 
 describe('the one message a selection is taken from', () => {
   it('a part of a line, inside the text', () => {
-    const text = messageA.firstChild;
+    const text = messageA.firstChild!;
     expect(getSingleTextSelection(makeRange(text, 2, text, 8), SELECTOR)?.element).toBe(messageA);
   });
 
   it('the first line, from its text to the element after its line break (Chromium)', () => {
-    expect(getSingleTextSelection(makeRange(messageA.firstChild, 0, messageA, 2), SELECTOR)?.element).toBe(messageA);
+    expect(getSingleTextSelection(makeRange(messageA.firstChild!, 0, messageA, 2), SELECTOR)?.element).toBe(messageA);
   });
 
   it('a line whose ends stand on the message\'s element (Firefox)', () => {
@@ -85,7 +86,7 @@ describe('the one message a selection is taken from', () => {
   });
 
   it('the whole message, both ends outside it', () => {
-    const content = messageA.parentElement;
+    const content = messageA.parentElement!;
     expect(getSingleTextSelection(makeRange(content, 0, content, content.childNodes.length), SELECTOR)?.element).toBe(messageA);
   });
 
@@ -94,21 +95,21 @@ describe('the one message a selection is taken from', () => {
   });
 
   it('a formula that draws no letters, alone or at the end', () => {
-    const formula = messageG.lastElementChild;
+    const formula = messageG.lastElementChild!;
     expect(getSingleTextSelection(makeRange(messageG, 1, messageG, 2), SELECTOR)?.element).toBe(messageG);
-    const selected = getSingleTextSelection(makeRange(messageG.firstChild, 0, messageG, 2), SELECTOR);
+    const selected = getSingleTextSelection(makeRange(messageG.firstChild!, 0, messageG, 2), SELECTOR);
     expect(selected?.range.intersectsNode(formula)).toBe(true);
   });
 
   it('nothing when two messages are selected', () => {
-    expect(getSingleTextSelection(makeRange(messageA.childNodes[2], 3, messageB.firstChild, 5), SELECTOR)).toBeUndefined();
-    expect(getSingleTextSelection(makeRange(messageB.firstChild, 3, messageC, 1), SELECTOR)).toBeUndefined();
+    expect(getSingleTextSelection(makeRange(messageA.childNodes[2], 3, messageB.firstChild!, 5), SELECTOR)).toBeUndefined();
+    expect(getSingleTextSelection(makeRange(messageB.firstChild!, 3, messageC, 1), SELECTOR)).toBeUndefined();
   });
 });
 
 describe('the quote of a line selected by a triple click', () => {
   it('is the first line, at the message\'s start', () => {
-    const quote = quoteOf(makeRange(messageA.firstChild, 0, messageA, 2));
+    const quote = quoteOf(makeRange(messageA.firstChild!, 0, messageA, 2));
     expect(quote.text).toBe('first line\n');
     expect(quote.offset).toBe(0);
   });
@@ -139,17 +140,17 @@ describe('the quote of a line selected by a triple click', () => {
     ['canvas', '<canvas></canvas>'],
     ['thumbnail', '<svg><path d="M0 0h1v1z"></path></svg>']
   ])('takes a custom emoji whole, at an end standing in it (drawn on a %s)', (_, drawn) => {
-    const customEmoji = messageD.firstElementChild;
+    const customEmoji = messageD.firstElementChild!;
     customEmoji.innerHTML = drawn;
-    const after = messageD.lastChild;
-    const quote = quoteOf(makeRange(customEmoji, 0, after, after.textContent.length));
+    const after = messageD.lastChild!;
+    const quote = quoteOf(makeRange(customEmoji, 0, after, after.textContent!.length));
     expect(quote.text).toBe('😀 after');
     expect(quote.offset).toBe(0);
   });
 });
 
 describe('the quote of a line of a message drawn as one text, selected by a triple click in Firefox', () => {
-  const text = () => messageE.firstElementChild.querySelector('span span span').firstChild;
+  const text = () => messageE.firstElementChild!.querySelector('span span span')!.firstChild!;
   const lastLineAt = 'one line\ntwo line\n'.length;
 
   it('is the first line, its start on the message\'s element', () => {
@@ -176,8 +177,8 @@ describe('the quote of a line of a message drawn as one text, selected by a trip
 
 describe('a selection over the whole chat', () => {
   it('is told from one message\'s in one pass, however many messages it takes', () => {
-    const bubbles = document.querySelector('.bubbles');
-    const one = bubbles.querySelector('.bubble');
+    const bubbles = document.querySelector('.bubbles')!;
+    const one = bubbles.querySelector('.bubble')!;
     for(let i = 0; i < 1000; ++i) bubbles.append(one.cloneNode(true));
     const all = makeRange(bubbles, 0, bubbles, bubbles.childNodes.length);
     const cloneContents = vi.spyOn(Range.prototype, 'cloneContents');
@@ -201,14 +202,14 @@ describe('a line selected by a triple click, quoted from the menu and copied', (
   });
 
   it('quotes the first line, its end on the element after the line break (Chromium)', () => {
-    selectRange(makeRange(messageA.firstChild, 0, messageA, 2));
+    selectRange(makeRange(messageA.firstChild!, 0, messageA, 2));
     const quote = getRichSelection(messageA);
     expect(quote.text).toBe('first line\n');
     expect(quote.offset).toBe(0);
   });
 
   it('copies the message\'s own text of the last line, the selection running on into the next message (Chromium)', () => {
-    messageA.querySelector('.reactions').remove();
+    messageA.querySelector('.reactions')!.remove();
     setMessageTextSource(messageA, () => ({text: 'first line\nsecond line', entities: []}));
     expect(copySelection(makeRange(messageA.childNodes[2], 0, messageB, 0))).toMatchObject({copied: true, text: 'second line'});
   });

@@ -240,7 +240,7 @@ const DIGITS_RE = /^\p{Nd}{1,9}/u;
 function decimalValue(digits: string) {
   let value = 0;
   for(const ch of digits) {
-    const code = ch.codePointAt(0);
+    const code = ch.codePointAt(0)!;
     let first = code;
     while(DIGIT_RE.test(String.fromCodePoint(first - 1))) --first;
     value = value * 10 + (code - first) % 10;
@@ -250,12 +250,13 @@ function decimalValue(digits: string) {
 
 function listMarker(line: string) {
   const indent = lineIndent(line);
-  let i = /^[ \t]*/.exec(line)[0].length;
+  let i = /^[ \t]*/.exec(line)?.[0].length ?? 0;
   let ordered = false, number = 1;
   if('-*+'.includes(line[i] ?? '\n')) {
     ++i;
   } else if(DIGIT_RE.test(line[i] ?? '')) {
-    const digits = DIGITS_RE.exec(line.slice(i))[0];
+    const digits = DIGITS_RE.exec(line.slice(i))?.[0];
+    if(!digits) return;
     i += digits.length;
     if(line[i] !== '.' && line[i] !== ')') return;
     ++i;
@@ -360,16 +361,16 @@ function parseBlocks(text: string, parse: Parse, depth: number): PageBlock[] {
     }
 
     const table = tableHeaderAt(lines, index);
-    let end = index + 2;
-    if(table) while(end < lines.length && lines[end].includes('|') && !startsBlock(lines[end])) ++end;
-    const width = table?.cells.length;
-    // a table wider than a message's leaves the paste text: its rows read as other blocks would be half of it
-    if(width > parse.limits.maxTableColumns) {
-      parse.blocks = -1;
-      break;
-    }
-    // its rows allotted before they are padded
     if(table) {
+      let end = index + 2;
+      while(end < lines.length && lines[end].includes('|') && !startsBlock(lines[end])) ++end;
+      const width = table.cells.length;
+      // a table wider than a message's leaves the paste text: its rows read as other blocks would be half of it
+      if(width > parse.limits.maxTableColumns) {
+        parse.blocks = -1;
+        break;
+      }
+      // its rows allotted before they are padded
       if(!allot(parse, end - index - 1)) break;
       const aligns = parseAlignments(table.separators);
       const toRichText = (value: string) => inlineRichText(value, parse);
@@ -386,7 +387,7 @@ function parseBlocks(text: string, parse: Parse, depth: number): PageBlock[] {
 
     if(listMarker(line)) {
       const stack: {indent: number, list: ListDraft}[] = [];
-      const startList = (item: ReturnType<typeof listMarker>) => {
+      const startList = (item: NonNullable<ReturnType<typeof listMarker>>) => {
         const draft: ListDraft = {ordered: item.ordered, start: item.number, items: []};
         const block = {} as PageBlock;
         lists.set(block, draft);
@@ -552,7 +553,7 @@ function formatting({text, entities}: LocalTextWithEntities) {
   const words = (value: string) => value.replace(/\uFE0F/g, '');
   const marks = entities.filter((entity) => FORMATTING.has(entity._)).map((entity) => [
     entity._,
-    words(text.substr(entity.offset, entity.length)),
+    words(text.substr(entity.offset ?? 0, entity.length)),
     'url' in entity ? entity.url : 'language' in entity ? entity.language : ''
   ].join('\u0000'));
   return [normalizeLines(words(text)), ...marks.sort()].join('\u0001');

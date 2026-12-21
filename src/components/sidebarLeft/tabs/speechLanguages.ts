@@ -44,7 +44,7 @@ export async function speechKeyboardLanguage() {
   } catch{}
 }
 
-function phoneLanguages(country: string) {
+function phoneLanguages(country?: string): string[] {
   const iso = country?.toUpperCase();
   if(!iso || iso === 'FT' || iso === 'ZZ') return [];
   // Android considers all countries sharing a calling code. Web K splits the +1 territories by area code.
@@ -58,8 +58,12 @@ function phoneLanguages(country: string) {
   }
 }
 
-export function orderSpeechLanguages(bases: string[], country: string, locales: string[], keyboard?: string) {
-  const preferred = getBases([...phoneLanguages(country), ...locales, keyboard]);
+export function orderSpeechLanguages(bases: string[], country: string | undefined, locales: string[], keyboard?: string) {
+  const preferred = getBases([
+    ...phoneLanguages(country),
+    ...locales,
+    ...(keyboard ? [keyboard] : [])
+  ]);
   const remaining = new Set(bases);
   return [...preferred.filter((base) => remaining.delete(base)), ...remaining];
 }

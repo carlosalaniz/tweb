@@ -34,7 +34,7 @@ export type TonConnectConnectPopupOptions = {
 
 export default function showTonConnectConnectPopup(options: TonConnectConnectPopupOptions) {
   const [show, setShow] = createSignal(false);
-  let close: () => void;
+  let close: (() => void) | undefined;
   createPopup(() => {
     const phase = options.phase;
     const state = options.status.state;
@@ -75,7 +75,7 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
               {phase() === 'loading' ? i18n('Loading') : appName() ? i18n('WalletConnectToApp', [appNameText()]) : i18n('WalletConnectToDApp')}
             </MediaHeader.Title>
             <Show when={options.info()?.domain}>
-              <MediaHeader.Subtitle class={styles.domain}><span dir="ltr">{options.info().domain}</span></MediaHeader.Subtitle>
+              <MediaHeader.Subtitle class={styles.domain}><span dir="ltr">{options.info()?.domain}</span></MediaHeader.Subtitle>
             </Show>
           </MediaHeader>
           <Switch>
@@ -88,23 +88,25 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
             <Match when={true}>
               <TonConnectText>{i18n('WalletConnectInfo')}</TonConnectText>
               <Show when={options.proof && options.info()}>
-                <TonConnectText>{i18n('Wallet.Connect.Proof', [<span dir="ltr">{options.info().domain}</span> as HTMLElement])}</TonConnectText>
+                <TonConnectText>{i18n('Wallet.Connect.Proof', [<span dir="ltr">{options.info()?.domain}</span> as HTMLElement])}</TonConnectText>
               </Show>
-              <Show when={state}>
-                <div class={styles.card}>
-                  <WalletCardView
-                    balance={balance}
-                    fiatPerGram={fiatPerGram}
-                    currency={() => currency}
-                    name={name}
-                    address={() => toFriendlyTonAddress(state.address) || state.address}
-                    visible={show}
-                  />
-                </div>
+              <Show when={state} keyed>
+                {(walletState) => (
+                  <div class={styles.card}>
+                    <WalletCardView
+                      balance={balance}
+                      fiatPerGram={fiatPerGram}
+                      currency={() => currency}
+                      name={name}
+                      address={() => toFriendlyTonAddress(walletState.address) || walletState.address}
+                      visible={show}
+                    />
+                  </div>
+                )}
               </Show>
               <div class={styles.caption}>{i18n('WalletConnectPermissionInfo')}</div>
               <Show when={options.error?.()}>
-                <div class={styles.error} role="alert">{i18n(options.error())}</div>
+                {(error) => <div class={styles.error} role="alert">{i18n(error())}</div>}
               </Show>
             </Match>
           </Switch>

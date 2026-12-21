@@ -87,7 +87,7 @@ describe('the question before a link opens', () => {
     document.body.append(address);
     open();
     expect(clicked).toHaveBeenCalledTimes(1);
-    expect(address.parentElement.querySelector('a')).toBeNull();
+    expect(address.parentElement!.querySelector('a')).toBeNull();
     address.remove();
   });
 });

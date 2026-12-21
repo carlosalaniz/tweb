@@ -110,7 +110,7 @@ describe('News events', () => {
   test('those read for a user as the slot changes hands are not sent as the next one\'s', async() => {
     const {manager, sent, keptActions, disk} = setup({userId: ME, events: [{event: {_: 'inputFeedEvent', action: 'before', random_id: 'b'}, at: Date.now()}]});
     const storage = (manager as any).forYouStorage;
-    let release: () => void;
+    let release!: () => void;
     storage.get.mockImplementationOnce((key: string) => new Promise((resolve) => release = () => resolve(disk[key])));
     (manager as any).scheduleEvents(0);
     await flush(0);
@@ -124,7 +124,7 @@ describe('News events', () => {
   test('a send answered after the slot changed hands is the user before\'s: the next one\'s are sent once read', async() => {
     const NEXT = 200 as PeerId;
     const {manager, report, sent, answers, keptActions, disk} = setup();
-    let answer: () => void;
+    let answer!: () => void;
     answers.push(() => new Promise<void>((resolve) => answer = resolve));
     report('before');
     await flush();
@@ -163,7 +163,7 @@ describe('News events', () => {
   test('a hold that runs out while a send is on its way goes once that send is answered', async() => {
     const {report, sent, answers} = setup();
     report('open_iv', true);
-    let answer: () => void;
+    let answer!: () => void;
     answers.push(() => new Promise<void>((resolve) => answer = resolve));
     report('expand');
     await flush();
@@ -431,7 +431,7 @@ describe('News asking about a channel\'s posts again', () => {
   });
 
   test('a page of Added keeps a copy cached that an edit told while it was on its way brought, of the same second too', async() => {
-    let answer: () => void;
+    let answer!: () => void;
     const {manager} = setup(() => new Promise((resolve) => answer = () => resolve({
       _: 'feed.feedMessages',
       messages: [channelMessage(3)],
@@ -447,7 +447,7 @@ describe('News asking about a channel\'s posts again', () => {
   });
 
   test('a page of Added saves a post not cached as an edit told while it was on its way gave it', async() => {
-    let answer: () => void;
+    let answer!: () => void;
     const {manager, saveMessages} = setup(() => new Promise((resolve) => answer = () => resolve({
       _: 'feed.feedMessages',
       messages: [channelMessage(3)],
@@ -464,7 +464,7 @@ describe('News asking about a channel\'s posts again', () => {
   });
 
   test('a page of Added takes its own copy over an edit told while it was on its way where its edit is later', async() => {
-    let answer: () => void;
+    let answer!: () => void;
     const {manager, saveMessages} = setup(() => new Promise((resolve) => answer = () => resolve({
       _: 'feed.feedMessages',
       messages: [{...channelMessage(3), edit_date: 11}, {...channelMessage(4), edit_date: 11}],
@@ -512,7 +512,7 @@ describe('News asking about a channel\'s posts again', () => {
   });
 
   test('a page on its way meanwhile does not take a reading\'s answer back with its copy of the same second', async() => {
-    let answerPage: () => void;
+    let answerPage!: () => void;
     const {manager, saveMessages} = setup((): any => undefined);
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: ({method, processResult}: any) => {
       if(method === 'channels.getMessages') {

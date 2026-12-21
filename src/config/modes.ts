@@ -48,7 +48,7 @@ export function getLoadedWorkerFlags(): KeptFlag[] {
 }
 
 export function getURLWithoutFlags(flags: Iterable<string>) {
-  let url: URL;
+  let url: URL | undefined;
   for(const flag of flags) {
     if(!isFlagInURL(flag)) continue;
     url ??= new URL(location.href);

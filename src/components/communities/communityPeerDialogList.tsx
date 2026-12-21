@@ -44,7 +44,7 @@ export type CommunityPeerDialogListProps<T> = {
   getAvatarOverlayPeerId?: (item: T) => PeerId,
   getCommunity?: (item: T) => Chat.community | Chat.communityForbidden,
   onClick?: (item: T, event: MouseEvent) => void,
-  getContextMenu?: (item: T) => CommunityPeerDialogContextMenu,
+  getContextMenu?: (item: T) => CommunityPeerDialogContextMenu | undefined,
   withDialogContextMenu?: boolean,
   getDataset?: (item: T) => Record<string, string>,
   class?: string,
@@ -59,7 +59,7 @@ export type CommunityDialogListProps = {
   onClick?: (community: Chat.community | Chat.communityForbidden, event: MouseEvent) => void,
   getContextMenu?: (
     community: Chat.community | Chat.communityForbidden
-  ) => CommunityPeerDialogContextMenu,
+  ) => CommunityPeerDialogContextMenu | undefined,
   class?: string
 };
 
@@ -80,7 +80,7 @@ export default function CommunityPeerDialogList<T>(
   const list = hotReloadGuard.appDialogsManager.createChatList();
   const records = new Map<PeerId, DialogRecord<T>>();
   const rightActionRows = new Map<HTMLElement, HTMLElement>();
-  let rightResizeObserver: ResizeObserver;
+  let rightResizeObserver: ResizeObserver | undefined;
   let listClassTokens: string[] = [];
 
   const syncRightActionWidth = (right: HTMLElement) => {
@@ -145,7 +145,8 @@ export default function CommunityPeerDialogList<T>(
       return;
     }
 
-    const record = records.get(element.dataset.peerId.toPeerId());
+    const peerId = element.dataset.peerId?.toPeerId();
+    const record = peerId !== undefined ? records.get(peerId) : undefined;
     if(record) {
       props.onClick(record.getItem(), event);
     }
@@ -176,8 +177,7 @@ export default function CommunityPeerDialogList<T>(
     peerId: PeerId,
     initialItem: T
   ): DialogRecord<T> => {
-    let record: DialogRecord<T>;
-    const dispose = createRoot((disposeRoot) => {
+    return createRoot((disposeRoot): DialogRecord<T> => {
       const [item, setItem] = createSignal(initialItem);
       const initialCommunity = props.getCommunity?.(initialItem);
       const communityAvatar = initialCommunity ?
@@ -187,13 +187,13 @@ export default function CommunityPeerDialogList<T>(
         props.getAvatarOverlayPeerId ?
         document.createElement('div') :
         undefined;
-      if(communityAvatarMedia) {
+      if(communityAvatarMedia && communityAvatar) {
         communityAvatarMedia.classList.add(sharedStyles.avatarMedia);
         communityAvatar.element.classList.add(sharedStyles.peerAvatar);
         communityAvatarMedia.append(communityAvatar.element);
       }
       const peer = usePeer(() => peerId);
-      const dialogElement = initialCommunity ?
+      const dialogElement = initialCommunity && communityAvatar ?
         hotReloadGuard.appDialogsManager.addDialogNew({
           peerId,
           container: false,
@@ -219,7 +219,11 @@ export default function CommunityPeerDialogList<T>(
           false
         );
       if(communityAvatar) {
-        dialogElement.middlewareHelper.onDestroy(communityAvatar.dispose);
+        if(dialogElement.middlewareHelper) {
+          dialogElement.middlewareHelper.onDestroy(communityAvatar.dispose);
+        } else {
+          onCleanup(communityAvatar.dispose);
+        }
       }
       const {dom} = dialogElement;
       const element = dom.listEl;
@@ -317,24 +321,27 @@ export default function CommunityPeerDialogList<T>(
       );
       onCleanup(disposeSubtitle);
 
-      const titleAccessoryMarker = document.createComment(
-        'community-peer-title-accessory'
-      );
-      dom.titleSpan.after(titleAccessoryMarker);
-      insert(
-        dom.titleSpan.parentElement,
-        () => props.getTitleAccessory?.(item()),
-        titleAccessoryMarker
-      );
-      onCleanup(() => {
-        let node = dom.titleSpan.nextSibling;
-        while(node && node !== titleAccessoryMarker) {
-          const next = node.nextSibling;
-          node.remove();
-          node = next;
-        }
-        titleAccessoryMarker.remove();
-      });
+      const titleParent = dom.titleSpan.parentElement;
+      if(titleParent) {
+        const titleAccessoryMarker = document.createComment(
+          'community-peer-title-accessory'
+        );
+        dom.titleSpan.after(titleAccessoryMarker);
+        insert(
+          titleParent,
+          () => props.getTitleAccessory?.(item()),
+          titleAccessoryMarker
+        );
+        onCleanup(() => {
+          let node = dom.titleSpan.nextSibling;
+          while(node && node !== titleAccessoryMarker) {
+            const next = node.nextSibling;
+            node.remove();
+            node = next;
+          }
+          titleAccessoryMarker.remove();
+        });
+      }
 
       const right = document.createElement('span');
       dialogElement.titleRight.replaceChildren(right);
@@ -417,27 +424,19 @@ export default function CommunityPeerDialogList<T>(
         dialogElement.remove();
       });
 
-      record = {
+      return {
         dialogElement,
         dispose: disposeRoot,
         getItem: item,
         setItem
       };
-      return disposeRoot;
     });
-    record.dispose = dispose;
-    return record;
   };
 
   createEffect(() => {
-    const nextPeerIds: PeerId[] = [];
     const nextItems = new Map<PeerId, T>();
     for(const item of props.items) {
-      const peerId = props.getPeerId(item);
-      if(!nextItems.has(peerId)) {
-        nextPeerIds.push(peerId);
-      }
-      nextItems.set(peerId, item);
+      nextItems.set(props.getPeerId(item), item);
     }
 
     for(const [peerId, record] of records) {
@@ -448,8 +447,7 @@ export default function CommunityPeerDialogList<T>(
       record.dispose();
     }
 
-    for(const peerId of nextPeerIds) {
-      const item = nextItems.get(peerId);
+    for(const [peerId, item] of nextItems) {
       let record = records.get(peerId);
       if(record) {
         record.setItem(item);

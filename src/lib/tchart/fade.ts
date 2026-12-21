@@ -15,11 +15,11 @@ export default class TFade {
 
     if(this.opts.graphStyle !== 'area') {
       this.$fadeTop = document.createElement('canvas');
-      this.ctxFadeTop = this.$fadeTop.getContext('2d');
+      this.ctxFadeTop = this.$fadeTop.getContext('2d')!;
 
       if(this.opts.graphStyle !== 'bar') {
         this.$fadeBottom = document.createElement('canvas');
-        this.ctxFadeBottom = this.$fadeBottom.getContext('2d');
+        this.ctxFadeBottom = this.$fadeBottom.getContext('2d')!;
       }
     }
   }

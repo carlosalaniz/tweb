@@ -28,7 +28,7 @@ export default function createLoopingMutedVideo(
     }
   };
 
-  const seekTo = startTime > 0 ? startTime : 0;
+  const seekTo = startTime && startTime > 0 ? startTime : 0;
 
   if(seekTo) {
     v.addEventListener('loadedmetadata', () => {

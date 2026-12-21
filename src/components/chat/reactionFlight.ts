@@ -31,7 +31,7 @@ type Flight = {
   element: HTMLElement,
   path: HTMLElement,
   picture: ReactionPicture,
-  source: HTMLElement,
+  source?: HTMLElement,
   timeout?: number,
   hit: CancellablePromise<void>,
   landed: CancellablePromise<void>,
@@ -40,7 +40,7 @@ type Flight = {
 
 export type ReactionFlight = Pick<Flight, 'hit' | 'landed'>;
 
-let held: Flight;
+let held: Flight | undefined;
 const flying: Set<Flight> = new Set();
 
 export function holdReactionFlight({reaction, source, message, scrollable}: {
@@ -49,7 +49,11 @@ export function holdReactionFlight({reaction, source, message, scrollable}: {
   message: Message.message | Message.messageService,
   scrollable: HTMLElement
 }) {
-  const shown = message && (apiManagerProxy.getMessageByPeer(message.peerId, message.mid) ?? message);
+  const shown = message && ((
+    message.peerId !== undefined && message.mid !== undefined ?
+      apiManagerProxy.getMessageByPeer(message.peerId, message.mid) :
+      undefined
+  ) ?? message);
   if(
     !liteMode.isAvailable('motion') ||
     !shown ||
@@ -109,9 +113,9 @@ export function launchReactionFlight({key, reaction, target, hide}: {
   reaction: Reaction,
   target: HTMLElement,
   hide?: () => VoidFunction
-}): ReactionFlight {
+}): ReactionFlight | undefined {
   const flight = held;
-  if(!isReactionFlightHeld(key, reaction) || !target.isConnected || !flight.scrollable.contains(target)) {
+  if(!flight || !isReactionFlightHeld(key, reaction) || !target.isConnected || !flight.scrollable.contains(target)) {
     return;
   }
 
@@ -157,7 +161,7 @@ function copyLanding(target: HTMLElement, to: Box) {
   return copy;
 }
 
-function fly(flight: Flight, to: Box, landing: HTMLElement) {
+function fly(flight: Flight, to: Box, landing?: HTMLElement) {
   flying.add(flight);
   const {element, path, picture: {canvas, box: from}} = flight;
   const scaleX = to.width / from.size;
@@ -244,7 +248,7 @@ function dropAll() {
 }
 
 export function dropReactionFlights(scrollable: HTMLElement) {
-  if(held?.scrollable === scrollable) {
+  if(held && held.scrollable === scrollable) {
     drop(held);
   }
 

@@ -24,7 +24,7 @@ describe('emoji tone picker', () => {
   test('renders with Solid, selects a tone and disposes its portal', () => {
     const target = document.createElement('button');
     document.body.append(target);
-    const variants = getEmojiSkinToneVariants('👍').variants;
+    const variants = getEmojiSkinToneVariants('👍')!.variants;
     const onSelect = vi.fn();
     const picker = showEmojiTonePicker({
       event: new MouseEvent('contextmenu'),
@@ -40,7 +40,7 @@ describe('emoji tone picker', () => {
 
     picker.show(target);
 
-    const container = document.querySelector('.emoji-tone-picker');
+    const container = document.querySelector('.emoji-tone-picker')!;
     const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.emoji-tone-picker-button'));
     expect(buttons).toHaveLength(6);
     expect(buttons[3].classList.contains('active')).toBe(true);

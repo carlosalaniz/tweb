@@ -8,8 +8,9 @@ export default function drawTextLayer(
   layer: ResizableLayer,
   densityAware = true
 ) {
-  if(layer.type !== 'text') return;
+  if(layer.type !== 'text' || !layer.textRenderingInfo || !layer.textInfo) return;
 
+  const {textInfo} = layer;
   const {editorState: {pixelRatio}} = context;
 
   const renderingInfo = {...layer.textRenderingInfo};
@@ -48,12 +49,12 @@ export default function drawTextLayer(
 
   let prevY = -renderingInfo.height / 2;
   const boxLeft = -renderingInfo.width / 2;
-  const fontInfo = fontInfoMap[layer.textInfo.font];
+  const fontInfo = fontInfoMap[textInfo.font];
 
-  if(layer.textInfo.style === 'background') {
+  if(textInfo.style === 'background' && renderingInfo.path) {
     ctx.translate(boxLeft, prevY);
 
-    ctx.fillStyle = layer.textInfo.color;
+    ctx.fillStyle = textInfo.color;
     const path = new Path2D(renderingInfo.path.join(' '));
 
     ctx.fill(path);
@@ -62,25 +63,25 @@ export default function drawTextLayer(
 
   renderingInfo.lines.forEach((line) => {
     const yOffset = line.height * fontInfo.baseline;
-    let xOffset = 0.2 * layer.textInfo.size;
-    if(layer.textInfo.style === 'background') xOffset = 0.3 * layer.textInfo.size;
+    let xOffset = 0.2 * textInfo.size;
+    if(textInfo.style === 'background') xOffset = 0.3 * textInfo.size;
 
-    ctx.font = `${fontInfo.fontWeight} ${layer.textInfo.size}px ${fontInfo.fontFamily}`;
+    ctx.font = `${fontInfo.fontWeight} ${textInfo.size}px ${fontInfo.fontFamily}`;
 
     const x = boxLeft + xOffset + line.left,
       y = prevY + yOffset;
 
-    if(layer.textInfo.style === 'outline') {
-      ctx.lineWidth = layer.textInfo.size * 0.15;
-      ctx.strokeStyle = layer.textInfo.color;
+    if(textInfo.style === 'outline') {
+      ctx.lineWidth = textInfo.size * 0.15;
+      ctx.strokeStyle = textInfo.color;
       ctx.strokeText(line.content, x, y);
-      ctx.fillStyle = getContrastColor(layer.textInfo.color);
+      ctx.fillStyle = getContrastColor(textInfo.color);
       ctx.fillText(line.content, x, y);
-    } else if(layer.textInfo.style === 'background') {
-      ctx.fillStyle = getContrastColor(layer.textInfo.color);
+    } else if(textInfo.style === 'background') {
+      ctx.fillStyle = getContrastColor(textInfo.color);
       ctx.fillText(line.content, x, y);
     } else {
-      ctx.fillStyle = layer.textInfo.color;
+      ctx.fillStyle = textInfo.color;
       ctx.fillText(line.content, x, y);
     }
     prevY += line.height;

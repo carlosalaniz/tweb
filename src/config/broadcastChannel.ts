@@ -168,7 +168,7 @@ export function listenPasscodeChangesElsewhere(
  * (`tell`: a frozen page answers only once it is back, and they start again anyway)
  */
 export function trackPasscodeChanges() {
-  let all: Promise<unknown>;
+  let all: Promise<unknown> | undefined;
   const letGo = deferredPromise<void>();
   const dropWaiting = new AbortController();
   return {

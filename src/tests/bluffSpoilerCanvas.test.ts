@@ -50,6 +50,7 @@ describe('inline bluff spoiler canvas', () => {
     const spoiler = fragment.querySelector<HTMLElement>('.bluff-spoiler');
 
     expect(spoiler).not.toBeNull();
+    if(!spoiler) throw new Error('Expected .bluff-spoiler');
     expect(spoiler.querySelectorAll('.bluff-spoiler-letter')).toHaveLength(text.length);
     expect(spoiler.querySelectorAll('canvas.bluff-spoiler-canvas')).toHaveLength(1);
     expect(spoiler.querySelector('.bluff-spoiler-letter canvas')).toBeNull();

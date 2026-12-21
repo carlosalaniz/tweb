@@ -74,7 +74,7 @@ export default function showCommunityPrivateChat(options: {
           <Show when={options.memberCount !== undefined}>
             <MediaHeader.Subtitle color="secondary">
               {i18n(kind() === 'channel' ? 'Subscribers' : 'Members', [
-                options.memberCount
+                options.memberCount ?? 0
               ])}
             </MediaHeader.Subtitle>
           </Show>

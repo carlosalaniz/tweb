@@ -21,11 +21,11 @@ function findBotRow(page: Page) {
     const w = window as any;
     const rows = Array.from(document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]'));
     const row = rows.find((row) => {
-      const peerId = +row.dataset.peerId;
+      const peerId = +row.dataset.peerId!;
       const user = peerId > 0 && w.apiManagerProxy.getUser(peerId);
       return user?.pFlags?.bot_has_main_app && w.appDialogsManager.xd.getDialogElement(peerId)?.isMainList;
     });
-    return row && +row.dataset.peerId;
+    return row && +row.dataset.peerId!;
   });
 }
 
@@ -36,14 +36,14 @@ function findBotRow(page: Page) {
 function renderDialog(page: Page, peerId: number, patch: Record<string, any>) {
   return page.evaluate(async({peerId, patch}) => {
     const w = window as any;
-    const row = document.querySelector(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`);
+    const row = document.querySelector(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`)!;
     const center = (selector: string) => {
       const element = row.querySelector(selector);
       if(!element) return null;
       const rect = element.getBoundingClientRect();
       return (rect.left + rect.right) / 2;
     };
-    const frames: {button: number, unread: number}[] = [];
+    const frames: {button: number | null, unread: number | null}[] = [];
     const snapshot = () => frames.push({button: center('.dialog-subtitle-badge-bot-app'), unread: center('.dialog-subtitle-badge-unread')});
 
     const dialog = await w.rootScope.managers.appMessagesManager.getDialogOnly(peerId);
@@ -66,8 +66,8 @@ function renderDialog(page: Page, peerId: number, patch: Record<string, any>) {
   }, {peerId, patch});
 }
 
-function drift(frames: {button: number, unread: number}[], key: 'button' | 'unread') {
-  const positions = frames.map((frame) => frame[key]).filter((position) => position !== null);
+function drift(frames: {button: number | null, unread: number | null}[], key: 'button' | 'unread') {
+  const positions = frames.map((frame) => frame[key]).filter((position): position is number => position !== null);
   return positions.length ? Math.max(...positions) - Math.min(...positions) : 0;
 }
 
@@ -82,8 +82,10 @@ test.describe('the main mini app button of a bot row', () => {
   test.beforeEach(async({page}, testInfo) => {
     test.setTimeout(5 * 60_000);
     await openChatList(page, testInfo.title.includes('a11y') ? {query: '?a11y=1'} : undefined);
-    peerId = await findBotRow(page);
-    test.skip(!peerId, 'no bot with a main mini app in the chat list of this account');
+    const found = await findBotRow(page);
+    test.skip(!found, 'no bot with a main mini app in the chat list of this account');
+    if(!found) return;
+    peerId = found;
     await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
   });
 
@@ -281,7 +283,8 @@ test.describe('the main mini app button of a bot row', () => {
     const button = row.locator(`${BUTTON}.is-visible`);
     await expect(button).toHaveJSProperty('tagName', 'BUTTON');
     const description = await button.evaluate((element) => {
-      return document.getElementById(element.getAttribute('aria-describedby'))?.textContent;
+      const id = element.getAttribute('aria-describedby');
+      return id ? document.getElementById(id)?.textContent : undefined;
     });
     expect(description).toBe(await row.locator('.peer-title').first().textContent());
 

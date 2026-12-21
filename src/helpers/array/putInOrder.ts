@@ -7,7 +7,7 @@ export default function putInOrder<T, K = T>(
   const ordered: T[] = [];
   for(const key of order) {
     if(byKey.has(key)) {
-      ordered.push(byKey.get(key));
+      ordered.push(byKey.get(key)!);
       byKey.delete(key);
     }
   }

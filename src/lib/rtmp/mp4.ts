@@ -36,7 +36,7 @@ export function parseMp4Samples(trak: any) {
   let totalDuration = 0;
   let totalSize = 0;
 
-  let chunkIdx, chunkRunIdx, lastSampleInChunk, offsetInChunk, lastChunkInRun;
+  let chunkIdx = 0, chunkRunIdx = 0, lastSampleInChunk = 0, offsetInChunk = 0, lastChunkInRun = 0;
 
   let lastSampleInSttsRun = -1;
   let sttsRunIdx = -1;

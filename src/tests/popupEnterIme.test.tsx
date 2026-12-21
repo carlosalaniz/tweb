@@ -29,7 +29,7 @@ describe('a popup that confirms on Enter', () => {
   });
 
   afterAll(() => {
-    delete Element.prototype.checkVisibility;
+    delete (Element.prototype as Partial<Element>).checkVisibility;
   });
 
   beforeEach(async() => {

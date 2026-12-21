@@ -115,12 +115,12 @@ export function tintedBaseWallpaperFor(baseColor: BaseColorName): AccentPresetWa
 }
 
 // The server gives a cloud theme's Day base a plain white instead of a wallpaper; only a white alone gives way (its trailing 0 stop is no colour, see getWallPaperColors).
-export function getCloudThemeWallpaper(theme: Theme, themeSettings: ThemeSettings): WallPaper {
+export function getCloudThemeWallpaper(theme: Theme, themeSettings: ThemeSettings): WallPaper | undefined {
   const wallPaper = themeSettings.wallpaper;
   const isPlainDay = themeSettings.base_theme._ === 'baseThemeDay' &&
     wallPaper?._ === 'wallPaperNoFile' &&
     getColorsFromWallPaper(wallPaper) === '#ffffff';
-  return isPlainDay ? theme.settings.find((s) => s.base_theme._ === 'baseThemeClassic')?.wallpaper ?? wallPaper : wallPaper;
+  return isPlainDay ? theme.settings?.find((s) => s.base_theme._ === 'baseThemeClassic')?.wallpaper ?? wallPaper : wallPaper;
 }
 
 export function blendWallpaperForTinted(wallPaper: WallPaper, accent: number): WallPaper {
@@ -206,7 +206,7 @@ function buildPresetWallpaper(preset: AccentPreset): WallPaper.wallPaper | undef
       ...(wp.dark ? {dark: true as const} : {})
     },
     access_hash: '',
-    document: undefined,
+    document: undefined as unknown as WallPaper.wallPaper['document'],
     id: PRESET_WALLPAPER_ID_PREFIX + preset.id,
     slug: 'pattern',
     settings: {

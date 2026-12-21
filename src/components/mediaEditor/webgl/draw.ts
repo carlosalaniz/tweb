@@ -13,7 +13,7 @@ type DrawingParameters = {
   onWhite?: boolean;
 } & Record<AdjustmentKey, number>;
 
-export function draw(gl: WebGLRenderingContext, payload: RenderingPayload, parameters: DrawingParameters) {
+export function draw(gl: WebGLRenderingContext, payload: NonNullable<RenderingPayload>, parameters: DrawingParameters) {
   gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 
   gl.clearColor(0.0, 0.0, 0.0, 0.0);

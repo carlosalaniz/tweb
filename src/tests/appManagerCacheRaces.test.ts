@@ -22,8 +22,8 @@ const peerId = 10 as PeerId;
 const mid = 42;
 
 function deferred<T>() {
-  let resolve: (value: T) => void;
-  let reject: (reason?: unknown) => void;
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
   const promise = new Promise<T>((_resolve, _reject) => {
     resolve = _resolve;
     reject = _reject;
@@ -33,7 +33,7 @@ function deferred<T>() {
 }
 
 function singleProcessDedupHarness() {
-  let cached: Promise<any>;
+  let cached: Promise<any> | undefined;
   const requests: Array<{
     options: any,
     processResult: (result: any) => any,
@@ -55,7 +55,7 @@ function singleProcessDedupHarness() {
   return {invokeApiSingleProcess, requests};
 }
 
-function promiseOutcome<T>(value: MaybeDeferredPromise<T>) {
+function promiseOutcome<T>(value: MaybePromise<T>) {
   return Promise.resolve(value).then(() => 'fulfilled' as const, () => 'rejected' as const);
 }
 
@@ -136,7 +136,7 @@ function makeRichMessage(text: string): RichMessage {
   };
 }
 
-function makeMessage(richMessage: RichMessage): Message.message {
+function makeMessage(richMessage?: RichMessage): Message.message {
   return {
     _: 'message',
     id: mid,
@@ -477,8 +477,8 @@ describe('manager cache race guards', () => {
 
       expect(savePhoto).toHaveBeenCalledWith(photo, context);
       expect(saveDoc).toHaveBeenCalledWith(document, context);
-      expect(translated.photos[0]).toEqual(expect.objectContaining({normalized: 'photo', context}));
-      expect(translated.documents[0]).toEqual(expect.objectContaining({normalized: 'document', context}));
+      expect(translated!.photos[0]).toEqual(expect.objectContaining({normalized: 'photo', context}));
+      expect(translated!.documents[0]).toEqual(expect.objectContaining({normalized: 'document', context}));
       expect(saveApiChat).toHaveBeenCalledWith(channel);
     });
 
@@ -599,7 +599,7 @@ describe('manager cache race guards', () => {
       manager.resetPeerTranslations(peerId);
 
       expect(richMessages.get(peerId)).toBeUndefined();
-      expect(richMessages.get(otherPeerId).get(mid)).toBe(otherRichMessage);
+      expect(richMessages.get(otherPeerId)!.get(mid)).toBe(otherRichMessage);
       expect((manager as any).summaries[peerId]).toBeUndefined();
       expect((manager as any).summaries[otherPeerId]).toBeDefined();
       expect(deleteContext).toHaveBeenCalledWith(ownReference, {
@@ -668,11 +668,11 @@ describe('manager cache race guards', () => {
 
       expect(manager.resetPeerTranslationsByChannelCutoff(peerId)).toEqual(new Set([oldMid]));
 
-      expect(richMessages.get(peerId).has(oldMid)).toBe(false);
-      expect(richMessages.get(peerId).get(newMid)).toBe(newRichMessage);
-      expect(richMessages.get(peerId).has(legacyMid)).toBe(true);
-      expect(richMessages.get(peerId).has(localMid)).toBe(true);
-      expect(richMessages.get(peerId).has(ephemeralMid)).toBe(true);
+      expect(richMessages.get(peerId)!.has(oldMid)).toBe(false);
+      expect(richMessages.get(peerId)!.get(newMid)).toBe(newRichMessage);
+      expect(richMessages.get(peerId)!.has(legacyMid)).toBe(true);
+      expect(richMessages.get(peerId)!.has(localMid)).toBe(true);
+      expect(richMessages.get(peerId)!.has(ephemeralMid)).toBe(true);
       expect((manager as any).summaries[peerId][oldMid]).toBeUndefined();
       expect((manager as any).summaries[peerId][newMid]).toEqual({es: translated('new summary')});
       expect((manager as any).summaries[peerId][legacyMid]).toEqual({es: translated('legacy summary')});
@@ -957,7 +957,7 @@ describe('manager cache race guards', () => {
         appMessagesIdsManager: {generateMessageId: (id: number) => id},
         timeManager: {getServerTimeOffset: () => 0},
         setMessageUnreadByDialog: vi.fn(),
-        setMessageToStorage: (target: MessagesStorage, message: Message.message) => target.set(message.mid, message)
+        setMessageToStorage: (target: MessagesStorage, message: Message.message) => target.set(message.mid!, message)
       });
       const source = makeMessage(richMessage);
       delete source.peerId;
@@ -972,8 +972,8 @@ describe('manager cache race guards', () => {
       expect(saveDoc).toHaveBeenCalledWith(document, context);
       expect(saveApiChat).toHaveBeenCalledOnce();
       expect(saveApiChat).toHaveBeenCalledWith(channel);
-      expect(saved.rich_message.photos[0]).toEqual(expect.objectContaining({normalized: 'photo'}));
-      expect(saved.rich_message.documents[0]).toEqual(expect.objectContaining({normalized: 'document'}));
+      expect(saved.rich_message!.photos[0]).toEqual(expect.objectContaining({normalized: 'photo'}));
+      expect(saved.rich_message!.documents[0]).toEqual(expect.objectContaining({normalized: 'document'}));
     });
 
     test('a rich-only edit invalidates its cached translation', () => {
@@ -1352,7 +1352,8 @@ describe('manager cache race guards', () => {
             _: 'messagePeerReaction',
             pFlags: {unread: true},
             peer_id: {_: 'peerChannel', channel_id: channelId},
-            date: 1
+            date: 1,
+            reaction: {_: 'reactionEmoji', emoticon: '👍'}
           }]
         },
         reply_to: {

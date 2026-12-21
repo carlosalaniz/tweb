@@ -5,7 +5,11 @@ export type CallLogAction =
   | MessageAction.messageActionPhoneCall
   | MessageAction.messageActionConferenceCall;
 
-export type CallLogMessage = Message.messageService & {action: CallLogAction};
+export type CallLogMessage = Message.messageService & {
+  action: CallLogAction,
+  peerId: PeerId,
+  mid: number
+};
 
 export type CallLogDirection = 'in' | 'out' | 'missed';
 
@@ -22,8 +26,14 @@ export type CallLogGroup = {
 };
 
 export function isCallLogMessage(message: Message): message is CallLogMessage {
-  const action = (message as Message.messageService)?.action;
-  return action?._ === 'messageActionPhoneCall' || action?._ === 'messageActionConferenceCall';
+  if(message?._ !== 'messageService') {
+    return false;
+  }
+
+  const {action} = message;
+  return (action?._ === 'messageActionPhoneCall' || action?._ === 'messageActionConferenceCall') &&
+    message.peerId !== undefined &&
+    message.mid !== undefined;
 }
 
 export function getCallLogDirection(message: CallLogMessage): CallLogDirection {
@@ -38,8 +48,8 @@ export function getCallLogDirection(message: CallLogMessage): CallLogDirection {
   }
 
   return action.duration === undefined && (
-    action.reason._ === 'phoneCallDiscardReasonMissed' ||
-    action.reason._ === 'phoneCallDiscardReasonBusy'
+    action.reason?._ === 'phoneCallDiscardReasonMissed' ||
+    action.reason?._ === 'phoneCallDiscardReasonBusy'
   ) ? 'missed' : 'in';
 }
 
@@ -52,8 +62,8 @@ function getDayKey(dateSec: number) {
 /** Non-adjacent calls never merge: A → B → A stays three rows, as in tdesktop and Android. */
 export function groupCallLogMessages(messages: CallLogMessage[]): CallLogGroup[] {
   const groups: CallLogGroup[] = [];
-  let group: CallLogGroup;
-  let groupDayKey: string;
+  let group: CallLogGroup | undefined;
+  let groupDayKey: string | undefined;
 
   for(const message of messages) {
     const direction = getCallLogDirection(message);

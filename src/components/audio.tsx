@@ -133,7 +133,7 @@ function createWaveformBars(waveform: Uint8Array, duration: number) {
     }
   }
 
-  let container: HTMLElement, svg: SVGSVGElement;
+  let container: HTMLElement | undefined, svg: SVGSVGElement | undefined;
 
   if(!html) {
 
@@ -166,7 +166,7 @@ type AudioRowState = {
   cornerDownload: boolean,
   downloading: boolean,
   showProgress: boolean,
-  progressLine: HTMLElement
+  progressLine: HTMLElement | undefined
 };
 
 /** What the type-specific wrappers get to work with; `element` is filled in once the row renders, and the wrappers reach for it only from callbacks */
@@ -176,9 +176,9 @@ type AudioRowContext = {
   timeEl: HTMLElement,
   state: AudioRowState,
   setState: SetStoreFunction<AudioRowState>,
-  element: AudioElement,
+  element?: AudioElement,
   listenerSetter: ListenerSetter,
-  readyPromise: CancellablePromise<void>,
+  readyPromise?: CancellablePromise<void>,
   // The callback is skipped if the row is destroyed before its track becomes playable.
   whenReady: (callback: () => void) => void,
   addAudioListener: HTMLMediaElement['addEventListener'],
@@ -247,9 +247,9 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
   let waveform = getAudioAttribute(doc)?.waveform || new Uint8Array([]);
   waveform = decodeWaveform(waveform.slice(0, 63));
 
-  const {svg, container: svgContainer, availW} = createWaveformBars(waveform, doc.duration);
+  const {svg, container: svgContainer, availW} = createWaveformBars(waveform, doc.duration ?? 0);
 
-  let fakeSvgContainer: HTMLElement;
+  let fakeSvgContainer: HTMLElement | undefined;
   if(svgContainer) {
     fakeSvgContainer = svgContainer.cloneNode(true) as HTMLElement;
     fakeSvgContainer.classList.add('audio-waveform-fake');
@@ -262,7 +262,7 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
     </div>
   ) as HTMLElement;
 
-  let transcribeButton: () => JSX.Element;
+  let transcribeButton: (() => JSX.Element) | undefined;
   if(options.customAudioToTextButton) {
     setState('canTranscribe', true);
     const customButton = options.customAudioToTextButton;
@@ -273,7 +273,7 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
       listenerSetter: ctx.listenerSetter,
       middleware: options.middleware,
       message,
-      getRow: () => ctx.element
+      getRow: () => ctx.element!
     }).button;
   }
 
@@ -285,7 +285,7 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
     </>
   );
 
-  let progress = svg as any as HTMLElement, progressLine: MediaProgressLine;
+  let progress: HTMLElement | null = (svg as unknown as HTMLElement) || null, progressLine: MediaProgressLine | undefined;
   if(!progress) {
     progressLine = new MediaProgressLine();
 
@@ -293,19 +293,19 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
   }
 
   const onLoad = () => {
-    let audio = ctx.element.audio;
+    let audio: HTMLMediaElement | null = ctx.element!.audio!;
 
     // the played part follows the waveform's width: a long message moves it far less often than every frame
-    let ticker: ReturnType<typeof createMediaProgressTicker>;
+    let ticker: ReturnType<typeof createMediaProgressTicker> | undefined;
     const setAnimation = () => {
       ticker?.stop();
-      if(!audio) return;
+      if(!audio || !svgContainer) return;
       ticker = createMediaProgressTicker(audio, svgContainer, onTimeUpdate);
       ticker.start();
     };
 
     const onTimeUpdate = () => {
-      if(fakeSvgContainer) {
+      if(fakeSvgContainer && audio) {
         fakeSvgContainer.style.width = (audio.currentTime / audio.duration * 100) + '%';
       }
     };
@@ -320,62 +320,68 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
     ctx.addAudioListener('play', setAnimation);
     ctx.addAudioListener('pause', () => ticker?.stop());
 
-    progress && ctx.whenReady(() => {
-      let mousedown = false, mousemove = false;
-      progress.addEventListener('mouseleave', (e) => {
-        if(mousedown) {
-          ctx.togglePlay(undefined, true);
-          mousedown = false;
-        }
-        mousemove = false;
-      });
-      progress.addEventListener('mousemove', (e) => {
-        mousemove = true;
-        if(mousedown) scrub(e);
-      });
-      progress.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        if(e.button !== 0) return;
-        if(!audio.paused) {
-          ctx.togglePlay(undefined, false);
-        }
+    if(progress) {
+      const progressEl = progress;
+      ctx.whenReady(() => {
+        let mousedown = false, mousemove = false;
+        progressEl.addEventListener('mouseleave', (e) => {
+          if(mousedown) {
+            ctx.togglePlay(undefined, true);
+            mousedown = false;
+          }
+          mousemove = false;
+        });
+        progressEl.addEventListener('mousemove', (e) => {
+          mousemove = true;
+          if(mousedown) scrub(e);
+        });
+        progressEl.addEventListener('mousedown', (e) => {
+          e.preventDefault();
+          if(e.button !== 0) return;
+          if(audio && !audio.paused) {
+            ctx.togglePlay(undefined, false);
+          }
 
-        scrub(e);
-        mousedown = true;
-      });
-      progress.addEventListener('mouseup', (e) => {
-        if(mousemove && mousedown) {
-          ctx.togglePlay(undefined, true);
-          mousedown = false;
+          scrub(e);
+          mousedown = true;
+        });
+        progressEl.addEventListener('mouseup', (e) => {
+          if(mousemove && mousedown) {
+            ctx.togglePlay(undefined, true);
+            mousedown = false;
+          }
+        });
+        attachClickEvent(progressEl, (e) => {
+          cancelEvent(e);
+          if(audio && !audio.paused) scrub(e);
+        });
+
+        function scrub(e: MouseEvent | TouchEvent) {
+          if(!audio) return;
+          let offsetX: number;
+          if(!('touches' in e)) {
+            offsetX = e.offsetX;
+          } else {
+            const rect = (e.target as HTMLElement).getBoundingClientRect();
+            offsetX = e.targetTouches[0].pageX - rect.left;
+          }
+
+          let scrubTime = offsetX / availW * audio.duration;
+          if(audio.duration && scrubTime >= audio.duration) {
+            scrubTime = audio.duration - 0.01;
+          }
+          setCurrentTime(audio, scrubTime);
         }
       });
-      attachClickEvent(progress, (e) => {
-        cancelEvent(e);
-        if(!audio.paused) scrub(e);
+    }
+
+    if(!progress && progressLine) {
+      progressLine.setMedia({
+        media: audio,
+        streamable: doc.supportsStreaming,
+        duration: doc.duration
       });
-
-      function scrub(e: MouseEvent | TouchEvent) {
-        let offsetX: number;
-        if(!('touches' in e)) {
-          offsetX = e.offsetX;
-        } else {
-          const rect = (e.target as HTMLElement).getBoundingClientRect();
-          offsetX = e.targetTouches[0].pageX - rect.left;
-        }
-
-        let scrubTime = offsetX / availW * audio.duration;
-        if(audio.duration && scrubTime >= audio.duration) {
-          scrubTime = audio.duration - 0.01;
-        }
-        setCurrentTime(audio, scrubTime);
-      }
-    });
-
-    !progress && progressLine.setMedia({
-      media: audio,
-      streamable: doc.supportsStreaming,
-      duration: doc.duration
-    });
+    }
 
     return () => {
       ticker?.stop();
@@ -402,7 +408,7 @@ async function wrapAudio(ctx: AudioRowContext): Promise<WrappedAudio> {
 
   if(!isVoice) {
     const parts: (Node | string)[] = [
-      options.withTime ? formatFullSentTime(message.date) : formatBytes(doc.size)
+      options.withTime ? formatFullSentTime(message.date) : formatBytes(doc.size ?? 0)
     ];
 
     if(options.showSender) {
@@ -420,7 +426,7 @@ async function wrapAudio(ctx: AudioRowContext): Promise<WrappedAudio> {
   if(isVoice) {
     middleEllipsisEl.append(await wrapSenderToPeer(message));
   } else {
-    setInnerHTML(middleEllipsisEl, wrapEmojiText(titles?.title));
+    setInnerHTML(middleEllipsisEl, wrapEmojiText(titles?.title ?? ''));
   }
 
   const sentTime = options.showSender && wrapSentTime(message);
@@ -441,9 +447,10 @@ async function wrapAudio(ctx: AudioRowContext): Promise<WrappedAudio> {
   );
 
   const onLoad = () => {
+    const audio = ctx.element!.audio!;
     const progressLine = new MediaProgressLine();
     progressLine.setMedia({
-      media: ctx.element.audio,
+      media: audio,
       streamable: doc.supportsStreaming,
       duration: doc.duration
     });
@@ -453,7 +460,6 @@ async function wrapAudio(ctx: AudioRowContext): Promise<WrappedAudio> {
     ctx.addAudioListener('ended', () => setState('showProgress', false));
     ctx.addAudioListener('play', () => setState('showProgress', true));
 
-    const audio = ctx.element.audio;
     if(!audio.paused || audio.currentTime > 0) {
       setState('showProgress', true);
     }
@@ -480,7 +486,7 @@ function constructDownloadPreloader(tryAgainOnFail = true) {
 }
 
 export const findMediaTargets = (anchor: HTMLElement, anchorMid: number) => {
-  let prev: MediaItem[], next: MediaItem[];
+  let prev: MediaItem[] = [], next: MediaItem[] = [];
   const isBubbles = !anchor.classList.contains('search-super-item');
   const container = findUpClassName(anchor, !isBubbles ? 'tabs-tab' : 'bubbles-inner');
   if(container) {
@@ -504,7 +510,7 @@ export const findMediaTargets = (anchor: HTMLElement, anchorMid: number) => {
     elements = elements.filter((element) => element === anchor || element.matches(':not([data-to-be-skipped="1"])'));
     const idx = elements.indexOf(anchor);
 
-    const mediaItems: MediaItem[] = elements.map((element) => ({peerId: element.dataset.peerId.toPeerId(), mid: +element.dataset.mid}));
+    const mediaItems: MediaItem[] = elements.map((element) => ({peerId: element.dataset.peerId!.toPeerId(), mid: +element.dataset.mid!}));
 
     prev = mediaItems.slice(0, idx);
     next = mediaItems.slice(idx + 1);
@@ -549,8 +555,8 @@ export type AudioElementOptions = {
 
 export interface AudioElement extends HTMLDivElement {
   message: Message.message;
-  audio: HTMLMediaElement;
-  listLoaderFactory: MediaListLoaderFactory;
+  audio?: HTMLMediaElement;
+  listLoaderFactory?: MediaListLoaderFactory;
 
   replaceMessage(message: Message.message): void;
   setUnread(unread: boolean): void;
@@ -575,11 +581,11 @@ export default async function createAudioElement(options: AudioElementOptions): 
   const isOutgoing = options.message.pFlags.is_outgoing;
   const uploadingFileName = options.uploadingFileName ?? options.message?.uploadingFileName?.[0];
 
-  let listenerSetter = new ListenerSetter();
-  let onTypeDisconnect: () => void;
-  let dispose: () => void;
-  let load: (shouldPlay: boolean, controlledAutoplay?: boolean) => void;
-  let onLoad: (autoload?: boolean) => void;
+  let listenerSetter: ListenerSetter | undefined = new ListenerSetter();
+  let onTypeDisconnect: (() => void) | undefined;
+  let dispose: (() => void) | undefined;
+  let load: ((shouldPlay: boolean, controlledAutoplay?: boolean) => void) | undefined;
+  let onLoad: ((autoload?: boolean) => void) | undefined;
 
   const [state, setState] = createStore<AudioRowState>({
     isVoice: false,
@@ -598,11 +604,11 @@ export default async function createAudioElement(options: AudioElementOptions): 
   const getDurationStr = () => {
     const audio = ctx.element?.audio;
     const duration = audio && audio.readyState >= audio.HAVE_CURRENT_DATA ? audio.duration : doc.duration;
-    return toHHMMSS(duration | 0);
+    return toHHMMSS((duration ?? 0) | 0);
   };
 
-  let toggle: HTMLElement;
-  let playIconContainer: HTMLElement;
+  let toggle!: HTMLElement;
+  let playIconContainer!: HTMLElement;
 
   const downloadDiv = (<div class="audio-download" />) as HTMLElement;
   // The clock writes into a text node of its own so the unread dot beside it survives every update.
@@ -625,9 +631,9 @@ export default async function createAudioElement(options: AudioElementOptions): 
     element: undefined,
     listenerSetter,
     readyPromise: undefined,
-    whenReady: (callback) => void ctx.readyPromise.then(callback, noop),
-    addAudioListener: ((...args: any[]) => (listenerSetter.add(ctx.element.audio) as any)(...args)) as any,
-    togglePlay: (e, paused) => ctx.element.togglePlay(e, paused)
+    whenReady: (callback) => void ctx.readyPromise?.then(callback, noop),
+    addAudioListener: ((...args: any[]) => (listenerSetter?.add(ctx.element!.audio!) as any)(...args)) as any,
+    togglePlay: (e, paused) => ctx.element!.togglePlay(e, paused)
   };
 
   const {content, onLoad: onTypeLoad} = await (isVoice || options.shouldWrapAsVoice ? wrapVoiceMessage(ctx) : wrapAudio(ctx));
@@ -672,7 +678,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
   const destroy = () => {
     if(onTypeDisconnect) {
       onTypeDisconnect();
-      onTypeDisconnect = null;
+      onTypeDisconnect = undefined;
     }
 
     if(ctx.readyPromise) {
@@ -682,19 +688,19 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
     if(listenerSetter) {
       listenerSetter.removeAll();
-      listenerSetter = null;
+      listenerSetter = undefined;
     }
 
     if(dispose) {
       dispose();
-      dispose = null;
+      dispose = undefined;
     }
   };
 
   middleware.onDestroy(destroy);
 
   const onDownloadInit = (shouldPlay: boolean) => {
-    if(shouldPlay) {
+    if(shouldPlay && el.audio) {
       appMediaPlaybackController.willBePlayed(el.audio);
 
       if(IS_SAFARI && !el.audio.autoplay) {
@@ -703,7 +709,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
     }
   };
 
-  onLoad = (autoload: boolean) => {
+  onLoad = (autoload?: boolean) => {
     onLoad = undefined;
 
     if(el.audio) {
@@ -712,7 +718,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
     const audio = el.audio ??= appMediaPlaybackController.addMedia({
       message: el.message,
-      autoload,
+      autoload: !!autoload,
       doc: options.doc,
       slot: options.mediaSlot,
       middleware
@@ -769,8 +775,10 @@ export default async function createAudioElement(options: AudioElementOptions): 
     onLoad?.(true);
   };
 
-  el.togglePlay = (e?: Event, paused = el.audio.paused) => {
+  el.togglePlay = (e?: Event, paused?: boolean) => {
     e && cancelEvent(e);
+    if(!el.audio) return;
+    paused ??= el.audio.paused;
 
     if(paused) {
       setTargetsIfNeeded();
@@ -782,6 +790,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
   el.playWithTimestamp = (timestamp: number) => {
     load?.(true);
+    if(!el.audio) return;
     setCurrentTime(el.audio, timestamp);
     el.togglePlay(undefined, true);
   };
@@ -795,9 +804,9 @@ export default async function createAudioElement(options: AudioElementOptions): 
     });
     const loaderFactoryChanged = el.listLoaderFactory && appMediaPlaybackController.getListLoaderFactory() !== el.listLoaderFactory;
     if(searchContextChanged || loaderFactoryChanged) {
-      const thisTarget = el.dataset.toBeSkipped ? el.audio.parentElement : el;
-      const [prev, next] = !hadSearchContext ? [] : findMediaTargets(thisTarget, el.message.mid);
-      appMediaPlaybackController.setTargets({peerId: el.message.peerId, mid: el.message.mid}, prev, next, el.listLoaderFactory);
+      const thisTarget = el.dataset.toBeSkipped ? el.audio?.parentElement : el;
+      const [prev, next] = !hadSearchContext || !thisTarget ? [] : findMediaTargets(thisTarget, el.message.mid!);
+      appMediaPlaybackController.setTargets({peerId: el.message.peerId!, mid: el.message.mid!}, prev, next, el.listLoaderFactory);
     }
   };
 
@@ -816,7 +825,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
     const imgs: HTMLElement[] = [];
     const wrapped = await wrapPhoto({
       photo: doc,
-      message: null,
+      message: undefined,
       container: toggle,
       boxWidth: 48,
       boxHeight: 48,
@@ -834,19 +843,20 @@ export default async function createAudioElement(options: AudioElementOptions): 
   }
 
   if(!isOutgoing) {
-    let preloader: ProgressivePreloader;
+    let preloader: ProgressivePreloader | undefined;
 
     const autoDownload = doc.type !== 'audio';
-    onLoad(autoDownload);
+    onLoad?.(autoDownload);
 
     const r = load = (shouldPlay: boolean, controlledAutoplay?: boolean) => {
       load = undefined;
 
-      if(el.audio.src) {
+      const audio = el.audio;
+      if(!audio || audio.src) {
         return;
       }
 
-      appMediaPlaybackController.resolveWaitingForLoadMedia(el.message.peerId, el.message.mid, el.message.pFlags.is_scheduled, options.mediaSlot, el.audio);
+      appMediaPlaybackController.resolveWaitingForLoadMedia(el.message.peerId!, el.message.mid!, el.message.pFlags.is_scheduled, options.mediaSlot, audio);
 
       onDownloadInit(shouldPlay);
 
@@ -854,13 +864,13 @@ export default async function createAudioElement(options: AudioElementOptions): 
         if(doc.supportsStreaming) {
           setState('cornerDownload', true);
 
-          let pauseListener: Listener;
+          let pauseListener: Listener | undefined;
           const onPlay = () => {
             const preloader = constructDownloadPreloader(false);
             const deferred = deferredPromise<void>();
-            deferred.notifyAll({done: 75, total: 100});
+            deferred.notifyAll?.({done: 75, total: 100});
             deferred.catch(() => {
-              el.audio.pause();
+              audio.pause();
               appMediaPlaybackController.willBePlayed(undefined);
             });
             deferred.cancel = () => {
@@ -870,7 +880,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
             preloader.attach(downloadDiv, false, deferred);
 
             pauseListener = ctx.addAudioListener('pause', () => {
-              deferred.cancel();
+              deferred.cancel?.();
             }, {once: true}) as any;
 
             onDownloadInit(shouldPlay);
@@ -878,8 +888,8 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
           const playListener: any = ctx.addAudioListener('play', onPlay);
           ctx.whenReady(() => {
-            listenerSetter.remove(playListener);
-            pauseListener && listenerSetter.remove(pauseListener);
+            listenerSetter?.remove(playListener);
+            pauseListener && listenerSetter?.remove(pauseListener);
           });
         } else {
           preloader = constructDownloadPreloader();
@@ -895,11 +905,11 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
             if(!shouldPlay) {
               download.then(() => {
-                ctx.readyPromise.resolve();
+                ctx.readyPromise?.resolve();
               });
             }
 
-            preloader.attach(downloadDiv, false, download);
+            preloader!.attach(downloadDiv, false, download);
             return {download};
           };
 
@@ -927,8 +937,8 @@ export default async function createAudioElement(options: AudioElementOptions): 
           });
         }
 
-        if(!controlledAutoplay && appMediaPlaybackController.willBePlayedMedia === el.audio) {
-          safePlay(el.audio);
+        if(!controlledAutoplay && appMediaPlaybackController.willBePlayedMedia === audio) {
+          safePlay(audio);
           appMediaPlaybackController.willBePlayed(undefined);
         }
       });

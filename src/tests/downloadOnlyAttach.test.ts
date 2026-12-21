@@ -1,4 +1,4 @@
-const proxy = vi.hoisted(() => ({serviceMessagePort: undefined as object}));
+const proxy = vi.hoisted(() => ({serviceMessagePort: undefined as object | undefined}));
 import '@/tests/mocks/downloadStorage';
 vi.mock('@lib/apiManagerProxy', () => ({
   default: {
@@ -78,7 +78,7 @@ describe('AppDownloadManager.attachToDownloadToDisc', () => {
     const manager = new AppDownloadManager();
     const managers = {
       apiFileManager: {downloadMedia: vi.fn(downloadMedia), cancelDownload: vi.fn()},
-      appPollsManager: {getRandomIdByUploadingFileName: async(): Promise<string> => undefined}
+      appPollsManager: {getRandomIdByUploadingFileName: async(): Promise<string | undefined> => undefined}
     };
     manager.construct(managers as any);
     return {manager, managers};
@@ -181,7 +181,7 @@ describe('AppDownloadManager.attachToDownloadToDisc', () => {
 
       const joining = manager.attachToDownloadToDisc(doc);
       await vi.waitFor(() => expect(managers.apiFileManager.downloadMedia).toHaveBeenCalledTimes(2));
-      joining.cancel();
+      joining.cancel!();
       await expect(joining).rejects.toMatchObject({type: 'DOWNLOAD_CANCELED'});
       expect(managers.apiFileManager.cancelDownload).toHaveBeenCalledWith(fileName);
     });
@@ -201,7 +201,7 @@ describe('AppDownloadManager.attachToDownloadToDisc', () => {
     const {manager, managers} = makeManager(() => deferredPromise<Blob>());
 
     const joining = manager.attachToDownloadToDisc(doc);
-    joining.cancel();
+    joining.cancel!();
     expect(() => progress(1)).not.toThrow();
     await expect(joining).rejects.toMatchObject({type: 'DOWNLOAD_CANCELED'});
     expect(managers.apiFileManager.cancelDownload).toHaveBeenCalledWith(fileName);

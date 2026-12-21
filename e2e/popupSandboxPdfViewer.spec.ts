@@ -41,6 +41,7 @@ test('the in-app browser keeps backdrop-filter on the header strip rather than w
   const MAX_BACKDROP_HEIGHT = 80;
   const readBrowserStyles = () => page.evaluate(() => {
     const browser = document.querySelector<HTMLElement>('[data-browser-collapse]')?.closest<HTMLElement>('.movable-element');
+    if(!browser) throw new Error('In-app browser element not found');
     const style = getComputedStyle(browser);
     const before = getComputedStyle(browser, '::before');
     return {
@@ -103,7 +104,7 @@ test('the in-app browser keeps backdrop-filter on the header strip rather than w
       const closeButton = browser?.querySelector<HTMLButtonElement>('[class*="BrowserHeader"] > button');
       closeButton?.click();
       // actions.close is async and AnimationList queues exit animations in a microtask.
-      let animation: Animation;
+      let animation: Animation | undefined;
       for(let i = 0; i < 10 && !animation; ++i) {
         await Promise.resolve();
         animation = browser?.getAnimations().find((item) => item.playState === 'running');
@@ -295,7 +296,7 @@ test.describe(() => {
       const open = window.open;
       window.open = (...args) => (window as any).__tab = open.apply(window, args);
     });
-    let release: () => void;
+    let release!: () => void;
     const held = new Promise<void>((resolve) => release = resolve);
     await page.context().route((url) => url.searchParams.has(PDF_TAB_PARAM), async(route) => {
       await held;
@@ -536,7 +537,7 @@ test('a tab of its own with the focus holds the auto-lock off, till it closes', 
   await viewer(tab).locator('.page').first().click();
   await tab.evaluate(() => document.hasFocus = () => false);
   await expect.poll(told, {timeout: 10_000}).toEqual([true, false]);
-  await tab.evaluate(() => delete document.hasFocus);
+  await tab.evaluate(() => delete (document as Partial<Document>).hasFocus);
   await expect.poll(told, {timeout: 10_000}).toEqual([true, false, true]);
   // * the tab hidden (another tab of the browser shown) is not in use, whatever its focus says. (Said by its document
   // * here, and told at its next look: the sandbox's page - this tab's too, by its address - says it is always visible
@@ -722,6 +723,7 @@ test.describe(() => {
     const file = await mountPdfRow(page);
     const modifier = await page.evaluate(async() => (await window.e2eImport('/src/environment/userAgent.ts')).IS_APPLE ? 'Meta' : 'Control');
     const box = await file.boundingBox();
+    if(!box) throw new Error('missing file bounding box');
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.keyboard.down(modifier);
     await page.mouse.down();
@@ -736,6 +738,7 @@ test.describe(() => {
     let tabs = 0;
     page.on('popup', () => ++tabs);
     const box = await file.boundingBox();
+    if(!box) throw new Error('missing file bounding box');
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.mouse.move(x, y);
     await page.keyboard.down(modifier);
@@ -756,6 +759,7 @@ test.describe(() => {
     let tabs = 0;
     page.on('popup', () => ++tabs);
     const box = await file.boundingBox();
+    if(!box) throw new Error('missing file bounding box');
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.mouse.move(x, y);
     await page.keyboard.down(modifier);

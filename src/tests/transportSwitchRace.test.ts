@@ -156,7 +156,7 @@ describe('onTransportData without a packet', () => {
     const resend = vi.spyOn(networker, 'resend');
     const log = vi.spyOn((networker as any).log, 'error').mockImplementation(noop);
 
-    await expect(networker.onTransportData(undefined)).resolves.toBeUndefined();
+    await expect(networker.onTransportData(undefined as any)).resolves.toBeUndefined();
     expect(resend).toHaveBeenCalledTimes(1);
 
     await expect(networker.onTransportData(new Uint8Array(0))).resolves.toBeUndefined();

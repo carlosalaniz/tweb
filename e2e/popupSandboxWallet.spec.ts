@@ -46,7 +46,7 @@ test.describe('wallet height transitions', () => {
     await container.waitFor();
     const spinner = container.locator('.preloader-circular');
     await expect(spinner).toBeVisible();
-    expect((await spinner.boundingBox()).width).toBeGreaterThan(10);
+    expect((await spinner.boundingBox())!.width).toBeGreaterThan(10);
     const before = await windowHeight(page);
 
     await container.locator('[class*="actions"] button').first().waitFor();
@@ -88,7 +88,7 @@ test.describe('wallet press hold guards', () => {
   });
 
   async function center(page: Page, selector: string) {
-    const box = await page.locator(selector).boundingBox();
+    const box = (await page.locator(selector).boundingBox())!;
     return {x: box.x + box.width / 2, y: box.y + box.height / 2};
   }
 

@@ -14,7 +14,10 @@ hotListen(import.meta.hot, rootScope, 'message_sent', ({tempId, tempMessage, mes
   const key = getSendKey(tempMessage.peerId, tempId);
   recentSends.delete(key);
   recentSends.set(key, {message, session: getAccountSession()});
-  if(recentSends.size > RECENT_SENDS_LIMIT) recentSends.delete(recentSends.keys().next().value);
+  if(recentSends.size > RECENT_SENDS_LIMIT) {
+    const oldestKey = recentSends.keys().next().value;
+    if(oldestKey !== undefined) recentSends.delete(oldestKey);
+  }
 });
 
 /** `getMessage`: the sent message once it went, else the row's; `whenSent`: the message once it is the server's (none: it did not go). */
@@ -23,14 +26,16 @@ export default function trackSentMessage(
   getRowMessage: () => Message.message
 ) {
   const session = getAccountSession();
-  let sent: Message.message;
-  let onSent: (message?: Message.message) => void;
+  let sent: Message.message | undefined;
+  let onSent: ((message?: Message.message) => void) | undefined;
   let failed = false;
   // Capture the temporary id before the chat's listener can replace the row's message with the confirmed one.
-  let sending: {mid: number, peerId: PeerId};
+  let sending: {mid: number, peerId: PeerId} | undefined;
   const noteSending = () => {
     const row = getRowMessage();
-    if(row?.pFlags.is_outgoing) sending = {mid: row.mid, peerId: row.peerId};
+    if(row?.pFlags.is_outgoing && row.mid !== undefined && row.peerId !== undefined) {
+      sending = {mid: row.mid, peerId: row.peerId};
+    }
     return row;
   };
   const isSending = (tempId: number, peerId: PeerId) => {
@@ -64,10 +69,11 @@ export default function trackSentMessage(
     onSent?.();
   });
 
-  const whenSent = (message = getMessage()) => {
+  const whenSent = (_message?: Message.message): Promise<Message.message | undefined> => {
+    const message = _message ?? getMessage();
     if(!message.pFlags.is_outgoing) return Promise.resolve(message);
-    if(failed || message.error) return Promise.resolve<Message.message>(undefined);
-    return new Promise<Message.message>((resolve) => onSent = (message) => {
+    if(failed || message.error) return Promise.resolve(undefined);
+    return new Promise<Message.message | undefined>((resolve) => onSent = (message) => {
       onSent = undefined;
       resolve(message);
     });

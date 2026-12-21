@@ -13,7 +13,8 @@ export function getChannelMembersListChange(
   isDrawn: (peerId: PeerId) => boolean
 ): {peerId: PeerId, remove: boolean, draw?: ChannelParticipant} {
   const {prev_participant: prevParticipant, new_participant: newParticipant} = update;
-  const peerId = getParticipantPeerId(prevParticipant || newParticipant);
+  const participant = prevParticipant || newParticipant;
+  const peerId = participant ? getParticipantPeerId(participant) : update.user_id.toPeerId(false);
   const wasDrawn = isDrawn(peerId);
   const cameIn = !prevParticipant || (typeof(prevParticipant) === 'object' && !isMemberParticipant(prevParticipant));
   return {
@@ -29,7 +30,7 @@ export function getChannelMembersListChange(
  * to me
  */
 export function getChatMembersListChange(
-  participants: ChatParticipants,
+  participants: ChatParticipants | undefined,
   drawnPeerIds: Iterable<PeerId>
 ) {
   if(participants?._ !== 'chatParticipants') {

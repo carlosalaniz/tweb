@@ -39,7 +39,7 @@ describe('openSettingsTab: a screen opened from several places is one screen', (
   });
 
   test('opened again while the first copy still sets itself up (not in the stack yet): that copy, no second one', async() => {
-    let initDone: () => void;
+    let initDone!: () => void;
     class SlowTab {
       public open = vi.fn();
     }
@@ -261,7 +261,7 @@ describe('openSettingsTab: a screen of the left column opened from the chat on a
   test('the column comes into view only once the screen is in it, with its Back entry: not while it sets itself up, not for one that never comes', async() => {
     for(const comes of [true, false]) {
       const {slider, selectTab} = setup({isMobile: true});
-      let done: () => void;
+      let done!: () => void;
       class SlowTab extends ColumnTab {
         public open = vi.fn(() => new Promise<void>((resolve) => done = resolve));
       }
@@ -280,7 +280,7 @@ describe('openSettingsTab: a screen of the left column opened from the chat on a
     for(const goes of ['back', 'another chat', 'stays'] as const) {
       const {slider, selectTab} = setup({isMobile: true});
       slider.createTab.mockImplementation((ctor: any) => new ctor());
-      let done: () => void;
+      let done!: () => void;
       class SlowTab extends ColumnTab {
         public openMiddleware: () => boolean;
         public open = vi.fn(() => new Promise<void>((resolve) => done = () => {

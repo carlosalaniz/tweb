@@ -154,7 +154,9 @@ export class AnimationIntersector {
       this.observer.disconnect();
       this.createObserver();
       for(const group in this.byGroups) {
-        for(const item of this.byGroups[group as AnimationItemGroup]) {
+        const items = this.byGroups[group as AnimationItemGroup];
+        if(!items) continue;
+        for(const item of items) {
           this.observer.observe(item.el);
         }
       }
@@ -334,6 +336,9 @@ export class AnimationIntersector {
       }
 
       const animations = this.byGroups[group];
+      if(!animations) {
+        continue;
+      }
 
       forEachReverse(animations, (animation) => {
         if(exceptUnder?.contains(animation.el)) {
@@ -429,8 +434,8 @@ export class AnimationIntersector {
     return () => {
       if(released) return;
       released = true;
-      const left = this.heldUnder.get(root) - 1;
-      if(left) {
+      const left = (this.heldUnder.get(root) ?? 0) - 1;
+      if(left > 0) {
         this.heldUnder.set(root, left);
         return;
       }
@@ -442,7 +447,9 @@ export class AnimationIntersector {
 
   private checkAnimationsUnder(root: Node) {
     for(const group in this.byGroups) {
-      forEachReverse(this.byGroups[group as AnimationItemGroup], (player) => {
+      const animations = this.byGroups[group as AnimationItemGroup];
+      if(!animations) continue;
+      forEachReverse(animations, (player) => {
         if(root.contains(player.el)) {
           this.checkAnimation(player);
         }
@@ -505,8 +512,8 @@ export class AnimationIntersector {
     this.byPlayer.forEach((animationItem, animation) => {
       if(animationItem.liteModeKey === liteModeKey) {
         changed = true;
-        animation.autoplay = play ? animation._autoplay : false;
-        animation.loop = play ? appSettings.stickers.loop && animation._loop : false;
+        animation.autoplay = play ? (animation._autoplay ?? false) : false;
+        animation.loop = play ? (appSettings.stickers.loop && (animation._loop ?? false)) : false;
         animation.onPlaybackParamsMutated?.();
       }
     });
@@ -525,7 +532,7 @@ export class AnimationIntersector {
         changed = true;
         animation.loop = loop;
 
-        animation.autoplay = animation._autoplay;
+        animation.autoplay = animation._autoplay ?? false;
         animation.onPlaybackParamsMutated?.();
       }
     });

@@ -223,7 +223,7 @@ describe('Chat.sendReaction: a star tap', () => {
       stars,
       getMessageByPeer: () => message,
       managers: {appReactionsManager: {sendReaction: vi.fn(async(options: {onlyReturn?: boolean, reservationId?: string}) => {
-        if(!options.onlyReturn) releaseReservedStars(options.reservationId);
+        if(!options.onlyReturn) releaseReservedStars(options.reservationId!);
         return {_: 'messageReactions', pFlags: {}, results: [{}]};
       })}}
     }) as Chat;
@@ -240,7 +240,7 @@ describe('Chat.sendReaction: a star tap', () => {
     }
 
     expect(showStarsPopup).not.toHaveBeenCalled();
-    expect(PENDING_PAID_REACTIONS.values().next().value.count()).toBe(BALANCE);
+    expect(PENDING_PAID_REACTIONS.values().next().value!.count()).toBe(BALANCE);
 
     await tap(chat);
     expect(showStarsPopup).toHaveBeenCalledOnce();

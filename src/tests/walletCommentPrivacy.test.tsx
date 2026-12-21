@@ -1,13 +1,13 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
-import {afterEach, beforeEach, describe, expect, it, Mock, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const fake = vi.hoisted(() => ({
-  check: undefined as Promise<boolean>,
-  submit: undefined as Mock<(...args: any[]) => Promise<unknown>>,
-  prepareKey: undefined as Mock<() => Promise<boolean>>,
+  check: undefined as Promise<boolean> | undefined,
+  submit: vi.fn<(...args: any[]) => Promise<unknown>>(),
+  prepareKey: vi.fn<() => Promise<boolean>>(),
   deviceMode: 'full',
-  frame: undefined as (now: number) => void
+  frame: undefined as ((now: number) => void) | undefined
 }));
 
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
@@ -131,7 +131,7 @@ import {COMMENT_PRIVACY_TIMEOUT} from '@components/wallet/send';
 const SWAP_SETTLE = 540;
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 let answer: (value: boolean) => void;
 
 describe('a comment sent from the amount screen', () => {
@@ -177,10 +177,10 @@ describe('a comment sent from the amount screen', () => {
       </WalletContext.Provider>
     ), container);
 
-    fake.frame(0);
+    fake.frame!(0);
     await vi.advanceTimersByTimeAsync(0);
 
-    const query = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector);
+    const query = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
     const amount = query<HTMLInputElement>(`input[aria-label="${I18n.format('Wallet.SendAmountLabel', true)}"]`);
     const comment = query<HTMLTextAreaElement>('[data-testid="comment"]');
     return {
@@ -231,7 +231,7 @@ describe('a comment sent from the amount screen', () => {
 
   it('is not sent public when the check answers so while the key is asked for', async() => {
     fake.deviceMode = 'viewer';
-    let keyReady: (value: boolean) => void;
+    let keyReady!: (value: boolean) => void;
     fake.prepareKey.mockImplementationOnce(() => new Promise<boolean>((resolve) => keyReady = resolve));
     const screen = await mount();
     screen.type('5');
@@ -280,8 +280,8 @@ describe('a comment written on the confirmation screen', () => {
       </WalletContext.Provider>
     ), container);
 
-    const comment = container.querySelector<HTMLTextAreaElement>('[data-testid="comment"]');
-    const button = container.querySelector<HTMLButtonElement>('[data-testid="send"]');
+    const comment = container.querySelector<HTMLTextAreaElement>('[data-testid="comment"]')!;
+    const button = container.querySelector<HTMLButtonElement>('[data-testid="send"]')!;
     return {
       comment,
       type: (text: string) => {

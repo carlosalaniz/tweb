@@ -9,7 +9,7 @@ import type {LazyLoadElementBase} from '@components/lazyLoadQueueBase';
 
 const mocks = vi.hoisted(() => {
   const noop = vi.fn();
-  const state = {cacheContext: undefined as ThumbCache};
+  const state = {cacheContext: undefined as ThumbCache | undefined};
   return {
     state,
     apiManagerProxy: new Proxy({}, {
@@ -47,10 +47,11 @@ async function wrapCachedGif() {
     supportsStreaming: false
   } as MyDocument;
 
-  mocks.state.cacheContext = {type: 'full', downloaded: doc.size, url: 'blob:cached'};
+  mocks.state.cacheContext = {type: 'full', downloaded: doc.size!, url: 'blob:cached'};
   downloadMediaURL.mockImplementation(async() => {
-    mocks.state.cacheContext = {type: 'full', downloaded: doc.size, url: 'blob:fresh'};
-    return mocks.state.cacheContext.url;
+    const cacheContext: ThumbCache = {type: 'full', downloaded: doc.size!, url: 'blob:fresh'};
+    mocks.state.cacheContext = cacheContext;
+    return cacheContext.url;
   });
 
   const container = document.createElement('div');
@@ -70,8 +71,8 @@ async function wrapCachedGif() {
   const item = push.mock.calls[0][0] as LazyLoadElementBase;
   const evict = () => mocks.state.cacheContext = generateEmptyThumb('full');
   const playsFrom = async(render: Promise<unknown>, url: string) => {
-    await vi.waitFor(() => expect(video.src).toBe(url));
-    video.dispatchEvent(new Event('canplay'));
+    await vi.waitFor(() => expect(video!.src).toBe(url));
+    video!.dispatchEvent(new Event('canplay'));
     await expect(render).resolves.toBeDefined();
   };
   return {doc, item, evict, playsFrom};

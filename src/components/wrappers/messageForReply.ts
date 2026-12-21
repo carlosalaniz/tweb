@@ -8,7 +8,7 @@ import getAudioAttribute from '@appManagers/utils/docs/getAudioAttribute';
 import {MyDocument} from '@appManagers/appDocsManager';
 import {MyDraftMessage} from '@appManagers/appDraftsManager';
 import {MyMessage} from '@appManagers/appMessagesManager';
-import isMessageRestricted, {getMessageRestrictionReason} from '@appManagers/utils/messages/isMessageRestricted';
+import {getMessageRestrictionReason} from '@appManagers/utils/messages/isMessageRestricted';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import I18n, {LangPackKey, i18n, UNSUPPORTED_LANG_PACK_KEY, FormatterArguments} from '@lib/langPack';
 import getLoginCodeEntity from '@appManagers/utils/messages/getLoginCodeEntity';
@@ -55,13 +55,17 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
   const parts: (Node | string)[] = [];
 
   let hasGroupedKey = false;
-  const addPart = (langKey: LangPackKey, part?: string | HTMLElement | DocumentFragment, args?: FormatterArguments) => {
+  const addPart = (langKey: LangPackKey | undefined, part?: string | HTMLElement | DocumentFragment, args?: FormatterArguments) => {
     if(langKey) {
       if(part === undefined && hasGroupedKey) {
         return;
       }
 
       part = plain ? I18n.format(langKey, true, args) : i18n(langKey, args);
+    }
+
+    if(part === undefined) {
+      return;
     }
 
     if(plain) {
@@ -78,7 +82,8 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
   const getMyId = () => options.managers ? options.managers.rootScope.getMyId() : rootScope.myId;
 
-  const isRestricted = isMessageRestricted(message as any);
+  const restrictionReason = getMessageRestrictionReason(message as any);
+  const isRestricted = !!restrictionReason;
   const isSelfDestructingMedia = !!((message as Message.message).media as MessageMedia.messageMediaPhoto)?.ttl_seconds;
 
   const someRichTextOptions: WrapRichTextOptions = {
@@ -115,7 +120,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
         const mids = await appMessagesManager.getMidsByMessage(message);
         if(usingMids.length === mids.length) {
           for(const mid of mids) {
-            if(!usingMids.includes(mid)) {
+            if(mid === undefined || !usingMids.includes(mid)) {
               usingFullGrouped = false;
               break;
             }
@@ -142,13 +147,13 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
     async function addSelfDestructingMediaPart(
       langPackKeyPart: 'Photo' | 'Video' | 'Voice' | 'Round',
-      media: Photo | Document
+      media: Photo | Document | undefined
     ) {
       const {out} = (message as Message.message).pFlags;
       addPart(
         `SelfDestructingOnMobile.${langPackKeyPart}${!media ? '.Expired' : (out ? '.You' : '')}`,
         undefined,
-        [!out && await wrapPeerTitle({peerId: (message as Message.message).fromId})]
+        !out ? [await wrapPeerTitle({peerId: (message as Message.message).fromId})] : undefined
       );
       options.text = '';
       entities = [];
@@ -248,7 +253,8 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
             const f = (plain ? '🎵 ' : '') + (names.length ? names.join(' - ') : document.file_name);
             addPart(undefined, plain ? f : wrapEmojiText(f));
           } else {
-            addPart(undefined, plain ? document.file_name : wrapEmojiText(document.file_name));
+            const fileName = document.file_name || '';
+            addPart(undefined, plain ? fileName : wrapEmojiText(fileName));
           }
 
           break;
@@ -376,8 +382,8 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
     }
   }
 
-  if(isRestricted) {
-    options.text = getMessageRestrictionReason(message as Message.message).text;
+  if(restrictionReason) {
+    options.text = restrictionReason.text;
     entities = [];
     textMessage = undefined;
     isRichPreview = false;
@@ -391,7 +397,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
     // Keep login codes hidden in notification previews too, as Desktop does.
     const {peerId: messagePeerId, fromId} = message as Message.message;
-    const loginCodeEntity = fromId === messagePeerId && getLoginCodeEntity(messagePeerId, options.text);
+    const loginCodeEntity = messagePeerId && fromId === messagePeerId && getLoginCodeEntity(messagePeerId, options.text);
     if(loginCodeEntity) {
       entities = [...entities, loginCodeEntity];
       sortEntities(entities);
@@ -401,9 +407,9 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
       parts.push(wrapPlainText(options.text, entities));
     } else {
       let what: DocumentFragment | HTMLElement;
-      if(options.canTranslate) {
+      if(options.canTranslate && options.middleware && messagePeerId !== undefined) {
         what = TranslatableMessage({
-          peerId: (message as Message.message).peerId,
+          peerId: messagePeerId,
           ...(!textMessage || textMessage.rich_message ? {
             textWithEntities: {
               _: 'textWithEntities',
@@ -439,12 +445,10 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
     return parts.join('') as any;
   } else {
     const fragment = document.createDocumentFragment();
-    fragment.append(
-      ...[
-        previewIcon && Icon(previewIcon, 'message-preview-icon', 'inline-icon', 'inline-icon-left'),
-        ...parts
-      ].filter(Boolean)
-    );
+    if(previewIcon) {
+      fragment.append(Icon(previewIcon, 'message-preview-icon', 'inline-icon', 'inline-icon-left'));
+    }
+    fragment.append(...parts.filter(Boolean));
     return fragment as any;
   }
 }

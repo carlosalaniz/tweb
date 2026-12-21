@@ -17,7 +17,7 @@ export const FlagFilters = (props: {
 
   inputRef?: (input: HTMLInputElement) => void;
 
-  onCommit: (committedFilters: CommittedFilters) => void;
+  onCommit: (committedFilters?: CommittedFilters) => void;
   onReset: () => void;
 
   filtersControls: ReturnType<typeof useFlagFilters>;
@@ -27,7 +27,7 @@ export const FlagFilters = (props: {
   const filtersControls = () => props.filtersControls;
 
   const onCommit = () => {
-    props.onCommit(filtersControls().getCommittedReady());
+    props.onCommit(filtersControls().getCommittedReady() ?? undefined);
   };
 
   const onSubmit = (e: Event) => {

@@ -22,19 +22,21 @@ function measureSubtitleLines(rows: HTMLElement, size: DOMRectReadOnly, rolling:
   if(!box.width || !box.height) return;
   const scale = size.width / box.width;
   const lines: TextBackgroundLine[] = [];
-  let top: number;
+  let top: number | undefined;
+  let line: TextBackgroundLine | undefined;
   for(const row of rows.children) {
+    if(!row.firstElementChild) continue;
     for(const rect of row.firstElementChild.getClientRects()) {
       const left = (rect.left - box.left) * scale;
       const right = (rect.right - box.left) * scale;
       // Mixed-direction text can have several fragments on the same line.
-      if(rect.top === top) {
-        const line = lastItem(lines);
+      if(line && rect.top === top) {
         line.left = Math.min(line.left, left);
         line.right = Math.max(line.right, right);
       } else {
         top = rect.top;
-        lines.push({left, right, height: 0});
+        line = {left, right, height: 0};
+        lines.push(line);
       }
     }
   }
@@ -47,15 +49,16 @@ function measureSubtitleLines(rows: HTMLElement, size: DOMRectReadOnly, rolling:
 }
 
 function createSubtitleBackground(stack: HTMLElement, signal: AbortSignal) {
-  let edges: number[];
-  let height: number;
-  let cancel: VoidFunction;
+  let edges: number[] | undefined;
+  let height: number | undefined;
+  let cancel: VoidFunction | undefined;
   signal.addEventListener('abort', () => cancel?.(), {once: true});
   return (size: DOMRectReadOnly, rolling: boolean, updating: boolean) => {
     const lines = measureSubtitleLines(stack, size, rolling);
     if(!lines) return;
-    cancel?.();
     const last = lastItem(lines);
+    if(!last) return;
+    cancel?.();
     const sameLine = updating && height === size.height;
     height = size.height;
     stack.style.setProperty('--subtitle-offset', `${height - lines.length * last.height}px`);
@@ -69,7 +72,7 @@ function createSubtitleBackground(stack: HTMLElement, signal: AbortSignal) {
     // Interpolating SVG arcs flips their sweep halfway, not when the
     // growing line actually overtakes its neighbour.
     const to = [last.left, last.right];
-    if(sameLine && liteMode.isAvailable('animations')) {
+    if(sameLine && edges && liteMode.isAvailable('animations')) {
       cancel = animateValue(edges, to, 130, draw, {easing: simpleEasing});
     } else draw(to);
   };
@@ -84,18 +87,18 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
   const track = element.track;
   // The video clock drives cue changes even while seeking or changing speed. The inline
   // copy clears our controls; the native player can only show the track itself.
-  const layer = status.parentElement;
+  const layer = status.parentElement!;
   const caption = createSubtitleCaption(layer, signal);
   const stack = video.ownerDocument.createElement('div');
   stack.className = 'ckin__subtitle-rows';
   const drawBackground = createSubtitleBackground(stack, signal);
   const steps = new WeakMap<TextTrackCue, {row: TimedLine, index: number}>();
   const segments = new Map<number, {first: TimedLine, last: TimedLine}>();
-  let current: TimedLine;
-  let bottom: ReturnType<typeof makeRow>;
-  let slide: Animation;
-  let shift: Animation;
-  let carried: {text: HTMLElement, left: number};
+  let current: TimedLine | undefined;
+  let bottom: ReturnType<typeof makeRow> | undefined;
+  let slide: Animation | undefined;
+  let shift: Animation | undefined;
+  let carried: {text: HTMLElement, left: number} | undefined;
   // When the widest row rolls off, the remaining words must stay where they were.
   let width = 0;
   let updating = false;
@@ -146,7 +149,7 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
     let spoken = -1;
     const show = (index = line.steps.length - 1) => {
       const last = lastVisibleSubtitleWord(line, index);
-      while(text.childElementCount > last + 1) text.lastElementChild.remove();
+      while(text.childElementCount > last + 1 && text.lastElementChild) text.lastElementChild.remove();
       // Keep the preview nodes when they're spoken so an unfinished fade
       // continues from its current opacity, even at high playback rates.
       for(let i = Math.min(spoken, index) + 1; i <= last; ++i) {
@@ -170,7 +173,7 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
       .map((word) => Array.from(word.getClientRects(), (rect) => Math.round(rect.top)));
       let kept = tops.length;
       while(kept > 1 && new Set(tops.slice(0, kept).flat()).size > 2) --kept;
-      for(let i = tops.length; i > kept; --i) text.lastElementChild.remove();
+      for(let i = tops.length; i > kept; --i) text.lastElementChild?.remove();
       return kept < tops.length;
     };
     if(index === undefined) text.textContent = line.text;
@@ -179,22 +182,23 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
     return {row, text, show, fit};
   };
   const render = () => {
-    const step = track.mode === 'hidden' && steps.get(track.activeCues?.[0]);
+    const activeCue = track.mode === 'hidden' ? track.activeCues?.[0] : undefined;
+    const step = activeCue && steps.get(activeCue);
     updating = !!step && current === step.row && !video.ownerDocument.hidden;
-    if(step && current === step.row) {
+    if(step && current === step.row && bottom) {
       bottom.show(step.index);
       return;
     }
     const continues = step && step.row.previous && current?.line === step.row.previous;
-    const roll = continues && !video.paused && !video.seeking &&
-      !video.ownerDocument.hidden && liteMode.isAvailable('motion');
-    carried = roll ? {text: bottom.text, left: bottom.text.getBoundingClientRect().left} : undefined;
+    const rollingFrom = continues && !video.paused && !video.seeking &&
+      !video.ownerDocument.hidden && liteMode.isAvailable('motion') ? bottom : undefined;
+    carried = rollingFrom ? {text: rollingFrom.text, left: rollingFrom.text.getBoundingClientRect().left} : undefined;
     shift?.cancel();
     if(slide) {
       slide.onfinish = null;
       slide.cancel();
       slide = undefined;
-      if(stack.childElementCount > 2) stack.firstElementChild.remove();
+      if(stack.childElementCount > 2) stack.firstElementChild?.remove();
     }
     if(!step) {
       current = undefined;
@@ -208,11 +212,11 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
     current = step.row;
     const next = makeRow(line, step.index);
     if(!stack.parentElement) caption.append(stack);
-    if(roll) {
-      const outgoing = bottom.row.previousElementSibling;
+    if(rollingFrom) {
+      const outgoing = rollingFrom.row.previousElementSibling;
       outgoing?.setAttribute('aria-hidden', 'true');
       // At high playback rates the last word of the old line can arrive in the same frame.
-      bottom.show();
+      rollingFrom.show();
       stack.append(next.row);
       slide = stack.animate({transform: ['translateY(1lh)', 'translateY(0)']}, {duration: 140, easing: 'ease-out'});
       slide.onfinish = () => {
@@ -226,9 +230,10 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
   };
   // A seek can fill two neighbouring segments in either order. Join the rows
   // across that cut just as within a segment, but never across a silence.
-  const link = (before: TimedLine, after: TimedLine) => {
+  const link = (before: TimedLine | undefined, after: TimedLine | undefined) => {
     if(!before || !after || before.line.until <= after.cues[0].startTime) return;
-    lastItem(before.cues).endTime = after.cues[0].startTime;
+    const lastCue = lastItem(before.cues);
+    if(lastCue) lastCue.endTime = after.cues[0].startTime;
     after.previous = before.line;
     const prefix = escapeHtmlText(before.line.text) + '\n';
     for(const cue of after.cues) cue.text = prefix + cue.text;
@@ -239,7 +244,10 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
     const rows: TimedLine[] = [];
     // A seek or a dictation can interrupt a file between two final phrases.
     const rollback = () => {
-      if(before && rows[0]?.previous) lastItem(before.cues).endTime = before.line.until;
+      if(before && rows[0]?.previous) {
+        const lastCue = lastItem(before.cues);
+        if(lastCue) lastCue.endTime = before.line.until;
+      }
       for(const row of rows) {
         for(const cue of row.cues) track.removeCue(cue);
       }
@@ -263,14 +271,15 @@ function createSubtitleTrack(video: HTMLVideoElement, label: string, language: s
       }
     };
     const finish = () => {
-      if(!rows.length) return;
       const last = lastItem(rows);
+      if(!last) return;
       link(last, segments.get(index + 1)?.first);
       segments.set(index, {first: rows[0], last});
     };
     // An error shown in the caption's place must not share it with the phrase before, still held on screen.
     const endHold = () => {
-      if(before) lastItem(before.cues).endTime = Math.min(lastItem(before.cues).endTime, start);
+      const lastCue = before && lastItem(before.cues);
+      if(lastCue) lastCue.endTime = Math.min(lastCue.endTime, start);
     };
     return {onWords, finish, rollback, endHold};
   };
@@ -328,17 +337,17 @@ export async function startSubtitles({video, source, getDuration, label, languag
       [await open(), await prepare()] as const :
       await prepare().then(async(plan) => [await open(), plan] as const).catch(() => [] as const);
     signal.throwIfAborted();
-    if(!plan) return cancel();
+    if(!read || !plan) return cancel();
 
     const {begin, hasCues} = createSubtitleTrack(video, label, language, status, signal);
     const done = new Map<number, {failure?: TranscriptionFailure, language?: string}>();
     const cuts = new Map<number, number>([[0, 0]]);
     let first = SEGMENT;
     const baseTime = (index: number) => index ? first + (index - 1) * SEGMENT : 0;
-    let displayed: number;
-    let task: AbortController;
-    let loading: number;
-    let skipped: number;
+    let displayed: number | undefined;
+    let task: AbortController | undefined;
+    let loading: number | undefined;
+    let skipped: number | undefined;
     signal.addEventListener('abort', () => task?.abort(), {once: true});
 
     const generate = async(index: number, signal: AbortSignal) => {
@@ -350,8 +359,12 @@ export async function startSubtitles({video, source, getDuration, label, languag
       const boundary = (i: number) => {
         const time = baseTime(i);
         if(time >= duration) return duration;
-        if(!cuts.has(i)) cuts.set(i, base + subtitleCut(pcm, sample(time)) / TINYASR_SAMPLE_RATE);
-        return cuts.get(i);
+        let cut = cuts.get(i);
+        if(cut === undefined) {
+          cut = base + subtitleCut(pcm, sample(time)) / TINYASR_SAMPLE_RATE;
+          cuts.set(i, cut);
+        }
+        return cut;
       };
       const start = boundary(index);
       // Once a seek has established any later cut, the grid must stay put.
@@ -376,7 +389,7 @@ export async function startSubtitles({video, source, getDuration, label, languag
       };
       // A few words can sound like an unsupported language. Retry with full context.
       let result = opening && video.currentTime < opening ? await recognize(opening) : undefined;
-      if(result && !result.failure) {
+      if(opening && result && !result.failure) {
         first = opening;
         cuts.set(1, first);
       } else {
@@ -410,8 +423,9 @@ export async function startSubtitles({video, source, getDuration, label, languag
         displayed = undefined;
         if(status.firstChild) status.replaceChildren();
       }
-      let start = done.has(current) ? current + 1 : current;
-      if(baseTime(start) >= duration || done.has(start) || (start === skipped && start !== current)) start = undefined;
+      const candidate = done.has(current) ? current + 1 : current;
+      const start = baseTime(candidate) >= duration || done.has(candidate) || (candidate === skipped && candidate !== current) ?
+        undefined : candidate;
       if(start === loading) return;
       task?.abort();
       loading = start;

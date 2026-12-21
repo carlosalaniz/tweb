@@ -87,8 +87,8 @@ test('a mini app opened twice does not take the place of another opened after it
   await Promise.all([first, repeat, other]);
   const [a, b] = ['bot-7', 'bot-8'].map((cacheKey) => mocks.made.find(({options}) => options.cacheKey === cacheKey));
 
-  const shown = (body: HTMLElement) => !body.parentElement.classList.contains('hide');
-  expect([shown(a.body), shown(b.body)]).toEqual([false, true]);
+  const shown = (body: HTMLElement) => !body.parentElement!.classList.contains('hide');
+  expect([shown(a!.body), shown(b!.body)]).toEqual([false, true]);
 });
 
 test('another mini app opens beside it', () => {

@@ -39,7 +39,11 @@ beforeAll(async() => {
 const makeController = () => new opus.OpusDecodeController();
 const getReceivedOpusMaxSize = (size: number) => opus.getReceivedOpusMaxSize?.(size);
 
-const live = (url: string) => workers.filter((worker) => worker.url === url && !worker.terminated).pop();
+const live = (url: string): FakeWorker => {
+  const worker = workers.filter((worker) => worker.url === url && !worker.terminated).pop();
+  if(!worker) throw new Error(`no live worker for ${url}`);
+  return worker;
+};
 const decoder = () => live('decoderWorker.min.js');
 const wav = () => live('waveWorker.min.js');
 

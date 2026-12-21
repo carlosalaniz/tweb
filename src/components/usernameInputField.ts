@@ -6,7 +6,7 @@ import {isUsernameValid} from '@lib/richTextProcessor/validators';
 import {AppManagers} from '@lib/managers';
 
 export class UsernameInputField extends InputField {
-  private checkUsernamePromise: Promise<any>;
+  private checkUsernamePromise: Promise<any> | undefined;
   private checkUsernameDebounced: (username: string) => void;
   public options: InputFieldOptions & {
     peerId?: PeerId,
@@ -17,7 +17,7 @@ export class UsernameInputField extends InputField {
     availableText: LangPackKey,
     head?: string
   };
-  public error: ApiError;
+  public error: ApiError | undefined;
 
   constructor(
     options: UsernameInputField['options'],
@@ -79,11 +79,11 @@ export class UsernameInputField extends InputField {
       } else {
         this.setError(this.options.takenText);
       }
-    }, (err) => {
+    }, (err: ApiError) => {
       if(this.getValue() !== username) return;
 
       this.error = err;
-      switch(this.error.type) {
+      switch(err.type) {
         case 'USERNAME_PURCHASE_AVAILABLE': {
           this.setError(this.options.takenText);
           break;

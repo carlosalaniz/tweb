@@ -24,7 +24,7 @@ describe('forum: editing a topic', () => {
       appPeersManager: {getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: 1000, access_hash: '0'})}
     });
 
-    return {manager, sent: () => lastItem(invokeApi.mock.calls)[1]};
+    return {manager, sent: () => lastItem(invokeApi.mock.calls)![1]};
   }
 
   test('the General topic is renamed without an icon', async() => {
@@ -328,12 +328,12 @@ describe('monoforum: a thread marked unread', () => {
     const {markThread, thread, parentDialog, dispatchEvent} = setup(parentDialogLoaded);
 
     markThread(true);
-    expect(thread().pFlags.unread_mark).toBe(true);
+    expect(thread()!.pFlags.unread_mark).toBe(true);
     expect(dispatchEvent).toHaveBeenLastCalledWith('monoforum_dialogs_update', {dialogs: [thread()]});
     expect(parentDialog.pFlags.unread_mark).toBeUndefined();
 
     markThread(false);
-    expect(thread().pFlags.unread_mark).toBeUndefined();
+    expect(thread()!.pFlags.unread_mark).toBeUndefined();
   });
 
   test('of direct messages never opened asks for nothing, then or with the messages after it', async() => {

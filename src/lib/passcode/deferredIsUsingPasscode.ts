@@ -1,11 +1,11 @@
-import deferredPromise from '@helpers/cancellablePromise';
+import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 
 import StaticUtilityClass from '@lib/staticUtilityClass';
 
 
 export default class DeferredIsUsingPasscode extends StaticUtilityClass {
-  private static deferred = deferredPromise<void>();
-  private static value: boolean;
+  private static deferred: CancellablePromise<void> | undefined = deferredPromise<void>();
+  private static value: boolean | undefined;
 
   public static resolveDeferred(value: boolean) {
     this.value = value;

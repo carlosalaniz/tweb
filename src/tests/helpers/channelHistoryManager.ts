@@ -15,7 +15,7 @@ export default function makeChannelHistoryManager(idsManager: AppMessagesIdsMana
       isMonoforum: () => false,
       isBotforum: () => false,
       isForum: () => false,
-      getPeerMigratedTo: (): PeerId => undefined,
+      getPeerMigratedTo: (): PeerId | undefined => undefined,
       ...peers
     },
     appChatsManager: {isForum: () => false},

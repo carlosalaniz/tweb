@@ -20,7 +20,7 @@ function setup(user: Partial<User.user>) {
       saveApiUser: (user: User.user) => cached = user
     }
   });
-  const list = () => cached.usernames.map((item) => (item.pFlags.active ? '+' : '-') + item.username);
+  const list = () => cached.usernames!.map((item) => (item.pFlags.active ? '+' : '-') + item.username);
   return {manager, invokeApi, list};
 }
 

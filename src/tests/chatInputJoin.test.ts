@@ -25,7 +25,7 @@ function setup({
   const chat = {
     peer,
     peerId,
-    threadId,
+    threadId: threadId as number | undefined,
     isForum: !!peer.pFlags.forum,
     get isForumTopic() {return !!(this.isForum && this.threadId);},
     isMonoforum,

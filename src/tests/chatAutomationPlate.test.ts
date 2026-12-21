@@ -92,7 +92,7 @@ describe('chat automation peer settings refresh', () => {
   it('does not refresh stale peer settings while removing the bot from the chat', async() => {
     const peerId = (30 as UserId).toPeerId(false);
     const refreshPeerSettings = vi.fn().mockResolvedValue(undefined);
-    let resolveDisable: (value: boolean) => void;
+    let resolveDisable!: (value: boolean) => void;
     const disablePromise = new Promise<boolean>((resolve) => resolveDisable = resolve);
     const plate = createChatAutomationPlate(
       {setFloating: vi.fn()} as any,

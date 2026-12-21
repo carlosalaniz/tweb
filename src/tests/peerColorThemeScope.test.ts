@@ -68,6 +68,6 @@ describe('getPeerColorStripesCount', () => {
 
   test('an explicit colour wins over the peer\'s, and no peer is one stripe', () => {
     expect(getPeerColorStripesCount(makeUser({_: 'peerColor', color: 0}), collectible([1, 2]))).toBe(2);
-    expect(getPeerColorStripesCount(undefined)).toBe(1);
+    expect(getPeerColorStripesCount(undefined as any)).toBe(1);
   });
 });

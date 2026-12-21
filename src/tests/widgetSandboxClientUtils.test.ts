@@ -29,7 +29,7 @@ const benchState = vi.hoisted(() => ({
   prepareBlocksMs: 0
 }));
 
-vi.mock('@lib/widgetSandbox/messageWidget', () => ({getWidgetData: () => ({chatData: null as string, publicData: null as string})}));
+vi.mock('@lib/widgetSandbox/messageWidget', () => ({getWidgetData: () => ({chatData: null as string | null, publicData: null as string | null})}));
 vi.mock('@lib/widgetSandbox/fixtures', () => ({
   loadWidgetFixture: async(name: string) => {
     await new Promise((resolve) => setTimeout(resolve, FIXTURE_MS));
@@ -63,7 +63,7 @@ import {listBenchModes, runWidgetBench} from '@lib/widgetSandbox/bench';
 
 describe('a widget\'s emoji', () => {
   it('splits a text into its plain parts and the emoji the client draws', () => {
-    const runs = splitWidgetEmoji('a😀b');
+    const runs = splitWidgetEmoji('a😀b')!;
     expect(runs).toHaveLength(3);
     expect(runs[0]).toBe('a');
     expect(runs[1]).toMatchObject({emoji: '😀'});
@@ -276,11 +276,11 @@ describe('the mock server\'s shared state of a widget', () => {
   it('is one for the widgets of a widget_id: a poll through any brings the bot\'s edit to all', () => createRoot(async(dispose) => {
     const below = createMockWidget('e2e/shared', HTML);
     const above = createMockWidget('e2e/shared', HTML);
-    expect(above.publicData().widgetId).toBe(below.publicData().widgetId);
+    expect(above.publicData()!.widgetId).toBe(below.publicData()!.widgetId);
 
     above.editShared('v2');
     expect(above.data().publicData).toBe(null);
-    await below.publicData().managers.appWidgetsManager.pollWidgetPublicData(0, 0, []);
+    await below.publicData()!.managers.appWidgetsManager.pollWidgetPublicData(0, 0, []);
     expect(below.data().publicData).toBe('v2');
     expect(above.data().publicData).toBe('v2');
     dispose();
@@ -298,7 +298,7 @@ describe('the mock server\'s shared state of a widget', () => {
         const pending = mock.onRequest({data: 'vote:0'} as any);
         await vi.advanceTimersByTimeAsync(500);
         await pending;
-        return JSON.parse(mock.data().publicData).v[0];
+        return JSON.parse(mock.data().publicData!).v[0];
       };
       expect(await votes(below)).toBe(4);
       expect(await votes(above)).toBe(4);
@@ -342,7 +342,7 @@ describe('the widget bench', () => {
 
     const lastLoaded = benchState.events.reduce((last, event, index) => event.startsWith('loaded') ? index : last, -1);
     expect(benchState.events.findIndex((event) => event.startsWith('started'))).toBeGreaterThan(lastLoaded);
-    const drawn = result.rows.find((row) => row.scenario === 'first' && row.metric === 'drawn');
+    const drawn = result.rows.find((row) => row.scenario === 'first' && row.metric === 'drawn')!;
     for(const id of modes) expect(drawn.values[id]).toBeLessThan(FIXTURE_MS);
   });
 
@@ -354,9 +354,9 @@ describe('the widget bench', () => {
     const result = await runWidgetBench({container, modes: [mode], scenarios: ['first']});
     container.remove();
 
-    const held = result.rows.find((row) => row.scenario === 'first' && row.metric === 'page held by the start').values[mode];
+    const held = result.rows.find((row) => row.scenario === 'first' && row.metric === 'page held by the start')!.values[mode];
     expect(held).toBeGreaterThanOrEqual(15);
-    const drawn = result.rows.find((row) => row.scenario === 'first' && row.metric === 'drawn').values[mode];
+    const drawn = result.rows.find((row) => row.scenario === 'first' && row.metric === 'drawn')!.values[mode];
     expect(drawn).toBeGreaterThanOrEqual(20);
   });
 
@@ -387,7 +387,7 @@ describe('the widget bench', () => {
       }
       const result = await running;
 
-      const row = (metric: string) => result.rows.find((row) => row.scenario === 'anim' && row.metric === metric).values[mode];
+      const row = (metric: string) => result.rows.find((row) => row.scenario === 'anim' && row.metric === metric)!.values[mode];
       expect(row('page frames')).toBe(30);
       expect(row('slow page frames')).toBe(100);
     } finally {

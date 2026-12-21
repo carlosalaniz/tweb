@@ -98,7 +98,7 @@ function printedAddress(row: HTMLElement) {
 describe('a row of the Links tab', () => {
   test('asks for a preview the server did not mark safe', async() => {
     const row = await renderRow(makeMessage('Log in once more', textLink(HIDDEN_URL), makePreview(HIDDEN_URL)));
-    expect(press(row.querySelector('.row-title'))).toBe(false);
+    expect(press(row.querySelector('.row-title')!)).toBe(false);
     expect(showMaskedAlert).toHaveBeenCalledTimes(1);
     expect(showMaskedAlert.mock.calls[0][0]).toBe(row);
     expect(row.dataset.callback).toBe('showMaskedAlert');
@@ -107,17 +107,17 @@ describe('a row of the Links tab', () => {
   test('asks for a text link with no preview that hides its address', async() => {
     const row = await renderRow(makeMessage('Log in once more', textLink(HIDDEN_URL)));
     expect(row.href).toBe(HIDDEN_URL);
-    expect(press(row.querySelector('.row-title'))).toBe(false);
+    expect(press(row.querySelector('.row-title')!)).toBe(false);
     expect(showMaskedAlert.mock.calls[0][0]).toBe(row);
   });
 
   test('opens what hides nothing, or what the server vouches for', async() => {
     const safe = await renderRow(makeMessage(HIDDEN_URL, [{_: 'messageEntityUrl', offset: 0, length: HIDDEN_URL.length}], makePreview(HIDDEN_URL, true)));
-    expect(press(safe.querySelector('.row-title'))).toBe(true);
+    expect(press(safe.querySelector('.row-title')!)).toBe(true);
     const plain = await renderRow(makeMessage(`see ${HIDDEN_URL}`, [{_: 'messageEntityUrl', offset: 4, length: HIDDEN_URL.length}]));
-    expect(press(plain.querySelector('.row-title'))).toBe(true);
+    expect(press(plain.querySelector('.row-title')!)).toBe(true);
     const whitelisted = await renderRow(makeMessage('such', textLink(WHITELISTED_URL, 'such'), makePreview(WHITELISTED_URL)));
-    expect(press(whitelisted.querySelector('.row-title'))).toBe(true);
+    expect(press(whitelisted.querySelector('.row-title')!)).toBe(true);
     expect(showMaskedAlert).not.toHaveBeenCalled();
   });
 
@@ -133,10 +133,10 @@ describe('a row of the Links tab', () => {
     const row = await renderRow(makeMessage('Log in once more' + '\n'.repeat(130) + '.', textLink(HIDDEN_URL)));
     const description = row.querySelector('.search-super-link-description');
     expect(description?.textContent).toContain('Log in once more');
-    expect(description.getAttribute('dir')).toBe('auto');
+    expect(description!.getAttribute('dir')).toBe('auto');
     const address = printedAddress(row);
     expect(address.href).toBe(HIDDEN_URL);
-    expect(description.contains(address)).toBe(false);
+    expect(description!.contains(address)).toBe(false);
   });
 
   const printAddress = async(url: string) => {

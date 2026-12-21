@@ -20,7 +20,7 @@ const dateFormat = (() => {
   const timezoneClip = /[^-+\dA-Z]/g;
 
   // Regexes and supporting functions are cached through closure
-  function f(date?: number | Date, mask?: string, utc?: boolean, gmt?: boolean): string {
+  function f(date?: number | Date, mask = '', utc?: boolean, gmt?: boolean): string {
     // You can't provide utc if you skip other args (use the 'UTC:' mask prefix)
     /* if(
       arguments.length === 1 &&
@@ -119,8 +119,8 @@ const dateFormat = (() => {
       Z: () =>
         gmt ?
         "GMT" : utc ?
-        "UTC" : (String(date).match(timezone) || [""])
-        .pop()
+        "UTC" : ((String(date).match(timezone) || [""])
+        .pop() || "")
         .replace(timezoneClip, "")
         .replace(/GMT\+0000/g, "UTC"),
       o: () =>

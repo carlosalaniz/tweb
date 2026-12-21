@@ -547,7 +547,7 @@ describe('group call pending invitations', () => {
   describe('a call\'s instance in the tab', () => {
     function makeInstance(conference: boolean, snapshot?: GroupCallPendingInvitesSnapshot) {
       const appGroupCallsManager = {
-        getPendingInvites: vi.fn(async(_groupCallId: GroupCallPendingInvitesSnapshot['groupCallId']): Promise<GroupCallPendingInvitesSnapshot> =>
+        getPendingInvites: vi.fn(async(_groupCallId: GroupCallPendingInvitesSnapshot['groupCallId']): Promise<GroupCallPendingInvitesSnapshot | undefined> =>
           snapshot ?? {groupCallId: CALL_ID, revision: 0, invites: []}),
         registerPendingInvite: vi.fn(async() => {}),
         stopCallingPendingInvite: vi.fn(async() => {}),
@@ -593,7 +593,7 @@ describe('group call pending invitations', () => {
       });
       await vi.waitFor(() => expect(changes).toHaveBeenCalledTimes(1));
 
-      expect(() => instance.applyPendingInvites(undefined)).not.toThrow();
+      expect(() => instance.applyPendingInvites(undefined as any)).not.toThrow();
       appGroupCallsManager.getPendingInvites.mockResolvedValue(undefined);
       instance.id = 'other-call';
       await vi.waitFor(() => expect(appGroupCallsManager.getPendingInvites).toHaveBeenCalledWith('other-call'));

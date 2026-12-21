@@ -141,7 +141,7 @@ test.describe('spoiler press handling', () => {
       const host = document.createElement('div');
       host.style.cssText = 'position: fixed; left: 100px; top: 100px; width: 420px; z-index: 10000';
       host.innerHTML = '<div class="bubble is-in is-group-first"><div class="bubble-content"><div class="message spoilers-container"></div></div></div>';
-      const message = host.querySelector<HTMLDivElement>('.message');
+      const message = host.querySelector<HTMLDivElement>('.message')!;
       message.append(wrapRichText(text, {entities: [
         {_: 'messageEntitySpoiler', offset: 0, length: text.length},
         {_: 'messageEntityUrl', offset: 12, length: text.length - 12}
@@ -152,7 +152,7 @@ test.describe('spoiler press handling', () => {
       for(const type of ['click', 'auxclick'] as const) {
         window.addEventListener(type, (e) => presses.push({e, followed: false}), true);
         window.addEventListener(type, (e) => {
-          presses.find((press) => press.e === e).followed = !e.defaultPrevented;
+          presses.find((press) => press.e === e)!.followed = !e.defaultPrevented;
           e.preventDefault();
         });
       }
@@ -176,7 +176,7 @@ test.describe('spoiler press handling', () => {
       await link.focus();
       await page.keyboard.press('Enter');
     } else {
-      const box = await link.boundingBox();
+      const box = (await link.boundingBox())!;
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, {button: press});
     }
 

@@ -8,7 +8,7 @@ import {joinDeepPath} from '@helpers/object/setDeepProperty';
 export default function deepEqual<T>(x: T, y: T, ignoreKeys?: (keyof T)[]): boolean {
   const ignoreSet = ignoreKeys && new Set(ignoreKeys);
   const okok = (obj: any) => Object.keys(obj).filter((key) => obj[key] !== undefined);
-  const ok = ignoreKeys ? (obj: any) => okok(obj).filter((key) => !ignoreSet.has(key as any)) : okok,
+  const ok = ignoreSet ? (obj: any) => okok(obj).filter((key) => !ignoreSet.has(key as any)) : okok,
     tx = typeof x,
     ty = typeof y;
   return x && y && tx === 'object' && tx === ty ? (

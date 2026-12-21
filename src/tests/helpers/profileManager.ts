@@ -30,7 +30,7 @@ export async function makeProfileManager(peerId: PeerId, botCommands: State['bot
   const manager = new AppProfileManager();
   const dispatchEvent = vi.fn();
   const pushToState = vi.fn();
-  let updateListeners: Partial<Record<Update['_'], (update: Update) => void>>;
+  let updateListeners: Partial<Record<Update['_'], (update: Update) => void>> = {};
 
   Object.assign(manager as any, {
     apiUpdatesManager: {
@@ -63,7 +63,7 @@ export async function makePeerSettingsManager(peerId: PeerId, settings: PeerSett
     chats: [],
     users: []
   }));
-  const processLocalUpdate = vi.fn((update: Update) => made.updateListeners[update._](update));
+  const processLocalUpdate = vi.fn((update: Update) => made.updateListeners[update._]?.(update));
   Object.assign(made.manager as any, {
     apiManager: {invokeApiSingleProcess},
     apiUpdatesManager: {processLocalUpdate},

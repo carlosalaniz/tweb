@@ -36,26 +36,31 @@ export type TChartType = 'line' | 'step' | 'bar' | 'area';
 
 export type TChartTypeRenderer = TLines | TBars | TAreas;
 
-export type TChartUnitOptions = Partial<{
+export type TChartUnitAdditional = Partial<{
+  mini: boolean,
+  onClick: (...args: any[]) => void,
+  cb: (...args: any[]) => void,
+  onEnter: (ind: number) => void,
+  onLeave: (ind: number) => void,
+  onLongTap: (ind: number) => void
+}>;
+
+export type TChartComposerOptions = {
+  $parent: HTMLElement,
+  settings: TChartSettings,
+  chart: TChart,
+  state: TChartState,
+  data: TChartData,
+  graphStyle: TChartType
+};
+
+export type TChartUnitOptions = TChartComposerOptions & {
   animator: TAnimator,
   $canvas: HTMLCanvasElement,
   ctx: CanvasRenderingContext2D,
-  graphStyle: TChartType,
-  chart: TChart,
   pairY: boolean,
-  state: TChartState,
-  data: TChartData,
-  $parent: HTMLElement,
-  settings: TChartSettings,
-  additional: Partial<{
-    mini: boolean,
-    onClick: (...args: any[]) => void,
-    cb: (...args: any[]) => void,
-    onEnter: (ind: number) => void,
-    onLeave: (ind: number) => void,
-    onLongTap: (ind: number) => void,
-  }>
-}>;
+  additional: TChartUnitAdditional
+};
 
 export type TChartSettings = {
   isIE: boolean,
@@ -104,37 +109,65 @@ export type TChartSettings = {
   }
 };
 
-export type TChartDataDetails = Partial<{
-  maxXTickLength: number,
+export type TChartSubchart = {
+  show: boolean,
+  defaultZoom?: [number, number]
+};
+
+export type TChartDataDetails = {
+  maxXTickLength?: number,
+  subchart: TChartSubchart,
+  hidden: string[]
+} & Partial<Pick<TChartConstructorOptions['data'], 'types' | 'columns' | 'yTickFormatter' | 'yTooltipFormatter' | 'xTickFormatter' | 'xTooltipFormatter' | 'xRangeFormatter' | 'getLabelDate' | 'getLabelTime'>>;
+
+export type TChartZoomDetails = TChartDataDetails & {
   x: number[],
   y: number[][],
   names: string[]
-}> & Partial<Pick<TChartConstructorOptions['data'], 'subchart' | 'types' | 'columns' | 'hidden' | 'yTickFormatter' | 'yTooltipFormatter' | 'xTickFormatter' | 'xTooltipFormatter' | 'xRangeFormatter' | 'getLabelDate' | 'getLabelTime'>>;
+};
 
-export type TChartData = TChartDataDetails & {
+export type TChartDataSaved = {
+  x: number[],
+  dates: string[],
+  datesShort: string[],
+  datesRange: string[],
+  y: number[][]
+};
+
+export type TChartData = {
   caption: string,
-  detailsFunc: (x: number) => Promise<TChartConstructorOptions['data']>,
+  detailsFunc?: (x: number) => Promise<TChartConstructorOptions['data'] | undefined>,
   hasDetail: boolean,
-  slave: boolean,
-  yMinStep: number,
-  xRangeFormatter: any,
+  slave?: boolean,
+  yMinStep?: number,
+  yTickFormatter: string,
+  yTooltipFormatter: string,
+  xTickFormatter: string,
+  xTooltipFormatter: string,
+  xRangeFormatter: string,
   strokeWidth: number | 'auto',
+  hidden: string[],
   tooltipOnHover: boolean,
-  forceLegend: boolean,
+  forceLegend?: boolean,
   sideLegend: boolean,
   pieZoomRange: number,
   pieLabelsPercentages: {
     outboard: number,
     hoverOnly: number
   },
+  subchart: TChartSubchart,
+  getLabelDate: typeof getLabelDate,
+  getLabelTime: typeof getLabelTime,
 
-  mainPeriodLen?: number,
-  detailPeriodLen?: number,
-  dates?: string[],
-  datesShort?: string[],
-  datesRange?: string[],
-  ys?: {
-    colors_d: [string, string, string]
+  x: number[],
+  maxXTickLength: number,
+  mainPeriodLen: number,
+  detailPeriodLen: number,
+  dates: string[],
+  datesShort: string[],
+  datesRange: string[],
+  ys: {
+    colors_d: [string, string, string],
     colors_n: [string, string, string],
     label: string,
     y: number[],
@@ -143,10 +176,10 @@ export type TChartData = TChartDataDetails & {
     yFrom?: number[],
     outside?: boolean
   }[],
-  yIds?: any,
-  saved?: any,
+  yIds: Record<string | number, number>,
+  saved?: TChartDataSaved,
   master?: boolean,
-  details?: TChartDataDetails,
+  details?: TChartDataDetails
 };
 
 export type TChartDimensions = {
@@ -156,34 +189,36 @@ export type TChartDimensions = {
   t: number
 };
 
-export type TChartStateZoom = {
-  x1?: number,
-  x2?: number,
-  xg1?: number,
-  xg2?: number,
-  xgMin?: number,
-  xgMax?: number,
+export type TChartStateZoomRange = {
+  x1: number,
+  x2: number,
+  xg1: number,
+  xg2: number,
+  xgMin: number,
+  xgMax: number
+};
 
+export type TChartStateZoom = Partial<TChartStateZoomRange> & {
   default?: [number, number],
   useSaved?: boolean
 };
 
 type C = 'y1' | 'y2' | 'y1m' | 'y2m';
-export type TChartState = TChartStateZoom & {
+export type TChartState = TChartStateZoomRange & {
   masterVisibility: number,
   slaveVisibility: number,
   activeColumnsCount: number,
 
-  xCount?: number,
-  xg1Ind?: number,
-  xg2Ind?: number,
-  xMainMin?: number,
-  xMainMax?: number,
+  xCount: number,
+  xg1Ind: number,
+  xg2Ind: number,
+  xMainMin: number,
+  xMainMax: number,
 
   zoomMode?: boolean,
-  speed?: number,
+  speed: number,
   deviceSpeed?: number,
-  dims?: {[type in 'composer' | 'graph' | 'axisYLeft' | 'axisYRight' | 'axisYLines' | 'fadeTop' | 'fadeBottom' | 'axisX' | 'dates' | 'mini' | 'handle' | 'tip']: TChartDimensions},
+  dims: {[type in 'composer' | 'graph' | 'axisYLeft' | 'axisYRight' | 'axisYLines' | 'fadeTop' | 'fadeBottom' | 'axisX' | 'dates' | 'mini' | 'handle' | 'tip']: TChartDimensions},
   // * where the range of dates stands as laid out: `DATES_SIDE`, mirrored on a right-to-left page
   datesSide?: TChartSettings['DATES_SIDE'],
   detailInd1?: number,
@@ -192,19 +227,18 @@ export type TChartState = TChartStateZoom & {
   zoomSpecialOrigin?: number,
   zoomModeSpecial?: boolean,
   zoomDir?: number,
-  zoomSaved?: TChartStateZoom,
+  zoomSaved?: TChartStateZoomRange,
   zoomMorph?: number,
-  id?: string,
 
   pieAngles?: TChartAngle[],
   barInd?: number,
   barO?: number
 } & {
-  [key in `${'o' | 'om' | 'pieInd' | 'f' | 'ox'}_${number | string}`]?: number
+  [key in `${'o' | 'om' | 'pieInd' | 'f' | 'ox'}_${number | string}`]: number
 } & {
-  [key in `${'e'}_${number | string}`]?: boolean
+  [key in `${'e'}_${number | string}`]: boolean
 } & {
-  [key in `${C}_${number}` | C | `${C}_${'hidd' | 'show'}`]?: number
+  [key in `${C}_${number}` | C | `${C}_${'hidd' | 'show'}`]: number
 };
 
 export type TChartAnimationProperty<S extends any = TChartState> = {
@@ -224,8 +258,9 @@ export type TChartAnimationItem = {
   lastStart: number,
   start: number,
   startDt: number,
-  endDt: number
-} & Pick<TChartAnimationProperty, 'cbEnd' | 'state' | 'end' | 'tween' | 'speed' | 'group'>;
+  endDt: number,
+  tween: 'exp' | 'linear' | 'easeInOutQuad'
+} & Pick<TChartAnimationProperty, 'cbEnd' | 'state' | 'end' | 'speed' | 'group'>;
 
 export type TChartConstructorOptions = {
   container: HTMLElement,
@@ -247,16 +282,17 @@ export type TChartConstructorOptions = {
   slave?: boolean
 };
 
+export type TChartZoomData = TChartConstructorOptions['data'] & {
+  details?: TChartZoomDetails
+};
+
 export type TChatOriginalData = {
   colors: Record<string, string>,
   columns: number[][],
   hidden: string[],
   names: Record<string, string>,
   strokeWidth?: number,
-  subchart?: {
-    show: boolean,
-    defaultZoom: [number, number]
-  },
+  subchart?: TChartSubchart,
   title: string,
   types: Record<string, string>,
   xRangeFormatter: string,
@@ -264,5 +300,5 @@ export type TChatOriginalData = {
   xTooltipFormatter: string,
   yTickFormatter: string,
   yTooltipFormatter: string,
-  y_scaled?: boolean,
+  y_scaled?: boolean
 };

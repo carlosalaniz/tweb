@@ -18,15 +18,15 @@ const BTN_MENU_OPEN_CLASS_NAME = 'has-open-btn-menu';
 type AdditionalMenuItem = {
   level: number,
   element: HTMLElement,
-  triggerElement: HTMLElement,
-  close: () => void,
-}
+  triggerElement?: HTMLElement,
+  close: () => void
+};
 
 class ContextMenuController extends OverlayClickHandler {
   protected additionalMenus: AdditionalMenuItem[] = [];
-  protected menuOpenTarget: HTMLElement;
-  protected focusTrap: FocusTrap;
-  protected focusedMenu: HTMLElement;
+  protected menuOpenTarget?: HTMLElement;
+  protected focusTrap?: FocusTrap;
+  protected focusedMenu?: HTMLElement;
   protected onEscape = (event: KeyboardEvent) => {
     if(this.focusedMenu && this.focusedMenu !== this.element) {
       cancelEvent(event);
@@ -136,7 +136,7 @@ class ContextMenuController extends OverlayClickHandler {
   }
 
   public isInMenuOpenedFrom(target: Node, opener: HTMLElement | ((openTarget: HTMLElement) => boolean)) {
-    if(!target || !this.isOpenedFrom(opener)) return false;
+    if(!target || !this.isOpenedFrom(opener) || !this.element) return false;
     return this.element.contains(target) ||
       (!!this.overlay?.isConnected && this.overlay === target) ||
       this.additionalMenus.some(({element}) => element.contains(target));
@@ -169,12 +169,17 @@ class ContextMenuController extends OverlayClickHandler {
   }
 
   private onMouseMove = (e: MouseEvent) => {
-    const allMenus = [
+    const element = this.element;
+    if(!element) {
+      return;
+    }
+
+    const allMenus: AdditionalMenuItem[] = [
       ...[...this.additionalMenus].reverse(),
       {
         triggerElement: undefined,
         level: 0,
-        element: this.element,
+        element,
         close: () => this.close()
       }
     ];
@@ -288,11 +293,11 @@ class ContextMenuController extends OverlayClickHandler {
 
     super.open(element);
 
-    this.element.classList.add('active', 'was-open');
+    element.classList.add('active', 'was-open');
     // * what the page shows while a menu is open (the columns' resize handles go) reads this, rather
     // * than an `html:has(.btn-menu.active)` the browser searched the document for on every restyle
-    this.element.ownerDocument.documentElement.classList.add(BTN_MENU_OPEN_CLASS_NAME);
-    this.menuOpenTarget = triggerElement ?? this.element.parentElement;
+    element.ownerDocument.documentElement.classList.add(BTN_MENU_OPEN_CLASS_NAME);
+    this.menuOpenTarget = triggerElement ?? element.parentElement ?? undefined;
     this.menuOpenTarget?.classList.add('menu-open');
 
     if(onClose) {

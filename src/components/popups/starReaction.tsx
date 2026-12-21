@@ -24,7 +24,7 @@ import {Sparkles} from '@components/sparkles';
 import ChatSendAs from '@components/chat/sendAs';
 import Icon from '@components/icon';
 import {useAppState} from '@stores/appState';
-import {SEND_PAID_REACTION_ANONYMOUS_PEER_ID} from '@appManagers/constants';
+import {NULL_PEER_ID, SEND_PAID_REACTION_ANONYMOUS_PEER_ID} from '@appManagers/constants';
 import type Chat from '@components/chat/chat';
 import {PENDING_PAID_REACTIONS} from '@components/chat/reactions';
 import findAndSplice from '@helpers/array/findAndSplice';
@@ -48,7 +48,7 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
 
   createPopup(() => {
     const [appState] = useAppState();
-    const maximumStars = appState.appConfig.stars_paid_reaction_amount_max;
+    const maximumStars = appState.appConfig.stars_paid_reaction_amount_max ?? 10000;
     const [starsSliderValue, setStarsSliderValue] = createSignal<number>(0.1);
     const topSenders = () => {
       return message.reactions?.top_reactors?.slice() ?? [];
@@ -110,8 +110,8 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
 
     if(myReactor) createEffect(on(sendAsPeerId, (sendAsPeerId$) => {
       managers.appReactionsManager.togglePaidReactionPrivacy(
-        message.peerId,
-        message.mid,
+        message.peerId ?? peerId,
+        message.mid ?? mid,
         sendAsPeerId$
       );
     }, {defer: true}));
@@ -120,7 +120,7 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
       const existing = topSenders().find((sender) => sender.pFlags.my);
       const sendAsPeerId$ = sendAsPeerId();
       const anonymous = sendAsPeerId$ === SEND_PAID_REACTION_ANONYMOUS_PEER_ID;
-      const peerId: Peer = anonymous ? undefined : (
+      const peerId: Peer | undefined = anonymous ? undefined : (
         sendAsPeerId$ === rootScope.myId ?
           {_: 'peerUser', user_id: rootScope.myId} :
           {_: 'peerChannel', channel_id: sendAsPeerId$}
@@ -140,7 +140,7 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
 
     const topSendersWithMe = createMemo(() => {
       const topSenders$ = topSenders();
-      findAndSplice(topSenders$, (sender) => sender.pFlags.my);
+      findAndSplice(topSenders$, (sender) => !!sender.pFlags.my);
       topSenders$.push(mySender());
       return topSenders$.sort((a, b) => b.count - a.count).slice(0, 3);
     });
@@ -153,7 +153,7 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
     );
 
     const renderSender = (sender: MessageReactor.messageReactor) => {
-      const senderPeerId = getPeerId(sender.peer_id);
+      const senderPeerId = sender.peer_id ? getPeerId(sender.peer_id) : NULL_PEER_ID;
       const anonymous = sender.pFlags.anonymous;
       let ret = (
         <div

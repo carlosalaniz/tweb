@@ -23,6 +23,7 @@ export default function RippleElement<T extends ValidComponent>(props: DynamicPr
   createRenderEffect(() => {
     if(!local.noRipple) {
       const ret = ripple(el, undefined, 'no');
+      if(!ret) return;
       setRippleElement(ret.element);
       onCleanup(() => {
         ret.dispose();

@@ -156,7 +156,7 @@ describe('group call video layout', () => {
     });
 
     it('follows a tile that grows taller without a jump', () => {
-      let previous: number;
+      let previous: number | undefined;
       for(let height = 150; height <= 260; height += 0.5) {
         const {height: boxHeight} = getVideoBox(16 / 9, 285, height, 0.2);
         if(previous !== undefined) {
@@ -323,7 +323,7 @@ describe('group call video send parameters', () => {
       expect(addSimulcast(sdp, layers)).toBe(true);
 
       const munged = sdp.toString();
-      const sources = simGroup(munged).value.split(' ');
+      const sources = simGroup(munged).value!.split(' ');
       expect(sources).toHaveLength(layers);
       expect(sources[0]).toBe('1111');
       const fids = parseSdp(munged).media[0].attributes.get('ssrc-group').get('FID').lines;

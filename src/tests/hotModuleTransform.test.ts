@@ -175,7 +175,7 @@ export type {Something} from './types';
 export const local = () => 1;
 if(import.meta.hot) import.meta.hot.accept();
 `);
-    const check = out.match(/__hotExports\(__hotUrl, \(\) => \(\{(.*)\}\)\);/)[1];
+    const check = out.match(/__hotExports\(__hotUrl, \(\) => \(\{(.*)\}\)\);/)![1];
     expect(check).toContain('"Gift": default2');
     expect(check).toContain('getGiftAssetName');
     expect(check).toContain('ton');
@@ -199,7 +199,7 @@ export class Topbar {
 `);
     const match = out.match(/__hotClasses\(__hotUrl, \{Topbar\}, \{\}, undefined, undefined, (\{.*?\}\}), \(\) => \(\{getDefaultOptions\}\)\);/);
     expect(match).not.toBeNull();
-    const methods = JSON.parse(match[1]);
+    const methods = JSON.parse(match![1]);
     expect(Object.keys(methods.Topbar)).toEqual(['createSubmenu']);
     expect(methods.Topbar.createSubmenu[1]).toEqual(['getDefaultOptions']);
   });
@@ -288,7 +288,7 @@ export class A {
 export const format = () => 1;
 if(import.meta.hot) import.meta.hot.accept();
 `);
-    const hashOf = (out: string) => JSON.parse(out.match(/__hotClasses\(__hotUrl, \{A\}, (\{[^}]*\})/)[1]);
+    const hashOf = (out: string) => JSON.parse(out.match(/__hotClasses\(__hotUrl, \{A\}, (\{[^}]*\})/)![1]);
     const base = version('1', '1');
     expect(base).toContain('__hotExports(__hotUrl, () => ({A, format}));');
     expect(hashOf(version('1', '2'))).toEqual(hashOf(base));
@@ -742,7 +742,7 @@ describe('the hot transform\'s source map', () => {
   it('maps what it moved along a line back to where it was', () => {
     const source = 'let count = 0;\nexport function next(callback: () => number) { return count + callback(); }\n';
     const served = compile(source);
-    const {code, map} = transformForHotWithMap(source, served, {lang: 'ts', id: '/src/next.ts'});
+    const {code, map} = transformForHotWithMap(source, served, {lang: 'ts', id: '/src/next.ts'})!;
     const at = (text: string) => {
       const lines = text.split('\n');
       const line = lines.findIndex((each) => each.includes('callback()'));
@@ -750,14 +750,14 @@ describe('the hot transform\'s source map', () => {
     };
     const [line, column] = at(code);
     expect(code.split('\n')[line]).toContain('__hotLet$count.v');
-    const entry = new SourceMap(JSON.parse(map.toString())).findEntry(line, column) as {originalLine: number, originalColumn: number};
+    const entry = new SourceMap(JSON.parse(map!.toString())).findEntry(line, column) as {originalLine: number, originalColumn: number};
     expect([entry.originalLine, entry.originalColumn]).toEqual(at(served));
   });
 
   it('lays no map over a module whose own code it moves nowhere', () => {
     const source = 'import {read} from \'./read\';\nexport function next() { return read(); }\n';
     const served = compile(source);
-    const {code, map} = transformForHotWithMap(source, served, {lang: 'ts', id: '/src/next.ts'});
+    const {code, map} = transformForHotWithMap(source, served, {lang: 'ts', id: '/src/next.ts'})!;
     expect(map).toBeNull();
     const before = served.trimEnd().split('\n'), after = code.split('\n');
     expect(after[0].startsWith(before[0])).toBe(true);
@@ -768,9 +768,9 @@ describe('the hot transform\'s source map', () => {
 
   it('starts a module that begins with code with the prelude, and maps that', () => {
     const source = 'const ready = true;\nexport function next() { return ready; }\n';
-    const {code, map} = transformForHotWithMap(source, compile(source), {lang: 'ts', id: '/src/next.ts'});
+    const {code, map} = transformForHotWithMap(source, compile(source), {lang: 'ts', id: '/src/next.ts'})!;
     expect(code.startsWith('import {keepValue as __hotKeep')).toBe(true);
-    const entry = new SourceMap(JSON.parse(map.toString())).findEntry(0, code.indexOf('const ready')) as {originalLine: number, originalColumn: number};
+    const entry = new SourceMap(JSON.parse(map!.toString())).findEntry(0, code.indexOf('const ready')) as {originalLine: number, originalColumn: number};
     expect([entry.originalLine, entry.originalColumn]).toEqual([0, 0]);
   });
 });

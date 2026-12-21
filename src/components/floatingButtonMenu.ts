@@ -42,7 +42,7 @@ export default function attachFloatingButtonMenu({
 
     const triggerBcr = element.getBoundingClientRect();
 
-    let menu: HTMLElement;
+    let menu: HTMLElement | undefined;
     try {
       menu = await createMenu();
     } catch{}

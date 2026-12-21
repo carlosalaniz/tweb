@@ -23,7 +23,7 @@ vi.mock('@lib/dictation/messageTranscription', () => ({
 vi.mock('@components/transcriptionPremium', () => ({showTranscriptionPremiumToast: vi.fn()}));
 // * the bubble making room for the text is the chat's: here it just changes, unless a test holds the changes as the
 // * chat queues them (`bubbleChanges.queue`)
-const bubbleChanges = vi.hoisted(() => ({queue: undefined as (() => void)[]}));
+const bubbleChanges = vi.hoisted(() => ({queue: undefined as (() => void)[] | undefined}));
 vi.mock('@components/chat/changeBubble', () => ({default: (_: HTMLElement, change: () => void) => {
   if(bubbleChanges.queue) bubbleChanges.queue.push(change);
   else change();
@@ -78,7 +78,7 @@ function mountRow(message: Message.message, options: {rowLater?: boolean, wrappe
     listenerSetter,
     middleware: middlewareHelper.get(),
     message,
-    getRow: () => builtRow
+    getRow: () => builtRow!
   });
   builtRow = row;
   const container = document.createElement('div');
@@ -89,7 +89,7 @@ function mountRow(message: Message.message, options: {rowLater?: boolean, wrappe
     listenerSetter.removeAll();
     middlewareHelper.destroy();
   });
-  const button = container.querySelector<HTMLElement>('.audio-to-text-button');
+  const button = container.querySelector<HTMLElement>('.audio-to-text-button')!;
   const text = () => wrapper.querySelector<HTMLElement>('.audio-transcribed-text');
   return {row, button, text, state: transcription.state, middlewareHelper};
 }
@@ -98,7 +98,7 @@ const sent = (message: Message.message) => rootScope.dispatchEventSingle('messag
   storageKey: `${PEER_ID}_history`,
   tempId: TEMP_MID,
   tempMessage: makeMessage(TEMP_MID, true),
-  mid: message.mid,
+  mid: message.mid!,
   message
 });
 
@@ -129,7 +129,7 @@ describe('pressed on a message of one\'s own still being sent', () => {
   test('the row\'s message swapped for the sent one before the row hears of the send: the sent one is transcribed', async() => {
     let rowElement: HTMLElement & {message?: Message.message};
     const swap = ({tempId, message}: {tempId: number, message: Message.message}) => {
-      if(rowElement?.message.mid === tempId) rowElement.message = message;
+      if(rowElement?.message?.mid === tempId) rowElement.message = message;
     };
     rootScope.addEventListener('message_sent', swap as any);
     try {
@@ -207,7 +207,7 @@ describe('the device could not', () => {
     await vi.waitFor(() => expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(1));
     failed('failed');
     expect(state.error).toBe(true);
-    expect(text().classList.contains('hide')).toBe(false);
+    expect(text()!.classList.contains('hide')).toBe(false);
     button.click();
     expect(state.error).toBe(false);
     expect(state.pending).toBe(true);
@@ -226,13 +226,13 @@ describe('the device could not', () => {
     expect(text()).not.toBeNull();
     await vi.waitFor(() => expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(2));
     expect(text()).not.toBeNull();
-    const queued = bubbleChanges.queue;
+    const queued = bubbleChanges.queue!;
     bubbleChanges.queue = undefined;
     queued.forEach((change) => change());
     expect(state.status).toBe('transcribed');
     expect(state.pending).toBe(true);
     expect(text()).not.toBeNull();
-    expect(text().classList.contains('hide')).toBe(false);
+    expect(text()!.classList.contains('hide')).toBe(false);
   });
 
   test('asked again where it now goes nowhere (Premium\'s now): the dots stop, nothing is busy', async() => {
@@ -263,7 +263,7 @@ describe('the device could not', () => {
     button.click();
     await vi.waitFor(() => expect(showTranscriptionPremiumToast).toHaveBeenCalled());
     await flush();
-    const queued = bubbleChanges.queue;
+    const queued = bubbleChanges.queue!;
     bubbleChanges.queue = undefined;
     queued.forEach((change) => change());
     expect(state.status).toBe('idle');
@@ -280,7 +280,7 @@ describe('the device could not', () => {
     button.click();
     await flush();
     expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(1);
-    expect(text().classList.contains('hide')).toBe(true);
+    expect(text()!.classList.contains('hide')).toBe(true);
     button.click();
     await flush();
     expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(1);
@@ -301,7 +301,7 @@ describe('the device could not', () => {
     button.click();
     await flush();
     expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(1);
-    expect(text().classList.contains('hide')).toBe(true);
+    expect(text()!.classList.contains('hide')).toBe(true);
   });
 });
 
@@ -340,8 +340,8 @@ describe('a transcription made on this device before', () => {
     await flush();
     expect(vi.mocked(getStoredLocalTranscription).mock.calls[0][0]).toMatchObject({peerId: PEER_ID, mid: SENT_MID});
     expect(state.status).toBe('transcribed');
-    expect(text().textContent).toBe('kept from before');
-    expect(text().classList.contains('hide')).toBe(false);
+    expect(text()!.textContent).toBe('kept from before');
+    expect(text()!.classList.contains('hide')).toBe(false);
     expect(transcribeMessageOnDevice).not.toHaveBeenCalled();
   });
 
@@ -350,7 +350,7 @@ describe('a transcription made on this device before', () => {
     const {text, state} = mountRow(makeMessage(SENT_MID), {rowLater: true});
     await flush();
     expect(state.status).toBe('transcribed');
-    expect(text().textContent).toBe('kept from before');
+    expect(text()!.textContent).toBe('kept from before');
   });
 
   test('made elsewhere after the row found none: a press shows it, nothing asked', async() => {
@@ -362,7 +362,7 @@ describe('a transcription made on this device before', () => {
     await flush();
     expect(getStoredLocalTranscription).toHaveBeenCalledTimes(2);
     expect(state.status).toBe('transcribed');
-    expect(text().textContent).toBe('made in another tab');
+    expect(text()!.textContent).toBe('made in another tab');
     expect(resolveTranscriptionRoute).not.toHaveBeenCalled();
     expect(transcribeMessageOnDevice).not.toHaveBeenCalled();
   });
@@ -377,7 +377,7 @@ describe('a transcription made on this device before', () => {
 });
 
 test('the route is the one once the list of models is known; Premium\'s offer where neither runs', async() => {
-  let settle: (route: 'premium') => void;
+  let settle!: (route: 'premium') => void;
   vi.mocked(resolveTranscriptionRoute).mockImplementation(() => new Promise((resolve) => settle = resolve));
   const {button, state} = mountRow(makeMessage(SENT_MID));
   await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -394,7 +394,7 @@ test('the route is the one once the list of models is known; Premium\'s offer wh
 });
 
 test('an answer come while the route was decided stays when the press goes nowhere', async() => {
-  let settle: (route: 'premium') => void;
+  let settle!: (route: 'premium') => void;
   vi.mocked(resolveTranscriptionRoute).mockImplementation(() => new Promise((resolve) => settle = resolve));
   const {button, state, text} = mountRow(makeMessage(SENT_MID));
   await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -410,7 +410,7 @@ test('an answer come while the route was decided stays when the press goes nowhe
 });
 
 test('the row went while the route was decided: no offer of Premium over what is shown now', async() => {
-  let settle: (route: 'premium') => void;
+  let settle!: (route: 'premium') => void;
   vi.mocked(resolveTranscriptionRoute).mockImplementation(() => new Promise((resolve) => settle = resolve));
   const {button, state, middlewareHelper} = mountRow(makeMessage(SENT_MID));
   await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -440,7 +440,7 @@ describe('a scheduled message on the server\'s route', () => {
   const historyAnswer = () => rootScope.dispatchEventSingle('message_transcribed', {peerId: PEER_ID, mid: SENT_MID, text: 'not this one', pending: false});
 
   test('settles from its own request\'s answer, never from the history\'s', async() => {
-    let answer: (result: {text: string}) => void;
+    let answer!: (result: {text: string}) => void;
     transcribeAudio.mockReturnValue(new Promise((resolve) => answer = resolve));
     const {button, state, text} = mountRow(makeScheduled());
     await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -452,11 +452,11 @@ describe('a scheduled message on the server\'s route', () => {
     await flush();
     expect(state.status).toBe('transcribed');
     expect(state.pending).toBe(false);
-    expect(text().textContent).toBe('scheduled words');
+    expect(text()!.textContent).toBe('scheduled words');
   });
 
   test('its final answer, come before the request\'s and kept for it, settles a row its pending answer showed with the dots', async() => {
-    let answer: (result: {text: string}) => void;
+    let answer!: (result: {text: string}) => void;
     transcribeAudio.mockReturnValue(new Promise((resolve) => answer = resolve));
     const {button, state, text} = mountRow(makeScheduled());
     await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -468,7 +468,7 @@ describe('a scheduled message on the server\'s route', () => {
     answer({text: 'scheduled words'});
     await flush();
     expect(state.pending).toBe(false);
-    expect(text().textContent).toBe('scheduled words');
+    expect(text()!.textContent).toBe('scheduled words');
   });
 
   test('a retry of the device\'s failure, answered before its dots come: the answer shows, the dots stop', async() => {
@@ -485,12 +485,12 @@ describe('a scheduled message on the server\'s route', () => {
     button.click();
     await vi.waitFor(() => expect(transcribeAudio).toHaveBeenCalledTimes(1));
     await flush();
-    const queued = bubbleChanges.queue;
+    const queued = bubbleChanges.queue!;
     bubbleChanges.queue = undefined;
     queued.forEach((change) => change());
     expect(state.pending).toBe(false);
     expect(state.error).toBe(false);
-    expect(text().textContent).toBe('scheduled words');
+    expect(text()!.textContent).toBe('scheduled words');
   });
 
   test('the voice missing (an empty answer) ends the loading as the error', async() => {
@@ -520,8 +520,8 @@ test('an on-device transcription called off after its words began: they go with 
   button.click();
   await vi.waitFor(() => expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(1));
   progress({text: 'the first words', pending: true});
-  expect(text().textContent).toContain('the first words');
-  expect(text().querySelector('.audio-transcribing-dots')).not.toBeNull();
+  expect(text()!.textContent).toContain('the first words');
+  expect(text()!.querySelector('.audio-transcribing-dots')).not.toBeNull();
 
   progress({text: '', cancelled: true});
   expect(state.status).toBe('idle');
@@ -532,7 +532,7 @@ test('an on-device transcription called off after its words began: they go with 
   await vi.waitFor(() => expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(2));
   progress({text: 'again', pending: true});
   expect(document.querySelectorAll('.audio-transcribed-text')).toHaveLength(1);
-  expect(text().textContent).toContain('again');
+  expect(text()!.textContent).toContain('again');
 });
 
 describe('where the shown transcript was made', () => {
@@ -545,7 +545,7 @@ describe('where the shown transcript was made', () => {
     await vi.waitFor(() => expect(transcribeMessageOnDevice).toHaveBeenCalledTimes(1));
     transcribed({source: {documentId: undefined, ephemeralId: undefined}});
     expect(isTranscriptOnDevice(document.body)).toBe(true);
-    expect(text().hasAttribute('data-transcribed-on-device')).toBe(true);
+    expect(text()!.hasAttribute('data-transcribed-on-device')).toBe(true);
   });
 
   test('the server\'s: no mark of the device', async() => {
@@ -558,7 +558,7 @@ describe('where the shown transcript was made', () => {
       button.click();
       await flush();
       transcribed({});
-      expect(text().textContent).toBe('words');
+      expect(text()!.textContent).toBe('words');
       expect(isTranscriptOnDevice(document.body)).toBe(false);
     } finally {
       rootScope.managers = previousManagers;
@@ -574,7 +574,7 @@ describe('where the shown transcript was made', () => {
     transcribed({text: 'the server\'s'});
     transcribed({text: ''});
     expect(state.error).toBe(false);
-    expect(text().textContent).toBe('on the device');
+    expect(text()!.textContent).toBe('on the device');
     expect(isTranscriptOnDevice(document.body)).toBe(true);
   });
 
@@ -583,7 +583,7 @@ describe('where the shown transcript was made', () => {
     const {text} = mountRow(makeMessage(SENT_MID));
     await flush();
     transcribed({text: ''});
-    expect(text().textContent).toBe('kept from before');
+    expect(text()!.textContent).toBe('kept from before');
   });
 
   test('the server\'s: one called off on the device leaves it as it is', async() => {
@@ -591,7 +591,7 @@ describe('where the shown transcript was made', () => {
     await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
     transcribed({text: 'the server\'s'});
     transcribed({text: '', cancelled: true, source: {documentId: undefined, ephemeralId: undefined}});
-    expect(text().textContent).toBe('the server\'s');
+    expect(text()!.textContent).toBe('the server\'s');
   });
 
   test('kept from this device: on the device', async() => {
@@ -604,7 +604,7 @@ describe('where the shown transcript was made', () => {
 
 describe('pressed while the one kept on this device is still being read', () => {
   test('the kept text shows: no way is chosen, nothing asked of the device or the server', async() => {
-    let read: (stored: {text: string}) => void;
+    let read!: (stored: {text: string}) => void;
     vi.mocked(getStoredLocalTranscription).mockReturnValue(new Promise((resolve) => read = resolve));
     const {button, state, text} = mountRow(makeMessage(SENT_MID));
     await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -614,7 +614,7 @@ describe('pressed while the one kept on this device is still being read', () => 
     read({text: 'kept from before'});
     await flush();
     expect(state.status).toBe('transcribed');
-    expect(text().textContent).toBe('kept from before');
+    expect(text()!.textContent).toBe('kept from before');
     expect(isTranscriptOnDevice(document.body)).toBe(true);
     expect(getStoredLocalTranscription).toHaveBeenCalledTimes(1);
     expect(resolveTranscriptionRoute).not.toHaveBeenCalled();
@@ -664,7 +664,7 @@ describe('a retry on the server\'s route whose request fails with no answer', ()
     button.click();
     await vi.waitFor(() => expect(transcribeAudio).toHaveBeenCalledTimes(1));
     await flush();
-    const queued = bubbleChanges.queue;
+    const queued = bubbleChanges.queue!;
     bubbleChanges.queue = undefined;
     queued.forEach((change) => change());
     expect(state.pending).toBe(false);
@@ -683,7 +683,7 @@ describe('a retry on the server\'s route whose request fails with no answer', ()
 
   test('the manager\'s empty final answer (the error) still queued in the chat when the request fails: the error stands', async() => {
     vi.mocked(resolveTranscriptionRoute).mockResolvedValue('cloud');
-    let fail: (error: Error) => void;
+    let fail!: (error: Error) => void;
     transcribeAudio.mockReturnValue(new Promise((_, reject) => fail = reject));
     const {button, state} = mountRow(makeMessage(SENT_MID));
     await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -693,7 +693,7 @@ describe('a retry on the server\'s route whose request fails with no answer', ()
     rootScope.dispatchEventSingle('message_transcribed', {peerId: PEER_ID, mid: SENT_MID, text: '', pending: false});
     fail(new Error('TRANSCRIPTION_FAILED'));
     await flush();
-    const queued = bubbleChanges.queue;
+    const queued = bubbleChanges.queue!;
     bubbleChanges.queue = undefined;
     queued.forEach((change) => change());
     expect(state.status).toBe('transcribed');
@@ -702,7 +702,7 @@ describe('a retry on the server\'s route whose request fails with no answer', ()
 
   test('an answer come before the failure stays', async() => {
     vi.mocked(resolveTranscriptionRoute).mockResolvedValue('cloud');
-    let fail: (error: Error) => void;
+    let fail!: (error: Error) => void;
     transcribeAudio.mockReturnValue(new Promise((_, reject) => fail = reject));
     const {button, state, text} = mountRow(makeMessage(SENT_MID));
     await vi.waitFor(() => expect(getStoredLocalTranscription).toHaveBeenCalled());
@@ -712,6 +712,6 @@ describe('a retry on the server\'s route whose request fails with no answer', ()
     fail(new Error('late'));
     await flush();
     expect(state.status).toBe('transcribed');
-    expect(text().textContent).toBe('words');
+    expect(text()!.textContent).toBe('words');
   });
 });

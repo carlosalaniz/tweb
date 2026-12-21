@@ -26,7 +26,7 @@ export default Extension.create({
         if(!transactions.some(isHistoryTransaction)) return;
         const settled = settledActionsKey.getState(state);
         if(!settled?.size) return;
-        let transaction: Transaction;
+        let transaction: Transaction | undefined;
         state.doc.descendants((node, position) => {
           if(node.type.name !== 'richMedia' || !node.attrs.uploadAction || !settled.has(node.attrs.uploadId)) return;
           transaction ||= state.tr;

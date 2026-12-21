@@ -1,7 +1,6 @@
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import {formatPhoneNumber} from '@helpers/formatPhoneNumber';
 import {IS_APPLE, IS_ANDROID, IS_APPLE_MOBILE} from '@environment/userAgent';
-import {HelpCountry, HelpCountryCode} from '@layer';
 import InputField, {InputFieldOptions} from '@components/inputField';
 
 // Longest number accepted, in digits (tdesktop: kMaxPhoneCodeLength + kMaxPhoneTailLength); only cuts off junk input.
@@ -9,11 +8,11 @@ const MAX_DIGITS = 4 + 32;
 
 export default class TelInputField extends InputField {
   private pasted = false;
-  private pastedValue: string;
+  private pastedValue: string | undefined;
   public lastValue = '';
 
   constructor(options: InputFieldOptions & {
-    onInput?: (formatted: ReturnType<typeof formatPhoneNumber>) => void
+    onInput?: (formatted: ReturnType<typeof formatPhoneNumber> | undefined) => void
   } = {}) {
     super({
       label: 'Contacts.PhoneNumber.Placeholder',
@@ -34,14 +33,16 @@ export default class TelInputField extends InputField {
 
       const pixelRatio = window.devicePixelRatio;
       if(pixelRatio > 1) {
-        let letterSpacing: number;
+        let letterSpacing: number | undefined;
         if(IS_APPLE) {
           letterSpacing = pixelRatio * -.16;
         } else if(IS_ANDROID) {
           letterSpacing = 0;
         }
 
-        telEl.style.setProperty('--letter-spacing', letterSpacing + 'px');
+        if(letterSpacing !== undefined) {
+          telEl.style.setProperty('--letter-spacing', letterSpacing + 'px');
+        }
       }
 
       const originalFunc = this.setValueSilently.bind(this);
@@ -74,22 +75,20 @@ export default class TelInputField extends InputField {
 
       this.setLabel();
 
-      let formattedPhoneNumber: ReturnType<typeof formatPhoneNumber>;
-      let formatted: string, country: HelpCountry, countryCode: HelpCountryCode, leftPattern = '';
+      let formattedPhoneNumber: ReturnType<typeof formatPhoneNumber> | undefined;
+      let leftPattern = '';
       if(this.value.replace(/\++/, '+') === '+') {
         this.setValueSilently('+');
       } else {
         formattedPhoneNumber = formatPhoneNumber(this.value);
-        formatted = formattedPhoneNumber.formatted;
-        country = formattedPhoneNumber.country;
+        const {formatted} = formattedPhoneNumber;
         leftPattern = formattedPhoneNumber.leftPattern;
-        countryCode = formattedPhoneNumber.code;
         this.setValueSilently(this.lastValue = formatted ? '+' + formatted : '');
       }
 
       telEl.dataset.leftPattern = leftPattern;
 
-      options.onInput && options.onInput(formattedPhoneNumber);
+      options.onInput?.(formattedPhoneNumber);
     });
 
     telEl.addEventListener('paste', (e) => {
@@ -97,7 +96,7 @@ export default class TelInputField extends InputField {
 
       const clipboard = e.clipboardData?.getData('text/plain');
       const pastedDigits = clipboard?.replace(/\D/g, '');
-      if(!pastedDigits) {
+      if(!clipboard || !pastedDigits) {
         return;
       }
 

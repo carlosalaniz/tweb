@@ -49,7 +49,7 @@ const GIFT_TRAITS: [LangPackKey, GiftTrait][] = [
   ['StarGiftBackdrop', 'backdrop']
 ];
 
-function giftTable(item: WalletNftItem, gift: () => MyStarGift): TableRow[] {
+function giftTable(item: WalletNftItem, gift: () => MyStarGift | undefined): TableRow[] {
   const attribute = (trait: GiftTrait) => {
     const attributes = gift()?.collectibleAttributes;
     return trait === 'model' ? attributes?.model : trait === 'backdrop' ? attributes?.backdrop : attributes?.pattern;
@@ -89,7 +89,7 @@ export default function WalletCollectibleScreen(props: {params: {item: WalletNft
   const [gift, setGift] = createSignal<MyStarGift>();
   if(fragmentUrl && nftClass.kind === 'gift') {
     rootScope.managers.appGiftsManager.getGiftBySlug(nftClass.key).then((gift) => {
-      if(isWalletNftGift(gift?.raw, item.address)) setGift(gift);
+      if(gift && isWalletNftGift(gift.raw, item.address)) setGift(gift);
       else setForeignGift(true);
     }, noop);
   }
@@ -131,10 +131,12 @@ export default function WalletCollectibleScreen(props: {params: {item: WalletNft
 
         <Section>
           <Show when={item.collection_address}>
-            <Row clickable={() => copyWalletAddress(item.collection_address)}>
-              <Row.Title><span class={detailsStyles.address} dir="ltr">{groupAddress(item.collection_address, 6).join('\n')}</span></Row.Title>
-              <Row.Subtitle>{i18n('Wallet.Collectible.Collection')}</Row.Subtitle>
-            </Row>
+            {(collectionAddress) => (
+              <Row clickable={() => copyWalletAddress(collectionAddress())}>
+                <Row.Title><span class={detailsStyles.address} dir="ltr">{groupAddress(collectionAddress(), 6).join('\n')}</span></Row.Title>
+                <Row.Subtitle>{i18n('Wallet.Collectible.Collection')}</Row.Subtitle>
+              </Row>
+            )}
           </Show>
           <Row clickable={() => copyWalletAddress(item.address)}>
             <Row.Title><span class={detailsStyles.address} dir="ltr">{groupAddress(item.address, 6).join('\n')}</span></Row.Title>
@@ -156,13 +158,15 @@ export default function WalletCollectibleScreen(props: {params: {item: WalletNft
             />
           </Show>
           <Show when={sellUrl()}>
-            <PopupElement.FooterButton
-              langKey="WalletSell"
-              callback={() => {
-                safeWindowOpen(sellUrl());
-                return false;
-              }}
-            />
+            {(url) => (
+              <PopupElement.FooterButton
+                langKey="WalletSell"
+                callback={() => {
+                  safeWindowOpen(url());
+                  return false;
+                }}
+              />
+            )}
           </Show>
         </PopupElement.Footer>
       </Show>

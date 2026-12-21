@@ -143,7 +143,7 @@ describe('an inline result picked while dictating', () => {
     (helper as any).onSelect(target);
     expect(sendInlineResult).toHaveBeenCalledWith(10, '7', expect.anything(), expect.objectContaining({clearDraft: true}));
     expect(input.onMessageSent).toHaveBeenCalledWith(true, true, false, turn, false);
-    expect(input.isDictationNewerThan(input.onMessageSent.mock.lastCall[3])).toBe(false);
+    expect(input.isDictationNewerThan(input.onMessageSent.mock.lastCall![3])).toBe(false);
     expect(input.expectOwnDraftClears).toHaveBeenCalledOnce();
     document.body.replaceChildren();
   });

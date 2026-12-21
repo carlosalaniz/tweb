@@ -150,38 +150,38 @@ function hasBackground(color: string) {
   return color !== 'transparent' && !/,\s*0\)$/.test(color);
 }
 
-function getGlyphs(root: Element, skip?: string): Glyphs {
+function getGlyphs(root: Element | null | undefined, skip?: string): Glyphs | undefined {
   if(!root) {
     return;
   }
 
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (node) => {
-      return !node.textContent.trim() || (skip && node.parentElement?.closest(skip)) ?
+      return !node.textContent?.trim() || (skip && node.parentElement?.closest(skip)) ?
         NodeFilter.FILTER_SKIP :
         NodeFilter.FILTER_ACCEPT;
     }
   });
 
-  let first: Text, last: Text, text = '';
-  for(let node = walker.nextNode() as Text; node; node = walker.nextNode() as Text) {
+  let first: Text | undefined, last: Text | undefined, text = '';
+  for(let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
     first ??= node;
     last = node;
-    text += node.textContent;
+    text += node.textContent ?? '';
   }
 
-  if(!first) {
+  if(!first || !last || !first.parentElement) {
     return;
   }
 
   const range = document.createRange();
-  const firstText = first.textContent;
+  const firstText = first.textContent ?? '';
   const start = firstText.search(/\S/);
   range.setStart(first, start);
-  range.setEnd(first, start + (firstText.codePointAt(start) > 0xFFFF ? 2 : 1));
+  range.setEnd(first, start + ((firstText.codePointAt(start) ?? 0) > 0xFFFF ? 2 : 1));
   const firstRect = range.getBoundingClientRect();
 
-  const lastText = last.textContent;
+  const lastText = last.textContent ?? '';
   const end = lastText.trimEnd().length;
   const lowSurrogate = end > 1 && /[\uDC00-\uDFFF]/.test(lastText[end - 1]);
   range.setStart(last, end - (lowSurrogate ? 2 : 1));
@@ -196,7 +196,7 @@ function getGlyphs(root: Element, skip?: string): Glyphs {
   };
 }
 
-type FieldEmoji = {docId: string, picture: HTMLCanvasElement, box: Box};
+type FieldEmoji = {docId: string | undefined, picture: HTMLCanvasElement, box: Box};
 
 // The field holds transparent emoji placeholders and paints their pixels on a sibling canvas a DOM copy misses.
 export function getFieldEmoji(input: HTMLElement): FieldEmoji[] {
@@ -219,15 +219,17 @@ export function getFieldEmoji(input: HTMLElement): FieldEmoji[] {
     picture.height = Math.max(1, Math.round(boxHeight(box) * scaleY));
     const context = picture.getContext('2d');
     // An emoji can straddle two canvas bands, so composite both slices.
-    sources.forEach((source, index) => {
-      const sourceRect = sourceRects[index];
-      if(box.top >= sourceRect.bottom || box.bottom <= sourceRect.top) return;
-      context.drawImage(
-        source,
-        (box.left - sourceRect.left) * scaleX, (box.top - sourceRect.top) * scaleY, picture.width, picture.height,
-        0, 0, picture.width, picture.height
-      );
-    });
+    if(context) {
+      sources.forEach((source, index) => {
+        const sourceRect = sourceRects[index];
+        if(box.top >= sourceRect.bottom || box.bottom <= sourceRect.top) return;
+        context.drawImage(
+          source,
+          (box.left - sourceRect.left) * scaleX, (box.top - sourceRect.top) * scaleY, picture.width, picture.height,
+          0, 0, picture.width, picture.height
+        );
+      });
+    }
     return {docId: placeholder.dataset.docId, picture, box};
   });
 }
@@ -236,7 +238,7 @@ function putEmoji(copy: HTMLElement, picture: HTMLCanvasElement, box: Box, from:
   const element = document.createElement('canvas');
   element.width = picture.width;
   element.height = picture.height;
-  element.getContext('2d').drawImage(picture, 0, 0);
+  element.getContext('2d')?.drawImage(picture, 0, 0);
   element.style.cssText = `position: absolute; left: ${box.left - from.x}px; top: ${box.top - from.y}px; ` +
     `width: ${boxWidth(box)}px; height: ${boxHeight(box)}px`;
   copy.append(element);
@@ -256,7 +258,7 @@ function snapshotMedia(container: HTMLElement) {
 
   const moment: Moment = {};
   const player = media instanceof HTMLCanvasElement ?
-    lottieLoader.getAnimation(container) || lottieLoader.getAnimation(media.parentElement) :
+    lottieLoader.getAnimation(container) || (media.parentElement ? lottieLoader.getAnimation(media.parentElement) : undefined) :
     undefined;
   if(player) {
     moment.frame = player.curFrame;
@@ -264,7 +266,7 @@ function snapshotMedia(container: HTMLElement) {
     moment.time = media.currentTime;
   }
 
-  let canvas: HTMLCanvasElement;
+  let canvas: HTMLCanvasElement | undefined;
   if(media instanceof HTMLCanvasElement && media.dataset.offscreen) {
     if(!player?.offscreen) {
       return;
@@ -413,7 +415,7 @@ function borrow(element: HTMLElement, into: HTMLElement, bubble: HTMLElement, si
       observer.disconnect();
       element.removeEventListener('play', stop, true);
       element.classList.remove(styles.borrowed);
-      let presented: Promise<void>;
+      let presented: Promise<void> | undefined;
       if(placeholder.parentElement) {
         if(!moveTo(placeholder.parentElement, element, placeholder)) {
           presented = getPlayer(element)?.ensurePresented();
@@ -445,7 +447,7 @@ function getAround(part: HTMLElement, root: HTMLElement) {
 
 function getPlayer(element: HTMLElement) {
   const canvas = element.querySelector('canvas');
-  return lottieLoader.getAnimation(element) || (canvas && lottieLoader.getAnimation(canvas.parentElement));
+  return lottieLoader.getAnimation(element) || (canvas?.parentElement ? lottieLoader.getAnimation(canvas.parentElement) : undefined);
 }
 
 function showFrame(player: LottiePlayer, frame: number) {
@@ -483,17 +485,18 @@ function showTime(video: HTMLVideoElement, time: number) {
 }
 
 function showMoment(element: HTMLElement, moment: Moment): Promise<unknown> {
-  let observer: MutationObserver;
+  let observer: MutationObserver | undefined;
   const shown = new Promise<void>((resolve) => {
     const show = () => {
-      const player = moment.frame !== undefined && getPlayer(element);
-      const video = moment.time !== undefined && element.querySelector('video');
-      if(!player && !video && (moment.frame !== undefined || moment.time !== undefined)) {
+      const {frame, time} = moment;
+      const player = frame !== undefined ? getPlayer(element) : undefined;
+      const video = time !== undefined ? element.querySelector('video') : undefined;
+      if(!player && !video && (frame !== undefined || time !== undefined)) {
         return false;
       }
 
       observer?.disconnect();
-      (player ? showFrame(player, moment.frame) : video ? showTime(video, moment.time) : Promise.resolve()).then(resolve);
+      (player && frame !== undefined ? showFrame(player, frame) : video && time !== undefined ? showTime(video, time) : Promise.resolve()).then(resolve);
       return true;
     };
 
@@ -525,8 +528,8 @@ export abstract class SendFlight {
   private lateAnimations: Animation[] = [];
   protected landingReady = true;
   public message: Message.message;
-  public claimedMid: number;
-  public startFrame: number;
+  public claimedMid: number | undefined;
+  public startFrame: number | undefined;
   private own: {picture: HTMLElement, bubble: HTMLElement};
   private borrowed: ReturnType<typeof borrow>;
   protected base: Box;
@@ -542,7 +545,7 @@ export abstract class SendFlight {
   // Keep the origin from when the copy was placed and convert later measurements back to it if the overlay moves.
   protected origin: Point;
   public landed = deferredPromise<void>();
-  private arrivedAt: number;
+  private arrivedAt: number | undefined;
   private holdTimeout: number;
   private settleTimeout: number;
   private observer: ResizeObserver;
@@ -718,7 +721,7 @@ export abstract class SendFlight {
     return () => {
       if(withList) {
         const movement = this.listMovement;
-        const progress = movement?.animation.effect.getComputedTiming().progress || 0;
+        const progress = movement?.animation.effect?.getComputedTiming().progress || 0;
         const from = movement ? {
           x: lerp(movement.from.x, movement.to.x, progress),
           y: lerp(movement.from.y, movement.to.y, progress)
@@ -873,10 +876,18 @@ export abstract class SendFlight {
   protected abstract getTracks(): Track[];
 }
 
+type BubbleParts = ShapeParts & {
+  clipStart: Axes,
+  clipEnd: Axes,
+  bubble: Axes,
+  field: Axes,
+  panelReply?: Axes
+};
+
 class TextFlight extends SendFlight {
   private field: Box;
   private fieldText: Box;
-  private fieldGlyphs: Glyphs;
+  private fieldGlyphs: Glyphs | undefined;
   private fieldCopy: HTMLElement;
   private fieldEmoji: FieldEmoji[];
   private fieldClipped: boolean;
@@ -885,33 +896,26 @@ class TextFlight extends SendFlight {
   private contentFrom: Point;
   private keepFieldText: boolean;
   private background: BubbleBackground;
-  private gradient: OutgoingMessageGradientPlace;
+  private gradient: OutgoingMessageGradientPlace | undefined;
   private fill: HTMLElement;
   private shapeObserver: MutationObserver;
-  private tail: HTMLElement;
-  private tailOffset: TailOffset;
+  private tail: HTMLElement | undefined;
+  private tailOffset: TailOffset | undefined;
   private bubbleCopy: HTMLElement;
   private clipSize: Point;
-  private status: HTMLElement;
+  private status: HTMLElement | null | undefined;
   private statusAtEnd: boolean;
   private messageStatus: HTMLElement;
   private statusObserver: MutationObserver;
   private panelReply: HTMLElement;
   private panelReplyFrom: Box;
   private panelTitleOffset: Point;
-  private bubbleReply: HTMLElement;
+  private bubbleReply: HTMLElement | null | undefined;
   private bubbleReplyOffset: Point;
   private bubbleTitleOffset: Point;
   private emoji: HTMLElement;
   private emojiFrom: Box;
-  private parts: Partial<ShapeParts & {
-    clipStart: Axes,
-    clipEnd: Axes,
-    bubble: Axes,
-    field: Axes,
-    panelReply: Axes,
-    emoji: HTMLElement
-  }>;
+  private parts: BubbleParts;
 
   constructor(flights: SendFlights, options: {field: HTMLElement, input: HTMLElement, reply?: HTMLElement}) {
     super(flights, (message) => {
@@ -954,7 +958,7 @@ class TextFlight extends SendFlight {
     this.root.append(fieldCopy);
 
     const panelReply = options.reply?.querySelector<HTMLElement>('.reply');
-    if(isVisible(panelReply)) {
+    if(panelReply && isVisible(panelReply)) {
       this.panelReplyFrom = toBox(panelReply.getBoundingClientRect());
       this.panelTitleOffset = getTitleOffset(panelReply);
       const replyCopy = this.panelReply = copyElement(panelReply);
@@ -979,10 +983,12 @@ class TextFlight extends SendFlight {
     // Align the copied glyphs after the browser lays them out so the send keypress avoids a synchronous layout.
     const observer = new ResizeObserver(() => {
       observer.disconnect();
-      const copied = !this.done && !this.launched && glyphs && getGlyphs(copy);
-      if(copied) {
-        copy.style.left = `${glyphs.first.left - copied.first.left}px`;
-        copy.style.top = `${parseFloat(copy.style.top) + glyphs.first.top - copied.first.top}px`;
+      if(!this.done && !this.launched && glyphs) {
+        const copied = getGlyphs(copy);
+        if(copied) {
+          copy.style.left = `${glyphs.first.left - copied.first.left}px`;
+          copy.style.top = `${parseFloat(copy.style.top) + glyphs.first.top - copied.first.top}px`;
+        }
       }
     });
     observer.observe(copy);
@@ -990,11 +996,11 @@ class TextFlight extends SendFlight {
 
   protected prepare(bubble: HTMLElement) {
     const content = bubble.querySelector<HTMLElement>('.bubble-content');
-    const wrapper = bubble.querySelector<HTMLElement>('.bubble-content-wrapper') || content;
     if(!content) {
       return;
     }
 
+    const wrapper = bubble.querySelector<HTMLElement>('.bubble-content-wrapper') || content;
     const contentStyle = getComputedStyle(content);
     const contentRect = content.getBoundingClientRect();
     const background = getBubbleBackground(content, contentStyle, contentRect);
@@ -1011,7 +1017,7 @@ class TextFlight extends SendFlight {
     const textRoot = bubble.querySelector('[data-message-text-source]') || bubble.querySelector('.message');
     const bubbleGlyphs = getGlyphs(textRoot, '.time, .reply, .webpage, .name');
     const fieldGlyphs = this.fieldGlyphs;
-    if(bubbleGlyphs && fieldGlyphs) {
+    if(textRoot && bubbleGlyphs && fieldGlyphs) {
       this.contentFrom = {
         x: fieldGlyphs.first.left - (bubbleGlyphs.first.left - contentRect.left),
         y: fieldGlyphs.first.top - (bubbleGlyphs.first.top - contentRect.top)
@@ -1047,19 +1053,22 @@ class TextFlight extends SendFlight {
     bubbleCopy.style.width = `${bubbleRect.width}px`;
     const container = this.flights.host.container();
     keepContext(bubble, bubbleCopy, container);
-    bubbleCopy.querySelector('.bubble-content').classList.add(styles.bubbleContent);
+    bubbleCopy.querySelector('.bubble-content')?.classList.add(styles.bubbleContent);
     if(this.keepFieldText) {
-      bubbleCopy.querySelector<HTMLElement>('[data-message-text-source]').style.visibility = 'hidden';
+      const copiedTextRoot = bubbleCopy.querySelector<HTMLElement>('[data-message-text-source]');
+      if(copiedTextRoot) copiedTextRoot.style.visibility = 'hidden';
     } else if(textRoot && this.fieldEmoji.length && bubble.querySelector('custom-emoji-renderer-element > canvas[data-offscreen]')) {
       const pictures = new Map<string, HTMLCanvasElement[]>();
       this.fieldEmoji.forEach(({docId, picture}) => {
+        if(!docId) return;
         let queue = pictures.get(docId);
         if(!queue) pictures.set(docId, queue = []);
         queue.push(picture);
       });
       const bubbleFrom = {x: bubbleRect.left, y: bubbleRect.top};
       textRoot.querySelectorAll<HTMLElement>('custom-emoji-element').forEach((element) => {
-        const picture = pictures.get(element.dataset.docId)?.shift();
+        const docId = element.dataset.docId;
+        const picture = docId ? pictures.get(docId)?.shift() : undefined;
         if(picture) {
           putEmoji(bubbleCopy, picture, toBox(element.getBoundingClientRect()), bubbleFrom);
         }
@@ -1067,7 +1076,7 @@ class TextFlight extends SendFlight {
     }
 
     const time = content.querySelector<HTMLElement>('.time-inner');
-    if(isVisible(time)) {
+    if(time && isVisible(time)) {
       const timeRect = time.getBoundingClientRect();
       this.status = bubbleCopy.querySelector<HTMLElement>('.time-inner');
       this.statusAtEnd = timeRect.left + timeRect.width / 2 > contentRect.left + contentRect.width / 2;
@@ -1075,7 +1084,7 @@ class TextFlight extends SendFlight {
     }
 
     const reply = this.panelReply && content.querySelector('.reply');
-    if(isVisible(reply)) {
+    if(reply && isVisible(reply)) {
       const replyRect = reply.getBoundingClientRect();
       this.bubbleReply = bubbleCopy.querySelector<HTMLElement>('.reply');
       this.bubbleReplyOffset = {x: replyRect.left - contentRect.left, y: replyRect.top - contentRect.top};
@@ -1127,7 +1136,6 @@ class TextFlight extends SendFlight {
       this.fieldCopy.style.transformOrigin = `${middle.x}px ${middle.y}px`;
       this.root.append(wrapper, fieldWrapper);
       this.takeOwn(this.emoji);
-      this.parts = {emoji: this.emoji};
       return;
     }
 
@@ -1143,13 +1151,16 @@ class TextFlight extends SendFlight {
       return createAxes(clip);
     });
     const bubble = createAxes(this.bubbleCopy);
-    let panelReply: Axes;
+    let panelReply: Axes | undefined;
     if(this.panelReply) {
       this.panelReply.style.transform = '';
       panelReply = createAxes(this.panelReply);
     }
 
-    clipEnd.part.append(...[bubble.across, field.across, panelReply?.across].filter(Boolean));
+    clipEnd.part.append(bubble.across, field.across);
+    if(panelReply) {
+      clipEnd.part.append(panelReply.across);
+    }
     clipStart.part.append(clipEnd.across);
     this.root.append(background, clipStart.across);
     this.parts = {background, bands, corners, tail, clipStart, clipEnd, bubble, field, panelReply};
@@ -1174,8 +1185,12 @@ class TextFlight extends SendFlight {
   }
 
   private paintGradient(end: Box) {
+    if(!this.gradient) {
+      return;
+    }
+
     const {origin} = this;
-    paintShapeGradient(this.parts as ShapeParts, this.gradient, this.getPlaces(true), {
+    paintShapeGradient(this.parts, this.gradient, this.getPlaces(true), {
       x: origin.x + end.left - this.end.left,
       y: origin.y + end.top - this.end.top
     });
@@ -1189,7 +1204,11 @@ class TextFlight extends SendFlight {
   // * starts with the scroll the copy flies with, while its background is still coming in (`BACKGROUND_IN`): changed at
   // * once, the colour is not seen changing, and nothing of the copy is restyled on every frame for it
   public followGradient() {
-    const gradient = this.gradient && readOutgoingMessageGradient(this.target);
+    if(!this.gradient) {
+      return;
+    }
+
+    const gradient = readOutgoingMessageGradient(this.target);
     if(!gradient || gradient.picture === this.gradient.picture) {
       return;
     }
@@ -1212,7 +1231,8 @@ class TextFlight extends SendFlight {
       if(this.gradient) {
         this.paintGradient(this.getLanding());
       }
-      this.parts.tail?.across.classList.toggle(styles.hidden, !isVisible(content.querySelector('.bubble-tail')));
+      const bubbleTail = content.querySelector('.bubble-tail');
+      this.parts.tail?.across.classList.toggle(styles.hidden, !(bubbleTail && isVisible(bubbleTail)));
       this.animate();
     });
     this.shapeObserver.observe(bubble, {attributes: true, attributeFilter: ['class'], attributeOldValue: true});
@@ -1322,7 +1342,7 @@ class TextFlight extends SendFlight {
       );
     }
 
-    if(from.bubbleReply) {
+    if(this.bubbleReply && from.bubbleReply) {
       tracks.push(
         ...shift(this.bubbleReply, from.bubbleReply, to.bubbleReply),
         fade(this.bubbleReply, [0, 0], [1, REPLY_IN], [1, DURATION])
@@ -1333,17 +1353,17 @@ class TextFlight extends SendFlight {
   }
 
   private getEmojiTracks() {
-    const emoji = this.parts.emoji;
+    const emoji = this.emoji;
     const from = this.getSource(this.emojiFrom), to = this.end;
     const fieldAcross = (box: Box) => {
       return `translateX(${centerX(box) - centerX(this.emojiFrom)}px) scale(${boxWidth(box) / boxWidth(this.emojiFrom)})`;
     };
     const fieldUp = (box: Box) => `translateY(${centerY(box) - centerY(this.emojiFrom)}px)`;
     return [
-      ...grow(emoji.parentElement, emoji, this.base, from, to),
+      ...grow(emoji.parentElement!, emoji, this.base, from, to),
       fade(emoji, [0, 0], [1, BACKGROUND_IN], [1, DURATION]),
       across(this.fieldCopy, fieldAcross(from), fieldAcross(to)),
-      up(this.fieldCopy.parentElement, fieldUp(from), fieldUp(to)),
+      up(this.fieldCopy.parentElement!, fieldUp(from), fieldUp(to)),
       fade(this.fieldCopy, [1, 0], [0, EMOJI_TEXT_OUT], [0, DURATION]),
       ...(this.panelReply ? [fade(this.panelReply, [1, 0], [0, REPLY_OUT], [0, DURATION])] : [])
     ];
@@ -1360,7 +1380,7 @@ class BoxFlight extends SendFlight {
     from: Box,
     layers: Layer[],
     round?: boolean,
-    findTarget: (bubble: HTMLElement) => FlightTarget,
+    findTarget: (bubble: HTMLElement) => FlightTarget | null | undefined,
     moment?: Moment,
     sourceHidden?: HTMLElement[],
     overPanel?: boolean
@@ -1382,7 +1402,7 @@ class BoxFlight extends SendFlight {
 
   protected prepare(bubble: HTMLElement) {
     const found = this.options.findTarget(bubble);
-    if(!isVisible(found?.target)) {
+    if(!found?.target || !isVisible(found.target)) {
       return;
     }
 
@@ -1421,7 +1441,7 @@ class BoxFlight extends SendFlight {
     this.root.append(wrapper);
 
     const own = this.takeOwn(box);
-    if(own) {
+    if(own && this.options.moment) {
       this.landingReady = false;
       showMoment(own, this.options.moment).then(() => Promise.all(this.options.layers.map(({element}) => {
         return element.animate([{opacity: 1}, {opacity: 0}], {duration: SNAPSHOT_OUT, fill: 'forwards'}).finished;
@@ -1432,7 +1452,7 @@ class BoxFlight extends SendFlight {
   }
 
   protected getTracks() {
-    return grow(this.box.parentElement, this.box, this.base, this.getSource(this.options.from), this.end);
+    return grow(this.box.parentElement!, this.box, this.base, this.getSource(this.options.from), this.end);
   }
 
   protected cover() {
@@ -1442,7 +1462,7 @@ class BoxFlight extends SendFlight {
   }
 }
 
-const findMediaTarget = (selector: string) => (bubble: HTMLElement): FlightTarget => {
+const findMediaTarget = (selector: string) => (bubble: HTMLElement): FlightTarget | null => {
   const target = bubble.querySelector<HTMLElement>(selector);
   const wrapper = bubble.querySelector<HTMLElement>('.bubble-content-wrapper');
   return target && {
@@ -1511,7 +1531,7 @@ export default class SendFlights {
       return;
     }
 
-    let flight: SendFlight;
+    let flight: SendFlight | undefined;
     try {
       flight = build() || undefined;
       flight?.hold();
@@ -1537,8 +1557,9 @@ export default class SendFlights {
   }
 
   // Keep matching the original temporary id after rekeying because a bubble still being drawn can use it.
-  private isOf(flight: SendFlight, mid: number, peerId?: PeerId) {
-    return !!flight.message &&
+  private isOf(flight: SendFlight, mid: number | undefined, peerId?: PeerId) {
+    return mid !== undefined &&
+      !!flight.message &&
       (flight.message.mid === mid || flight.claimedMid === mid) &&
       (peerId === undefined || flight.message.peerId === peerId);
   }
@@ -1568,7 +1589,7 @@ export default class SendFlights {
    * in the bubble may be away in the flight, or stood in for
    */
   public whenLanded(bubble: HTMLElement) {
-    const mid = +bubble.dataset.mid;
+    const mid = bubble.dataset.mid !== undefined ? +bubble.dataset.mid : undefined;
     for(const flight of this.shown) {
       if(!flight.done && (flight.bubble ? flight.bubble === bubble : this.isOf(flight, mid))) {
         return flight.landed;

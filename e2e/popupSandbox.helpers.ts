@@ -19,7 +19,7 @@ declare global {
       unhandled(): ManagerCall[]
     };
     /** Where `openStory` (or any work started the same way) parks the outcome for `waitForPageOutcome`. */
-    popupSandboxOutcome: {error: string} | undefined;
+    popupSandboxOutcome: {error: string | null} | undefined;
     /** What `addFullScreenTarget` puts in full screen, and what has been in full screen since, `none` for leaving it */
     fullScreenTarget: HTMLElement;
     fullScreenEntries: string[];
@@ -107,9 +107,10 @@ export function nextFrames(page: Page) {
 }
 
 export function popupSettled(page: Page, selector = '.popup') {
-  return page.waitForFunction((selector) => document.querySelector(selector)
-  .getAnimations({subtree: true})
-  .every((animation) => animation.playState !== 'running'), selector);
+  return page.waitForFunction((selector) => {
+    const popup = document.querySelector(selector);
+    return !!popup && popup.getAnimations({subtree: true}).every((animation) => animation.playState !== 'running');
+  }, selector);
 }
 
 /**
@@ -149,7 +150,7 @@ export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = 
  * So the work starts from a synchronous evaluate that parks the outcome on the page, polled with short synchronous
  * evaluates that never leave a pending promise with the debugger.
  */
-export async function openStory(page: Page, id: string): Promise<string> {
+export async function openStory(page: Page, id: string): Promise<string | null> {
   await page.evaluate((storyId) => {
     window.popupSandboxOutcome = undefined;
     window.popupSandbox.open(storyId).then(
@@ -176,7 +177,7 @@ export function setServerTimeOffset(page: Page, offset: number) {
 }
 
 /** The message the work a synchronous evaluate started threw with, or null, once it parked its outcome in `window.popupSandboxOutcome`. */
-export async function waitForPageOutcome(page: Page, timeout = OPEN_TIMEOUT): Promise<string> {
+export async function waitForPageOutcome(page: Page, timeout = OPEN_TIMEOUT): Promise<string | null> {
   const deadline = Date.now() + timeout;
   for(;;) {
     const outcome = await page.evaluate(() => window.popupSandboxOutcome);
@@ -188,7 +189,7 @@ export async function waitForPageOutcome(page: Page, timeout = OPEN_TIMEOUT): Pr
 
 export function countPaintedPixels(canvas: Locator) {
   return canvas.evaluate((canvas: HTMLCanvasElement) => {
-    const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    const {data} = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
     let painted = 0;
     for(let i = 3; i < data.length; i += 4) if(data[i]) ++painted;
     return painted;
@@ -314,6 +315,7 @@ export function parseColor(value: string) {
   const srgb = value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
   if(srgb) return [+srgb[1], +srgb[2], +srgb[3], srgb[4] === undefined ? 1 : +srgb[4]];
   const rgb = value.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/);
+  if(!rgb) throw new Error(`Unsupported color: ${value}`);
   return [+rgb[1] / 255, +rgb[2] / 255, +rgb[3] / 255, rgb[4] === undefined ? 1 : +rgb[4]];
 }
 

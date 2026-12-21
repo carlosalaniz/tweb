@@ -135,7 +135,7 @@ describe('a user who renamed themselves', () => {
       usernames
     } as Update.updateUserName);
 
-    return saveApiUser.mock.lastCall[0] as User.user;
+    return saveApiUser.mock.lastCall![0] as User.user;
   }
 
   it('stays under the name I saved them as a contact, with their new usernames', () => {

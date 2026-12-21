@@ -151,7 +151,7 @@ export function readReactiveInstantViewValue<T>(value: ReactiveInstantViewValue<
 }
 
 type InstantViewContextValue = {
-  webPageId: Long,
+  webPageId?: Long,
   page: Page.page,
   chat?: Chat,
   message?: Message.message,
@@ -163,7 +163,7 @@ type InstantViewContextValue = {
   anchorPrefix: string,
   openNewPage: (url: string) => void,
   collapse: () => void,
-  scrollToAnchor: (anchor: string, instantly: boolean, element?: HTMLElement) => void,
+  scrollToAnchor: (anchor: string | undefined, instantly: boolean, element?: HTMLElement) => void,
   onMissingAnchor?: (retry?: () => void) => void,
   customEmojiRenderer: CustomEmojiRendererElement,
   referenceTooltipClose?: () => void,
@@ -185,6 +185,14 @@ export type InstantViewBubbleEdges = {
 };
 
 const InstantViewContext = createContext<InstantViewContextValue>();
+
+function useInstantViewContext() {
+  const context = useContext(InstantViewContext);
+  if(!context) {
+    throw new Error('InstantViewContext is missing');
+  }
+  return context;
+}
 
 function getAnchorElement(anchorPrefix: string, hash: string, doc: HTMLElement['ownerDocument'] = document) {
   const name = hash.slice(1);
@@ -236,7 +244,7 @@ function extractEmbedUrl(html: string) {
 }
 
 // the only URL a frame is pointed at is a web page's: `javascript:` would run as this page
-function getEmbedPageUrl(href: string) {
+function getEmbedPageUrl(href?: string) {
   if(!href) return;
   try {
     const url = new URL(href);
@@ -246,8 +254,8 @@ function getEmbedPageUrl(href: string) {
   }
 }
 
-function getEmbedSandbox(html: string, url: string) {
-  if(html) { // the embed document is ours — allow-same-origin would hand it this origin, which is the whole problem
+function getEmbedSandbox(html?: string, url?: string) {
+  if(html || !url) { // the embed document is ours — allow-same-origin would hand it this origin, which is the whole problem
     return EMBED_SANDBOX_ATTRIBUTES;
   }
 
@@ -260,6 +268,7 @@ function hasDisabledNavigation(context: InstantViewContextValue) {
 }
 
 function onClick(context: InstantViewContextValue, e: MouseEvent) {
+  if(!e.target) return;
   const codeTarget = getCodeBlockClickTarget(e.target);
   if(codeTarget) {
     cancelEvent(e);
@@ -320,7 +329,7 @@ function followFragment(context: InstantViewContextValue, link: HTMLAnchorElemen
 }
 
 export function InstantViewBlocks(props: {
-  webPageId: ReactiveInstantViewValue<Long>,
+  webPageId?: ReactiveInstantViewValue<Long | undefined>,
   page: ReactiveInstantViewValue<Page.page>,
   chat?: Chat,
   message?: ReactiveInstantViewValue<Message.message>,
@@ -471,7 +480,7 @@ function InstantViewContent(props: {
 }
 
 export function InstantView(props: {
-  webPageId: Long,
+  webPageId?: Long,
   page: Page.page,
   openNewPage: (url: string) => void,
   collapse: () => void,
@@ -542,7 +551,7 @@ export function InstantView(props: {
 
   const {i18n, appImManager, rootScope} = useHotReloadGuard();
   const [appSettings] = useAppSettings();
-  let scrollableRef: HTMLDivElement;
+  let scrollableRef!: HTMLDivElement;
   return (
     <Animated type="cross-fade" appear={props.needFadeIn} mode="add-remove">
       <MySuspense
@@ -562,25 +571,34 @@ export function InstantView(props: {
               class={classNames(styles.InstantViewFooter, 'secondary')}
             >
               <Show when={props.page.views}>
-                {i18n('Views', [props.page.views])}
-                {` • `}
+                {(views) => (
+                  <>
+                    {i18n('Views', [views()])}
+                    <Show when={value.webPageId !== undefined}>
+                      {` • `}
+                    </Show>
+                  </>
+                )}
               </Show>
-              <a
-                class={styles.WrongLayout}
-                href="#"
-                onClick={async(e) => {
-                  cancelEvent(e);
-                  value.collapse();
-                  const user = await rootScope.managers.appUsersManager.resolveUserByUsername('@previews');
-                  const startParam = `webpage${value.webPageId}`;
-                  appImManager.setInnerPeer({
-                    peerId: user.id.toPeerId(false),
-                    startParam
-                  });
-                }}
-              >
-                {i18n('InstantView.WrongLayout')}
-              </a>
+              <Show when={value.webPageId !== undefined}>
+                <a
+                  class={styles.WrongLayout}
+                  href="#"
+                  onClick={async(e) => {
+                    cancelEvent(e);
+                    value.collapse();
+                    const user = await rootScope.managers.appUsersManager.resolveUserByUsername('@previews');
+                    if(!user) return;
+                    const startParam = `webpage${value.webPageId}`;
+                    appImManager.setInnerPeer({
+                      peerId: user.id.toPeerId(false),
+                      startParam
+                    });
+                  }}
+                >
+                  {i18n('InstantView.WrongLayout')}
+                </a>
+              </Show>
             </div>
           </InstantViewContent>
         </Scrollable>
@@ -638,10 +656,14 @@ function getChatVideoOptions(
   const {chat} = context;
   if(!chat) return {noInfo: true, ...box, ...(doc?.type === 'video' && {canAutoplay: false})};
   const inlinePlayer = !grouped && chat.inlineVideoPlayer;
+  const message = context.message;
   return {
     group: chat.animationGroup,
     autoDownload: chat.autoDownload,
-    inlinePlayer: inlinePlayer ? {...inlinePlayer, getRichMessage: () => context.message} : undefined,
+    inlinePlayer: inlinePlayer ? {
+      ...inlinePlayer,
+      ...(message && {getRichMessage: () => context.message ?? message})
+    } : undefined,
     ...box
   };
 }
@@ -651,11 +673,11 @@ function findPageDocument(context: InstantViewContextValue, id: string | number)
 }
 
 function PageDocument(props: {documentId: Long}) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const {DocumentTsx} = useHotReloadGuard();
   const doc = createMemo(() => findPageDocument(context, props.documentId));
   const playsInMessage = createMemo(() => !!context.message && isPlayableDocument(doc()));
-  const message = createMemo<Message.message>(() => playsInMessage() ? context.message : {
+  const message = createMemo<Message.message>(() => (playsInMessage() && context.message) || {
     _: 'message',
     id: (Number(props.documentId) || 0) as number,
     peer_id: {_: 'peerUser', user_id: 0},
@@ -688,7 +710,7 @@ function PageDocument(props: {documentId: Long}) {
   );
 }
 
-function Caption(props: {caption: PageCaption, quote?: (part: string) => () => string}) {
+function Caption(props: {caption: PageCaption, quote?: (part: string) => (() => string) | undefined}) {
   return (
     <Show when={!isPageCaptionEmpty(props.caption)}>
       <div class={classNames(styles.Padding, styles.Caption)}>
@@ -714,7 +736,7 @@ function prepareMediaForViewer(
   webPageId?: Accessor<Long | undefined>,
   url?: Accessor<string | undefined>
 ) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const hotReloadGuard = useHotReloadGuard();
   const item = {
     ref,
@@ -805,7 +827,7 @@ function EmbedWebView(props: {
 
     const scrollSaver = props.context.savingScroll ?
       undefined :
-      new ScrollSaver(scrollableContext, undefined, false);
+      new ScrollSaver(scrollableContext!, '', false);
     if(scrollSaver) {
       props.context.savingScroll = true;
       ownsScrollSave = true;
@@ -892,7 +914,9 @@ async function onMediaClick({
       message.message = addingString + message.message;
       message.totalEntities ||= [];
       message.totalEntities.forEach((entity) => {
-        entity.offset += addingString.length;
+        if(entity.offset !== undefined) {
+          entity.offset += addingString.length;
+        }
       });
       message.totalEntities.unshift({
         _: 'messageEntityTextUrl',
@@ -905,7 +929,7 @@ async function onMediaClick({
       });
     }
 
-    const target: AppMediaViewer['target'] = {
+    const target: NonNullable<AppMediaViewer['target']> & {element: HTMLElement} = {
       message,
       element: ref,
       mid: 0,
@@ -934,11 +958,12 @@ async function onMediaClick({
     return;
   }
 
-  const target = targets.find(({element}) => element === ref);
-  if(!target) return;
+  const at = targets.findIndex(({element}) => element === ref);
+  if(at === -1) return;
+  const target = targets[at];
   // A rich message's picture or video is its message's media opened (News, a channel's post).
-  const openedKind = context.message && getFeedMediaKind(mediaItems[target.index].media as MyPhoto | MyDocument);
-  if(openedKind) context.chat?.bubbles?.openFeedMedia(context.message, openedKind, 'away');
+  const openedKind = context.message && getFeedMediaKind(mediaItems[at].media as MyPhoto | MyDocument);
+  if(context.message && openedKind) context.chat?.bubbles?.openFeedMedia(context.message, openedKind, 'away');
   targets.forEach((target) => target.element = (
     target.element.querySelector(':scope > .media-container-aspecter, :scope > video') ||
     target.element.querySelector(':scope > .media-poster') || target.element.lastElementChild
@@ -946,7 +971,7 @@ async function onMediaClick({
 
   openMediaViewerAt({
     targets,
-    at: target.index,
+    at,
     target: target.element,
     Viewer: AppMediaViewer
   });
@@ -982,7 +1007,7 @@ export function TimeHostParagraph(props: {
 }
 
 function RevealVisibility(props: {keepVisible?: Accessor<boolean>, children: JSX.Element}) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const scope = createRevealVisibilityScope(context.revealCoordinator, props.keepVisible);
   if(!scope) return props.children;
 
@@ -1010,7 +1035,7 @@ function StablePageBlocks(props: {
   path?: number[],
   render?: (block: PageBlock) => JSX.Element
 }) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const entries = createStablePageBlockEntries(() => props.blocks);
 
   return (
@@ -1065,9 +1090,9 @@ function BlockEmojiCanvas(props: {block: PageBlock, children: JSX.Element}) {
     return props.children;
   }
 
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const middleware = createMiddleware().get();
-  let renderer: CustomEmojiRendererElement, host: HTMLElement;
+  let renderer: CustomEmojiRendererElement | undefined, host: HTMLElement | undefined;
   const attach = () => {
     if(!renderer || !host || renderer.parentElement === host) return;
     host.classList.add(styles.EmojiCanvasHost);
@@ -1076,12 +1101,13 @@ function BlockEmojiCanvas(props: {block: PageBlock, children: JSX.Element}) {
 
   const getRenderer = () => {
     if(!renderer) {
-      renderer = CustomEmojiRendererElement.create({
+      const created = renderer = CustomEmojiRendererElement.create({
         textColor: context.customEmojiRenderer.textColor(),
         middleware,
         renderNonSticker: true
       });
       attach();
+      return created;
     }
 
     return renderer;
@@ -1102,7 +1128,7 @@ function BlockEmojiCanvas(props: {block: PageBlock, children: JSX.Element}) {
 }
 
 function createStablePageBlockEntries(blocks: Accessor<PageBlock[]>) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   let nextKey = 0;
   const createKey = () => `iv-block-${++nextKey}`;
   const blockSetters = new Map<string, (block: PageBlock) => void>();
@@ -1145,7 +1171,7 @@ function createStablePageBlockEntries(blocks: Accessor<PageBlock[]>) {
         const nextEntries = next.map((entry) => {
           const current = previousByKey.get(entry.key);
           if(!current) return createEntry(entry);
-          blockSetters.get(entry.key)(entry.block);
+          blockSetters.get(entry.key)?.(entry.block);
           return current;
         });
         for(const key of blockSetters.keys()) {
@@ -1183,7 +1209,7 @@ function createMediaSpoilerAttacher(
     size: {width: number, height: number},
     video?: HTMLVideoElement
   }>();
-  let resume: HTMLVideoElement;
+  let resume: HTMLVideoElement | undefined;
   createEffect(on([target, createMemo(enabled)], ([current, covered], previous) => {
     const source = media();
     if(!source || !current) return;
@@ -1197,7 +1223,7 @@ function createMediaSpoilerAttacher(
     // Initially covered videos were created without autoplay. A later edit must respect a manual pause.
     if(video && (previous?.[0]?.video !== video || video.autoplay)) resume = video;
     const middleware = createMiddleware().get();
-    let spoiler: HTMLElement;
+    let spoiler: HTMLElement | undefined;
     onCleanup(() => {
       if(resume && spoiler && isMediaSpoilerRevealed(spoiler)) resume = undefined;
       if(video && spoiler?.isConnected && Modes.a11y && spoiler.contains(container.ownerDocument.activeElement)) {
@@ -1307,9 +1333,9 @@ function Block(props: {
   const block = props.block;
 
   const CaptionC: typeof Caption = props.noCaption ? (...args: any[]) => false : Caption;
-  const blockContext = useContext(InstantViewContext);
+  const blockContext = useInstantViewContext();
   const isBubbleEdge = (edge: Exclude<keyof RichMessageBubbleEdges, 'lastParagraphText'>) => {
-    const edges = blockContext?.bubbleEdges?.edges();
+    const edges = blockContext.bubbleEdges?.edges();
     const path = props.path;
     return !!edges && path?.length === 1 && edges[edge] === path[0];
   };
@@ -1325,7 +1351,7 @@ function Block(props: {
     !props.grouped && styles.MediaFrame,
     mediaEdgeClass()
   );
-  const quote = (part: string) => props.path ? () => getRichQuoteNodeId(props.path, part) : undefined;
+  const quote = (part: string) => props.path ? () => getRichQuoteNodeId(props.path ?? [], part) : undefined;
 
   switch(block._) {
     case 'pageBlockTitle':
@@ -1356,14 +1382,17 @@ function Block(props: {
       );
     }
     case 'pageBlockParagraph': {
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       const isTimeHost = () => isBubbleEdge('lastParagraph');
       let timeSlot: HTMLElement;
       createEffect(() => {
         if(!isTimeHost()) return;
+        const bubbleEdges = context.bubbleEdges;
+        const path = props.path;
+        if(!bubbleEdges || !path) return;
         const slot = timeSlot;
-        context.bubbleEdges.setTimeSlot(props.path[0], slot);
-        onCleanup(() => context.bubbleEdges.releaseTimeSlot(slot));
+        bubbleEdges.setTimeSlot(path[0], slot);
+        onCleanup(() => bubbleEdges.releaseTimeSlot(slot));
       });
       return (
         <TimeHostParagraph firstText={isBubbleEdge('firstText')} timeHost={isTimeHost()} timeSlot={(slot) => timeSlot = slot}>
@@ -1380,7 +1409,10 @@ function Block(props: {
           fallback={<PreformattedCode text={block.text} language={block.language} quote={quote('text')} />}
         >
           <div
-            ref={(element) => props.path && setRichQuoteSource(element, quote('text'))}
+            ref={(element) => {
+              const getId = quote('text');
+              if(getId) setRichQuoteSource(element, getId);
+            }}
             class={classNames(styles.Padding, styles.MathBlockWrapper)}
           >
             <BlockLatex source={richTextToString(block.text)} />
@@ -1391,7 +1423,10 @@ function Block(props: {
     case 'pageBlockMath':
       return (
         <div
-          ref={(element) => props.path && setRichQuoteSource(element, quote('text'))}
+          ref={(element) => {
+            const getId = quote('text');
+            if(getId) setRichQuoteSource(element, getId);
+          }}
           class={classNames(styles.Padding, styles.MathBlockWrapper)}
         >
           <BlockLatex source={block.source} />
@@ -1414,7 +1449,7 @@ function Block(props: {
         (index) => orderedBlock.items[index].value
       )] : []);
       const {i18n} = useHotReloadGuard();
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       return (
         <Dynamic
           component={isOrdered ? 'ol' : 'ul'}
@@ -1446,7 +1481,7 @@ function Block(props: {
                   data-checkbox={item.pFlags?.checkbox ? 'true' : undefined}
                   value={orderedItem?.value}
                   type={getOrderedListType(orderedItem?.type)}
-                  style={isOrdered ? orderedListItemStyle(orderedItem.value, orderedItem.type) : undefined}
+                  style={orderedItem ? orderedListItemStyle(orderedItem.value, orderedItem.type) : undefined}
                 >
                   {shouldHaveOwnNumbers() && (
                     <span class={styles.ListItemNumber}>
@@ -1490,7 +1525,7 @@ function Block(props: {
                     {item._ === 'pageListItemText' || item._ === 'pageListOrderedItemText' ? (
                       <RichTextRenderer
                         text={item.text}
-                        quote={path() && (() => getRichQuoteNodeId(path(), 'text'))}
+                        quote={path() ? () => getRichQuoteNodeId(path() ?? [], 'text') : undefined}
                       />
                     ) : (
                       <StablePageBlocks
@@ -1550,7 +1585,7 @@ function Block(props: {
       );
     }
     case 'pageBlockPhoto': {
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       const {PhotoTsx} = useHotReloadGuard();
       const photo = createMemo(() => findPagePhoto(context, block.photo_id));
       const attachSpoiler = createMediaSpoilerAttacher(photo, () => !!block.pFlags.spoiler);
@@ -1583,7 +1618,7 @@ function Block(props: {
       );
     }
     case 'pageBlockVideo': {
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       const {VideoTsx} = useHotReloadGuard();
       const doc = createMemo(() => findPageDocument(context, block.video_id));
       const attachSpoiler = createMediaSpoilerAttacher(doc, () => !!block.pFlags.spoiler);
@@ -1622,7 +1657,7 @@ function Block(props: {
       );
     case 'pageBlockChannel': {
       const {PeerTitleTsx, appImManager} = useHotReloadGuard();
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       const {collapse} = context;
       const peerId = block.channel.id.toPeerId(true);
       return (
@@ -1670,7 +1705,7 @@ function Block(props: {
       return (
         <div
           class={styles.Anchor}
-          id={useContext(InstantViewContext).anchorPrefix + block.name}
+          id={useInstantViewContext().anchorPrefix + block.name}
         />
       );
     case 'pageBlockTable': {
@@ -1692,7 +1727,7 @@ function Block(props: {
           renderContent: () => cell.text ? (
             <RichTextRenderer
               text={cell.text}
-              quote={props.path && (() => getRichQuoteNodeId(props.path, `cell:${cellPositions().get(cell)}`))}
+              quote={props.path ? () => getRichQuoteNodeId(props.path ?? [], `cell:${cellPositions().get(cell)}`) : undefined}
             />
           ) : undefined,
           get header() {
@@ -1758,7 +1793,7 @@ function Block(props: {
             <RichTextRenderer text={block.title} />
           </div>
           <For each={block.articles}>{(article, idx) => {
-            const context = useContext(InstantViewContext);
+            const context = useInstantViewContext();
             const wrapped = createMemo(() => wrapUrl('tg://iv?url=' + encodeURIComponent(article.url)));
             const photo = createMemo(() => article.photo_id ?
               findPagePhoto(context, article.photo_id) :
@@ -1779,18 +1814,24 @@ function Block(props: {
                   attr:onclick={hasDisabledNavigation(context) ? undefined : wrapped().onclick + '(this)'}
                 >
                   <div class={classNames(styles.RelatedArticleTitle, 'text-bold')}>
-                    <RichTextRenderer text={{_: 'textPlain', text: article.title}} />
+                    <RichTextRenderer text={{_: 'textPlain', text: article.title || ''}} />
                   </div>
                   <div class={styles.RelatedArticleDescription}>
-                    <RichTextRenderer text={{_: 'textPlain', text: article.description}} />
+                    <RichTextRenderer text={{_: 'textPlain', text: article.description || ''}} />
                   </div>
                   <div class={classNames(styles.RelatedArticleAuthor, 'secondary')}>
                     <Show when={article.author}>
-                      <RichTextRenderer text={{_: 'textPlain', text: article.author}} />
-                      {` • `}
+                      {(author) => (
+                        <>
+                          <RichTextRenderer text={{_: 'textPlain', text: author()}} />
+                          {` • `}
+                        </>
+                      )}
                     </Show>
                     <Show when={article.published_date}>
-                      <span dir="auto">{formatFullSentTime(article.published_date, true)}</span>
+                      {(publishedDate) => (
+                        <span dir="auto">{formatFullSentTime(publishedDate(), true)}</span>
+                      )}
                     </Show>
                   </div>
                   <Show when={photo()}>
@@ -1812,7 +1853,7 @@ function Block(props: {
       );
     }
     case 'pageBlockEmbed': {
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       const {PhotoTsx} = useHotReloadGuard();
       const isFullWidth = () => block.pFlags?.full_width;
       const posterPhoto = createMemo(() => block.poster_photo_id ?
@@ -1820,7 +1861,7 @@ function Block(props: {
         undefined);
 
       const [height, setHeight] = createSignal(0);
-      let mediaRef: HTMLDivElement;
+      let mediaRef!: HTMLDivElement;
       const canMountWebView = () => !hasDisabledNavigation(context) && !!(block.html || getEmbedPageUrl(block.url));
       createEffect(() => {
         const width = block.w || 4;
@@ -1841,7 +1882,7 @@ function Block(props: {
               styles.MediaFrame,
               OWN_PRESS_CLASS,
               !isFullWidth() && styles.EmbedAutoWidth,
-              height() && styles.EmbedHasHeight
+              !!height() && styles.EmbedHasHeight
             )}
             style={{
               '--height': height() && height() + 'px'
@@ -1863,7 +1904,7 @@ function Block(props: {
       );
     }
     case 'pageBlockEmbedPost': {
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       const {Row, PhotoTsx} = useHotReloadGuard();
       const authorPhoto = createMemo(() => block.author_photo_id ?
         findPagePhoto(context, block.author_photo_id) :
@@ -1880,13 +1921,17 @@ function Block(props: {
               {formatFullSentTime(block.date, true)}
             </Row.Subtitle>
             <Row.Media size="abitbigger">
-              <PhotoTsx
-                class={styles.PostAuthorPhoto}
-                photo={authorPhoto()}
-                withoutPreloader
-                boxWidth={42}
-                boxHeight={42}
-              />
+              <Show when={authorPhoto()}>
+                {(photo) => (
+                  <PhotoTsx
+                    class={styles.PostAuthorPhoto}
+                    photo={photo()}
+                    withoutPreloader
+                    boxWidth={42}
+                    boxHeight={42}
+                  />
+                )}
+              </Show>
             </Row.Media>
           </Row>
           <div class={styles.BlockContainer}>
@@ -1942,7 +1987,7 @@ function Block(props: {
     }
     case 'pageBlockMap':
     case 'inputPageBlockMap': {
-      const context = useContext(InstantViewContext);
+      const context = useInstantViewContext();
       const geo = block.geo._ === 'inputGeoPoint' ? {
         ...block.geo,
         _: 'geoPoint' as const,
@@ -2069,7 +2114,7 @@ function Block(props: {
       );
     }
     case 'pageBlockCollage': {
-      let ref: HTMLDivElement;
+      let ref!: HTMLDivElement;
       const map: Map<HTMLDivElement, {width: number, height: number}> = new Map();
       const [sizeRevision, setSizeRevision] = createSignal(0);
       // Keep one owner per collage item across album rows so moving it to another row preserves its media and playback.
@@ -2081,7 +2126,7 @@ function Block(props: {
           classList={mediaEdgeClasses()}
         >
           <For each={items()}>{(item, index) => {
-            let ref: HTMLDivElement;
+            let ref!: HTMLDivElement;
             const path = createChildPath(() => props.path, index);
             onCleanup(() => {
               map.delete(ref);
@@ -2120,7 +2165,7 @@ function Block(props: {
         currentItems.map((item) => item.key);
         const length = currentItems.length;
         const sizes = Array.from(ref.children).map((element) => map.get(element as HTMLDivElement))
-        .filter(Boolean)
+        .filter((size): size is {width: number, height: number} => !!size)
         .map(({width, height}) => ({w: width, h: height}));
         if(!length || sizes.length !== length) return;
         const {width, height, stacked} = prepareAlbum({
@@ -2164,7 +2209,7 @@ function richTextToString(text: RichText): string {
 }
 
 function BlockLatex(props: {source: string}) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   return (
     <Latex
       source={props.source}
@@ -2192,13 +2237,13 @@ function getInstantViewRichTextOptions(context: InstantViewContextValue, noLinks
 
 function CollapsableBlockquote(props: {collapsed?: boolean, class?: string, children: JSX.Element}) {
   const context = useContext(InstantViewContext);
-  let ref: HTMLQuoteElement;
+  let ref!: HTMLQuoteElement;
   // read once: the class below has to carry `quote-like-collapsable` itself, as Solid applies the class binding after the ref and would wipe a class the ref added
   const collapsed = !!props.collapsed;
 
   const onClick = (e: MouseEvent) => {
     // * in a message the chat folds it (ChatBubbles.onBubblesClick), on the press a touch screen clicks with
-    if(!collapsed || context.chat) return;
+    if(!collapsed || context?.chat) return;
     onQuoteClick(e, ref);
   };
 
@@ -2310,7 +2355,7 @@ function PageButtonRow(props: {block: PageBlock.pageBlockButtonRow}) {
 
 // a bot edits buttons in place (a row keeps its buttons, a button its object): every part follows the button as it is now
 function PageButtonView(props: {button: PageButton}) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const blockEmojiRenderer = useContext(BlockEmojiRendererContext);
   const disabled = createMemo(() => isPageButtonDisabled(context, props.button));
   const anchor = createMemo(() => {
@@ -2413,7 +2458,7 @@ function wireInlinePageButtons(context: InstantViewContextValue, fragment: Docum
       element.setAttribute(TEXT_LINK_ATTRIBUTE, '');
     } else {
       element.classList.add(
-        ...getRichPageButtonClasses(button).filter(Boolean),
+        ...getRichPageButtonClasses(button).filter((className): className is string => !!className),
         styles.PageButtonInline,
         ...(disabled ? [styles.PageButtonDisabled] : [])
       );
@@ -2432,7 +2477,7 @@ function wireInlinePageButtons(context: InstantViewContextValue, fragment: Docum
     }
 
     attachClickEvent(element, (e) => {
-      if(findUpAnchorWithin(e.target, element)) return;
+      if(e.target && findUpAnchorWithin(e.target, element)) return;
       // * a pointer's press that ends a selection of a link-styled one's text selects, as on a text link
       if(isText && !isKeyboardClick(e) && !isSelectionEmpty(element.ownerDocument.getSelection(), element)) return;
       cancelEvent(e);
@@ -2448,7 +2493,7 @@ function RichTextRenderer(props: {
   quote?: () => string,
   noLinks?: boolean
 }) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const blockEmojiRenderer = useContext(BlockEmojiRendererContext);
   const value = createMemo(() => {
     return wrapTelegramRichText(
@@ -2529,14 +2574,15 @@ function RichTextRenderer(props: {
       onLayout={context.onTextLayout}
       onElement={(element) => {
         textElement = element;
-        if(props.quote) setRichQuoteSource(element, () => props.quote());
+        const getQuote = props.quote;
+        if(getQuote) setRichQuoteSource(element, () => (props.quote ?? getQuote)());
       }}
     />
   );
 }
 
 function PreformattedCode(props: {text: RichText, language: string, quote?: () => string}) {
-  const context = useContext(InstantViewContext);
+  const context = useInstantViewContext();
   const value = createMemo(() => {
     const code = richTextToString(props.text);
     return {
@@ -2563,7 +2609,10 @@ function PreformattedCode(props: {text: RichText, language: string, quote?: () =
       inline={false}
       class={classNames(styles.Padding, styles.PreformattedWrapper)}
       onLayout={context.onTextLayout}
-      onElement={(element) => props.quote && setRichQuoteSource(element, () => props.quote())}
+      onElement={(element) => {
+        const getQuote = props.quote;
+        if(getQuote) setRichQuoteSource(element, () => (props.quote ?? getQuote)());
+      }}
     />
   );
 }

@@ -22,7 +22,7 @@ type GlyphAnimation = {target: SVGElement, keyframes: Keyframe[], duration: numb
 
 const parseDuration = (value: string) => parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
 
-function transformFunction(type: string, value: string) {
+function transformFunction(type: string | null, value: string) {
   const [first, second, third] = value.trim().split(/[\s,]+/);
   switch(type) {
     case 'translate':
@@ -52,8 +52,8 @@ export function readGlyphAnimations(svg: SVGSVGElement): GlyphAnimation[] {
   byTarget.forEach((animations, target) => {
     // All declarations for a glyph are authored with the same duration, offsets and easing.
     const first = animations[0];
-    const duration = parseDuration(first.getAttribute('dur'));
-    const offsets = first.getAttribute('keyTimes').split(';').map(Number);
+    const duration = parseDuration(first.getAttribute('dur') || '0');
+    const offsets = (first.getAttribute('keyTimes') || '').split(';').map(Number);
     const splines = (first.getAttribute('keySplines') || '').split(';').filter(Boolean);
 
     const keyframes = offsets.map((offset, index): Keyframe => {
@@ -61,7 +61,7 @@ export function readGlyphAnimations(svg: SVGSVGElement): GlyphAnimation[] {
       let transform = '';
 
       animations.forEach((animation) => {
-        const value = animation.getAttribute('values').split(';')[index].trim();
+        const value = (animation.getAttribute('values') || '').split(';')[index].trim();
         if(animation.getAttribute('attributeName') === 'd') {
           keyframe.d = `path("${value}")`;
           return;

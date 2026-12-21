@@ -34,7 +34,7 @@ export async function addToFilter(filter: MyDialogFilter, peerId: PeerId) {
     filter.exclude_peers = filter.exclude_peers?.filter(inputPeer => p(getPeerId(inputPeer)) !== p(peerId));
   }
 
-  const hasPinned = filter.pinnedPeerIds.find(pinnedPeerId => p(pinnedPeerId) === p(peerId));
+  const hasPinned = filter.pinnedPeerIds?.find(pinnedPeerId => p(pinnedPeerId) === p(peerId));
 
   if(!hasPinned) {
     filter.includePeerIds = [...(filter.includePeerIds || []).filter(includedPeerId => p(includedPeerId) !== p(peerId)), peerId];
@@ -77,7 +77,7 @@ export function wrapFolderTitleInSpan(title: TextWithEntities.textWithEntities, 
   const rtl = isRTL(span.textContent);
   span.dir = rtl ? 'rtl' : 'ltr';
 
-  const renderer: CustomEmojiRendererElement = span.querySelector('custom-emoji-renderer-element');
+  const renderer = span.querySelector<CustomEmojiRendererElement>('custom-emoji-renderer-element');
   renderer?.setTextColor('primary-text-color');
 
   const treeWalker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
@@ -92,7 +92,7 @@ export function wrapFolderTitleInSpan(title: TextWithEntities.textWithEntities, 
   for(const node of nodes) {
     const fragment = document.createDocumentFragment();
 
-    const charSpans = node.nodeValue.split('').map(char => {
+    const charSpans = (node.nodeValue || '').split('').map(char => {
       const charSpan = document.createElement('span');
       charSpan.innerText = char;
       return charSpan;
@@ -101,7 +101,7 @@ export function wrapFolderTitleInSpan(title: TextWithEntities.textWithEntities, 
     charSpansGroups.push(charSpans);
     fragment.append(...charSpans);
 
-    node.parentNode.replaceChild(fragment, node);
+    node.parentNode?.replaceChild(fragment, node);
   }
 
   return {

@@ -16,14 +16,14 @@ describe('myQrCode theme edits', () => {
   const base = shareThemeToAppearance(undefined, BACKDROPS);
 
   it('sends the default for nothing chosen, and no backdrop id for the default circle', () => {
-    expect(appearanceToShareTheme(base).theme).toEqual({_: 'shareThemeDefault'});
+    expect(appearanceToShareTheme(base)!.theme).toEqual({_: 'shareThemeDefault'});
     const withEmoji = withEmojiToggled(base, {documentId: '5' as DocId}, base);
-    expect(appearanceToShareTheme(withEmoji).theme).toEqual({_: 'shareThemeEmojiBackdrop', emojis: [{_: 'reactionCustomEmoji', document_id: '5'}]});
+    expect(appearanceToShareTheme(withEmoji)!.theme).toEqual({_: 'shareThemeEmojiBackdrop', emojis: [{_: 'reactionCustomEmoji', document_id: '5'}]});
   });
 
   it('sends a picked colour, and keeps six emoji at most, dropping the oldest', () => {
     let a = withBackdrop(base, BACKDROPS, BACKDROPS[1]);
-    expect(appearanceToShareTheme(a).theme).toEqual({_: 'shareThemeEmojiBackdrop', backdrop_id: 2});
+    expect(appearanceToShareTheme(a)!.theme).toEqual({_: 'shareThemeEmojiBackdrop', backdrop_id: 2});
     for(let i = 1; i <= 7; ++i) a = withEmojiToggled(a, {documentId: ('' + i) as DocId}, base);
     expect(a.emojis.map((e) => e.documentId)).toEqual(['2', '3', '4', '5', '6', '7']);
     expect(withEmojiToggled(a, {documentId: '7' as DocId}, base).emojis.length).toBe(5);
@@ -32,7 +32,7 @@ describe('myQrCode theme edits', () => {
   it('a gift clears the emoji and a colour clears the gift', () => {
     const g = withGift(gift);
     expect(appearanceToShareTheme(g)).toBeUndefined();
-    const saved = appearanceToShareTheme(g, {_: 'inputSavedStarGiftSlug', slug: 'abc-1'});
+    const saved = appearanceToShareTheme(g, {_: 'inputSavedStarGiftSlug', slug: 'abc-1'})!;
     expect(saved.theme._).toBe('inputShareThemeGift');
     expect(saved.shown._).toBe('shareThemeGift');
     expect(withEmojiToggled(g, {documentId: '1' as DocId}, base).kind).toBe('emoji');
@@ -82,7 +82,7 @@ describe('myQrCode theme saver', () => {
   it('holds a choice that waits for what to send, and sends it unless a newer one, even on a later screen, came first', async() => {
     const save = vi.fn().mockResolvedValue(true);
     const waiting = {_: 'shareThemeEmojiBackdrop' as const, backdrop_id: -5};
-    let ready: (save: ReturnType<typeof theme>) => void;
+    let ready!: (save: ReturnType<typeof theme>) => void;
     const first = createThemeSaver({account: 1, peerId: 5 as PeerId, save, onError: vi.fn()});
     const sent = first.sendWhenReady(waiting, new Promise((resolve) => ready = resolve));
     expect(getHeldTheme(1, 5 as PeerId)).toBe(waiting);

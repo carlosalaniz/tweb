@@ -21,7 +21,9 @@ export default function StoryMusicPanel(props: {
   doc: MyDocument,
   menuOptions: Partial<Parameters<typeof createContextMenu>[0]>
 }) {
-  const {title, performer} = getAudioTitles(props.doc) || {} as ReturnType<typeof getAudioTitles>;
+  const titles = getAudioTitles(props.doc);
+  const title = titles?.title;
+  const performer = titles?.performer;
 
   const panel = (
     <div class={classNames(pillStyles.Pill, styles.Panel)}>

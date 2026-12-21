@@ -35,7 +35,7 @@ export function createCommunityDialogListElement(
   const {dom} = dialogElement;
   dom.listEl.dataset.communityDialog = 'true';
   dom.listEl.dataset.communityId = '' + communityId;
-  dialogElement.middlewareHelper.onDestroy(avatar.dispose);
+  dialogElement.middlewareHelper?.onDestroy(avatar.dispose);
 
   const disposeState = createRoot((dispose) => {
     const community = useCommunity(() => communityId);
@@ -47,7 +47,7 @@ export function createCommunityDialogListElement(
     createEffect(() => {
       const value = dialog();
       const latestDialog = value?.lastDialogs[0];
-      const lastMessage = latestDialog?.top_message ?
+      const lastMessage = latestDialog?.peerId && latestDialog.top_message ?
         apiManagerProxy.getMessageByPeer(
           latestDialog.peerId,
           latestDialog.top_message
@@ -110,7 +110,7 @@ export function createCommunityDialogListElement(
 
     return dispose;
   });
-  dialogElement.middlewareHelper.onDestroy(disposeState);
+  dialogElement.middlewareHelper?.onDestroy(disposeState);
 
   return dialogElement;
 }
@@ -129,7 +129,7 @@ export function attachCommunityChildBadge(
   host.classList.add(styles.ChildBadgeHost);
 
   const dispose = render(() => <CommunityChildBadge peerId={peerId} />, host);
-  dialogElement.middlewareHelper.onDestroy(dispose);
+  dialogElement.middlewareHelper?.onDestroy(dispose);
 
   dialogElement.dom.listEl.append(host);
 }

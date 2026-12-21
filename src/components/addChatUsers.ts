@@ -79,7 +79,7 @@ export async function handleMissingInvitees(
     popup.hide();
   };
 
-  let footerButton: HTMLElement;
+  let footerButton!: HTMLElement;
   const onCountUpdate = (count: number) => {
     footerButton.replaceChildren(i18n(cantSendMessages ? 'InviteViaLink.Premium.Subscribe' : (count ? 'InviteViaLink.Send' : 'InviteViaLink.Skip')));
   };
@@ -110,7 +110,7 @@ export async function handleMissingInvitees(
 
         toastNew({
           langPackKey: 'InviteViaLink.LinkShared',
-          langPackArguments: [length, length > 1 ? undefined : await getTitle(peerIds[0])]
+          langPackArguments: [length, length > 1 ? length : await getTitle(peerIds[0])]
         });
       },
       onChange: onCountUpdate,
@@ -155,16 +155,16 @@ export async function handleMissingInvitees(
         subtitle2
       );
     } else {
-      popup.selector.list.remove();
+      popup.selector?.list.remove();
 
       footerButton.classList.add('popup-gift-premium-confirm', 'action-button', 'shimmer');
     }
 
-    popup.selector.section.content.prepend(container);
+    popup.selector?.section.content.prepend(container);
   } else {
     const subtitle = i18n('InviteViaLink.Subtitle', [length, title || length]);
     subtitle.classList.add('popup-add-members-subtitle');
-    popup.selector.section.content.prepend(subtitle);
+    popup.selector?.section.content.prepend(subtitle);
   }
 }
 
@@ -193,10 +193,10 @@ export default async function addChatUsers({
   const isChannel = await managers.appChatsManager.isChannel(id);
   const isBroadcast = await managers.appChatsManager.isBroadcast(id);
 
-  const showConfirmation = async(peerIds: PeerId[], callback: (e: MouseEvent, checked: PopupPeerButtonCallbackCheckboxes) => void) => {
-    let titleLangKey: LangPackKey, titleLangArgs: FormatterArguments,
+  const showConfirmation = async(peerIds: PeerId[], callback: (e: MouseEvent, checked?: PopupPeerButtonCallbackCheckboxes) => void) => {
+    let titleLangKey: LangPackKey, titleLangArgs: FormatterArguments | undefined,
       descriptionLangKey: LangPackKey, descriptionLangArgs: FormatterArguments,
-      checkboxes: PopupPeerCheckboxOptions[];
+      checkboxes: PopupPeerCheckboxOptions[] | undefined;
 
     if(peerIds.length > 1) {
       const titles = await Promise.all(peerIds.map(async(peerId) => {
@@ -283,7 +283,7 @@ export default async function addChatUsers({
       managers,
       chat,
       botId,
-      rights: getBotAdminRightsForChat({chat, userFull, scope: 'channelAdmin'})
+      rights: getBotAdminRightsForChat({chat, userFull, scope: 'channelAdmin'}) ?? {_: 'chatAdminRights', pFlags: {}}
     });
   };
 
@@ -294,16 +294,16 @@ export default async function addChatUsers({
     takeOut: (peerIds) => {
       if(isBroadcast && peerIds.some((peerId) => (apiManagerProxy.getUser(peerId.toUserId()) as User.user)?.pFlags?.bot)) {
         // * the button waits while it goes, so that a second press does not offer the bot again; the tab stays
-        tab.payload.attachToPromise(offerBotsAsAdmins(peerIds).catch(onError).then(() => false));
+        tab.payload.attachToPromise?.(offerBotsAsAdmins(peerIds).catch(onError).then(() => false));
         return false;
       }
 
       showConfirmation(peerIds, (e, checked) => {
         const promise = isChannel ?
           rootScope.managers.appChatsManager.inviteToChannel(id, peerIds) :
-          rootScope.managers.appChatsManager.addChatUser(id, peerIds, checked.size ? undefined : 0);
+          rootScope.managers.appChatsManager.addChatUser(id, peerIds, checked?.size ? undefined : 0);
         promise.then((missingInvitees) => handleMissingInvitees(id, missingInvitees), onError);
-        tab.payload.attachToPromise(promise);
+        tab.payload.attachToPromise?.(promise);
       });
 
       return false;

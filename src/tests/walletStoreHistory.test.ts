@@ -82,7 +82,7 @@ const page = (ids: string[], date: number, next: string) => ({
 const defaultWallet = {...fake.wallet};
 const defaultSession = {...fake.session};
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -98,7 +98,7 @@ describe('the wallet window\'s history', () => {
       history: {items: page(['old1', 'old2'], 1000, '').transactions, nextOffset: 'old-next', ended: false}
     });
 
-    let store: WalletStore;
+    let store!: WalletStore;
     dispose = createRoot((dispose) => {
       store = createWalletStore();
       return dispose;
@@ -128,21 +128,21 @@ describe('the wallet the window draws from disk', () => {
     const getDeviceMode = vi.fn(async() => 'full');
     const getParkedState = vi.fn(async() => ({wallets: [] as any[]}));
     Object.assign(fake.session, {getDeviceMode, getParkedState});
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     fake.wallet.getStatus = () => new Promise((resolve) => answer = resolve);
     fake.wallet.getRememberedStatus = async() => ({presence: 'ready', date: 0, state: {_: 'walletState', address: 'EQ-old', balance: '7000000000'}});
     fake.wallet.getHistoryCache = async() => ({
       history: {items: page(['cached'], 1000, '').transactions, nextOffset: '', ended: true}
     });
 
-    let store: WalletStore;
+    let store!: WalletStore;
     dispose = createRoot((dispose) => {
       store = createWalletStore();
       return dispose;
     });
     await settle();
 
-    expect(store.shownStatus().state.address).toBe('EQ-old');
+    expect(store.shownStatus().state?.address).toBe('EQ-old');
     expect(store.shownFriendlyAddress()).toBe('EQ-old');
     expect(store.status().presence).toBe('unknown');
     expect(store.friendlyAddress()).toBeUndefined();
@@ -161,7 +161,7 @@ describe('the wallet the window draws from disk', () => {
     expect(confirmed).toBe(true);
     expect(await askedOnOld).toBe(false);
     expect(await store.confirmFor()).toBe(true);
-    expect(store.shownStatus().state.address).toBe('EQ-new');
+    expect(store.shownStatus().state?.address).toBe('EQ-new');
     expect(store.friendlyAddress()).toBe('EQ-new');
     expect(store.shownFriendlyAddress()).toBe('EQ-new');
     expect(store.history.transactions()).toEqual([]);
@@ -180,14 +180,14 @@ describe('the people the Send screen offers first', () => {
   }) as any as WalletTransaction;
 
   async function recentFor(transactions: WalletTransaction[]) {
-    let store: WalletStore;
+    let store!: WalletStore;
     dispose?.();
     dispose = createRoot((dispose) => {
       store = createWalletStore();
       return dispose;
     });
     await settle();
-    fake.pages.pop().resolve({transactions, next_offset: ''});
+    fake.pages.pop()!.resolve({transactions, next_offset: ''});
     await settle();
     return getRecentRecipients(store);
   }
@@ -229,7 +229,7 @@ describe('a collectible sent from the wallet window', () => {
   });
 
   async function sendCollectible() {
-    let store: WalletStore;
+    let store!: WalletStore;
     dispose = createRoot((dispose) => {
       store = createWalletStore();
       return dispose;

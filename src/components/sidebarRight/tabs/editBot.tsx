@@ -84,7 +84,7 @@ function EditBotForm(props: {data: EditBotData}) {
   const [usernameField, setUsernameField] = createSignal<InputField>();
   const [hasAvatarPreview, setHasAvatarPreview] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
-  let uploadAvatar: AvatarEditPayload;
+  let uploadAvatar: AvatarEditPayload | undefined;
 
   const avatarEdit = new AvatarEdit((payload) => {
     uploadAvatar = payload;
@@ -269,12 +269,12 @@ function EditBotForm(props: {data: EditBotData}) {
 }
 
 function BotFatherButton(props: {
-  username: string,
+  username?: string,
   suffix?: string,
   icon: Icon,
   text: LangPackKey
 }) {
-  const url = 't.me/botfather?start=' + props.username +
+  const url = 't.me/botfather?start=' + (props.username || '') +
     (props.suffix ? '-' + props.suffix : '');
   const wrapped = wrapUrl(url);
 

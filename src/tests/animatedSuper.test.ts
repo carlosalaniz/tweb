@@ -81,7 +81,7 @@ test('what waits for the end of a roll is done at once when the app changes wind
   counter.setCount(9, true);
   const animatedSuper = rollFromOneToTwo();
 
-  setAppWindow(iframe.contentWindow);
+  setAppWindow(iframe.contentWindow!);
   try {
     expect(counter.decimals.length).toBe(1);
     expect(animatedSuper.container.textContent).toBe('2');

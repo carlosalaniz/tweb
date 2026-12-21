@@ -34,7 +34,7 @@ beforeAll(async() => {
 const STATE_1 = {_: 'account.password', srp_id: 1, pFlags: {has_password: true}};
 const STATE_2 = {_: 'account.password', srp_id: 2, pFlags: {has_password: true}};
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();

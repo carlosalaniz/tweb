@@ -69,8 +69,8 @@ hotListen(import.meta.hot, rootScope, 'insufficent_stars_for_message', ({reserva
   }
 });
 
-let cached: Accessor<Long>;
-let cachedTon: Accessor<Long>;
+let cached: Accessor<Long> | undefined;
+let cachedTon: Accessor<Long> | undefined;
 
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   batch(() => {
@@ -116,7 +116,7 @@ function _useStars(ton: boolean) {
       if(ton) {
         return bigInt(tonBalance() as string).minus(reservedTonBalance()).toString();
       }
-      return +stars() - +reservedStars();
+      return Number(stars()) - +reservedStars();
     });
   })();
 }

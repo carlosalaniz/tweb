@@ -14,7 +14,7 @@ export const WALLPAPER_MAX_ASPECT = 40;
 const WALLPAPER_JPEG_QUALITY = 0.87;
 
 export function getWallPaperImageGeometry(width: number, height: number) {
-  let crop: MediaCrop;
+  let crop: MediaCrop | undefined;
   if(width > WALLPAPER_MAX_ASPECT * height) {
     const cropWidth = WALLPAPER_MAX_ASPECT * height;
     crop = {x: (width - cropWidth) / 2 | 0, y: 0, width: cropWidth, height};

@@ -22,7 +22,7 @@ function setup() {
     appPeersManager: {
       isBroadcast: () => true,
       isChannel: () => true,
-      getPeerMigratedTo: (): PeerId => undefined,
+      getPeerMigratedTo: (): PeerId | undefined => undefined,
       getOutputPeer: (peerId: PeerId) => ({_: 'peerChannel', channel_id: peerId.toChatId()})
     },
     appChatsManager: {
@@ -74,7 +74,7 @@ describe('"You joined this channel"', () => {
 
     const joinedMid = historyStorage.channelJoinedMid;
     expect(joinedMid).toBeDefined();
-    expect(manager.getMessageByPeer(peerId, joinedMid)).toMatchObject({action: {_: 'messageActionChannelJoined'}});
+    expect(manager.getMessageByPeer(peerId, joinedMid!)).toMatchObject({action: {_: 'messageActionChannelJoined'}});
     expect([...historyStorage.history.first]).toEqual([mid(5), mid(4), joinedMid, mid(3), mid(2)]);
 
     const historyCalls = mirror.mock.calls

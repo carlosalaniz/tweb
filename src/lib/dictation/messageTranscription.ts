@@ -110,9 +110,9 @@ export async function planFileTranscription(language?: string): Promise<FilePlan
     return {languages: plan.languages, modelIds: lid.modelIds, modelId: plan.model.id, lid, autoDetect: true};
   }
 
-  if(plan.engine !== 'tinyasr') return;
+  if(!plan || plan.engine !== 'tinyasr') return;
   if(language) return {languages: [language], modelIds: [plan.model.id], modelId: plan.model.id, autoDetect: false};
-  const modelIds = [...new Set([plan.model.id, ...chosen.map((lang) => pickDictationModel(lang, installed, chosen)?.id)].filter(Boolean))];
+  const modelIds = [...new Set([plan.model.id, ...chosen.map((lang) => pickDictationModel(lang, installed, chosen)?.id)].filter((id): id is string => Boolean(id)))];
   const languages = [...new Set([plan.lang, ...chosen.map(getDictationTag)])];
   return {
     languages,
@@ -185,6 +185,7 @@ const queue = createSerializedQueue();
 const getDocument = (message: Message.message) => getTranscribedDocument(message) as MyDocument;
 
 function getKeptTranscription(appMessagesManager: ReadingManagers['appMessagesManager'], message: Message.message, doc: MyDocument | undefined) {
+  if(message.peerId === undefined || message.mid === undefined) return Promise.resolve(undefined);
   return appMessagesManager.getLocalTranscription(message.peerId, message.mid)
   .then((stored) => stored && doc && stored.documentId === doc.id ? stored : undefined);
 }
@@ -210,7 +211,7 @@ export function transcribeMessageOnDevice(message: Message.message, options: {
   if(!job) {
     job = createSharedOperation<[], {settled: boolean}, string>(
       (job) => runJob(message, doc, managers, job.controller.signal, (progress) => {
-        if(session.ended || job.settled) return;
+        if(session.ended || job.settled || message.peerId === undefined || message.mid === undefined) return;
         rootScope.dispatchEventSingle('message_transcribed', {
           peerId: message.peerId,
           mid: message.mid,
@@ -242,7 +243,7 @@ export function getStoredLocalTranscription(
 ): Promise<LocalTranscription | undefined> {
   if(!isTranscriptionKeptOnDisk(message)) return Promise.resolve(undefined);
   return getKeptTranscription(managers.appMessagesManager, message, getDocument(message))
-  .catch((): LocalTranscription => undefined);
+  .catch((): LocalTranscription | undefined => undefined);
 }
 
 type Report = (progress: {text?: string, pending?: boolean} & LocalTranscriptionProgress) => void;
@@ -265,7 +266,9 @@ async function runJob(
     return text;
   };
   const save = (kept: LocalTranscription) => {
-    if(keep && doc) appMessagesManager.saveLocalTranscription(peerId, mid, {...kept, documentId: doc.id}, startedAt, scope).catch(() => {});
+    if(keep && doc && peerId !== undefined && mid !== undefined) {
+      appMessagesManager.saveLocalTranscription(peerId, mid, {...kept, documentId: doc.id}, startedAt, scope).catch(() => {});
+    }
   };
 
   try {
@@ -283,7 +286,7 @@ async function runJob(
     }
 
     if(!doc) throw fail('failed');
-    if(doc.duration > MAX_DEVICE_TRANSCRIPTION_DURATION) throw fail('too-long');
+    if(doc.duration && doc.duration > MAX_DEVICE_TRANSCRIPTION_DURATION) throw fail('too-long');
 
     const result = await untilAborted(queue.enqueue(() => transcribeFile(doc, apiFileManager, signal, report)), signal);
     if(!result.text) throw fail('no-speech');
@@ -329,7 +332,7 @@ async function transcribeFile(
   const blob = await downloadWhileWanted(doc, apiFileManager, signal);
   // Check the container before decoding because an understated message duration can otherwise let a large decode exhaust tab memory.
   const containerDuration = await untilAborted(getMessageAudioDuration(blob), signal);
-  if(containerDuration > MAX_DEVICE_TRANSCRIPTION_DURATION) throw fail('too-long');
+  if(containerDuration && containerDuration > MAX_DEVICE_TRANSCRIPTION_DURATION) throw fail('too-long');
   // a decode cannot be stopped: the turn is held till it is over and its result dropped, or the next file's would run beside it
   const pcm = await decodeMessageAudio(blob).catch((err): never => {
     throw signal.aborted ? ABORTED : err;
@@ -367,7 +370,7 @@ export async function prepareFileTranscription(signal: AbortSignal, report?: Rep
   }), signal);
   if(status === 'unavailable') throw fail('language');
   if(status !== 'ready') throw fail('failed');
-  if(downloading) report({pending: true});
+  if(downloading) report?.({pending: true});
 
   if(language) return first;
   const revised = await untilAborted(planFileTranscription(language), signal);

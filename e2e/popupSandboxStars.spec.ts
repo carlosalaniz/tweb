@@ -303,7 +303,7 @@ test.describe('Stars top-up', () => {
             observer.disconnect();
             if(byButton) {
               Array.from(document.querySelectorAll<HTMLElement>('.popup-stars.active button'))
-              .find((button) => button.textContent.includes('Gift Stars')).click();
+              .find((button) => button.textContent.includes('Gift Stars'))!.click();
             } else {
               document.querySelectorAll<HTMLElement>('.popup-stars.active .popup-stars-option')[1].click();
               (window as any).topup.hide();

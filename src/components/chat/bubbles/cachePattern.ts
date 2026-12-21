@@ -19,7 +19,7 @@ export default function cachePattern(
   const canvas = pattern.ownerDocument.createElement('canvas');
   canvas.className = styles.CanvasCommon;
   const opacity = Number(pattern.style.getPropertyValue('--opacity-max') || 1);
-  let cancel: VoidFunction;
+  let cancel: VoidFunction | undefined;
 
   const live = () => {
     cancel?.();
@@ -61,7 +61,7 @@ export default function cachePattern(
   };
   const refresh = () => {
     invalidate();
-    if(!gradientRenderer.animating) cancel = whenIdle(draw, {win: pattern.ownerDocument.defaultView});
+    if(!gradientRenderer.animating) cancel = whenIdle(draw, {win: pattern.ownerDocument.defaultView ?? undefined});
   };
   const afterResize = afterQuietPeriod(refresh, 150);
   // Rebuilding between consecutive sends cost more than leaving the layers live
@@ -83,7 +83,7 @@ export default function cachePattern(
   const onResize = (event: Event) => {
     if(event.target === win) invalidate();
   };
-  win.addEventListener('resize', onResize, true);
+  win?.addEventListener('resize', onResize, true);
   canvas.addEventListener('contextlost', live);
   const stopRestoring = onCanvasRestored([canvas], refresh);
   refresh();
@@ -92,7 +92,7 @@ export default function cachePattern(
     gradientRenderer.onBackgroundChange = undefined;
     patternRenderer.setDrawListener(pattern, undefined);
     stopRestoring();
-    win.removeEventListener('resize', onResize, true);
+    win?.removeEventListener('resize', onResize, true);
     canvas.removeEventListener('contextlost', live);
     invalidate();
   };

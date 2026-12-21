@@ -78,7 +78,7 @@ vi.mock('@components/inputField', () => ({
     public input = document.createElement('input');
 
     constructor(public options: {label?: string}) {
-      this.input.setAttribute('aria-label', options.label);
+      if(options.label !== undefined) this.input.setAttribute('aria-label', options.label);
       this.container.append(this.input);
     }
 
@@ -203,7 +203,7 @@ describe('conference join popup', () => {
   it('leads with the call glyph, the title and who is inviting', async() => {
     const {promise} = await open({inviterPeerId: INVITER, participantPeerIds: []});
 
-    expect(container.querySelector('[data-testid="sticker"] [data-icon]').getAttribute('data-icon')).toBe('phone_filled');
+    expect(container.querySelector('[data-testid="sticker"] [data-icon]')!.getAttribute('data-icon')).toBe('phone_filled');
     expect(text('title')).toBe('ConferenceCall.Join.Title');
     expect(text('subtitle')).toBe(`ConferenceCall.Join.TextInviter:peer${INVITER}`);
     expect(text('footer-button')).toBe('ConferenceCall.Join.Button');
@@ -229,7 +229,7 @@ describe('conference join popup', () => {
   it('names up to three people who already joined, under their avatars', async() => {
     const {promise} = await open({inviterPeerId: INVITER, participantPeerIds: [A, B]});
 
-    const avatars = container.querySelector('[data-testid="stacked-avatars"]');
+    const avatars = container.querySelector('[data-testid="stacked-avatars"]')!;
     expect(avatars.getAttribute('data-peer-ids')).toBe(`${A},${B}`);
     expect(container.textContent).toContain(`ConferenceCall.Join.AlreadyTwo:peer${A}|peer${B}`);
 
@@ -244,7 +244,7 @@ describe('conference join popup', () => {
       participantsCount: 12
     });
 
-    expect(container.querySelector('[data-testid="stacked-avatars"]').getAttribute('data-peer-ids'))
+    expect(container.querySelector('[data-testid="stacked-avatars"]')!.getAttribute('data-peer-ids'))
     .toBe(`${A},${B},${C}`);
     expect(container.textContent).toContain(`ConferenceCall.Join.AlreadyMany:10|peer${A}|peer${B}`);
 
@@ -278,8 +278,8 @@ describe('call rating', () => {
   }
 
   function tickProblem(text: string) {
-    const row = problems().find((row) => row.textContent === text);
-    const checkbox = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const row = problems().find((row) => row.textContent === text)!;
+    const checkbox = row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     checkbox.checked = true;
     checkbox.dispatchEvent(new Event('change', {bubbles: true}));
   }
@@ -326,15 +326,15 @@ describe('call rating', () => {
     it('offers five named stars as a radio group, and nothing to send yet', () => {
       open();
 
-      expect(container.querySelector('[data-testid="title"]').textContent).toBe('CallMessageReportProblem');
-      const group = container.querySelector('[role="radiogroup"]');
-      expect(document.getElementById(group.getAttribute('aria-labelledby')).textContent).toBe('VoipRateCallAlert');
+      expect(container.querySelector('[data-testid="title"]')!.textContent).toBe('CallMessageReportProblem');
+      const group = container.querySelector('[role="radiogroup"]')!;
+      expect(document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent).toBe('VoipRateCallAlert');
       expect(stars().map((star) => star.getAttribute('aria-label'))).toEqual([1, 2, 3, 4, 5].map((value) => `AccDescr.CallRatingStars:${value}`));
       expect(new Set(stars().map((star) => star.name)).size).toBe(1);
       expect(stars().some((star) => star.checked)).toBe(false);
       expect(mocks.popupProps.initialFocus()).toBe(stars()[0]);
 
-      expect(button('Send').disabled).toBe(true);
+      expect(button('Send')!.disabled).toBe(true);
       expect(problems()).toHaveLength(0);
       expect(comment()).toBeNull();
     });
@@ -344,8 +344,8 @@ describe('call rating', () => {
       pickStars(5);
 
       expect(problems()).toHaveLength(0);
-      expect(button('Send').disabled).toBe(false);
-      button('Send').click();
+      expect(button('Send')!.disabled).toBe(false);
+      button('Send')!.click();
 
       expect(mocks.setCallRating).toHaveBeenCalledTimes(1);
       expect(mocks.setCallRating).toHaveBeenCalledWith(CALL, 5, '', undefined);
@@ -360,13 +360,13 @@ describe('call rating', () => {
         'RateCallEcho', 'RateCallNoise', 'RateCallInterruptions', 'RateCallDistorted',
         'RateCallSilentLocal', 'RateCallSilentRemote', 'RateCallDropped'
       ]);
-      const group = container.querySelector('[role="group"]');
-      expect(document.getElementById(group.getAttribute('aria-labelledby')).textContent).toBe('CallReportHint');
+      const group = container.querySelector('[role="group"]')!;
+      expect(document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent).toBe('CallReportHint');
 
       tickProblem('RateCallDropped');
       tickProblem('RateCallEcho');
-      comment().value = 'Lost them twice';
-      button('Send').click();
+      comment()!.value = 'Lost them twice';
+      button('Send')!.click();
 
       expect(mocks.setCallRating).toHaveBeenCalledWith(CALL, 2, 'Lost them twice\n#echo #dropped', undefined);
     });
@@ -384,15 +384,15 @@ describe('call rating', () => {
       open();
       pickStars(3);
       tickProblem('RateCallNoise');
-      comment().value = 'Hiss';
+      comment()!.value = 'Hiss';
 
       pickStars(4);
       expect(problems()).toHaveLength(0);
       pickStars(3);
-      expect(comment().value).toBe('Hiss');
+      expect(comment()!.value).toBe('Hiss');
 
       pickStars(4);
-      button('Send').click();
+      button('Send')!.click();
       expect(mocks.setCallRating).toHaveBeenCalledWith(CALL, 4, '', undefined);
     });
 
@@ -401,7 +401,7 @@ describe('call rating', () => {
       pickStars(1);
       tickProblem('RateCallDropped');
 
-      button('Cancel').click();
+      button('Cancel')!.click();
       mocks.popupProps.onClose?.();
 
       expect(mocks.hidden).toBe(1);
@@ -415,7 +415,7 @@ describe('call rating', () => {
       open({userInitiative: true});
       pickStars(5);
 
-      button('Send').click();
+      button('Send')!.click();
       expect(mocks.hidden).toBe(1);
       expect(mocks.setCallRating).toHaveBeenCalledWith(CALL, 5, '', true);
       await vi.waitFor(() => expect(consoleError).toHaveBeenCalledWith('phone.setCallRating failed', error));
@@ -478,7 +478,7 @@ describe('showGroupCallInviteLinkBox', () => {
   it('starts on the speaker link, ticked', () => {
     const box = open({listener: LISTENER, speaker: SPEAKER});
 
-    expect(box.checkbox.checked).toBe(true);
+    expect(box.checkbox!.checked).toBe(true);
     expect(box.option.textContent).toContain('VoiceChat.InviteLink.CanSpeak');
     expect(box.footer.copyLangKey()).toBe('VoiceChat.InviteLink.CopySpeakerLink');
     box.footer.copy();
@@ -488,9 +488,9 @@ describe('showGroupCallInviteLinkBox', () => {
 
   it('copies and sends the listener link once unticked', async() => {
     const box = open({listener: LISTENER, speaker: SPEAKER});
-    box.checkbox.click();
+    box.checkbox!.click();
 
-    expect(box.checkbox.checked).toBe(false);
+    expect(box.checkbox!.checked).toBe(false);
     expect(box.footer.copyLangKey()).toBe('VoiceChat.InviteLink.CopyListenerLink');
     box.footer.copy();
     expect(mocks.copyTextToClipboard).toHaveBeenLastCalledWith(LISTENER);
@@ -506,10 +506,10 @@ describe('showGroupCallInviteLinkBox', () => {
     const box = open({listener: LISTENER, speaker: SPEAKER});
     box.choose([10 as PeerId, 11 as PeerId]);
 
-    let release: () => void;
+    let release!: () => void;
     mocks.prepareStarsForPayment.mockImplementationOnce(() => new Promise<void>((resolve) => release = resolve));
     box.footer.confirm();
-    box.checkbox.click();
+    box.checkbox!.click();
     release();
 
     await vi.waitFor(() => expect(mocks.sendText).toHaveBeenCalledTimes(2));

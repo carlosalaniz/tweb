@@ -124,7 +124,7 @@ export function closeSignOuts() {
   return signOutsMovingSlots ? slotsLeft : undefined;
 }
 
-function makePermAuthKeyData(dcId: DcId, permanent: {authKey?: MTAuthKey, serverSalt?: Uint8Array}) {
+function makePermAuthKeyData(dcId: DcId, permanent: {authKey: MTAuthKey, serverSalt: Uint8Array}) {
   const {ak, ss} = getPermAuthKeyFields(dcId);
   return {
     [ak]: bytesToHex(permanent.authKey.key),
@@ -171,7 +171,7 @@ export class ApiManager extends ApiManagerMethods {
     }
   };
 
-  private gettingNetworkers: {[dcIdAndType: string]: Promise<MTPNetworker>};
+  private gettingNetworkers: {[dcIdAndType: string]: Promise<MTPNetworker> | undefined};
   private tempAuthKeys: {[dcIdAndCluster: string]: TempAuthKeys};
   // one check of a DC's permanent key at a time: both of its clusters bind to it
   private checkingPermAuthKeys: Map<DcId, Promise<void>>;
@@ -184,13 +184,13 @@ export class ApiManager extends ApiManagerMethods {
   // the keys made here as the account signed out: never written to its slot
   private unsavedPermAuthKeys: Set<string>;
   // the user signed in through these managers while the record of it is on its way to the slot (`setUserAuth`)
-  private userBeingRecorded: PeerId;
+  private userBeingRecorded?: PeerId;
   private droppedTempAuthKeys: boolean;
-  private baseDcId: DcId;
+  private baseDcId: DcId | undefined;
 
   private afterMessageTempIds: {
     [tempId: string]: {
-      messageId: string,
+      messageId?: string,
       promise: Promise<any>
     }
   };
@@ -270,7 +270,9 @@ export class ApiManager extends ApiManagerMethods {
         // one waiting to connect again too: on the old address it would be turned away once Premium is over
         // (MTPROTO_CLUSTER_INVALID), and asked again for good
         const url = constructTelegramWebSocketUrl(dcId, connectionType, isPremium);
-        transport.changeUrl(url);
+        if(url) {
+          transport.changeUrl(url);
+        }
       });
     });
 
@@ -378,7 +380,7 @@ export class ApiManager extends ApiManagerMethods {
     if(!this.baseDcId) {
       // a DC no client connects to, kept before setBaseDcId refused one, gives way to the default: the slot's
       // requests went nowhere until site data was cleared
-      if(!isValidDcId(baseDcId, Modes.test)) {
+      if(!baseDcId || !isValidDcId(baseDcId, Modes.test)) {
         this.setBaseDcId(App.baseDcId);
       } else {
         this.baseDcId = baseDcId;
@@ -471,13 +473,14 @@ export class ApiManager extends ApiManagerMethods {
       return false;
     }
 
-    const permAuthKeyHex = this.baseDcId ? this.permAuthKeysInUse.get(this.baseDcId) : undefined;
-    if(!permAuthKeyHex) {
+    const baseDcId = this.baseDcId;
+    const permAuthKeyHex = baseDcId ? this.permAuthKeysInUse.get(baseDcId) : undefined;
+    if(!baseDcId || !permAuthKeyHex) {
       return !exactly;
     }
 
     // a key made as the account signed out never reached its slot: its own slot is the one with no key there
-    const slotKeyHex = data[getPermAuthKeyFields(this.baseDcId).ak];
+    const slotKeyHex = data[getPermAuthKeyFields(baseDcId).ak];
     return slotKeyHex === permAuthKeyHex || (!exactly && !slotKeyHex && this.unsavedPermAuthKeys.has(permAuthKeyHex));
   }
 
@@ -529,7 +532,7 @@ export class ApiManager extends ApiManagerMethods {
     const accountNumber = this.getAccountNumber();
     // whose sign-out it is, for the tabs: by the slot's number only, a tab of another worker of the site, which holds the
     // slots by the numbers they had, would take another account's for its own
-    const signingOutUser: UserId = this.rootScope.myId || undefined;
+    const signingOutUser: UserId | undefined = this.rootScope.myId || undefined;
     // this worker's session is in its slot, or - by its key - in the one another sign-out has moved it into since
     const slots = slotLeft ? [] : [accountNumber, ...ACCOUNT_NUMBERS.filter((slot) => slot !== accountNumber)];
     try {
@@ -566,7 +569,7 @@ export class ApiManager extends ApiManagerMethods {
       }, noop));
     }
 
-    const toldOf = (outcome: string, signedOutOf: ActiveAccountNumber, order: number): typeof toTellOnceDone[number] => ({
+    const toldOf = (outcome: string, signedOutOf: ActiveAccountNumber | undefined, order: number): typeof toTellOnceDone[number] => ({
       tell: () => this.rootScope.dispatchEvent('logging_out', {
         accountNumber: signedOutOf ?? accountNumber,
         userId: signingOutUser,
@@ -577,16 +580,19 @@ export class ApiManager extends ApiManagerMethods {
       order
     });
 
-    const signOut = async(): Promise<typeof toTellOnceDone[number]> => {
+    const signOut = async(): Promise<typeof toTellOnceDone[number] | undefined> => {
       // a write still on its way would bring the data back after it is gone
       await AccountController.whenUpdated(accountNumber);
 
-      let signedOutOf: ActiveAccountNumber, userId: UserId, walletToWipe: 'own' | 'all', walletWiped: 'own' | 'all';
-      let handOff: boolean, order: number;
+      let signedOutOf = undefined as ActiveAccountNumber | undefined,
+        userId: UserId | undefined,
+        walletToWipe = undefined as 'own' | 'all' | undefined,
+        walletWiped = undefined as 'own' | 'all' | undefined;
+      let handOff = false as boolean, order = 0;
       const wipeWallet = (which: 'own' | 'all') => {
         walletWiped ??= which;
         return import('@lib/wallet/vault').then(({default: WalletVault}): Promise<unknown> => {
-          return which === 'all' ? WalletVault.wipeAll() : new WalletVault(userId).wipe();
+          return which === 'all' ? WalletVault.wipeAll() : userId !== undefined ? new WalletVault(userId).wipe() : Promise.resolve();
         }).catch(noop);
       };
 
@@ -795,10 +801,10 @@ export class ApiManager extends ApiManagerMethods {
       1 :
       (this.rootScope.premium ? PREMIUM_FILE_NETWORKERS_COUNT : REGULAR_FILE_NETWORKERS_COUNT);
     if(networkers.length) {
-      let networker = networkers[0];
+      let networker: MTPNetworker | undefined = networkers[0];
       if(maxNetworkers > 1) {
-        let onlineRequests = Infinity, onlineNetworker: MTPNetworker;
-        let minRequests = Infinity, minNetworker: MTPNetworker;
+        let onlineRequests = Infinity, onlineNetworker: MTPNetworker | undefined;
+        let minRequests = Infinity, minNetworker: MTPNetworker | undefined;
         for(const networker of networkers) {
           const {activeRequests, isOnline} = networker;
           if(activeRequests < onlineRequests && isOnline) {
@@ -827,8 +833,9 @@ export class ApiManager extends ApiManagerMethods {
     }
 
     let getKey = this.generateNetworkerGetKey(dcId, transportType, connectionType);
-    if(this.gettingNetworkers[getKey]) {
-      return this.gettingNetworkers[getKey];
+    const getting = this.gettingNetworkers[getKey];
+    if(getting) {
+      return getting;
     }
 
     const {ak, ss} = getPermAuthKeyFields(dcId);
@@ -849,8 +856,8 @@ export class ApiManager extends ApiManagerMethods {
     .then(async([authKeyHex, serverSaltHex]) => {
       await fillTimeManagerOffsetPromise;
 
-      let networker: MTPNetworker, error: any;
-      let permanent: {authKey?: MTAuthKey, serverSalt?: Uint8Array};
+      let networker: MTPNetworker | undefined, error: any;
+      let permanent: {authKey: MTAuthKey, serverSalt: Uint8Array} | undefined;
       let permAuthKeyHex = authKeyHex;
       if(authKeyHex?.length === 512) {
         if(serverSaltHex?.length !== 16) {
@@ -865,7 +872,8 @@ export class ApiManager extends ApiManagerMethods {
         error = makeError('CANCELED');
       } else {
         try {
-          permanent = await this.authorizer.auth(dcId);
+          const auth = await this.authorizer.auth(dcId);
+          permanent = {authKey: auth.authKey!, serverSalt: auth.serverSalt!};
           const data = makePermAuthKeyData(dcId, permanent);
           permAuthKeyHex = data[ak];
           // not into the slot of an account signing out: the slot is let go, or another account's by then
@@ -889,7 +897,7 @@ export class ApiManager extends ApiManagerMethods {
         }
       }
 
-      if(!error) {
+      if(!error && permAuthKeyHex) {
         const inUse = this.permAuthKeysInUse.get(dcId);
         if(inUse === undefined) {
           this.permAuthKeysInUse.set(dcId, permAuthKeyHex);
@@ -898,7 +906,7 @@ export class ApiManager extends ApiManagerMethods {
         }
       }
 
-      if(!error) {
+      if(!error && permanent) {
         // with PFS the stored key only binds temporary ones, which do all the talking
         const tempAuthKeys = Modes.pfs ? this.getTempAuthKeys(dcId, connectionType !== 'client', permanent.authKey) : undefined;
         networker = this.networkerFactory.getNetworker({
@@ -916,8 +924,10 @@ export class ApiManager extends ApiManagerMethods {
       const newTransportType = this.getTransportType(connectionType);
       if(newTransportType !== transportType) {
         getKey = this.generateNetworkerGetKey(dcId, newTransportType, connectionType);
-        transport.destroy();
-        DcConfigurator.removeTransport(this.dcConfigurator.chosenServers, transport);
+        if(transport) {
+          transport.destroy();
+          DcConfigurator.removeTransport(this.dcConfigurator.chosenServers, transport);
+        }
 
         if(networker) {
           transport = this.chooseServer(dcId, connectionType, newTransportType);
@@ -928,8 +938,8 @@ export class ApiManager extends ApiManagerMethods {
 
       delete this.gettingNetworkers[getKey];
 
-      if(error) {
-        this.log('get networker error', error, (error as Error).stack);
+      if(error || !networker) {
+        this.log('get networker error', error, (error as Error)?.stack);
         throw error;
       }
 
@@ -952,7 +962,13 @@ export class ApiManager extends ApiManagerMethods {
       permAuthKey,
       timeManager: this.timeManager,
       log: this.createLogger(`PFS-${key}`),
-      createTransport: () => this.chooseServer(dcId, connectionType, this.getTransportType(connectionType), false),
+      createTransport: () => {
+        const transport = this.chooseServer(dcId, connectionType, this.getTransportType(connectionType), false);
+        if(!transport) {
+          throw makeError('NETWORK_BAD_REQUEST');
+        }
+        return transport;
+      },
       authTemp: (transport, expiresIn) => this.authorizer.authTemp(dcId, media, transport, expiresIn),
       createNetworker: (options) => this.networkerFactory.getHelperNetworker({
         ...options,
@@ -1007,7 +1023,7 @@ export class ApiManager extends ApiManagerMethods {
       serverSalt: accountData[ss]?.length === 16 ? bytesFromHex(accountData[ss]) : new Uint8Array(8),
       onAuthKeyNotFound: () => known.resolve(false)
     });
-    networker.changeTransport(this.chooseServer(dcId, 'client', this.getTransportType('client'), false));
+    networker.changeTransport(this.chooseServer(dcId, 'client', this.getTransportType('client'), false) ?? undefined);
     // any answer, an error too, comes over a key the server knows
     networker.wrapApiCall('help.getNearestDc').then(() => known.resolve(true), () => known.resolve(true));
     const isKnown = await withTimeout(known, CHECK_PERM_AUTH_KEY_TIMEOUT).finally(() => networker.destroy());
@@ -1020,7 +1036,8 @@ export class ApiManager extends ApiManagerMethods {
       return;
     }
 
-    const permanent = await this.authorizer.auth(dcId, true);
+    const auth = await this.authorizer.auth(dcId, true);
+    const permanent = {authKey: auth.authKey!, serverSalt: auth.serverSalt!};
     const forgottenHex = bytesToHex(permAuthKey.key);
     const keyHex = bytesToHex(permanent.authKey.key);
     // made again, should the slot change meanwhile: whether the new key is the slot's is what was written last
@@ -1069,7 +1086,7 @@ export class ApiManager extends ApiManagerMethods {
 
   // Kept in the account's data next to the permanent keys they are bound to: encrypted with them
   // under a passcode, and gone with them at log out
-  private storeTempAuthKey(key: string, stored: StoredTempAuthKey) {
+  private storeTempAuthKey(key: string, stored: StoredTempAuthKey | undefined) {
     AccountController.update(this.getAccountNumber(), (data) => {
       if(!this.keepsTempAuthKeysIn(data)) {
         return;
@@ -1099,13 +1116,13 @@ export class ApiManager extends ApiManagerMethods {
     }).catch(noop);
   }
 
-  private changeNetworkerTransport(networker: MTPNetworker, transport?: MTTransport) {
+  private changeNetworkerTransport(networker: MTPNetworker, transport?: MTTransport | null) {
     const oldTransport = networker.transport;
     if(oldTransport) {
       DcConfigurator.removeTransport(this.dcConfigurator.chosenServers, oldTransport);
     }
 
-    networker.changeTransport(transport);
+    networker.changeTransport(transport ?? undefined);
   }
 
   private onNetworkerDrain(networker: MTPNetworker) {
@@ -1267,8 +1284,9 @@ export class ApiManager extends ApiManagerMethods {
 
           throw error;
         } else if(error.code === 400 && error.type.indexOf('FILE_MIGRATE') === 0) {
-          const newDcId = +error.type.match(/^(FILE_MIGRATE_)(\d+)/)[2] as DcId;
-          if(newDcId !== dcId) {
+          const match = error.type.match(/^(FILE_MIGRATE_)(\d+)/);
+          const newDcId = match && +match[2] as DcId;
+          if(newDcId && newDcId !== dcId) {
             options.dcId = newDcId;
             return this.invokeApi(method, params, options);
           } else {
@@ -1290,7 +1308,8 @@ export class ApiManager extends ApiManagerMethods {
               this.appStateManager.getState()
             ]).then(([appConfig, state]) => {
               const timestamp = tsNow(true);
-              const shouldShowToast = (timestamp - (state.shownUploadSpeedTimestamp || 0)) >= appConfig.upload_premium_speedup_notify_period;
+              const notifyPeriod = appConfig.upload_premium_speedup_notify_period;
+              const shouldShowToast = notifyPeriod !== undefined && (timestamp - (state.shownUploadSpeedTimestamp || 0)) >= notifyPeriod;
               if(!shouldShowToast) {
                 return;
               }
@@ -1311,7 +1330,7 @@ export class ApiManager extends ApiManagerMethods {
 
           return pause(waitTime * 1000).then(() => performRequest());
         } else if(!options.rawError && ['MSG_WAIT_FAILED', 'MSG_WAIT_TIMEOUT'].includes(error.type)) {
-          const after = this.afterMessageTempIds[afterMessageId];
+          const after = afterMessageId ? this.afterMessageTempIds[afterMessageId] : undefined;
 
           afterMessageId = undefined;
           delete options.afterMessageId;
@@ -1358,7 +1377,9 @@ export class ApiManager extends ApiManagerMethods {
     }
 
     let p: Promise<MTPNetworker>;
-    if(dcId = (options.dcId || this.baseDcId)) {
+    const initialDcId = options.dcId || this.baseDcId;
+    if(initialDcId) {
+      dcId = initialDcId;
       p = this.getNetworker(dcId, options);
     } else {
       p = this.getBaseDcId().then((baseDcId) => this.getNetworker(dcId = baseDcId, options));

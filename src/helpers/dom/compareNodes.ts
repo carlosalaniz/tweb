@@ -11,21 +11,23 @@ export default function compareNodes(node1: ChildNode, node1Offset: number, node
   } else {
     const parents: HTMLElement[] = [];
     let parentElement = node1.parentElement;
-    do {
+    while(parentElement) {
       parents.push(parentElement);
-    } while(parentElement = parentElement.parentElement);
+      parentElement = parentElement.parentElement;
+    }
 
     parentElement = node2.parentElement;
-    do {
+    while(parentElement) {
       if(parents.includes(parentElement)) {
         break;
       }
-    } while(parentElement = parentElement.parentElement);
+      parentElement = parentElement.parentElement;
+    }
 
     const commonAncestorContainer = parentElement;
-    node1 = findUpAsChild(node1 as HTMLElement, commonAncestorContainer as HTMLElement);
-    node2 = findUpAsChild(node2 as HTMLElement, commonAncestorContainer as HTMLElement);
-    diff = whichChild(node1, true) - whichChild(node2, true);
+    const ancestor1 = findUpAsChild(node1, commonAncestorContainer);
+    const ancestor2 = findUpAsChild(node2, commonAncestorContainer);
+    diff = (ancestor1 ? whichChild(ancestor1, true) : -1) - (ancestor2 ? whichChild(ancestor2, true) : -1);
   }
 
   return clamp(diff, -1, 1);

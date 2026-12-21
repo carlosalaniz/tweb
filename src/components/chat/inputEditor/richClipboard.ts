@@ -168,7 +168,7 @@ function pastedListsAsText(html: string, richSchema: Schema, ownerDocument: Docu
   return template.innerHTML;
 }
 
-export const ChatPlainListPaste = Extension.create<{richSchema: () => Schema}>({
+export const ChatPlainListPaste = Extension.create<{richSchema?: () => Schema}>({
   name: 'chatPlainListPaste',
 
   addOptions() {
@@ -179,7 +179,7 @@ export const ChatPlainListPaste = Extension.create<{richSchema: () => Schema}>({
     const {richSchema} = this.options;
     return [new Plugin({
       props: {
-        transformPastedHTML: (html, view) => view.state.schema.nodes.listItem ?
+        transformPastedHTML: (html, view) => view.state.schema.nodes.listItem || !richSchema ?
           html :
           pastedListsAsText(html, richSchema(), view.dom.ownerDocument)
       }
@@ -194,7 +194,7 @@ const COLLAPSIBLE_SPACE = /^[\t\n\f\r ]*$/;
 // for a selection that ended past a line
 function isClipboardFiller(node: Node) {
   return node.nodeType === node.COMMENT_NODE ||
-    (node.nodeType === node.TEXT_NODE && COLLAPSIBLE_SPACE.test(node.textContent)) ||
+    (node.nodeType === node.TEXT_NODE && COLLAPSIBLE_SPACE.test(node.textContent ?? '')) ||
     (node.nodeType === node.ELEMENT_NODE && (node as Element).matches('meta, style, link, br.Apple-interchange-newline'));
 }
 
@@ -238,8 +238,8 @@ function removeTrailingEmptyBlock(root: DocumentFragment) {
   for(let last = lastContent(root); last && last.nodeType === last.ELEMENT_NODE; last = lastContent(last)) {
     const element = last as Element;
     if(isEmptyEdgeBlock(element)) {
-      let before: Node;
-      for(let node: Node = element; node !== root && !before; node = node.parentNode) {
+      let before: Node | null = null;
+      for(let node: Node | null = element; node && node !== root && !before; node = node.parentNode) {
         before = previousContent(node);
       }
 
@@ -283,7 +283,7 @@ function isBlankParagraph(paragraph: Element, atomText: AtomText) {
 
 function nextParagraph(paragraph: Element) {
   let next = paragraph.nextSibling;
-  while(next && next.nodeType !== next.ELEMENT_NODE && !next.textContent.trim()) {
+  while(next && next.nodeType !== next.ELEMENT_NODE && !next.textContent?.trim()) {
     next = next.nextSibling;
   }
 
@@ -307,7 +307,7 @@ function breaksAtEdge(paragraph: Element, atEnd: boolean, atomText: AtomText) {
   for(const node of nodes) {
     if(node.nodeName === 'BR') {
       if(!isDroppedBreak(node)) return true;
-    } else if(node.nodeType === node.TEXT_NODE ? node.textContent.trim() : atomText(node as Element) !== undefined) {
+    } else if(node.nodeType === node.TEXT_NODE ? node.textContent?.trim() : atomText(node as Element) !== undefined) {
       return false;
     }
   }
@@ -339,8 +339,8 @@ const BLOCK_ELEMENTS = 'address, article, aside, blockquote, dd, details, div, d
   'h1, h2, h3, h4, h5, h6, header, li, main, nav, ol, p, pre, section, summary, table, td, th, tr, ul';
 
 function fragmentWords(root: DocumentFragment, atomText: AtomText) {
-  const words: {word: string, paragraph: Element, itemStart: boolean}[] = [];
-  let text = '', block: Element, paragraph: Element, item: Element, lastItem: Element;
+  const words: {word: string, paragraph: Element | null | undefined, itemStart: boolean}[] = [];
+  let text = '', block: Element | null | undefined, paragraph: Element | null | undefined, item: Element | null | undefined, lastItem: Element | null | undefined;
   const flush = () => {
     text.split(/\s+/).filter(Boolean).forEach((word) => {
       words.push({word, paragraph, itemStart: !!item && item !== lastItem});
@@ -421,7 +421,7 @@ function keepPastedParagraphsApart(root: DocumentFragment, text: string | undefi
 
   const found = plain.length ? paragraphsInText(root, plain, atomText) : undefined;
   const apartInText = (paragraph: Element, next: Element) => {
-    const [before, after] = [found.get(paragraph), found.get(next)];
+    const [before, after] = [found?.get(paragraph), found?.get(next)];
     return !before || !after || plain[after.first].paragraph > plain[before.last].paragraph;
   };
 
@@ -505,12 +505,12 @@ function inlineStylesheets(root: DocumentFragment) {
 function keepClipboardFragment(root: DocumentFragment, inTable: boolean, schema: Schema) {
   const ownerDocument = root.ownerDocument;
   const walker = ownerDocument.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-  let start: Node;
+  let start: Node | undefined;
   while(walker.nextNode()) {
     const comment = walker.currentNode;
-    if(!start && comment.nodeValue.trim() === 'StartFragment') {
+    if(!start && comment.nodeValue?.trim() === 'StartFragment') {
       start = comment;
-    } else if(start && comment.nodeValue.trim() === 'EndFragment') {
+    } else if(start && comment.nodeValue?.trim() === 'EndFragment') {
       // Match ProseMirror's table-part context before CSS or another paste transform reads it.
       const tableParts = wrapTableParts(root);
       // while selectors still have their source context
@@ -525,7 +525,7 @@ function keepClipboardFragment(root: DocumentFragment, inTable: boolean, schema:
         }
 
         const inherited = new Map<string, string>();
-        for(let parent = tableParts; parent; parent = parent.parentElement) {
+        for(let parent: HTMLElement | null = tableParts; parent; parent = parent.parentElement) {
           for(const property of properties) {
             const value = parent.style.getPropertyValue(property);
             if(value && !inherited.has(property)) inherited.set(property, value);
@@ -569,7 +569,7 @@ function keepClipboardFragment(root: DocumentFragment, inTable: boolean, schema:
         };
       });
       let content: Node = range.cloneContents();
-      for(let context = range.commonAncestorContainer; context !== root; context = context.parentNode) {
+      for(let context: Node | null = range.commonAncestorContainer; context && context !== root; context = context.parentNode) {
         const wrapper = context.cloneNode(false);
         wrapper.appendChild(content);
         content = wrapper;
@@ -606,7 +606,7 @@ function unwrapForms(root: DocumentFragment) {
   const {getAttributeNames, getAttribute} = Element.prototype;
   forms.forEach((form) => {
     const block = root.ownerDocument.createElement('div');
-    getAttributeNames.call(form).forEach((name: string) => block.setAttribute(name, getAttribute.call(form, name)));
+    getAttributeNames.call(form).forEach((name: string) => block.setAttribute(name, getAttribute.call(form, name) ?? ''));
     range.selectNodeContents(form);
     block.append(range.extractContents());
     range.selectNode(form);
@@ -623,11 +623,11 @@ export const ChatPastedBlocks = Extension.create({
   addProseMirrorPlugins() {
     // the plain text of the paste or drop under way: ProseMirror reads the HTML within its event,
     // and hands only the HTML on
-    let text: string;
+    let text: string | undefined;
     let isPaste = false;
     // that event, and the one ProseMirror has begun to read the clipboard of
-    let current: Event;
-    let read: Event;
+    let current: Event | undefined;
+    let read: Event | undefined;
     const readText = (_view: EditorView, event: ClipboardEvent | DragEvent) => {
       isPaste = event.type === 'paste';
       text = ((event as ClipboardEvent).clipboardData || (event as DragEvent).dataTransfer)?.getData('text/plain');
@@ -731,7 +731,7 @@ function richMessageDocument(message: RichMessage.richMessage, schema: Schema) {
 // only a paragraph at an edge joins the line it is pasted into: a heading or a list there would become its text; nor
 // does one whose edge the clipboard ended with a line break
 export function joiningSlice(content: Fragment, schema: Schema, joins = {start: true, end: true}) {
-  const isOpen = (node: ProseMirrorNode, join: boolean) => join && node?.type === schema.nodes.paragraph ? 1 : 0;
+  const isOpen = (node: ProseMirrorNode | null, join: boolean) => join && node?.type === schema.nodes.paragraph ? 1 : 0;
   return new Slice(content, isOpen(content.firstChild, joins.start), isOpen(content.lastChild, joins.end));
 }
 
@@ -879,11 +879,13 @@ export function pastedMarkdownSlice({text, message}: TextPaste, view: EditorView
     .append(paragraph.content)
     .append(after ? Fragment.from(schema.text(after)) : Fragment.empty)
   );
-  if(start.spaces && content.firstChild.type === schema.nodes.paragraph) {
-    content = content.replaceChild(0, withSpaces(content.firstChild, start.spaces, ''));
+  const first = content.firstChild;
+  if(start.spaces && first && first.type === schema.nodes.paragraph) {
+    content = content.replaceChild(0, withSpaces(first, start.spaces, ''));
   }
-  if(end.spaces && content.lastChild.type === schema.nodes.paragraph) {
-    content = content.replaceChild(content.childCount - 1, withSpaces(content.lastChild, '', end.spaces));
+  const last = content.lastChild;
+  if(end.spaces && last && last.type === schema.nodes.paragraph) {
+    content = content.replaceChild(content.childCount - 1, withSpaces(last, '', end.spaces));
   }
   content = emptyLines(start.breaks, !$context.parentOffset)
   .append(content)

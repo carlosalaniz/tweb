@@ -60,12 +60,12 @@ export function normalizeWalletHash(hash: string) {
   return text;
 }
 
-function parseFinality(value: any): WalletStreamFinality {
+function parseFinality(value: any): WalletStreamFinality | undefined {
   return value === 'pending' || value === 'confirmed' || value === 'finalized' ? value : undefined;
 }
 
 /** A plain transfer in (iOS WalletStreamingEventParser.transaction, Android fromStreamTransaction): from another address, with a value, nothing sent out of it, not aborted or bounced, a comment or no body. No comment is read off the body: the server's copy brings it. */
-function parseIncoming(transaction: any, own: string, addressBook: any): WalletTransaction {
+function parseIncoming(transaction: any, own: string, addressBook: any): WalletTransaction | undefined {
   const message = transaction?.in_msg;
   const description = transaction?.description;
   const compute = description?.compute_ph;
@@ -102,13 +102,13 @@ function parseIncoming(transaction: any, own: string, addressBook: any): WalletT
     date: transaction.now,
     peer: {
       _: 'walletTransactionPeerAddress',
-      address: isString(friendly) && canonicalTonAddress(friendly) === source ? friendly : toFriendlyTonAddress(message.source)
+      address: isString(friendly) && canonicalTonAddress(friendly) === source ? friendly : (toFriendlyTonAddress(message.source) || source)
     },
     tx_hash: transaction.hash
   };
 }
 
-export function parseWalletStreamFrame(data: unknown, address: string): WalletStreamEvent {
+export function parseWalletStreamFrame(data: unknown, address: string): WalletStreamEvent | undefined {
   if(!isString(data) || data.length > MAX_FRAME_LENGTH) {
     return;
   }
@@ -145,7 +145,7 @@ export function parseWalletStreamFrame(data: unknown, address: string): WalletSt
         finality,
         traceId,
         incoming: finality === 'finalized' ?
-          list.map((transaction) => parseIncoming(transaction, own, object.address_book)).filter(Boolean) :
+          list.map((transaction) => parseIncoming(transaction, own, object.address_book)).filter((transaction): transaction is WalletTransaction => !!transaction) :
           [],
         // An external inbound message has no internal source, so this trace came from the wallet's own submission.
         outgoing: list.some((transaction) => transaction.in_msg && transaction.in_msg.source == null)
@@ -160,7 +160,7 @@ export function parseWalletStreamFrame(data: unknown, address: string): WalletSt
 }
 
 export default class WalletStream {
-  private socket: WebSocket;
+  private socket: WebSocket | undefined;
   private stopped = true;
   private attempt = 0;
   private pingTimer: number;

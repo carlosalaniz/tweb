@@ -878,7 +878,7 @@ describe('Tiptap rich-message conversion', () => {
     };
     const restored = richMessageToTiptap(outputMessage([table]));
     const sent = findBlock(tiptapToRichMessage(restored).output.blocks, 'pageBlockTable');
-    expect(JSON.parse(JSON.stringify(sent.pFlags))).toEqual(pFlags);
+    expect(JSON.parse(JSON.stringify(sent!.pFlags))).toEqual(pFlags);
   });
 
   test('opens a message\'s table with cells no wider than the field lays out', () => {
@@ -895,7 +895,7 @@ describe('Tiptap rich-message conversion', () => {
         ]
       }]
     }]));
-    const cells: Record<string, unknown>[] = [];
+    const cells: (Record<string, unknown> | undefined)[] = [];
     const walk = (node: JSONContent) => {
       if(node.type === 'tableCell' || node.type === 'tableHeader') cells.push(node.attrs);
       node.content?.forEach(walk);

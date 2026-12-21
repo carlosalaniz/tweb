@@ -8,14 +8,14 @@ vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 vi.stubGlobal('fetch', () => new Promise(() => {}));
 
 const mocks = vi.hoisted(() => ({
-  imageDeferred: undefined as ReturnType<typeof deferred<string>>,
+  imageDeferred: undefined as ReturnType<typeof deferred<string>> | undefined,
   imageAsked: false
 }));
 
 vi.mock('@helpers/createNotificationImage', () => ({
   default: () => {
     mocks.imageAsked = true;
-    return mocks.imageDeferred.promise;
+    return mocks.imageDeferred!.promise;
   }
 }));
 vi.mock('@lib/accounts/accountController', () => ({
@@ -82,7 +82,7 @@ describe('a notification being built', () => {
     await vi.waitFor(() => expect(mocks.imageAsked).toBe(true));
 
     manager.cancel('msg_1_5_7');
-    mocks.imageDeferred.resolve('image');
+    mocks.imageDeferred!.resolve('image');
     await built;
 
     expect(notify).not.toHaveBeenCalled();
@@ -93,7 +93,7 @@ describe('a notification being built', () => {
     const built = build(manager);
     await vi.waitFor(() => expect(mocks.imageAsked).toBe(true));
 
-    mocks.imageDeferred.resolve('image');
+    mocks.imageDeferred!.resolve('image');
     await built;
 
     expect(notify).toHaveBeenCalledTimes(1);

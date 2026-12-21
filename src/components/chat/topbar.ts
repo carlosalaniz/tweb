@@ -55,6 +55,7 @@ import {showRtmpStartStreamPopup} from '@components/rtmp/adminPopup';
 import showSendGiftPopup from '@components/popups/sendGift';
 import {openRemoveFeePopup} from '@components/chat/removeFee';
 import {createTopbarPlates, TopbarPlates} from '@components/chat/topbarPlates';
+import type {TopbarPlateController} from '@components/chat/topbarPlate';
 import pause from '@helpers/schedulers/pause';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import namedPromises from '@helpers/namedPromises';
@@ -90,8 +91,8 @@ export default class ChatTopbar {
   private backIcon: Icon = 'left';
   private btnBackBadge: HTMLElement;
   private chatInfo: HTMLDivElement;
-  private avatar: ReturnType<typeof avatarNew>;
-  private avatarMiddlewareHelper: MiddlewareHelper;
+  private avatar: ReturnType<typeof avatarNew> | undefined;
+  private avatarMiddlewareHelper: MiddlewareHelper | undefined;
   private title: HTMLDivElement;
   private subtitle: HTMLDivElement;
   private chatUtils: HTMLDivElement;
@@ -105,8 +106,8 @@ export default class ChatTopbar {
   private autoDeleteBtnMenuOptions: ButtonMenuItemOptionsVerifiable;
   private deleteChatBtnMenuOptions: ButtonMenuItemOptionsVerifiable;
 
-  public plates: TopbarPlates;
-  public pinnedMessage: ChatPinnedMessageController;
+  public plates?: TopbarPlates;
+  public pinnedMessage?: ChatPinnedMessageController;
 
 
   public listenerSetter: ListenerSetter;
@@ -178,7 +179,7 @@ export default class ChatTopbar {
     this.chatUtils = document.createElement('div');
     this.chatUtils.classList.add('chat-utils');
 
-    this.plates = createTopbarPlates(this, this.chat, this.managers);
+    const plates = this.plates = createTopbarPlates(this, this.chat, this.managers);
 
     if(this.menuButtons.length) {
       this.btnMore = ButtonMenuToggle({
@@ -198,7 +199,7 @@ export default class ChatTopbar {
           const deleteButton = this.deleteChatBtnMenuOptions;
           if(deleteButton?.element) {
             const deleteButtonText = await this.managers.appPeersManager.getDeleteButtonText(this.chat.monoforumThreadId || this.peerId);
-            deleteButton.element.lastChild.replaceWith(i18n(deleteButtonText));
+            deleteButton.element.lastChild?.replaceWith(i18n(deleteButtonText));
           }
 
           this.autoDeleteBtnMenuOptions.onOpen?.();
@@ -238,7 +239,7 @@ export default class ChatTopbar {
     // the pinned plate is prepended here by `revealPreparedPinnedMessage`, in the
     // same frame as the bubbles it belongs to
 
-    this.plates.mount(this.floatingPlatesWrapper);
+    plates.mount(this.floatingPlatesWrapper);
 
     this.listenerSetter.add(window)('resize', this.onResize);
     this.listenerSetter.add(mediaSizes)('changeScreen', this.onChangeScreen);
@@ -459,10 +460,10 @@ export default class ChatTopbar {
 
     const onBoostClick = () => openBoosts({peerId: this.peerId, slider: this.appSidebarRight});
 
-    const getBotAddToChatAction = () => this.peerId.isUser() && getAddBotToChatAction(
+    const getBotAddToChatAction = () => this.peerId.isUser() ? getAddBotToChatAction(
       this.chat.peer as User.user,
       this.chat.fullPeer() as UserFull.userFull
-    );
+    ) : undefined;
     const onAddBotToChat = () => showAddBotToChat({botId: this.peerId.toUserId()});
     const verifyAddBotToChat = (text: LangPackKey) => () => getBotAddToChatAction()?.text === text;
 
@@ -896,7 +897,7 @@ export default class ChatTopbar {
   }
 
   private verifyToggleFee = async(requirePayment: boolean) => {
-    if(!this.chat.monoforumThreadId) return;
+    if(!this.chat.monoforumThreadId) return false;
 
     const {chat, dialog} = await namedPromises({
       chat: this.chat.peer,
@@ -931,7 +932,7 @@ export default class ChatTopbar {
       committedFilters: this.chat.bubbles.committedLogsFilters,
       HotReloadGuard: SolidJSHotReloadGuardProvider,
       onFinish: ({committedFilters}) => {
-        this.chat.bubbles.setLogFilters(committedFilters);
+        this.chat.bubbles.setLogFilters(committedFilters ?? undefined);
       }
     });
   })
@@ -1021,7 +1022,7 @@ export default class ChatTopbar {
       }
 
       const middleware = this.chat.bubbles.getMiddleware();
-      this.plates.requests.set(
+      this.plates?.requests.set(
         this.peerId,
         recentRequesters.map((userId) => userId.toPeerId(false)),
         requestsPending
@@ -1046,12 +1047,12 @@ export default class ChatTopbar {
         return;
       }
 
-      const callback = this.plates.actions.set(peerId, settings);
-      callback();
+      const callback = this.plates?.actions.set(peerId, settings);
+      callback?.();
     });
 
     this.listenerSetter.add(rootScope)('chat_automation_update', (connectedBot) => {
-      this.plates.automation.handleConnectedBotUpdate(connectedBot?.bot_id as UserId);
+      this.plates?.automation.handleConnectedBotUpdate(connectedBot?.bot_id as UserId);
     });
 
     this.listenerSetter.add(rootScope)('right_sidebar_toggle', () => {
@@ -1084,7 +1085,7 @@ export default class ChatTopbar {
     });
 
     this.listenerSetter.add(rootScope)('monoforum_dialogs_update', async({dialogs}) => {
-      if(!this.chat.isMonoforum || !this.chat.monoforumThreadId) return;
+      if(!this.chat.isMonoforum || !this.chat.monoforumThreadId || !this.plates) return;
 
       const found = dialogs.find(dialog => dialog.parentPeerId === this.chat.peerId && dialog.peerId === this.chat.monoforumThreadId);
       if(!found) return;
@@ -1095,14 +1096,14 @@ export default class ChatTopbar {
 
     this.listenerSetter.add(rootScope)('auto_delete_period_update', ({peerId, period}) => {
       if(peerId !== this.peerId || this.chat.type !== ChatType.Chat) return;
-      this.avatar.setAutoDeletePeriod(period);
+      this.avatar?.setAutoDeletePeriod(period);
     });
 
     return this;
   }
 
   public openPinned(byCurrent: boolean) {
-    const currentMid = byCurrent ? +this.pinnedMessage.container.dataset.mid : 0;
+    const currentMid = byCurrent ? +(this.pinnedMessage?.container.dataset.mid ?? 0) : 0;
     this.chat.appImManager.setInnerPeer({
       peerId: this.peerId,
       // the pinned list is per-topic in a forum — without the thread the tab
@@ -1137,7 +1138,7 @@ export default class ChatTopbar {
     pause(200).then(() => this.canClickOnDirectMessagesBtn = true);
 
     const chat = this.chat.peer;
-    if(chat._ !== 'channel') return;
+    if(chat?._ !== 'channel' || !chat.linked_monoforum_id) return;
 
     hotReloadGuard.appImManager.setInnerPeer({
       peerId: chat.linked_monoforum_id.toPeerId(true)
@@ -1195,8 +1196,8 @@ export default class ChatTopbar {
   private pinnedMessageSetupForKey: string | undefined;
   // the room of a pinned plate that is not up yet, kept by `setFloating`
   private pinnedReserve = false;
-  private spamBadge: HTMLElement;
-  private spamBadgePeerId: PeerId;
+  private spamBadge?: HTMLElement;
+  private spamBadgePeerId?: PeerId;
   private pendingPinnedSetup:
     | {kind: 'install', newPlate: ChatPinnedMessageController, prepareInitialPromise?: Promise<void>, reserve?: boolean}
     | {kind: 'destroy'}
@@ -1251,7 +1252,9 @@ export default class ChatTopbar {
     let reserve = false;
 
     if(this.chat.type === ChatType.Discussion) {
-      newPlate.setStaticMessage(this.chat.threadId);
+      if(this.chat.threadId) {
+        newPlate.setStaticMessage(this.chat.threadId);
+      }
     } else {
       newPlate.setUserHidden(!!this.chat.appState.hiddenPinnedMessages[getPinnedMessagesKey(peerId, threadId)]);
       const savedPosition = this.chat.appImManager.getChatSavedPosition(this.chat);
@@ -1304,7 +1307,7 @@ export default class ChatTopbar {
     if(pending.kind === 'install') {
       this.appendPinnedMessage(pending.newPlate);
       this.pinnedMessage = pending.newPlate;
-      this.pinnedReserve = pending.reserve;
+      this.pinnedReserve = !!pending.reserve;
       pending.newPlate.revealPrepared();
     } else {
       this.pinnedMessage = undefined;
@@ -1330,7 +1333,7 @@ export default class ChatTopbar {
 
       if(
         !avatar ||
-        avatar.node.dataset.peerId.toPeerId() !== usePeerId ||
+        avatar.node.dataset.peerId?.toPeerId() !== usePeerId ||
         avatar.node.dataset.threadId !== (useThreadId ? '' + useThreadId : undefined) ||
         peerId === rootScope.myId
       ) {
@@ -1353,14 +1356,15 @@ export default class ChatTopbar {
 
     this.status?.destroy();
     const status = this.status = this.createStatus();
+    const {plates} = this;
 
     const promises = [
       newAvatar?.readyThumbPromise,
       this.setTitleManual(),
       status?.prepare(true),
-      modifyAckedPromise(this.plates.requests.setPeerId(peerId)),
-      modifyAckedPromise(this.plates.actions.setPeerId(peerId)),
-      modifyAckedPromise(this.plates.removeFee.setPeerId(peerId)),
+      plates ? modifyAckedPromise(plates.requests.setPeerId(peerId)) : undefined,
+      plates ? modifyAckedPromise(plates.actions.setPeerId(peerId)) : undefined,
+      plates ? modifyAckedPromise(plates.removeFee.setPeerId(peerId)) : undefined,
       this.chat.type === ChatType.Chat ? modifyAckedPromise(this.chat.getAutoDeletePeriod()) : undefined,
       this.setupPinnedMessageForPeer()
     ] as const;
@@ -1398,7 +1402,7 @@ export default class ChatTopbar {
         }
 
         if(this.avatar) {
-          this.avatarMiddlewareHelper.destroy();
+          this.avatarMiddlewareHelper?.destroy();
           this.avatar.node.remove();
         }
 
@@ -1431,46 +1435,54 @@ export default class ChatTopbar {
 
       this.container.classList.remove('hide');
 
-      if(setRequestsCallback.result instanceof Promise) {
-        this.plates.requests.unset(peerId);
-      }
-
-      if(setActionsCallback.result instanceof Promise) {
-        this.plates.actions.unset(peerId);
-      }
-
-      if(setChatRemoveFeeCallback.result instanceof Promise) {
-        this.plates.removeFee.hide();
-      }
-
-      this.plates.live?.setPeerId(peerId);
-      this.plates.groupCall?.setPeerId(peerId);
-      this.plates.translation.setPeerId(peerId);
-      this.plates.sponsored.setPeerId(peerId);
-
-      callbackify(setRequestsCallback.result, (callback) => {
-        if(!middleware()) {
-          return;
+      if(plates) {
+        if(setRequestsCallback?.result instanceof Promise) {
+          plates.requests.unset(peerId);
         }
 
-        callback();
-      });
-
-      callbackify(setActionsCallback.result, (callback) => {
-        if(!middleware()) {
-          return;
+        if(setActionsCallback?.result instanceof Promise) {
+          plates.actions.unset(peerId);
         }
 
-        callback();
-      });
-
-      callbackify(setChatRemoveFeeCallback.result, (callback) => {
-        if(!middleware()) {
-          return;
+        if(setChatRemoveFeeCallback?.result instanceof Promise) {
+          plates.removeFee.hide();
         }
 
-        callback();
-      });
+        plates.live?.setPeerId(peerId);
+        plates.groupCall?.setPeerId(peerId);
+        plates.translation.setPeerId(peerId);
+        plates.sponsored.setPeerId(peerId);
+
+        if(setRequestsCallback) {
+          callbackify(setRequestsCallback.result, (callback) => {
+            if(!middleware()) {
+              return;
+            }
+
+            callback();
+          });
+        }
+
+        if(setActionsCallback) {
+          callbackify(setActionsCallback.result, (callback) => {
+            if(!middleware()) {
+              return;
+            }
+
+            callback();
+          });
+        }
+
+        if(setChatRemoveFeeCallback) {
+          callbackify(setChatRemoveFeeCallback.result, (callback) => {
+            if(!middleware()) {
+              return;
+            }
+
+            callback();
+          });
+        }
+      }
 
       this.container.classList.toggle('show-back-button', needArrowBack);
       this.setBackIcon(fromNews ? 'close' : 'left');
@@ -1486,7 +1498,7 @@ export default class ChatTopbar {
     replaceButtonIcon(this.btnBack, icon);
   }
 
-  public async setTitleManual(count?: number) {
+  public async setTitleManual(count?: number | null) {
     const {peerId, threadId, monoforumThreadId} = this.chat;
     let titleEl: HTMLElement, icons: Element[];
     const oldMiddlewareHelper = this.titleMiddlewareHelper;
@@ -1495,6 +1507,7 @@ export default class ChatTopbar {
     const middleware = middlewareHelper.get();
     if(this.chat.type === ChatType.Pinned) {
       if(count === undefined) titleEl = i18n('Loading');
+      else if(count === null) titleEl = i18n('PinnedMessages');
       else titleEl = i18n('PinnedMessagesCount', [count]);
 
       if(count === undefined) {
@@ -1506,11 +1519,11 @@ export default class ChatTopbar {
         // `inputMessagesFilterPinned` search this tab's list is built from, so
         // the title can't disagree with what's rendered under it — the same
         // source the official clients use for this counter.
-        this.managers.appMessagesManager.getPinnedMessage(peerId, this.chat.threadId).then(({count}) => {
+        this.managers.appMessagesManager.getPinnedMessage(peerId, this.chat.threadId).then(({count, maxId}) => {
           if(!middleware()) return;
-          this.setTitle(count);
+          this.setTitle(count ?? null);
 
-          if(!count) {
+          if(count === 0 || (count == null && !maxId)) {
             this.chat.appImManager.setPeer();
 
             // ! костыль, это скроет закреплённые сообщения сразу, вместо того, чтобы ждать пока анимация перехода закончится
@@ -1532,7 +1545,7 @@ export default class ChatTopbar {
         minusFirst: this.chat.isForum
       });
       if(count === undefined && middleware()) {
-        this.setMessagesCount(el, 'Chat.Title.Comments', this.chat.getHistoryStorage().count, this.chat.isForum);
+        this.setMessagesCount(el, 'Chat.Title.Comments', this.chat.getHistoryStorage()?.count, this.chat.isForum);
       }
 
       titleEl = el.element;
@@ -1599,7 +1612,7 @@ export default class ChatTopbar {
     this.spamBadge = toggleWarningBadge(this.title, this.spamBadge, marked, 'SpamBadge');
   }
 
-  public setTitle(count?: number) {
+  public setTitle(count?: number | null) {
     this.setTitleManual(count).then((setTitleCallback) => setTitleCallback());
   }
 
@@ -1613,7 +1626,7 @@ export default class ChatTopbar {
     const containers = [
       this.pinnedMessage,
       ...(this.plates?.all || [])
-    ].filter(Boolean);
+    ].filter((container): container is TopbarPlateController => !!container);
     const TOPBAR_GAP = 8;
     const PLATE_DIVIDER = 1;
 
@@ -1633,7 +1646,7 @@ export default class ChatTopbar {
     // never reserve its padding-top, leaving it overlapping the chat content.
     this.floatingPlatesWrapper.classList.toggle('hide', count === 0);
 
-    let platesHeight = this.pinnedReserve ? pinned.height as number : 0;
+    let platesHeight = this.pinnedReserve && pinned ? pinned.height as number : 0;
     for(const container of visible) {
       platesHeight += container.height === 'auto' ? container.container.offsetHeight : container.height;
     }
@@ -1659,7 +1672,7 @@ export default class ChatTopbar {
     this.setFloating();
   }
 
-  private setMessagesCount(el: I18n.IntlElement, key: LangPackKey, count: number | null, minusFirst?: boolean) {
+  private setMessagesCount(el: I18n.IntlElement, key: LangPackKey, count: number | null | undefined, minusFirst?: boolean) {
     el.compareAndUpdate(typeof(count) !== 'number' ?
       {key: 'Loading', args: undefined} :
       {key, args: [count - (minusFirst ? 1 : 0)]}
@@ -1688,9 +1701,9 @@ export default class ChatTopbar {
       middleware.onDestroy(dispose);
 
       createEffect(on(
-        () => [this.chat.historyStorage.count, this.chat.historyStorage.wasFetched] as const,
+        () => [this.chat.historyStorage?.count, this.chat.historyStorage?.wasFetched] as const,
         ([count]) => this.setMessagesCount(el, key, count, minusFirst),
-        {defer: displayLoading ? !this.chat.historyStorage.wasFetched : true}
+        {defer: displayLoading ? !this.chat.historyStorage?.wasFetched : true}
       ));
     });
 
@@ -1708,7 +1721,7 @@ export default class ChatTopbar {
       }
     });
 
-    let prepare: (needClear: boolean) => Promise<() => void>;
+    let prepare: (needClear: boolean) => Promise<(() => void) | undefined>;
     if(this.chat.type === ChatType.Saved || this.peerId === rootScope.myId) {
       const el = this.messagesCounter({
         middleware,
@@ -1718,7 +1731,9 @@ export default class ChatTopbar {
 
       prepare = async() => {
         const historyStorage = this.chat.getHistoryStorage();
-        el.compareAndUpdate({args: [historyStorage.count]});
+        if(typeof(historyStorage?.count) === 'number') {
+          el.compareAndUpdate({args: [historyStorage.count]});
+        }
         return () => replaceContent(this.subtitle, el.element);
       };
     } else if(this.chat.threadId) {
@@ -1757,7 +1772,7 @@ export default class ChatTopbar {
     } else if(this.chat.isMonoforum) {
       listenerSetter.add(rootScope)('history_multiappend', (message) => {
         if(message.peerId !== this.chat.peerId) return;
-        if(this.chat.monoforumThreadId && getPeerId(message?.saved_peer_id) !== this.chat.monoforumThreadId) return;
+        if(this.chat.monoforumThreadId && (!message?.saved_peer_id || getPeerId(message.saved_peer_id) !== this.chat.monoforumThreadId)) return;
         setAuto();
       });
 
@@ -1773,17 +1788,20 @@ export default class ChatTopbar {
           limit: 1
         });
 
-        const initialCount = ackedResult.cached ? (await ackedResult.result).count || 0 : '~';
+        const initialCount = ackedResult.cached ? ((await ackedResult.result).count ?? '~') : '~';
 
         const el = new I18n.IntlElement({
           key: 'ChannelDirectMessages.MessagesCount',
           args: [initialCount]
         });
 
-        if(!ackedResult.cached) ackedResult.result?.then(({count}) => el.compareAndUpdate({
-          key: 'ChannelDirectMessages.MessagesCount',
-          args: [count]
-        }));
+        if(!ackedResult.cached) ackedResult.result?.then(({count}) => {
+          if(count == null) return;
+          el.compareAndUpdate({
+            key: 'ChannelDirectMessages.MessagesCount',
+            args: [count]
+          });
+        });
 
         return () => replaceContent(this.subtitle, el.element);
       };

@@ -24,7 +24,7 @@ type CallNotificationPayload = {
 }
 
 type MTProtoBroadcastEvent = {
-  event: (payload: {name: string, args: any[], accountNumber: ActiveAccountNumber}, source: MessageEventSource) => void
+  event: (payload: {name: string, args: any[], accountNumber?: ActiveAccountNumber}, source: MessageEventSource) => void
 };
 
 export type ToggleUsingPasscodePayload = {

@@ -109,7 +109,7 @@ vi.mock('@stores/appSettings', async() => {
       if(typeof(settingOrValue) === 'object') {
         setAppSettings(key, settingOrValue);
       } else {
-        setAppSettings(key, settingOrValue, value);
+        setAppSettings(key, settingOrValue, value!);
       }
     }
   };

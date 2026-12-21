@@ -578,7 +578,7 @@ describe('GroupCallConnectionInstance connection data validation', () => {
     const leftEntry = {mid: '1', type: 'audio', source: 500, shouldBeSkipped: () => true};
     const keptEntry = {mid: '0', type: 'audio', source: 1, shouldBeSkipped: (): boolean => false};
     description.getEntryByMid = vi.fn((mid: string) => mid === '1' ? leftEntry : keptEntry) as any;
-    joinMocks.fixLocalOffer.mockImplementation(({offer}) => ({
+    joinMocks.fixLocalOffer!.mockImplementation(({offer}) => ({
       offer,
       sdp: {media: [{mediaType: 'audio', isSending: true, mid: '0'}, {mediaType: 'audio', isSending: false, mid: '1'}], bundle: ['0', '1']}
     }));

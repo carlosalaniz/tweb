@@ -66,8 +66,9 @@ export const PollOption = (props: {
 }) => {
   const {TranslatableMessageTsx} = useHotReloadGuard();
   const contextProps = usePollMessageContentProps();
+  if(!contextProps) throw new Error('PollMessageContentPropsContext is not provided');
 
-  let clickableAreaElement: HTMLDivElement;
+  let clickableAreaElement!: HTMLDivElement;
 
   const isShowingResult = createMemo(() => !!props.result);
   const canActivate = createMemo(() => !isShowingResult() || props.voteRestricted);
@@ -88,7 +89,7 @@ export const PollOption = (props: {
 
   const canShowPercentageCheckbox = createMemo(() => (
     isShowingResult() && canShowPercentage() &&
-    (props.result.chosen || props.hasCorrectAnswer)
+    (!!props.result?.chosen || props.hasCorrectAnswer)
   ));
 
   // So it waits a little bit for the spinner to disappear
@@ -183,31 +184,37 @@ export const PollOption = (props: {
             richTextOptions={{middleware: createMiddleware().get(), loadPromises: unwrap(contextProps.loadPromises)}}
           />
         </div>
-        <Show when={showResultStats()}>
-          <span class='sr-only' id={resultId}>
-            <I18nTsx key='Chat.Poll.MembersVoted' args={[props.result.voters.toString()]} />
-            {' · '}{percentage()}%
-          </span>
+        <Show when={showResultStats() && props.result}>
+          {(result) => (
+            <span class='sr-only' id={resultId}>
+              <I18nTsx key='Chat.Poll.MembersVoted' args={[result().voters.toString()]} />
+              {' · '}{percentage()}%
+            </span>
+          )}
         </Show>
-        <Show when={isShowingResult() && props.result.voters}>
-          <div class={styles.labelStats}>
-            <div class={styles.labelNumber} aria-hidden={showResultStats()}>
-              {formatNumber(props.result.voters, 1)}
+        <Show when={isShowingResult() && props.result?.voters ? props.result : undefined}>
+          {(result) => (
+            <div class={styles.labelStats}>
+              <div class={styles.labelNumber} aria-hidden={showResultStats()}>
+                {formatNumber(result().voters, 1)}
+              </div>
+              <Show when={result().peerIds?.length > 0}>
+                <AvatarGroup peerIds={result().peerIds} />
+              </Show>
             </div>
-            <Show when={props.result.peerIds?.length > 0}>
-              <AvatarGroup peerIds={props.result.peerIds} />
-            </Show>
-          </div>
+          )}
         </Show>
 
         <Transition name='fade-2'>
-          <Show when={isShowingResult() && canShowPercentage() && !props.hideResults}>
-            <PollProgressLine
-              progress={(props.result.percent || 0) / 100}
-              canAnimate={canAnimate()}
-              hasCorrectAnswer={props.hasCorrectAnswer}
-              correct={props.result.correct}
-            />
+          <Show when={isShowingResult() && canShowPercentage() && !props.hideResults && props.result}>
+            {(result) => (
+              <PollProgressLine
+                progress={(result().percent || 0) / 100}
+                canAnimate={canAnimate()}
+                hasCorrectAnswer={props.hasCorrectAnswer}
+                correct={result().correct}
+              />
+            )}
           </Show>
         </Transition>
         <Show when={showPathDot()}>
@@ -225,29 +232,33 @@ export const PollOption = (props: {
           />
         </Show>
         <Transition name='fade-2'>
-          <Show when={canShowPercentageCheckbox() && props.hasCorrectAnswer && props.result.chosen && !props.hideResults}>
-            <div
-              class={styles.chosenCheckboxDot}
-              classList={{
-                [styles.correct]: !contextProps.isOutgoing && props.result.correct,
-                [styles.wrong]: !contextProps.isOutgoing && !props.result.correct
-              }}
-            />
+          <Show when={canShowPercentageCheckbox() && props.hasCorrectAnswer && props.result?.chosen && !props.hideResults && props.result}>
+            {(result) => (
+              <div
+                class={styles.chosenCheckboxDot}
+                classList={{
+                  [styles.correct]: !contextProps.isOutgoing && result().correct,
+                  [styles.wrong]: !contextProps.isOutgoing && !result().correct
+                }}
+              />
+            )}
           </Show>
         </Transition>
         <Transition name='fade-2'>
-          <Show when={canShowPercentageCheckbox() && !props.hideResults}>
-            <InMessageCheckbox
-              round={!props.allowMultipleAnswers}
-              class={styles.chosenCheckbox}
-              classList={{
-                [styles.correct]: !contextProps.isOutgoing && props.hasCorrectAnswer && props.result.correct,
-                [styles.wrong]: !contextProps.isOutgoing && props.hasCorrectAnswer && !props.result.correct
-              }}
-              checked
-              cross={props.hasCorrectAnswer ? !props.result.correct : undefined}
-              isOutgoing={contextProps.isOutgoing}
-            />
+          <Show when={canShowPercentageCheckbox() && !props.hideResults && props.result}>
+            {(result) => (
+              <InMessageCheckbox
+                round={!props.allowMultipleAnswers}
+                class={styles.chosenCheckbox}
+                classList={{
+                  [styles.correct]: !contextProps.isOutgoing && props.hasCorrectAnswer && result().correct,
+                  [styles.wrong]: !contextProps.isOutgoing && props.hasCorrectAnswer && !result().correct
+                }}
+                checked
+                cross={props.hasCorrectAnswer ? !result().correct : undefined}
+                isOutgoing={contextProps.isOutgoing}
+              />
+            )}
           </Show>
         </Transition>
       </div>
@@ -264,58 +275,66 @@ export const PollOption = (props: {
             >
               <Switch>
                 <Match when={props.photo}>
-                  <PhotoTsx
-                    photo={props.photo}
-                    boxWidth={boxSize}
-                    boxHeight={boxSize}
-                    loadPromises={unwrap(contextProps.loadPromises)}
-                    autoDownloadSize={contextProps.autoDownload?.photo}
-                    uploadingFileName={props.uploadingFileName}
-                  />
+                  {(photo) => (
+                    <PhotoTsx
+                      photo={photo()}
+                      boxWidth={boxSize}
+                      boxHeight={boxSize}
+                      loadPromises={unwrap(contextProps.loadPromises)}
+                      autoDownloadSize={contextProps.autoDownload?.photo}
+                      uploadingFileName={props.uploadingFileName}
+                    />
+                  )}
                 </Match>
                 <Match when={props.sticker}>
-                  <StickerPreview
-                    class='poll-option-sticker'
-                    doc={props.sticker.document}
-                    animationGroup={contextProps.animationGroup}
-                    width={boxSize}
-                    height={boxSize}
-                    stickerOptions={{
-                      liteModeKey: 'stickers_chat',
-                      withThumb: true,
-                      noPremium: props.sticker.media.pFlags.nopremium
-                    }}
-                  />
+                  {(sticker) => (
+                    <StickerPreview
+                      class='poll-option-sticker'
+                      doc={sticker().document}
+                      animationGroup={contextProps.animationGroup}
+                      width={boxSize}
+                      height={boxSize}
+                      stickerOptions={{
+                        liteModeKey: 'stickers_chat',
+                        withThumb: true,
+                        noPremium: sticker().media.pFlags.nopremium
+                      }}
+                    />
+                  )}
                 </Match>
                 <Match when={props.geo}>
-                  <GeoPreview class={styles.pollOptionGeo} geo={props.geo} />
+                  {(geo) => <GeoPreview class={styles.pollOptionGeo} geo={geo()} />}
                 </Match>
                 <Match when={props.video}>
-                  <VideoTsx
-                    doc={props.video}
-                    loadPromises={unwrap(contextProps.loadPromises)}
-                    group={contextProps.animationGroup}
-                    autoDownload={unwrap(contextProps.autoDownload)}
-                    boxWidth={boxSize}
-                    boxHeight={boxSize}
-                    withPreview
-                    noInfo
-                    noPlayButton
-                    noAutoplayAttribute
-                    lazyLoadQueue={unwrap(contextProps.lazyLoadQueue) || undefined}
-                    uploadingFileName={props.uploadingFileName}
-                  />
-                  <div class={styles.pollOptionMediaDim}>
-                    <Show when={props.video.type === 'gif'} fallback={
-                      <div class={styles.pollOptionMediaPlay}>
-                        <IconTsx icon='play_filled' />
+                  {(video) => (
+                    <>
+                      <VideoTsx
+                        doc={video()}
+                        loadPromises={unwrap(contextProps.loadPromises)}
+                        group={contextProps.animationGroup}
+                        autoDownload={unwrap(contextProps.autoDownload)}
+                        boxWidth={boxSize}
+                        boxHeight={boxSize}
+                        withPreview
+                        noInfo
+                        noPlayButton
+                        noAutoplayAttribute
+                        lazyLoadQueue={unwrap(contextProps.lazyLoadQueue) || undefined}
+                        uploadingFileName={props.uploadingFileName}
+                      />
+                      <div class={styles.pollOptionMediaDim}>
+                        <Show when={video().type === 'gif'} fallback={
+                          <div class={styles.pollOptionMediaPlay}>
+                            <IconTsx icon='play_filled' />
+                          </div>
+                        }>
+                          <div class={styles.pollOptionMediaGifLabel}>
+                            GIF
+                          </div>
+                        </Show>
                       </div>
-                    }>
-                      <div class={styles.pollOptionMediaGifLabel}>
-                        GIF
-                      </div>
-                    </Show>
-                  </div>
+                    </>
+                  )}
                 </Match>
               </Switch>
             </div>
@@ -335,6 +354,7 @@ const PollProgressLine = (inProps: JSX.HTMLAttributes<HTMLDivElement> & {
   correct?: boolean;
 }) => {
   const contextProps = usePollMessageContentProps();
+  if(!contextProps) throw new Error('PollMessageContentPropsContext is not provided');
 
   const [props, restProps] = splitProps(inProps, ['class', 'classList', 'progress', 'canAnimate', 'hasCorrectAnswer', 'correct']);
 

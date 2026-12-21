@@ -11,7 +11,7 @@ export default function attachMenuBotMatchesPeer(attachMenuBot: Pick<AttachMenuB
   const isUser = chat.peerId.isUser();
   const isSameBot = isUser && chat.peerId.toUserId() === attachMenuBot.bot_id;
 
-  return attachMenuBot.peer_types.some((peerType) => {
+  return !!attachMenuBot.peer_types?.some((peerType) => {
     switch(peerType._) {
       case 'attachMenuPeerTypeSameBotPM':
         return isSameBot;

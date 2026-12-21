@@ -249,12 +249,12 @@ describe('GroupCallInstance self participant row', () => {
       const cached = new Map<PeerId, unknown>();
       (instance as any).managers.appGroupCallsManager.getCachedParticipants = vi.fn(async() => cached);
 
-      const standIn = await instance.getParticipantRow(rootScope.myId);
+      const standIn = (await instance.getParticipantRow(rootScope.myId))!;
       expect(standIn).toMatchObject({pFlags: {self: true}, source: 0});
       expect(standIn.pFlags.muted).toBeUndefined();
       expect(instance.isMicrophoneMuted).toBe(false);
       audioTrack.enabled = false;
-      const muted = await instance.getParticipantRow(rootScope.myId);
+      const muted = (await instance.getParticipantRow(rootScope.myId))!;
       expect(muted.pFlags.muted).toBe(true);
       expect(instance.isMicrophoneMuted).toBe(true);
       expect(muted.date).toBe(standIn.date);
@@ -452,7 +452,7 @@ describe('GroupCallInstance speaking and participant playback', () => {
           getSynchronizationSources: vi.fn((): FakeSource[] => levels.get(index) ?? [])
         };
         receivers.set(index, receiver);
-        return {receiver, sender: {}, mid: null as string, direction: 'recvonly', kind};
+        return {receiver, sender: {}, mid: null as string | null, direction: 'recvonly', kind};
       })
     };
     const description = new LocalConferenceDescription(connection as any);
@@ -605,7 +605,7 @@ describe('GroupCallInstance speaking and participant playback', () => {
       const {instance, receivers} = makeInstance();
       instances.push(instance);
       instance.onParticipantUpdate(remoteRow(5, 500, {muted: true}));
-      const receiver = receivers.get(0);
+      const receiver = receivers.get(0)!;
 
       vi.advanceTimersByTime(1000);
       expect(receiver.getSynchronizationSources).not.toHaveBeenCalled();
@@ -648,7 +648,7 @@ describe('GroupCallInstance speaking and participant playback', () => {
       instance.onParticipantUpdate(selfRow(1));
       const frame = document.createElement('iframe');
       document.body.append(frame);
-      const pipWindow = frame.contentWindow;
+      const pipWindow = frame.contentWindow!;
       vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
       vi.spyOn(pipWindow.document, 'hidden', 'get').mockReturnValue(false);
       setAppWindow(pipWindow);

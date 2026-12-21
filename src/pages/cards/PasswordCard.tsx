@@ -44,7 +44,7 @@ export default function PasswordCard(_props: {spec: Spec}) {
   const monkeySize = mediaSizes.isMobile ? 100 : 130;
 
   let getStateInterval: number | undefined;
-  let state: AccountPassword;
+  let state: AccountPassword | undefined;
   let statePromise: Promise<AccountPassword> | undefined;
   let resetLoading = false;
   // * an answer that comes after the card has gone - dropped, once the sign-in over the app was closed -
@@ -164,8 +164,8 @@ export default function PasswordCard(_props: {spec: Spec}) {
   }
 
   // * the card has gone while a state the check needs was on its way: the check is not sent
-  function whenStillHere(passwordState: AccountPassword) {
-    if(isGone()) {
+  function whenStillHere(passwordState: AccountPassword | undefined): AccountPassword {
+    if(isGone() || !passwordState) {
       throw makeError('MIDDLEWARE');
     }
 
@@ -281,7 +281,9 @@ export default function PasswordCard(_props: {spec: Spec}) {
     // * destroyed offscreen lottie canvas blanks at once
     const leaving = monkey;
     monkey = undefined;
-    whenDetached(monkeyContainer.closest<HTMLElement>('.' + styles.card), () => leaving?.remove());
+    const card = monkeyContainer.closest<HTMLElement>('.' + styles.card);
+    if(card) whenDetached(card, () => leaving?.remove());
+    else leaving?.remove();
   });
 
   return (

@@ -5,8 +5,8 @@ import pause from '@helpers/schedulers/pause';
 const mocks = vi.hoisted(() => ({
   renderers: [] as {init: any, destroy: any}[],
   encoders: [] as {close: any}[],
-  initError: undefined as Error,
-  flushError: undefined as Error
+  initError: undefined as Error | undefined,
+  flushError: undefined as Error | undefined
 }));
 
 function makeRenderer() {
@@ -17,7 +17,7 @@ function makeRenderer() {
     getTotalFrames: () => 2,
     getRatio: () => 1,
     renderFrame: vi.fn(async() => {}),
-    getRenderedFrame: (): CanvasImageSource => undefined,
+    getRenderedFrame: (): CanvasImageSource | undefined => undefined,
     destroy: vi.fn()
   };
   mocks.renderers.push(renderer);
@@ -71,7 +71,7 @@ vi.mock('@components/mediaEditor/context', () => ({
   useMediaEditorContext: () => ({
     editorState: {pixelRatio: 1},
     mediaState: {videoCropStart: 0, videoCropLength: 1, videoMuted: true, videoThumbnailPosition: 0},
-    getMediaBlob: async(): Promise<Blob> => null,
+    getMediaBlob: async(): Promise<Blob | null> => null,
     dontCreatePreview: true
   })
 }));
@@ -184,6 +184,7 @@ test('a video\'s sticker that cannot be played lets go of the encoder, the playe
 });
 
 test('a video\'s render that fails while the window is out of focus stops checking its frames', async() => {
+  mocks.flushError = new Error('ENCODE_FAILED');
   const result = await renderToActualVideo({
     ...frameInputs(),
     renderingPayload: {media: {video: makeVideo(true), width: 100, height: 100}} as any,
@@ -192,7 +193,7 @@ test('a video\'s render that fails while the window is out of focus stops checki
     drawToImageCanvas: vi.fn()
   });
   window.dispatchEvent(new Event('blur'));
-  await expect(result.getResult()).rejects.toBeInstanceOf(TypeError);
+  await expect(result.getResult()).rejects.toBe(mocks.flushError);
   window.dispatchEvent(new Event('focus'));
 
   const requestFrame = vi.spyOn(window, 'requestAnimationFrame');

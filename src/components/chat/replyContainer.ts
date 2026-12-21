@@ -52,9 +52,9 @@ export async function wrapReplyMedia({
 }: WrapReplyMediaOptions): Promise<{setMedia: boolean, isRound: boolean}> {
   loadPromises ??= [];
 
-  let messageMedia: MessageMedia | WebPage.webPage = storyItem?.media ||
+  let messageMedia: MessageMedia | WebPage.webPage | undefined = storyItem?.media ||
     (message as Message.message)?.media ||
-    (replyHeader?._ === 'messageReplyHeader' && replyHeader.reply_media) ||
+    (replyHeader?._ === 'messageReplyHeader' ? replyHeader.reply_media : undefined) ||
     getRichMessagePreviewMedia((message as Message.message)?.rich_message);
 
   if(messageMedia?._ === 'messageMediaStory') {
@@ -67,10 +67,10 @@ export async function wrapReplyMedia({
     return {setMedia, isRound};
   }
 
-  messageMedia = (messageMedia as MessageMedia.messageMediaWebPage).webpage as WebPage.webPage || messageMedia;
-  const photo = (messageMedia as MessageMedia.messageMediaPhoto).photo as Photo.photo;
-  const document = (messageMedia as MessageMedia.messageMediaDocument).document as Document.document;
-  const spoiler = (messageMedia as MessageMedia.messageMediaPhoto | MessageMedia.messageMediaDocument)?.pFlags?.spoiler;
+  const media: MessageMedia | WebPage = messageMedia._ === 'messageMediaWebPage' ? (messageMedia.webpage || messageMedia) : messageMedia;
+  const photo = (media as MessageMedia.messageMediaPhoto | WebPage.webPage).photo as Photo.photo | undefined;
+  const document = (media as MessageMedia.messageMediaDocument | WebPage.webPage).document as Document.document | undefined;
+  const spoiler = (media as MessageMedia.messageMediaPhoto | MessageMedia.messageMediaDocument)?.pFlags?.spoiler;
 
   if(!photo && !(document && document.thumbs?.length)) {
     return {setMedia, isRound};
@@ -88,7 +88,7 @@ export async function wrapReplyMedia({
       loadPromises
     });
     setMedia = true;
-  } else if(document?.type === 'gif' && document.video_thumbs) {
+  } else if(document?.type === 'gif' && document.video_thumbs && middleware) {
     setMedia = true;
     await wrapVideo({
       doc: document,
@@ -105,7 +105,7 @@ export async function wrapReplyMedia({
       group: animationGroup
     });
   } else {
-    const m = photo || document;
+    const m = (photo || document)!;
     isRound = document?.type === 'round';
 
     try {
@@ -123,14 +123,22 @@ export async function wrapReplyMedia({
       });
 
       if(spoiler || isSensitive) {
+        if(!middleware) {
+          return {setMedia, isRound};
+        }
+
         const spoilerEl = await wrapMediaSpoiler({
           media: m,
           width: size,
           height: size,
           multiply: 0.1,
           middleware,
-          animationGroup
+          animationGroup: animationGroup ?? ''
         });
+        if(!spoilerEl) {
+          return {setMedia, isRound};
+        }
+
         mediaEl.append(spoilerEl);
       }
 
@@ -145,7 +153,7 @@ export async function wrapReplyMedia({
 
 export async function wrapReplyDivAndCaption(options: {
   title?: string | HTMLElement | DocumentFragment,
-  titleEl: HTMLElement,
+  titleEl?: HTMLElement | null,
   subtitle?: string | HTMLElement | DocumentFragment,
   subtitleEl: HTMLElement,
   message: Message.message | Message.messageService,
@@ -175,10 +183,10 @@ export async function wrapReplyDivAndCaption(options: {
       wrappedTitle = wrapEmojiText(wrappedTitle);
     }
 
-    replaceContent(titleEl, wrappedTitle);
+    if(titleEl) replaceContent(titleEl, wrappedTitle);
   } else if(options.isStoryExpired) {
     const icon = Icon('bomb_filled', 'expired-story-icon');
-    titleEl.append(icon, i18n('ExpiredStory'));
+    titleEl?.append(icon, i18n('ExpiredStory'));
   }
 
   const isMessageReply = replyHeader?._ === 'messageReplyHeader';
@@ -192,7 +200,8 @@ export async function wrapReplyDivAndCaption(options: {
   }
 
   if(isMessageReply && replyHeader.poll_option && message?._ === 'message' && message.media?._ === 'messageMediaPoll') {
-    const pollOption = message.media.poll.answers.find(answer => answer._ === 'pollAnswer' && compareUint8Arrays(replyHeader.poll_option, answer.option));
+    const pollOptionBytes = replyHeader.poll_option;
+    const pollOption = message.media.poll.answers.find((answer) => answer._ === 'pollAnswer' && compareUint8Arrays(pollOptionBytes, answer.option));
     if(pollOption) {
       quoteIcon = Icon('checkround_filled', 'inline-icon', 'inline-icon-left');
       quote ??= {
@@ -244,7 +253,7 @@ export async function wrapReplyDivAndCaption(options: {
       noLinks: true
     });
 
-    subtitleEl.replaceChildren(...[quoteIcon, fragment].filter(Boolean));
+    subtitleEl.replaceChildren(...(quoteIcon ? [quoteIcon, fragment] : [fragment]));
   } else if(message) {
     const fragment = await wrapMessageForReply({
       ...options,

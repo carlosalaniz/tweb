@@ -9,7 +9,7 @@ export const BOT_USERNAME_MAX_LENGTH = 32;
 export const BOT_ADDITIONAL_USERNAMES_LIMIT = 2;
 
 // the endings other than 'bot' a bot's username may have with Premium (app config `bot_allowed_suffixes`)
-export function getPremiumBotUsernameEndings(appConfig: MTAppConfig) {
+export function getPremiumBotUsernameEndings(appConfig: MTAppConfig | undefined) {
   const endings = new Set<string>();
   for(const ending of appConfig?.bot_allowed_suffixes || []) {
     const lowerCased = ('' + ending).toLowerCase();
@@ -22,9 +22,9 @@ export function getPremiumBotUsernameEndings(appConfig: MTAppConfig) {
 }
 
 // the longest ending the username has after at least one character of its own (Telegram for iOS)
-export function findBotUsernameEnding(username: string, endings: string[]) {
+export function findBotUsernameEnding(username: string, endings: string[]): string | undefined {
   const lowerCased = username.toLowerCase();
-  let found: string;
+  let found: string | undefined;
   for(const ending of endings) {
     if(
       lowerCased.length > ending.length &&

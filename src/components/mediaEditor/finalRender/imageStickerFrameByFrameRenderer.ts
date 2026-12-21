@@ -6,7 +6,7 @@ import {Document} from '@layer';
 import {StickerFrameByFrameRenderer} from '@components/mediaEditor/finalRender/types';
 
 export default class ImageStickerFrameByFrameRenderer implements StickerFrameByFrameRenderer {
-  private image: HTMLImageElement;
+  private image: HTMLImageElement | null = null;
   private objectURLs = new ObjectURLScope();
   private destroyed = false;
 
@@ -25,12 +25,14 @@ export default class ImageStickerFrameByFrameRenderer implements StickerFrameByF
   }
 
   getRatio() {
+    if(!this.image) throw new Error('Image sticker renderer is not initialized');
     return this.image.naturalWidth / this.image.naturalHeight;
   }
 
   async renderFrame() {}
 
   getRenderedFrame() {
+    if(!this.image) throw new Error('Image sticker renderer is not initialized');
     return this.image;
   }
 

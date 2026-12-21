@@ -342,7 +342,7 @@ describe('isCollapsedCommunity', () => {
     expect(isCollapsedCommunity({_: 'channel', id: 1, pFlags: {}} as Chat)).toBe(false);
     expect(isCollapsedCommunity({_: 'chat', id: 1, pFlags: {}} as Chat)).toBe(false);
     expect(isCollapsedCommunity({_: 'user', id: 1, pFlags: {}} as User)).toBe(false);
-    expect(isCollapsedCommunity(undefined)).toBe(false);
+    expect(isCollapsedCommunity(undefined as any)).toBe(false);
   });
 
   it('always answers with a boolean, never the raw flag', () => {
@@ -380,7 +380,7 @@ describe('getLinkedCommunityId', () => {
   it('returns undefined for kinds that cannot carry the link', () => {
     expect(getLinkedCommunityId({_: 'chat', id: 1, pFlags: {}} as Chat)).toBeUndefined();
     expect(getLinkedCommunityId({_: 'community', id: 1, pFlags: {}} as Chat)).toBeUndefined();
-    expect(getLinkedCommunityId(undefined)).toBeUndefined();
+    expect(getLinkedCommunityId(undefined as any)).toBeUndefined();
   });
 });
 
@@ -439,7 +439,7 @@ describe('Community open mode', () => {
       pFlags: {broadcast: undefined, megagroup: true, forum: true},
       photo: undefined,
       date: 0
-    } as Chat.channel;
+    } as unknown as Chat.channel;
 
     expect(isCommunityChat(forum)).toBe(false);
     expect(shouldOpenForumAsNavigationTab({

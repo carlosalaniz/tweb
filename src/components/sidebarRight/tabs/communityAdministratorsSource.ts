@@ -31,33 +31,35 @@ export default async function createCommunityAdministratorsSource(options: {
   return {
     canAddAdmins,
     createSelector: (selectorOptions: AdministratorsSelectorOptions) => {
+      const loadParticipants = createCommunityParticipantsLoader({
+        communityId,
+        manager: tab.managers.appProfileManager,
+        filter: (q) => ({_: 'channelParticipantsAdmins', q}),
+        onParticipant: (participantId, participant) => {
+          selector.participants.set(participantId, participant);
+        },
+        limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
+      });
       const result = createSelectorForTab({
         ...selectorOptions,
         peerType: ['custom'],
-        getMoreCustom: createCommunityParticipantsLoader({
-          communityId,
-          manager: tab.managers.appProfileManager,
-          filter: (q) => ({_: 'channelParticipantsAdmins', q}),
-          onParticipant: (participantId, participant) => {
-            selector.participants.set(participantId, participant);
-          },
-          limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
-        })
+        getMoreCustom: async(q, middleware) => await loadParticipants(q, middleware) ?? {result: [], isEnd: false}
       });
       selector = result.selector;
       return result;
     },
     openAddAdmin: (openPermissions) => {
+      const loadCandidates = createCommunityParticipantCandidatesLoader({
+        communityId,
+        manager: tab.managers.appCommunitiesManager,
+        limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
+      });
       showPickUserPopup({
         titleLangKey: 'Administrators',
         peerType: ['custom'],
         exceptSelf: true,
         filterPeerTypeBy: isCommunityAdminCandidate,
-        getMoreCustom: createCommunityParticipantCandidatesLoader({
-          communityId,
-          manager: tab.managers.appCommunitiesManager,
-          limit: COMMUNITY_PARTICIPANTS_PAGE_SIZE
-        }),
+        getMoreCustom: async(q, middleware) => await loadCandidates(q, middleware) ?? {result: [], isEnd: false},
         onSelect: (chosen) => {
           openPermissions(chosen[0].peerId);
         },

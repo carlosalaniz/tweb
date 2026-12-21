@@ -74,12 +74,12 @@ const OTHER_ID = 300;
 const CONFERENCE_ID = '777';
 
 type RootScopeListeners = {
-  history_multiappend?: (message: any) => void,
-  message_edit?: (payload: any) => void,
-  history_delete?: (payload: any) => void
+  history_multiappend: (message: any) => void,
+  message_edit: (payload: any) => void,
+  history_delete: (payload: any) => void
 };
 
-const listeners: RootScopeListeners = {};
+const listeners = {} as RootScopeListeners;
 const declineConferenceCallInvite = vi.fn(() => Promise.resolve({} as any));
 const isCallRequestsDisabled = vi.fn(() => Promise.resolve(false));
 let rung: ConferenceInviteInstance[] = [];
@@ -222,7 +222,7 @@ describe('ConferenceInvitesController', () => {
   });
 
   it('does not ring an invitation that was retracted while the flag was being fetched', async() => {
-    let resolveFlag: (disabled: boolean) => void;
+    let resolveFlag!: (disabled: boolean) => void;
     isCallRequestsDisabled.mockImplementation(() => new Promise<boolean>((resolve) => {
       resolveFlag = resolve;
     }));

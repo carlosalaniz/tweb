@@ -118,28 +118,28 @@ const STREAM_URL_FALLBACK_MARGIN = 2 * 60e3;
 
 export default class AppWalletManager extends AppManager {
   private status: WalletStatus = {presence: 'unknown', date: 0};
-  private statusPromise: Promise<WalletStatus>;
+  private statusPromise: Promise<WalletStatus> | undefined;
   /** counts the states taken in: a fetch that started before the last one answers with an older state */
   private stateEpoch = 0;
-  private gasless: WalletGaslessInfo;
-  private gaslessPromise: Promise<WalletGaslessInfo>;
-  private rates: WalletRates;
-  private ratesPromise: Promise<WalletRates>;
+  private gasless: WalletGaslessInfo | undefined;
+  private gaslessPromise: Promise<WalletGaslessInfo | undefined> | undefined;
+  private rates: WalletRates | undefined;
+  private ratesPromise: Promise<WalletRates> | undefined;
   private userAddresses: Map<UserId, {address: WalletUserAddress, date: number}> = new Map();
   private tonConnectSessions: Map<string, TonConnectSession> = new Map();
   private tonConnectSessionsLoaded = false;
-  private tonConnectSessionsPromise: Promise<TonConnectSession[]>;
-  private tonConnectSessionChanges: Map<string, TonConnectSession>;
+  private tonConnectSessionsPromise: Promise<TonConnectSession[]> | undefined;
+  private tonConnectSessionChanges: Map<string, TonConnectSession> | undefined;
   /** the domain of the server's wallet-ownership challenge: no dApp gets a proof for it */
-  private ownershipDomain: string;
-  private history: WalletHistoryCache;
-  private historyLoad: Promise<void>;
-  private historySaveTimer: number;
-  private ownSentHashes: Map<string, number>;
-  private sendsInFlight: number;
+  private ownershipDomain: string | undefined;
+  private history: WalletHistoryCache | undefined;
+  private historyLoad: Promise<void> | undefined;
+  private historySaveTimer: number | undefined;
+  private ownSentHashes: Map<string, number> | undefined;
+  private sendsInFlight = 0;
   /** a finalized balance from the stream, and the ones it replaced: the server's lagging answer must not bring them back */
-  private streamBalance: {address: string, balance: string, replaced: string[], date: number};
-  private streamingUrl: {url: string, expiresAt: number};
+  private streamBalance: {address: string, balance: string, replaced: string[], date: number} | undefined;
+  private streamingUrl: {url: string, expiresAt: number} | undefined;
 
   protected after() {
     this.appStateManager.getState().then(({walletAddresses}) => {
@@ -306,12 +306,12 @@ export default class AppWalletManager extends AppManager {
     const state = status.state;
     if(status.presence === 'ready' && state) {
       this.updateHistory(state.address, (cache) => {
-        if(isSameWalletState(cache.state, state)) return false;
+        if(cache.state && isSameWalletState(cache.state, state)) return false;
         cache.state = state;
       });
     } else if(status.presence === 'missing' || status.presence === 'unavailable' || status.presence === 'provisioning') {
       this.loadHistory().then(() => {
-        if(!this.history?.state || this.status !== status) return;
+        if(!this.history || !this.history.state || this.status !== status) return;
         this.history.state = undefined;
         this.saveHistory();
       });
@@ -336,7 +336,7 @@ export default class AppWalletManager extends AppManager {
       this.saveTransactions(result);
       if(address) this.updateHistory(address, (cache) => {
         const history = {items: result.transactions, nextOffset: result.next_offset || '', ended: !result.next_offset || !result.transactions.length};
-        if(isSameWalletList(cache.history, history)) return false;
+        if(cache.history && isSameWalletList(cache.history, history)) return false;
         cache.history = history;
       });
 
@@ -361,7 +361,7 @@ export default class AppWalletManager extends AppManager {
     const address = offset ? undefined : this.status.state?.address;
     const result = await this.apiManager.invokeApi('wallet.getNfts', {offset, limit});
     result.items.forEach((item) => {
-      const keep = (document: WebDocument) => document?._ === 'webDocument' ? this.appWebDocsManager.saveWebDocument(document) : undefined;
+      const keep = (document?: WebDocument) => document?._ === 'webDocument' ? this.appWebDocsManager.saveWebDocument(document) : undefined;
       item.image = keep(item.image);
       item.image_small = keep(item.image_small);
       item.lottie = keep(item.lottie);
@@ -369,7 +369,7 @@ export default class AppWalletManager extends AppManager {
 
     if(address) this.updateHistory(address, (cache) => {
       const nfts = {items: result.items, nextOffset: result.next_offset || '', ended: !result.next_offset || !result.items.length};
-      if(isSameWalletList(cache.nfts, nfts)) return false;
+      if(cache.nfts && isSameWalletList(cache.nfts, nfts)) return false;
       cache.nfts = nfts;
     });
 
@@ -500,7 +500,7 @@ export default class AppWalletManager extends AppManager {
 
     this.appPeersManager.saveApiPeers(result);
     const found = result.addresses.find((item) => item.user_id);
-    if(found) {
+    if(found?.user_id) {
       this.userAddresses.set(found.user_id.toUserId(), {address: found, date: Date.now()});
     }
 
@@ -535,7 +535,7 @@ export default class AppWalletManager extends AppManager {
 
     const candidates = [...new Set([...userIds, this.rootScope.myId.toUserId()])];
     const profiles = await Promise.all(candidates.map((userId) => load ?
-      Promise.resolve(this.appProfileManager.getProfile(userId)).catch((): UserFull => undefined) :
+      Promise.resolve(this.appProfileManager.getProfile(userId)).catch((): UserFull | undefined => undefined) :
       this.appProfileManager.getCachedFullUser(userId)));
     const index = profiles.findIndex((profile) => {
       const card = (profile as UserFull.userFull)?.wallet_card;
@@ -639,10 +639,11 @@ export default class AppWalletManager extends AppManager {
 
     return this.ratesPromise = Promise.all([
       this.apiManager.getAppConfig(),
-      this.apiManager.invokeApi('payments.getCurrencyRates').catch((): PaymentsCurrencyRates => undefined)
+      this.apiManager.invokeApi('payments.getCurrencyRates').catch((): PaymentsCurrencyRates | undefined => undefined)
     ]).then(([appConfig, currencyRates]) => {
       const valid = (value: number) => Number.isFinite(value) && value > 0;
-      const usdPerGram = valid(+appConfig.ton_usd_rate) ? +appConfig.ton_usd_rate : 0;
+      const tonUsdRate = +(appConfig.ton_usd_rate ?? 0);
+      const usdPerGram = valid(tonUsdRate) ? tonUsdRate : 0;
       const rates: WalletRates['rates'] = {USD: usdPerGram};
       currencyRates?.rates.forEach((rate) => {
         if(valid(rate.rate)) rates[rate.currency] = rate.rate * usdPerGram;
@@ -654,7 +655,7 @@ export default class AppWalletManager extends AppManager {
     });
   }
 
-  public getGaslessInfo(force?: boolean): Promise<WalletGaslessInfo> {
+  public getGaslessInfo(force?: boolean): Promise<WalletGaslessInfo | undefined> {
     if(this.gaslessPromise) {
       return this.gaslessPromise;
     }
@@ -706,7 +707,7 @@ export default class AppWalletManager extends AppManager {
     }
 
     const randomId = options.randomId || randomLong();
-    let retire: number;
+    let retire: number | undefined;
     if(options.draft && options.userId) {
       this.createTransferDraft(options.userId, randomId, options.draft);
       // * from the start, not from an answer that may never come: the served message takes the draft's place, a
@@ -767,7 +768,7 @@ export default class AppWalletManager extends AppManager {
     }, GRAM_TRANSFER_RESOLUTION_TIMEOUT);
   }
 
-  private findSentTransfer(updates: Updates): WalletSentTransfer {
+  private findSentTransfer(updates: Updates): WalletSentTransfer | undefined {
     const list = getUpdatesList(updates).filter((update) => update._ === 'updateSentWalletTransaction') as Update.updateSentWalletTransaction[];
     const update = list[0];
     // * a receipt names a message, and only one: two that differ say nothing (tdesktop). Its hash is kept as it came,
@@ -785,7 +786,7 @@ export default class AppWalletManager extends AppManager {
   }
 
   private rememberOwnReceipts(updates: Updates) {
-    const now = Date.now(), hashes = this.ownSentHashes ??= new Map();
+    const now = Date.now(), hashes: Map<string, number> = this.ownSentHashes ??= new Map();
     hashes.forEach((date, hash) => now - date > GRAM_TRANSFER_RESOLUTION_TIMEOUT && hashes.delete(hash));
     getUpdatesList(updates).forEach((update) => {
       if(update._ === 'updateSentWalletTransaction' && update.msg_hash) hashes.set(update.msg_hash, now);
@@ -804,9 +805,10 @@ export default class AppWalletManager extends AppManager {
     // * applyWalletFinalTransaction, Android onUpdate) — unless a transfer of this device's, its outcome unknown, may
     // * be this one: the history tells them apart a moment later
     const address = this.status.state?.address;
-    if(!sent.own && sent.transaction && address) this.updateHistory(address, (cache) => {
+    const transaction = sent.transaction;
+    if(!sent.own && transaction && address) this.updateHistory(address, (cache) => {
       if(!cache.history || cache.pending.some((transfer) => !transfer.msgHash && !transfer.failed)) return false;
-      const history = mergeWalletHistoryHead(cache.history, [sent.transaction]);
+      const history = mergeWalletHistoryHead(cache.history, [transaction]);
       if(history === cache.history) return false;
       cache.history = history;
     });
@@ -895,18 +897,18 @@ export default class AppWalletManager extends AppManager {
   }
 
   /** The domain the server's wallet-ownership proofs are signed for: a dApp's `ton_proof` for it would pass as one, so it is asked once and kept for the session */
-  public async getTonConnectOwnershipDomain() {
+  public async getTonConnectOwnershipDomain(): Promise<string> {
     if(this.ownershipDomain === undefined) {
-      await this.getProofChallenge();
+      return (await this.getProofChallenge()).domain;
     }
 
     return this.ownershipDomain;
   }
 
   private saveTonConnectSession(session: TonConnectSession) {
-    const icon = session.manifest?.icon;
-    if(icon?._ === 'webDocument') {
-      session.manifest.icon = this.appWebDocsManager.saveWebDocument(icon);
+    const manifest = session.manifest;
+    if(manifest?.icon?._ === 'webDocument') {
+      manifest.icon = this.appWebDocsManager.saveWebDocument(manifest.icon);
     }
 
     const key = String(session.id);
@@ -945,7 +947,7 @@ export default class AppWalletManager extends AppManager {
       return Promise.resolve(this.getCachedTonConnectSessions());
     }
 
-    const changes = this.tonConnectSessionChanges = new Map();
+    const changes: Map<string, TonConnectSession> = this.tonConnectSessionChanges = new Map();
     return this.tonConnectSessionsPromise = this.apiManager.invokeApi('wallet.tonConnectGetSessions').then((result) => {
       this.tonConnectSessionChanges = undefined;
       this.tonConnectSessions.clear();

@@ -80,7 +80,7 @@ export function CommunityChangedServiceBubble(props: {
 
   return (
     <Show
-      when={title() && community()}
+      when={title() ? community() : undefined}
       fallback={text()}
     >
       {(community) => (

@@ -25,6 +25,7 @@ export default function watchLowBattery(
   let isDisposed = false;
   let isLow = false;
   const update = () => {
+    if(!battery) return;
     const value = isBatteryLevelLow(battery);
     if(value !== isLow) {
       isLow = value;

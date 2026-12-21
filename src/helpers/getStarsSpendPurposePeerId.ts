@@ -5,7 +5,7 @@ import {Chat, User} from '@layer';
  * Peer the stars are about to be spent on, to be passed as `spend_purpose_peer` of `inputStorePaymentStarsTopup`.
  * Only bots and channels count as a purpose, monoforums resolve to their broadcast.
  */
-export default function getStarsSpendPurposePeerId(peerId: PeerId): PeerId {
+export default function getStarsSpendPurposePeerId(peerId?: PeerId): PeerId | undefined {
   if(!peerId) {
     return;
   }

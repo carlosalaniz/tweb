@@ -4,9 +4,9 @@ export default class SDPAttributeInner {
   #key: string;
   #lines: Array<string>;
   #prefix: string;
-  #nestedMap: Map<string, SDPAttributeInner>;
+  #nestedMap: Map<string, SDPAttributeInner> | null;
   #missed: boolean;
-  #keys: Array<string>;
+  #keys: Array<string> | null;
 
   constructor(key: SDPAttributeInner['key'], lines: SDPAttributeInner['lines'], prefix: string = ':', missed = false) {
     this.#key = key;
@@ -35,17 +35,17 @@ export default class SDPAttributeInner {
 
   public get keys() {
     SDPAttributeInner.fill(this);
-    return this.#keys;
+    return this.#keys!;
   }
 
   public forEach(callback: Parameters<Map<string, SDPAttributeInner>['forEach']>[0]) {
     SDPAttributeInner.fill(this);
-    this.#nestedMap.forEach(callback);
+    this.#nestedMap!.forEach(callback);
   }
 
   public get(key: string) {
     SDPAttributeInner.fill(this);
-    return this.#nestedMap.get(key) || new SDPAttributeInner(key, [], ':', true);
+    return this.#nestedMap!.get(key) || new SDPAttributeInner(key, [], ':', true);
   }
 
   private static fill(attribute: SDPAttributeInner) {

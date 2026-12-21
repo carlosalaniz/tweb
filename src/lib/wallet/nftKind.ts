@@ -40,7 +40,7 @@ const DOTTED_SLUG = /^[A-Za-z0-9_.-]+$/;
 const USERNAME = /^[A-Za-z0-9_]+$/;
 const NUMBER = /^\+[0-9 ]*$/;
 
-function fragmentSlug(uri: string, segment: string) {
+function fragmentSlug(uri: string | undefined, segment: string) {
   const prefix = FRAGMENT_NFT_HOST + segment + '/';
   if(!uri?.startsWith(prefix)) {
     return '';
@@ -54,7 +54,7 @@ function fragmentSlug(uri: string, segment: string) {
   return DOTTED_SLUG.test(slug) ? slug : '';
 }
 
-function fragmentMediaSlug(url: string, segment: string) {
+function fragmentMediaSlug(url: string | undefined, segment: string) {
   const prefix = FRAGMENT_NFT_HOST + segment + '/';
   if(!url?.startsWith(prefix)) {
     return '';
@@ -75,7 +75,7 @@ function mediaSlug(input: WalletNftClassifyInput, segment: string) {
   return '';
 }
 
-function keyFromName(name: string, kind: WalletNftKind) {
+function keyFromName(name: string | undefined, kind: WalletNftKind) {
   if(!name) {
     return '';
   }
@@ -109,7 +109,7 @@ export function classifyNft(input: WalletNftClassifyInput): WalletNftClass {
 
 /** A no-proxy document counts as none, as in tdesktop: the client never fetches one, the browser would reveal the user's IP to its host. */
 export function classifyWalletNft(item: WalletNftItem): WalletNftClass {
-  const url = (document: WebDocument) => document?._ === 'webDocument' ? document.url : undefined;
+  const url = (document?: WebDocument) => document?._ === 'webDocument' ? document.url : undefined;
   return classifyNft({
     collection: item.collection_address,
     name: item.name,

@@ -36,7 +36,7 @@ test('a slow media popup is not closed, and holds dictation off with its draft t
   const popup = document.querySelector('.popup-new-media');
   expect(popup).not.toBeNull();
 
-  (popup.querySelector('.popup-close') as HTMLElement)?.click();
+  (popup!.querySelector('.popup-close') as HTMLElement)?.click();
   await vi.advanceTimersByTimeAsync(1e3);
   await vi.waitFor(() => expect(host.canStartDictation()).toBe(true));
   expect(host.setDraft).toHaveBeenCalledWith(draft, false, true);
@@ -95,7 +95,7 @@ test('a media popup whose chat was left while it set itself up takes no draft fr
   }) as any;
   const chat = {input: host, peerId: 1, starsAmount: 0, getMessageSendingParams: () => ({peerId: 1})} as any;
   const syncDraft = vi.fn();
-  let giveLimit: (limit: number) => void;
+  let giveLimit!: (limit: number) => void;
   PopupElement.MANAGERS = {
     apiManager: {getLimit: () => new Promise<number>((resolve) => giveLimit = resolve)},
     appDraftsManager: {syncDraft}

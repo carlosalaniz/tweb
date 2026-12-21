@@ -27,7 +27,7 @@ export default function createGroupCallParticipantsSection(options: {
               <Row.Title>{i18n(actions().addPeopleLabel)}</Row.Title>
             </Row>
             <Show when={actions().shareLink}>
-              <Row clickable={() => actions().shareLink()}>
+              <Row clickable={() => actions().shareLink?.()}>
                 <Row.Icon icon="link" noBackground />
                 <Row.Title>{i18n('ShareLink')}</Row.Title>
               </Row>

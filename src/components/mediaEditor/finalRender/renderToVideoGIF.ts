@@ -36,7 +36,9 @@ export default async function renderToVideoGIF({
   resultCanvas
 }: Args) {
   const owner = getOwner();
-  const context = useMediaEditorContext();
+  const _context = useMediaEditorContext();
+  if(!_context) throw new Error('MediaEditorContext is not available');
+  const context = _context;
 
   const {editorState: {pixelRatio}, dontCreatePreview} = context;
 
@@ -72,9 +74,9 @@ export default async function renderToVideoGIF({
 
     scaledLayers.forEach((layer) => {
       if(layer.type === 'text') drawTextLayer(context, ctx, layer);
-      if(layer.type === 'sticker' && renderers.has(layer.id)) {
+      if(layer.type === 'sticker') {
         const renderer = renderers.get(layer.id);
-        drawStickerLayer(context, ctx, layer, renderer.getRenderedFrame(), renderer.getRatio());
+        if(renderer) drawStickerLayer(context, ctx, layer, renderer.getRenderedFrame(), renderer.getRatio());
       }
     });
 
@@ -126,7 +128,7 @@ export default async function renderToVideoGIF({
     }
   });
 
-  let result: MediaEditorFinalResultPayload;
+  let result: MediaEditorFinalResultPayload | undefined;
 
   resultPromise.then((value) => (result = value)).catch(noop);
 

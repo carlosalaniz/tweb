@@ -6,6 +6,7 @@ import {usePeer} from '@stores/peers';
 export default function canForwardMessage(message: Message.message | Message.messageService, userFull?: UserFull) {
   if(
     message?._ !== 'message' ||
+    !message.peerId ||
     message.pFlags.noforwards ||
     isAnchoredEphemeralMessage(message)
   ) {

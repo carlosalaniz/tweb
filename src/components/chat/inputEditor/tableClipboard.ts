@@ -124,9 +124,10 @@ export function parseChatTableClipboardText(
 
   const content = rows.map((cells) => tableRow.create(
     null,
-    cells.map((value) => {
+    cells.flatMap((value) => {
       const cellContent = chatTableClipboardCellContent(value, schema);
-      return cellContent ? tableCell.create(null, cellContent) : tableCell.createAndFill();
+      const cell = cellContent ? tableCell.create(null, cellContent) : tableCell.createAndFill();
+      return cell ? [cell] : [];
     })
   ));
   return new Slice(Fragment.from(table.create(null, content)), 0, 0);

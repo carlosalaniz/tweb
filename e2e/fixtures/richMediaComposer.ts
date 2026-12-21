@@ -33,7 +33,7 @@ export function mountRichMediaComposerHarness({premiumRequired = false, sendsRic
   let sends = 0;
   let active = true;
   let dispose: VoidFunction;
-  let field: RichMessageInputController;
+  let field!: RichMessageInputController;
   rootScope.managers = managers.managers;
   ensureMediaPlayback();
   const container = document.createElement('div');
@@ -119,7 +119,10 @@ export function mountRichMediaComposerHarness({premiumRequired = false, sendsRic
     }),
     mediaBlocks: () => (field.editor.getDocument().content || [])
     .filter((node) => node.type === 'richMedia')
-    .map(({attrs: {block}}) => [block._ as string, ...(block.items || []).map((item: {_: string}) => item._)]),
+    .map(({attrs}) => {
+      const {block} = attrs!;
+      return [block._ as string, ...(block.items || []).map((item: {_: string}) => item._)];
+    }),
     setText: (text: string) => field.editor.setTextWithEntities(text),
     setDocument: (document: Parameters<RichMessageInputController['editor']['setDocument']>[0]) => {
       field.editor.setDocument(document);

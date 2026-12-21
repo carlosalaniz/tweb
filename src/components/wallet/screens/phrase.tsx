@@ -36,7 +36,7 @@ type WakeLockSentinelLike = {release: () => Promise<void>, addEventListener: (ty
 
 function useScreenWakeLock(active: () => boolean) {
   const wakeLock = (navigator as Navigator & {wakeLock?: {request: (type: 'screen') => Promise<WakeLockSentinelLike>}}).wakeLock;
-  let sentinel: WakeLockSentinelLike, requesting = false, disposed = false;
+  let sentinel: WakeLockSentinelLike | undefined, requesting = false, disposed = false;
   const release = () => {
     sentinel?.release().catch(() => {});
     sentinel = undefined;
@@ -85,7 +85,7 @@ export default function WalletPhraseScreen(props: {params?: {
   const given = props.params?.words;
   let handedOver = false, disposed = false;
   let revealAttempt = 0;
-  let grid: HTMLOListElement;
+  let grid!: HTMLOListElement;
   let shownAt = 0;
   if(given) {
     setWords(given);
@@ -171,7 +171,7 @@ export default function WalletPhraseScreen(props: {params?: {
 
   // * the words are text only: with the a11y layer the region they scroll in takes focus itself, so the keyboard
   // * can scroll it (also under a question over it, which leaves nothing in it focusable)
-  let body: HTMLDivElement;
+  let body!: HTMLDivElement;
   createEffect(on(shownWords, () => queueMicrotask(() => updateScrollRegionFocusable(body, I18n.format(title, true)))));
 
   return (
@@ -225,8 +225,11 @@ export default function WalletPhraseScreen(props: {params?: {
               } else if(isBackupWriteDownTooQuick(shownAt, Date.now())) {
                 showWalletWriteDownTooQuick();
               } else {
-                handedOver = true;
-                wallet.router.replace('quiz', {words: words().slice(), mode, flow});
+                const current = words();
+                if(current) {
+                  handedOver = true;
+                  wallet.router.replace('quiz', {words: current.slice(), mode, flow});
+                }
               }
 
               return false;

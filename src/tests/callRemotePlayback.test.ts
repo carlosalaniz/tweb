@@ -55,8 +55,8 @@ class PlaybackCall extends CallInstanceBase<Record<never, never>> {
     return this.manager as any;
   }
 
-  public get description(): undefined {
-    return undefined;
+  public get description() {
+    return undefined as any;
   }
 
   public get isMuted() {
@@ -139,13 +139,13 @@ describe('remote call media playback', () => {
     expect(firstElement.isConnected).toBe(true);
 
     const assignments: unknown[] = [];
-    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!;
     Object.defineProperty(firstElement, 'srcObject', {
       configurable: true,
-      get: () => descriptor.get.call(firstElement),
+      get: () => descriptor.get!.call(firstElement),
       set: (value) => {
         assignments.push(value);
-        descriptor.set.call(firstElement, value);
+        descriptor.set!.call(firstElement, value);
       }
     });
     play.mockClear();
@@ -221,7 +221,7 @@ describe('remote call media playback', () => {
   ])('retries a refused playback on a gesture %s', async(_, getTarget) => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
     try {
       const call = new PlaybackCall();
       play.mockImplementationOnce(() => Promise.reject(new DOMException('blocked', 'NotAllowedError')));
@@ -248,7 +248,7 @@ describe('remote call media playback', () => {
   it('binds the gesture listeners once when blocked tracks come and go before a gesture', async() => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
     const call = new PlaybackCall();
     const track = new FakeTrack('audio');
     const other = new FakeTrack('audio');
@@ -336,7 +336,7 @@ describe('remote call media playback', () => {
     }
 
     expect(call.audioElement('remote-user').srcObject).toBe(streams.audio);
-    expect(call.getElement('camera-endpoint').srcObject).toBe(streams.video);
+    expect(call.getElement('camera-endpoint')!.srcObject).toBe(streams.video);
     expect(call.manager.addTrack).toHaveBeenCalledTimes(2);
 
     call.cleanup();
@@ -356,11 +356,11 @@ describe('remote call media playback', () => {
     const secondStream = makeStream('video-new', second);
     call.tryAddTrack({stream: secondStream, track: second as any, type: 'output', source: '5'});
 
-    expect(call.getElement('5').srcObject).toBe(secondStream);
+    expect(call.getElement('5')!.srcObject).toBe(secondStream);
     expect(clone.srcObject).toBe(secondStream);
 
     first.dispatchEvent(new Event('ended'));
-    expect(call.getElement('5').srcObject).toBe(secondStream);
+    expect(call.getElement('5')!.srcObject).toBe(secondStream);
     clone.remove();
     call.cleanup();
   });
@@ -458,7 +458,7 @@ describe('remote call media playback', () => {
     const first = new FakeTrack('video');
     const firstStream = makeStream('v1', first);
     call.tryAddTrack({stream: firstStream, track: first as any, type: 'output', source: '7'});
-    const element = call.getElement('7');
+    const element = call.getElement('7')!;
     const clone = call.clone('7');
 
     expect(call.releaseVideo('7', new FakeTrack('video') as any)).toBe(false);

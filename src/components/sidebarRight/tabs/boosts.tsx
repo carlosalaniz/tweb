@@ -75,21 +75,25 @@ export function getBoostsOverviewItems(boostsStatus: PremiumBoostsStatus) {
     title: 'BoostsLevel2',
     value: makeAbsStats(boostsStatus.level),
     includeZeroValue: true
-  }, {
-    title: 'PremiumSubscribers',
+  }, ...(boostsStatus.premium_audience ? [{
+    title: 'PremiumSubscribers' as const,
     value: boostsStatus.premium_audience,
     includeZeroValue: true,
     describePercentage: true
-  }, {
+  }] : []), {
     title: 'BoostsExisting',
     value: makeAbsStats(boostsStatus.boosts),
     includeZeroValue: true
   }, {
     title: 'BoostsToLevel',
-    value: makeAbsStats(boostsStatus.next_level_boosts - boostsStatus.boosts)
+    value: makeAbsStats(
+      boostsStatus.next_level_boosts !== undefined ?
+        boostsStatus.next_level_boosts - boostsStatus.boosts :
+        0
+    )
   }];
 
-  return items.filter((item) => item.value);
+  return items;
 }
 
 export default class AppBoostsTab extends SliderSuperTabEventable {
@@ -112,10 +116,10 @@ export default class AppBoostsTab extends SliderSuperTabEventable {
       }
     });
 
-    const isMaxLevel = boostsStatus.next_level_boosts === undefined;
-    const progress = isMaxLevel ?
+    const nextLevelBoosts = boostsStatus.next_level_boosts;
+    const progress = nextLevelBoosts === undefined ?
       1 :
-      (boostsStatus.boosts - boostsStatus.current_level_boosts) / (boostsStatus.next_level_boosts - boostsStatus.current_level_boosts);
+      (boostsStatus.boosts - boostsStatus.current_level_boosts) / (nextLevelBoosts - boostsStatus.current_level_boosts);
 
     limitLine.setProgress(
       progress,
@@ -150,7 +154,7 @@ export default class AppBoostsTab extends SliderSuperTabEventable {
     const noBoostersHint = i18n('NoBoostersHint');
     noBoostersHint.classList.add('boosts-no-boosters');
 
-    let tabs: HTMLDivElement, content: HTMLDivElement;
+    let tabs!: HTMLDivElement, content!: HTMLDivElement;
 
     const MenuTab = (props: {
       key: LangPackKey,
@@ -176,7 +180,7 @@ export default class AppBoostsTab extends SliderSuperTabEventable {
             <Show when={!!props.list.loadMore}>
               <MoreButton
                 count={props.list.count - props.list.rendered.length}
-                callback={() => props.list.loadMore()}
+                callback={() => props.list.loadMore?.()}
                 key={props.moreKey}
               />
             </Show>
@@ -260,10 +264,10 @@ export default class AppBoostsTab extends SliderSuperTabEventable {
             const slug = boost.used_gift_slug;
             const peerId = boost.user_id?.toPeerId(false);
             if(peerId && !boost.pFlags.gift && !boost.pFlags.unclaimed && !boost.pFlags.giveaway) {
-              hotReloadGuard.appImManager.setInnerPeer({peerId: boost.user_id.toPeerId(false)});
+              hotReloadGuard.appImManager.setInnerPeer({peerId});
             } else if(peerId && peerId !== rootScope.myId) {
               showGiftLinkPopup(
-                slug,
+                slug ?? '',
                 undefined,
                 {
                   _: 'payments.checkedGiftCode',
@@ -423,7 +427,7 @@ export default class AppBoostsTab extends SliderSuperTabEventable {
 
         setF((value) => {
           value.count = boostsList.count;
-          offset = boostsList.next_offset;
+          offset = boostsList.next_offset || '';
           if(!offset) {
             value.loadMore = undefined;
           }
@@ -446,8 +450,8 @@ export default class AppBoostsTab extends SliderSuperTabEventable {
     const [boostsStatus, appConfig, _, __, canCreateGiveaway] = await Promise.all([
       managers.appBoostsManager.getBoostsStatus(peerId),
       managers.apiManager.getAppConfig(),
-      boostsList().loadMore(),
-      giftsBoostsList().loadMore(),
+      boostsList().loadMore?.(),
+      giftsBoostsList().loadMore?.(),
       managers.appChatsManager.hasRights(peerId.toChatId(), 'create_giveaway')
     ]);
 

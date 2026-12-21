@@ -10,7 +10,7 @@ import {emitOnMainChannel} from '@config/broadcastChannel';
 
 const HANDOFF = 'encryption_key_handoff';
 
-const loading = vi.hoisted(() => ({states: undefined as Promise<any>}));
+const loading = vi.hoisted(() => ({states: undefined as Promise<any> | undefined}));
 vi.mock('@appManagers/utils/state/loadState', () => ({default: () => loading.states}));
 vi.mock('@lib/accounts/accountController', () => ({default: {get: async() => ({})}}));
 vi.mock('@helpers/toggleStorages', () => ({default: async() => {}}));
@@ -62,11 +62,12 @@ async function startsAgainWith(tab: Awaited<ReturnType<typeof openTab>>, slots: 
   for(let starts = 0; starts < 3; ++starts) {
     loading.states = read(starts ? slotsLater : slots);
     const {apiManagerProxy, reloaded} = await openTab(href);
-    const started = apiManagerProxy.loadAllStates().then(() => undefined as string, () => undefined as string);
-    href = await Promise.race([started, reloaded]);
-    if(!href) {
+    const started = apiManagerProxy.loadAllStates().then(() => undefined, () => undefined);
+    const nextHref = await Promise.race([started, reloaded]);
+    if(!nextHref) {
       return getCurrentAccountFromURL(location.href);
     }
+    href = nextHref;
   }
 
   throw new Error('the tab keeps starting again');

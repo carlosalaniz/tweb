@@ -13,7 +13,7 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 registerHotReloadGuard({showStarsPopup: mocks.showStarsPopup});
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   dispose = undefined;

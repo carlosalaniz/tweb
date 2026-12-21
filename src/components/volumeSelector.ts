@@ -21,7 +21,7 @@ export default class VolumeSelector extends RangeSelector {
   protected media: HTMLMediaElement;
   protected useGlobalVolume: 'auto';
   private muteButton: HTMLElement;
-  protected onVolumeChange: (type: 'global' | 'click') => void;
+  protected onVolumeChange: ((type: 'global' | 'click') => void) | undefined;
   protected ignoreGlobalEvents: boolean;
 
   constructor(options: {

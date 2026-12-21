@@ -32,7 +32,7 @@ export function openEmojiStatusPicker(options: {
     mainSets: () => {
       const defaultStatuses = managers.appStickersManager.getLocalStickerSet('inputStickerSetEmojiDefaultStatuses')
       .then((stickerSet) => {
-        return stickerSet.documents.map((doc) => doc.id);
+        return stickerSet ? stickerSet.documents.map((doc) => doc.id) : [];
       });
 
       const convertEmojiStatuses = (emojiStatuses: AccountEmojiStatuses) => {
@@ -62,13 +62,15 @@ export function openEmojiStatusPicker(options: {
         emojiStatus = {
           _: 'emojiStatusEmpty'
         };
-      } else {
+      } else if(emoji.docId !== undefined) {
         emojiStatus = {
           _: 'emojiStatus',
           document_id: emoji.docId
         };
 
-        options.onChosen?.()
+        options.onChosen?.();
+      } else {
+        return;
       }
 
       managers.appUsersManager.updateEmojiStatus(emojiStatus);

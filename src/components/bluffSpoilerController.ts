@@ -58,7 +58,7 @@ export default class BluffSpoilerController {
   private static scan() {
     this.spoilers.forEachLive((el) => {
       if(!animationIntersector.getAnimations(el)?.length && el.isConnected) {
-        this.reconnectCallbacks.get(el)(el);
+        this.reconnectCallbacks.get(el)?.(el);
         this.log('Reconnected element');
       }
     });

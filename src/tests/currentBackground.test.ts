@@ -17,9 +17,9 @@ function mockCacheMisses() {
 }
 
 function setUp(wallPaperSlug?: string) {
-  const theme = copy(SETTINGS_INIT.themes.find((t) => t.name === 'day'));
+  const theme = copy(SETTINGS_INIT.themes.find((t) => t.name === 'day')!);
   if(wallPaperSlug) {
-    theme.settings.forEach((settings) => {
+    theme.settings!.forEach((settings) => {
       settings.wallpaper = {...settings.wallpaper, slug: wallPaperSlug} as WallPaper.wallPaper;
     });
   }

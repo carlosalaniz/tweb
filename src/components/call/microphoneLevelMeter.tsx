@@ -55,7 +55,7 @@ export default function MicrophoneLevelMeter(props: MicrophoneLevelMeterProps) {
     const current = acquisition = acquireStream({
       audio: getAudioConstraints(props.deviceId)
     });
-    let acquired: MediaStream;
+    let acquired: MediaStream | undefined;
     try {
       acquired = await current.promise;
     } catch(err) {

@@ -40,7 +40,7 @@ export default function createAvatarVideo(url: string, startTime: number, middle
     if(item) animationIntersector.checkAnimation(item);
   };
   const onEnded = () => {
-    if(++completedLoops >= loopLimit) return;
+    if(!loopLimit || ++completedLoops >= loopLimit) return;
     video.currentTime = 0;
     checkPlayback();
   };

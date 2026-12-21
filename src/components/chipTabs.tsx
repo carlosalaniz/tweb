@@ -22,7 +22,7 @@ interface ChipTabsContextValue {
   onClick: (value: string) => void
 }
 
-const ChipTabsContext = createContext<ChipTabsContextValue>(null);
+const ChipTabsContext = createContext<ChipTabsContextValue>();
 
 export function ChipTab(props: {
   class?: string
@@ -30,6 +30,7 @@ export function ChipTab(props: {
   value: string
 }) {
   const ctx = useContext(ChipTabsContext);
+  if(!ctx) throw new Error('ChipTab must be used inside ChipTabs');
   const selected = () => ctx.value === props.value;
   return (
     <div
@@ -90,7 +91,7 @@ export function ChipTabs(props: {
 
   // * the chip just pressed: the mark goes to it in the next frame, before the value its owner keeps comes back (if it
   // * does). A value that comes after the press, before that frame, is the one the mark goes to
-  let pressedValue: string;
+  let pressedValue: string | undefined;
   function handleClick(value: string) {
     const result = props.onChange(value);
     if(result === false) return;
@@ -99,7 +100,7 @@ export function ChipTabs(props: {
   }
 
   // the a11y layer's one tab stop: the chosen chip, or the first while none is chosen (as attachTabList has it)
-  function syncTabStop(chosen: Element) {
+  function syncTabStop(chosen: Element | null) {
     if(!Modes.a11y) return;
     scrollable.querySelectorAll<HTMLElement>(':scope > [role="tab"]').forEach((chip, index) => {
       chip.tabIndex = (chosen ? chip === chosen : !index) ? 0 : -1;
@@ -169,6 +170,8 @@ export function ChipTabs(props: {
 
   if(props.needIntersectionObserver) {
     onMount(() => {
+      const parentElement = scrollable.parentElement;
+      if(!parentElement) return;
       const observer = new IntersectionObserver((mutations) => {
         mutations.forEach((mutation) => {
           if(mutation.isIntersecting) {
@@ -180,7 +183,7 @@ export function ChipTabs(props: {
         threshold: 1
       });
 
-      observer.observe(scrollable.parentElement);
+      observer.observe(parentElement);
 
       onCleanup(() => observer.disconnect());
     })
@@ -197,8 +200,10 @@ export function ChipTabs(props: {
         },
         buttons: [],
         filterButtons: async() => {
-          const buttons = await props.contextMenuButtons(chosenElement.dataset.value)
-          return filterAsync(buttons, verifyMenuItem)
+          const itemId = chosenElement.dataset.value;
+          if(!props.contextMenuButtons || itemId === undefined) return [];
+          const buttons = await props.contextMenuButtons(itemId);
+          return filterAsync(buttons, verifyMenuItem);
         }
       })
     })
@@ -231,7 +236,7 @@ export function ChipTabs(props: {
             scrollable = el;
             props.scrollableRef?.(el);
           }}
-          tabIndex={null}
+          tabIndex={undefined}
         >
           <div class={styles.chosen} ref={chosenRef} aria-hidden="true" />
           {props.children}

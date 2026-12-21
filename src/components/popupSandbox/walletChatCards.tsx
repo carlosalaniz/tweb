@@ -49,7 +49,7 @@ export function mountWalletChatCards(options: {
     pFlags: {out: out || undefined, ...flags},
     action,
     pending
-  } as Message.messageService);
+  } as Message.messageService & {mid: number});
 
   const payload = btoa(String.fromCharCode(...new Uint8Array(96)));
   const delivered = make(true, transfer('24996000000', {transaction_id: ''}), {is_outgoing: true}, true);
@@ -103,7 +103,7 @@ export function mountWalletChatCards(options: {
   }
 
   const timeout = scene ? undefined : window.setTimeout(() => {
-    const served = {...delivered, id: delivered.mid + 1e6, mid: delivered.mid + 1e6, pFlags: {out: true as const}, pending: undefined as boolean};
+    const served = {...delivered, id: delivered.mid + 1e6, mid: delivered.mid + 1e6, pFlags: {out: true as const}, pending: undefined};
     rootScope.dispatchEvent('message_sent', {
       storageKey: `${peerId}_history`,
       tempId: delivered.mid,
@@ -196,7 +196,7 @@ export async function mountWalletChatTexts(options: {
     date: Math.floor(Date.now() / 1000),
     pFlags: {out: out || undefined},
     action: {_: 'messageActionGramTransfer', pFlags: {}, amount, peer_address: address, transaction_id: 'sandbox:' + mid, ...extra}
-  } as Message.messageService);
+  } as Message.messageService & {mid: number});
 
   const payload = btoa(String.fromCharCode(...new Uint8Array(96)));
   const messages = [

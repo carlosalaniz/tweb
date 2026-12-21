@@ -44,11 +44,11 @@ const detections: Answers<string | undefined> = {kept: new Map(), asked: new Map
 const highlights: Answers<CodeHighlight | undefined> = {kept: new Map(), asked: new Map(), weight: 0};
 // * in the order sent: the worker answers its highlights in that order, a detection as soon as it gets it
 const pending = new Map<number, PendingRequest>();
-let worker: Worker;
+let worker: Worker | undefined;
 // * what the worker has loaded: until then what needs it waits for the network, and is not timed
 let workerLoaded: {worker?: boolean, prism?: boolean} = {};
 let requestId = 0;
-let timed: PendingRequest, timeout: number;
+let timed: PendingRequest | undefined, timeout: number | undefined;
 
 /** Whether the worker has loaded the code `request` needs */
 function canRun(request: CodeHighlighterRequest) {

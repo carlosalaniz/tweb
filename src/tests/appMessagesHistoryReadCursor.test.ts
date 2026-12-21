@@ -41,7 +41,7 @@ describe('history fill that extends the bottom-end slice', () => {
     const reloaded: PeerId[] = [];
     const manager = new AppMessagesManager() as any;
     Object.assign(manager, {
-      appPeersManager: {getPeerMigratedTo: (): PeerId => undefined},
+      appPeersManager: {getPeerMigratedTo: (): PeerId | undefined => undefined},
       middleware: {get: () => () => true},
       getChannelAvailableMinIdGeneration: () => 0,
       mergeReplyKeyboard: () => false,
@@ -184,7 +184,7 @@ describe('inbox read cursor', () => {
 
     it('reports an unknown cursor for a peer whose dialog has not been loaded', () => {
       const manager = makeManager({chat: {maxId: MESSAGE_ID_OFFSET + 40}});
-      expect(manager.getInboxReadMaxId(PEER_ID) >= 0).toBe(false);
+      expect(manager.getInboxReadMaxId(PEER_ID)! >= 0).toBe(false);
     });
   });
 
@@ -205,7 +205,7 @@ describe('inbox read cursor', () => {
     });
 
     it('stays conservative for an unknown cursor', () => {
-      expect(isUnreadByReadCursor(undefined, mid)).toBe(true);
+      expect(isUnreadByReadCursor(undefined as any, mid)).toBe(true);
       expect(isUnreadByReadCursor(NaN, mid)).toBe(true);
     });
   });
@@ -342,7 +342,7 @@ describe('a read update that reads less than the chat is read', () => {
     _: 'updateReadChannelInbox',
     channel_id: channelId,
     max_id: maxId,
-    still_unread_count: stillUnreadCount,
+    still_unread_count: stillUnreadCount as number,
     pts: 1
   });
 

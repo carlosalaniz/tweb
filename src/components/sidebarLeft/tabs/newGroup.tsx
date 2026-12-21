@@ -235,7 +235,7 @@ const NewGroup: Component = () => {
       });
     });
 
-    let setTitlePromise: Promise<void>;
+    let setTitlePromise: Promise<void> | undefined;
 
     if(!title) {
       setTitlePromise = peerIds.length > 0 && peerIds.length < 5 ? Promise.all([usersPromise, myUserPromise]).then(([users, myUser]) => {

@@ -20,8 +20,9 @@ describe('transaction gross paid amount', () => {
       {_: type, amount: '9007199254740993'};
     const fee: StarsAmount = type === 'starsAmount' ? {_: type, amount: 0, nanos: 1} : {_: type, amount: 1};
     const full = getStarsTransactionFullAmount(makeTransaction({amount, starref_amount: fee}));
-    expect(full._).toBe(type);
-    expect(starsAmountNanounits(full).toString()).toBe(type === 'starsAmount' ? '9007199254740994000000000' : '9007199254740994');
+    expect(full).toBeDefined();
+    expect(full!._).toBe(type);
+    expect(starsAmountNanounits(full!).toString()).toBe(type === 'starsAmount' ? '9007199254740994000000000' : '9007199254740994');
   });
 
   test.each([

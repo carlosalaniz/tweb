@@ -16,10 +16,10 @@ type Snapshot = {element: HTMLElement, top: number, left: number, width: number,
 
 export default function createHistoryMotion<T extends {key: string, pending?: unknown}>(options: {
   items: Accessor<T[]>,
-  scroller: Accessor<HTMLElement>
+  scroller: Accessor<HTMLElement | undefined>
 }) {
   const rows: Map<string, HTMLElement> = new Map();
-  let before: Map<string, Snapshot>;
+  let before: Map<string, Snapshot> | undefined;
 
   const register = (key: string, element: HTMLElement) => {
     rows.set(key, element);
@@ -81,7 +81,7 @@ export default function createHistoryMotion<T extends {key: string, pending?: un
     const leaving = previous
     .filter((item) => !item.pending && !nextKeys.has(item.key))
     .map((item) => snapshot.get(item.key))
-    .filter((old) => old && !old.element.isConnected && inView(old.top, old.height));
+    .filter((old): old is Snapshot => !!old && !old.element.isConnected && inView(old.top, old.height));
 
     if(moves.length + fades.length + leaving.length > MAX_ANIMATED) return;
 

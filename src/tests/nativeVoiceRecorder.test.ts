@@ -2,8 +2,8 @@ import {afterEach, beforeEach, describe, expect, it, test, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   tracks: [] as {stop: any}[],
-  sourceError: undefined as Error,
-  workletError: undefined as Error
+  sourceError: undefined as Error | undefined,
+  workletError: undefined as Error | undefined
 }));
 
 vi.mock('@lib/calls/helpers/getStream', async() => {

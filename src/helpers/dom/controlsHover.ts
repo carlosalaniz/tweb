@@ -9,7 +9,7 @@ export default class ControlsHover extends EventListenerBase<{
   toggleControls: (show: boolean) => void
 }> {
   protected hideControlsTimeout: number;
-  protected controlsLocked: boolean;
+  protected controlsLocked?: boolean;
 
   protected canHideControls: () => boolean;
   protected canShowControls: () => boolean;
@@ -139,7 +139,7 @@ export default class ControlsHover extends EventListenerBase<{
     else this.showControls();
   };
 
-  public lockControls(visible: boolean) {
+  public lockControls(visible?: boolean) {
     if(this.controlsLocked === visible) {
       return;
     }

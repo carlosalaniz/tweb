@@ -64,7 +64,7 @@ test.describe('history flood', () => {
       const loaded = new Promise((resolve) => frame.onload = resolve);
       document.body.append(frame);
       await loaded;
-      for(let level = 1; level <= 60; ++level) frame.contentWindow.history.pushState({level}, '');
+      for(let level = 1; level <= 60; ++level) frame.contentWindow!.history.pushState({level}, '');
       for(let tries = 0; tries < 40 && navigation.canGoBack; ++tries) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
@@ -141,12 +141,12 @@ test.describe('translate no copy', () => {
 
   function copySelection(page: Page) {
     return page.evaluate(() => {
-      let went: boolean;
+      let went = false;
       const onCopy = (e: ClipboardEvent) => went = !e.defaultPrevented;
       window.addEventListener('copy', onCopy, {once: true});
       document.execCommand('copy');
       window.removeEventListener('copy', onCopy);
-      return !!went;
+      return went;
     });
   }
 
@@ -165,7 +165,7 @@ test.describe('translate no copy', () => {
 
     await texts.first().click();
     await page.keyboard.press('ControlOrMeta+A');
-    expect(await page.evaluate(() => getSelection().toString()), 'Select All did not take the popup\'s text in').toContain(TRANSLATION);
+    expect(await page.evaluate(() => getSelection()!.toString()), 'Select All did not take the popup\'s text in').toContain(TRANSLATION);
     copied.push(await copySelection(page));
 
     return {
@@ -208,7 +208,7 @@ test.describe('unsupported browser', () => {
     expect(await page.evaluate(() => ({
       app: typeof(window.popupSandbox),
       rest: !!document.getElementById('page-chats'),
-      zoomLocked: document.querySelector('meta[name="viewport"]').getAttribute('content').includes('user-scalable=no')
+      zoomLocked: document.querySelector('meta[name="viewport"]')!.getAttribute('content')!.includes('user-scalable=no')
     }))).toEqual({app: 'undefined', rest: false, zoomLocked: false});
 
     const openAnyway = notice.getByRole('button', {name: 'Open anyway'});
@@ -345,8 +345,8 @@ test.describe('reported fixes', () => {
       });
       const copies: {text: string, html: string}[] = [];
       const onCopy = (e: ClipboardEvent) => copies.push({
-        text: e.clipboardData.getData('text/plain'),
-        html: e.clipboardData.getData('text/html')
+        text: e.clipboardData!.getData('text/plain'),
+        html: e.clipboardData!.getData('text/html')
       });
       observer.observe(document.body, {childList: true, subtree: true});
       document.addEventListener('copy', onCopy);

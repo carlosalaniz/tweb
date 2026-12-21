@@ -9,7 +9,7 @@ export function concatTextsWithEntities<T extends {text: string, entities?: Mess
 
   for(const item of items) {
     const entities = item.entities?.map(entity => ({
-      ...entity, offset: entity.offset + result.text.length
+      ...entity, offset: (entity.offset ?? 0) + result.text.length
     })) ?? [];
 
     result.entities.push(...entities);

@@ -364,7 +364,7 @@ describe('the video chat bar of a chat', () => {
     const hidden = createRoot(() => createSignal(true));
     const container = document.createElement('div');
     createChatGroupCallPlate({setFloating: () => {}} as any, {type: 'chat'} as any, {} as any).setPeerId(PEER_ID);
-    disposers.push(render(() => mocks.plateRender({setHidden: hidden[1]}), container));
+    disposers.push(render(() => mocks.plateRender!({setHidden: hidden[1]}), container));
 
     await settle();
     expect(container.querySelector('.group-call-plate')).toBeNull();
@@ -382,7 +382,7 @@ describe('the video chat bar of a chat', () => {
     const hidden = createRoot(() => createSignal(true));
     const container = document.createElement('div');
     createChatGroupCallPlate({setFloating: () => {}} as any, {type: 'chat'} as any, {} as any).setPeerId(PEER_ID);
-    disposers.push(render(() => mocks.plateRender({setHidden: hidden[1]}), container));
+    disposers.push(render(() => mocks.plateRender!({setHidden: hidden[1]}), container));
     await settle();
 
     mocks.getGroupCallPreview.mockRejectedValueOnce(new Error('GROUPCALL_INVALID'));

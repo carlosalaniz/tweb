@@ -1,3 +1,4 @@
+import {Show} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 import {MyDocument} from '@appManagers/appDocsManager';
 import {MyStarGift} from '@appManagers/appGiftsManager';
@@ -14,19 +15,25 @@ export function StarGiftPreview(props: {
 }) {
   return (
     <div class={classNames(styles.wrap, props.class)}>
-      <StarGiftBackdrop
-        backdrop={props.gift.collectibleAttributes?.backdrop}
-        patternEmoji={props.gift.collectibleAttributes?.pattern.document as MyDocument}
-        small
-        canvasClass={props.canvasClass}
-      />
-      <StickerTsx
-        sticker={props.gift.collectibleAttributes?.model.document as MyDocument}
-        width={props.stickerSize}
-        height={props.stickerSize}
-        autoStyle
-        extraOptions={props.stickerOptions ?? {play: true}}
-      />
+      <Show when={props.gift.collectibleAttributes}>
+        {(attrs) => (
+          <>
+            <StarGiftBackdrop
+              backdrop={attrs().backdrop}
+              patternEmoji={attrs().pattern.document as MyDocument}
+              small
+              canvasClass={props.canvasClass}
+            />
+            <StickerTsx
+              sticker={attrs().model.document as MyDocument}
+              width={props.stickerSize}
+              height={props.stickerSize}
+              autoStyle
+              extraOptions={props.stickerOptions ?? {play: true}}
+            />
+          </>
+        )}
+      </Show>
     </div>
   );
 }

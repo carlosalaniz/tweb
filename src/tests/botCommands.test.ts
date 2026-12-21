@@ -50,7 +50,7 @@ describe('bot commands', () => {
       ['public', 'Public'],
       ['private', 'Private']
     ]);
-    botInfo.commands[1].pFlags.ephemeral = true;
+    botInfo.commands![1].pFlags.ephemeral = true;
 
     expect(processPeerFullForCommands(peerId, {
       _: 'chatFull',
@@ -67,7 +67,7 @@ describe('bot commands', () => {
     const {manager, pushToState, updateListeners} = await makeProfileManager(peerId);
     const commands = [{_: 'botCommand', pFlags: {}, command: 'new', description: 'New'}] as BotCommand.botCommand[];
 
-    updateListeners.updateBotCommands({
+    updateListeners.updateBotCommands!({
       _: 'updateBotCommands',
       peer: {_: 'peerUser', user_id: botId},
       bot_id: botId,
@@ -76,7 +76,7 @@ describe('bot commands', () => {
 
     const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
     expect((manager as any).applyCachedBotCommands(peerId, full)).toBe(true);
-    expect(full.bot_info.commands).toBe(commands);
+    expect(full.bot_info!.commands).toBe(commands);
     expect(pushToState).toHaveBeenCalledWith('botCommands', {
       [peerId]: {[botId]: commands}
     });
@@ -90,14 +90,14 @@ describe('bot commands', () => {
     const commands: BotCommand.botCommand[] = [];
     (manager as any).usersFull[botId] = full;
 
-    updateListeners.updateBotCommands({
+    updateListeners.updateBotCommands!({
       _: 'updateBotCommands',
       peer: {_: 'peerUser', user_id: botId},
       bot_id: botId,
       commands
     });
 
-    expect(full.bot_info.commands).toBe(commands);
+    expect(full.bot_info!.commands).toBe(commands);
     expect(dispatchEvent).toHaveBeenCalledWith('user_full_update', botId);
   });
 
@@ -108,7 +108,7 @@ describe('bot commands', () => {
     const botCommands: State['botCommands'] = {};
     const {updateListeners} = await makeProfileManager(peerId, botCommands);
 
-    updateListeners.updateBotCommands({
+    updateListeners.updateBotCommands!({
       _: 'updateBotCommands',
       peer: {_: 'peerUser', user_id: botId},
       bot_id: botId,
@@ -118,7 +118,7 @@ describe('bot commands', () => {
     const {manager: restartedManager} = await makeProfileManager(peerId, botCommands);
     const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
     expect((restartedManager as any).applyCachedBotCommands(peerId, full)).toBe(true);
-    expect(full.bot_info.commands).toBe(commands);
+    expect(full.bot_info!.commands).toBe(commands);
   });
 
   it('clears persisted commands together with dialogs but not on initialization', async() => {

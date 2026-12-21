@@ -24,7 +24,7 @@ vi.mock('@components/wrappers/sticker', () => ({
   )
 }));
 
-let dispose: VoidFunction;
+let dispose: VoidFunction | undefined;
 
 afterEach(() => {
   dispose?.();

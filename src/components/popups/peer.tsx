@@ -87,7 +87,7 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
     const checkedSet = () => {
       const set: PopupPeerButtonCallbackCheckboxes = new Set();
       checkboxes?.forEach((checkbox) => {
-        if(checkbox.checkboxField.checked) {
+        if(checkbox.checkboxField?.checked && checkbox.text) {
           set.add(checkbox.text);
         }
       });
@@ -99,7 +99,8 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
       subscribeOn(inputField.input)('input', () => setInputValid(inputField.isValid()));
     }
 
-    const Buttons = () => {
+    const Buttons = (props: {buttons: PopupPeerButton[]}) => {
+      const {buttons} = props;
       const confirmButton = buttons.length === 2 ? buttons.find((button) => !button.isCancel) : undefined;
       const inputButton = inputField && buttons.find((button) => !button.isCancel);
 
@@ -108,8 +109,10 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
         const [gateChecked, setGateChecked] = createSignal(!gate);
         if(gate) {
           onMount(() => {
-            setGateChecked(gate.checkboxField.checked);
-            subscribeOn(gate.checkboxField.input)('change', () => setGateChecked(gate.checkboxField.checked));
+            const checkboxField = gate.checkboxField;
+            if(!checkboxField) return;
+            setGateChecked(checkboxField.checked);
+            subscribeOn(checkboxField.input)('change', () => setGateChecked(checkboxField.checked));
           });
         }
 
@@ -167,7 +170,7 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
         <For each={checkboxes}>{(checkbox) => (
           <RowTsx class="popup-peer-checkbox-row">
             <Show when={checkbox.text}>
-              <RowTsx.Title>{i18n(checkbox.text, checkbox.textArgs)}</RowTsx.Title>
+              {(text) => <RowTsx.Title>{i18n(text(), checkbox.textArgs)}</RowTsx.Title>}
             </Show>
             <RowTsx.CheckboxField>
               <CheckboxFieldTsx
@@ -203,7 +206,7 @@ export default function showPeerPopup(className: string, options: PopupPeerOptio
         </Show>
         {options.body ? <PopupElement.Body>{content}</PopupElement.Body> :
           options.scrollable ? <PopupElement.Scrollable>{content}</PopupElement.Scrollable> : content}
-        {buttons && <Buttons />}
+        {buttons && <Buttons buttons={buttons} />}
       </PopupElement>
     );
   });

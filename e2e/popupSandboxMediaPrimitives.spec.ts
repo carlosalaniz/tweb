@@ -53,7 +53,7 @@ test.describe('fitted photo', () => {
         bottom: rect.top + attachment.clientTop + attachment.clientHeight,
         left: rect.left + attachment.clientLeft
       };
-      const {top, right, bottom, left} = attachment.querySelector('.media-container-aspecter').getBoundingClientRect();
+      const {top, right, bottom, left} = attachment.querySelector('.media-container-aspecter')!.getBoundingClientRect();
       bubble.remove();
       return {picture: {top, right, bottom, left} as Box, frame};
     });
@@ -121,7 +121,7 @@ test.describe('media editor alpha', () => {
 
       const picture = (left: number, right: number, [red, green, blue]: readonly number[] = [r, g, b]) => {
         const canvas = makeCanvas();
-        const context = canvas.getContext('2d');
+        const context = canvas.getContext('2d')!;
         [left, right].forEach((opacity, i) => {
           context.fillStyle = `rgba(${red}, ${green}, ${blue}, ${opacity})`;
           context.fillRect(i * width / 2, 0, width / 2, height);
@@ -211,7 +211,7 @@ test.describe('media progress', () => {
       const line = new MediaProgressLine();
       line.setMedia({media, duration});
       document.body.append(line.container);
-      const seek = (line.container as HTMLElement).querySelector<HTMLInputElement>('input[type="range"]');
+      const seek = (line.container as HTMLElement).querySelector<HTMLInputElement>('input[type="range"]')!;
       const found: string[] = [];
       for(let time = 0; time < duration; time += 0.0371) {
         media.currentTime = time;

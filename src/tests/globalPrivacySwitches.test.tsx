@@ -140,7 +140,9 @@ async function openTab(Screen: Component, payload: any, {managers}: Session) {
   return {
     toggle: (title: string) => {
       const row = Array.from(content.querySelectorAll('.row')).find((row) => row.querySelector('.row-title')?.textContent === title);
+      if(!row) throw new Error(`Row "${title}" not found`);
       const input = row.querySelector<HTMLInputElement>('input[type=checkbox]');
+      if(!input) throw new Error(`Checkbox in row "${title}" not found`);
       input.checked = !input.checked;
       input.dispatchEvent(new Event('change', {bubbles: true}));
     },
@@ -186,7 +188,7 @@ describe('a switch of the global privacy settings, saved', () => {
     const session = signIn({hide_read_marks: true});
     await showToggleReadDatePopup((777 as UserId).toPeerId(false), 'readTime');
     Array.from(document.querySelectorAll<HTMLButtonElement>('.popup-toggle-read-date-button'))
-    .find((button) => button.textContent === 'Show My Read Time')
+    .find((button) => button.textContent === 'Show My Read Time')!
     .click();
 
     await vi.waitFor(() => expect(session.sent).toHaveLength(1));

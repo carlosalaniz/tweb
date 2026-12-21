@@ -30,8 +30,8 @@ export interface ConvertOpusTask extends Modify<ConvertWebPTask, {type: 'convert
 }
 
 export class OpusDecodeController {
-  private worker: Worker;
-  private wavWorker: Worker;
+  private worker: Worker | null = null;
+  private wavWorker: Worker | null = null;
   private sampleRate = 48000;
   private tasks: Array<Task> = [];
   private keepAlive = false;
@@ -51,7 +51,8 @@ export class OpusDecodeController {
       this.log('[WAV] got message:', data);
       if(data && data.page) {
         const bytes = data.page;
-        this.onTaskEnd(this.tasks.shift(), bytes);
+        const task = this.tasks.shift();
+        if(task) this.onTaskEnd(task, bytes);
       }
     });
   }
@@ -65,7 +66,7 @@ export class OpusDecodeController {
 
       this.log('[DECODER] got message', data);
       if(data.type === 'done') {
-        this.wavWorker.postMessage({command: 'done'});
+        this.wavWorker?.postMessage({command: 'done'});
 
         if(data.waveform) {
           this.tasks[0].waveform = data.waveform;
@@ -79,7 +80,7 @@ export class OpusDecodeController {
           return;
         }
 
-        this.wavWorker.postMessage({
+        this.wavWorker?.postMessage({
           command: 'encode',
           buffers: e.data
         }, IS_SAFARI ? undefined : data.map((typedArray: Uint8Array) => typedArray.buffer));
@@ -127,24 +128,29 @@ export class OpusDecodeController {
   }
 
   public executeNewTask(task: Task) {
-    this.worker.postMessage({
+    this.worker!.postMessage({
       command: 'init',
       decoderSampleRate: this.sampleRate,
       outputBufferSampleRate: this.sampleRate
     });
 
-    this.wavWorker.postMessage({
+    this.wavWorker!.postMessage({
       command: 'init',
       wavBitDepth: 16,
       wavSampleRate: this.sampleRate
     });
 
     this.log('[DECODER] send decode');
-    this.worker.postMessage({
+    const decodeMessage = {
       command: 'decode',
       pages: task.pages,
       waveform: task.withWaveform
-    }, IS_SAFARI ? undefined : [task.pages.buffer]);
+    };
+    if(IS_SAFARI) {
+      this.worker!.postMessage(decodeMessage);
+    } else {
+      this.worker!.postMessage(decodeMessage, [task.pages.buffer as ArrayBuffer]);
+    }
 
     task.timeout = window.setTimeout(() => {
       this.log.error('decode timeout');
@@ -160,7 +166,8 @@ export class OpusDecodeController {
       this.loadWavWorker();
     }
 
-    this.onTaskEnd(this.tasks.shift());
+    const task = this.tasks.shift();
+    if(task) this.onTaskEnd(task);
   }
 
   public pushDecodeTask(pages: Uint8Array, withWaveform: boolean, maxSize?: number) {

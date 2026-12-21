@@ -35,8 +35,9 @@ const ASSETS: Map<PdfAssetKind, Map<string, string>> = new Map();
 for(const path in ASSET_URLS) {
   const [folder, filename] = path.split('/').slice(-2);
   const kind = ASSET_FOLDERS[folder];
-  if(!ASSETS.has(kind)) ASSETS.set(kind, new Map());
-  ASSETS.get(kind).set(filename, ASSET_URLS[path]);
+  let bucket = ASSETS.get(kind);
+  if(!bucket) ASSETS.set(kind, bucket = new Map());
+  bucket.set(filename, ASSET_URLS[path]);
 }
 
 const fetchText = (url: string, signal?: AbortSignal) => fetchArrayBuffer(url, signal).then((buffer) => new TextDecoder().decode(buffer));

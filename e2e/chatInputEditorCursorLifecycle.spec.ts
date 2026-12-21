@@ -221,11 +221,11 @@ test('keeps the caret of a run of spaces inside the field, the page unscrolled',
   await settleNativeSelection(page);
 
   const state = await page.evaluate(() => {
-    const editor = document.getElementById('editor');
-    const caret = getSelection().getRangeAt(0).getBoundingClientRect();
+    const editor = document.getElementById('editor')!;
+    const caret = getSelection()!.getRangeAt(0).getBoundingClientRect();
     const box = editor.getBoundingClientRect();
     const scrolled = [...document.querySelectorAll('*')].filter((element) => element.scrollLeft).map((element) => element.tagName);
-    return {caretRight: caret.right, boxRight: box.right, scrolled, scrollX: window.scrollX, text: editor.textContent.length};
+    return {caretRight: caret.right, boxRight: box.right, scrolled, scrollX: window.scrollX, text: editor.textContent!.length};
   });
   expect(state.text).toBe(405);
   expect(state.caretRight).toBeLessThanOrEqual(state.boxRight + 1);

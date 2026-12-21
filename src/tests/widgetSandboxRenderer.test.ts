@@ -103,7 +103,7 @@ describe('a widget\'s frames (renderer/core.ts paceFrame)', () => {
     for(let k = 0; k < 144; k++) {
       expect(callbacks.length).toBe(1);
       const before = frames();
-      callbacks.shift()(5000 + k * 1000 / 144);
+      callbacks.shift()!(5000 + k * 1000 / 144);
       if(frames() > before) {
         expect(callbacks.length).toBe(0);
         renderer.onMessage({type: 'requestFrame'});
@@ -205,8 +205,8 @@ describe('a destroyed widget\'s script animations (renderer/core.ts)', () => {
       id = ++seq;
       playState = 'running';
       playbackRate = 1;
-      startTime: number = null;
-      currentTime: number = null;
+      startTime: number | null = null;
+      currentTime: number | null = null;
       constructor(public effect: unknown) {}
       cancel() { cancelled.push(this.id); this.playState = 'idle'; }
       pause() { this.playState = 'paused'; }
@@ -215,9 +215,9 @@ describe('a destroyed widget\'s script animations (renderer/core.ts)', () => {
     ops({op: 'el', id: 50, tag: 'div', attrs: []}, {op: 'ins', parent: ID.p, id: 50, before: null},
       {op: 'el', id: 51, tag: 'div', attrs: []}, {op: 'ins', parent: ID.p, id: 51, before: null});
     const anim = (aid: number, target: number) => ({
-      aid, target, keyframes: [{offset: 0, easing: 'linear', composite: null as string, values: {opacity: '0'}}, {offset: 1, easing: 'linear', composite: null as string, values: {opacity: '1'}}],
-      timing: {duration: 1000, delay: 0, endDelay: 0, iterations: null as number, iterationStart: 0, direction: 'normal', fill: 'none', easing: 'linear'},
-      composite: 'replace', iterationComposite: 'replace', startTime: 0, holdTime: null as number, playbackRate: 1
+      aid, target, keyframes: [{offset: 0, easing: 'linear', composite: null, values: {opacity: '0'}}, {offset: 1, easing: 'linear', composite: null, values: {opacity: '1'}}],
+      timing: {duration: 1000, delay: 0, endDelay: 0, iterations: null, iterationStart: 0, direction: 'normal', fill: 'none', easing: 'linear'},
+      composite: 'replace', iterationComposite: 'replace', startTime: 0, holdTime: null, playbackRate: 1
     });
     renderer.onMessage({type: 'anim', now: performance.now(), anims: [anim(1, 50), anim(2, 51)]} as any);
     expect(seq).toBe(2);
@@ -238,7 +238,7 @@ describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
     const r = await render();
     r.ops({op: 'el', id: 60, tag: 'span', attrs: [['style', 'user-select: text']]}, {op: 'ins', parent: ID.p, id: 60, before: null},
       {op: 'text', id: 61, data: 'hello'}, {op: 'ins', parent: 60, id: 61, before: null});
-    const span = r.body.querySelector('span');
+    const span = r.body.querySelector('span')!;
     // Stub computed user-select because jsdom does not compute it and the renderer reads the computed value.
     const real = window.getComputedStyle;
     vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
@@ -253,7 +253,7 @@ describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
     expect(fire(span, 'cut')).toBe(false);
     expect(fire(span, 'mousedown')).toBe(false);
     expect(fire(span, 'selectstart')).toBe(false);
-    expect(fire(body.querySelector('p'), 'mousedown')).toBe(true);
+    expect(fire(body.querySelector('p')!, 'mousedown')).toBe(true);
   });
 
   it('protected: copy and cut are cancelled, and no press starts a selection, not even on selectable text', async() => {
@@ -279,10 +279,10 @@ describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
     const before = document.createElement('p');
     before.textContent = 'before';
     host.before(before);
-    const sel = window.getSelection();
+    const sel = window.getSelection()!;
     // Use a range spanning the shadow host because jsdom cannot add a shadow-tree range to the page selection.
     const range = document.createRange();
-    range.setStart(before.firstChild, 0);
+    range.setStart(before.firstChild!, 0);
     range.setEndAfter(host);
     sel.removeAllRanges();
     sel.addRange(range);
@@ -296,7 +296,7 @@ describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
     const outside = document.createElement('p');
     outside.textContent = 'outside';
     document.body.append(outside);
-    const sel = window.getSelection();
+    const sel = window.getSelection()!;
     const range = document.createRange();
     range.selectNodeContents(outside);
     sel.removeAllRanges();
@@ -311,7 +311,7 @@ const K = 2;
 function animationWidget(elements: number) {
   let frame: number | null = 0;
   const els = Array.from({length: elements}, () => document.createElement('i'));
-  const animation = (target: Element, pseudoElement: string = null) => ({effect: {target, pseudoElement}}) as unknown as Animation;
+  const animation = (target: Element, pseudoElement: string | null = null) => ({effect: {target, pseudoElement}}) as unknown as Animation;
   const of = new Map<Element, Animation[]>(els.map((el) => [el, [animation(el)]]));
   const calls = {ask: 0, read: 0};
   const lookup = animationLookup(
@@ -327,7 +327,7 @@ function animationWidget(elements: number) {
     K
   );
   const frameOf = (starts: Element[]) => {
-    frame++;
+    frame = frame! + 1;
     const before = {...calls};
     for(const el of starts) lookup.find(el, false);
     return {ask: calls.ask - before.ask, read: calls.read - before.read};
@@ -374,7 +374,7 @@ describe('the paint count\'s lookup of a starting animation (renderer/core.ts an
     expect(w.calls.read).toBe(1);
     await new Promise((resolve) => setTimeout(resolve));
     const added = w.animation(w.els[K + 1]);
-    w.of.get(w.els[K + 1]).push(added);
+    w.of.get(w.els[K + 1])!.push(added);
     for(const el of w.els) w.lookup.find(el, false);
     expect(w.calls.read).toBe(2);
     expect(w.lookup.find(w.els[K + 1], false)).toContain(added);

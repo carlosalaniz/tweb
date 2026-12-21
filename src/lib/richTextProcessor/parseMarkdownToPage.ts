@@ -274,7 +274,7 @@ function parseListBlock(
   if(!ordMatch && !unMatch) return {endIdx: startIdx, block: null};
 
   const isOrdered = !!ordMatch;
-  const markerChar = isOrdered ? ordMatch[3] : unMatch[2];
+  const markerChar = ordMatch ? ordMatch[3] : unMatch![2];
   const itemIndent = lineIndent(firstLine);
   if(itemIndent < baseIndent) return {endIdx: startIdx, block: null};
 
@@ -576,8 +576,8 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
       continue;
     }
 
-    if(DETAILS_OPEN_RE.test(line)) {
-      const openMatch = line.match(DETAILS_OPEN_RE);
+    const openMatch = line.match(DETAILS_OPEN_RE);
+    if(openMatch) {
       const firstRemainder = line.slice(openMatch[0].length);
       const innerLines: string[] = [];
       let next: number;

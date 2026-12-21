@@ -6,6 +6,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import markGridCornerItem, {GRID_CORNER_CLASSES} from '@helpers/dom/markGridCornerItem';
 import highlightingColor from '@helpers/highlightingColor';
 import makeColorWallPaper from '@helpers/makeColorWallPaper';
+import noop from '@helpers/noop';
 import throttle from '@helpers/schedulers/throttle';
 import ColorPicker, {ColorPickerColor} from '@components/colorPicker';
 import Section from '@components/section';
@@ -109,7 +110,7 @@ const BackgroundColor = () => {
       const settings = themeController.getThemeSettings(theme);
       const color = settings?.wallpaper?.settings?.background_color;
 
-      const isColored = !!color && settings.wallpaper._ === 'wallPaperNoFile';
+      const isColored = !!color && settings?.wallpaper?._ === 'wallPaperNoFile';
 
       if(isColored) {
         colorPicker.onChange = onColorChange;
@@ -124,7 +125,7 @@ const BackgroundColor = () => {
   });
 
   onCleanup(() => {
-    colorPicker.onChange = undefined;
+    colorPicker.onChange = noop;
   });
 
   return (

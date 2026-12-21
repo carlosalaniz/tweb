@@ -25,14 +25,17 @@ export function roundPercents(percents: number[]): number[] {
   return base;
 }
 
+export const sumPollAnswerVoters = (results: NonNullable<PollResults['results']>) =>
+  results.reduce((acc, r) => acc + (r.voters ?? 0), 0);
+
 export const getRoundedPercentsFromResults = (pollResults?: PollResults) => {
   const results = pollResults?.results;
   if(!results) return [];
 
-  const sumVotes = results.reduce((acc, r) => acc + (r.voters ?? 0), 0);
+  const sumVotes = sumPollAnswerVoters(results);
   const maxVotes = results.reduce((acc, r) => Math.max(acc, r.voters ?? 0), 0);
   // Desktop divides by people who voted because multiple choices can count the same person more than once.
-  const totalVotes = pollResults.total_voters >= maxVotes && pollResults.total_voters || sumVotes;
+  const totalVotes = pollResults.total_voters && pollResults.total_voters >= maxVotes ? pollResults.total_voters : sumVotes;
   if(!totalVotes) return new Array(results.length).fill(0);
 
   // Remove floating-point noise before comparing remainders so mathematically equal shares stay tied.

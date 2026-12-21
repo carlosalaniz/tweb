@@ -179,7 +179,7 @@ export default class StreamedMessageDrafts {
   }
 
   public getNextExpiration() {
-    let result: number;
+    let result: number | undefined;
     for(const draft of this.drafts.values()) {
       if(result === undefined || draft.expiresAt < result) {
         result = draft.expiresAt;
@@ -238,7 +238,7 @@ export default class StreamedMessageDrafts {
   }
 
   public findStoppable(scope: StreamedMessageStopScope) {
-    let result: StreamedMessageDraft;
+    let result: StreamedMessageDraft | undefined;
     for(const draft of this.drafts.values()) {
       if(!draft.canStop || draft.peerId !== scope.peerId || (draft.threadId || 0) !== (scope.threadId || 0)) {
         continue;
@@ -298,11 +298,11 @@ export function chooseStreamedMessageDraftForFinal(
   candidate: StreamedMessageFinalCandidate,
   fallback = true
 ) {
-  let bestSameKind: StreamedMessageDraft;
+  let bestSameKind: StreamedMessageDraft | undefined;
   let bestSameKindPrefix = 0;
-  let bestOtherKind: StreamedMessageDraft;
+  let bestOtherKind: StreamedMessageDraft | undefined;
   let bestOtherKindPrefix = 0;
-  let newestSameKind: StreamedMessageDraft;
+  let newestSameKind: StreamedMessageDraft | undefined;
 
   for(const draft of drafts) {
     if(!isSameScope(draft, candidate)) {
@@ -327,14 +327,14 @@ export function chooseStreamedMessageDraftForFinal(
     if(draft.content.kind === candidate.kind) {
       if(
         prefix > bestSameKindPrefix ||
-        prefix === bestSameKindPrefix && draft.updatedAt > bestSameKind?.updatedAt
+        prefix === bestSameKindPrefix && bestSameKind && draft.updatedAt > bestSameKind.updatedAt
       ) {
         bestSameKind = draft;
         bestSameKindPrefix = prefix;
       }
     } else if(
       prefix > bestOtherKindPrefix ||
-      prefix === bestOtherKindPrefix && draft.updatedAt > bestOtherKind?.updatedAt
+      prefix === bestOtherKindPrefix && bestOtherKind && draft.updatedAt > bestOtherKind.updatedAt
     ) {
       bestOtherKind = draft;
       bestOtherKindPrefix = prefix;

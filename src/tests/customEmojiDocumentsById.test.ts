@@ -21,7 +21,7 @@ function createEmojiManager(answer: (ids: string[]) => any[]) {
 async function expectMissingAndFound(manager: AppEmojiManager) {
   const [missing, found] = await Promise.all([manager.getCustomEmojiDocument('404'), manager.getCustomEmojiDocument('2')]);
   expect(missing).toBeUndefined();
-  expect(found.id).toBe('2');
+  expect(found!.id).toBe('2');
 }
 
 describe('custom emoji asked for together', () => {
@@ -30,8 +30,8 @@ describe('custom emoji asked for together', () => {
 
     const [a, b] = await Promise.all([manager.getCustomEmojiDocument('1'), manager.getCustomEmojiDocument('2')]);
 
-    expect(a.id).toBe('1');
-    expect(b.id).toBe('2');
+    expect(a!.id).toBe('1');
+    expect(b!.id).toBe('2');
   });
 
   it('one the server leaves out gets nothing, once, and the others theirs', async() => {

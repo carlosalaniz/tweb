@@ -2,7 +2,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const state = vi.hoisted(() => ({
-  observe: undefined as (entries: any[]) => void,
+  observe: undefined as ((entries: any[]) => void) | undefined,
   idle: false,
   videoAvailable: true,
   unpin: vi.fn()
@@ -37,7 +37,7 @@ describe('avatar video playback', () => {
   let readyState: number;
   let play: ReturnType<typeof vi.spyOn>;
 
-  const intersect = (visible: boolean) => state.observe([{target: video, isIntersecting: visible}]);
+  const intersect = (visible: boolean) => state.observe!([{target: video, isIntersecting: visible}]);
   const ready = () => {
     readyState = HTMLMediaElement.HAVE_CURRENT_DATA;
     video.dispatchEvent(new Event('loadedmetadata'));

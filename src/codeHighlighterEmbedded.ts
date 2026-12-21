@@ -85,7 +85,7 @@ export function extendDiffGrammar(Prism: Prism) {
 export function tokenizeCode(Prism: Prism, code: string, language: CodeLanguage): Tokens {
   const env: PrismNamespace.Environment = {code, grammar: language.grammar, language: language.name};
   Prism.hooks.run('before-tokenize', env);
-  env.tokens = Prism.tokenize(env.code, env.grammar);
+  env.tokens = Prism.tokenize(env.code ?? code, env.grammar ?? language.grammar);
   Prism.hooks.run('after-tokenize', env);
   return env.tokens;
 }
@@ -107,9 +107,9 @@ export function highlightEmbeddedCode(
   fixed?: CodeLanguage,
   named: {language?: CodeLanguage} = {}
 ) {
-  let language: CodeLanguage, parts: Token[] = [];
+  let language: CodeLanguage | undefined, parts: Token[] = [];
   const flush = () => {
-    if(parts.length) highlightParts(Prism, parts, language);
+    if(parts.length && language) highlightParts(Prism, parts, language);
     parts = [];
   };
 

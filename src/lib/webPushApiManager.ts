@@ -87,7 +87,7 @@ export class WebPushApiManager extends EventListenerBase<{
     });
   }
 
-  public subscribe = (): Promise<PushSubscriptionNotify | void> => {
+  public subscribe = (): Promise<PushSubscriptionNotify | void> | undefined => {
     if(!this.isAvailable) {
       return;
     }
@@ -235,7 +235,7 @@ export class WebPushApiManager extends EventListenerBase<{
     if(this.isAvailable) navigator.serviceWorker.ready.then(this.isAliveNotify);
   }
 
-  private makeTokenData(subscription: PushSubscription): PushSubscriptionNotify {
+  private makeTokenData(subscription: PushSubscription | null): PushSubscriptionNotify | undefined {
     if(!subscription) {
       return;
     }
@@ -263,7 +263,7 @@ export class WebPushApiManager extends EventListenerBase<{
       return;
     }
 
-    this.serviceMessagePort.invokeVoid('shownNotification', getPushMessageKey(accountNumber, peerId, getServerMessageId(mid)));
+    this.serviceMessagePort.invokeVoid('shownNotification', getPushMessageKey(accountNumber, peerId, getServerMessageId(mid)!));
   }
 }
 

@@ -20,7 +20,7 @@ const AES_BYTES_PER_WORKER = 1024 * 1024;
 export class CryptoMessagePort<Master extends boolean = false> extends SuperMessagePort<CryptoEvent, CryptoEvent, Master> {
   private lastIndex: number;
   private aesBytesInFlight: number;
-  public onBusy: () => void;
+  public onBusy?: () => void;
 
   constructor() {
     super('CRYPTO');
@@ -35,9 +35,9 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     transfer?: Transferable[]
   }): Promise<Awaited<SuperMessagePort.TransferableResultValue<ReturnType<CryptoMethods[T]>>>> {
     const payload = {method, args};
-    const listeners = this.listeners['invoke'];
-    if(listeners?.size) {
-      let result: any = listeners.values().next().value.callback(payload);
+    const listener = this.listeners['invoke']?.values().next().value;
+    if(listener) {
+      let result: any = listener.callback(payload);
       if(!IS_WORKER) { // * in the tab (`Modes.noWorker`) no port is in between to take the result out of its wrapper
         result = Promise.resolve(result).then((result) => {
           return result instanceof SuperMessagePort.TransferableResult ? result.value : result;
@@ -83,7 +83,7 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     if(aesBytes) {
       this.aesBytesInFlight += aesBytes;
       if(this.aesBytesInFlight > AES_BYTES_PER_WORKER * this.sendPorts.length) {
-        this.onBusy();
+        this.onBusy?.();
       }
 
       const settle = () => this.aesBytesInFlight -= aesBytes;

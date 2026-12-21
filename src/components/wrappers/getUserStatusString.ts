@@ -5,13 +5,13 @@ import {LangPackKey, i18n} from '@lib/langPack';
 import {REPLIES_PEER_ID, SERVICE_PEER_ID} from '@appManagers/constants';
 import getBotStatusLangKey from '@appManagers/utils/users/getBotStatusLangKey';
 
-export default function getUserStatusString(user: User.user): HTMLElement {
+export default function getUserStatusString(user?: User.user): HTMLElement {
   if(!user) {
     return document.createElement('span');
   }
 
   let key: LangPackKey;
-  let args: any[];
+  let args: any[] | undefined;
 
   switch(user.id) {
     case REPLIES_PEER_ID.toUserId():

@@ -96,7 +96,7 @@ function resize(element: HTMLElement, crossfade: Crossfade) {
   const {resizing} = crossfade;
   if(resizing) {
     const {animation} = resizing;
-    const progress = animation.effect.getComputedTiming().progress ?? (animation.playState === 'finished' ? 1 : 0);
+    const progress = animation.effect?.getComputedTiming().progress ?? (animation.playState === 'finished' ? 1 : 0);
     from = resizing.from + (resizing.to - resizing.from) * progress;
     animation.cancel();
     crossfade.resizing = undefined;

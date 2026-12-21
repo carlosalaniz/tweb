@@ -41,7 +41,7 @@ export default class GroupCallVideoTile {
   private readonly status: GroupCallParticipantStatusElement;
   private readonly middlewareHelper = getMiddleware();
   private participant: GroupCallParticipant;
-  private pinIcon: HTMLElement;
+  private pinIcon?: HTMLElement;
   private peerName: string;
   private isPinned: boolean;
   private isSpeaking = false;
@@ -256,6 +256,9 @@ export default class GroupCallVideoTile {
   }
 
   /** Sized here rather than by `object-fit`, so a move animates the picture's own box with the tile's and it never stretches on the way. */
+  public place(host: HTMLElement, rect: GroupCallTileRect, maxCrop: number): undefined;
+  public place(host: HTMLElement, rect: GroupCallTileRect, maxCrop: number, from: GroupCallVideoTileGeometry): Animation;
+  public place(host: HTMLElement, rect: GroupCallTileRect, maxCrop: number, from?: GroupCallVideoTileGeometry): Animation | undefined;
   public place(host: HTMLElement, rect: GroupCallTileRect, maxCrop: number, from?: GroupCallVideoTileGeometry): Animation | undefined {
     const {element, video} = this;
     // moved within one task, so the video keeps playing

@@ -111,10 +111,11 @@ export default async function generateTitleIcons({
     elements.push(span);
   }
 
-  let botVerification: HTMLElement;
-  if((peer as User.user | Chat.channel).bot_verification_icon && !noBotVerifiedIcon) {
+  let botVerification: HTMLElement | undefined;
+  const botVerificationIcon = (peer as User.user | Chat.channel).bot_verification_icon;
+  if(botVerificationIcon && !noBotVerifiedIcon) {
     const {container} = wrapAdaptiveCustomEmoji({
-      docId: (peer as User.user | Chat.channel).bot_verification_icon,
+      docId: botVerificationIcon,
       size: 24,
       wrapOptions: {...wrapOptions, textColor: wrapOptions?.textColor === 'white' ? 'white' : 'primary-color'}
     });

@@ -49,9 +49,9 @@ function clickSource(page: Page) {
 async function holdCardFonts(page: Page) {
   await page.evaluate(() => {
     const load = document.fonts.load.bind(document.fonts);
-    let release: () => void;
-    const pending = new Promise<void>((resolve) => { release = resolve; });
-    (window as any).releaseWalletFonts = release;
+    const pending = new Promise<void>((resolve) => {
+      (window as any).releaseWalletFonts = resolve;
+    });
     document.fonts.load = async(...args) => {
       if(args[0].includes('Roboto Mono')) await pending;
       return load(...args);
@@ -96,7 +96,7 @@ test('Tab reaches the action without a close button and Escape restores focus', 
     }
   }
   expect(reachedAction).toBe(true);
-  expect((await action.boundingBox()).height).toBe(44);
+  expect((await action.boundingBox())!.height).toBe(44);
   for(const element of [action, page.locator(CAPTION)]) {
     expect(await element.evaluate((element) => getComputedStyle(element).transform)).toBe('none');
   }
@@ -226,7 +226,7 @@ test('the full opening flight does not lay out on every frame', async({page, bro
     );
   }, CARD);
   expect(await page.locator(CARD).evaluate((card) =>
-    card.getAnimations()[0]?.effect.getTiming().duration
+    card.getAnimations()[0]?.effect?.getTiming().duration
   )).toBe(650);
   expect(await page.locator(POPUP).evaluate((popup) =>
     getComputedStyle(popup).getPropertyValue('--popup-transition-time').trim()
@@ -251,19 +251,21 @@ for(const direction of ['ltr', 'rtl'] as const) {
     await page.evaluate((direction) => window.popupSandbox.setDirection(direction), direction);
     await openCard(page);
     const samples = await page.locator(CARD).evaluate((card, sourceSelector) => {
-      const source = document.querySelector(sourceSelector), label = source.querySelector('[data-wallet-profile-card-label]');
-      const animations = [card, card.parentElement, label].map((element) => element.getAnimations()[0]);
+      const source = document.querySelector(sourceSelector)!;
+      const label = source.querySelector('[data-wallet-profile-card-label]')!;
+      const parent = card.parentElement!;
+      const animations = [card, parent, label].map((element) => element.getAnimations()[0]);
       animations.forEach((animation) => animation.pause());
-      const duration = Number(animations[0].effect.getTiming().duration);
+      const duration = Number(animations[0].effect!.getTiming().duration);
       const samples = [0, .25, 1].map((progress) => {
         animations.forEach((animation) => animation.currentTime = duration * progress);
-        const rect = card.firstElementChild.getBoundingClientRect();
+        const rect = card.firstElementChild!.getBoundingClientRect();
         return {
           x: rect.x + rect.width / 2,
           y: rect.y + rect.height / 2,
           bottom: rect.bottom,
           opacity: getComputedStyle(card).opacity,
-          slotTop: card.parentElement.getBoundingClientRect().top,
+          slotTop: parent.getBoundingClientRect().top,
           labelTop: label.getBoundingClientRect().top,
           labelBottom: label.getBoundingClientRect().bottom
         };
@@ -304,9 +306,11 @@ test('the backdrop comes over the opening flight and the caption and action as t
     await page.waitForFunction(({POPUP, BACKDROP, CAPTION, closing}) => {
       const popup = document.querySelector(POPUP);
       if(!popup || popup.classList.contains('hiding') !== closing) return false;
+      const backdrop = popup.querySelector(BACKDROP);
       const caption = popup.querySelector(CAPTION);
       const button = popup.querySelector('[role="dialog"] button');
-      const targets = [popup.querySelector(BACKDROP), caption, button];
+      if(!backdrop || !caption || !button) return false;
+      const targets = [backdrop, caption, button];
       const fades = popup.getAnimations({subtree: true}).filter((animation) => {
         const effect = animation.effect as KeyframeEffect;
         return targets.includes(effect.target as Element) && effect.getKeyframes().some((frame) => frame.opacity !== undefined);
@@ -376,19 +380,19 @@ test('closing, the card sets off back into its source at once, and the popup sta
       setTimeout(callback, delay === 360 ? 60_000 : delay, ...args)) as typeof window.setTimeout;
   });
   await page.keyboard.press('Escape');
-  await page.waitForFunction((selector) => document.querySelector(selector)?.getAnimations().length > 0, CARD);
+  await page.waitForFunction((selector) => (document.querySelector(selector)?.getAnimations().length ?? 0) > 0, CARD);
   const flight = await page.locator(CARD).evaluate((card, {POPUP, SOURCE}) => {
     const animation = card.getAnimations()[0];
-    const duration = Number(animation.effect.getTiming().duration);
+    const duration = Number(animation.effect!.getTiming().duration);
     const [start, quarter, end] = [0, .25, 1].map((progress) => {
       animation.currentTime = duration * progress;
-      const rect = card.firstElementChild.getBoundingClientRect();
+      const rect = card.firstElementChild!.getBoundingClientRect();
       return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};
     });
-    const source = document.querySelector(SOURCE).getBoundingClientRect();
+    const source = document.querySelector(SOURCE)!.getBoundingClientRect();
     return {
       duration,
-      shown: getComputedStyle(document.querySelector(POPUP)).getPropertyValue('--popup-transition-time').trim(),
+      shown: getComputedStyle(document.querySelector(POPUP)!).getPropertyValue('--popup-transition-time').trim(),
       start, quarter, end,
       source: {x: source.x + source.width / 2, y: source.y + source.height / 2}
     };
@@ -434,7 +438,7 @@ for(const direction of ['ltr', 'rtl'] as const) for(const level of [0, 1, 2]) {
     else expect(frames.some((transform) => typeof transform === 'string' && transform.includes('rotate'))).toBe(true);
     await popupSettled(page, POPUP);
     await expectPaintedCard(page);
-    const bounds = await page.locator(CARD).boundingBox();
+    const bounds = (await page.locator(CARD).boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.y).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(375);
@@ -487,7 +491,7 @@ test('the card says whose balance it is, and one\'s own that it is public', asyn
 
 async function expectActionReachable(page: Page, viewport: {width: number, height: number}) {
   const action = actionOf(page);
-  const bounds = await action.boundingBox();
+  const bounds = (await action.boundingBox())!;
   expect(bounds.y).toBeGreaterThanOrEqual(0);
   expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height);
   expect(await action.evaluate((button) => {
@@ -503,7 +507,7 @@ for(const viewport of [{width: 800, height: 300}, {width: 667, height: 375}]) {
     await openCard(page);
     await popupSettled(page, POPUP);
     const bounds = await expectActionReachable(page, viewport);
-    const card = await page.locator(CARD).boundingBox();
+    const card = (await page.locator(CARD).boundingBox())!;
     expect(card.y).toBeGreaterThanOrEqual(0);
     expect(card.y + card.height).toBeLessThanOrEqual(bounds.y);
   });
@@ -515,10 +519,10 @@ test('in a window too short for its smallest card, the popup scrolls to the acti
   await openCard(page);
   await popupSettled(page, POPUP);
   await expect.poll(() => page.locator(POPUP).evaluate((popup) => getComputedStyle(popup).overflowY)).toBe('auto');
-  expect((await page.locator(CARD).boundingBox()).width).toBeGreaterThanOrEqual(150);
+  expect((await page.locator(CARD).boundingBox())!.width).toBeGreaterThanOrEqual(150);
   expect(await page.locator(POPUP).evaluate((popup) => {
     const focused = document.activeElement;
-    if(!popup.contains(focused) || focused.classList.contains('popup-container')) return true;
+    if(!focused || !popup.contains(focused) || focused.classList.contains('popup-container')) return true;
     const rect = focused.getBoundingClientRect();
     return rect.top >= -1 && rect.bottom <= innerHeight + 1;
   })).toBe(true);

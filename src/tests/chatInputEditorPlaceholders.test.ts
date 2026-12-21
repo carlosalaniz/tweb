@@ -90,7 +90,7 @@ describe('chat input placeholder subsystem', () => {
     document.body.append(root);
 
     const focus = vi.fn();
-    let selectionFrom: number;
+    let selectionFrom: number | undefined;
     const view = {
       dispatch: (transaction: Transaction) => {
         selectionFrom = transaction.selection.from;
@@ -249,7 +249,7 @@ describe('editor placeholder decorations and caching', () => {
   test('placeholder updates reuse unchanged subtrees and selection-only decoration results', () => {
     const result = setup(Array.from({length: 200}, (_, index) => ({type: 'heading', attrs: {level: index % 6 + 1}})));
     const plugin = chatInputPlaceholdersKey.get(result.tiptap.state)!;
-    const get = (state: EditorState) => plugin.props.decorations.call(plugin, state);
+    const get = (state: EditorState) => plugin.props.decorations!.call(plugin, state);
     const initial = get(result.tiptap.state);
     const selected = EditorState.create({
       schema: result.tiptap.schema,

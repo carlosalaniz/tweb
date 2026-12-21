@@ -167,6 +167,6 @@ describe('canPollPeerStories', () => {
     expect(canPollPeerStories(channel({}))).toBe(false);
     expect(canPollPeerStories(channel({left: true, monoforum: true}))).toBe(false);
     expect(canPollPeerStories({_: 'chat', id: 7, pFlags: {}} as Chat.chat)).toBe(false);
-    expect(canPollPeerStories(undefined)).toBe(false);
+    expect(canPollPeerStories(undefined as any)).toBe(false);
   });
 });

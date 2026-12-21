@@ -19,7 +19,7 @@ const OFFER_INTERVAL = 30000;
 const lastOffers = new WeakMap<HTMLElement, number>();
 // a toast of a paste, which the next paste's replaces: any other chat toast is not given way to (a paid message's,
 // whose Undo cancels a payment)
-let pasteToastHide: () => void;
+let pasteToastHide: (() => void) | undefined;
 // the chat's toasts are drawn outside any live region: this one's words go to one that stays, as `toast()` has it
 let announcement: HTMLElement;
 
@@ -46,7 +46,7 @@ export default function onRichMessageInputTextPaste(
   const shown = shownChatToast();
   if(shown && shown !== pasteToastHide) return;
   const [appSettings, setAppSettings] = useAppSettings();
-  let title: LangPackKey, description: HTMLElement, button: LangPackKey, action: () => void, icon: Icon;
+  let title: LangPackKey, description: HTMLElement, button: LangPackKey, action: () => void, icon: Icon | undefined;
   // the actions act only while the field is as the paste left it: the paste is the last step of Undo then
   const contentIsCurrent = captureInputContent(input, editor);
   const isPasteKept = () => isCurrent() && contentIsCurrent(currentEditor());

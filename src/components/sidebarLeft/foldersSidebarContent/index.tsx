@@ -59,12 +59,12 @@ export function FoldersSidebarContent(props: {
   // Night-style dark patterns darken the visible chat via a black mask, but the mirror copies only
   // the (bright) raw gradient — so the bar needs an extra-dark tint to match. Tinted/light don't.
   const [isDarkPattern, setIsDarkPattern] = createSignal(false);
-  let backgroundCanvas: HTMLCanvasElement;
+  let backgroundCanvas!: HTMLCanvasElement;
 
-  let folderItemsContainer: HTMLDivElement;
+  let folderItemsContainer!: HTMLDivElement;
 
   async function _onClick(folderId: number) {
-    if(!(await onClick()(getFolderIndex(folderId)))) {
+    if(!(await onClick()?.(getFolderIndex(folderId)))) {
       return false;
     }
 

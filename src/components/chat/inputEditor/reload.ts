@@ -6,9 +6,9 @@ import type {
 import {retainRichMediaPreviewDocument} from '@components/chat/inputEditor/mediaPreviewUrl';
 
 export function createChatInputEditorReloadScheduler(input: HTMLElement, isComposing: () => boolean) {
-  const appWindow = input.ownerDocument.defaultView;
-  let timer: number;
-  let pending: () => void;
+  const appWindow = input.ownerDocument.defaultView || window;
+  let timer: number | undefined;
+  let pending: (() => void) | undefined;
   let destroyed = false;
   const onCompositionEnd = () => {
     appWindow.clearTimeout(timer);
@@ -46,7 +46,7 @@ const carriedRevisions = new WeakMap<ChatInputEditor, number>();
  * count goes on in it. An editor's own count (`captureSelection().revision`) starts anew
  */
 export function getFieldDocumentRevision(editor: ChatInputEditor) {
-  return (carriedRevisions.get(editor) ?? 0) + editor.captureSelection().revision;
+  return (carriedRevisions.get(editor) ?? 0) + (editor.captureSelection().revision ?? 0);
 }
 
 export default function reloadChatInputEditor(
@@ -60,7 +60,7 @@ export default function reloadChatInputEditor(
   try {
     editor.destroy();
     const next = create(editor.input, options, snapshot);
-    carriedRevisions.set(next, revision - next.captureSelection().revision);
+    carriedRevisions.set(next, revision - (next.captureSelection().revision ?? 0));
     return next;
   } finally {
     release();

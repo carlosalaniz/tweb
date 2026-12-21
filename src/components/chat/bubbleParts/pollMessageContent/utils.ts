@@ -51,7 +51,7 @@ export const attachSpoilerOverlay = (descriptionElement: HTMLDivElement, props: 
   const {HotReloadGuard} = useHotReloadGuard();
 
   const isCleaned = useIsCleaned();
-  let cleanup: () => void;
+  let cleanup: (() => void) | undefined;
 
   onCleanup(() => {
     cleanup?.();
@@ -63,7 +63,7 @@ export const attachSpoilerOverlay = (descriptionElement: HTMLDivElement, props: 
     if(isCleaned() || !descriptionElement.querySelector('.spoiler-text')) return;
 
     const spoilerOverlay = createMessageSpoilerOverlay({
-      mid: props.message.mid,
+      mid: props.message.mid ?? props.message.id,
       messageElement: descriptionElement,
       animationGroup: props.animationGroup || 'none'
     }, HotReloadGuard);

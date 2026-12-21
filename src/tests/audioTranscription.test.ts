@@ -276,7 +276,7 @@ describe('AppMessagesManager.transcribeAudio wait and scheduling', () => {
         const key = o.options?.cacheKey || JSON.stringify(o.params);
         let request = requests.get(key);
         if(!request) {
-          let answer: (result: any) => void;
+          let answer!: (result: any) => void;
           const promise = new Promise((resolve) => answer = resolve).then((result) => o.processResult(result));
           requests.set(key, request = {answer, promise});
         }
@@ -383,7 +383,7 @@ describe('AppMessagesManager.transcribeAudio wait and scheduling', () => {
     });
 
     test('every caller sharing the request gets the early result, none left waiting', async() => {
-      let answer: (value: any) => void;
+      let answer!: (value: any) => void;
       const request = new Promise((resolve) => answer = resolve);
       const {manager, message} = setup(() => request);
       const first = manager.transcribeAudio(message, true);
@@ -532,7 +532,7 @@ describe('AppMessagesManager.transcribeAudio wait and scheduling', () => {
 
     test('a later request the server could not make ends the waits of an earlier one of the same message, not another\'s', async() => {
       let answers: ((processError: (error: ApiError) => any) => Promise<any>)[];
-      const {manager, message} = setup((processError) => answers.shift()(processError));
+      const {manager, message} = setup((processError) => answers.shift()!(processError));
       const pending = (id: number) => () => Promise.resolve({_: 'messages.transcribedAudio', pFlags: {pending: true}, transcription_id: id, text: ''});
       const failed = (processError: (error: ApiError) => any) => Promise.reject({type: 'TRANSCRIPTION_FAILED'}).catch(processError);
       const scheduled = {...message, pFlags: {is_scheduled: true}} as Message.message;

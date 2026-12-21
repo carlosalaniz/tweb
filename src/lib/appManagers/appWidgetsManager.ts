@@ -52,7 +52,7 @@ type WidgetStore = Record<FullMid, WidgetRecord> & {
 };
 type SharedStateCarrier = {peerId: PeerId, mid: number};
 type SharedStatePoll = {
-  request?: {promise: Promise<number>, carriers: Map<FullMid, SharedStateCarrier & {state: string}>},
+  request?: {promise: Promise<number>, carriers: Map<FullMid, SharedStateCarrier & {state: string | undefined}>},
   pending: Map<FullMid, SharedStateCarrier>,
   nextAt: number,
   period: number
@@ -135,7 +135,7 @@ export default class AppWidgetsManager extends AppManager {
     return this.unsettledWrites.run(userId);
   }
 
-  private async read<K extends keyof WidgetStore>(key: K): Promise<WidgetStore[K]> {
+  private async read<K extends keyof WidgetStore>(key: K): Promise<WidgetStore[K] | undefined> {
     const userId = this.appStoragesManager.getBotStoresUser();
     await this.appStoragesManager.assertBotStoreSettled('widgets', userId);
     const asked = this.writesAsked;
@@ -150,14 +150,14 @@ export default class AppWidgetsManager extends AppManager {
       await this.appStoragesManager.assertBotStoreSettled('widgets', userId);
       await this.runUnsettledWrites(userId);
       return this.storage.get(key);
-    }).catch((err: ApiError): WidgetStore[K] => {
+    }).catch((err: ApiError): WidgetStore[K] | undefined => {
       if(err?.type === 'STORAGE_OFFLINE') throw err;
       return undefined;
     });
   }
 
   public async getWidgetHeights() {
-    const heights = await this.read(HEIGHTS_KEY).catch((): StoredHeight[] => undefined);
+    const heights = await this.read(HEIGHTS_KEY).catch((): StoredHeight[] | undefined => undefined);
     return heights?.map((entry) => entry.slice(0, 3) as StoredWidgetHeight);
   }
 
@@ -222,9 +222,9 @@ export default class AppWidgetsManager extends AppManager {
    * account's, for every tab: a poll while a request is out joins it, one before the next may go asks nothing
    */
   public pollProfileWidgetPublicData(botId: BotId): Promise<number> {
-    let poll = this.profilePolls.get(botId);
+    const poll = this.profilePolls.get(botId) ?? {nextAt: getWidgetPollDeadline(WIDGET_POLL_DEFAULT_PERIOD)};
     // the full user brought the shared state: the first ask goes a period later
-    if(!poll) this.profilePolls.set(botId, poll = {nextAt: getWidgetPollDeadline(WIDGET_POLL_DEFAULT_PERIOD)});
+    if(!this.profilePolls.has(botId)) this.profilePolls.set(botId, poll);
     if(poll.request) return poll.request;
     if(Date.now() < poll.nextAt) return Promise.resolve(poll.nextAt);
     // a failed ask goes again a period later, a flood's wait later, for every tab
@@ -246,8 +246,9 @@ export default class AppWidgetsManager extends AppManager {
     if(result._ === 'messages.widgetPublicData') {
       // a widget the bot changed meanwhile is a new page with its own state; its chat state changed is the same page
       this.appProfileManager.modifyBotProfileWidget(botId, (current) => {
+        if(!current) return current;
         // a refreshed full user brings the same payload in a new array
-        const same = !!current && compareUint8Arrays(current.payload, widget.payload) &&
+        const same = compareUint8Arrays(current.payload, widget.payload) &&
           current.public_data_hash === widget.public_data_hash;
         return same ? {...current, public_data: result.data, public_data_hash: result.hash} : current;
       });
@@ -394,7 +395,10 @@ export default class AppWidgetsManager extends AppManager {
       const heights = await this.storage.get(HEIGHTS_KEY);
       const mids = new Set([
         ...loaded,
-        ...keys.filter((key, i) => records[i]?.message && filter(records[i].message as Message.message)).map((key) => splitFullMid(key).mid),
+        ...keys.filter((key, i) => {
+          const message = records[i]?.message;
+          return !!message && filter(message as Message.message);
+        }).map((key) => splitFullMid(key).mid),
         ...(heights ?? [])
         .filter(([fullMid, , , scope]) => scope && splitFullMid(fullMid as FullMid).peerId === peerId && filter(scope as Message.message))
         .map(([fullMid]) => splitFullMid(fullMid as FullMid).mid)
@@ -413,7 +417,7 @@ export default class AppWidgetsManager extends AppManager {
     this.tellTabsOfDeletion({peerId, maxId});
     // up to a message: of sent ones only (a message being sent gets an id after it, though its temporary one, rounded,
     // falls within)
-    return this.deleteWhere((_peerId, mid) => _peerId === peerId && (maxId === undefined || (isSentMid(mid) && getServerMessageId(mid) <= maxId)));
+    return this.deleteWhere((_peerId, mid) => _peerId === peerId && (maxId === undefined || (isSentMid(mid) && getServerMessageId(mid)! <= maxId)));
   }
 
   /**
@@ -424,7 +428,7 @@ export default class AppWidgetsManager extends AppManager {
     if(!isSentMid(mid)) throw makeError('MESSAGE_ID_INVALID');
     return this.answerWidgetQuery(makeFullMid(peerId, mid), () => this.apiManager.invokeApi('messages.getBotWidgetQueryAnswer', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid),
+      msg_id: getServerMessageId(mid)!,
       ...getWidgetQuery(data)
     }, WIDGET_QUERY_OPTIONS));
   }
@@ -479,14 +483,14 @@ export default class AppWidgetsManager extends AppManager {
   }
 
   private askWidgetPublicData(peerId: PeerId, mid: number, media: MessageMedia.messageMediaWidget, poll: SharedStatePoll) {
-    const carriers = new Map<FullMid, SharedStateCarrier & {state: string}>();
+    const carriers = new Map<FullMid, SharedStateCarrier & {state: string | undefined}>();
     for(const [fullMid, carrier] of poll.pending) carriers.set(fullMid, {...carrier, state: this.getWidgetSharedState(carrier)});
     poll.pending.clear();
     const asked = this.getWidgetSharedState({peerId, mid});
     const sent = {data: media.public_data ?? '', hash: media.public_data_hash || 0};
     const promise = this.apiManager.invokeApi('messages.getWidgetPublicData', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid),
+      msg_id: getServerMessageId(mid)!,
       hash: sent.hash
     }, WIDGET_QUERY_OPTIONS).then((result) => {
       const latest = result._ === 'messages.widgetPublicData' ? {data: result.data, hash: result.hash || 0} : sent;

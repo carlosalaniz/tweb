@@ -17,7 +17,7 @@ type CreateEmojiDropdownButtonArgs = {
   onEmoticonsDropdown?: (emoticonsDropdown: EmoticonsDropdown) => void;
   onClick?: OnClick;
 }
-  & Pick<ConstructorParameters<typeof EmoticonsDropdown>[0], 'customParentElement' | 'getOpenPosition' | 'animationGroup'>
+  & Pick<NonNullable<ConstructorParameters<typeof EmoticonsDropdown>[0]>, 'customParentElement' | 'getOpenPosition' | 'animationGroup'>
   & Pick<ConstructorParameters<typeof EmojiTab>[0], 'noPacks' | 'noSearchGroups' | 'noRegularEmoji' | 'canUsePremiumEmojiAlways'>;
 
 type OnClick = ConstructorParameters<typeof EmojiTab>[0]['onClick'];
@@ -27,7 +27,7 @@ const createEmojiDropdownButton = ({
   onEmoticonsDropdown,
   ...rest
 }: CreateEmojiDropdownButtonArgs) => createRoot((dispose) => {
-  let button: HTMLButtonElement;
+  let button!: HTMLButtonElement;
   Button.Icon({
     icon: 'smile',
     class: _class,
@@ -98,7 +98,7 @@ const getDefaultOnClick = (inputField: InputField): OnClick => (emoji) => {
   insertRichTextAsHTML(
     inputField.input,
     emoji.emoji,
-    entity ? [entity] : undefined
+    [entity]
   );
 };
 

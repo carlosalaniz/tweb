@@ -12,12 +12,12 @@ import {isSendShortcutLeft} from '@helpers/dom/isSendShortcutPressed';
 
 vi.mock('@components/chat/input', () => ({default: class {constructor() {throw new Error('A field must not construct ChatInput');}}}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
-const preparing = vi.hoisted(() => ({gate: undefined as Promise<void>}));
+const preparing = vi.hoisted(() => ({gate: undefined as Promise<void> | undefined}));
 vi.mock('@components/chat/inputEditor/prepareRichMediaUpload', () => ({default: async(file: File) => {
   await preparing.gate;
   return {file};
 }}));
-const previewFailure = vi.hoisted(() => ({current: undefined as Error}));
+const previewFailure = vi.hoisted(() => ({current: undefined as Error | undefined}));
 vi.mock('@components/richMessageInput/mediaPreview', async(importOriginal) => {
   const original = await importOriginal<typeof import('@components/richMessageInput/mediaPreview')>();
   return {
@@ -44,8 +44,8 @@ afterEach(() => {
 });
 
 function mount(options: RichMessageInputOptions = {}) {
-  let field: RichMessageInputController;
-  let destroy: VoidFunction;
+  let field!: RichMessageInputController;
+  let destroy!: VoidFunction;
   createRoot(dispose => {
     destroy = dispose;
     disposers.push(dispose);
@@ -184,10 +184,10 @@ test('a row prepared again for a retry is let go when the composer is cleared me
   field.setExpanded(true);
   expect(await field.insertMedia([new File(['audio'], 'audio.mp3', {type: 'audio/mpeg'})], field.editor.captureSelection())).toBe(true);
   await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith('rich message media upload error', expect.anything()));
-  const uploadId = field.editor.getDocument().content.find((node) => node.attrs?.uploadId)?.attrs.uploadId;
+  const uploadId = field.editor.getDocument().content?.find((node) => node.attrs?.uploadId)?.attrs?.uploadId;
 
-  let release: VoidFunction;
-  preparing.gate = new Promise((resolve) => release = resolve);
+  let release!: VoidFunction;
+  preparing.gate = new Promise<void>((resolve) => release = resolve);
   field.media.handleAction('retry', uploadId);
   field.media.clear();
   expect(cancel).not.toHaveBeenCalled();
@@ -199,7 +199,7 @@ test('a row prepared again for a retry is let go when the composer is cleared me
 
 test('pending upload completes into the new engine after reload and disposal cancels remaining work', async() => {
   const pending = deferredPromise<ChatInputRichMedia>();
-  const upload = vi.fn(() => pending);
+  const upload = vi.fn((): Promise<ChatInputRichMedia> => pending);
   const cancel = vi.fn();
   const {field, destroy} = mount({media: {capture: () => ({isCurrent: () => true, authorize: async() => true, prepare: prepareRow, upload, cancel})}});
   field.setExpanded(true);

@@ -64,6 +64,7 @@ export function openAiPopupHarness(options: {
     onApply: (value: LocalTextWithEntities) => act('apply', value),
     onApplyRichMessage: (value: RichMessage) => act('apply-rich', value)
   };
+  const {sendStyle} = options;
   if(options.create) openCreateWithAiPopup(callbacks, HotReloadGuard);
   else openAiEditorPopup({
     ...callbacks,
@@ -73,11 +74,11 @@ export function openAiPopupHarness(options: {
     onSendRichMessage: (value, options) => act('send-rich', value, options),
     isScheduled: options.scheduled,
     canSendWhenOnline: () => {++onlineRequests; return online;},
-    ...(options.sendStyle ? {
-      savedSendStyle: options.sendStyle.saved,
-      onSaveSendStyle: (style: AiSendStyle) => {
+    ...(sendStyle ? {
+      savedSendStyle: sendStyle.saved,
+      onSaveSendStyle: (style: AiSendStyle | undefined) => {
         calls.push({action: 'save-style', value: style});
-        return !options.sendStyle.refuse;
+        return !sendStyle.refuse;
       }
     } : {})
   }, HotReloadGuard);

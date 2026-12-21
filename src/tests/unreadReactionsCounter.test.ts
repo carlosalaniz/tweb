@@ -16,7 +16,7 @@ const selfId = 1 as PeerId;
 const peerId = 2 as PeerId;
 const mid = 10;
 
-function makeReactions(unread: boolean): MessageReactions {
+function makeReactions(unread: boolean): MessageReactions & {recent_reactions: MessagePeerReaction[]} {
   return {
     _: 'messageReactions',
     pFlags: {can_see_list: true},
@@ -121,7 +121,7 @@ describe('unread reactions counter', () => {
   test('a reaction taken off while another one stays unread leaves one on the badge', () => {
     const {manager, dialog, message, update} = makeHarness(2);
     const reactions = makeReactions(true);
-    message.reactions.recent_reactions.push({...reactions.recent_reactions[0], date: 2});
+    message.reactions!.recent_reactions!.push({...reactions.recent_reactions[0], date: 2});
     manager.onUpdateMessageReactions(update(reactions));
     expect(dialog.unread_reactions_count).toBe(2);
   });
@@ -202,7 +202,7 @@ describe('reading the messages seen', () => {
     message.reactions = undefined;
     dialog.unread_mentions_count = unreadMentionsCount;
 
-    const readContents = invokeApi.getMockImplementation();
+    const readContents = invokeApi.getMockImplementation()!;
     invokeApi.mockImplementation((method: string, params?: any) => {
       if(method === 'messages.getUnreadMentions') {
         return Promise.resolve({_: 'messages.messages', messages: serverUnreadIds.map((id) => ({...message, id, mid: id})), chats: [], users: []});

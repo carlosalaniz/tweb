@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   openAdd: vi.fn(),
   openCommunity: vi.fn(),
   sectionProps: undefined as any,
-  setUser: undefined as (user: any) => void,
+  setUser: undefined as ((user: any) => void) | undefined,
   toastNew: vi.fn(),
   useRealLinkSection: false
 }));
@@ -118,7 +118,7 @@ registerHotReloadGuard({
 });
 
 describe('CommunityLinkSection', () => {
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   beforeEach(() => {
     mocks.useRealLinkSection = true;
@@ -172,14 +172,14 @@ describe('CommunityLinkSection', () => {
     });
     container.querySelector<HTMLButtonElement>(
       '[data-testid="community-dialog"]'
-    ).click();
+    )!.click();
     expect(mocks.onOpenCommunity).toHaveBeenCalledWith(communityId);
   });
 });
 
 describe('EditBotCommunitySection', () => {
   let container: HTMLDivElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
   let getJoinedCommunities: ReturnType<typeof vi.fn>;
   let getChatFull: ReturnType<typeof vi.fn>;
   let tab: any;
@@ -237,7 +237,7 @@ describe('EditBotCommunitySection', () => {
       title: 'Test Community'
     } as any;
     getJoinedCommunities.mockResolvedValue([community]);
-    mocks.setUser(initialUser);
+    mocks.setUser!(initialUser);
 
     dispose = render(() => (
       <EditBotCommunitySection
@@ -248,10 +248,10 @@ describe('EditBotCommunitySection', () => {
       />
     ), container);
 
-    container.querySelector<HTMLButtonElement>('[data-testid="add"]').click();
+    container.querySelector<HTMLButtonElement>('[data-testid="add"]')!.click();
     expect(mocks.openAdd).toHaveBeenCalledWith({peerId});
 
-    mocks.setUser(linkedUser);
+    mocks.setUser!(linkedUser);
     await vi.waitFor(() => {
       expect(getJoinedCommunities).toHaveBeenCalledWith(true);
       expect(container.firstElementChild?.getAttribute(
@@ -260,14 +260,14 @@ describe('EditBotCommunitySection', () => {
     });
     expect(getChatFull).toHaveBeenCalledWith(communityId);
 
-    container.querySelector<HTMLButtonElement>('[data-testid="open"]').click();
+    container.querySelector<HTMLButtonElement>('[data-testid="open"]')!.click();
     expect(mocks.openCommunity).toHaveBeenCalledWith(
       communityId.toPeerId(true),
       true,
       false
     );
 
-    container.querySelector<HTMLButtonElement>('[data-testid="remove"]').click();
+    container.querySelector<HTMLButtonElement>('[data-testid="remove"]')!.click();
     await vi.waitFor(() => {
       expect(togglePeerLink).toHaveBeenCalledWith({
         communityId,

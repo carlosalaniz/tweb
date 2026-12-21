@@ -183,7 +183,7 @@ describe('ChatMembers Hide Members', () => {
   const renderTab = async() => {
     dispose = render(() => <ChatMembers />, container);
     await mocks.collected;
-    return (mocks.tab.content as HTMLElement).querySelector<HTMLInputElement>('input[type="checkbox"]');
+    return (mocks.tab.content as HTMLElement).querySelector<HTMLInputElement>('input[type="checkbox"]')!;
   };
 
   it('sends both directions after each value is confirmed', async() => {

@@ -384,7 +384,7 @@ describe('Firefox call SDP compatibility', () => {
     const sectionOf = (...lines: string[]) => parseSdpSections(sdp(
       ...SESSION,
       ...lines
-    )).find((section) => section.kind !== 'session');
+    )).find((section) => section.kind !== 'session')!;
 
     const section = sectionOf(
       'm=video 9 UDP/TLS/RTP/SAVPF 96 97 98',
@@ -539,7 +539,7 @@ describe('Firefox call SDP compatibility', () => {
         getSectionPayloadTypes: toSectionPayloadTypes
       }));
 
-      const byMid = (mid: string) => answer.media.find((section) => section.mid === mid);
+      const byMid = (mid: string) => answer.media.find((section) => section.mid === mid)!;
       expect(byMid('1').mediaLineParts.ids).toEqual(['96']);
       expect(byMid('4').mediaLineParts.port).toBe('9');
       expect(byMid('4').mediaLineParts.ids).toEqual(['102']);
@@ -567,7 +567,7 @@ describe('Firefox call SDP compatibility', () => {
       videoPayloadTypes: [{id: 120, name: 'VP8', clockrate: 90000}],
       sectionOrder,
       getSectionPayloadTypes: toSectionPayloadTypes
-    })).media.find((section) => section.mid === '1').mediaLineParts.ids;
+    })).media.find((section) => section.mid === '1')!.mediaLineParts.ids;
 
     it('keeps the numbers of its section while it is the same stream', () => {
       expect(offeredVideo(111)).toEqual(['96']);

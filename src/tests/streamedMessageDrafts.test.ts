@@ -148,7 +148,8 @@ describe('StreamedMessageDrafts', () => {
       kind: 'text',
       matchText: 'complete result'
     });
-    drafts.markFinalized(adopted, 35_000);
+    expect(adopted).toBeDefined();
+    drafts.markFinalized(adopted!, 35_000);
 
     expect(drafts.isFinalized(draft, 34_999)).toBe(true);
     expect(drafts.getNextExpiration()).toBe(35_000);

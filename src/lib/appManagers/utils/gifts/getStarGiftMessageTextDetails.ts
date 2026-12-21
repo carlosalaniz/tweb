@@ -9,7 +9,7 @@ export default function getStarGiftMessageTextDetails(
   myId: PeerId
 ): {
   direction: StarGiftMessageDirection,
-  fromId: PeerId
+  fromId: PeerId | undefined
 } {
   const fromId = !action.pFlags.prepaid_upgrade && action.from_id ?
     getPeerId(action.from_id) :

@@ -16,7 +16,6 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {Middleware, MiddlewareHelper, getMiddleware, ignoreCancelled} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import {DocumentAttribute} from '@layer';
-import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import LottiePlayer, {applyColorOnContext, getLottiePixelRatio} from '@lib/lottie/lottiePlayer';
 import SHOULD_RENDER_OFFSCREEN from '@lib/lottie/shouldRenderOffscreen';
 import compositorMessagePort, {EmojiCompositorMethods, EmojiCompositorTile} from '@lib/customEmoji/compositorMessagePort';
@@ -57,7 +56,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
   public offscreen: boolean;
   public rendererId: number;
-  private selfRef: WeakRef<CustomEmojiRenderer>; // its own entry in emojiRenderers, and the "am I registered" flag
+  private selfRef: WeakRef<CustomEmojiRenderer> | undefined; // its own entry in emojiRenderers, and the "am I registered" flag
   public lastSentOffsets: Map<DocId, number[]>;
   private lastSentSizes: string;
   private lastSentSuspended: boolean;
@@ -65,14 +64,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
   public playersSynced: Map<CustomEmojiElements, LottiePlayer | HTMLVideoElement>;
   public textColored: Set<CustomEmojiElements>;
   public clearedElements: WeakSet<CustomEmojiElements>;
-  public customEmojis: Parameters<typeof wrapRichText>[1]['customEmojis'];
-  public lastPausedVideo: HTMLVideoElement;
+  public customEmojis: Map<DocId, CustomEmojiElements>;
+  public lastPausedVideo: HTMLVideoElement | undefined;
 
   public lastRect: {width: number, height: number};
   public isDimensionsSet: boolean;
 
-  public measuredSignature: number;
-  public measuredOffsets: Map<CustomEmojiElements, {top: number, left: number, width: number}[]>;
+  public measuredSignature: number | undefined;
+  public measuredOffsets: Map<CustomEmojiElements, {top: number, left: number, width: number}[]> | undefined;
 
   public animationGroup: AnimationItemGroup;
   public size: MediaSize;
@@ -82,29 +81,29 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
   public ignoreSettingDimensions: boolean;
 
-  public forceRenderAfterSize: boolean;
+  public forceRenderAfterSize: boolean | undefined;
 
-  private pendingRect: {width: number, height: number};
-  private pass: {removed: boolean, added: Set<DocId>, emptied: Map<DocId, CustomEmojiElements>};
-  private hold: {groups: Set<DocId>, timeout: number};
+  private pendingRect: {width: number, height: number} | undefined;
+  private pass: {removed: boolean, added: Set<DocId>, emptied: Map<DocId, CustomEmojiElements>} | undefined;
+  private hold: {groups: Set<DocId>, timeout: number} | undefined;
   private takeOffTimeout: number;
-  private awaitsHeavyAnimation: boolean;
-  private pinnedCanvasSize: boolean;
+  private awaitsHeavyAnimation: boolean | undefined;
+  private pinnedCanvasSize: boolean | undefined;
 
   private bands: NearBands;
   private tiles: {canvas: HTMLCanvasElement, offscreen?: OffscreenCanvas}[];
   private settingBands: boolean;
-  private clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']>;
+  private clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']> | undefined;
 
   public middlewareHelper: MiddlewareHelper;
 
   public auto: boolean;
   public destroyed: boolean;
   public textColor: Accessor<CustomProperty>;
-  private _textColor: Accessor<CustomProperty>;
-  private _setTextColor: Setter<CustomProperty>;
+  private _textColor: Accessor<CustomProperty | undefined>;
+  private _setTextColor: Setter<CustomProperty | undefined>;
 
-  public observeResizeElement: HTMLElement | false;
+  public observeResizeElement: HTMLElement | false | undefined;
 
   public renderNonSticker: boolean;
 
@@ -130,7 +129,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   // Lazy: the custom-element ctor runs before create() can decide the offscreen mode -
   // acquiring a context there would foreclose transferControlToOffscreen()
   public get context() {
-    return this._context ??= this.canvas.getContext('2d');
+    return this._context ??= this.canvas.getContext('2d')!;
   }
 
   public sendCompositor<T extends keyof EmojiCompositorMethods>(
@@ -351,8 +350,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const overflowRect = overflowElement.getBoundingClientRect();
     const rect = this.getBoundingClientRect();
 
-    for(const elements of this.playersSynced.keys()) {
-      if(still && !this.hasFrame(this.playersSynced.get(elements))) continue;
+    for(const [elements, player] of this.playersSynced) {
+      if(still && !this.hasFrame(player)) continue;
       const elementsArr = Array.from(elements);
       const placeholders = this.isSelectable ? elementsArr.map((element) => element.placeholder) : elementsArr;
       const {visible} = getViewportSlice({
@@ -387,7 +386,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       const last = this.lastSentOffsets.get(groupId);
       let changed = !last || last.length !== offsets.length * 3;
-      if(!changed) {
+      if(!changed && last) {
         for(let i = 0; i < offsets.length; ++i) {
           const {top, left, width} = offsets[i];
           if(last[i * 3] !== top || last[i * 3 + 1] !== left || last[i * 3 + 2] !== width) {
@@ -499,13 +498,17 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     this.isCanvasClean = false;
 
-    const {dpr} = canvas;
+    const dpr = canvas.dpr ?? 1;
     const partial = !!tiles;
     tiles ??= this.getLegacyTiles();
     const animationsEnabled = liteMode.isAvailable('emoji_appear');
     let _color: string;
     for(const [elements, offsets] of offsetsMap) {
       const player = this.playersSynced.get(elements);
+      if(!player) {
+        continue;
+      }
+
       const frame = syncedPlayersFrames.get(player) || (player instanceof HTMLVideoElement ? player : undefined);
       if(!frame || !this.hasFrame(player)) {
         continue;
@@ -579,8 +582,12 @@ export class CustomEmojiRendererElement extends HTMLElement {
       if((drawn || !partial) && !applyFade && !this.clearedElements.has(elements) && !this.isSelectable) {
         if(this.isSelectable) {
           elements.forEach((element) => {
-            element.lastChildWas ??= element.lastChild;
-            replaceContent(element, element.firstChild);
+            if(element.lastChild) {
+              element.lastChildWas ??= element.lastChild;
+            }
+            if(element.firstChild) {
+              replaceContent(element, element.firstChild);
+            }
           });
 
           this.clearedElements.add(elements);
@@ -626,7 +633,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     this.onPlaceholdersShown(elements);
   }
 
-  private onPlaceholdersShown(elements: CustomEmojiElements, docId: DocId = elements.values().next().value?.docId) {
+  private onPlaceholdersShown(elements: CustomEmojiElements, docId?: DocId) {
+    docId ??= elements.values().next().value?.docId;
     if(this.offscreen && docId !== undefined) {
       this.sendCompositor('resetFade', {groupId: docId});
     }
@@ -674,6 +682,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }
 
   public setDimensionsFromRect(rect: {width: number, height: number} = this.lastRect, forceRenderAfter = true) {
+    this.clearedTiles = undefined;
     const {canvas} = this;
     const {dpr} = canvas;
 
@@ -699,12 +708,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       this.lastSentSizes = sizes;
       const transfer: OffscreenCanvas[] = [];
-      this.tiles?.forEach((tile, index) => {
-        if(tile.offscreen) {
-          transfer.push(tiles[index + 1].canvas = tile.offscreen);
-          tile.offscreen = undefined;
-        }
-      });
+      if(tiles) {
+        this.tiles?.forEach((tile, index) => {
+          if(tile.offscreen) {
+            transfer.push(tiles[index + 1].canvas = tile.offscreen);
+            tile.offscreen = undefined;
+          }
+        });
+      }
 
       const trim = !tiles && this.showsCommittedSize() && this.size.width === this.size.height;
       this.sendCompositor('resizeRenderer', {width: newWidth, height: newHeight, tiles, trim}, transfer);
@@ -713,11 +724,11 @@ export class CustomEmojiRendererElement extends HTMLElement {
       // (but for held playback, below).
       const canvases = this.getLegacyTiles();
       let resized = 0;
-      this.clearedTiles = [];
+      const clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']> = this.clearedTiles = [];
       tiles.forEach((tile, index) => {
         canvases[index].canvas.style.height = getBandHeight(index, height) + 'px';
         if(!resizeCanvas(canvases[index].canvas, tile.width, tile.height)) return;
-        if(tile.width && tile.height) this.clearedTiles.push(canvases[index]);
+        if(tile.width && tile.height) clearedTiles.push(canvases[index]);
         ++resized;
       });
 
@@ -751,7 +762,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }
 
   /** A box taller than a band has a canvas per band: the box's width and the band's height while near the screen, a pixel (a canvas of no size commits no picture, and its element here would keep the last one) or, on the page, nothing while not. */
-  private getTileSizes(backingWidth: number, height: number, dpr: number): EmojiCompositorTile[] {
+  private getTileSizes(backingWidth: number, height: number, dpr: number): EmojiCompositorTile[] | undefined {
     if(this.observeResizeElement !== undefined || (!this.bands && height <= BAND_HEIGHT)) {
       return;
     }
@@ -781,7 +792,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   private setTileCanvases(count: number) {
     const tiles = this.tiles ??= [];
     while(tiles.length > count) {
-      tiles.pop().canvas.remove();
+      tiles.pop()!.canvas.remove();
     }
 
     while(tiles.length < count) {
@@ -806,8 +817,9 @@ export class CustomEmojiRendererElement extends HTMLElement {
   private getLegacyTiles() {
     const {canvas, context} = this;
     const tiles = [{canvas, context, top: 0}];
+    const dpr = canvas.dpr ?? 1;
     this.tiles?.forEach((tile, index) => {
-      tiles.push({canvas: tile.canvas, context: tile.canvas.getContext('2d'), top: Math.round(getBandTop(index + 1) * canvas.dpr)});
+      tiles.push({canvas: tile.canvas, context: tile.canvas.getContext('2d')!, top: Math.round(getBandTop(index + 1) * dpr)});
     });
 
     return tiles;
@@ -820,7 +832,6 @@ export class CustomEmojiRendererElement extends HTMLElement {
       return;
     }
 
-    this.clearedTiles = undefined;
     this.setDimensionsFromRect(this.lastRect, false);
     if(this.offscreen) {
       return;
@@ -877,6 +888,10 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }
 
   private endPass = () => {
+    if(!this.pass) {
+      return;
+    }
+
     const {removed, added, emptied} = this.pass;
     this.pass = undefined;
     if(this.destroyed) {
@@ -899,8 +914,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     // Emoji taken off and new ones not yet drawn: the canvas keeps what it shows until they can be drawn, then changes all of it in one frame.
     const groups = removed && this.isShowingPicture() ? [...added].filter((docId) => this.customEmojis.has(docId)) : [];
     if(groups.length) {
-      this.hold ??= {groups: new Set(), timeout: window.setTimeout(this.endHold, PASS_HOLD_TIMEOUT)};
-      groups.forEach((docId) => this.hold.groups.add(docId));
+      const hold = this.hold ??= {groups: new Set(), timeout: window.setTimeout(this.endHold, PASS_HOLD_TIMEOUT)};
+      groups.forEach((docId) => hold.groups.add(docId));
     }
 
     if(!this.hold) {
@@ -1000,25 +1015,26 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     syncedPlayer.video?.release();
 
-    if(syncedPlayer.player) {
+    const synced = syncedPlayer.player;
+    if(synced) {
       this.playersSynced.forEach((player, elements) => {
-        if(player === syncedPlayer.player) this.playersSynced.delete(elements);
+        if(player === synced) this.playersSynced.delete(elements);
       });
 
-      const frame = syncedPlayersFrames.get(syncedPlayer.player);
+      const frame = syncedPlayersFrames.get(synced);
       if(frame) {
         (frame as ImageBitmap).close?.();
-        syncedPlayersFrames.delete(syncedPlayer.player);
+        syncedPlayersFrames.delete(synced);
       }
 
-      syncedPlayersFrames.delete(syncedPlayer.player);
-      if(syncedPlayer.player instanceof LottiePlayer) {
+      syncedPlayersFrames.delete(synced);
+      if(synced instanceof LottiePlayer) {
         if(this.offscreen) {
-          compositorMessagePort.invokeCompositorVoid('detachPlayer', {playerReqId: syncedPlayer.player.reqId});
+          compositorMessagePort.invokeCompositorVoid('detachPlayer', {playerReqId: synced.reqId});
         }
 
-        syncedPlayer.player.overrideRender = noop;
-        syncedPlayer.player.remove();
+        synced.overrideRender = noop;
+        synced.remove();
       }
 
       syncedPlayer.player = undefined;
@@ -1041,7 +1057,10 @@ export class CustomEmojiRendererElement extends HTMLElement {
     loadStickerMiddleware?: Middleware
   ): ReturnType<typeof wrapSticker> {
     const {width, height} = this.size;
-    const stars = elements.map((element) => ({element, middleware: registered.get(element)}));
+    const stars = elements.flatMap((element) => {
+      const middleware = registered.get(element);
+      return middleware ? [{element, middleware}] : [];
+    });
     const loadStars = ({element, middleware}: typeof stars[number]) => {
       return lottieLoader.loadAnimationAsAsset({
         ...getPlayerOwnership(element, middleware, loadStickerMiddleware),
@@ -1061,7 +1080,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
       height,
       downloaded: true,
       load: () => loadStickerMiddleware ?
-        loadStars(stars[0]) :
+        (stars[0] ? loadStars(stars[0]) : Promise.resolve(undefined)) :
         Promise.all(stars.filter(({middleware}) => middleware()).map(loadStars)).then(([player]) => player),
       render: undefined as any
     };
@@ -1105,12 +1124,16 @@ export class CustomEmojiRendererElement extends HTMLElement {
     }
 
     const customEmojis = renderer.customEmojis.get(docId);
+    if(!customEmojis) {
+      return;
+    }
+
     const newElementsArray = Array.from(newElements);
     const stickerType = doc.sticker ?? (this.renderNonSticker ? StickerType.Static : undefined);
     const isLottie = stickerType === StickerType.Lottie;
     const isStatic = newElementsArray[0].static || (doc.mime_type === 'video/webm' && !IS_WEBM_SUPPORTED);
     const inlineVideo = stickerType === StickerType.WebM && !isSyncedVideo && !onlyThumb && !isStatic;
-    const middleware = inlineVideo ? registered.get(newElementsArray[0]) : this.middlewareHelper.get();
+    const middleware = (inlineVideo && registered.get(newElementsArray[0])) || this.middlewareHelper.get();
     const willHaveSyncedPlayer = (isLottie || isSyncedVideo) && !onlyThumb && !isStatic;
 
     const attribute = doc.attributes.find((attribute) => attribute._ === 'documentAttributeCustomEmoji') as DocumentAttribute.documentAttributeCustomEmoji;
@@ -1122,7 +1145,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const cacheContext = apiManagerProxy.getCacheContext(doc);
     const isAlreadyAvailable = !!(cacheContext.downloaded && cacheContext.url);
 
-    let syncedPlayer: SyncedPlayer;
+    let syncedPlayer: SyncedPlayer | undefined;
     // Lottie creates separate players for legacy and offscreen rendering. Sharing their pause counts would leak
     // the first player. Video uses one source across sizes and renderers.
     const key = isSyncedVideo ? docId + '-video' : [docId, size.width, size.height, +!!this.offscreen].join('-');
@@ -1154,7 +1177,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     const sharedVideo = syncedPlayer?.video;
     const loadStickerMiddleware = willHaveSyncedPlayer && !sharedVideo ? middleware.create().get(() => {
-      return !!syncedPlayer.middlewares.size;
+      return !!syncedPlayer?.middlewares.size;
     }) : undefined;
 
     // With our own JS fade on a DOM path, wrapSticker leaves the thumb in the DOM so it stays visible under the fading media.
@@ -1262,15 +1285,17 @@ export class CustomEmojiRendererElement extends HTMLElement {
         if(!middleware() || !doc.animated) {
           // The Lottie loader outlives the renderer. Release an unclaimed player unless a new renderer has
           // already requested it.
-          const current = syncedPlayers.get(syncedPlayer?.key);
-          if(syncedPlayer && player instanceof LottiePlayer && !syncedPlayer.player && (!current || current === syncedPlayer)) {
-            this.dropSyncedPlayer(syncedPlayer, player);
+          if(syncedPlayer && player instanceof LottiePlayer && !syncedPlayer.player) {
+            const current = syncedPlayers.get(syncedPlayer.key);
+            if(!current || current === syncedPlayer) {
+              this.dropSyncedPlayer(syncedPlayer, player);
+            }
           }
 
           return;
         }
 
-        if(sharedVideo && (syncedPlayer.player !== player || newElementsArray.every((element) => element.clean))) {
+        if(sharedVideo && (syncedPlayer?.player !== player || newElementsArray.every((element) => element.clean))) {
           return;
         }
 
@@ -1302,7 +1327,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
           if(element.isConnected || middleware()) {
             animationIntersector.addAnimation({
               animation: element,
-              group: element.renderer.animationGroup,
+              group: (element.renderer ?? renderer).animationGroup,
               observeElement: element.placeholder ?? element,
               controlled: true,
               type: 'emoji'
@@ -1310,7 +1335,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
           }
         });
 
-        if(isSynced) {
+        if(isSynced && syncedPlayer) {
           if(renderer.customEmojis.get(docId) !== customEmojis) {
             if(!sharedVideo) this.dropSyncedPlayer(syncedPlayer, player);
             return;
@@ -1348,7 +1373,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
           }
 
           player.onFirstFrame(() => {
-            if(syncedPlayer.player !== player) return;
+            if(syncedPlayer?.player !== player) return;
             // Lottie paints frame zero into its own canvas; overrideRender starts at the next frame.
             if(!renderer.offscreen && !syncedPlayersFrames.has(player)) {
               syncedPlayersFrames.set(player, player.canvas[0]);
@@ -1387,7 +1412,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     onlyThumb,
     withThumb
   }: {
-    addCustomEmojis: Parameters<typeof wrapRichText>[1]['customEmojis'],
+    addCustomEmojis: Map<DocId, CustomEmojiElements>,
     lazyLoadQueue?: LazyLoadQueue | false,
     onlyThumb?: boolean,
     withThumb?: boolean
@@ -1452,6 +1477,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       const wrapDocument = (doc: MyDocument, promises?: Promise<any>[]) => {
         const elements = addCustomEmojis.get(doc.id);
+        if(!elements) return;
         const options = {...wrapOptions, doc, loadPromises: promises};
         if(doc.sticker === StickerType.WebM && IS_WEBM_SUPPORTED && !onlyThumb) {
           // Custom-sized images can be rectangular. The emoji canvas sizes them by width alone.
@@ -1474,15 +1500,17 @@ export class CustomEmojiRendererElement extends HTMLElement {
         if(!doc) {
           const docId = docIds[idx];
           if(docId === PAID_REACTION_EMOJI_DOCID) {
+            const elements = addCustomEmojis.get(docId);
+            if(!elements) return;
             return this.wrap({
               ...wrapOptions,
-              newElements: addCustomEmojis.get(docId),
+              newElements: elements,
               doc: {
                 _: 'document',
                 id: docId,
                 attributes: [],
                 ...(this.isSelectable && {sticker: StickerType.Lottie, animated: true})
-              } as MyDocument,
+              } as Partial<MyDocument> as MyDocument,
               isPaidReactionEmoji: true,
               loadPromises
             });
@@ -1492,13 +1520,15 @@ export class CustomEmojiRendererElement extends HTMLElement {
         }
 
         return wrapDocument(doc, loadPromises);
-      }).filter(Boolean);
+      }).filter((p): p is NonNullable<typeof p> => Boolean(p));
 
       const uncachedPromisesPromise = !missing.length ?
         Promise.resolve([] as typeof cachedPromises) :
         managers.appEmojiManager.getCustomEmojiDocumentsTogether(missing).then((docs) => {
           if(!middleware()) return [];
-          return docs.filter(Boolean).flatMap((doc) => wrapDocument(doc)).filter(Boolean);
+          return docs.filter((doc): doc is MyDocument => Boolean(doc))
+          .flatMap((doc) => wrapDocument(doc))
+          .filter((p): p is NonNullable<typeof p> => Boolean(p));
         });
 
       const loadFromPromises = async(_promises: typeof cachedPromises) => {
@@ -1535,7 +1565,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
       };
 
       const load = () => {
-        if(!middleware()) return;
+        if(!middleware()) return Promise.resolve();
         const cached = loadFromPromises(cachedPromises);
         const uncached = uncachedPromisesPromise.then((promises) => loadFromPromises(promises));
         return Promise.all([cached, uncached]);
@@ -1549,7 +1579,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
           middleware
         });
       } else {
-        load()?.catch(ignoreCancelled);
+        load().catch(ignoreCancelled);
       }
 
       return Promise.all(cachedPromises).then(() => Promise.all(loadPromises)).then(() => {});
@@ -1565,9 +1595,9 @@ export class CustomEmojiRendererElement extends HTMLElement {
   public static create(options: CustomEmojiRendererElementOptions) {
     // the registered class: after a hot update this module's class is a copy, which the element registry does not know
     const renderer = new (customElements.get(TAG_NAME) as typeof CustomEmojiRendererElement)();
-    renderer.animationGroup = options.animationGroup;
+    renderer.animationGroup = options.animationGroup ?? '';
     renderer.size = options.customEmojiSize || mediaSizes.active.customEmoji;
-    renderer.isSelectable = options.isSelectable;
+    renderer.isSelectable = !!options.isSelectable;
     // isSelectable renderers stay whole-renderer legacy (live HTMLVideoElement compositing occurs only there)
     renderer.offscreen = SHOULD_RENDER_OFFSCREEN && !options.isSelectable;
     if(renderer.offscreen) {
@@ -1584,14 +1614,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
         fadeEnabled: liteMode.isAvailable('emoji_appear')
       }, [offscreenCanvas]);
     }
-    [renderer._textColor, renderer._setTextColor] = createSignal();
+    [renderer._textColor, renderer._setTextColor] = createSignal<CustomProperty>();
     renderer.observeResizeElement = options.observeResizeElement;
     if(renderer.showsCommittedSize()) {
       renderer.classList.add('custom-emoji-renderer-committed-size');
       renderer.canvas.classList.add('custom-emoji-canvas-committed-size');
       renderer.canvas.style.setProperty('--dpr', '' + renderer.canvas.dpr);
     }
-    renderer.renderNonSticker = options.renderNonSticker;
+    renderer.renderNonSticker = !!options.renderNonSticker;
     if(options.wrappingDraft) {
       renderer.contentEditable = 'false';
       renderer.style.height = 'inherit';
@@ -1629,13 +1659,13 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
 export type CustomEmojiRenderer = CustomEmojiRendererElement;
 export type SyncedPlayer = {
-  player: LottiePlayer | HTMLVideoElement,
+  player: LottiePlayer | HTMLVideoElement | undefined,
   middlewares: Set<Middleware>,
   pausedElements: Set<CustomEmojiElement>,
   key: string,
   video?: SharedEmojiVideo
 };
-export type CustomEmojiFrame = Parameters<LottiePlayer['overrideRender']>[0] | HTMLVideoElement;
+export type CustomEmojiFrame = Parameters<NonNullable<LottiePlayer['overrideRender']>>[0] | HTMLVideoElement;
 
 export type CustomEmojiRendererElementOptions = Partial<{
   loadPromises: Promise<any>[],
@@ -1686,7 +1716,7 @@ const hasRasterThumbPlaceholder = (elements: CustomEmojiElements) => {
   return false;
 };
 
-let emojiMeasureFrame: number, lastEmojiMeasure = 0;
+let emojiMeasureFrame: number | undefined, lastEmojiMeasure = 0;
 
 // These registries must NOT own renderers: one whose owner dropped it without destroy() would sit here for the tab's lifetime with its canvas, emoji
 // map and players (a day-old tab's heap held 9 211 detached nodes). Whoever legitimately keeps it stays its only owner.
@@ -1717,7 +1747,7 @@ const elementsFadeInStartTimes: WeakMap<CustomEmojiElements, number> = new WeakM
  * Samsung Internet for Android as a precaution after reports of tab crashes in version 31.
  * DeX, large tablets and desktop mode report X11 instead of Android.
  */
-const samsungInternetOnAndroid = /\bSamsungBrowser\//.test(USER_AGENT) &&
+const samsungInternetOnAndroid = !!USER_AGENT && /\bSamsungBrowser\//.test(USER_AGENT) &&
   (IS_ANDROID || USER_AGENT.includes('X11; Linux x86_64'));
 const drawsVideoFrames = () => IS_CHROMIUM && !samsungInternetOnAndroid &&
   typeof VideoFrame !== 'undefined' &&
@@ -1740,7 +1770,7 @@ export class SharedEmojiVideo {
   private offAppWindowChange: VoidFunction;
   private drawnOffPage: Set<CustomEmojiElement>;
   private inCompositor: boolean;
-  private frameCallback: number;
+  private frameCallback: number | undefined;
   private released: boolean;
 
   constructor(syncedPlayer: SyncedPlayer) {
@@ -1892,7 +1922,7 @@ const getOffscreenRenderer = (rendererId: number) => {
 hotListen(import.meta.hot, compositorMessagePort, 'groupPainted', ({rendererId, groupId}: {rendererId: number, groupId: DocId}) => {
   const renderer = getOffscreenRenderer(rendererId);
   const elements = renderer?.customEmojis.get(groupId);
-  if(!elements || !renderer.isConnected || renderer.clearedElements.has(elements)) {
+  if(!renderer || !elements || !renderer.isConnected || renderer.clearedElements.has(elements)) {
     return;
   }
 
@@ -1901,7 +1931,8 @@ hotListen(import.meta.hot, compositorMessagePort, 'groupPainted', ({rendererId, 
 
 hotListen(import.meta.hot, compositorMessagePort, 'groupNeedsFrame', ({rendererId, groupId, playerReqId}: {rendererId: number, groupId: DocId, playerReqId: number}) => {
   const renderer = getOffscreenRenderer(rendererId);
-  const player = renderer?.playersSynced.get(renderer.customEmojis.get(groupId));
+  const elements = renderer?.customEmojis.get(groupId);
+  const player = elements && renderer?.playersSynced.get(elements);
   if(player instanceof LottiePlayer && player.reqId === playerReqId && player.paused) player.requestFrame(player.curFrame);
 });
 
@@ -2064,7 +2095,7 @@ const isEmojiLayoutRelevant = (node: Node) => {
 };
 const emojiClock = createVisibleWindowInterval(onRenderTick, CUSTOM_EMOJI_FRAME_INTERVAL, (win, previous) => {
   if(emojiMeasureFrame !== undefined) {
-    previous.cancelAnimationFrame(emojiMeasureFrame);
+    previous?.cancelAnimationFrame(emojiMeasureFrame);
     emojiMeasureFrame = undefined;
   }
 
@@ -2106,7 +2137,7 @@ function updateEmojiPlayback() {
 // JS-driven fade-in for DOM-rendered emoji on one shared rAF loop with inline `opacity`: a CSS animation costs heavy repaints / extra compositor layers when many appear.
 type DomFadeIn = {element: HTMLElement, startTime: number};
 const domFadeIns: Set<DomFadeIn> = new Set();
-let domFadeRaf: number;
+let domFadeRaf: number | undefined;
 const stepDomFadeIns = () => {
   const now = performance.now();
   for(const fade of domFadeIns) {

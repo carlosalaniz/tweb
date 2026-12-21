@@ -70,7 +70,7 @@ export default function showStickersPopup(
   let containerEl!: HTMLDivElement;
 
   function Inner() {
-    const context = useContext(PopupContext);
+    const context = useContext(PopupContext)!;
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
     const listenerSetter = new ListenerSetter();
@@ -84,7 +84,7 @@ export default function showStickersPopup(
     const [buttonText, setButtonText] = createSignal<JSX.Element>();
     const [containers, setContainers] = createSignal<JSX.Element>();
 
-    let rawSetsRef: Awaited<ReturnType<AppStickersManager['getStickerSet']>>[];
+    let rawSetsRef: NonNullable<Awaited<ReturnType<AppStickersManager['getStickerSet']>>>[] = [];
 
     emoticonsDropdown.setIgnoreMouseOut('popup', true);
 
@@ -133,8 +133,8 @@ export default function showStickersPopup(
       const container = document.createElement('div');
       container.classList.add('sticker-set');
 
-      let headerRow: {container: HTMLElement, buttonRight: HTMLElement};
-      let setUpdateAdded: (added: boolean) => void;
+      let headerRow: {container: HTMLElement, buttonRight: HTMLElement} | undefined;
+      let setUpdateAdded: ((added: boolean) => void) | undefined;
       if(set) {
         const buttonRight = Button('btn-primary btn-color-primary btn-control-small');
         const row = wrapSolidComponent(() => (
@@ -149,8 +149,8 @@ export default function showStickersPopup(
         headerRow = {container: row, buttonRight};
 
         setUpdateAdded = (added) => {
-          headerRow.buttonRight.replaceChildren(i18n(added ? 'Stickers.SearchAdded' : 'Stickers.SearchAdd'));
-          headerRow.buttonRight.classList.toggle('active', added);
+          buttonRight.replaceChildren(i18n(added ? 'Stickers.SearchAdded' : 'Stickers.SearchAdd'));
+          buttonRight.classList.toggle('active', added);
         };
 
         setUpdateAdded(isStickerSetAdded(set));
@@ -171,32 +171,33 @@ export default function showStickersPopup(
       if(!target) return;
 
       const docId = target.dataset.docId;
-      let emoji: {docId: DocId, emoji: string};
-      if(isEmojis) {
-        emoji = {docId, emoji: target.dataset.stickerEmoji};
-        if(!chatInput.emoticonsDropdown.canUseEmoji(emoji, true)) return;
-      }
+      if(!docId) return;
 
-      const shouldHide = isEmojis ?
-        chatInput.onEmojiSelected(emoji, false) :
-        await chatInput.sendMessageWithDocument({document: docId, target});
+      let shouldHide: boolean | undefined;
+      if(isEmojis) {
+        const emoji = {docId, emoji: target.dataset.stickerEmoji || ''};
+        if(!chatInput.emoticonsDropdown.canUseEmoji(emoji, true)) return;
+        shouldHide = chatInput.onEmojiSelected(emoji, false);
+      } else {
+        shouldHide = await chatInput.sendMessageWithDocument({document: docId, target});
+      }
       if(shouldHide) handle.hide();
     };
 
     const loadStickerSet = async() => {
       const inputs = toArray(stickerSetInput);
       const setsPromises = inputs.map((input) => managers.appStickersManager.getStickerSet(input));
-      let rawSets = await Promise.all(setsPromises);
+      const rawSetsOrNull = await Promise.all(setsPromises);
       if(!middleware()) return;
-      let firstSet = rawSets[0];
-      if(rawSets.length === 1 && !firstSet) {
+
+      const rawSets = rawSetsOrNull.filter((set): set is NonNullable<typeof set> => !!set);
+      const firstSet = rawSets[0];
+      if(!firstSet) {
         toastNew({langPackKey: isEmojis ? 'AddEmojiNotFound' : 'StickerSet.DontExist'});
         handle.hide();
         return;
       }
 
-      rawSets = rawSets.filter(Boolean);
-      firstSet = rawSets[0];
       sets = rawSets.map((set) => set.set);
       rawSetsRef = rawSets;
 
@@ -204,9 +205,10 @@ export default function showStickersPopup(
 
       attachClickEvent(scrollableEl, onStickersClick, {listenerSetter});
 
+      const currentChatInput = chatInput;
       const {destroy} = createStickersContextMenu({
         listenTo: scrollableEl,
-        getChatInput: () => chatInput,
+        getChatInput: currentChatInput ? () => currentChatInput : undefined,
         isPack: true,
         isEmojis,
         onSend: () => handle.hide()
@@ -228,7 +230,9 @@ export default function showStickersPopup(
           }, {listenerSetter});
         }
 
-        updateAddedMap[set.set.id] = setUpdateAdded;
+        if(setUpdateAdded) {
+          updateAddedMap[set.set.id] = setUpdateAdded;
+        }
 
         let divs: (HTMLElement | DocumentFragment)[];
         const docs = set.documents.filter((doc) => doc?._ === 'document') as Document.document[];
@@ -373,7 +377,7 @@ export default function showStickersPopup(
         </PopupElement.Header>
         <PopupElement.Scrollable
             ref={scrollableEl}
-            class={!isLoaded() && 'is-loading'}
+            class={!isLoaded() ? 'is-loading' : undefined}
             withBorders="top"
           >
           <PopupElement.Body>

@@ -481,13 +481,13 @@ export type TelegramWebViewSendEventMap = {
     available: true,
     latitude: number,
     longitude: number,
-    altitude: number,
-    course: number,
-    speed: number,
+    altitude: number | null,
+    course: number | null,
+    speed: number | null,
     horizontal_accuracy: number,
-    vertical_accuracy: number,
-    course_accuracy: number,
-    speed_accuracy: number
+    vertical_accuracy: number | null,
+    course_accuracy: number | null,
+    speed_accuracy: number | null
   },
   file_download_requested: {
     status: 'downloading' | 'cancelled'

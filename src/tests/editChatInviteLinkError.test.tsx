@@ -67,7 +67,7 @@ beforeAll(async() => {
   await pause(0);
 }, 60_000);
 
-let dispose: VoidFunction;
+let dispose: VoidFunction | undefined;
 let exportChatInvite: ReturnType<typeof vi.fn>;
 let editExportedChatInvite: ReturnType<typeof vi.fn>;
 
@@ -192,9 +192,9 @@ describe('the expiry, by the server\'s clock', () => {
   const expiryRow = () => {
     const range = expiry().closest('.range-steps-selector');
     return Array.from((mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.row'))
-    .find((row) => row.textContent.includes('EditInvitation.ExpiryDate') && !row.contains(range));
+    .find((row) => row.textContent.includes('EditInvitation.ExpiryDate') && !row.contains(range))!;
   };
-  const expiryTitle = () => expiryRow().querySelector('.row-title-right').textContent;
+  const expiryTitle = () => expiryRow().querySelector('.row-title-right')!.textContent;
 
   beforeEach(() => mount());
 
@@ -252,7 +252,7 @@ describe('the expiry, by the server\'s clock', () => {
     chooseAnHour();
     setDeviceClock(SERVER_NOW + HOUR + 20 - mocks.serverTimeOffset);
     expiryRow().click();
-    const {initDate, onPick} = mocks.showDatePickerPopup.mock.lastCall[0];
+    const {initDate, onPick} = mocks.showDatePickerPopup.mock.lastCall![0];
     onPick(initDate.getTime() / 1000 - initDate.getSeconds());
     expect(await save()).toBe(SERVER_NOW + HOUR + 45);
   });

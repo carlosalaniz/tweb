@@ -25,8 +25,8 @@ const hoisted = vi.hoisted(() => {
     readonly cssScope = 'shadow' as const;
     readonly element: HTMLElement;
     sent: {type: string, [key: string]: unknown}[] = [];
-    onMessage: (msg: unknown) => void = null;
-    onDiag: () => void = null;
+    onMessage: ((msg: unknown) => void) | null = null;
+    onDiag: (() => void) | null = null;
     rebinds = 0;
     constructor(container: HTMLElement) {
       this.element = document.createElement('div');
@@ -36,7 +36,7 @@ const hoisted = vi.hoisted(() => {
     load() {}
     send(msg: {type: string, qid?: number}) {
       this.sent.push(msg);
-      if(msg.type === 'query') return this.onMessage({type: 'result', qid: msg.qid, ...StandInRenderer.result});
+      if(msg.type === 'query') return this.onMessage!({type: 'result', qid: msg.qid, ...StandInRenderer.result});
       const t = performance.now();
       while(performance.now() - t < 2) {}
     }
@@ -275,7 +275,7 @@ describe('a pointer\'s hover and its moves with no button down', () => {
 
   it('wait as one a pointer while nothing comes between them, with the movement of all', async() => {
     const w = await throttled('inline');
-    const moves: [string, number, number][] = [['pointermove', 1, 1], ['pointermove', 1, 2], ['pointermove', 2, 4], ['pointermove', 1, 8], ['mousemove', undefined, 16], ['mousemove', undefined, 32]];
+    const moves: [string, number | undefined, number][] = [['pointermove', 1, 1], ['pointermove', 1, 2], ['pointermove', 2, 4], ['pointermove', 1, 8], ['mousemove', undefined, 16], ['mousemove', undefined, 32]];
     moves.forEach(([type, pointerId, movementX], seq) => w.glue.receive(ev(type, {pointerId, buttons: 0, movementX, seq})));
     await until(() => w.logs().some((text) => text.startsWith('mousemove')), 2000);
     await pause(300);
@@ -421,7 +421,7 @@ describe('WidgetHost (Web A 1.11, 3.1, 4.2, 4.3)', () => {
     const host = new WidgetHost(document.createElement('div'), '', {theme: 'light', syncTransport: 'worker', ...opts});
     const channel = channels[channels.length - 1];
     const renderer = StandInRenderer.made[StandInRenderer.made.length - 1];
-    const inputs = () => channel.sent.filter((msg) => msg.type === 'input').map((msg) => msg.msg);
+    const inputs = () => channel.sent.filter((msg) => msg.type === 'input').map((msg) => msg.msg!);
     const engine = (msg: unknown) => channel.onMessage(msg);
     return {host, channel, renderer, inputs, engine};
   }
@@ -492,7 +492,7 @@ describe('WidgetHost (Web A 1.11, 3.1, 4.2, 4.3)', () => {
 
   it('gives its own validator the reduced motion and charges the page\'s handling of the widget\'s DOM (`sab`)', async() => {
     const {envs, reduced} = spyOnValidators();
-    const worker = {sent: [] as {type: string, [key: string]: unknown}[], onmessage: null as (e: {data: unknown}) => void, onerror: null as unknown, terminate() {}, postMessage(msg: {type: string}) {
+    const worker = {sent: [] as {type: string, [key: string]: unknown}[], onmessage: null as ((e: {data: unknown}) => void) | null, onerror: null as unknown, terminate() {}, postMessage(msg: {type: string}) {
       worker.sent.push(msg);
     }};
     const workerPool = {take: () => ({worker, sab: new SharedArrayBuffer(SAB_SIZE), pending: [] as WorkerToHost[]})};
@@ -507,7 +507,7 @@ describe('WidgetHost (Web A 1.11, 3.1, 4.2, 4.3)', () => {
     host.setReducedMotion(false);
     expect(reduced.mock.calls).toEqual([[false]]);
     expect(worker.sent.map((msg) => msg.type)).toEqual(['start', 'theme']);
-    const fromWorker = (msg: WorkerToHost) => worker.onmessage({data: msg});
+    const fromWorker = (msg: WorkerToHost) => worker.onmessage!({data: msg});
     fromWorker({type: 'loaded'});
     fromWorker({type: 'listen', types: []});
     fromWorker({type: 'log', level: 'log', text: 'not the DOM'});

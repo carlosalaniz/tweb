@@ -274,7 +274,7 @@ test('a translation is made in a style chosen under the languages, as in tdeskto
   await popup.getByRole('button', {name: 'Translate', exact: true}).click();
   const title = popup.locator('[class*="resultLanguage"]');
   await expect(title).toBeVisible();
-  const language = (await title.textContent()).trim();
+  const language = (await title.textContent())!.trim();
   await title.click();
 
   const picker = page.locator('.popup.selector-picker');
@@ -339,8 +339,8 @@ test('what the popup opens with stands: the "Always use" row does not move as it
     const moved: string[] = [];
     for(const start = performance.now(); performance.now() - start < 500;) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      const row = [...document.querySelectorAll('.popup.active .row')].find((row) => row.textContent.includes('Always use in this chat'));
-      const animations = row?.closest('.sidebar-left-section').getAnimations({subtree: true})
+      const row = [...document.querySelectorAll('.popup.active .row')].find((row) => row.textContent?.includes('Always use in this chat'));
+      const animations = row?.closest('.sidebar-left-section')?.getAnimations({subtree: true})
       .filter((animation) => !(animation instanceof CSSTransition) && !(animation instanceof CSSAnimation));
       moved.push(...(animations || []).map((animation) => ((animation.effect as KeyframeEffect).target as Element).className.toString()));
     }
@@ -351,7 +351,7 @@ test('what the popup opens with stands: the "Always use" row does not move as it
 
 for(const direction of ['ltr', 'rtl'] as const) test(`styles that do not all fit cut the last one in sight in half, those that fit stretch over the row (${direction})`, async({page}) => {
   const measure = () => page.evaluate(() => {
-    const list = document.querySelector<HTMLElement>('.popup.active [class*="tonesList"]');
+    const list = document.querySelector<HTMLElement>('.popup.active [class*="tonesList"]')!;
     const style = getComputedStyle(list);
     const rtl = style.direction === 'rtl';
     const rect = list.getBoundingClientRect();
@@ -377,7 +377,7 @@ for(const direction of ['ltr', 'rtl'] as const) test(`styles that do not all fit
     if(tones > 1) {
       const cut = items.find(([start, end]) => start < shown && end > shown);
       expect(cut).toBeDefined();
-      expect((shown - cut[0]) / (cut[1] - cut[0])).toBeCloseTo(.5, 1);
+      expect((shown - cut![0]) / (cut![1] - cut![0])).toBeCloseTo(.5, 1);
     } else {
       expect(items[items.length - 1][1]).toBeCloseTo(shown - paddingEnd, 0);
     }

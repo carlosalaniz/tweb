@@ -93,7 +93,7 @@ export const TINYASR_START_TIMEOUT = 30e3;
 export const TINYASR_STOPPED_MODEL_WAIT = 5 * 60e3;
 
 function createSessionDeadline(onExpire: () => void) {
-  let timeout: number, due: number, left: number, held = false;
+  let timeout: number | undefined, due: number | undefined, left: number | undefined, held = false;
   const clear = () => {
     clearTimeout(timeout);
     timeout = due = left = undefined;
@@ -176,10 +176,11 @@ export async function getTinyAsrModelStatus(
 /** What a request needs of the device, file by file: `required` missing ones it cannot do without, `stale` ones there in an older document (serving until updated), and tinylid's model, missing, which no session waits for. */
 type TinyAsrFilePlan = {required: TinyAsrFile[], stale: TinyAsrFile[], lid?: TinyAsrFile};
 
-function planFiles(files: TinyAsrFile[], installed: Record<string, InstalledFile>) {
+function planFiles(files: (TinyAsrFile | undefined)[], installed: Record<string, InstalledFile>) {
   const plan: TinyAsrFilePlan = {required: [], stale: []};
   for(const file of files) {
-    const state = file && getFileState(installed, file);
+    if(!file) continue;
+    const state = getFileState(installed, file);
     if(state === 'old') plan.stale.push(file);
     else if(state === 'missing' && file.id === TINYASR_LID) plan.lid = file;
     else if(state === 'missing') plan.required.push(file);
@@ -222,7 +223,7 @@ export async function getTinyAsrModelsOverview() {
 const isListed = (file: TinyAsrFile) => getCurrentTinyAsrDocument(file.id) === file.documentId;
 
 /** Several downloads told as one, each part starting at its `totals` entry, until `close`. */
-function sumProgress(onProgress: ModelDownloadProgressCallback, totals: number[]) {
+function sumProgress(onProgress: ModelDownloadProgressCallback | undefined, totals: number[]) {
   const parts = totals.map((total) => [0, total]);
   let open = true;
   const tell = () => {
@@ -428,17 +429,19 @@ export type TinyAsrCallbacks = {
   onEnd(error?: TinyAsrEndError): void
 };
 
+type TinyAsrLidOptions = NonNullable<TinyAsrStartOptions['lid']>;
+
 async function resolveLidOptions(
-  lid: TinyAsrStartOptions['lid'],
+  lid: TinyAsrLidOptions,
   installedFiles?: Record<string, InstalledFile>
-): Promise<TinyAsrStartOptions['lid']> {
+): Promise<TinyAsrLidOptions & {allowed: string[]}> {
   const candidates = getBases(lid.candidates);
   if(lid.allowed?.length) {
     return {modelIds: [...new Set(lid.modelIds)], candidates, allowed: getBases(lid.allowed)};
   }
 
-  installedFiles ??= await getInstalledFiles();
-  const installed = getTinyAsrModels().filter((model) => isUsable(installedFiles, model.id));
+  const files = installedFiles ?? await getInstalledFiles();
+  const installed = getTinyAsrModels().filter((model) => isUsable(files, model.id));
   const allowed = getLidAllowedLanguages(candidates, installed);
   const modelIds = [...lid.modelIds];
   for(const model of installed) {
@@ -451,7 +454,7 @@ async function resolveLidOptions(
 export function prewarmTinyAsr(modelId?: string, lid?: boolean) {
   if(!isTinyAsrSupported()) return;
   // * only a head start: a warm-up that fails is never the caller's failure - the session meets it on its own start
-  let engine: TinyAsrEngine;
+  let engine: TinyAsrEngine | undefined;
   try {
     engine = acquireEngine();
     engine.worker.postMessage({type: 'warm', modelId, lid} satisfies PageToWorker);
@@ -497,11 +500,18 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
   const fetcher = bindTinyAsrDocumentFetcher();
   const since = getTinyAsrStoreGeneration();
   const deferred = !!(modelReady || options.plan);
-  const node = options.source?.kind === 'node' ? options.source.node : undefined;
-  const samples = options.source?.kind === 'samples' ? options.source : undefined;
-  const track = node || samples ? undefined : options.track;
-  const context = node ? node.context : options.context;
-  const input: TinyAsrCaptureInput = node ? {node} : {track};
+  let track: MediaStreamTrack | undefined;
+  let captureSource:
+    {samples: TinyAsrSampleSource} |
+    {context: BaseAudioContext, input: TinyAsrCaptureInput};
+  if(options.source?.kind === 'samples') {
+    captureSource = {samples: options.source};
+  } else if(options.source?.kind === 'node') {
+    captureSource = {context: options.source.node.context, input: {node: options.source.node}};
+  } else {
+    track = options.track;
+    captureSource = {context: options.context!, input: {track: options.track!}};
+  }
   if(!isTinyAsrSupported()) throw new Error('tinyasr does not run here');
   const plan = (options: TinyAsrStartOptions): TinyAsrStartOptions => ({
     modelId: options.modelId,
@@ -509,12 +519,12 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
     lid: options.lid
   });
   let planned = options.plan ? undefined : plan(options as TinyAsrStartOptions);
-  let picked: TinyAsrStartOptions;
+  let picked: TinyAsrStartOptions | undefined;
   const getPlanned = () => picked || planned;
   const check = async(planned: TinyAsrStartOptions) => {
     const installedFiles = await getInstalledFiles();
     const resolved = planned.lid ? await resolveLidOptions(planned.lid, installedFiles) : undefined;
-    const lid = resolved?.allowed.length > 1 ? resolved : undefined;
+    const lid = resolved && resolved.allowed.length > 1 ? resolved : undefined;
     const modelIds = lid ? lid.modelIds : [planned.modelId];
     const missing = modelIds.filter((modelId) => !getTinyAsrModelById(modelId) || !isUsable(installedFiles, modelId));
     if(missing.length) throw new Error(`tinyasr model ${missing} is not installed`);
@@ -529,7 +539,7 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
     return {lid, lidArrival};
   };
 
-  const prepared = deferred ? undefined : await prepare(planned);
+  const prepared = !deferred && planned ? await prepare(planned) : undefined;
   if(signal?.aborted) throw makeAbortError();
 
   const releaseFiles = holdFileJobs();
@@ -543,20 +553,20 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
 
   const {worker, id} = engine;
   const channel = new MessageChannel();
-  let capture: TinyAsrCapture;
-  let unlisten: () => void;
+  let capture: TinyAsrCapture | undefined;
+  let unlisten: (() => void) | undefined;
   let started = false, stopping = false, ended = false, paused = false;
   let engineStarted = false;
   let finishAsked = false;
-  let endError: TinyAsrEndError;
-  let modelDeadline: number;
+  let endError: TinyAsrEndError | undefined;
+  let modelDeadline: number | undefined;
   let busy = false;
-  let busyDeadline: number;
+  let busyDeadline: number | undefined;
   let isReady = false;
   let onReady: () => void;
   const ready = new Promise<void>((resolve) => onReady = resolve);
   // A worker can report ready and then fail before capture connects. Keep the error until the session is returned.
-  let startFailure: Error, rejectStart: (err: Error) => void;
+  let startFailure: Error | undefined, rejectStart: (err: Error) => void;
   const failedStart = new Promise<never>((_, reject) => rejectStart = reject);
   failedStart.catch(() => {});
   const onFailedStart = (err: Error) => {
@@ -636,7 +646,7 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
   const stop = () => {
     if(ended || stopping) return;
     stopping = true;
-    Promise.resolve(capture.flush()).then(() => {
+    Promise.resolve(capture?.flush()).then(() => {
       if(ended) return;
       track?.removeEventListener('ended', onTrackEnded);
       callbacks.onCaptured?.();
@@ -772,11 +782,11 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
     if(busySince !== undefined) enterBusy(TINYASR_MAX_BUSY - (Date.now() - busySince));
     track?.addEventListener('ended', onTrackEnded);
     signal?.addEventListener('abort', onSignalAbort);
-    if(!deferred) startEngine(planned, prepared);
+    if(prepared && planned) startEngine(planned, prepared);
 
-    const capturing = (samples ?
-      Promise.resolve(startSampleCapture(samples, channel.port1, onBacklog, isPaused)) :
-      startCapture(context, input, channel.port1, onBacklog, isPaused)
+    const capturing = ('samples' in captureSource ?
+      Promise.resolve(startSampleCapture(captureSource.samples, channel.port1, onBacklog, isPaused)) :
+      startCapture(captureSource.context, captureSource.input, channel.port1, onBacklog, isPaused)
     ).then((started) => {
       capture = started;
       if(ended) started.close();
@@ -796,7 +806,7 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
   const startWhenReady = (prepared: TinyAsrStartOptions, waitFor?: Promise<unknown>) => {
     const isLatest = () => !ended && !engineStarted && getPlanned() === prepared;
     Promise.resolve(waitFor).then(() => isLatest() ? prepare(prepared) : undefined).then((ready) => {
-      if(!isLatest()) return;
+      if(!ready || !isLatest()) return;
       startEngine(prepared, ready);
       if(stopping) armStopDeadline();
     }, (err) => {
@@ -817,7 +827,7 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
       log.error('the models did not come', err);
       end(signal?.aborted ? 'aborted' : 'engine');
     });
-    else startWhenReady(planned, modelReady);
+    else if(planned) startWhenReady(planned, modelReady);
   }
 
   const setLanguage = (options: {modelId: string, languages: string[]}) => {
@@ -835,13 +845,13 @@ export async function startTinyAsr(options: TinyAsrLiveOptions, callbacks: TinyA
   const pause = () => {
     if(ended || stopping || paused) return;
     paused = true;
-    capture.pause();
+    capture?.pause();
   };
 
   const resume = () => {
     if(ended || stopping || !paused) return;
     paused = false;
-    capture.resume();
+    capture?.resume();
   };
 
   started = true;

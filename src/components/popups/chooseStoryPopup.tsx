@@ -42,6 +42,7 @@ export default function showChooseStoryPopup(options: {
 
     actions.load();
 
+    if(!selection) throw new Error('StoriesProfileList withSelection did not return selection');
     selection.toggleSelection(true, true);
 
     const originalIds = new Set<number>();

@@ -32,8 +32,8 @@ export default function FoldersTabs(props: {
         <Badge
           tag="div"
           size={20}
-          color={item.notifications.muted ? 'gray' : 'primary'}
-          count={item.notifications.count}
+          color={item.notifications?.muted ? 'gray' : 'primary'}
+          count={item.notifications?.count}
         />
       </Tabs.MenuTab>
     );

@@ -1,7 +1,7 @@
 import type {Chat, Message, User} from '@layer';
 import {REPLIES_PEER_ID, SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 
-export function canSendGiftToPeer(peer: User | Chat, myId: PeerId, premiumPurchaseBlocked?: boolean) {
+export function canSendGiftToPeer(peer: User | Chat | undefined, myId: PeerId, premiumPurchaseBlocked?: boolean) {
   if(peer?._ === 'user') {
     const peerId = peer.id.toPeerId(false);
     return !peer.pFlags.deleted &&
@@ -24,10 +24,10 @@ export function canSendGiftToPeer(peer: User | Chat, myId: PeerId, premiumPurcha
 /** Mirrors desktop's `AddGiftMessageAction`: nothing for a giveaway's code or prize, a chat theme or an offer (they only lead to another gift of mine), a deleted account or the notifications; an upgrade's message is the other way around (the upgrader of a gift I sent is its receiver) */
 export default function getGiftMessageSendAction(options: {
   message: Message.messageService,
-  peer: User | Chat,
+  peer?: User | Chat,
   myId: PeerId,
   premiumPurchaseBlocked?: boolean
-}): 'another' | 'send' {
+}): 'another' | 'send' | undefined {
   const {message, peer, myId, premiumPurchaseBlocked} = options;
   const action = message?.action;
   let upgrade = false, onlyMine = false;

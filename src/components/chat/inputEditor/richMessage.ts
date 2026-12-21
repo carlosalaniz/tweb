@@ -229,7 +229,7 @@ function stringAttribute(node: JSONContent, ...names: string[]) {
 }
 
 /** A button with no label or nothing to do is left out — the server would refuse the whole message. */
-function richButtonFromAttrs(attrs: Record<string, any>) {
+function richButtonFromAttrs(attrs?: Record<string, any>) {
   const button = richButtonFromAttributes(attrs);
   const type = richButtonInlineType(button);
   const text = inlineContentToRichText(attrs?.label);
@@ -312,7 +312,7 @@ function withAnchorLinkMarks(marks: TiptapMarks): TiptapMarks {
   for(let at = 0; at < marks.length; ++at) {
     const mark = marks[at], name = markAnchorName(mark);
     const href = name && anchorHref(name);
-    if(!name || mark.attrs.href === href) continue;
+    if(!name || mark.attrs?.href === href) continue;
     return [
       ...marks.slice(0, at),
       withHref(mark, href),
@@ -766,7 +766,7 @@ function nodeToPageBlocks(node: JSONContent, draft: boolean): PageBlock[] {
       return block ? [block] : [];
     }
     case 'richMedia': {
-      if(isNewRichMediaUpload(node.attrs)) return [];
+      if(node.attrs && isNewRichMediaUpload(node.attrs)) return [];
       const block = richMediaPageBlock(node);
       return block?._ === 'pageBlockCollage' ?
         splitOversizedRichMediaCollage(block) :
@@ -982,7 +982,7 @@ export function determineRichMessageRtl(blocks: PageBlock[]) {
 const DIRECTIONLESS_EDITOR_NODES = new Set(['table', 'richMedia', 'richMap', 'blockquoteCaption', 'pullquoteCaption']);
 
 export function editorDocumentRtl(doc: ProseMirrorNode): boolean | undefined {
-  let rtl: boolean;
+  let rtl: boolean | undefined;
   const decide = (text: string) => {
     if(text.trim()) rtl = checkRTL(text);
     return false;
@@ -1000,7 +1000,7 @@ function collectDocumentMediaResources(document: JSONContent) {
   const photos = new Map<string, Photo.photo>();
   const documents = new Map<string, Document.document>();
   const visit = (node: JSONContent) => {
-    if(node.type === 'richMedia' && !isNewRichMediaUpload(node.attrs)) {
+    if(node.type === 'richMedia' && !(node.attrs && isNewRichMediaUpload(node.attrs))) {
       (node.attrs?.photos || []).forEach((photo: Photo) => {
         if(photo?._ === 'photo') photos.set(String(photo.id), photo);
       });
@@ -1309,7 +1309,7 @@ function pullquoteBlockToTiptap(block: PageBlock.pageBlockPullquote): JSONConten
 }
 
 export function withoutLinkMarks(content: JSONContent[]): JSONContent[] {
-  let targetName: string;
+  let targetName: string | undefined;
   return content.flatMap((node) => {
     const name = node.marks?.map((mark) => markAnchorName(mark as TiptapMark)).find(Boolean);
     const marks = node.marks?.filter((mark) => mark.type !== 'link');
@@ -1318,9 +1318,9 @@ export function withoutLinkMarks(content: JSONContent[]): JSONContent[] {
       marks: marks?.length ? marks : undefined,
       content: node.content ? withoutLinkMarks(node.content) : undefined
     };
-    const startsTarget = name && name !== targetName;
+    const startsTarget = !!name && name !== targetName;
     targetName = name;
-    return startsTarget ? [anchorMarker(name), withoutLinks] : [withoutLinks];
+    return startsTarget && name ? [anchorMarker(name), withoutLinks] : [withoutLinks];
   });
 }
 

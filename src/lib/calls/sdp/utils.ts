@@ -6,16 +6,19 @@ import SDPMediaSection from '@lib/calls/sdp/mediaSection';
 import SDPSessionSection from '@lib/calls/sdp/sessionSection';
 
 export function parseSdp(str: string) {
-  function createSection() {
-    if(sessionSection) {
+  let sessionSection: SDPSessionSection | undefined, lines: SDPLine[] = [];
+  const mediaSections: SDPMediaSection[] = [];
+
+  function createSection(): SDPSessionSection {
+    const existing = sessionSection;
+    if(existing) {
       mediaSections.push(new SDPMediaSection(lines));
-    } else {
-      sessionSection = new SDPSessionSection(lines);
+      return existing;
     }
+
+    return sessionSection = new SDPSessionSection(lines);
   }
 
-  let sessionSection: SDPSessionSection = null, lines: SDPLine[] = [];
-  const mediaSections: SDPMediaSection[] = [];
   str.split(/\r?\n/).forEach((lineStr) => {
     if(!isIncorrectSdpLine(lineStr)) {
       const line = parseSdpLine(lineStr);
@@ -28,8 +31,7 @@ export function parseSdp(str: string) {
     }
   });
 
-  createSection();
-  return new SDP(sessionSection, mediaSections);
+  return new SDP(createSection(), mediaSections);
 }
 
 export function isIncorrectSdpLine(str: string) {
@@ -47,7 +49,7 @@ export function addSimulcast(sdp: SDP, layers = 3) {
     return false;
   }
 
-  let generator: UniqueNumberGenerator;
+  let generator: UniqueNumberGenerator | undefined;
   sdp.media.forEach((section, idx) => {
     if(section.mediaType === 'video' && section.isSending && !section.attributes.get('ssrc-group').get('SIM').exists) {
       const fid = section.attributes.get('ssrc-group').get('FID').value;
@@ -56,18 +58,16 @@ export function addSimulcast(sdp: SDP, layers = 3) {
         return;
       }
 
-      if(!generator) {
-        generator = new UniqueNumberGenerator(2, 4294967295);
-      }
+      const currentGenerator = generator ??= new UniqueNumberGenerator(2, 4294967295);
 
       const originalSsrcs = fid.split(' ');
       const lines = section.lines;
-      originalSsrcs.forEach((ssrc) => generator.add(+ssrc));
+      originalSsrcs.forEach((ssrc) => currentGenerator.add(+ssrc));
       const ssrcs = [originalSsrcs[0]];
       const ssrcs2 = [originalSsrcs[1]];
       for(let i = 1; i < layers; ++i) {
-        ssrcs.push('' + generator.generate());
-        ssrcs2.push('' + generator.generate());
+        ssrcs.push('' + currentGenerator.generate());
+        ssrcs2.push('' + currentGenerator.generate());
       }
 
       lines.push(parseSdpLine('a=ssrc-group:SIM ' + ssrcs.join(' ')));

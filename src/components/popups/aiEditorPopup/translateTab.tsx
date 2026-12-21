@@ -16,7 +16,7 @@ import {getEnhanceLanguageNameElement} from '@components/chat/dictation/enhance/
 
 
 /** The styles a translation can be made in, under the languages: tdesktop's and iOS's language picker has them */
-const TranslateStyles = (props: ToneChoiceProps) => (
+const TranslateStyles = (props: ToneChoiceProps<AiComposeTone | undefined>) => (
   <Scrollable class={classNames(styles.tonesList, styles.translateStyles)} axis='x' relative>
     <Tone
       icon='flag'

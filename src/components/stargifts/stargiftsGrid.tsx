@@ -76,6 +76,7 @@ function StarGiftGridItem(props: {
           }
         },
         ...giftPinMenuButtons(() => !!saved?.pFlags.pinned_to_top, () => isEditableUniqueGift, (pinned) => {
+          if(!input) return;
           const managers = bindManagersToSession(rootScope.managers);
           managers.appGiftsManager.togglePinnedGift(input, profilePeerId, pinned)
           .catch((err) => toastError(err as ApiError, 'pin gift error', managers));
@@ -104,7 +105,8 @@ function StarGiftGridItem(props: {
             verify: () => isEditableUniqueGift && profileCollections().length > 0
           },
           createSubmenu: () => {
-            if(!saved || !input || !props.profilePeerId || !profileCollections().length) {
+            const peerId = props.profilePeerId;
+            if(!saved || !input || !peerId || !profileCollections().length) {
               return ButtonMenuSync({buttons: []});
             }
 
@@ -119,7 +121,7 @@ function StarGiftGridItem(props: {
                   const wasChecked = checkboxField.checked;
                   checkboxField.checked = !wasChecked;
                   rootScope.managers.appGiftsManager.updateCollection({
-                    peerId: props.profilePeerId,
+                    peerId,
                     collectionId: collection.collection_id,
                     [wasChecked ? 'delete' : 'add']: [input]
                   }).catch(() => {
@@ -159,10 +161,11 @@ function StarGiftGridItem(props: {
           }
         },
         {
-          icon: saved.pFlags.unsaved ? 'eye' : 'eyecross',
-          text: saved.pFlags.unsaved ? 'Show' : 'Hide',
-          verify: () => isIncoming || isEditableUniqueGift,
+          icon: saved?.pFlags.unsaved ? 'eye' : 'eyecross',
+          text: saved?.pFlags.unsaved ? 'Show' : 'Hide',
+          verify: () => !!saved && !!input && (isIncoming || isEditableUniqueGift),
           onClick: () => {
+            if(!input || !saved) return;
             rootScope.managers.appGiftsManager.toggleGiftHidden(input, !saved.pFlags.unsaved);
           }
         }
@@ -180,8 +183,8 @@ function StarGiftGridItem(props: {
 
   const ariaLabel = () => props.item.raw.title || I18n.format('StarGiftTitle', true);
   const isPinned = () => props.item.saved?.pFlags.pinned_to_top;
-  const isPremium = () => props.view === 'list' && props.item.raw._ === 'starGift' && props.item.raw.pFlags.require_premium && props.item.raw.availability_remains > 0;
-  const isLocked = () => props.view === 'list' && props.item.raw._ === 'starGift' && props.item.raw.locked_until_date > getServerTime();
+  const isPremium = () => props.view === 'list' && props.item.raw._ === 'starGift' && props.item.raw.pFlags.require_premium && (props.item.raw.availability_remains ?? 0) > 0;
+  const isLocked = () => props.view === 'list' && props.item.raw._ === 'starGift' && props.item.raw.locked_until_date !== undefined && props.item.raw.locked_until_date > getServerTime();
 
   return (
     <div
@@ -282,7 +285,7 @@ function StarGiftGridItem(props: {
 
       {props.view === 'profile' && props.item.raw._ === 'starGift' && !props.hasSelection && (
         <div class={/* @once */ styles.itemFrom}>
-          {props.item.saved.from_id && !props.item.saved.pFlags.name_hidden ? (
+          {props.item.saved?.from_id && !props.item.saved.pFlags.name_hidden ? (
             <AvatarNewTsx
               peerId={getPeerId(props.item.saved.from_id)}
               size={20}
@@ -309,7 +312,7 @@ function StarGiftGridItem(props: {
           return (
             <StarGiftBadge
               class={/* @once */ styles.badgeUnique}
-              backdropAttr={props.item.collectibleAttributes.backdrop}
+              backdropAttr={props.item.collectibleAttributes?.backdrop}
             >
               {isPinned() || props.view === 'resale' ? `#${gift.num}` : i18n('StarGiftLimitedBadgeNum', [formatNumber(gift.availability_total, 1)])}
             </StarGiftBadge>
@@ -340,7 +343,7 @@ function StarGiftGridItem(props: {
           )
         }
 
-        if(props.item.raw.availability_total) {
+        if(gift.availability_total) {
           return (
             <StarGiftBadge>
               {props.view === 'list' ? i18n('StarGiftLimitedBadge') : i18n('StarGiftLimitedBadgeNum', [formatNumber(gift.availability_total, 1)])}
@@ -358,7 +361,7 @@ function StarGiftGridItem(props: {
  */
 export function createStarGiftsRenderer(options: {
   managers?: ReadingManagers,
-  scrollParent: HTMLElement,
+  scrollParent?: HTMLElement,
   autoplay?: boolean,
   playOnHover?: boolean
 }) {
@@ -367,7 +370,7 @@ export function createStarGiftsRenderer(options: {
     regularLazyLoadQueue: lazyLoadQueue,
     group: 'none',
     managers: options.managers ?? rootScope.managers,
-    intersectionObserverInit: {root: options.scrollParent},
+    intersectionObserverInit: options.scrollParent ? {root: options.scrollParent} : undefined,
     visibleRenderOptions: {
       loop: false,
       play: options.autoplay ?? true,
@@ -396,7 +399,7 @@ export function StarGiftsGrid(props: {
   profilePeerId?: PeerId
   canManageGifts?: boolean
   profileCollections?: StarGiftCollection[]
-  scrollParent: HTMLElement
+  scrollParent?: HTMLElement
 }) {
   const stickerRenderer = createStarGiftsRenderer({
     scrollParent: props.scrollParent,

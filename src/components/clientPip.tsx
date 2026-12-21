@@ -33,6 +33,7 @@ type PipState = {
 };
 
 let state: PipState | undefined;
+const getState = (): PipState | undefined => state;
 
 export function isClientPipOpen() {
   return !!state;
@@ -106,7 +107,10 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
  * the tab's at its next press.
  */
 function rearmInlineClickHandlers(root: Element) {
-  root.querySelectorAll('[onclick]').forEach((element) => element.setAttribute('onclick', element.getAttribute('onclick')));
+  root.querySelectorAll('[onclick]').forEach((element) => {
+    const onclick = element.getAttribute('onclick');
+    if(onclick !== null) element.setAttribute('onclick', onclick);
+  });
 }
 
 export function moveAppBack(): void {
@@ -180,7 +184,8 @@ export default async function openClientPip(): Promise<void> {
     } catch{}
   };
 
-  if(!moveAppToWindow(pipWindow, closePip)) {
+  const currentState = moveAppToWindow(pipWindow, closePip) ? getState() : undefined;
+  if(!currentState) {
     try {
       pipWindow.close();
     } catch{}
@@ -193,7 +198,7 @@ export default async function openClientPip(): Promise<void> {
     else if(leftTab) closePip();
   };
 
-  state.cleanup = () => {
+  currentState.cleanup = () => {
     document.removeEventListener('visibilitychange', onVisibility);
     pipWindow.removeEventListener('pagehide', closePip);
   };

@@ -148,8 +148,8 @@ function prepareStoryboard({
     return;
   }
 
-  const docId = mapDoc.file_name.split(':')[1];
-  const doc = altDocuments.find((d) => d.id === docId);
+  const docId = mapDoc.file_name?.split(':')[1];
+  const doc = docId ? altDocuments.find((d) => d.id === docId) : undefined;
 
   if(!doc) {
     return;
@@ -183,8 +183,8 @@ function prepareStoryboard({
       const text = await readBlobAsText(file);
       const lines = text.split('\n');
       const fileNameLine = lines.shift();
-      const frameWidth = +lines.shift().split('=').pop();
-      const frameHeight = +lines.shift().split('=').pop();
+      const frameWidth = Number(lines.shift()?.split('=').pop());
+      const frameHeight = Number(lines.shift()?.split('=').pop());
       if(!lines[lines.length - 1].trim()) {
         lines.pop();
       }
@@ -195,7 +195,7 @@ function prepareStoryboard({
       return {frameWidth, frameHeight, frames};
     });
 
-    const storyboard = createMemo<Storyboard>(() => {
+    const storyboard = createMemo<Storyboard | undefined>(() => {
       const image$ = image();
       const map$ = map();
       return image$ && map$ ? {
@@ -211,8 +211,8 @@ function prepareStoryboard({
 export default class AppMediaViewerBase<
   ContentAdditionType extends string,
   ButtonsAdditionType extends string,
-  TargetType extends {element: HTMLElement
-}> extends EventListenerBase<{
+  TargetType extends {element?: HTMLElement | null}
+> extends EventListenerBase<{
   setMoverBefore: () => void,
   setMoverAfter: () => void
 }> {
@@ -231,15 +231,15 @@ export default class AppMediaViewerBase<
   protected moversContainer: HTMLElement;
 
   protected tempId = 0;
-  protected preloader: ProgressivePreloader = null;
-  protected preloaderStreamable: ProgressivePreloader = null;
+  protected preloader: ProgressivePreloader;
+  protected preloaderStreamable: ProgressivePreloader;
 
   protected log: ReturnType<typeof logger>;
 
   protected isFirstOpen = true;
 
-  protected setMoverPromise: Promise<void>;
-  protected setMoverAnimationPromise: Promise<void>;
+  protected setMoverPromise: Promise<void> | null;
+  protected setMoverAnimationPromise: Promise<void> | null;
   private moverTransitionCancels = new WeakMap<HTMLElement, () => void>();
 
   protected lazyLoadQueue: LazyLoadQueueBase;
@@ -259,7 +259,7 @@ export default class AppMediaViewerBase<
 
   protected disposeSolid?: () => void;
 
-  protected videoPlayer: VideoPlayer;
+  protected videoPlayer: VideoPlayer | undefined;
   /** Hides the desktop ⋮ while none of its actions is offered: call once what their `verify` reads has changed */
   protected updateMoreMenu: () => void = noop;
   private slideMenu = createSlideMenu(() => ({id: this.tempId, target: this.target}));
@@ -277,19 +277,19 @@ export default class AppMediaViewerBase<
   protected isZooming: boolean;
   protected isGesturingNow: boolean;
   protected isZoomingNow: boolean;
-  protected draggingType: 'wheel' | 'touchmove' | 'mousemove';
-  protected initialContentRect: DOMRect;
+  protected draggingType: 'wheel' | 'touchmove' | 'mousemove' | undefined;
+  protected initialContentRect: DOMRect | undefined;
   protected mediaRefitSize?: MediaSize;
   protected live: boolean;
 
   protected ctrlKeyDown: boolean;
-  protected releaseSingleMedia: ReturnType<AppMediaPlaybackController['setSingleMedia']>;
+  protected releaseSingleMedia: ReturnType<AppMediaPlaybackController['setSingleMedia']> | undefined;
   protected navigationItem: NavigationItem;
 
   protected managers: AppManagers;
   protected swipeHandler: SwipeHandler;
   protected closing: boolean;
-  protected returnFocusTo: HTMLElement;
+  protected returnFocusTo: HTMLElement | undefined;
   protected focusTrap: ReturnType<typeof createViewerFocusTrap>;
 
   protected lastTransform: Transform = this.transform;
@@ -298,7 +298,7 @@ export default class AppMediaViewerBase<
   protected lastDragDelta: {x: number, y: number} = this.transform;
   protected lastGestureTime: number;
   protected clampZoomDebounced: ReturnType<typeof debounce<() => void>>;
-  protected ignoreNextClick: boolean;
+  protected ignoreNextClick: boolean | undefined;
 
   protected middlewareHelper: MiddlewareHelper;
 
@@ -679,7 +679,7 @@ export default class AppMediaViewerBase<
     this.isZoomingNow = true;
 
     const zoomMaxBounceValue = ZOOM_MAX_VALUE * 3;
-    const scale = zoomAdd !== undefined ? clamp(this.lastTransform.scale + zoomAdd, ZOOM_MIN_VALUE, zoomMaxBounceValue) : (zoom ?? clamp(this.lastTransform.scale * zoomFactor, ZOOM_MIN_VALUE, zoomMaxBounceValue));
+    const scale = zoomAdd !== undefined ? clamp(this.lastTransform.scale + zoomAdd, ZOOM_MIN_VALUE, zoomMaxBounceValue) : (zoom ?? clamp(this.lastTransform.scale * (zoomFactor ?? 1), ZOOM_MIN_VALUE, zoomMaxBounceValue));
     const scaleFactor = scale / this.lastTransform.scale;
     const offsetX = Math.abs(Math.min(this.lastTransform.x, 0));
     const offsetY = Math.abs(Math.min(this.lastTransform.y, 0));
@@ -745,7 +745,8 @@ export default class AppMediaViewerBase<
 
     const zoomIcon: Icon = !enable ? 'zoomin' : 'zoomout';
     replaceButtonIcon(this.buttons.zoomin, zoomIcon);
-    this.buttons.zoomin.setAttribute('aria-label', iconButtonLabel(zoomIcon));
+    const label = iconButtonLabel(zoomIcon);
+    if(label) this.buttons.zoomin.setAttribute('aria-label', label);
     this.zoomElements.container.classList.toggle('is-visible', this.isZooming = enable);
     if(Modes.a11y) {
       const {container} = this.zoomElements;
@@ -941,7 +942,7 @@ export default class AppMediaViewerBase<
       video.addEventListener('loadedmetadata', () => this.updateRotationStyle(), {once: true});
     }
     this.wholeDiv.style.setProperty('--media-rotation', `${this.rotation}deg`);
-    this.wholeDiv.style.setProperty('--media-ratio', String(video?.videoWidth / video?.videoHeight || 1));
+    this.wholeDiv.style.setProperty('--media-ratio', String(video ? (video.videoWidth / video.videoHeight || 1) : 1));
     this.wholeDiv.classList.toggle('is-quarter-turned', this.rotation % 180 !== 0);
   }
 
@@ -1011,7 +1012,7 @@ export default class AppMediaViewerBase<
     }
 
     if(this.closing) {
-      return this.setMoverAnimationPromise;
+      return this.setMoverAnimationPromise ?? Promise.resolve();
     }
 
     if(this.setMoverAnimationPromise) return Promise.reject();
@@ -1137,7 +1138,7 @@ export default class AppMediaViewerBase<
 
     const hasClickedSomething = classNames.some((s) => !!findUpClassName(target, s));
     if(!hasClickedSomething && this.live && !mediaSizes.isMobile && document.pictureInPictureEnabled) {
-      this.videoPlayer.requestPictureInPicture();
+      this.videoPlayer?.requestPictureInPicture();
       return;
     }
 
@@ -1198,7 +1199,7 @@ export default class AppMediaViewerBase<
     }
   };
 
-  private resolveSourceTarget(target: HTMLElement, closing: boolean): {
+  private resolveSourceTarget(target: HTMLElement | null | undefined, closing: boolean): {
     sourceElement: HTMLElement,
     sourceRect: DOMRectEditable,
     skipSourceClip?: boolean
@@ -1248,7 +1249,7 @@ export default class AppMediaViewerBase<
     });
   }
 
-  private createMoverSnapshot(target: HTMLElement, rect: DOMRectEditable): HTMLElement | undefined {
+  private createMoverSnapshot(target: HTMLElement | null | undefined, rect: DOMRectEditable): HTMLElement | undefined {
     if(!target) {
       return;
     }
@@ -1262,7 +1263,7 @@ export default class AppMediaViewerBase<
       processCanvas: this.live ? (context, canvas) => boxBlurCanvasRGB(context, 0, 0, canvas.width, canvas.height, 8, 2) : undefined
     });
 
-    let mediaElement: HTMLElement = cloneRenderedMediaSnapshot(snapshot, {
+    let mediaElement: HTMLElement | undefined = cloneRenderedMediaSnapshot(snapshot, {
       allowConnectedCanvas: target === this.content.media,
       allowPendingImage: true
     });
@@ -1293,7 +1294,7 @@ export default class AppMediaViewerBase<
     mover: HTMLElement,
     mediaElement: HTMLElement | undefined,
     waitFrames: boolean,
-    target?: HTMLElement,
+    target?: HTMLElement | null,
     rect?: DOMRectEditable
   ) {
     if(mediaElement instanceof HTMLImageElement) {
@@ -1343,13 +1344,13 @@ export default class AppMediaViewerBase<
     mover.classList.remove('is-fading-out');
   }
 
-  protected async setMoverToTarget(target: HTMLElement, closing = false, fromRight = 0) {
+  protected async setMoverToTarget(target: HTMLElement | null | undefined, closing = false, fromRight = 0) {
     this.dispatchEvent('setMoverBefore');
 
     // geometry reads before source-overlay style writes: hiding the floating labels first forced an extra flush on the cold open path
     const sourceTarget = target;
     const mover = this.content.mover;
-    const wrapper = mover.parentElement;
+    const wrapper = mover.parentElement!;
     const wasActive = fromRight !== 0;
     const animationLevel = liteMode.getAnimationLevel();
 
@@ -1394,7 +1395,7 @@ export default class AppMediaViewerBase<
           }
         }
 
-        let flightTarget: MediaFlightTarget;
+        let flightTarget: MediaFlightTarget | undefined;
         if(zoomedClose || rotatedClose) {
           // closing while zoomed/rotated: moversContainer cannot animate to a target matrix while the wrapper clips in viewport space,
           // so its visual state is transferred to the flight's progress=1 endpoint synchronously and moversContainer reset to identity
@@ -1669,7 +1670,7 @@ export default class AppMediaViewerBase<
 
     if(!liteMode.isAvailable('motion')) {
       this.cancelMoverTransition(mover);
-      mover.middlewareHelper.destroy();
+      mover.middlewareHelper?.destroy();
       (mover.parentElement || mover).remove();
       return;
     }
@@ -1690,7 +1691,7 @@ export default class AppMediaViewerBase<
     mover.style.transform = newTransform;
 
     void transitionPromise.then(() => {
-      mover.middlewareHelper.destroy();
+      mover.middlewareHelper?.destroy();
       (mover.parentElement || mover).remove();
     });
   }
@@ -1715,7 +1716,7 @@ export default class AppMediaViewerBase<
     if(el && !findUpClassName(target, 'document')) {
       if(findUpClassName(target, 'attachment')) {
         // two parentElements because element can be contained in aspecter
-        const preloader = target.parentElement.parentElement.querySelector('.preloader-container') as HTMLElement;
+        const preloader = target.parentElement?.parentElement?.querySelector('.preloader-container') as HTMLElement | null;
         if(preloader) {
           if(tagName === 'video') {
             if(preloader.classList.contains('manual')) {
@@ -1733,7 +1734,7 @@ export default class AppMediaViewerBase<
         renderImageFromUrl(el, url);
       }
 
-      if(el.classList.contains('thumbnail') && el.parentElement.classList.contains('media-container-aspecter')) {
+      if(el.classList.contains('thumbnail') && el.parentElement?.classList.contains('media-container-aspecter')) {
         el.classList.remove('thumbnail');
       }
     }
@@ -1778,7 +1779,7 @@ export default class AppMediaViewerBase<
 
     if(oldAvatar) {
       oldAvatar.node.remove();
-      oldAvatarMiddlewareHelper.destroy();
+      oldAvatarMiddlewareHelper?.destroy();
     }
 
     void Promise.resolve(newAvatar.readyThumbPromise).catch(() => {});
@@ -1925,7 +1926,7 @@ export default class AppMediaViewerBase<
       const snappedHeight = snapQualityHeight(entry.h);
 
       return ({
-        regularText: ButtonMenuItemWithAuxiliaryText(`Hls.SaveIn${snappedHeight}`, formatBytes(doc.size, 1)) as HTMLElement,
+        regularText: ButtonMenuItemWithAuxiliaryText(`Hls.SaveIn${snappedHeight}`, formatBytes(doc.size ?? 0, 1)) as HTMLElement,
         onClick: (e) => {
           this.onDownloadClick(e, entry.id);
         }
@@ -1975,7 +1976,7 @@ export default class AppMediaViewerBase<
     timestamp: number,
     fromId: PeerId | string,
     fromRight: number,
-    target?: HTMLElement,
+    target?: HTMLElement | null,
     reverse?: boolean,
     prevTargets?: TargetType[],
     nextTargets?: TargetType[],
@@ -2017,9 +2018,9 @@ export default class AppMediaViewerBase<
 
     const container = this.content.media;
     const useContainerAsTarget = !target || target === container;
-    if(useContainerAsTarget) target = container;
+    const resolvedTarget: HTMLElement = useContainerAsTarget ? container : target;
 
-    this.target = {element: target} as any;
+    this.target = {element: resolvedTarget} as any;
     const tempId = ++this.tempId;
     if(contextMenuController.isOpened()) contextMenuController.close();
 
@@ -2088,7 +2089,7 @@ export default class AppMediaViewerBase<
     const mover = this.content.mover;
 
     const mediaBoxSize = this.mediaBoxSize;
-    const mediaSize: MediaSize = isLiveStream ? new MediaSize(1080, 608) : undefined;
+    const mediaSize: MediaSize | undefined = isLiveStream ? new MediaSize(1080, 608) : undefined;
     const documentSize = isDocument ? getMediaViewerDocumentSize(media as MyDocument) : undefined;
     const documentPhotoSize = documentSize ? choosePhotoSize(
       media as MyDocument,
@@ -2147,7 +2148,7 @@ export default class AppMediaViewerBase<
 
       // a video's full context is the video file, no picture: an <img> of it is broken, its own thumbnails stand in
       const isPicture = !isVideo || cacheContext.type !== THUMB_TYPE_FULL;
-      let img: HTMLImageElement | HTMLCanvasElement;
+      let img: HTMLImageElement | HTMLCanvasElement | undefined;
       if(cacheContext.downloaded && isPicture) {
         img = new Image();
         // await decode: setMoverToTarget's drawImage of a not-yet-decoded image yields a blank canvas
@@ -2203,7 +2204,7 @@ export default class AppMediaViewerBase<
 
     let setMoverPromise: Promise<void>;
     if(isVideo || isLiveStream) {
-      const middleware = mover.middlewareHelper.get();
+      const middleware = mover.middlewareHelper!.get();
       // потому что для safari нужно создать элемент из event'а
       const useController = message && (media as MyDocument).type !== 'gif';
       const video = createVideo({pip: useController || isLiveStream, middleware});
@@ -2218,7 +2219,7 @@ export default class AppMediaViewerBase<
         }
       });
 
-      const set = () => this.setMoverToTarget(target, false, fromRight).then(({onAnimationEnd}) => {
+      const set = () => this.setMoverToTarget(resolvedTarget, false, fromRight).then(({onAnimationEnd}) => {
         if(this.closing) return;
         onMoverSet?.();
 
@@ -2232,7 +2233,7 @@ export default class AppMediaViewerBase<
           video.muted = true;
           video.autoplay = true;
           video.loop = true;
-        } else if(media.duration < 60) {
+        } else if(media.duration !== undefined && media.duration < 60) {
           video.loop = true;
         }
 
@@ -2340,7 +2341,7 @@ export default class AppMediaViewerBase<
           });
           // Turned while the video was still coming: the ratio could not be read then.
           if(this.rotation) this.updateRotationStyle();
-          this.videoPlayer?.loadQualityLevels();
+          player.loadQualityLevels();
 
           this.wholeDiv.classList.add('has-video', 'has-video-controls');
 
@@ -2350,18 +2351,18 @@ export default class AppMediaViewerBase<
 
           this.addEventListener('setMoverBefore', () => {
             this.wholeDiv.classList.remove('has-video', 'has-video-controls');
-            this.videoPlayer.cleanup();
+            this.videoPlayer?.cleanup();
             this.videoPlayer = undefined;
           }, {once: true});
 
           if(this.isZooming || this.isRotated()) {
-            this.videoPlayer.lockControls(false);
+            player.lockControls(false);
           } else if(isLiveStream) {
             // locked hidden during the open animation: else the controls render inside the still-animating aspecter and jump to the viewport bottom when it resets
-            this.videoPlayer.lockControls(false);
+            player.lockControls(false);
           }
 
-          setupPlayer?.(this.videoPlayer, readyPromise);
+          setupPlayer?.(player, readyPromise);
         };
 
         if(supportsStreaming || isLiveStream) {
@@ -2377,7 +2378,7 @@ export default class AppMediaViewerBase<
             !noCanPlay && attachCanPlay();
             preloader?.attach(mover, true);
 
-            video.parentElement.classList.add('is-buffering');
+            video.parentElement?.classList.add('is-buffering');
           };
 
           onAnimationEnd.then(() => {
@@ -2397,7 +2398,7 @@ export default class AppMediaViewerBase<
               buffering = false;
               onCanPlay?.();
               preloader?.detach();
-              video.parentElement.classList.remove('is-buffering');
+              video.parentElement?.classList.remove('is-buffering');
 
               if(!this.isZooming) {
                 onAnimationEnd.then(() => {
@@ -2423,12 +2424,13 @@ export default class AppMediaViewerBase<
           if(this.tempId !== tempId) return;
           isHlsStream = this.hasQualityOptions;
 
-          const promise: Promise<any> = supportsStreaming || isLiveStream ? Promise.resolve() : appDownloadManager.downloadMediaURL({media});
+          const downloadPromise = supportsStreaming || isLiveStream ? undefined : appDownloadManager.downloadMediaURL({media});
+          const promise: Promise<any> = downloadPromise ?? Promise.resolve();
 
-          if(!supportsStreaming) {
+          if(!supportsStreaming && downloadPromise) {
             onAnimationEnd.then(async() => {
               if(!(await getCacheContext()).url) {
-                preloader?.attach(mover, true, promise);
+                preloader?.attach(mover, true, downloadPromise);
               }
             });
           }
@@ -2443,7 +2445,7 @@ export default class AppMediaViewerBase<
             }
 
             const url = (await getCacheContext()).url;
-            mover.middlewareHelper.get().onClean(pinObjectURL(url));
+            mover.middlewareHelper!.get().onClean(pinObjectURL(url));
 
             const onError = (e: ErrorEvent) => {
               if(shouldIgnoreVideoError(e) || isLiveStream) {
@@ -2486,7 +2488,7 @@ export default class AppMediaViewerBase<
               }, {once: true});
             }
 
-            this.updateMediaSource(target, url, 'video');
+            this.updateMediaSource(resolvedTarget, url, 'video');
 
             if(isLiveStream) {
               createPlayer();
@@ -2503,7 +2505,7 @@ export default class AppMediaViewerBase<
 
       setMoverPromise = thumbPromise.then(set);
     } else {
-      const set = () => this.setMoverToTarget(target, false, fromRight).then(({onAnimationEnd}) => {
+      const set = () => this.setMoverToTarget(resolvedTarget, false, fromRight).then(({onAnimationEnd}) => {
         if(this.closing) return;
         // a picture whose URL is gone by the time it loads (revoked, or its cache entry evicted) draws nothing and must not replace what is shown:
         // asked once more with that entry dropped, so the worker makes a new URL
@@ -2546,10 +2548,10 @@ export default class AppMediaViewerBase<
         const load = async() => {
           const cancellablePromise = isDocument ? appDownloadManager.downloadMediaURL({media}) : appDownloadManager.downloadMediaURL({media, thumb: size});
 
-          const photoSizes = !isDocument && media.sizes.slice().filter((size) => (size as PhotoSize.photoSize).w) as PhotoSize.photoSize[];
-          photoSizes && photoSizes.sort((a, b) => b.size - a.size);
+          const photoSizes = !isDocument ? media.sizes.slice().filter((size) => (size as PhotoSize.photoSize).w) as PhotoSize.photoSize[] : undefined;
+          photoSizes?.sort((a, b) => b.size - a.size);
           const fullPhotoSize = photoSizes?.[0];
-          const cancellableFullPromise = !isDocument && fullPhotoSize !== size && appDownloadManager.downloadMediaURL({media, thumb: fullPhotoSize});
+          const cancellableFullPromise = !isDocument && fullPhotoSize !== size ? appDownloadManager.downloadMediaURL({media, thumb: fullPhotoSize}) : undefined;
 
           onAnimationEnd.then(async() => {
             if(!cancellablePromise.isFulfilled && !cancellablePromise.isRejected && this.tempId === tempId && !(await getCacheContext()).url) {
@@ -2565,12 +2567,12 @@ export default class AppMediaViewerBase<
             }
 
             const url = (await getCacheContext()).url;
-            const haveImage = mover.querySelector(':scope > canvas, :scope > img') as HTMLElement;
-            if((haveImage as HTMLImageElement)?.src !== url)  {
+            const haveImage = mover.querySelector(':scope > canvas, :scope > img') as HTMLElement | null;
+            if((haveImage as HTMLImageElement | null)?.src !== url)  {
               const image = new Image();
               image.alt = '';
               image.classList.add('thumbnail');
-              const fullImage = cancellableFullPromise && new Image();
+              const fullImage = cancellableFullPromise ? new Image() : undefined;
               if(fullImage) fullImage.alt = '';
               const swapShownImage = (next: HTMLImageElement, current?: HTMLElement | null) => {
                 if(current?.isConnected) current.replaceWith(next);
@@ -2584,23 +2586,25 @@ export default class AppMediaViewerBase<
 
                 onAnimationEnd.then(() => {
                   if(this.tempId === tempId) {
-                    this.updateMediaSource(target, url, 'img');
+                    this.updateMediaSource(resolvedTarget, url, 'img');
                   }
                 });
 
                 swapShownImage(image, haveImage);
               });
 
-              cancellableFullPromise && cancellableFullPromise.then((url) => {
-                if(this.tempId !== tempId) {
-                  return;
-                }
+              if(cancellableFullPromise && fullImage) {
+                cancellableFullPromise.then((url) => {
+                  if(this.tempId !== tempId) {
+                    return;
+                  }
 
-                fullImage.classList.add('thumbnail');
-                renderPicture(fullImage, url, fullPhotoSize, () => {
-                  swapShownImage(fullImage, image.isConnected ? image : haveImage);
-                });
-              }, noop);
+                  fullImage.classList.add('thumbnail');
+                  renderPicture(fullImage, url, fullPhotoSize, () => {
+                    swapShownImage(fullImage, image.isConnected ? image : haveImage);
+                  });
+                }, noop);
+              }
             }
           }).catch((err) => {
             onAnimationEnd.then(() => {

@@ -49,24 +49,26 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
   };
   props.controlsRef(controls);
 
-  let speedTipRef: HTMLDivElement;
+  let speedTipRef!: HTMLDivElement;
 
   const listenerSetter = new ListenerSetter();
 
   onMount(() => {
-    let initialMousePosition: [number, number];
+    let initialMousePosition: [number, number] | undefined;
     let showTimeout = 0;
     let initialSpeed = 1;
     let additionalSpeed = 0;
 
     function show() {
+      const pos = initialMousePosition;
+      if(!pos) return;
       const rect = props.video.getBoundingClientRect();
 
       batch(() => {
         setShowSpeed(true);
         setMouseCoords([
-          initialMousePosition[0] - rect.left,
-          initialMousePosition[1] - rect.top
+          pos[0] - rect.left,
+          pos[1] - rect.top
         ]);
       });
 

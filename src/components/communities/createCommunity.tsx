@@ -36,7 +36,7 @@ export default function CreateCommunity() {
   const [hasAvatarPreview, setHasAvatarPreview] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const modeRadioName = createUniqueId();
-  let uploadAvatar: AvatarEditPayload;
+  let uploadAvatar: AvatarEditPayload | undefined;
   let createdCommunityId: ChatId;
   let savedState: SavedCommunityCreateState<CommunityChatVisibility>;
 

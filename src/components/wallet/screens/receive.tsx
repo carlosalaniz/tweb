@@ -79,25 +79,26 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
   const [announcement, setAnnouncement] = createSignal('');
   const groups = createMemo(() => groupAddress(address() || '', 1));
 
-  let root: HTMLDivElement, ringCanvas: HTMLCanvasElement, flip: HTMLDivElement, qrBlock: HTMLDivElement,
-    qrCanvas: HTMLCanvasElement, gemCanvas: HTMLCanvasElement, gemHit: HTMLDivElement;
+  let root!: HTMLDivElement, ringCanvas!: HTMLCanvasElement, flip!: HTMLDivElement, qrBlock!: HTMLDivElement,
+    qrCanvas!: HTMLCanvasElement, gemCanvas!: HTMLCanvasElement, gemHit!: HTMLDivElement;
   const faces: {[face in Face]?: HTMLDivElement} = {}, shades: {[face in Face]?: HTMLDivElement} = {};
-  let ring: WalletAddressRing, gem: WalletQrGem;
-  let flipAnimations: Animation[] = [], flipTimeout: number;
+  let ring: WalletAddressRing | undefined, gem: WalletQrGem | undefined;
+  let flipAnimations: Animation[] = [], flipTimeout: number | undefined;
 
   let codeSettled: () => void;
   wallet.router.holdEntrance(new Promise<void>((resolve) => codeSettled = resolve));
 
   let code: {address: string, matrix: WalletQrMatrix, layout: WalletQrLayout, canvas: HTMLCanvasElement};
-  let revealedAddress: string;
+  let revealedAddress: string | undefined;
   let revealPending = false;
-  let reveal: {start: number, runner?: WalletQrReveal};
+  let reveal: {start: number, runner?: WalletQrReveal} | undefined;
   let buildId = 0;
 
   const isFaceShown = (value: Face) => face() === value || leaving() === value;
 
   const drawCode = () => {
     const ctx = qrCanvas.getContext('2d');
+    if(!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, qrCanvas.width, qrCanvas.height);
     ctx.drawImage(code.canvas, 0, 0);
@@ -257,6 +258,8 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     const from = face();
     if(from === to || leaving()) return;
     const outgoing = faces[from], incoming = faces[to];
+    const outgoingShade = shades[from], incomingShade = shades[to];
+    if(!outgoing || !incoming || !outgoingShade || !incomingShade) return;
     const hadFocus = Modes.a11y && outgoing.contains(outgoing.ownerDocument.activeElement);
     const done = () => {
       flipAnimations.forEach((animation) => animation.cancel());
@@ -284,8 +287,8 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
         outgoing.animate([{transform: 'rotateY(0deg)'}, {transform: `rotateY(${half}deg)`}], options),
         incoming.animate([{transform: `rotateY(${-half}deg)`}, {transform: 'rotateY(0deg)'}], options),
         flip.animate(arc((value) => ({transform: `scale(${1 - 0.1 * value})`})), options),
-        shades[from].animate(arc((value) => ({opacity: 0.55 * value})), options),
-        shades[to].animate(arc((value) => ({opacity: 0.55 * value})), options)
+        outgoingShade.animate(arc((value) => ({opacity: 0.55 * value})), options),
+        incomingShade.animate(arc((value) => ({opacity: 0.55 * value})), options)
       ];
     } else {
       const options: KeyframeAnimationOptions = {duration: FADE_DURATION, easing: 'ease-in-out', fill: 'both'};

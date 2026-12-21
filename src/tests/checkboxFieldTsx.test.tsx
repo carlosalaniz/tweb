@@ -4,8 +4,8 @@ import {render} from 'solid-js/web';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const checkboxState = vi.hoisted(() => ({
-  input: undefined as HTMLInputElement,
-  options: undefined as {checked?: boolean, stateKey?: string}
+  input: undefined as HTMLInputElement | undefined,
+  options: undefined as {checked?: boolean, stateKey?: string} | undefined
 }));
 
 vi.mock('@components/checkboxField', () => ({
@@ -49,8 +49,8 @@ describe('CheckboxFieldTsx', () => {
       <CheckboxFieldTsx signal={[checked, setChecked]} />
     ), container);
 
-    checkboxState.input.checked = true;
-    expect(() => checkboxState.input.dispatchEvent(new Event('change'))).not.toThrow();
+    checkboxState.input!.checked = true;
+    expect(() => checkboxState.input!.dispatchEvent(new Event('change'))).not.toThrow();
     expect(checked()).toBe(true);
 
     dispose();
@@ -86,10 +86,10 @@ describe('CheckboxFieldTsx', () => {
       <CheckboxFieldTsx disabled={disabled()} />
     ), container);
 
-    expect(checkboxState.input.disabled).toBe(true);
+    expect(checkboxState.input!.disabled).toBe(true);
 
     setDisabled(false);
-    expect(checkboxState.input.disabled).toBe(false);
+    expect(checkboxState.input!.disabled).toBe(false);
 
     dispose();
   });

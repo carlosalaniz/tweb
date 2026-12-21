@@ -34,7 +34,7 @@ const mocks = vi.hoisted(() => ({
     onClick: mocks.pageButtonClick
   })),
   documentProps: vi.fn((_props: any) => {}),
-  customEmojiRendererAdds: vi.fn((_textColor: string, _docIds: string[]) => {}),
+  customEmojiRendererAdds: vi.fn((_textColor: string | undefined, _docIds: string[]) => {}),
   wrapMediaSpoiler: vi.fn(async(_options: any) => {
     const element = document.createElement('div');
     element.className = 'media-spoiler-container';
@@ -361,7 +361,7 @@ describe('Instant View lists', () => {
       />
     ), container);
 
-    const list = container.querySelector('ol');
+    const list = container.querySelector('ol')!;
     const items = Array.from(list.querySelectorAll('li'));
     const numberSelector = `.${instantViewStyles.ListItemNumber}`;
     expect(list.reversed).toBe(true);
@@ -501,7 +501,7 @@ describe('Instant View rich rendering', () => {
       />
     ), container);
 
-    const reference = container.querySelector('.tg-reference');
+    const reference = container.querySelector('.tg-reference')!;
     expect(reference.id).not.toBe('fn-note');
     expect(reference.id.endsWith('fn-note')).toBe(true);
     expect(document.getElementById('fn-note')).toBeNull();
@@ -549,7 +549,7 @@ describe('Instant View rich rendering', () => {
     ), container);
 
     const button = container.querySelector(`.${instantViewStyles.DetailsSummary}`) as HTMLButtonElement;
-    const content = document.getElementById(button.getAttribute('aria-controls')) as HTMLDivElement;
+    const content = document.getElementById(button.getAttribute('aria-controls')!) as HTMLDivElement;
     expect(button.tagName).toBe('BUTTON');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(content.getAttribute('role')).toBe('region');
@@ -592,7 +592,7 @@ describe('Instant View rich rendering', () => {
     ), container);
 
     const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>(`.${instantViewStyles.DetailsSummary}`));
-    const contents = buttons.map((button) => document.getElementById(button.getAttribute('aria-controls')));
+    const contents = buttons.map((button) => document.getElementById(button.getAttribute('aria-controls')!)!);
     expect(expandTextMatchDetails(container, {type: 'quote', text: 'Quoted words'})).toBe(true);
     expect(buttons.map((button) => button.getAttribute('aria-expanded'))).toEqual(['true', 'true', 'false']);
     expect(contents.map((content) => content.classList.contains(instantViewStyles.DetailsContentOpen))).toEqual([true, true, false]);
@@ -622,7 +622,7 @@ describe('Instant View rich rendering', () => {
     dispose = mountBlocks(container, [blockquoteBlocks([paragraph(text('All of it'))], {collapsed: true})], options);
     await Promise.resolve();
 
-    const quote = container.querySelector('blockquote');
+    const quote = container.querySelector('blockquote')!;
     expect(quote.classList.contains('quote-like-collapsable')).toBe(false);
     expect(quote.querySelector('.quote-like-collapse')).toBeNull();
   });
@@ -675,7 +675,7 @@ describe('Instant View rich rendering', () => {
 
   test('plays an audio of a rich message from that message, in a slot of its own', () => {
     const audio = {_: 'document', id: 7, type: 'audio', attributes: []} as any;
-    const file = {_: 'document', id: 8, type: undefined as string, attributes: []} as any;
+    const file = {_: 'document', id: 8, type: undefined as string | undefined, attributes: []} as any;
     const otherAudio = {_: 'document', id: 9, type: 'audio', attributes: []} as any;
     const caption = (): PageCaption => ({_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}});
     const blocks: Page.page['blocks'] = [
@@ -870,7 +870,7 @@ describe('Instant View buttons (layer 229)', () => {
       ]
     }]);
 
-    const row = container.querySelector(`.${instantViewStyles.PageButtonRow}`);
+    const row = container.querySelector(`.${instantViewStyles.PageButtonRow}`)!;
     expect(row.classList.contains(instantViewStyles.PageButtonRowCenter)).toBe(true);
     const [site, soon, press] = Array.from(row.children) as HTMLElement[];
     expect(site.tagName).toBe('A');
@@ -892,7 +892,7 @@ describe('Instant View buttons (layer 229)', () => {
       ]
     }]);
 
-    const [empty, blank, site] = Array.from(container.querySelector(`.${instantViewStyles.PageButtonRow}`).children);
+    const [empty, blank, site] = Array.from(container.querySelector(`.${instantViewStyles.PageButtonRow}`)!.children);
     expect(empty.classList.contains(instantViewStyles.PageButtonEmpty)).toBe(true);
     expect(blank.classList.contains(instantViewStyles.PageButtonEmpty)).toBe(true);
     expect(site.classList.contains(instantViewStyles.PageButtonEmpty)).toBe(false);
@@ -916,7 +916,7 @@ describe('Instant View buttons (layer 229)', () => {
 
     expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('primary-text-color', ['5']);
     expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('white', ['7']);
-    const button = container.querySelector<HTMLElement>('[data-rich-button]');
+    const button = container.querySelector<HTMLElement>('[data-rich-button]')!;
     expect(button.querySelector(':scope > div:not(.c-ripple)')).not.toBeNull();
   });
 
@@ -979,12 +979,12 @@ describe('Instant View buttons (layer 229)', () => {
       />
     ), container);
 
-    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`);
+    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`)!;
     expect(button.disabled).toBe(true);
 
     setDisplayed(row(callback(1)));
-    await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`).disabled).toBe(false));
-    expect(container.querySelector(`.${instantViewStyles.PageButton}`).classList.contains(instantViewStyles.PageButtonDisabled)).toBe(false);
+    await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`)!.disabled).toBe(false));
+    expect(container.querySelector(`.${instantViewStyles.PageButton}`)!.classList.contains(instantViewStyles.PageButtonDisabled)).toBe(false);
   });
 
   test('a label of nothing but custom emoji is no text either', () => {
@@ -1006,10 +1006,10 @@ describe('Instant View buttons (layer 229)', () => {
       text: {_: 'textConcat', texts: [text('Press '), copy, text(' please')]}
     }]);
 
-    const button = container.querySelector<HTMLElement>('[data-rich-button]');
+    const button = container.querySelector<HTMLElement>('[data-rich-button]')!;
     expect(button.textContent).toBe('Copy');
     expect(button.classList.contains(instantViewStyles.PageButtonInline)).toBe(true);
-    expect(button.parentElement.textContent).toBe('Press Copy please');
+    expect(button.parentElement!.textContent).toBe('Press Copy please');
 
     simulateClickEvent(button);
     await flush();
@@ -1027,8 +1027,8 @@ describe('Instant View buttons (layer 229)', () => {
       text: {_: 'textButton', text: text('Site'), type: {_: 'inlineButtonTypeUrl', url: 'https://telegram.org'}}
     }]);
 
-    const button = container.querySelector<HTMLElement>('[data-rich-button]');
-    const link = button.querySelector('a');
+    const button = container.querySelector<HTMLElement>('[data-rich-button]')!;
+    const link = button.querySelector('a')!;
     link.removeAttribute('onclick');
     const opened = vi.fn((e: Event) => e.preventDefault());
     link.addEventListener('click', opened);
@@ -1057,7 +1057,7 @@ describe('Instant View buttons (layer 229)', () => {
     const buttons = Array.from(container.querySelectorAll<HTMLElement>(`.${instantViewStyles.PageButtonRow} > *`));
     expect(buttons).toHaveLength(3);
     for(const button of buttons) {
-      const label = button.querySelector(`.${instantViewStyles.PageButtonLabel}`);
+      const label = button.querySelector(`.${instantViewStyles.PageButtonLabel}`)!;
       expect(label.textContent).toBe(address);
       expect(label.querySelector('a, [data-rich-button]')).toBeNull();
     }
@@ -1073,7 +1073,7 @@ describe('Instant View buttons (layer 229)', () => {
       buttons: [{_: 'pageButton', text: text('Press'), type: callback(1)}]
     }], context);
 
-    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`);
+    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`)!;
     expect(button.disabled).toBe(false);
     button.click();
     await flush();
@@ -1085,9 +1085,9 @@ describe('Instant View buttons (layer 229)', () => {
     renderBlocks([blockquoteBlocks([paragraph(text('quote'))], {collapsed: true})], inMessage());
     await flush();
 
-    const quote = container.querySelector('blockquote');
+    const quote = container.querySelector('blockquote')!;
     quote.classList.add('is-expanded');
-    quote.querySelector(`.${instantViewStyles.Paragraph}`).dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    quote.querySelector(`.${instantViewStyles.Paragraph}`)!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     expect(quote.classList.contains('is-expanded')).toBe(true);
   });
 
@@ -1134,7 +1134,7 @@ describe('Instant View buttons (layer 229)', () => {
     expect(mocks.pageButtonClick).toHaveBeenCalledTimes(1);
 
     // * a press that ends a selection of its text only selects
-    const selection = document.getSelection();
+    const selection = document.getSelection()!;
     selection.selectAllChildren(press);
     click(press);
     await flush();
@@ -1293,7 +1293,7 @@ describe('RichMessageBubble partial hydration', () => {
     await Promise.resolve();
     expect(mocks.getRichMessage).not.toHaveBeenCalled();
 
-    more.click();
+    more!.click();
     await vi.waitFor(() => expect(container.textContent).toContain('Full message'));
     expect(container.textContent).not.toContain('Preview');
     expect(container.querySelector(`.${instantViewStyles.RichMessageMore}`)).toBeNull();
@@ -1327,10 +1327,10 @@ describe('RichMessageBubble partial hydration', () => {
       />
     ), container);
 
-    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`);
+    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`)!;
     more.focus();
     more.click();
-    await vi.waitFor(() => expect(document.activeElement.textContent).toBe('Full message'));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Full message'));
     Modes.a11y = a11y;
   });
 
@@ -1360,7 +1360,7 @@ describe('RichMessageBubble partial hydration', () => {
       />
     ), container);
 
-    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    container.querySelector('a.anchor-url')!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     expect(mocks.getRichMessage).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(scrollToElement).toHaveBeenCalledOnce());
     expect(container.textContent).toContain('The end');
@@ -1391,7 +1391,7 @@ describe('RichMessageBubble partial hydration', () => {
       />
     ), container);
 
-    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    container.querySelector('a.anchor-url')!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     await vi.waitFor(() => expect(mocks.showTooltip).toHaveBeenCalledOnce());
     expect(mocks.showTooltip.mock.calls[0][0].textElement.textContent).toBe('Footnote definition');
     expect(mocks.showTooltip.mock.calls[0][0].element.isConnected).toBe(true);

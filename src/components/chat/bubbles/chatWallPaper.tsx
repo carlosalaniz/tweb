@@ -37,14 +37,14 @@ export function ChatWallPaperBubble(props: {
 
   const baseTheme = useBaseTheme();
 
-  type Thumbnail = ReturnType<typeof themeController.AppBackgroundTab.addWallPaper>;
+  type Thumbnail = NonNullable<ReturnType<typeof themeController.AppBackgroundTab.addWallPaper>>;
   const drop = (thumbnail: Thumbnail) => {
     thumbnail.dispose();
     thumbnail.container.remove();
   };
 
   let thumb!: HTMLDivElement;
-  let shown: Thumbnail;
+  let shown: Thumbnail | undefined;
   createEffect(on(baseTheme, (base) => {
     // * reached through the theme controller, which keeps the chat clear of the settings tab's imports
     const next = themeController.AppBackgroundTab.addWallPaper(props.wallPaper, undefined, base, {width: THUMB_SIZE, height: THUMB_SIZE});

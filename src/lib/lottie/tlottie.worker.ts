@@ -44,19 +44,19 @@ export class TLottieItem {
 
   public port: MessageEventSource;
   public offscreen: boolean;
-  public canvases: OffscreenCanvas[];
-  public contexts: OffscreenCanvasRenderingContext2D[];
-  private cacheName: string;
-  private cacheEntry: WorkerFramesCacheEntry;
+  public canvases?: OffscreenCanvas[];
+  public contexts?: OffscreenCanvasRenderingContext2D[];
+  private cacheName?: string;
+  private cacheEntry?: WorkerFramesCacheEntry;
   private cachingDelta: number;
-  private color: string;
-  private compositorDelivery: boolean;
-  private stagedFrame: ImageBitmap;
+  private color?: string;
+  private compositorDelivery?: boolean;
+  private stagedFrame?: ImageBitmap;
   private stagedFrameNo: number;
   private stagedFrameInCache: boolean;
 
-  private freeRun: {
-    timeout: ReturnType<typeof setTimeout>,
+  private freeRun?: {
+    timeout?: ReturnType<typeof setTimeout>,
     frThen: number,
     curFrame: number,
     frInterval: number,
@@ -86,7 +86,7 @@ export class TLottieItem {
     this.cachingDelta = offscreen.cachingDelta;
     this.color = offscreen.color;
     this.compositorDelivery = offscreen.compositorDelivery;
-    this.contexts = offscreen.canvases.map((canvas) => canvas.getContext('2d'));
+    this.contexts = offscreen.canvases.map((canvas) => canvas.getContext('2d')!);
 
     if(this.cacheName) {
       let entry = framesCacheByName.get(this.cacheName);
@@ -220,8 +220,8 @@ export class TLottieItem {
   // a cached bitmap must NEVER be transferred (it would detach for every other item sharing the cache): ship a copy; an uncached staged one transfers directly
   private async deliver(frameNo: number): Promise<RenderOffscreenResult> {
     const staged = this.stagedFrame;
-    const port = staged && compositorPorts.get(this.port);
-    if(!port) {
+    const port = staged ? compositorPorts.get(this.port) : undefined;
+    if(!staged || !port) {
       return {frameNo};
     }
 
@@ -249,11 +249,15 @@ export class TLottieItem {
   }
 
   private paintStaged(context: OffscreenCanvasRenderingContext2D) {
-    paintFrameTinted(context, this.stagedFrame, this.color);
+    if(!this.stagedFrame) {
+      return;
+    }
+
+    paintFrameTinted(context, this.stagedFrame, this.color || '');
   }
 
   public presentFrame() {
-    if(!this.stagedFrame) {
+    if(!this.stagedFrame || !this.contexts) {
       return;
     }
 
@@ -264,17 +268,17 @@ export class TLottieItem {
   }
 
   public resizeCanvases(width: number, height: number) {
-    this.canvases.forEach((canvas) => {
+    this.canvases?.forEach((canvas) => {
       canvas.width = width;
       canvas.height = height;
     });
   }
 
-  public setColor(color: string, reTint: boolean) {
+  public setColor(color: string | undefined, reTint: boolean) {
     this.color = color;
 
     if(reTint && color) {
-      this.contexts.forEach((context) => {
+      this.contexts?.forEach((context) => {
         applyColorOnContext(context, color, 0, 0, context.canvas.width, context.canvas.height);
       });
     }
@@ -288,7 +292,7 @@ export class TLottieItem {
     }
 
     const canvas = new OffscreenCanvas(this.width, this.height);
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d')!;
     this.paintStaged(context);
 
     const frame = canvas.transferToImageBitmap();
@@ -458,7 +462,7 @@ export class TLottieItem {
         entry.refs.delete(this.reqId);
         if(!entry.refs.size) {
           clearFrames(entry);
-          framesCacheByName.delete(this.cacheName);
+          if(this.cacheName) framesCacheByName.delete(this.cacheName);
         }
 
         this.cacheEntry = undefined;
@@ -486,7 +490,7 @@ const destroyItem = (reqId: number | string) => {
   delete items[reqId];
 };
 
-const withItem = <T>(reqId: number, callback: (item: TLottieItem) => T): T => {
+const withItem = <T>(reqId: number, callback: (item: TLottieItem) => T): T | undefined => {
   const item = items[reqId];
   if(item) return callback(item);
 };
@@ -543,10 +547,10 @@ lottieMessagePort.addMultipleEventsListeners({
     return (item.offscreen ? item.renderOffscreen(frameNo) : item.render(frameNo, clamped)) as any;
   },
 
-  presentFrame: async({reqId, frameNo}) => withItem(reqId, async(item) => {
-    item.presentFrame();
+  presentFrame: async({reqId, frameNo}) => {
+    withItem(reqId, (item) => item.presentFrame());
     return {frameNo};
-  }),
+  },
 
   resizeCanvases: ({reqId, width, height}) => withItem(reqId, (item) => item.resizeCanvases(width, height)),
 

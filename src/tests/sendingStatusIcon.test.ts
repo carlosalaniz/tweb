@@ -2,7 +2,7 @@
 import SendingStatusIcon, {getSendingStatusIconDrawing, getSendingStatusIconState, setSendingStatusIconState} from '@components/sendingStatusIcon';
 import {getIconContent} from '@components/icon';
 
-const numbers = (d: string) => d.match(/-?(\d+\.?\d*|\.\d+)/g).map(Number);
+const numbers = (d: string) => (d.match(/-?(\d+\.?\d*|\.\d+)/g) ?? []).map(Number);
 
 function expectPath(d: string, expected: number[]) {
   const got = numbers(d);
@@ -13,23 +13,23 @@ function expectPath(d: string, expected: number[]) {
 describe('SendingStatusIcon', () => {
   test('still states draw the glyphs point for point', () => {
     const sending = getSendingStatusIconDrawing('sending');
-    expect(sending.clock.ring).toEqual({cx: 10, cy: 7, r: 6});
-    expectPath(sending.clock.minute, [10, 7, 3.5]);
-    expectPath(sending.clock.hour, [10, 7, 12, 9]);
+    expect(sending.clock!.ring).toEqual({cx: 10, cy: 7, r: 6});
+    expectPath(sending.clock!.minute, [10, 7, 3.5]);
+    expectPath(sending.clock!.hour, [10, 7, 12, 9]);
     expect(sending.first ?? sending.second ?? sending.disk).toBeUndefined();
 
     const sent = getSendingStatusIconDrawing('sent');
     expect(sent.clock ?? sent.second ?? sent.disk).toBeUndefined();
-    expectPath(sent.first, [5, 8, 8, 11, 15, 3]);
+    expectPath(sent.first!, [5, 8, 8, 11, 15, 3]);
 
     const read = getSendingStatusIconDrawing('read');
     expect(read.clock ?? read.disk).toBeUndefined();
-    expectPath(read.first, [2, 8, 5, 11, 12, 3]);
-    expectPath(read.second, [9, 10, 10, 11, 17, 3]);
+    expectPath(read.first!, [2, 8, 5, 11, 12, 3]);
+    expectPath(read.second!, [9, 10, 10, 11, 17, 3]);
 
     const error = getSendingStatusIconDrawing('error');
     expect(error.clock ?? error.first ?? error.second).toBeUndefined();
-    expectPath(error.disk, [
+    expectPath(error.disk!, [
       3.4, 7, 6.6, 6.6, 0, 1, 0, 13.2, 0, 6.6, 6.6, 0, 1, 0, -13.2, 0,
       9.35, 3.5, .65, .65, 0, 0, 1, 1.3, 0, 7.5, .65, .65, 0, 0, 1, -1.3, 0,
       9.25, 10, .75, .75, 0, 1, 0, 1.5, 0, .75, .75, 0, 1, 0, -1.5, 0

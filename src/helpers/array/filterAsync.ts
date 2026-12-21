@@ -6,5 +6,5 @@ export default async function filterAsync<T>(arr: T[], callback: (item: T, idx: 
     }
   });
 
-  return (await Promise.all(promises)).filter(Boolean);
+  return (await Promise.all(promises)).filter((item): item is Awaited<T> => Boolean(item));
 }

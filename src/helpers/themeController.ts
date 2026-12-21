@@ -112,17 +112,21 @@ const appColorMap: {[name in AppColorName]: AppColor} = {
   'reaction-paid-outside-chosen-background-color': {}
 };
 
-const PAID_REACTION_OUTSIDE_DAY_COLORS: {[name in AppColorName]?: string} = {
+const PAID_REACTION_OUTSIDE_DAY_COLORS = {
   'reaction-paid-outside-background-color': '#FEF1D4',
   'reaction-paid-outside-color': '#D3720A',
   'reaction-paid-outside-chosen-background-color': '#FFBC2E'
+} satisfies {[name in AppColorName]?: string};
+
+type ResolvedThemeName = Exclude<AppTheme['name'], 'system'>;
+type ThemeBaseColors = {
+  [name in Exclude<AppColorName, 'message-out-background-color' | 'link-color'>]: string
+} & {
+  'message-out-background-color'?: string,
+  'link-color'?: string
 };
 
-const colorMap: {
-  [name in AppTheme['name']]?: {
-    [name in AppColorName]?: string
-  }
-} = {
+const colorMap: {[name in ResolvedThemeName]: ThemeBaseColors} = {
   day: {
     'primary-color': '#3390ec',
     'message-out-primary-color': '#5CA853',
@@ -197,6 +201,10 @@ const colorMap: {
   }
 };
 
+function getBaseColors(name: AppTheme['name'] | undefined, isNight: boolean): ThemeBaseColors {
+  return (name && name !== 'system' ? colorMap[name] : undefined) ?? colorMap[isNight ? 'night' : 'day'];
+}
+
 const themeNameToBaseTheme: {[name in Exclude<AppTheme['name'], 'system'>]: BaseTheme['_']} = {
   day: 'baseThemeClassic',
   night: 'baseThemeNight',
@@ -265,7 +273,7 @@ export class ThemeController {
   public setThemeColor(color = this.themeColor) {
     if(!color) {
       const themeName = this.getResolvedThemeName();
-      color = colorMap[themeName]?.['surface-color'] || (this.isNight() ? '#212121' : '#ffffff');
+      color = getBaseColors(themeName, this.isNight())['surface-color'];
     }
 
     const themeColorElem = this.themeColorElem;
@@ -510,8 +518,8 @@ export class ThemeController {
     return this.isNightThemeName(this.getTheme()?.name);
   }
 
-  public isNightThemeName(name: AppTheme['name']) {
-    return NIGHT_THEME_NAMES.has(name);
+  public isNightThemeName(name?: AppTheme['name']) {
+    return !!name && NIGHT_THEME_NAMES.has(name);
   }
 
   public getResolvedThemeName(): AppTheme['name'] {
@@ -520,10 +528,11 @@ export class ThemeController {
     return setting === 'system' ? this.systemTheme : setting;
   }
 
-  public getTheme(name: AppTheme['name'] = this.getResolvedThemeName()) {
+  public getTheme(name: AppTheme['name'] = this.getResolvedThemeName()): AppTheme {
     const [appSettings] = useAppSettings();
     return appSettings.themes.find((t) => t.name === name) ??
-      SETTINGS_INIT.themes.find((t) => t.name === name);
+      SETTINGS_INIT.themes.find((t) => t.name === name) ??
+      SETTINGS_INIT.themes[0];
   }
 
   private getThemeName(theme: Theme | AppTheme): AppTheme['name'] {
@@ -547,7 +556,7 @@ export class ThemeController {
     defaultMixColor?: ColorRgb
   ) {
     const appliedColors: Set<AppColorName> = new Set();
-    const fallbackName: AppTheme['name'] = options.themeName ?? (options.isNight ? 'night' : 'day');
+    const baseColors = getBaseColors(options.themeName, !!options.isNight);
     return {
       applyAppColor: (_options: Omit<Parameters<ThemeController['applyAppColor']>[0], keyof typeof options>) => {
         appliedColors.add(_options.name);
@@ -556,9 +565,11 @@ export class ThemeController {
       finalize: () => {
         for(const name in appColorMap) {
           if(!appliedColors.has(name as AppColorName)) {
+            const hex = baseColors[name as AppColorName];
+            if(!hex) continue;
             this.applyAppColor({
               name: name as AppColorName,
-              hex: colorMap[fallbackName][name as AppColorName],
+              hex,
               mixColor: defaultMixColor,
               ...options
             });
@@ -590,8 +601,8 @@ export class ThemeController {
     saveToCache?: boolean
   }) {
     const appColor = appColorMap[name];
-    const resolvedName: AppTheme['name'] = themeName ?? (isNight ? 'night' : 'day');
-    mixColor ??= hexToRgb(colorMap[resolvedName]['surface-color']);
+    const baseColors = getBaseColors(themeName, isNight);
+    mixColor ??= hexToRgb(baseColors['surface-color']);
     const increaseContrast = this.isHighContrast();
     if(increaseContrast) {
       if(name === 'message-out-background-color' && isNight) hex = ensureTextContrast(hex, [255, 255, 255]);
@@ -600,7 +611,7 @@ export class ThemeController {
         hex = ensureTextContrast(hex, messageSurface);
       }
       if(name === 'primary-color' || name === 'secondary-text-color' || name === 'danger-color' || name === 'link-color' || name === 'green-color') {
-        const background = hexToRgb(colorMap[resolvedName]['background-color']);
+        const background = hexToRgb(baseColors['background-color']);
         const surfaceLuminance = relativeLuminance(mixColor);
         const backgroundLuminance = relativeLuminance(background);
         const limitingSurface = isNight ?
@@ -624,7 +635,7 @@ export class ThemeController {
       l: hsla.l - darkenAlpha * 100
     };
 
-    const properties: [string, string][] = [
+    const properties: ([string, string] | false | undefined)[] = [
       [name, hex],
       appColor.rgb && [name + '-rgb', rgb.join(',')],
       appColor.light && ['light-' + name, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lightenAlpha})`],
@@ -633,7 +644,9 @@ export class ThemeController {
     ];
 
     saveToCache ??= element === document.documentElement;
-    properties.filter(Boolean).forEach(([name, value]) => {
+    properties.forEach((property) => {
+      if(!property) return;
+      const [name, value] = property;
       element.style.setProperty('--' + name, value);
 
       if(saveToCache) {
@@ -670,10 +683,11 @@ export class ThemeController {
     const themeName = currentTheme.name;
     const isNight = this.isNightThemeName(themeName);
     const baseTheme = this.getBaseThemeForName(themeName);
-    const [appSettings] = useAppSettings();
-    const themes = appSettings.themes.slice();
-    const themeSettings = theme.settings.find((s) => s.base_theme._ === baseTheme) ??
-      theme.settings.find((s) => s.base_theme._ === (isNight ? 'baseThemeNight' : 'baseThemeClassic'));
+    const settings = theme.settings;
+    if(!settings?.length) return;
+    const themeSettings = settings.find((s) => s.base_theme._ === baseTheme) ??
+      settings.find((s) => s.base_theme._ === (isNight ? 'baseThemeNight' : 'baseThemeClassic'));
+    if(!themeSettings) return;
     // Curated sources are recognised by their synthetic id: empty (factory reset) or 'preset:*'
     // (accent preset). Server cloud themes carry numeric/hash ids.
     const themeId = String(theme.id ?? '');
@@ -685,7 +699,7 @@ export class ThemeController {
     }
     effectiveWallpaper ??= this.getThemeWallpaper(currentTheme);
 
-    const newSettings: AppTheme['settings'] = theme.settings.map((s) => ({
+    const newSettings: AppTheme['settings'] = settings.map((s) => ({
       ...s,
       wallpaper: s.base_theme._ === themeSettings.base_theme._ ? effectiveWallpaper : s.wallpaper,
       highlightingColor: ''
@@ -698,17 +712,21 @@ export class ThemeController {
       settings: newSettings
     };
 
-    // Pass the settings object from newAppTheme so setBackgroundDocument writes its computed highlighting colour into the theme we save.
-    await this.AppBackgroundTab.setBackgroundDocument(effectiveWallpaper, targetSettings);
-    let idx = themes.indexOf(currentTheme);
-    if(idx < 0) idx = themes.findIndex((t) => t.name === themeName);
-    if(idx < 0) {
-      themes.push(newAppTheme);
-    } else {
-      themes[idx] = newAppTheme;
-    }
-    const [, setAppSettings] = useAppSettings();
-    await setAppSettings('themes', themes);
+    let savePromise: Promise<void> | undefined;
+    // Pass the settings object from newAppTheme so setBackgroundDocument writes its computed highlighting colour into the theme we save, and install it synchronously before applyCurrentTheme reads it.
+    await this.AppBackgroundTab.setBackgroundDocument(effectiveWallpaper, targetSettings, () => {
+      const [appSettings, setAppSettings] = useAppSettings();
+      const themes = appSettings.themes.slice();
+      let idx = themes.indexOf(currentTheme);
+      if(idx < 0) idx = themes.findIndex((t) => t.name === themeName);
+      if(idx < 0) {
+        themes.push(newAppTheme);
+      } else {
+        themes[idx] = newAppTheme;
+      }
+      savePromise = setAppSettings('themes', themes);
+    });
+    await savePromise;
     // Don't dispatch 'theme_change' here: setBackgroundDocument's onReady chain already calls
     // appImManager.applyCurrentTheme() → setTheme(), and a second one runs the view-transition snapshot twice.
   }
@@ -720,7 +738,7 @@ export class ThemeController {
   public getThemeSettings(theme: AppTheme, isNight?: boolean): AppThemeSettings;
   public getThemeSettings(theme: Theme, isNight?: boolean): ThemeSettings;
   public getThemeSettings(theme: Theme | AppTheme, isNight?: boolean): ThemeSettings | AppThemeSettings;
-  public getThemeSettings(theme: Theme | AppTheme, isNight?: boolean): ThemeSettings | AppThemeSettings {
+  public getThemeSettings(theme: Theme | AppTheme, isNight?: boolean): ThemeSettings | AppThemeSettings | undefined {
     if(!theme?.settings) return undefined;
     // Older state can contain a single ThemeSettings object instead of an array.
     if(!Array.isArray(theme.settings)) return theme.settings as any;
@@ -736,9 +754,10 @@ export class ThemeController {
   public getThemeWallpaper(theme: Theme | AppTheme): WallPaper {
     const settings = this.getThemeSettings(theme);
     const own = settings && ((theme as AppTheme).name ? settings.wallpaper : getCloudThemeWallpaper(theme as Theme, settings as ThemeSettings));
+    const factoryTheme = SETTINGS_INIT.themes.find((t) => t.name === this.getResolvedThemeName()) ?? SETTINGS_INIT.themes[0];
     return own ??
       this.getThemeSettings(this.getTheme())?.wallpaper ??
-      this.getThemeSettings(SETTINGS_INIT.themes.find((t) => t.name === this.getResolvedThemeName())).wallpaper;
+      this.getThemeSettings(factoryTheme).wallpaper!;
   }
 
   // Must go through the appSettings store setter: getThemeSettings() returns a readonly store node, so a direct
@@ -771,7 +790,7 @@ export class ThemeController {
     const themeName = this.getThemeName(theme);
     const isNight = this.isNightThemeName(themeName);
     const themeSettings = this.getThemeSettings(theme, isNight);
-    const baseColors = colorMap[themeName] || colorMap[isNight ? 'night' : 'day'];
+    const baseColors = getBaseColors(themeName, isNight);
 
     let hsvTemp1 = rgbToHsv(...hexToRgb(baseColors['primary-color']));
     let hsvTemp2 = rgbToHsv(...getRgbColorFromTelegramColor(themeSettings.accent_color));

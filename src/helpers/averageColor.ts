@@ -1,7 +1,7 @@
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 
 export function averageColorFromCanvas(canvas: HTMLCanvasElement) {
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d')!;
 
   const pixel = new Array(4).fill(0);
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
@@ -36,7 +36,7 @@ export function averageColorFromImageSource(imageSource: CanvasImageSource, widt
     canvas.width = canvas.height = DIMENSIONS;
   }
 
-  const context = canvas.getContext('2d');
+  const context = canvas.getContext('2d')!;
   context.drawImage(imageSource, 0, 0, width, height, 0, 0, canvas.width, canvas.height);
   return averageColorFromCanvas(canvas);
 }

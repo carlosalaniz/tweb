@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   members: new Set<PeerId>(),
   confirmations: [] as any[],
   confirm: true as boolean,
-  onQuestion: undefined as () => void,
+  onQuestion: undefined as (() => void) | undefined,
   hidden: 0,
   handleMissingInvitees: vi.fn().mockResolvedValue(undefined)
 }));
@@ -113,17 +113,17 @@ describe('video chat Invite Members row', () => {
     watchVideoChatInviteRights({managers: managers as any, chatId, listenerSetter, onChange});
 
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
-    expect(getVideoChatInviteAction(onChange.mock.lastCall[0], true)).toBeUndefined();
+    expect(getVideoChatInviteAction(onChange.mock.lastCall![0], true)).toBeUndefined();
 
     canSend = true;
     rootScope.dispatchEventSingle('peer_full_update', chatId.toPeerId(true));
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
-    expect(getVideoChatInviteAction(onChange.mock.lastCall[0], true)).toBe('addMembers');
+    expect(getVideoChatInviteAction(onChange.mock.lastCall![0], true)).toBe('addMembers');
 
     canSend = false;
     rootScope.dispatchEventSingle('chat_update', chatId);
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
-    expect(getVideoChatInviteAction(onChange.mock.lastCall[0], true)).toBeUndefined();
+    expect(getVideoChatInviteAction(onChange.mock.lastCall![0], true)).toBeUndefined();
 
     rootScope.dispatchEventSingle('peer_full_update', (501).toChatId().toPeerId(true));
     rootScope.dispatchEventSingle('chat_update', (501).toChatId());
@@ -233,7 +233,7 @@ describe('conference invite picker', () => {
     expect(popupOptions.exceptSelf).toBe(true);
     expect(popupOptions.titleLangKey).toBe('ConferenceCall.Invite.Title');
 
-    mocks.setLimit.mock.lastCall[1]();
+    mocks.setLimit.mock.lastCall![1]();
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: LIMIT_KEY});
 
     popupOptions.onSelect([{peerId: (7).toPeerId()}, {peerId: (8).toPeerId()}]);
@@ -278,7 +278,7 @@ describe('conference invite picker', () => {
 
   it('does not open when the tab left the account and came back to it while the picker was on its way', async() => {
     const other = (ACCOUNT === 1 ? 2 : 1) as ActiveAccountNumber;
-    let answer: (config: object) => void;
+    let answer!: (config: object) => void;
     const managers = {apiManager: {getAppConfig: vi.fn(() => new Promise((resolve) => answer = resolve))}} as any;
     const picking = pickConferenceInvitees({
       managers,
@@ -320,7 +320,7 @@ describe('conference invite picker', () => {
     });
 
     await vi.waitFor(() => expect(mocks.prepend).toHaveBeenCalledTimes(1));
-    (mocks.prepend.mock.lastCall[0] as HTMLElement).click();
+    (mocks.prepend.mock.lastCall![0] as HTMLElement).click();
     expect(mocks.hide).toHaveBeenCalled();
     expect(onInviteViaLink).toHaveBeenCalledTimes(1);
     await expect(picking).resolves.toBeUndefined();

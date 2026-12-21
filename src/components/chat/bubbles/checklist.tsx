@@ -87,11 +87,16 @@ export function ChecklistBubble(props: {
       return;
     }
 
+    const mid = props.message.mid;
+    if(mid === undefined) {
+      return;
+    }
+
     const wasCompleted = completionsById()[id];
 
     managers.appMessagesManager.updateTodo({
       peerId: props.chat.peerId,
-      mid: props.message.mid,
+      mid,
       taskId: id,
       action: wasCompleted ? 'uncomplete' : 'complete'
     })

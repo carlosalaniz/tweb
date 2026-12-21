@@ -36,12 +36,12 @@ export default class ChatBackgroundGradientRenderer {
   private _hc: HTMLCanvasElement;
   private _hctx: CanvasRenderingContext2D;
   private _mirrors = new Set<CanvasRenderingContext2D>();
-  private _stopRestoring: () => void;
+  private _stopRestoring: (() => void) | undefined;
 
-  private _animatingToNextPosition: boolean;
-  private _nextPositionTail: number;
-  private _nextPositionTails: number;
-  private _nextPositionLeft: number;
+  private _animatingToNextPosition: boolean | undefined;
+  private _nextPositionTail: number | undefined;
+  private _nextPositionTails: number | undefined;
+  private _nextPositionLeft: number | undefined;
   public onBackgroundChange?: () => void;
 
   public get animating() {
@@ -132,16 +132,16 @@ export default class ChatBackgroundGradientRenderer {
   }
 
   private drawNextPositionAnimated = (getProgress?: () => number) => {
-    let done: boolean, id: ImageData;
+    let done: boolean, id: ImageData | undefined;
     if(getProgress) {
       const value = getProgress();
       done = value >= 1;
       const transitionValue = easeOutQuadApply(value, 1);
       const nextPositionTail = this._nextPositionTail ?? 0;
-      const tail = this._nextPositionTail = this._nextPositionTails * transitionValue;
+      const tail = this._nextPositionTail = (this._nextPositionTails ?? 0) * transitionValue;
       const diff = tail - nextPositionTail;
       if(diff) {
-        this._nextPositionLeft -= diff;
+        this._nextPositionLeft = (this._nextPositionLeft ?? 0) - diff;
         this.changeTailAndDraw(-diff);
       }
     } else {
@@ -188,7 +188,7 @@ export default class ChatBackgroundGradientRenderer {
     this._phase = 0;
     this._tail = 0;
 
-    const colors = el.getAttribute('data-colors').split(',');
+    const colors = (el.getAttribute('data-colors') || '').split(',');
     this._colors = colors.map((color) => {
       return this.hexToRgb(color);
     });
@@ -197,11 +197,11 @@ export default class ChatBackgroundGradientRenderer {
       this._hc = document.createElement('canvas');
       this._hc.width = this._width;
       this._hc.height = this._height;
-      this._hctx = this._hc.getContext('2d', {alpha: false});
+      this._hctx = this._hc.getContext('2d', {alpha: false})!;
     }
 
     this._canvas = el;
-    this._ctx = this._canvas.getContext('2d', {alpha: false});
+    this._ctx = this._canvas.getContext('2d', {alpha: false})!;
     this._stopRestoring?.();
     // * drawn once and kept: a lost GPU leaves it black
     this._stopRestoring = onCanvasRestored([el, this._hc], this.redraw);
@@ -237,6 +237,9 @@ export default class ChatBackgroundGradientRenderer {
     canvas.width = this._width;
     canvas.height = this._height;
     const ctx = canvas.getContext('2d', {alpha: false});
+    if(!ctx) {
+      return () => {};
+    }
     this._mirrors.add(ctx);
     const stopRestoring = onCanvasRestored([canvas, this._hc], this.redraw);
 
@@ -272,7 +275,7 @@ export default class ChatBackgroundGradientRenderer {
     const tail = this._tail;
     const tails = this._tails;
 
-    let nextPhaseOnIdx: number;
+    let nextPhaseOnIdx: number | undefined;
 
     const curve: number[] = [];
     for(let i = 0, length = this._incrementalCurve.length; i < length; ++i) {

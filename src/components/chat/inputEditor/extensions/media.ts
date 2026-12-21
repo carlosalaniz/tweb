@@ -179,7 +179,7 @@ export const ChatRichMedia = Node.create({
       let activeIndex = 0;
       let destroyed = false;
       let mediaLayoutGeneration = 0;
-      let mediaLayoutResizeDispose: VoidFunction;
+      let mediaLayoutResizeDispose: VoidFunction | undefined;
       let mediaTooltipTargetIndex = 0;
       let liveUploadItems = initialNode.attrs.uploadItems as ChatInputRichMediaUploadItem[] || [];
       const [slideshowActiveIndex, setSlideshowActiveIndex] = createSignal(0);
@@ -216,7 +216,7 @@ export const ChatRichMedia = Node.create({
       // good: it stayed mid-swipe and dead to clicks.
       let pressOnSlideshow = false;
       nodeViewListenerSetter.add(dom)('pointerdown', (event) => {
-        pressOnSlideshow = isPagingSlideshowTarget(event.target);
+        pressOnSlideshow = !!event.target && isPagingSlideshowTarget(event.target);
       }, {capture: true});
       nodeViewListenerSetter.add(dom)('dragstart', (event) => {
         if(pressOnSlideshow) event.preventDefault();
@@ -291,7 +291,7 @@ export const ChatRichMedia = Node.create({
       };
 
       let renderedItems: RenderedMediaItem[] = [];
-      let renderedLayout: 'collage' | 'single' | 'slideshow';
+      let renderedLayout: 'collage' | 'single' | 'slideshow' | undefined;
       const [slideshowEntries, setSlideshowEntries] = createSignal<RenderedMediaEntry[]>([]);
 
       function cleanupRenderedItem(record: RenderedMediaItem) {
@@ -1076,8 +1076,10 @@ export const ChatRichMedia = Node.create({
         const uploadWidth = uploadItem?.width;
         const uploadHeight = uploadItem?.height;
         if(
+          uploadWidth !== undefined &&
           Number.isFinite(uploadWidth) &&
           uploadWidth > 0 &&
+          uploadHeight !== undefined &&
           Number.isFinite(uploadHeight) &&
           uploadHeight > 0
         ) {
@@ -1164,7 +1166,7 @@ export const ChatRichMedia = Node.create({
           undefined;
         const rowBlock = isDocumentRowBlock(previewBlock) ? previewBlock : undefined;
         const uploadingFileName = rowBlock && uploadItem?.document ? uploadItem.uploadingFileName : undefined;
-        const rowDocument = rowBlock && (uploadingFileName ? uploadItem.document : getRowDocument(rowBlock));
+        const rowDocument = rowBlock && (uploadingFileName ? uploadItem?.document : getRowDocument(rowBlock));
 
         if(previewUrl && previewBlock?._ === 'pageBlockPhoto') {
           const preparedSource = getRichMediaPreviewSource(previewUrl);
@@ -1261,7 +1263,7 @@ export const ChatRichMedia = Node.create({
               withoutPreloader: true
             });
           }).catch((): void => {});
-        } else if(rowDocument) {
+        } else if(rowBlock && rowDocument) {
           const middleware = middlewareHelper.get();
           const message = getRowMessage(rowDocument, rowBlock._ === 'pageBlockAudio', uploadingFileName);
           void import('@components/wrappers/document').then(async({default: wrapDocument}) => {
@@ -1915,8 +1917,12 @@ export const ChatRichMedia = Node.create({
             const index = Number(record.element.dataset.index);
             if(!Number.isInteger(index) || items[index]?._ !== record.itemType) return true;
             const item = items[index];
-            // Rebuild the document row if the server gives it a thumbnail that the provisional upload row could not show.
-            return isDocumentRowBlock(item) && (!getDrawnRow(record) || !!getRowDocument(item)?.thumbs?.length);
+            if(isDocumentRowBlock(item)) {
+              const document = getRowDocument(item);
+              // Rebuild the document row if the server gives it a thumbnail that the provisional upload row could not show.
+              return !getDrawnRow(record) || !document || !!document.thumbs?.length;
+            }
+            return false;
           })
         ) return false;
 
@@ -1941,11 +1947,13 @@ export const ChatRichMedia = Node.create({
           if(isDocumentRowBlock(item)) {
             const document = getRowDocument(item);
             const row = getDrawnRow(record);
-            if(row.classList.contains('audio')) {
-              (row as AudioElement).replaceMessage(getRowMessage(document, true));
-            } else {
-              row.dataset.docId = '' + document.id;
-              (row as HTMLElement & {doc: Document.document}).doc = document;
+            if(row && document) {
+              if(row.classList.contains('audio')) {
+                (row as AudioElement).replaceMessage(getRowMessage(document, true));
+              } else {
+                row.dataset.docId = '' + document.id;
+                (row as HTMLElement & {doc: Document.document}).doc = document;
+              }
             }
           }
         });

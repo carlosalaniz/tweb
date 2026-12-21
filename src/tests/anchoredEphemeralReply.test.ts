@@ -41,7 +41,7 @@ async function menuOffersReply(message: Message.message) {
     isLegacy: false,
     managers: {appMessagesManager: {canEditMessage: async() => false}}
   });
-  return !!await buttons.get('Reply').verify();
+  return !!await buttons.get('Reply')!.verify();
 }
 
 function gestureRepliesTo(message: Message.message) {

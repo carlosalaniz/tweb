@@ -55,7 +55,7 @@ function makeManager(options: {
     }
 
     if(method === 'account.getUniqueGiftChatThemes') {
-      return Promise.resolve(options.pages[params.offset]);
+      return Promise.resolve(options.pages?.[params.offset]);
     }
 
     return Promise.resolve({_: 'updates', method});
@@ -116,7 +116,7 @@ describe('AppThemesManager.setChatTheme', () => {
   });
 
   it('applies the theme to the chat before the server answers and hands the updates on', async() => {
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     let hold = true;
     const {manager, fullUsers, updates} = makeManager({
       fullUsers: {[ALICE]: {_: 'userFull'} as any},
@@ -154,7 +154,7 @@ describe('AppThemesManager.setChatTheme', () => {
   });
 
   it('leaves a wallpaper set while the theme was on its way', async() => {
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     const {manager, fullUsers, calls} = makeManager({
       fullUsers: {[ALICE]: {_: 'userFull', pFlags: {}, wallpaper: {_: 'wallPaperNoFile', id: 1}} as any},
       setChatTheme: () => new Promise((resolve) => answer = resolve)
@@ -171,7 +171,7 @@ describe('AppThemesManager.setChatTheme', () => {
   });
 
   it('drops a wallpaper asked for just before the theme once the theme is set, its answer taken for no newer one', async() => {
-    let answerWallPaper: (value: any) => void;
+    let answerWallPaper!: (value: any) => void;
     const {manager, calls} = makeManager({
       fullUsers: {[ALICE]: {_: 'userFull', pFlags: {}} as any},
       setChatWallPaper: () => {
@@ -192,7 +192,7 @@ describe('AppThemesManager.setChatTheme', () => {
   });
 
   it('leaves a wallpaper that came with the updates while the theme was on its way', async() => {
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     const {manager, fullUsers, calls} = makeManager({
       fullUsers: {[ALICE]: {_: 'userFull', pFlags: {}, wallpaper: {_: 'wallPaperNoFile', id: 1}} as any},
       setChatTheme: () => new Promise((resolve) => answer = resolve)
@@ -297,7 +297,7 @@ describe('AppThemesManager.setChatWallPaper', () => {
       for_both: undefined
     });
     expect(fullUsers[ALICE].wallpaper).toMatchObject({id: 7});
-    expect(fullUsers[ALICE].pFlags.wallpaper_overridden).toBeUndefined();
+    expect(fullUsers[ALICE].pFlags!.wallpaper_overridden).toBeUndefined();
 
     calls.length = 0;
     await manager.setChatWallPaper(ALICE.toPeerId(false), {wallPaper: paper(8), forBoth: true});
@@ -333,7 +333,7 @@ describe('AppThemesManager.setChatWallPaper', () => {
       fullUsers: {[ALICE]: {_: 'userFull'} as any},
       setChatWallPaper: () => refused ? Promise.reject({type: 'PEER_ID_INVALID'}) : Promise.resolve({_: 'updates'})
     });
-    let refetched: () => void;
+    let refetched!: () => void;
     (manager as any).appProfileManager.refreshFullPeer = () => new Promise<void>((resolve) => refetched = resolve);
 
     const first = manager.setChatWallPaper(ALICE.toPeerId(false), {wallPaper: paper(1)}).catch((err) => err);
@@ -381,14 +381,14 @@ describe('AppThemesManager.getUniqueGiftChatThemes', () => {
   });
 
   it('asks for the whole list again when the one its hash came from was let go meanwhile', async() => {
-    let release: () => void;
+    let release!: () => void;
     const answers: (() => any)[] = [
       () => ({_: 'account.chatThemes', hash: 7, themes: [giftTheme('Cake-1')], chats: [], users: []}),
       () => new Promise((resolve) => release = () => resolve({_: 'account.chatThemesNotModified'})),
       () => ({_: 'account.chatThemes', hash: 8, themes: [giftTheme('Cake-2')], chats: [], users: []})
     ];
     const pages = {get ''() {
-      return answers.shift()();
+      return answers.shift()!();
     }};
     const {manager, calls} = makeManager({
       pages,
@@ -406,14 +406,14 @@ describe('AppThemesManager.getUniqueGiftChatThemes', () => {
   });
 
   it('leaves a list fetched anew alone when a page asked after the older one comes later', async() => {
-    let release: () => void;
+    let release!: () => void;
     const firstPages: (() => any)[] = [
       () => ({_: 'account.chatThemes', hash: 7, themes: [giftTheme('Cake-1')], chats: [] as any[], users: [] as any[], next_offset: 'n1'}),
       () => ({_: 'account.chatThemes', hash: 9, themes: [giftTheme('Cake-3')], chats: [] as any[], users: [] as any[]})
     ];
     const pages = {
       get ''() {
-        return firstPages.shift()();
+        return firstPages.shift()!();
       },
       'n1': new Promise((resolve) => release = () => resolve({_: 'account.chatThemes', hash: 8, themes: [giftTheme('Cake-2')], chats: [], users: []}))
     };

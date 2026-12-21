@@ -27,7 +27,7 @@ const tinyasr = vi.hoisted(() => ({
 }));
 const availability = vi.hoisted(() => ({allowed: true, catalog: true, known: true}));
 const decode = vi.hoisted(() => ({fn: vi.fn(async() => new Float32Array(16000))}));
-const containerDuration = vi.hoisted(() => ({fn: vi.fn(async(): Promise<number> => undefined)}));
+const containerDuration = vi.hoisted(() => ({fn: vi.fn(async(): Promise<number | undefined> => undefined)}));
 const opus = vi.hoisted(() => ({supported: true}));
 const dispatched = vi.hoisted(() => [] as any[]);
 
@@ -211,7 +211,7 @@ describe('while the first list of models is being asked for', () => {
 
   test('a job started meanwhile waits for the list before it plans', async() => {
     availability.known = false;
-    let arrive: () => void;
+    let arrive!: () => void;
     tinyasr.whenTinyAsrCatalogReady.mockImplementation(() => new Promise<void>((resolve) => arrive = () => {
       availability.known = true;
       resolve();
@@ -287,7 +287,7 @@ describe('an ephemeral message standing in for an ordinary one (anchored)', () =
 
   test('what is made of it is said of it alone: neither of the original under its id, nor the other way round', async() => {
     const message = anchored();
-    const original = {...message, pFlags: {}, ephemeral_id: undefined as number};
+    const original = {...message, pFlags: {}, ephemeral_id: undefined as number | undefined};
     await transcribeMessageOnDevice(message, {managers: makeManagers(), middleware: getMiddleware().get()});
     const ofEphemeral = dispatched.filter((event) => event.mid === message.mid);
     expect(ofEphemeral.length).toBeGreaterThan(0);
@@ -616,7 +616,7 @@ describe('transcribing a message on the device', () => {
 
 describe('one at a time, and called off with its chat', () => {
   test('a second message waits until the first is done', async() => {
-    let finishFirst: (value: any) => void;
+    let finishFirst!: (value: any) => void;
     tinyasr.transcribeTinyAsrFile.mockImplementationOnce(() => new Promise((resolve) => finishFirst = resolve));
     const first = makeManagers(), second = makeManagers();
     const a = transcribeMessageOnDevice(voiceMessage(), {managers: first, middleware: getMiddleware().get()});
@@ -633,7 +633,7 @@ describe('one at a time, and called off with its chat', () => {
   });
 
   test('preempted by a dictation, tinyasr gives the text later: the job just waits for it', async() => {
-    let resume: () => void;
+    let resume!: () => void;
     tinyasr.transcribeTinyAsrFile.mockImplementationOnce(() => new Promise((resolve) => {
       resume = () => resolve({text: 'after the dictation', language: 'en', words: []});
     }));
@@ -644,7 +644,7 @@ describe('one at a time, and called off with its chat', () => {
   });
 
   test('the chat closing (its renderings gone) calls the job off: aborted, nothing kept, the message as before', async() => {
-    let signal: AbortSignal;
+    let signal!: AbortSignal;
     tinyasr.transcribeTinyAsrFile.mockImplementationOnce((_pcm: Float32Array, options: any) => {
       signal = options.signal;
       return new Promise(() => {});
@@ -664,7 +664,7 @@ describe('one at a time, and called off with its chat', () => {
   });
 
   test('a message still shown elsewhere goes on when one of its renderings goes', async() => {
-    let finish: (value: any) => void;
+    let finish!: (value: any) => void;
     tinyasr.transcribeTinyAsrFile.mockImplementationOnce(() => new Promise((resolve) => finish = resolve));
     const managers = makeManagers();
     const message = voiceMessage();
@@ -704,7 +704,7 @@ describe('one at a time, and called off with its chat', () => {
   });
 
   test('called off while its file decodes: it ends at once, the next file decodes only once that decode is over, and its result is dropped', async() => {
-    let finishDecode: (pcm: Float32Array<ArrayBuffer>) => void;
+    let finishDecode!: (pcm: Float32Array<ArrayBuffer>) => void;
     decode.fn.mockImplementationOnce(() => new Promise<Float32Array<ArrayBuffer>>((resolve) => finishDecode = resolve));
     const helper = getMiddleware();
     const a = transcribeMessageOnDevice(voiceMessage(), {managers: makeManagers(), middleware: helper.get()});
@@ -734,7 +734,7 @@ describe('one at a time, and called off with its chat', () => {
   });
 
   test('called off while waiting its turn, it ends at once and never downloads', async() => {
-    let finishFirst: (value: any) => void;
+    let finishFirst!: (value: any) => void;
     tinyasr.transcribeTinyAsrFile.mockImplementationOnce(() => new Promise((resolve) => finishFirst = resolve));
     const second = makeManagers();
     const a = transcribeMessageOnDevice(voiceMessage(), {managers: makeManagers(), middleware: getMiddleware().get()});
@@ -813,19 +813,19 @@ describe('transcription language planning and fallbacks', () => {
 
     test('a voice message: tinylid chooses among English and the packs\' languages, of one pack too', async() => {
       const plan = await planFileTranscription();
-      expect(plan.languages).toEqual(['en', 'ru', 'uk', 'fr']);
-      expect(plan.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en']});
-      expect(plan.modelIds).toEqual(['en-ru-uk']);
+      expect(plan?.languages).toEqual(['en', 'ru', 'uk', 'fr']);
+      expect(plan?.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en']});
+      expect(plan?.modelIds).toEqual(['en-ru-uk']);
     });
 
     test('a video can force one language of a multilingual pack or detect it without changing dictation', async() => {
       selectDictationLanguage('fr');
       const fixed = await planFileTranscription('uk');
-      expect(fixed.languages).toEqual(['uk']);
-      expect(fixed.modelId).toBe('en-ru-uk');
-      expect(fixed.lid).toBeUndefined();
-      expect((await planFileTranscription('')).lid.candidates).toEqual(['en']);
-      expect((await planFileTranscription()).languages).toEqual(['fr']);
+      expect(fixed?.languages).toEqual(['uk']);
+      expect(fixed?.modelId).toBe('en-ru-uk');
+      expect(fixed?.lid).toBeUndefined();
+      expect((await planFileTranscription(''))?.lid?.candidates).toEqual(['en']);
+      expect((await planFileTranscription())?.languages).toEqual(['fr']);
     });
 
     test('two languages picked in one pack: detect only between them and default to the preferred one', async() => {
@@ -843,16 +843,16 @@ describe('transcription language planning and fallbacks', () => {
     test('a voice message with several packs: the pack it starts in is the last-heard language\'s, carried apart from the candidates', async() => {
       device.spoken = 'fr';
       const plan = await planFileTranscription();
-      expect(plan.lid.modelIds).toEqual(['en-ru-uk', 'fr']);
-      expect(plan.modelId).toBe('fr');
+      expect(plan?.lid?.modelIds).toEqual(['en-ru-uk', 'fr']);
+      expect(plan?.modelId).toBe('fr');
     });
 
     test('the dictation: the same, starting in the language tinylid was last sure of', async() => {
       device.spoken = 'ru';
       const plan = await planAutomaticDictation(['en-US']);
       expect(plan).toMatchObject({engine: 'tinyasr', lang: 'ru', languages: ['ru', 'en', 'uk', 'fr']});
-      expect(plan.engine === 'tinyasr' && plan.model.id).toBe('en-ru-uk');
-      expect(plan.engine === 'tinyasr' && plan.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en']});
+      expect(plan?.engine === 'tinyasr' && plan.model.id).toBe('en-ru-uk');
+      expect(plan?.engine === 'tinyasr' && plan.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en']});
     });
   });
 
@@ -874,10 +874,10 @@ describe('transcription language planning and fallbacks', () => {
       setDictationAutoDetect(false);
 
       const plan = await planFileTranscription();
-      expect(plan.modelId).toBe('fr');
-      expect([...plan.modelIds].sort()).toEqual(['en', 'fr']);
-      expect([...plan.lid.modelIds].sort()).toEqual(['en', 'fr']);
-      expect(plan.autoDetect).toBe(false);
+      expect(plan?.modelId).toBe('fr');
+      expect([...plan!.modelIds].sort()).toEqual(['en', 'fr']);
+      expect([...plan!.lid!.modelIds].sort()).toEqual(['en', 'fr']);
+      expect(plan?.autoDetect).toBe(false);
     });
   });
 

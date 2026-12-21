@@ -5,7 +5,6 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ListenerSetter from '@helpers/listenerSetter';
 import formatDuration from '@helpers/formatDuration';
-import {PremiumBoostsStatus} from '@layer';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {i18n} from '@lib/langPack';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -36,7 +35,7 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
   const middlewareHelper = getMiddleware();
 
   const [boostsStatus, myBoosts, appConfig, isPremiumPurchaseBlocked, isBroadcast] = await Promise.all([
-    managers.appBoostsManager.getBoostsStatus(peerId).catch(() => undefined as PremiumBoostsStatus),
+    managers.appBoostsManager.getBoostsStatus(peerId).catch(() => undefined),
     managers.appBoostsManager.getMyBoosts(),
     managers.apiManager.getAppConfig(),
     apiManagerProxy.isPremiumPurchaseBlocked(),
@@ -92,15 +91,15 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
     const [updated, setUpdated] = createSignal(false);
 
     const hasStories = () => status().level > 0 || status().next_level_boosts === status().boosts;
-    const needBoostsForNextLevel = () => status().next_level_boosts - status().boosts;
+    const needBoostsForNextLevel = () => (status().next_level_boosts ?? status().boosts) - status().boosts;
     const isMaxLevel = () => status().next_level_boosts === undefined;
     const hasMyBoost = () => !!status().pFlags.my_boost;
-    const givenBoosts = () => boosts().my_boosts.filter((myBoost) => getPeerId(myBoost.peer) === peerId);
+    const givenBoosts = () => boosts().my_boosts.filter((myBoost) => myBoost.peer && getPeerId(myBoost.peer) === peerId);
 
     const showReason = () => !!reason && !isMaxLevel() && !updated();
 
     const title = (): JSX.Element => {
-      if(showReason()) return i18n(reason.titleLangKey);
+      if(reason && showReason()) return i18n(reason.titleLangKey);
       if(hasMyBoost()) return i18n(isBroadcast ? 'YouBoostedChannel' : 'YouBoostedGroup');
       if(isMaxLevel()) return i18n('BoostsMaxLevelReached');
       if(hasStories()) return i18n(isBroadcast ? 'HelpUpgradeChannel' : 'HelpUpgradeGroup');
@@ -108,7 +107,7 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
     };
 
     const description = (): JSX.Element => {
-      if(showReason()) {
+      if(reason && showReason()) {
         return i18n(reason.descriptionLangKey, reason.descriptionArgs);
       }
 
@@ -185,9 +184,8 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
       try {
         const given = givenBoosts();
         const availableBoost = boosts().my_boosts.find((myBoost) => !myBoost.peer);
-        let type: ApiError['type'];
         if(!rootScope.premium) {
-          type = 'PREMIUM_ACCOUNT_REQUIRED';
+          throw {type: 'PREMIUM_ACCOUNT_REQUIRED' as ApiError['type']};
         } else if(given.length === boosts().my_boosts.length) {
           await confirmationPopup({
             titleLangKey: 'BoostingMoreBoostsNeeded',
@@ -209,10 +207,6 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
           setShow(false);
           showReassignBoostPopup(peerId, boosts(), appConfig);
           return;
-        }
-
-        if(type) {
-          throw {type};
         }
 
         await managers.appBoostsManager.applyBoost(peerId, [availableBoost.slot]);
@@ -247,7 +241,7 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
 
     createEffect(() => {
       const status$ = status();
-      const progress = isMaxLevel() ?
+      const progress = status$.next_level_boosts === undefined ?
         1 :
         (status$.boosts - status$.current_level_boosts) / (status$.next_level_boosts - status$.current_level_boosts);
 

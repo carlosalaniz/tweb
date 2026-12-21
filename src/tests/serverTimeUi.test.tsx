@@ -10,7 +10,7 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {restoreDeviceClock, SERVER_NOW, skewDeviceClock} from '@/tests/helpers/serverClock';
 
 const mocks = vi.hoisted(() => ({
-  flood: undefined as SearchPostsFlood,
+  flood: undefined as SearchPostsFlood | undefined,
   showDatePickerPopup: vi.fn()
 }));
 
@@ -52,7 +52,7 @@ describe('global posts search wait on the server\'s clock', () => {
     render(() => <GlobalPostsSearch query="cats" />, container);
     await vi.waitFor(() => expect(container.querySelector('button')).not.toBeNull());
     await pause(0);
-    return container.querySelector('button');
+    return container.querySelector('button')!;
   }
 
   test('counts the wait on the server\'s clock, with the device\'s an hour ahead', async() => {
@@ -74,7 +74,7 @@ describe('global posts search wait on the server\'s clock', () => {
     const {default: rootScope} = await import('@lib/rootScope');
     rootScope.dispatchEventSingle('server_time_offset', 120);
     await pause(1100);
-    expect(document.body.querySelector('button').textContent).toContain('PostsSearch.FreeUnlocksIn');
+    expect(document.body.querySelector('button')!.textContent).toContain('PostsSearch.FreeUnlocksIn');
   });
 });
 
@@ -82,10 +82,10 @@ describe('suggested post publish time picker on the server\'s clock', () => {
   function openPicker() {
     const container = document.createElement('div');
     document.body.append(container);
-    const dispose = render(() => <PublishTimeField value={undefined} onChange={() => {}} noTimeLangKey="SuggestedPosts.PublishingTime.Label" />, container);
+    const dispose = render(() => <PublishTimeField value={undefined as unknown as number} onChange={() => {}} noTimeLangKey="SuggestedPosts.PublishingTime.Label" />, container);
     (container.firstElementChild as HTMLElement).click();
     dispose();
-    return mocks.showDatePickerPopup.mock.lastCall[0];
+    return mocks.showDatePickerPopup.mock.lastCall![0];
   }
 
   test('the earliest time offered is ten minutes ahead by the server\'s clock, with the device\'s an hour behind', () => {

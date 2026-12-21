@@ -42,7 +42,7 @@ const engine = vi.hoisted(() => {
     availabilityListeners: new Set<() => void>(),
     catalogListeners: new Set<() => void>(),
     storeListeners: new Set<() => void>(),
-    overview: null as () => Promise<any>
+    overview: null as unknown as () => Promise<any>
   };
 });
 
@@ -55,7 +55,7 @@ vi.mock('@lib/dictation/tinyasr', async() => {
   const status = async(id: string) => engine.statuses[id] || 'missing';
   const downloadBytes = async(id: string) => {
     const status = engine.statuses[id] || 'missing';
-    const model = [...engine.models, ...engine.listed].find((model) => model.id === id);
+    const model = [...engine.models, ...engine.listed].find((model) => model.id === id)!;
     if(status === 'installed') return 0;
     if(status === 'update') return model.bytes;
     const others = Object.keys(engine.statuses).filter((other) => other !== id && engine.statuses[other] !== 'missing');
@@ -191,14 +191,14 @@ const deleteAllButton = () => [...container.querySelectorAll<HTMLElement>('.btn-
 .find((button) => text(button) === 'Delete All Languages');
 const row = (name: string) => {
   const control = [...container.querySelectorAll<HTMLElement>('[aria-label]')]
-  .find((element) => element.getAttribute('aria-label').startsWith(name) && /checkbox|button/.test(element.getAttribute('role')));
-  return {control, row: control.closest<HTMLElement>('.row')};
+  .find((element) => element.getAttribute('aria-label')!.startsWith(name) && /checkbox|button/.test(element.getAttribute('role') ?? ''))!;
+  return {control, row: control.closest<HTMLElement>('.row')!};
 };
-const subtitle = (row: HTMLElement) => text(row.querySelector('.row-subtitle'));
+const subtitle = (row: HTMLElement) => text(row.querySelector('.row-subtitle')!);
 const autoDetect = () => container.querySelector<HTMLElement>('.row[role="checkbox"]');
 const checked = () => [...container.querySelectorAll<HTMLElement>('[role="checkbox"][aria-checked="true"]')]
 .map((element) => element.getAttribute('aria-label') || text(element));
-const radio = (value: string) => container.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`);
+const radio = (value: string) => container.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!;
 
 describe('Transcription settings: the screen', () => {
   test('the voice transcription controls follow live text, above the list of languages', async() => {
@@ -228,7 +228,7 @@ describe('Transcription settings: the screen', () => {
 
   test('Learn More opens the privacy sheet', async() => {
     await mount();
-    const learnMore = [...container.querySelectorAll<HTMLElement>('span, button')].find((element) => text(element) === 'Learn More');
+    const learnMore = [...container.querySelectorAll<HTMLElement>('span, button')].find((element) => text(element) === 'Learn More')!;
     learnMore.click();
     await flush();
     expect(showSpeechPrivacySheet).toHaveBeenCalledTimes(1);
@@ -237,7 +237,7 @@ describe('Transcription settings: the screen', () => {
   test('Learn More, and the account switched away from while the sheet comes: nothing opens over the next account', async() => {
     await mount();
     const account = getCurrentAccount();
-    const learnMore = [...container.querySelectorAll<HTMLElement>('span, button')].find((element) => text(element) === 'Learn More');
+    const learnMore = [...container.querySelectorAll<HTMLElement>('span, button')].find((element) => text(element) === 'Learn More')!;
     learnMore.click();
     setCurrentAccount(account === 1 ? 2 : 1);
     try {
@@ -252,18 +252,18 @@ describe('Transcription settings: the screen', () => {
   // * jsdom draws no stylesheet, so the rule is read from the source
   test('Learn More is a text link (the app\'s link press and hover), taking the pointer the row\'s subtitle lets through', async() => {
     const scss = (await import('node:fs')).readFileSync('src/components/sidebarLeft/tabs/speechToText.module.scss', 'utf8');
-    const block = scss.match(/\.learnMore \{[^}]*\}/)[0];
+    const block = scss.match(/\.learnMore \{[^}]*\}/)![0];
     expect(block).toMatch(/pointer-events:\s*auto/);
     await mount();
     const link = [...container.querySelectorAll('a')].find((a) => a.textContent.includes('Learn More'));
     expect(link).toBeDefined();
-    expect(link.classList.contains('btn-transparent')).toBe(false);
-    expect(link.querySelector('.tgico, [data-icon="next"]')).not.toBeNull();
+    expect(link!.classList.contains('btn-transparent')).toBe(false);
+    expect(link!.querySelector('.tgico, [data-icon="next"]')).not.toBeNull();
   });
 
   test('Transcribe while recording is on by default, and turns off', async() => {
     await mount();
-    const toggle = rowOf('Transcribe while recording').querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const toggle = rowOf('Transcribe while recording')!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     expect(toggle.checked).toBe(true);
     toggle.click();
     expect(isLiveTextEnabled()).toBe(false);
@@ -291,7 +291,7 @@ describe('Transcription settings: the languages', () => {
   test('speech to text turned off for the account while the screen is open: nothing downloads from it, Download goes', async() => {
     engine.statuses = {'en-ru-uk': 'installed', 'uz': 'update'};
     await mount();
-    const button = row('Persian').row.querySelector<HTMLElement>('.btn-control-small');
+    const button = row('Persian').row.querySelector<HTMLElement>('.btn-control-small')!;
     engine.allowed = false;
     button.click();
     row('Persian').row.click();
@@ -312,8 +312,8 @@ describe('Transcription settings: the languages', () => {
     expect(subtitle(row('English').row)).toBe('Downloaded');
     expect(row('Persian').control).toMatchObject({role: 'button'});
     expect(row('Persian').control.getAttribute('aria-label')).toBe('Persian, 32.4 MB, Not downloaded');
-    expect(row('Persian').row.querySelector('.row-subtitle [dir="ltr"]').textContent).toBe('32.4 MB');
-    expect(row('Persian').row.querySelector('.btn-control-small').textContent).toBe('Download');
+    expect(row('Persian').row.querySelector('.row-subtitle [dir="ltr"]')!.textContent).toBe('32.4 MB');
+    expect(row('Persian').row.querySelector('.btn-control-small')!.textContent).toBe('Download');
   });
 
   test('a new list that moves a language to another pack, with variants now: its row reads the new pack and variants', async() => {
@@ -337,7 +337,7 @@ describe('Transcription settings: the languages', () => {
     engine.statuses = {};
     engine.storeListeners.forEach((listener) => listener());
     await flush();
-    expect(row('English').row.querySelector('.btn-control-small').textContent).toBe('Download');
+    expect(row('English').row.querySelector('.btn-control-small')!.textContent).toBe('Download');
     row('English').row.click();
     expect(vi.mocked(installTinyAsr).mock.calls.map(([id]) => id)).toEqual(['en-ru-uk']);
   });
@@ -346,7 +346,7 @@ describe('Transcription settings: the languages', () => {
     await mount();
     expect(subtitle(row('English').row)).toBe('Downloaded');
     const original = engine.overview;
-    let release: () => void;
+    let release!: () => void;
     engine.overview = async() => {
       const result = await original();
       await new Promise<void>((resolve) => release = resolve);
@@ -360,7 +360,7 @@ describe('Transcription settings: the languages', () => {
     await flush();
     release();
     await flush();
-    expect(row('English').row.querySelector('.btn-control-small').textContent).toBe('Download');
+    expect(row('English').row.querySelector('.btn-control-small')!.textContent).toBe('Download');
   });
 
   test('a language not downloaded downloads as it is tapped, and is not picked', async() => {
@@ -390,13 +390,13 @@ describe('Transcription settings: the languages', () => {
 
   test('Auto-Detect turned off with none picked: the downloaded languages are the ones on', async() => {
     await mount();
-    autoDetect().click();
+    autoDetect()!.click();
     expect(checked()).toEqual(['English', 'Russian', 'Ukrainian']);
   });
 
   test('a variant picked is only kept: the language is neither ticked nor downloaded', async() => {
     await mount();
-    const anchor = row('Uzbek (Latin)').row.querySelector<HTMLElement>('[aria-haspopup]');
+    const anchor = row('Uzbek (Latin)').row.querySelector<HTMLElement>('[aria-haspopup]')!;
     expect(anchor.getAttribute('aria-label')).toBe('Choose variant: Latin');
     anchor.click();
     expect(menus[0].open).toHaveBeenCalledWith(anchor);
@@ -411,9 +411,9 @@ describe('Transcription settings: the languages', () => {
   });
 
   test('while it downloads: "Downloading… N%" and a spinner instead of the button', async() => {
-    let progress: (loaded: number, total: number) => void;
+    let progress!: (loaded: number, total: number) => void;
     vi.mocked(installTinyAsr).mockImplementation((_, options) => {
-      progress = options.onProgress;
+      progress = options!.onProgress!;
       return new Promise(() => {});
     });
     await mount();
@@ -428,7 +428,7 @@ describe('Transcription settings: the languages', () => {
     engine.statuses = {'en-ru-uk': 'update'};
     await mount();
     expect(row('English').control.getAttribute('aria-label')).toBe('English, Update available');
-    const update = row('English').row.querySelector<HTMLElement>('.btn-control-small');
+    const update = row('English').row.querySelector<HTMLElement>('.btn-control-small')!;
     expect(update.textContent).toBe('Update');
     update.click();
     expect(vi.mocked(installTinyAsr).mock.calls.map(([id]) => id)).toEqual(['en-ru-uk']);
@@ -438,7 +438,7 @@ describe('Transcription settings: the languages', () => {
   test('Update (and Download, the same pill) is a native button, tab stops, only with the a11y layer', async() => {
     engine.statuses = {'en-ru-uk': 'update'};
     await mount();
-    const pill = row('English').row.querySelector('.btn-control-small');
+    const pill = row('English').row.querySelector('.btn-control-small')!;
     expect(pill.tagName).not.toBe('BUTTON');
     expect(pill.hasAttribute('tabindex')).toBe(false);
 
@@ -447,7 +447,7 @@ describe('Transcription settings: the languages', () => {
     Modes.a11y = true;
     try {
       await mount();
-      expect(row('English').row.querySelector('.btn-control-small').tagName).toBe('BUTTON');
+      expect(row('English').row.querySelector('.btn-control-small')!.tagName).toBe('BUTTON');
     } finally {
       Modes.a11y = false;
     }
@@ -455,7 +455,7 @@ describe('Transcription settings: the languages', () => {
 
   test('with the a11y layer, Update (or Download) pressed from the keyboard leaves the focus on its language, not the document', async() => {
     engine.statuses = {'en-ru-uk': 'update'};
-    let finish: () => void;
+    let finish: (() => void) | undefined;
     vi.mocked(installTinyAsr).mockImplementation((id) => new Promise<void>((resolve) => finish = () => {
       engine.statuses[id] = 'installed';
       resolve();
@@ -463,7 +463,7 @@ describe('Transcription settings: the languages', () => {
     Modes.a11y = true;
     try {
       await mount();
-      const update = row('English').row.querySelector<HTMLElement>('.btn-control-small');
+      const update = row('English').row.querySelector<HTMLElement>('.btn-control-small')!;
       update.focus();
       update.click();
       await flush();
@@ -478,7 +478,7 @@ describe('Transcription settings: the languages', () => {
 
   test('with the a11y layer, the same in a Document PiP: the focus read is the button\'s own document\'s', async() => {
     engine.statuses = {'en-ru-uk': 'update'};
-    let finish: () => void;
+    let finish: (() => void) | undefined;
     vi.mocked(installTinyAsr).mockImplementation((id) => new Promise<void>((resolve) => finish = () => {
       engine.statuses[id] = 'installed';
       resolve();
@@ -486,17 +486,18 @@ describe('Transcription settings: the languages', () => {
     Modes.a11y = true;
     const pip = document.createElement('iframe');
     document.body.append(pip);
-    delegateEvents(['click'], pip.contentDocument);
+    const pipDoc = pip.contentDocument!;
+    delegateEvents(['click'], pipDoc);
     try {
       await mount();
-      pip.contentDocument.body.append(container);
-      const update = row('English').row.querySelector<HTMLElement>('.btn-control-small');
+      pipDoc.body.append(container);
+      const update = row('English').row.querySelector<HTMLElement>('.btn-control-small')!;
       update.focus();
-      expect(pip.contentDocument.activeElement).toBe(update);
+      expect(pipDoc.activeElement).toBe(update);
       update.click();
       await flush();
       expect(row('English').row.querySelector('.btn-control-small')).toBeNull();
-      expect(pip.contentDocument.activeElement).toBe(row('English').control);
+      expect(pipDoc.activeElement).toBe(row('English').control);
     } finally {
       Modes.a11y = false;
       finish?.();
@@ -515,15 +516,15 @@ describe('Transcription settings: Delete All Languages', () => {
 
   test('a native button, a tab stop, only with the a11y layer', async() => {
     await mount();
-    expect(deleteAllButton().tagName).not.toBe('BUTTON');
-    expect(deleteAllButton().hasAttribute('tabindex')).toBe(false);
+    expect(deleteAllButton()!.tagName).not.toBe('BUTTON');
+    expect(deleteAllButton()!.hasAttribute('tabindex')).toBe(false);
 
     dispose();
     container.remove();
     Modes.a11y = true;
     try {
       await mount();
-      expect(deleteAllButton().tagName).toBe('BUTTON');
+      expect(deleteAllButton()!.tagName).toBe('BUTTON');
     } finally {
       Modes.a11y = false;
     }
@@ -532,13 +533,13 @@ describe('Transcription settings: Delete All Languages', () => {
   test('asks first; Delete deletes them all, and the button goes with them', async() => {
     vi.mocked(confirmationPopup).mockResolvedValue(undefined);
     await mount();
-    deleteAllButton().click();
+    deleteAllButton()!.click();
     await flush();
     const [options] = vi.mocked(confirmationPopup).mock.calls[0];
     expect(options.noTitle).toBeFalsy();
-    expect(I18n.format(options.titleLangKey, true)).toBe('Delete All Languages');
-    expect(I18n.format(options.descriptionLangKey, true)).toBe('Delete the downloaded languages? They download again when you need them.');
-    expect(I18n.format(options.button.langKey, true)).toBe('Delete');
+    expect(I18n.format(options.titleLangKey!, true)).toBe('Delete All Languages');
+    expect(I18n.format(options.descriptionLangKey!, true)).toBe('Delete the downloaded languages? They download again when you need them.');
+    expect(I18n.format(options.button.langKey!, true)).toBe('Delete');
     expect(options.button.isDanger).toBe(true);
     expect(deleteAllTinyAsrModels).toHaveBeenCalledTimes(1);
     expect(deleteAllButton()).toBeUndefined();
@@ -551,7 +552,7 @@ describe('Transcription settings: Delete All Languages', () => {
     Modes.a11y = true;
     try {
       await mount();
-      const button = deleteAllButton();
+      const button = deleteAllButton()!;
       button.focus();
       button.click();
       await flush();
@@ -565,17 +566,17 @@ describe('Transcription settings: Delete All Languages', () => {
     container.remove();
     engine.statuses = {'en-ru-uk': 'installed'};
     await mount();
-    deleteAllButton().focus();
-    deleteAllButton().click();
+    deleteAllButton()!.focus();
+    deleteAllButton()!.click();
     await flush();
     expect(deleteAllButton()).toBeUndefined();
     expect(document.activeElement).not.toBe(autoDetectRow());
   });
 
   test('a download still going is called off by it (iOS), quietly: nothing comes back after the delete', async() => {
-    let signal: AbortSignal;
+    let signal!: AbortSignal;
     vi.mocked(installTinyAsr).mockImplementation((_, options) => {
-      signal = options.signal;
+      signal = options!.signal!;
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
     });
     vi.mocked(confirmationPopup).mockResolvedValue(undefined);
@@ -584,19 +585,19 @@ describe('Transcription settings: Delete All Languages', () => {
     await flush();
     expect(row('Persian').row.querySelector('.btn-control-small')).toBeNull();
 
-    deleteAllButton().click();
+    deleteAllButton()!.click();
     await flush();
     expect(signal.aborted).toBe(true);
     expect(deleteAllTinyAsrModels).toHaveBeenCalledTimes(1);
-    expect(row('Persian').row.querySelector('.btn-control-small').textContent).toBe('Download');
+    expect(row('Persian').row.querySelector('.btn-control-small')!.textContent).toBe('Download');
     expect(toastNew).not.toHaveBeenCalled();
   });
 
   test('the first download, nothing on the device yet: Delete All is there to call it off (iOS), and goes with it', async() => {
     engine.statuses = {};
-    let signal: AbortSignal;
+    let signal!: AbortSignal;
     vi.mocked(installTinyAsr).mockImplementation((_, options) => {
-      signal = options.signal;
+      signal = options!.signal!;
       return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
     });
     vi.mocked(confirmationPopup).mockResolvedValue(undefined);
@@ -606,11 +607,11 @@ describe('Transcription settings: Delete All Languages', () => {
     await flush();
     expect(deleteAllButton()).toBeDefined();
 
-    deleteAllButton().click();
+    deleteAllButton()!.click();
     await flush();
     expect(signal.aborted).toBe(true);
     expect(deleteAllButton()).toBeUndefined();
-    expect(row('Persian').row.querySelector('.btn-control-small').textContent).toBe('Download');
+    expect(row('Persian').row.querySelector('.btn-control-small')!.textContent).toBe('Download');
     expect(toastNew).not.toHaveBeenCalled();
   });
 
@@ -618,7 +619,7 @@ describe('Transcription settings: Delete All Languages', () => {
     engine.statuses = {};
     await mount();
     expect(deleteAllButton()).toBeUndefined();
-    let done: () => void;
+    let done!: () => void;
     const vad = shareTinyAsrTransfer({kind: 'file', documentId: 'vad-doc', owner: rootScope.managers}, () => new Promise((resolve) => done = resolve));
     await flush();
     expect(deleteAllButton()).toBeDefined();
@@ -630,7 +631,7 @@ describe('Transcription settings: Delete All Languages', () => {
   });
 
   test('with the a11y layer, the button stays enabled while it asks, and a second press asks nothing more', async() => {
-    let answer: (value?: unknown) => void;
+    let answer!: (value?: unknown) => void;
     vi.mocked(confirmationPopup).mockImplementation(() => new Promise((_, reject) => answer = reject));
     Modes.a11y = true;
     try {
@@ -661,7 +662,7 @@ describe('Transcription settings: Delete All Languages', () => {
   test('Cancel deletes nothing', async() => {
     vi.mocked(confirmationPopup).mockRejectedValue(undefined);
     await mount();
-    deleteAllButton().click();
+    deleteAllButton()!.click();
     await flush();
     expect(deleteAllTinyAsrModels).not.toHaveBeenCalled();
     expect(deleteAllButton()).toBeDefined();
@@ -674,7 +675,7 @@ describe('Transcription settings: voice message transcription', () => {
     expect(radio('device').checked).toBe(true);
     expect(radio('cloud').checked).toBe(false);
 
-    rowOf('Cloud-based').click();
+    rowOf('Cloud-based')!.click();
     expect(radio('device').checked).toBe(true);
     expect(radio('cloud').checked).toBe(false);
     expect(getVoiceTranscriptionMode(false)).toBe('device');
@@ -682,8 +683,8 @@ describe('Transcription settings: voice message transcription', () => {
     expect(toast).toHaveBeenCalledTimes(1);
     const content = vi.mocked(toast).mock.calls[0][0] as HTMLElement;
     expect(text(content)).toBe('Subscribe to Telegram Premium to unlock cloud-based transcription. View');
-    expect(content.querySelector('b, strong').textContent).toBe('Telegram Premium');
-    const view = [...content.querySelectorAll<HTMLElement>('a')].find((element) => text(element) === 'View');
+    expect(content.querySelector('b, strong')!.textContent).toBe('Telegram Premium');
+    const view = [...content.querySelectorAll<HTMLElement>('a')].find((element) => text(element) === 'View')!;
     view.click();
     expect(showPremiumPopup).toHaveBeenCalledWith({feature: 'voice_to_text'});
   });
@@ -703,12 +704,12 @@ describe('Transcription settings: voice message transcription', () => {
     await mount();
     expect(radio('cloud').checked).toBe(true);
 
-    rowOf('On Device').click();
+    rowOf('On Device')!.click();
     expect(radio('device').checked).toBe(true);
     expect(getVoiceTranscriptionMode(true)).toBe('device');
     expect(toast).not.toHaveBeenCalled();
 
-    rowOf('Cloud-based').click();
+    rowOf('Cloud-based')!.click();
     expect(getVoiceTranscriptionMode(true)).toBe('cloud');
     expect(getVoiceTranscriptionMode(false)).toBe('device');
   });

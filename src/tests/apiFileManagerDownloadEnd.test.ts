@@ -90,7 +90,7 @@ describe('ApiFileManager.download: the end of a file', () => {
     await answer(requests[0]);
     const pending = () => requests.filter(({deferred}) => !deferred.isFulfilled);
     while(pending().length) {
-      await answer(pending().pop());
+      await answer(pending().pop()!);
     }
 
     expect(await result()).toEqual(file);

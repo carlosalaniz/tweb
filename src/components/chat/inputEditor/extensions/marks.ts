@@ -196,7 +196,7 @@ export const ChatMentionName = Mark.create({
       priority: 51,
       getAttrs: (element) => {
         const follow = element.getAttribute('data-follow');
-        return /^\d+$/.test(follow) && +follow ? {userId: follow} : false;
+        return follow && /^\d+$/.test(follow) && +follow ? {userId: follow} : false;
       }
     }];
   },

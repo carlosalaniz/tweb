@@ -5,7 +5,7 @@ import {MyStarGift} from '@appManagers/appGiftsManager';
 export function updateStarGift(gift: MyStarGift, update: BroadcastEvents['star_gift_update']) {
   const {unsaved, converted, resalePrice, wearing, addCollectionId, removeCollectionId} = update;
 
-  if(unsaved !== undefined) {
+  if(unsaved !== undefined && gift.saved) {
     gift.saved.pFlags.unsaved = unsaved ? true : undefined;
   }
   if(converted !== undefined) {
@@ -13,15 +13,14 @@ export function updateStarGift(gift: MyStarGift, update: BroadcastEvents['star_g
   }
 
   if(resalePrice !== undefined) {
+    gift.resellPriceStars = undefined;
+    gift.resellPriceTon = undefined;
+    gift.resellOnlyTon = false;
     if(resalePrice.length === 0) {
-      gift.resellPriceStars = null;
-      gift.resellPriceTon = null;
-      gift.resellOnlyTon = false;
       const raw = gift.raw as StarGift.starGiftUnique;
       raw.pFlags.resale_ton_only = undefined;
       raw.resell_amount = undefined;
     } else {
-      gift.resellOnlyTon = false;
       for(const price of resalePrice) {
         if(price._ === 'starsAmount') {
           gift.resellPriceStars = price.amount;
@@ -41,14 +40,14 @@ export function updateStarGift(gift: MyStarGift, update: BroadcastEvents['star_g
     gift.isWearing = wearing;
   }
 
-  if(addCollectionId !== undefined) {
+  if(addCollectionId !== undefined && gift.saved) {
     const ids = gift.saved.collection_id ?? [];
     if(!ids.includes(addCollectionId)) {
       gift.saved.collection_id = [...ids, addCollectionId];
     }
   }
 
-  if(removeCollectionId !== undefined) {
+  if(removeCollectionId !== undefined && gift.saved) {
     const ids = gift.saved.collection_id;
     if(ids) {
       gift.saved.collection_id = ids.filter((id) => id !== removeCollectionId);

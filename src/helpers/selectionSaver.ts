@@ -11,7 +11,7 @@ export default class SelectionSaver {
     }
 
     const selection = getAppWindow().getSelection();
-    if(!selection.rangeCount) {
+    if(!selection || !selection.rangeCount) {
       return;
     }
 
@@ -25,8 +25,10 @@ export default class SelectionSaver {
     }
 
     const selection = getAppWindow().getSelection();
-    selection.removeAllRanges();
-    selection.addRange(this.range);
+    if(selection) {
+      selection.removeAllRanges();
+      selection.addRange(this.range);
+    }
     focus && this.input?.focus();
   }
 }

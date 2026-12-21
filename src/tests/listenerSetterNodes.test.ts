@@ -85,7 +85,7 @@ describe('listener setter', () => {
       return new WeakRef(tree);
     };
     const ref = mount();
-    ref.deref().remove();
+    ref.deref()!.remove();
 
     expect(await isCollected(ref)).toBe(true);
     const node = document.createElement('div');

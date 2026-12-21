@@ -3,6 +3,7 @@ import classNames from '@helpers/string/classNames';
 import {Message} from '@layer';
 import {i18n} from '@lib/langPack';
 import {SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
+import getPeerId from '@appManagers/utils/peers/getPeerId';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import confirmationPopup from '@components/confirmationPopup';
@@ -40,7 +41,7 @@ const SuggestedPostReplyMarkupContent = defineSolidElement({
       const canManageDirectMessages = await managers.appPeersManager.canManageDirectMessages(props.message.peerId);
       const stars = props.message.suggested_post?.price?._ === 'starsAmount' && +props.message.suggested_post?.price?.amount || undefined;
       let scheduleDate = props.message.suggested_post?.schedule_date || undefined;
-      if(scheduleDate < getServerTime()) scheduleDate = undefined;
+      if(scheduleDate !== undefined && scheduleDate < getServerTime()) scheduleDate = undefined;
 
       if(canManageDirectMessages && !scheduleDate) {
         showSuggestedPostAcceptWithTimePopup({
@@ -58,8 +59,11 @@ const SuggestedPostReplyMarkupContent = defineSolidElement({
       const pays = !canManageDirectMessages && !!price && +price.amount > 0;
       // * an element, not the fragment: the text is drawn again when the language changes, and a fragment is emptied
       // * by the first drawing
-      const publishingDate = pays && scheduleDate ? document.createElement('span') : undefined;
-      publishingDate?.append(formatFullSentTime(scheduleDate));
+      let publishingDate: HTMLSpanElement | undefined;
+      if(pays && scheduleDate) {
+        publishingDate = document.createElement('span');
+        publishingDate.append(formatFullSentTime(scheduleDate));
+      }
 
       try {
         await confirmationPopup({
@@ -85,21 +89,26 @@ const SuggestedPostReplyMarkupContent = defineSolidElement({
           button: {langKey: 'SuggestedPosts.Accept'}
         });
 
-        await managers.monoforumDialogsStorage.toggleSuggestedPostApproval({
-          parentPeerId: props.message.peerId,
-          messageId: props.message.mid
-        });
+        const messageId = props.message.mid;
+        if(messageId !== undefined) {
+          await managers.monoforumDialogsStorage.toggleSuggestedPostApproval({
+            parentPeerId: props.message.peerId ?? getPeerId(props.message.peer_id),
+            messageId
+          });
+        }
       } catch{ }
     };
 
     const onRejectClick = () => {
+      if(props.message.mid === undefined) return;
       showSuggestedPostRejectPopup({
-        peerId: props.message.peerId,
+        peerId: props.message.peerId ?? getPeerId(props.message.peer_id),
         messageId: props.message.mid
       });
     };
 
     const onSuggestChangesClick = () => {
+      if(props.message.mid === undefined) return;
       props.chat.input.initSuggestPostChange(props.message.mid);
     };
 

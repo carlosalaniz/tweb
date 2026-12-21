@@ -54,7 +54,7 @@ export type PushNotificationObject = {
   user_id?: number | string
 } & {
   action?: 'mute1d' | 'push_settings',
-  accountNumber: ActiveAccountNumber,
+  accountNumber?: ActiveAccountNumber,
   p?: string,
   keyIdBase64?: string
 };
@@ -70,38 +70,38 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
     db: T,
     storeName: T['stores'][number]['name'],
     private defaults: {
-      [Property in keyof Storage]: ((value: Storage[Property]) => Storage[Property]) | Storage[Property]
+      [Property in keyof Storage]: (() => Storage[Property]) | Storage[Property]
     }
   ) {
     this.storage = new IDBStorage<T>(db, storeName);
   }
 
-  private getDefault<T extends keyof Storage>(key: T) {
+  private getDefault<K extends keyof Storage>(key: K): Storage[K] {
     const callback = this.defaults[key];
-    return typeof(callback) === 'function' ? callback() : callback;
+    return typeof(callback) === 'function' ? (callback as () => Storage[K])() : callback as Storage[K];
   }
 
-  public get<T extends keyof Storage>(key: T) {
+  public get<K extends keyof Storage>(key: K): MaybePromise<Storage[K]> {
     if(this.cache.hasOwnProperty(key)) {
-      return this.cache[key];
+      return this.cache[key] as Storage[K];
     }
 
-    const promise = this.storage.get(key as string) as Promise<Storage[T]>;
+    const promise = this.storage.get(key as string) as Promise<Storage[K] | undefined>;
     let failed = false;
     return promise.then((value) => value, () => {
       failed = true;
-      return undefined as Storage[T];
+      return undefined;
     }).then((value) => {
       if(this.cache.hasOwnProperty(key)) {
-        return this.cache[key];
+        return this.cache[key] as Storage[K];
       }
 
       // A failed read can leave a default in memory. The next set must persist it even if the cached value matches.
       failed && this.unstored.add(key);
 
-      value ??= this.getDefault(key);
+      const resolved = value ?? this.getDefault(key);
 
-      return this.cache[key] = value;
+      return this.cache[key] = resolved;
     });
   }
 
@@ -156,7 +156,7 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
   log('push', copy);
 
   let fix = false,
-    _lang: PushStorage['push_lang'];
+    _lang: PushStorage['push_lang'] | undefined;
   try {
     if(obj.mute === '1') {
       throw `supress push notification because obj.mute is 1`;
@@ -200,7 +200,7 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
 
     const tag = 'fix';
     const notificationPromise = ctx.registration.showNotification('Telegram Web', {
-      body: _lang.push_message_error,
+      body: _lang?.push_message_error,
       icon: NOTIFICATION_ICON_PATH,
       tag,
       badge: NOTIFICATION_BADGE_PATH,
@@ -220,6 +220,10 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
 (ctx as any).handlePushNotificationObject = handlePushNotificationObject;
 
 function onPushEvent(event: PushEvent) {
+  if(!event.data) {
+    return;
+  }
+
   const obj: EncryptedPushNotificationObject | PushNotificationObject = event.data.json();
   if(!('p' in obj)) {
     event.waitUntil(handlePushNotificationObject(obj));
@@ -356,7 +360,7 @@ function onNotificationClick(event: NotificationEvent) {
 }
 
 const notifications: Set<Notification> = new Set();
-let pendingNotification: PushNotificationObject, lastClickId = 0;
+let pendingNotification: PushNotificationObject | undefined, lastClickId = 0;
 
 function pushToNotifications(notification: Notification) {
   if(!notifications.has(notification)) {
@@ -416,13 +420,14 @@ function userInvisibleIsSupported() {
 
 async function getPushAccount(data: PushNotificationObject) {
   // The key used to decrypt a push identifies its account even when the list is unavailable.
-  if(data.accountNumber || !data.user_id) return data.accountNumber;
+  const userId = data.user_id;
+  if(data.accountNumber || !userId) return data.accountNumber;
   const accounts = await getter.get('push_accounts');
-  return ACCOUNT_NUMBERS.find((number) => accounts[number] === +data.user_id);
+  return ACCOUNT_NUMBERS.find((number) => accounts[number] === +userId);
 }
 
 export function fillPushObject(obj: PushNotificationObject) {
-  let peerId: string;
+  let peerId = '';
 
   if(obj.custom) {
     if(obj.custom.channel_id) {
@@ -442,10 +447,10 @@ function fireNotification(
   obj: PushNotificationObject,
   settings: PushStorage['push_settings'],
   lang: PushStorage['push_lang'],
-  accountNumber: ActiveAccountNumber
+  accountNumber?: ActiveAccountNumber
 ) {
   obj = fillPushObject(obj);
-  const peerId = obj.custom.peerId;
+  const peerId = obj.custom.peerId || '';
   let title = obj.title || 'Telegram';
   let body = obj.description || '';
   let tag = 'peer' + peerId;
@@ -455,8 +460,8 @@ function fireNotification(
     body = encodeSpoiler(body, loginCodeEntity).text;
   }
 
-  const messageKey = getPushMessageKey(accountNumber, peerId, obj.custom.msg_id);
-  if(ignoreMessages.has(messageKey)) {
+  const messageKey = accountNumber ? getPushMessageKey(accountNumber, peerId, obj.custom.msg_id) : undefined;
+  if(messageKey && ignoreMessages.has(messageKey)) {
     const error = 'ignoring push';
     log.warn(error, obj);
     ignoreMessages.delete(messageKey);
@@ -465,22 +470,24 @@ function fireNotification(
 
   if(settings?.nopreview || !obj.loc_key) {
     title = 'Telegram';
-    body = lang.push_message_nopreview;
+    body = lang.push_message_nopreview || '';
     tag = 'unknown_peer';
   }
 
-  const actions: (Omit<NotificationAction, 'action'> & {action: PushNotificationObject['action']})[] = [
-    userInvisibleIsSupported() && {
+  const actions: (Omit<NotificationAction, 'action'> & {action: NonNullable<PushNotificationObject['action']>})[] = [];
+  if(userInvisibleIsSupported()) {
+    actions.push({
       action: 'mute1d',
-      title: lang.push_action_mute1d
-    }];
+      title: lang.push_action_mute1d || ''
+    });
+  }
 
   const notificationOptions: NotificationOptions = {
     body,
     icon: NOTIFICATION_ICON_PATH,
-    tag: getNotificationTag(accountNumber, tag),
+    tag: accountNumber ? getNotificationTag(accountNumber, tag) : tag,
     data: obj,
-    actions: actions.filter(Boolean),
+    actions,
     badge: NOTIFICATION_BADGE_PATH,
     silent: obj.custom.silent === '1'
   };
@@ -503,6 +510,7 @@ export async function canSaveAccounts() {
 
 async function deliverPendingClick(source: MessageEventSource) {
   const pending = pendingNotification;
+  if(!pending) return;
   // Another account's tab can ping before the window opened by the click has even loaded.
   if(pending.accountNumber && await getClientAccount(source as unknown as WindowClient) !== pending.accountNumber) return;
   if(await isPasscodeLocked() || pending !== pendingNotification) return;

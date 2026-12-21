@@ -47,7 +47,7 @@ it('reuses the missing frame only after a wrap, and releases replay space with t
   first.item.clearFramesCache();
   await copy.item.renderOffscreen(2);
   expect(copy.render).not.toHaveBeenCalled();
-  items.shift().destroy();
+  items.shift()!.destroy();
   copy.item.clearFramesCache();
   third.render.mockClear();
   third.item.playFreeRun(play);
@@ -85,7 +85,7 @@ it('closes a bitmap that arrives after its last owner was destroyed', async() =>
   const bitmap = {width: 1024, height: 1024, close: vi.fn()};
   vi.stubGlobal('createImageBitmap', async() => bitmap);
   const pending = item.renderOffscreen(0);
-  items.pop().destroy();
+  items.pop()!.destroy();
   await expect(pending).rejects.toMatchObject({type: 'ITEM_DESTROYED'});
   expect(bitmap.close).toHaveBeenCalledOnce();
 });

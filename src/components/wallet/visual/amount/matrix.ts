@@ -97,12 +97,12 @@ interface ColorSamples {
 export class MatrixChip {
   public chip: HTMLElement;
   public canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
+  private ctx: CanvasRenderingContext2D | null;
   private elements: MatrixChipElements;
-  private opened: number;
+  private opened: number | null;
   private person: MatrixPerson;
-  private image: CanvasImageSource;
-  private samples: Map<number, ColorSamples>;
+  private image: CanvasImageSource | null;
+  private samples: Map<number, ColorSamples> | null;
   private pr: number;
   private w: number;
   private h: number;
@@ -133,7 +133,11 @@ export class MatrixChip {
     this.opened = null;
   }
 
-  public play(person: MatrixPerson, image: CanvasImageSource) {
+  public play(person: MatrixPerson, image: CanvasImageSource | null) {
+    if(!this.ctx) {
+      this.chip.classList.remove('assembling');
+      return;
+    }
     this.person = person;
     this.image = image;
     this.samples = new Map();
@@ -143,6 +147,8 @@ export class MatrixChip {
   }
 
   private measure() {
+    const g = this.ctx;
+    if(!g) return;
     const chip = this.chip;
     const pr = pixelRatio();
     const w = chip.offsetWidth, h = chip.offsetHeight;
@@ -154,7 +160,6 @@ export class MatrixChip {
     this.canvas.height = Math.round(h * pr);
     this.canvas.style.width = `${w}px`;
     this.canvas.style.height = `${h}px`;
-    const g = this.ctx;
     const at = (el: HTMLElement): Vec2 => {
       const {x, y} = offsetIn(el, chip);
       return [x, y];
@@ -227,14 +232,15 @@ export class MatrixChip {
 
   public frame(nowSeconds: number): boolean {
     if(this.opened === null) return false;
+    const g = this.ctx;
+    if(!g) return false;
     const t = nowSeconds - this.opened;
     if(t >= MATRIX_SPAN) {
       this.opened = null;
       this.chip.classList.remove('assembling');
-      this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      g.clearRect(0, 0, this.canvas.width, this.canvas.height);
       return false;
     }
-    const g = this.ctx;
     g.setTransform(this.pr, 0, 0, this.pr, 0, 0);
     g.clearRect(0, 0, this.w, this.h);
     this.drawAvatar(t);
@@ -249,6 +255,7 @@ export class MatrixChip {
 
   private fill(c: string, font: string, x: number, slot: number, baseline: number, color: string, alpha = 1) {
     const g = this.ctx;
+    if(!g) return;
     g.font = font;
     g.globalAlpha = alpha;
     g.fillStyle = color;
@@ -297,23 +304,27 @@ export class MatrixChip {
     return this.settled(row, column) + 0.1 + 0.04 * noise(row * 7 + column, 71);
   }
 
-  private colors(split: number): ColorSamples {
-    if(this.samples.has(split)) return this.samples.get(split);
+  private colors(split: number): ColorSamples | null {
+    const cached = this.samples?.get(split);
+    if(cached) return cached;
     const img = this.image;
     if(!img || (img instanceof HTMLImageElement && !img.complete)) return null;
     const c = document.createElement('canvas');
     c.width = this.columns * split;
     c.height = this.rows * split;
     const g = c.getContext('2d', {willReadFrequently: true});
+    if(!g) return null;
     g.imageSmoothingQuality = 'high';
     g.drawImage(img, 0, 0, c.width, c.height);
-    const data = g.getImageData(0, 0, c.width, c.height).data;
-    this.samples.set(split, {data, width: c.width});
-    return this.samples.get(split);
+    const sample: ColorSamples = {data: g.getImageData(0, 0, c.width, c.height).data, width: c.width};
+    this.samples?.set(split, sample);
+    return sample;
   }
 
   private drawAvatar(t: number) {
-    const g = this.ctx, a = this.avatar, [cw, ch] = this.cell;
+    const g = this.ctx;
+    if(!g) return;
+    const a = this.avatar, [cw, ch] = this.cell;
     const font = this.addressFont;
     if(t >= this.decoded) {
       g.save();
@@ -399,7 +410,7 @@ export class MatrixChip {
     });
   }
 
-  private character(line: number, column: number): string {
+  private character(line: number, column: number): string | null {
     const text = this.lines[line];
     if(!text || column >= text.length) return null;
     return text[column] === ' ' ? null : text[column];
@@ -450,6 +461,7 @@ export class MatrixChip {
       const head = top + (bottom - top) * p;
       const put = (row: number, settled: boolean) => {
         const final = this.character(row, column);
+        if(final === null) return;
         const c = settled ? final : glyph(column, 11 + row, t);
         const color = settled ? mix(this.muted, this.groupColor(row, column), this.highlight(row, column, t)) : this.muted;
         this.fill(c, font, x, adv, baseline(row), color, settled ? 1 : 0.55);
@@ -460,7 +472,7 @@ export class MatrixChip {
         put(row, local - passed * fall > 0.14);
       }
       if(u < 1) {
-        const c = u > 0.72 ? this.character(last, column) : glyph(column, 7, t);
+        const c = (u > 0.72 ? this.character(last, column) : null) ?? glyph(column, 7, t);
         const enter = Math.min(Math.max((head - top) / line, 0), 1);
         this.smear(c, font, this.addressSize, x, adv, head, speed * (bottom - top) / fall, this.head, this.muted, enter * enter);
       } else {
@@ -472,7 +484,7 @@ export class MatrixChip {
   public destroy() {
     if(this.opened !== null) this.chip.classList.remove('assembling');
     this.opened = null;
-    this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    this.ctx?.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.samples = null;
     this.image = null;
   }

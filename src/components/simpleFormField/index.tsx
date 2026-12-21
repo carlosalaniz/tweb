@@ -8,22 +8,29 @@ import {Accessor, batch, createContext, createEffect, createMemo, createSignal, 
 
 
 type SimpleFormFieldContextValue = {
-  input: Accessor<HTMLInputElement>;
-  setInput: Setter<HTMLInputElement>;
-  offsetElement: Accessor<HTMLElement>;
-  setOffsetElement: Setter<HTMLElement>;
+  input: Accessor<HTMLInputElement | undefined>;
+  setInput: Setter<HTMLInputElement | undefined>;
+  offsetElement: Accessor<HTMLElement | undefined>;
+  setOffsetElement: Setter<HTMLElement | undefined>;
   value: Accessor<string>;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
   forceFocused: Accessor<boolean>;
   useSetForceFocused: () => (focused: boolean) => void;
   forceError: Accessor<boolean>;
   useSetForceError: () => (error: boolean) => void;
-  setLabel: Setter<HTMLElement>;
+  setLabel: Setter<HTMLElement | undefined>;
 };
 
 const Context = createContext<SimpleFormFieldContextValue>();
 
-export const useSimpleFormFieldContext = () => useContext(Context);
+export const useSimpleFormFieldContext = () => {
+  const context = useContext(Context);
+  if(!context) {
+    throw new Error('useSimpleFormFieldContext must be used inside SimpleFormField');
+  }
+
+  return context;
+};
 
 
 const SimpleFormField = (inProps: ParentProps<{
@@ -66,7 +73,8 @@ const SimpleFormField = (inProps: ParentProps<{
   const {value: forceError, useSetter: useSetForceError} = useForceState();
   createEffect(() => {
     const control = input() || offsetElement()?.querySelector<HTMLElement>('input, textarea, [contenteditable="true"]');
-    labelControl(control, label());
+    const labelEl = label();
+    if(control && labelEl) labelControl(control, labelEl);
     if(control) control.setAttribute('aria-invalid', String(!!props.isError || forceError()));
   });
 
@@ -75,7 +83,7 @@ const SimpleFormField = (inProps: ParentProps<{
     setInput,
     offsetElement,
     setOffsetElement,
-    value: () => props.value,
+    value: () => props.value ?? '',
     get onChange() {
       return props.onChange;
     },
@@ -135,8 +143,11 @@ SimpleFormField.Input = (inProps: {
       class={classNames(styles.Input, props.class)}
       value={context.value()}
       onInput={(e) => {
-        context.onChange(e.currentTarget.value)
-        if(props.forceFieldValue) context.input().value = context.value();
+        context.onChange?.(e.currentTarget.value);
+        if(props.forceFieldValue) {
+          const input = context.input();
+          if(input) input.value = context.value();
+        }
       }}
       {...restProps}
     />
@@ -169,12 +180,13 @@ SimpleFormField.Label = (props: ParentProps<{
   const [noTransition, setNoTransition] = createSignal(true);
 
   onMount(() => {
-    if(props.forceOffset || !context.offsetElement()) return;
-    const parentElement = context.offsetElement().parentElement;
+    const offsetElement = context.offsetElement();
+    if(props.forceOffset || !offsetElement) return;
+    const parentElement = offsetElement.parentElement;
     if(!parentElement) return;
 
     const rect = parentElement.getBoundingClientRect();
-    const inputRect = context.offsetElement().getBoundingClientRect();
+    const inputRect = offsetElement.getBoundingClientRect();
     setOffset(isDocumentRTL(parentElement.ownerDocument) ? rect.right - inputRect.right : inputRect.left - rect.left);
   });
 
@@ -198,7 +210,7 @@ SimpleFormField.Label = (props: ParentProps<{
     >
       {props.children}
       <Show when={props.maxLength}>
-        <LabelMaxLength maxLength={props.maxLength} />
+        {(maxLength) => <LabelMaxLength maxLength={maxLength()} />}
       </Show>
     </div>
   );

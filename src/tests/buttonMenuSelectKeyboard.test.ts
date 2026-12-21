@@ -9,7 +9,7 @@ vi.mock('@components/emoticonsDropdown/tabs/SuperStickerRenderer', () => ({
   default: class SuperStickerRenderer {}
 }));
 
-const key = (key: string) => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
+const key = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}));
 
 describe('button menu select from the keyboard', () => {
   let trigger: HTMLButtonElement, dispose: () => void;
@@ -69,7 +69,7 @@ describe('button menu select from the keyboard', () => {
 
   test('a searchable one: the arrows go from its search field into the results and back, Home and End stay the field\'s', async() => {
     const options = await open([], true);
-    const search = document.querySelector<HTMLInputElement>('.btn-menu-select .btn-menu-search input');
+    const search = document.querySelector<HTMLInputElement>('.btn-menu-select .btn-menu-search input')!;
     search.focus();
 
     expect(key('Home')).toBe(true);

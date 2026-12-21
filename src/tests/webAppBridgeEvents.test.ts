@@ -133,10 +133,10 @@ describe('the sandbox of a mini app', () => {
     expect(iframe.getAttribute('sandbox')).toBeNull();
 
     webApp.loadExternal(location.origin + '/k/');
-    expect(iframe.getAttribute('sandbox').split(' ')).not.toContain('allow-same-origin');
+    expect(iframe.getAttribute('sandbox')!.split(' ')).not.toContain('allow-same-origin');
 
     webApp.loadExternal('https://other.example/');
-    expect(iframe.getAttribute('sandbox').split(' ')).toContain('allow-same-origin');
+    expect(iframe.getAttribute('sandbox')!.split(' ')).toContain('allow-same-origin');
   });
 });
 

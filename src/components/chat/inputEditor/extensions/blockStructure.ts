@@ -44,7 +44,7 @@ export const chatBlockReorderPluginKey = new PluginKey<ChatBlockReorderPluginSta
 );
 
 export function topLevelContentCount(doc: ProseMirrorNode) {
-  return doc.childCount - (isTrailingPlaceholderNode(doc.lastChild) ? 1 : 0);
+  return doc.childCount - (doc.lastChild && isTrailingPlaceholderNode(doc.lastChild) ? 1 : 0);
 }
 
 export function topLevelBoundaryPosition(doc: ProseMirrorNode, index: number) {
@@ -73,6 +73,8 @@ function listContainersMatch(
   target: ProseMirrorNode | null | undefined
 ) {
   return (
+    !!source &&
+    !!target &&
     isListContainerNode(source) &&
     isListContainerNode(target) &&
     source.sameMarkup(target)
@@ -424,13 +426,13 @@ export function moveStructuralRange(
   );
   if(sourcePosition < 0 || sourceEnd <= sourcePosition) return;
   const sourceContent = state.doc.slice(sourcePosition, sourceEnd).content;
-  const removesWholeSourceList = (
+  const removedSourceListPosition = (
     source.parentPosition !== undefined &&
     source.parentPosition !== targetParentPosition &&
     isListContainerNode(sourceParent) &&
     source.from === 0 &&
     source.to === sourceParent.childCount
-  );
+  ) ? source.parentPosition : undefined;
   const selection = state.selection;
   const relativeTextSelection = preserveTextSelection &&
     selection instanceof TextSelection &&
@@ -440,13 +442,13 @@ export function moveStructuralRange(
       head: selection.head - sourcePosition
     } : undefined;
 
-  const sourceOwner = removesWholeSourceList ?
-    structuralNodeOwner(state.doc, source.parentPosition, sourceParent) :
+  const sourceOwner = removedSourceListPosition !== undefined ?
+    structuralNodeOwner(state.doc, removedSourceListPosition, sourceParent) :
     undefined;
   const transaction = state.tr.delete(
-    removesWholeSourceList ? source.parentPosition : sourcePosition,
-    removesWholeSourceList ?
-      source.parentPosition + sourceParent.nodeSize :
+    removedSourceListPosition !== undefined ? removedSourceListPosition : sourcePosition,
+    removedSourceListPosition !== undefined ?
+      removedSourceListPosition + sourceParent.nodeSize :
       sourceEnd
   );
   const rangeSize = source.to - source.from;
@@ -477,6 +479,7 @@ export function moveStructuralRange(
     } else if(
       allowNodeSelection &&
       rangeSize === 1 &&
+      sourceContent.firstChild &&
       NodeSelection.isSelectable(sourceContent.firstChild)
     ) {
       transaction.setSelection(NodeSelection.create(
@@ -524,7 +527,7 @@ export function moveStructuralRange(
     if(!isListContainerNode(targetParent)) {
       let adjustedDropIndex = dropIndex;
       if(
-        removesWholeSourceList &&
+        removedSourceListPosition !== undefined &&
         sourceOwner?.node === targetParent &&
         dropIndex > sourceOwner.index
       ) --adjustedDropIndex;

@@ -93,7 +93,7 @@ test('a notification replaced or gone by itself is not kept, and clearing an acc
       static permission = 'granted';
       tag: string;
       constructor(_title: string, options: NotificationOptions) {
-        this.tag = options.tag;
+        this.tag = options.tag ?? '';
       }
       close() {}
     });
@@ -121,7 +121,7 @@ test('a page leaving clears what every account shows; a replacement that fails l
     tag: string;
     constructor(_title: string, options: NotificationOptions) {
       if(fails) throw new Error();
-      this.tag = options.tag;
+      this.tag = options.tag ?? '';
     }
     close() {
       closed.push(this.tag);

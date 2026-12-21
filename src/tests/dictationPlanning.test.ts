@@ -63,7 +63,7 @@ describe('planAutomaticDictation', () => {
   describe('the language last heard', () => {
     test('starts in the person\'s own script of it', async() => {
       tinyasr.state.last = 'zh';
-      const plan = await planAutomaticDictation(['en-US', 'zh-Hant-TW']);
+      const plan = (await planAutomaticDictation(['en-US', 'zh-Hant-TW']))!;
       expect(plan).toMatchObject({engine: 'tinyasr', lang: 'zh-Hant'});
       expect(plan.engine === 'tinyasr' && plan.languages[0]).toBe('zh-Hant');
     });
@@ -81,7 +81,7 @@ describe('planAutomaticDictation', () => {
 
     test('the pack to download is planned as it will be once it is there: tinylid tells its languages apart from the first words', async() => {
       tinyasr.state.models.reverse();
-      const plan = await planAutomaticDictation(['en-US']);
+      const plan = (await planAutomaticDictation(['en-US']))!;
       expect(plan).toMatchObject({engine: 'tinyasr', lang: 'en-US', model: {id: 'en-ru-uk'}});
       expect(plan.engine === 'tinyasr' && plan.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en']});
       expect(plan.engine === 'tinyasr' && plan.languages).toEqual(expect.arrayContaining(['en-US', 'ru', 'uk']));
@@ -112,14 +112,14 @@ describe('the languages of a voice message\'s live text', () => {
 
   test('of the languages picked, those a model serves', async() => {
     pick(['ka', 'ru']);
-    const plan = await planLiveText();
+    const plan = (await planLiveText())!;
     expect(plan).toMatchObject({lang: 'ru', languages: ['ru']});
     expect(plan.lid).toBeUndefined();
   });
 
   test('Auto-Detect off with nothing picked or installed: planned as Auto-Detect', async() => {
     pick();
-    const plan = await planLiveText();
+    const plan = (await planLiveText())!;
     expect(plan).toMatchObject({lang: 'en', languages: ['en', 'ru', 'uk']});
     expect(plan.lid).toBeDefined();
   });

@@ -200,7 +200,7 @@ describe('the built-in colours (Android\'s table)', () => {
   it('a built-in colour stays itself against the served list until it is saved, and is never sent', async() => {
     const {BUILT_IN_BACKDROPS} = await import('@components/popups/myQrCode/backdropTable');
     const {shareThemeToAppearance, waitsForServedId} = await import('@components/popups/myQrCode/theme');
-    const emerald = BUILT_IN_BACKDROPS.find((option) => option.name === 'Emerald');
+    const emerald = BUILT_IN_BACKDROPS.find((option) => option.name === 'Emerald')!;
     const served = [{_: 'shareThemeBackdropOption' as const, backdrop_id: 8, name: 'Black', center_color: 1, edge_color: 2, pattern_color: 3, text_color: 4}];
     const appearance = shareThemeToAppearance({_: 'shareThemeEmojiBackdrop', backdrop_id: emerald.backdrop_id}, served);
     expect(appearance.backdrop.name).toBe('Emerald');

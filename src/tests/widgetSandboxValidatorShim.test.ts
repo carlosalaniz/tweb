@@ -209,10 +209,10 @@ describe('an SVG <style> (host/validator.ts, Web A 1.7)', () => {
       {op: 'el', id: 2, tag: 'svg', ns: 'svg'}, {op: 'el', id: 3, tag: 'style', ns: 'svg'}, {op: 'text', id: 4, data: '.a{fill:red}'},
       {op: 'ins', parent: 2, id: 3, before: null}, {op: 'ins', parent: 3, id: 4, before: null}
     ]) as Ops;
-    const style = created.find((op) => op.op === 'el' && op.id === 3);
+    const style = created.find((op) => op.op === 'el' && op.id === 3)!;
     expect(style.tag).toBe('style');
     expect(style).not.toHaveProperty('ns');
-    expect(created.find((op) => op.op === 'el' && op.id === 2).ns).toBe('svg');
+    expect(created.find((op) => op.op === 'el' && op.id === 2)!.ns).toBe('svg');
     expect(created.filter((op) => op.op === 'css')).toEqual([{op: 'css', id: 3, text: expect.stringContaining('red')}]);
     expect(validator.processOps([{op: 'data', id: 4, data: '.a{fill:blue}'}])).toEqual([{op: 'css', id: 3, text: expect.stringContaining('blue')}]);
   });
@@ -225,7 +225,7 @@ describe('matchMedia\'s change events (sandbox/globals.ts, Web A 2.3)', () => {
     const shim = await loadShim();
     shimHost.onHost = (kind, arg) => {
       if(kind !== 'query') return undefined;
-      const q = JSON.parse(arg);
+      const q = JSON.parse(arg!);
       if(q.q !== 'matchMedia') return JSON.stringify({error: 'no'});
       asked.set(q.query, (asked.get(q.query) ?? 0) + 1);
       return JSON.stringify({matches: answers.get(q.query) ?? false});
@@ -269,7 +269,7 @@ describe('matchMedia\'s change events (sandbox/globals.ts, Web A 2.3)', () => {
     mql.onchange = () => {};
     mql.removeListener(listener);
     mediaChanged();
-    const before = asked.get(query);
+    const before = asked.get(query)!;
     mediaChanged();
     expect(asked.get(query)).toBe(before + 1);
     mql.onchange = null;

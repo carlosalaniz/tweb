@@ -14,7 +14,7 @@ import {MTAuthKey} from '@lib/mtproto/authKey';
 
 const tab = {
   storages: [] as LocalStorage<any>[],
-  beforeWrite: undefined as (worker: number) => Promise<void> | void
+  beforeWrite: undefined as ((worker: number) => Promise<void> | void) | undefined
 };
 
 vi.mock('@helpers/context', async(importOriginal) => ({...(await importOriginal<object>()), IS_WORKER: true}));
@@ -44,7 +44,7 @@ vi.mock('@lib/commonStateStorage', () => ({
     set: async() => {},
     isAvailable: () => true
   },
-  readIsUsingPasscode: async(): Promise<boolean> => undefined
+  readIsUsingPasscode: async(): Promise<boolean | undefined> => undefined
 }));
 
 const KEY = fakeEncryptionKey(0x2b);
@@ -108,7 +108,7 @@ async function slots(key = KEY) {
     const bytes = await encryptedStore.get('data') as Uint8Array;
     stored = bytes ? decryptForTest(bytes, key) : {};
   } else {
-    stored = Object.fromEntries(Object.keys(localStorage).map((name) => [name, JSON.parse(localStorage.getItem(name))]));
+    stored = Object.fromEntries(Object.keys(localStorage).map((name) => [name, JSON.parse(localStorage.getItem(name)!)]));
   }
 
   return ACCOUNT_NUMBERS.map((n) => stored[`account${n}`]);
@@ -144,7 +144,9 @@ async function startWorker(n: number, session?: Session) {
       baseDcId: session.dcId
     }) :
     {};
-  apiManager?.permAuthKeysInUse.set(session.dcId, session.permAuthKey);
+  if(session) {
+    apiManager?.permAuthKeysInUse.set(session.dcId, session.permAuthKey);
+  }
   const {NetworkerFactory} = await import('@appManagers/networkerFactory');
   const networkerFactory = new NetworkerFactory();
   Object.assign(networkerFactory, {accountNumber: session?.slot, apiManager, timeManager});
@@ -159,11 +161,13 @@ async function startWorker(n: number, session?: Session) {
     EncryptionKeyStore,
     encryptedStorage: () => EncryptedStorageLayer.getInstance(getCommonDatabaseState(), 'localStorage__encrypted'),
     keepTempAuthKey: async() => {
+      if(!session) throw new Error('session required');
       apiManager.storeTempAuthKey(`${session.dcId}`, tempAuthKey(session.permAuthKey));
       await AccountController.whenUpdated(session.slot);
       await sessionStorage.whenSaved();
     },
     keepServerSalt: async() => {
+      if(!session) throw new Error('session required');
       const permAuthKey = new MTAuthKey(bytesFromHex(session.permAuthKey), new Uint8Array(8));
       const networker = networkerFactory.getNetworker({
         dcId: session.dcId,
@@ -177,6 +181,7 @@ async function startWorker(n: number, session?: Session) {
       await sessionStorage.whenSaved();
     },
     keepMadeAuthKey: async(dcId: number, made: string) => {
+      if(!session) throw new Error('session required');
       Modes.pfs = false;
       Object.assign(apiManager, {
         authorizer: {auth: async() => ({authKey: new MTAuthKey(bytesFromHex(made), new Uint8Array(8)), serverSalt: new Uint8Array(8)})},
@@ -389,7 +394,7 @@ describe('a worker writes the record of its account', () => {
       const NEW_KEY = fakeEncryptionKey(0x3c);
 
       const saved = deferredPromise<void>();
-      let writing: Promise<void>;
+      let writing: Promise<void> | undefined;
       await bobs.sessionStorage.whileKeyChanges(async() => {
         await bobs.sessionStorage.loadEncryptable();
         const decrypt = bobs.EncryptedStorageLayer.decrypt;
@@ -481,7 +486,7 @@ describe('a worker writes the record of its account', () => {
     test('kept as the passcode is turned off, though it was on its way to the store then', async() => {
       const {bobs} = await startAlicesAndBobs(true);
 
-      let turnedOff: Promise<void>;
+      let turnedOff: Promise<void> | undefined;
       whileWorkerEncrypts(bobs, () => void(turnedOff = bobs.sessionStorage.decryptEncryptable()));
       await bobs.keepTempAuthKey();
       await turnedOff;

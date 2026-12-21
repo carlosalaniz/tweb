@@ -51,9 +51,9 @@ export default class SendMenu {
     withEffects?: () => boolean,
     // * no room past the menu's end: the effects bar keeps over the menu, with no bubble at the button
     effectsWithinMenu?: () => boolean,
-    effect?: () => DocId,
-    onEffect?: (effect: DocId) => void,
-    aiSendStyleLabel?: () => string,
+    effect?: () => DocId | undefined,
+    onEffect?: (effect?: DocId) => void,
+    aiSendStyleLabel?: () => string | undefined,
     onSendWithoutAiStyleClick?: () => void,
     onRemoveAiStyleClick?: () => void,
     canDictate?: () => boolean,
@@ -86,7 +86,10 @@ export default class SendMenu {
       verify: () => {
         const label = this.options.aiSendStyleLabel?.();
         if(!label) return false;
-        (I18n.weakMap.get(turnOffAiSendStyle.textElement) as I18n.IntlElement)?.update({args: [label]});
+        const textElement = turnOffAiSendStyle.textElement;
+        if(textElement) {
+          (I18n.weakMap.get(textElement) as I18n.IntlElement)?.update({args: [label]});
+        }
         return true;
       }
     };
@@ -110,7 +113,7 @@ export default class SendMenu {
       icon: 'online',
       text: 'Schedule.SendWhenOnline',
       onClick: this.options.onSendWhenOnlineClick,
-      verify: async() => this.type === 'schedule' && (await this.options.canSendWhenOnline?.()) && !this.isPaid
+      verify: async() => this.type === 'schedule' && !!(await this.options.canSendWhenOnline?.()) && !this.isPaid
     }, {
       icon: 'send2',
       text: 'AiEditor.ApplyOnSend.SendAsIs',
@@ -120,13 +123,13 @@ export default class SendMenu {
       icon: 'crossround',
       text: 'Effect.Remove',
       danger: true,
-      onClick: () => this.options.onEffect(undefined),
+      onClick: () => this.options.onEffect?.(undefined),
       verify: () => !!this.options.effect?.()
     }];
 
     buttons.forEach((button) => {
       const verify = button.verify;
-      button.verify = () => this.sendOptions && verify();
+      button.verify = () => this.sendOptions && (verify ? verify() : true);
     });
 
     if(this.options.onDictationClick) {
@@ -189,10 +192,10 @@ export default class SendMenu {
         const middleware = middlewareHelper.get();
 
         const reactionsMenuPosition = 'horizontal';
-        let reactionsMenu: ChatReactionsMenu;
+        let reactionsMenu: ChatReactionsMenu | undefined;
         const reactionsMiddlewareHelper = middleware.create();
         if(sendOptions && this.options.withEffects?.()) {
-          reactionsMenu = new ChatReactionsMenu({
+          const menu: ChatReactionsMenu = reactionsMenu = new ChatReactionsMenu({
             managers,
             type: reactionsMenuPosition,
             middleware: reactionsMiddlewareHelper.get(),
@@ -204,19 +207,21 @@ export default class SendMenu {
               }
 
               const stickerDocId = (reaction as Reaction.reactionCustomEmoji).document_id;
-              if(!rootScope.premium && !reactionsMenu.freeCustomEmoji.has(stickerDocId)) {
+              if(!rootScope.premium && !menu.freeCustomEmoji.has(stickerDocId)) {
                 hotReloadGuard.showPremiumPopup({feature: 'premium_stickers'});
                 return;
               }
 
               const availableEffects = await managers.appReactionsManager.getAvailableEffects();
               const availableEffect = availableEffects.find((effect) => effect.effect_sticker_id === stickerDocId);
-              this.options.onEffect(availableEffect.id);
+              if(availableEffect) {
+                this.options.onEffect?.(availableEffect.id);
+              }
             },
             isEffects: true
           });
 
-          await reactionsMenu.init();
+          await menu.init();
         }
 
         // * the button may have changed while the menu was being built: the owner went away, a later opening began, or the
@@ -238,14 +243,14 @@ export default class SendMenu {
 
         this.isTargetCurrent = isTargetCurrent;
         this.sendOptions = sendOptions;
-        buttons.forEach((button, i) => button.element.classList.toggle('hide', !shown[i]));
+        buttons.forEach((button, i) => button.element?.classList.toggle('hide', !shown[i]));
         if(!sendOptionsNow && sendOptions) {
           this.sendOptions = false;
-          buttons.forEach((button) => button.element.classList.toggle('hide', button.verify?.() !== true));
+          buttons.forEach((button) => button.element?.classList.toggle('hide', button.verify?.() !== true));
           reactionsMiddlewareHelper.destroy();
           reactionsMenu = undefined;
         }
-        if(buttons.every((button) => button.element.classList.contains('hide'))) {
+        if(buttons.every((button) => !button.element || button.element.classList.contains('hide'))) {
           middlewareHelper.destroy();
           return;
         }

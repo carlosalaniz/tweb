@@ -21,7 +21,7 @@ function addSearchCategories(props: {
   type: Parameters<typeof EmoticonsSearch>[0]['type'],
   searching: Accessor<boolean>,
   inputSearch: InputSearch,
-  onGroup: (group: EmojiGroup) => void,
+  onGroup: (group: EmojiGroup | undefined) => void,
   animatedItemGroup?: AnimationItemGroup,
   color?: WrapSomethingOptions['textColor']
 }) {
@@ -45,7 +45,7 @@ function addSearchCategories(props: {
       return;
     }
 
-    let element: HTMLDivElement, stickerContainer: HTMLDivElement;
+    let element!: HTMLDivElement, stickerContainer!: HTMLDivElement;
     const ret = (
       <div
         ref={element}
@@ -63,21 +63,23 @@ function addSearchCategories(props: {
       </div>
     );
 
-    wrapSticker({
-      doc: document,
-      div: stickerContainer,
-      width: 24,
-      height: 24,
-      group: props.animatedItemGroup,
-      play: true,
-      middleware: createMiddleware().get(),
-      textColor: props.color
-    }).then(({render}) => render).catch(ignoreCancelled);
+    if(document) {
+      wrapSticker({
+        doc: document,
+        div: stickerContainer,
+        width: 24,
+        height: 24,
+        group: props.animatedItemGroup,
+        play: true,
+        middleware: createMiddleware().get(),
+        textColor: props.color
+      }).then(({render}) => render).catch(ignoreCancelled);
+    }
 
     return ret;
   };
 
-  let scrollableContainer: HTMLDivElement;
+  let scrollableContainer!: HTMLDivElement;
   const scrollable = (
     <Scrollable
       axis="x"
@@ -145,11 +147,11 @@ export default function EmoticonsSearch(props: {
   // * server-backed ones must not or the API floods the client out
   debounceTime?: number,
   // * return false to answer a value right away, e.g. one the tab already has results for
-  verifyDebounce?: ConstructorParameters<typeof InputSearch>[0]['verifyDebounce'],
+  verifyDebounce?: NonNullable<ConstructorParameters<typeof InputSearch>[0]>['verifyDebounce'],
   loading?: Accessor<boolean>,
   onValue: (value: string) => void,
-  onFocusChange?: ConstructorParameters<typeof InputSearch>[0]['onFocusChange'],
-  onGroup?: (group: EmojiGroup) => void,
+  onFocusChange?: NonNullable<ConstructorParameters<typeof InputSearch>[0]>['onFocusChange'],
+  onGroup?: (group: EmojiGroup | undefined) => void,
   animatedItemGroup?: AnimationItemGroup,
   categoryColor?: WrapSomethingOptions['textColor']
 }) {
@@ -178,7 +180,7 @@ export default function EmoticonsSearch(props: {
 
   if(props.loading) {
     createEffect(() => {
-      inputSearch.toggleLoading(debounced() || props.loading());
+      inputSearch.toggleLoading(debounced() || !!props.loading?.());
     });
   }
 

@@ -20,7 +20,7 @@ const SEPARATOR_ROOT_MARGIN_TOP = 2 * PADDING + 2 * SEPARATOR_HEIGHT;
 const LIMIT_SYMBOLS = 15;
 
 
-export type SeparatorIntersectorRoot = ReturnType<typeof createIntersectorRoot>;
+export type SeparatorIntersectorRoot = ReturnType<typeof createIntersectorRoot> | undefined;
 
 type ElementState = {
   floating?: boolean;
@@ -42,12 +42,14 @@ const createIntersectorRoot = (rootElement: HTMLElement, initialTopOffset: numbe
   const onEntries = (entries: IntersectionObserverEntry[]) => {
     batch(() => entries.forEach(entry => {
       const element = entry.target as HTMLElement;
-      if(!map.has(element)) return;
-
       const targetMapValue = map.get(element);
+      if(!targetMapValue) return;
+      const rootBounds = entry.rootBounds;
+      if(!rootBounds) return;
+
       const [, setState] = targetMapValue.signal;
 
-      const floating = entry.boundingClientRect.bottom < entry.rootBounds.top;
+      const floating = entry.boundingClientRect.bottom < rootBounds.top;
 
       setState({floating});
 
@@ -61,7 +63,7 @@ const createIntersectorRoot = (rootElement: HTMLElement, initialTopOffset: numbe
 
         if(sortedMapValues[i + 1] === targetMapValue) {
           setCurrent({
-            nextIntersectionRatio: entry.boundingClientRect.bottom < entry.rootBounds.bottom ? entry.intersectionRatio : 1
+            nextIntersectionRatio: entry.boundingClientRect.bottom < rootBounds.bottom ? entry.intersectionRatio : 1
           });
         }
       }
@@ -118,7 +120,7 @@ const createIntersectorRoot = (rootElement: HTMLElement, initialTopOffset: numbe
 
 type UseIntersectorArgs = {
   bubbles: ChatBubbles;
-  element: Accessor<HTMLElement>;
+  element: Accessor<HTMLElement | undefined>;
   index: Accessor<number>;
 }
 
@@ -164,7 +166,7 @@ const ChatThreadSeparator = defineSolidElement({
     const {appImManager, PeerTitleTsx} = useHotReloadGuard();
     attachHotClassName(props.element, styles.Container);
 
-    let scaledEl: HTMLElement;
+    let scaledEl!: HTMLElement;
 
     const [serviceMsg, setServiceMsg] = createSignal<HTMLElement>();
 

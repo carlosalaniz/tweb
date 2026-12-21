@@ -162,7 +162,7 @@ export class AppGroupCallsManager extends AppManager {
 
     this.apiUpdatesManager.addMultipleEventsListeners({
       updateGroupCall: (update) => {
-        this.saveGroupCall(update.call, this.appPeersManager.getPeerId(update.peer));
+        this.saveGroupCall(update.call, update.peer ? this.appPeersManager.getPeerId(update.peer) : undefined);
       },
 
       updateGroupCallParticipants: (update) => this.processGroupCallParticipantsUpdate(update)
@@ -445,7 +445,7 @@ export class AppGroupCallsManager extends AppManager {
       this.apiManager.invokeApiSingle('phone.getGroupCallJoinAs', {
         peer: this.appPeersManager.getInputPeerById(peerId)
       }),
-      Promise.resolve(this.appProfileManager.getChatFull(peerId.toChatId())).catch((err): ChatFull => {
+      Promise.resolve(this.appProfileManager.getChatFull(peerId.toChatId())).catch((err): undefined => {
         this.log.warn('chat full for the default join-as failed', err);
         return undefined;
       })
@@ -479,13 +479,14 @@ export class AppGroupCallsManager extends AppManager {
   public async getActiveGroupCalls(): Promise<ActiveGroupCallEntry[]> {
     const peerIds: PeerId[] = [];
     for(const dialog of this.dialogsStorage.getFolderDialogs(FOLDER_ID_ALL)) {
-      if(dialog.peerId.isUser()) {
+      const {peerId} = dialog;
+      if(!peerId || peerId.isUser()) {
         continue;
       }
 
-      const chat = this.appChatsManager.getChat(dialog.peerId.toChatId());
+      const chat = this.appChatsManager.getChat(peerId.toChatId());
       if((chat as Chat.chat | Chat.channel)?.pFlags?.call_not_empty) {
-        peerIds.push(dialog.peerId);
+        peerIds.push(peerId);
       }
     }
 
@@ -572,7 +573,7 @@ export class AppGroupCallsManager extends AppManager {
   }
 
   /** The call as the server has it now (a cached one may be over; tdesktop asks getFullChannel first); `id` narrows it. */
-  public async getRunningGroupCall(chatId: ChatId, id?: GroupCallId): Promise<GroupCall.groupCall> {
+  public async getRunningGroupCall(chatId: ChatId, id?: GroupCallId): Promise<GroupCall.groupCall | undefined> {
     const chatFull = await this.appProfileManager.getChatFull(chatId, true);
     const input = (chatFull as ChatFull.channelFull | ChatFull.chatFull).call as InputGroupCall.inputGroupCall;
     if(input?._ !== 'inputGroupCall' || (id !== undefined && String(input.id) !== String(id))) {
@@ -1129,7 +1130,7 @@ export class AppGroupCallsManager extends AppManager {
     updates: Updates,
     connectionUpdate: Update.updateGroupCallConnection,
     acceptedCallInput: InputGroupCall,
-    groupCallUpdate: Update.updateGroupCall & {call: GroupCall.groupCall},
+    groupCallUpdate: (Update.updateGroupCall & {call: GroupCall.groupCall}) | undefined,
     operation: 'createConferenceCall' | 'joinGroupCall'
   ): ResolvedGroupCallConnection {
     const updatesList = getUpdatesList(updates);
@@ -1221,7 +1222,8 @@ export class AppGroupCallsManager extends AppManager {
 
       if(error.type?.indexOf('CALL_MIGRATE') === 0) {
         // bounded: a bare `CALL_MIGRATE_` or a DC naming itself again is a server fault, not a route to follow
-        const migrateDcId = +error.type.match(/^CALL_MIGRATE_(\d+)$/)?.[1] as DcId;
+        const match = error.type.match(/^CALL_MIGRATE_(\d+)$/);
+        const migrateDcId = (match ? +match[1] : 0) as DcId;
         if(!migrateDcId || migrateDcId === dcId || migrations >= MAX_RTMP_STATE_MIGRATIONS) {
           throw error;
         }
@@ -1403,7 +1405,7 @@ export class AppGroupCallsManager extends AppManager {
   /** Registered before the answer's updates are applied, so a join or edit among them settles the row after (tdesktop inviteToConference). */
   public registerConferenceInvite(call: InputGroupCall, userId: UserId, updates: Updates) {
     const peerId = userId.toPeerId(false);
-    let callId: GroupCallId = call._ === 'inputGroupCall' ? call.id : undefined;
+    let callId: GroupCallId | undefined = call._ === 'inputGroupCall' ? call.id : undefined;
     const messageIds: number[] = [];
     for(const update of getUpdatesList(updates)) {
       if(update._ !== 'updateNewMessage') {

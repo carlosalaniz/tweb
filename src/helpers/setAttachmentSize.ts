@@ -34,7 +34,7 @@ export default function setAttachmentSize({
   noMinSize?: boolean
 }) {
   const _isWebDocument = isWebDocument(photo);
-  if(!photoSize && !size) {
+  if(!photoSize && !size && photo) {
     photoSize = choosePhotoSize(photo, boxWidth, boxHeight, undefined, pushDocumentSize);
   }
 
@@ -59,7 +59,7 @@ export default function setAttachmentSize({
   boxSize = size = size.aspect(boxSize, noZoom);
 
   let isFit = true;
-  if(!noMinSize && (!isDocument || ['video', 'gif'].includes(photo.type) || _isWebDocument)) {
+  if(!noMinSize && (!isDocument || photo.type === 'video' || photo.type === 'gif' || _isWebDocument)) {
     const minSideSize = MIN_SIDE_SIZE;
     if(boxSize.width < minSideSize && boxSize.height < minSideSize) { // make at least one side this big
       boxSize = size = size.aspectCovered(makeMediaSize(minSideSize, minSideSize));
@@ -70,7 +70,7 @@ export default function setAttachmentSize({
         message.factcheck ||
         message.reply_to_mid ||
         (message.media as MessageMedia.messageMediaWebPage).webpage ||
-        (message.replies && message.replies.pFlags.comments && message.replies.channel_id.toChatId() !== REPLIES_HIDDEN_CHANNEL_ID)
+        (message.replies && message.replies.pFlags.comments && message.replies.channel_id && message.replies.channel_id.toChatId() !== REPLIES_HIDDEN_CHANNEL_ID)
       )
     ) { // make sure that bubble block is human-readable
       if(boxSize.width < EXPAND_TEXT_WIDTH) {

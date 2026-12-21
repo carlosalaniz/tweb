@@ -57,7 +57,7 @@ describe('emoji status expiry on the server\'s clock', () => {
     emoji.classList.add('custom-emoji');
     emoji.dataset.docId = '5';
     const buttons = await openContextMenu(emoji);
-    buttons.find((button) => button.text === 'SetEmojiStatusUntil1Hour').onClick();
+    buttons.find((button) => button.text === 'SetEmojiStatusUntil1Hour')!.onClick();
 
     expect(updateEmojiStatus).toHaveBeenCalledWith({_: 'emojiStatus', document_id: '5', until: SERVER_NOW + HOUR});
   });

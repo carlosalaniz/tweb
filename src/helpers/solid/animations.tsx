@@ -20,8 +20,9 @@ const ANIMATIONS: {[key in AnimationType]: Keyframe[] | ((element: Element) => K
 };
 
 export function SimpleAnimation(props: Pick<
-  Parameters<typeof AnimationList>[0], 'children' | 'keyframes' | 'mode' | 'appear' | 'onAfterExit'
+  Parameters<typeof AnimationList>[0], 'children' | 'keyframes' | 'appear' | 'onAfterExit'
 > & {
+  mode?: Parameters<typeof AnimationList>[0]['mode'],
   noItemClass?: boolean,
   itemClass?: string
 }) {

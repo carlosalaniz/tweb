@@ -71,7 +71,9 @@ describe('poll answers without the a11y layer', () => {
 
     expect(options).toHaveLength(2);
     expect(options[0].getAttribute('aria-checked')).toBe('false');
-    expect(document.getElementById(options[0].getAttribute('aria-labelledby')).textContent).toBe('Answer 1');
+    const labelledBy = options[0].getAttribute('aria-labelledby');
+    expect(labelledBy).toBeTruthy();
+    expect(document.getElementById(labelledBy!)?.textContent).toBe('Answer 1');
     options.forEach((option) => expect(option.hasAttribute('tabindex')).toBe(false));
 
     for(const key of ['Enter', ' ', 'ArrowDown', 'ArrowUp']) {
@@ -120,11 +122,13 @@ describe('poll answers with the a11y layer', () => {
 
     const count = Array.from(group.querySelectorAll('[aria-hidden="true"]')).find((element) => element.textContent === '3');
     expect(count).toBeTruthy();
-    expect(count.parentElement.hasAttribute('aria-hidden')).toBe(false);
+    expect(count!.parentElement!.hasAttribute('aria-hidden')).toBe(false);
     expect(options[0].getAttribute('tabindex')).toBe('-1');
     expect(options[0].getAttribute('aria-disabled')).toBe('true');
     expect(options[0].getAttribute('aria-checked')).toBe('true');
-    expect(document.getElementById(options[0].getAttribute('aria-describedby')).textContent).toBe('Chat.Poll.MembersVoted · 75%');
+    const describedBy = options[0].getAttribute('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy!)?.textContent).toBe('Chat.Poll.MembersVoted · 75%');
     pressKey(options[0], 'Enter');
     expect(onToggle).not.toHaveBeenCalled();
   });

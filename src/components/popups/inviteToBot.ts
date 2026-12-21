@@ -66,7 +66,7 @@ export default function showInviteToBotPopup(botId: BotId, managers: AppManagers
     }
   });
 
-  popup.selector.setLimit(BOT_INVITE_USERS_LIMIT, () => {
+  popup.selector?.setLimit(BOT_INVITE_USERS_LIMIT, () => {
     toastNew({langPackKey: 'BotInvite.Limit', langPackArguments: [BOT_INVITE_USERS_LIMIT]});
   });
 

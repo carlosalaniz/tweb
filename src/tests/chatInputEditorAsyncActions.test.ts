@@ -69,7 +69,7 @@ function previewHost() {
     editMessage: undefined as undefined,
     noWebPage: false,
     lastUrl: '',
-    getWebPagePromise: undefined as Promise<unknown>,
+    getWebPagePromise: undefined as Promise<unknown> | undefined,
     willSendWebPage: null as unknown,
     managers: {appWebPagesManager: {getWebPage}},
     chat: {canSend: async() => true},

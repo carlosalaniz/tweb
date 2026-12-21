@@ -102,7 +102,7 @@ describe('AppChatsManager.setChatAvailableReactions, overlapping saves', () => {
     const answers: Array<{resolve: (v: unknown) => void, reject: (e: unknown) => void}> = [];
     const invokeApi = vi.fn(() => new Promise((resolve, reject) => answers.push({resolve, reject})));
     const t = setup(invokeApi);
-    let finishRefresh: () => void;
+    let finishRefresh!: () => void;
     t.getChatFull.mockImplementationOnce(() => new Promise<void>((resolve) => {
       finishRefresh = () => {
         t.full.available_reactions = {_: 'chatReactionsNone'};
@@ -131,7 +131,7 @@ describe('AppChatsManager.setChatAvailableReactions, overlapping saves', () => {
     const answers: Array<{resolve: (v: unknown) => void, reject: (e: unknown) => void}> = [];
     const invokeApi = vi.fn(() => new Promise((resolve, reject) => answers.push({resolve, reject})));
     const t = setup(invokeApi);
-    let finishRefresh: () => void;
+    let finishRefresh!: () => void;
     const newer: ChatReactions = {_: 'chatReactionsSome', reactions: [emoji('🔥')]};
 
     const old = t.manager.setChatAvailableReactions(chatId, reactions, {reactionsLimit: 5});

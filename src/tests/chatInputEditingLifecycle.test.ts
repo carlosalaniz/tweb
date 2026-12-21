@@ -50,9 +50,9 @@ function setup(partial = false) {
     setMessageInputEditable: vi.fn((editable: boolean) => {}),
     updateMessageInputPlaceholder: vi.fn(() => ({oldKey: 'Message', oldArgs: []})),
     updateKeyboardPlaceholder: vi.fn(),
-    editMsgId: undefined as number,
-    editMessage: undefined as Message.message,
-    restoreInputLock: undefined as (() => void),
+    editMsgId: undefined as number | undefined,
+    editMessage: undefined as Message.message | undefined,
+    restoreInputLock: undefined as (() => void) | undefined,
     setTopInfo: vi.fn(),
     setReplyTo: vi.fn(),
     btnSuggestPost: document.createElement('button'),
@@ -143,7 +143,7 @@ test('keeps the next edit writable when replacing an edit that temporarily unloc
   expect(host.getPlaceholderParams).toHaveBeenCalledWith(true);
   expect(host.messageInput.isContentEditable).toBe(true);
   expect(host.restoreInputLock).toBeDefined();
-  host.restoreInputLock();
+  host.restoreInputLock!();
   expect(host.messageInput.isContentEditable).toBe(false);
 });
 
@@ -268,7 +268,7 @@ for(const interruption of ['none', 'peer', 'typed', 'rewritten', 'new-edit'] as 
   const pending = deferredPromise<void>();
   const send = vi.spyOn(ChatInput, 'sendMessageWithForward').mockImplementationOnce(async({onSending}) => {
     await pending;
-    onSending(1);
+    onSending!(1);
     return {value: 'Submitted', messageCount: 1};
   });
   let current = true;
@@ -276,7 +276,7 @@ for(const interruption of ['none', 'peer', 'typed', 'rewritten', 'new-edit'] as 
   const input = document.createElement('div');
   input.textContent = 'Submitted';
   const host = Object.assign(Object.create(ChatInput.prototype), {
-    editMsgId: undefined as number,
+    editMsgId: undefined as number | undefined,
     inputValueGeneration: 0,
     ownSends: [],
     getMiddleware: () => () => current,

@@ -12,12 +12,12 @@ import {useObserveResize} from '@hooks/useObserveResize';
 import {useScrollPosition} from '@hooks/useScrollPosition';
 import {AiComposeTone} from '@layer';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
-import {batch, createComputed, createEffect, createMemo, createSignal, onCleanup, Show, useContext} from 'solid-js';
+import {batch, createComputed, createEffect, createMemo, createSignal, onCleanup, Show} from 'solid-js';
 import {reconcile, SetStoreFunction} from 'solid-js/store';
 import {TransitionGroup} from 'solid-transition-group';
 import {usePopupContext} from '../indexTsx';
 import styles from './bodyContent.module.scss';
-import {AiEditorPopupContext, chooseByUser, takeSavedSendStyle, useAiEditorRequest} from './context';
+import {chooseByUser, takeSavedSendStyle, useAiEditorPopupContext, useAiEditorRequest} from './context';
 import showCreateTonePopup from './createTonePopup';
 import {CreatorLink} from './creatorLink';
 import {useMaxSavedTones} from './limits';
@@ -38,7 +38,7 @@ import {useAiEditorTones, useKeptToneChoice} from './tones';
 export const StyleTab = () => {
   const {rootScope} = useHotReloadGuard();
   const popupContext = usePopupContext();
-  const context = useContext(AiEditorPopupContext);
+  const context = useAiEditorPopupContext();
   const {
     text: originalText,
     promptTextSignal: [promptText, setPromptText],
@@ -77,10 +77,13 @@ export const StyleTab = () => {
 
   const maxSavedTones = useMaxSavedTones();
 
-  const scrollableSize = hasArrows ? useElementSize(tonesListEl) : {width: 0, height: 0};
+  const scrollableSize = hasArrows ? useElementSize(() => tonesListEl()!) : {width: 0, height: 0};
   const scrollFromStart = hasArrows ? useScrollPosition(tonesListEl, 'x') : () => 0;
   const isScrolledToStart = () => scrollFromStart() <= 1;
-  const isScrolledToEnd = () => !tonesListEl() || tonesListEl().scrollWidth - scrollFromStart() - scrollableSize.width <= 1;
+  const isScrolledToEnd = () => {
+    const el = tonesListEl();
+    return !el || el.scrollWidth - scrollFromStart() - scrollableSize.width <= 1;
+  };
 
   const fitTones = () => {
     const list = tonesListEl();
@@ -98,7 +101,7 @@ export const StyleTab = () => {
     const whole = Math.max(1, Math.floor((width - minWidth / 2) / (minWidth + gap)));
     list.style.setProperty('--tone-width', (width - whole * gap) / (whole + .5) + 'px');
   };
-  useObserveResize(tonesListEl, fitTones);
+  useObserveResize(() => tonesListEl()!, fitTones);
   createEffect(() => {
     const list = tonesListEl();
     if(!list) return;
@@ -369,8 +372,12 @@ const useEditTone = ({
         for(const [key] of cachedComposedMessages) {
           try {
             const keyData = JSON.parse(key) as ComposeMessageWithAiArgs;
-            if(keyData.toneNameOrId.toString() === tone.id.toString()) cachedComposedMessages.delete(key);
+            if(keyData.toneNameOrId?.toString() === tone.id.toString()) cachedComposedMessages.delete(key);
           } catch{}
+        }
+
+        if(!updatedTone) {
+          throw new Error('Tone not found');
         }
 
         const prevTone = tones.find(t => t._ === 'aiComposeTone' && t.id.toString() === tone.id.toString());

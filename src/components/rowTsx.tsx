@@ -51,6 +51,14 @@ const {
   createValue: createRowValue
 } = createComponentContext<RowContextValue, Kind>();
 
+const useRowContext = () => {
+  const context = useContext(RowContext);
+  if(!context) {
+    throw new Error('Row subcomponents must be used within Row');
+  }
+  return context;
+};
+
 function registerExternalElement(
   context: RowContextValue,
   kind: Kind,
@@ -119,7 +127,7 @@ const Row = (props: {children: JSX.Element} & Partial<{
 
   const setupAccessibility = () => {
     if(!isClickable()) return;
-    let primaryTarget: HTMLElement;
+    let primaryTarget: HTMLElement | undefined;
     const clearPrimaryTarget = () => {
       if(!primaryTarget) return;
       primaryTarget.removeEventListener('keydown', buttonKeyDown);
@@ -130,7 +138,9 @@ const Row = (props: {children: JSX.Element} & Partial<{
     };
     const update = () => {
       const title = containerElement.querySelector<HTMLElement>('.row-title');
-      containerElement.querySelectorAll<HTMLElement>('input[type="checkbox"], input[type="radio"]').forEach((control) => labelControl(control, title));
+      if(title) {
+        containerElement.querySelectorAll<HTMLElement>('input[type="checkbox"], input[type="radio"]').forEach((control) => labelControl(control, title));
+      }
       const nested = Array.from(containerElement.querySelectorAll<HTMLElement>(
         'button, a[href], input, select, textarea, [contenteditable="true"], [role="button"], [tabindex]'
       )).filter((element) => element !== primaryTarget);
@@ -141,7 +151,7 @@ const Row = (props: {children: JSX.Element} & Partial<{
           element.matches('input, select, textarea, [contenteditable="true"]') && !element.closest('.row-right')
         ));
       if(!needsPrimaryTarget || primaryTarget !== title) clearPrimaryTarget();
-      if(needsPrimaryTarget) {
+      if(needsPrimaryTarget && title) {
         primaryTarget = title;
         primaryTarget.setAttribute('role', 'button');
         if(Modes.a11y) primaryTarget.tabIndex = props.disabled ? -1 : 0;
@@ -173,7 +183,7 @@ const Row = (props: {children: JSX.Element} & Partial<{
     </RowContext.Provider>
   ));
 
-  let openContextMenu: ReturnType<typeof createContextMenu>['open'];
+  let openContextMenu: ReturnType<typeof createContextMenu>['open'] | undefined;
   const ref = (container: HTMLElement) => {
     containerElement = container;
     const listenerSetter = new ListenerSetter();
@@ -240,7 +250,7 @@ const Row = (props: {children: JSX.Element} & Partial<{
         'row-grid': !!store.rightContent || value.toggleAside,
         'with-midtitle': !!store.midtitle,
         ...(props.classList || {}),
-        [props.class]: !!props.class
+        ...(props.class ? {[props.class]: true} : {})
       }}
       onClick={typeof(props.clickable) === 'function' || props.contextMenu ? onClick : undefined}
       aria-label={props['aria-label']}
@@ -284,7 +294,7 @@ Row.RowPart = (props: {
         }}
         class={classNames(
           'row-' + props.class,
-          useContext(RowContext).noWrap && 'no-wrap'
+          useContext(RowContext)?.noWrap && 'no-wrap'
         )}
         dir="auto"
       >
@@ -345,7 +355,7 @@ Row.Title = (props: {
   ref?: Ref<HTMLDivElement>,
   titleRightRef?: (element: HTMLDivElement) => void
 }) => {
-  const context = useContext(RowContext);
+  const context = useRowContext();
   const explicitRight = children(() => props.titleRight);
   const control = () => context.store.radioFieldRight || (
     context.toggleAside ? undefined : context.store.checkboxFieldToggle
@@ -379,7 +389,7 @@ Row.Midtitle = (props: {
   midtitleRight?: JSX.Element,
   ref?: Ref<HTMLDivElement>
 }) => {
-  return useContext(RowContext).register('midtitle', (
+  return useRowContext().register('midtitle', (
     <Row.Row
       class="midtitle"
       left={props.children}
@@ -396,7 +406,7 @@ Row.Subtitle = (props: {
   ref?: Ref<HTMLDivElement>,
   subtitleRightRef?: (element: HTMLDivElement) => void
 }) => {
-  return useContext(RowContext).register('subtitle', (
+  return useRowContext().register('subtitle', (
     <Row.Row
       class="subtitle"
       additionalClass={props.class}
@@ -415,14 +425,14 @@ Row.Icon = (props: {
   noBackground?: boolean,
   children?: JSX.Element
 }) => {
-  return useContext(RowContext).register('icon', (
+  return useRowContext().register('icon', (
     <span
       class={classNames(
         'row-icon',
         !props.noBackground && 'row-icon-colored',
         props.class
       )}
-      style={!props.noBackground && {
+      style={props.noBackground ? undefined : {
         'background-image': getRowIconBackgroundImage(props.icon)
       }}
     >
@@ -439,7 +449,7 @@ type ExternalRowElementProps = {
 };
 
 Row.RightContent = (inProps: JSX.HTMLAttributes<HTMLDivElement> | ExternalRowElementProps) => {
-  const context = useContext(RowContext);
+  const context = useRowContext();
 
   if('element' in inProps) {
     return registerExternalElement(
@@ -460,7 +470,7 @@ Row.RightContent = (inProps: JSX.HTMLAttributes<HTMLDivElement> | ExternalRowEle
 };
 
 function registerRowField(kind: Kind, classes: string[], element: JSX.Element) {
-  const context = useContext(RowContext);
+  const context = useRowContext();
   const resolved = children(() => element);
   const registeredKind = kind === 'radioField' && resolved.toArray().some((node) => (
     node instanceof HTMLElement && node.classList.contains(RADIO_FIELD_RIGHT_CLASS)
@@ -509,7 +519,7 @@ type ExternalRowMediaProps = ExternalRowElementProps & {
 };
 
 Row.Media = (inProps: RowMediaProps | ExternalRowMediaProps) => {
-  const context = useContext(RowContext);
+  const context = useRowContext();
   const classes = () => classNames(
     'row-media',
     inProps.size && `row-media-${inProps.size}`,

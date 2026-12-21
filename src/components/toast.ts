@@ -12,7 +12,7 @@ toastsContainer.setAttribute('aria-live', 'polite');
 
 const toastEl = document.createElement('div');
 toastEl.classList.add('toast');
-let timeout: number;
+let timeout: number | undefined;
 
 const x = new OverlayClickHandler('toast', false, true);
 hotListen(import.meta.hot, x, 'toggle', (open: boolean) => {
@@ -68,11 +68,11 @@ export function toast(content: string | Node, onClose?: () => void, duration = 3
   }
 }
 
-export function toastNew(options: Partial<{
+export function toastNew(options: {
   langPackKey: LangPackKey,
-  langPackArguments: FormatterArguments,
-  onClose: () => void,
-  duration: number
-}>) {
+  langPackArguments?: FormatterArguments,
+  onClose?: () => void,
+  duration?: number
+}) {
   toast(i18n(options.langPackKey, options.langPackArguments), options.onClose, options.duration);
 }

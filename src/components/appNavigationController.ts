@@ -18,7 +18,7 @@ export type NavigationItem = {
     'toast' | 'dropdown' | 'forum' | 'stories' | 'stories-focus' | 'topbar-search' |
     'settings-popup' | 'profile-popup' | 'settings-search' | 'monoforum' | 'inline-message-input' | 'browser' |
     'ai-send-style' | 'theme-chooser' | 'drag' | 'news' | 'dictation',
-  onPop: (canAnimate: boolean) => boolean | void,
+  onPop: (canAnimate?: boolean) => boolean | void,
   /** Closes it whatever it is doing (before it showed, mid-move), settling once it is gone: for what may not wait for it to accept onPop (an account switch) */
   closeOutright?: () => Promise<void>,
   onEscape?: (event: KeyboardEvent) => boolean,
@@ -55,7 +55,7 @@ export class AppNavigationController {
   private popping: boolean;
   private modificationQueue: Array<() => NavigationResult | void>;
   private modificationBusy: boolean;
-  private modificationResolve: () => void;
+  private modificationResolve: (() => void) | undefined;
   public onHashChange: (hash: string) => void;
   public leaving: boolean;
 
@@ -97,7 +97,8 @@ export class AppNavigationController {
   private onNavigate = (event: NavigationEvent) => {
     this.modificationResolve?.();
     const log = this.log.bindPrefix('navigate');
-    log(event, navigation.currentEntry);
+    const currentEntry = navigation.currentEntry;
+    log(event, currentEntry);
 
     const fixHashIfNeeded = () => {
       const destinationHash = new URL(event.destination.url).hash;
@@ -112,7 +113,7 @@ export class AppNavigationController {
       }
     };
 
-    if(event.destination.index > navigation.currentEntry.index) {
+    if(currentEntry && event.destination.index > currentEntry.index) {
       log('ignoring forward navigation');
       cancelEvent(event);
       event.intercept();
@@ -162,7 +163,7 @@ export class AppNavigationController {
     }
 
     let hash = url.hash;
-    if(event.destination.index < navigation.currentEntry.index) {
+    if(currentEntry && event.destination.index < currentEntry.index) {
       hash = this.currentHash;
       fixHashIfNeeded();
     }
@@ -464,7 +465,7 @@ export class AppNavigationController {
       const result = callback();
       if(result) {
         // A failed navigation can reject before `navigate` fires, so release the queue here too.
-        result.committed.catch(resolve);
+        result.committed?.catch(resolve);
       } else {
         resolve();
       }
@@ -491,7 +492,7 @@ export class AppNavigationController {
   public takeReloadTurn(key: string, interval: number) {
     try {
       const now = Date.now();
-      const reloadedAt = +window.sessionStorage.getItem(key) || 0;
+      const reloadedAt = Number(window.sessionStorage.getItem(key)) || 0;
       if(now - reloadedAt < interval) {
         return false;
       }

@@ -34,7 +34,7 @@ test('a request whose result cannot be read fails, and nothing of it is left wai
   const message = (networker as any).parseResponseMessageBody(rpcResult(msgId, deepRichTextBytes(100000)));
   expect(message.result).toEqual({_: 'rpc_error', error_code: 400, error_message: 'NETWORK_RESULT_UNREADABLE'});
 
-  networker.processMessage(message, '7000000000000000000', undefined);
+  networker.processMessage(message, '7000000000000000000', new Uint8Array());
   await vi.waitFor(() => expect(error).toMatchObject({type: 'NETWORK_RESULT_UNREADABLE', code: 400}));
   expect(sentMessages[msgId]).toBeUndefined();
 });
@@ -51,6 +51,7 @@ test('an answer that cannot be read does not take the answers after it in the sa
       (error: ApiError) => outcomes[name] = error
     );
     const msgId = Object.keys(sentMessages).find((id) => !before.has(id));
+    if(!msgId) throw new Error('Expected sent message');
     sentMessages[msgId].resultType = resultType;
     return msgId;
   };
@@ -75,7 +76,7 @@ test('an answer that cannot be read does not take the answers after it in the sa
 
   let message: any;
   expect(() => message = (networker as any).parseResponseMessageBody(container)).not.toThrow();
-  networker.processMessage(message, '7000000000000000009', undefined);
+  networker.processMessage(message, '7000000000000000009', new Uint8Array());
 
   await vi.waitFor(() => expect(Object.keys(outcomes)).toHaveLength(2));
   expect(outcomes.unreadable).toMatchObject({type: 'NETWORK_RESULT_UNREADABLE'});

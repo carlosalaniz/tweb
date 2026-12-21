@@ -31,7 +31,7 @@ export default async function wrapLocalSticker({
   container ||= document.createElement('div');
   container.classList.add('media-sticker-wrapper');
 
-  let playerPromise: Promise<LottiePlayer>;
+  let playerPromise: Promise<LottiePlayer> | undefined;
   if(assetName) {
     playerPromise = lottieLoader.loadAnimationAsAsset({
       container,

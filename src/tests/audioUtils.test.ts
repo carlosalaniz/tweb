@@ -95,7 +95,7 @@ describe('audio document attributes and titles', () => {
 
     test('has nothing to say about a document without one', () => {
       expect(getAudioAttribute(makeDoc(undefined, 'notes.pdf'))).toBeUndefined();
-      expect(getAudioAttribute(undefined)).toBeUndefined();
+      expect(getAudioAttribute(undefined as any)).toBeUndefined();
     });
   });
 
@@ -121,7 +121,7 @@ describe('audio document attributes and titles', () => {
 
     test('a track with nothing to show gets named nothing at all', () => {
       expect(getAudioTitles(makeDoc({}))).toBeUndefined();
-      expect(getAudioTitles(undefined)).toBeUndefined();
+      expect(getAudioTitles(undefined as any)).toBeUndefined();
     });
   });
 });
@@ -181,7 +181,7 @@ describe('speech models\' file references', () => {
 
     const renewed = await references.refreshReference([1, 77]);
 
-    expect(invokeApi.mock.lastCall.slice(0, 2)).toEqual(['messages.getTranscriptionModels', {version: 6}]);
+    expect(invokeApi.mock.lastCall!.slice(0, 2)).toEqual(['messages.getTranscriptionModels', {version: 6}]);
     expect(invokeApi).toHaveBeenCalledTimes(2);
     expect([...renewed]).toEqual([2, 77]);
     expect(renewed).toBe(document.file_reference);
@@ -310,7 +310,7 @@ describe('audio tags and track documents', () => {
       const {Input, BlobSource, ALL_FORMATS} = await import('mediabunny');
       const bytes = readFileSync(`src/tests/fixtures/audio/${file}`);
       const input = new Input({source: new BlobSource(new File([bytes], file, {type})), formats: ALL_FORMATS});
-      const [image] = (await input.getMetadataTags()).images;
+      const [image] = (await input.getMetadataTags()).images!;
       input.dispose();
       const [start, end] = image.mimeType === 'image/png' ? [[0x89, 0x50], [0x60, 0x82]] : [[0xFF, 0xD8], [0xFF, 0xD9]];
       expect(image.mimeType).toMatch(/^image\/(jpeg|png)$/);
@@ -350,7 +350,7 @@ describe('audio tags and track documents', () => {
         title: 'Song',
         performer: 'Artist'
       });
-      expect(document.thumbs).toEqual([expect.objectContaining({type: 'local-thumb', w: 320, h: 320})]);
+      expect(document!.thumbs).toEqual([expect.objectContaining({type: 'local-thumb', w: 320, h: 320})]);
       expect(setCacheContextBlob).toHaveBeenCalledWith(document, 'local-thumb', cover.blob, cover.blob.size, undefined, true);
     });
 

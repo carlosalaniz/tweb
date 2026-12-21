@@ -657,12 +657,12 @@ describe('E2eCall — verification broadcast reordering', () => {
     expect(delayed.get(1)).toHaveLength(400);
     await expect(call.receiveInbound(futureCommit(bobId, 1))).resolves.toBe('consumed');
     expect(delayed.get(1)).toHaveLength(400);
-    expect(delayed.get(1).some((b) => b.userId === bobId)).toBe(true);
+    expect(delayed.get(1)!.some((b) => b.userId === bobId)).toBe(true);
     await expect(call.receiveInbound(futureCommit(BigInt(10400), 1))).resolves.toBe('consumed');
     expect(delayed.get(1)).toHaveLength(400);
-    expect(delayed.get(1).some((b) => b.userId === bobId)).toBe(true);
+    expect(delayed.get(1)!.some((b) => b.userId === bobId)).toBe(true);
     await expect(call.receiveInbound(futureCommit(bobId, 1))).resolves.toBe('consumed');
-    expect(delayed.get(1).filter((b) => b.userId === bobId)).toHaveLength(1);
+    expect(delayed.get(1)!.filter((b) => b.userId === bobId)).toHaveLength(1);
   });
 });
 
@@ -690,7 +690,8 @@ describe('E2eCall — replay windows follow the epochs', () => {
     expect(replay.has(carol.publicKey(), 0)).toBe(true);
 
     const removal = await aliceCall.buildRemoveParticipantsBlock([bobId]);
-    await aliceCall.applyBlockBytes(removal.block);
+    expect(removal).toBeDefined();
+    await aliceCall.applyBlockBytes(removal!.block);
     await aliceCall.encrypt(0, new Uint8Array([3]), 0);
     expect(replay.has(bob.publicKey(), 0)).toBe(true);
 
@@ -905,8 +906,9 @@ describe('concurrent chain-block delivery', () => {
     const byHash = new Map<string, Set<string>>();
     for(const e of epochsOf(call)) {
       const h = bytesToHex(e.epochHash);
-      if(!byHash.has(h)) byHash.set(h, new Set());
-      byHash.get(h).add(bytesToHex(e.groupSharedKey));
+      let keys = byHash.get(h);
+      if(!keys) byHash.set(h, keys = new Set());
+      keys.add(bytesToHex(e.groupSharedKey));
     }
     return [...byHash.entries()].filter(([, keys]) => keys.size > 1).map(([h]) => h);
   }

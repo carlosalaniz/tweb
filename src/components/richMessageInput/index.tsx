@@ -97,14 +97,14 @@ export class RichMessageInputController {
   private readonly listenerSetter = new ListenerSetter();
   private readonly middlewareHelper = getMiddleware();
   private readonly reloadScheduler: ReturnType<typeof createChatInputEditorReloadScheduler>;
-  private resizeTimeout: number;
-  private resizeWindow: Window;
-  private resizeTransitionEnd: (event: TransitionEvent) => void;
+  private resizeTimeout?: number;
+  private resizeWindow?: Window;
+  private resizeTransitionEnd?: (event: TransitionEvent) => void;
   private destroyed = false;
   private refreshAiVisibility: VoidFunction;
   private accessoryNodes: Node[] = [];
   private readonly picker = document.createElement('input');
-  private pendingFileSelection: {selection: Selection, action?: RichMediaItemInsertAction, isCurrent: () => boolean};
+  private pendingFileSelection?: {selection: Selection, action?: RichMediaItemInsertAction, isCurrent: () => boolean};
 
   constructor(private options: RichMessageInputOptions = {}) {
     this.row.className = 'new-message-wrapper rows-wrapper-row';
@@ -163,13 +163,14 @@ export class RichMessageInputController {
       onAi: options.ai ? () => this.row.querySelector<HTMLButtonElement>('.chat-input-ai-editor-button')?.click() : undefined
     });
     this.mountAccessories([], []);
-    if(options.media) this.media = new RichMediaUploads({
+    const mediaServices = options.media;
+    if(mediaServices) this.media = new RichMediaUploads({
       getEditor: () => this.editor,
       isExpanded: () => this.expanded,
       services: {
-        ...options.media,
+        ...mediaServices,
         capture: () => {
-          const session = options.media.capture();
+          const session = mediaServices.capture();
           const isCurrent = this.captureContext();
           return {...session, isCurrent: () => isCurrent() && session.isCurrent()};
         }
@@ -355,9 +356,11 @@ export class RichMessageInputController {
           const range = this.input.ownerDocument.createRange();
           range.setStart(this.input.firstChild || this.input, 0);
           range.collapse(true);
-          const selection = this.input.ownerDocument.defaultView.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
+          const selection = this.input.ownerDocument.defaultView?.getSelection();
+          if(selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
         }
       }
     });
@@ -377,6 +380,7 @@ export class RichMessageInputController {
     const editor = this.editor;
     const isCurrent = this.captureContext();
     const appWindow = this.input.ownerDocument.defaultView;
+    if(!appWindow) return false;
     try {
       const response = await appWindow.fetch(CHAT_INPUT_EDITOR_TEST_MEDIA_URL);
       if(!response.ok) return false;
@@ -608,7 +612,7 @@ export class RichMessageInputController {
     }
     this.options.onExpandedChange?.(expanded);
 
-    if(shouldAnimate) {
+    if(shouldAnimate && appWindow) {
       this.resizeWindow = appWindow;
       this.resizeTimeout = appWindow.setTimeout(() => {
         this.finishResize();

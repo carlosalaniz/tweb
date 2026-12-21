@@ -101,14 +101,17 @@ export const useToggleDialogInFilter = ({dialog, onNewDialog, isInFilter}: UseTo
     const managers = bindManagersToSession(rootScope.managers);
     if(hasRequestInProgress || !filter) return;
 
+    const peerId = dialog().peerId;
+    if(peerId === undefined) return;
+
     const unwrapped = unwrap(filter);
 
     hasRequestInProgress = true;
 
     try {
-      await (isInFilter(filter) ? removeFromFilter(unwrapped, dialog().peerId) : addToFilter(unwrapped, dialog().peerId));
-      const newDialog = await managers.dialogsStorage.getAnyDialog(dialog().peerId);
-      if(!isDialog(newDialog)) return;
+      await (isInFilter(filter) ? removeFromFilter(unwrapped, peerId) : addToFilter(unwrapped, peerId));
+      const newDialog = await managers.dialogsStorage.getAnyDialog(peerId);
+      if(!newDialog || !isDialog(newDialog)) return;
       onNewDialog(newDialog);
     } catch{} finally {
       hasRequestInProgress = false;
@@ -122,7 +125,7 @@ type UseTooltipHintArgs = {
 };
 
 export const useTooltipHint = ({pivot}: UseTooltipHintArgs) => {
-  let closeTooltip = noop;
+  let closeTooltip: (() => void) | undefined = noop;
 
   setTimeout(() => {
     closeTooltip = undefined;

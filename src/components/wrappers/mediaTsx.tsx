@@ -17,7 +17,7 @@ export function MediaTsx<T, R>(props: T & {
   itemKey: keyof T;
 } & MediaComponentProps) {
   const [local, others] = splitProps(props, ['class', 'ref', 'onResult', 'loader', 'itemKey', 'onClick', 'fallback']);
-  let ref: HTMLDivElement;
+  let ref!: HTMLDivElement;
   const ret = (
     <div
       ref={(_ref) => {
@@ -36,7 +36,7 @@ export function MediaTsx<T, R>(props: T & {
     equals: (a, b) => a === b || (!!a && !!b && (a._ === 'photo' || a._ === 'document') && a._ === b._ && a.id === b.id)
   });
   const componentMiddleware = createMiddleware().get();
-  let loadMiddlewareHelper: MiddlewareHelper;
+  let loadMiddlewareHelper: MiddlewareHelper | undefined;
   // The queue waits for visibility, which a removed container will never regain.
   const dropQueued = () => {
     const queue = (others as {lazyLoadQueue?: LazyLoadQueue | false}).lazyLoadQueue;

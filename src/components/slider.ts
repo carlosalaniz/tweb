@@ -57,7 +57,7 @@ export default class SidebarSlider {
 
     this.tabs ??= new Map();
 
-    this.tabsContainer = this.sidebarEl.querySelector('.sidebar-slider');
+    this.tabsContainer = this.sidebarEl.querySelector<HTMLElement>('.sidebar-slider')!;
     this._selectTab = TransitionSlider({
       content: this.tabsContainer,
       type: 'navigation',
@@ -98,12 +98,12 @@ export default class SidebarSlider {
     return true;
   };
 
-  protected pushNavigationItem(tab: SliderSuperTab) {
+  protected pushNavigationItem(tab?: SliderSuperTab) {
     const navigationItem: NavigationItem = {
       type: this.navigationType,
       context: this.navigationContext,
       onPop: (canAnimate) => {
-        if(tab.isConfirmationNeededOnClose) {
+        if(tab?.isConfirmationNeededOnClose) {
           const result = tab.isConfirmationNeededOnClose();
           if(result) {
             Promise.resolve(result).then(() => {
@@ -164,8 +164,8 @@ export default class SidebarSlider {
     }
   }
 
-  private getTabById(id: number | SliderSuperTab): SliderSuperTab {
-    return id instanceof SliderSuperTab ? id : this.tabs.get(id);
+  private getTabById(id: number | SliderSuperTab | undefined): SliderSuperTab | undefined {
+    return id instanceof SliderSuperTab ? id : (id !== undefined ? this.tabs.get(id) : undefined);
   }
 
   /**
@@ -173,13 +173,13 @@ export default class SidebarSlider {
    * type: a popup over the column may have put one of its own above it (the next page of Send Gift, of the email
    * setup). Whether there was one left; undefined for a tab that pushed none
    */
-  private removeOwnNavigationItem(tab: SliderSuperTab) {
+  private removeOwnNavigationItem(tab: SliderSuperTab | undefined) {
     const items = tab && this.navigationItemsByTab.get(tab);
     if(!items) {
       return;
     }
 
-    let item: NavigationItem;
+    let item: NavigationItem | undefined;
     while((item = items.pop())) {
       if(!item.removed) {
         appNavigationController.removeItem(item);
@@ -199,7 +199,7 @@ export default class SidebarSlider {
     const hasTabs = this.hasTabsInNavigation();
     for(let i = this.historyTabIds.length - 1; i >= 0; --i) {
       const tabId = this.historyTabIds[i];
-      this.getTabById(tabId).close();
+      this.getTabById(tabId)?.close();
     }
     return hasTabs;
   }
@@ -270,7 +270,7 @@ export default class SidebarSlider {
     return !!this.getTab(tabConstructor);
   }
 
-  protected onCloseTab(id: number | SliderSuperTab, animate: boolean, isNavigation?: boolean) {
+  protected onCloseTab(id: number | SliderSuperTab | undefined, animate?: boolean, isNavigation?: boolean) {
     const tab = this.getTabById(id);
     if(!isNavigation) {
       if(this.removeOwnNavigationItem(tab) === undefined) {
@@ -294,7 +294,7 @@ export default class SidebarSlider {
       if(tab.onCloseAfterTimeout) {
         trackTabsDestruction(new Promise<void>((resolve) => {
           setTimeout(() => {
-            let saved: Promise<void>;
+            let saved: Promise<void> | undefined;
             if(tab instanceof SliderSuperTabEventable) {
               tab.eventListener.addEventListener('destroyAfter', (promise: Promise<void>) => saved = promise, {once: true});
             }

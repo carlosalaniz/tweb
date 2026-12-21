@@ -71,8 +71,8 @@ export function createProgressRing(opts: Omit<ProgressRingProps, 'progress' | 'r
   return createRoot((dispose) => {
     const [progress, setProgress] = createSignal(opts.progress ?? 0);
     const [size, setSize] = createSignal(opts.size);
-    let element: SVGSVGElement;
-    let circle: SVGCircleElement;
+    let element!: SVGSVGElement;
+    let circle!: SVGCircleElement;
     // Take the SVG from its ref because the component's return value is the HMR wrapper.
     ProgressRing({
       get size() {

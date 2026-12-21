@@ -115,7 +115,7 @@ describe('wallet chat card stars', () => {
       playWalletCardBurst({canvas, width: 200, height: 120, originX: 100, originY: 40, emitter: 30}).then(() => done = true);
       for(let i = 0; i < BURST_DURATION / 16 + 4 && frames.length; ++i) {
         realm += 16;
-        frames.shift()(realm - 90000);
+        frames.shift()!(realm - 90000);
       }
 
       await Promise.resolve();
@@ -130,7 +130,7 @@ describe('wallet chat card stars', () => {
 });
 
 describe('WalletCommentText', () => {
-  let dispose: () => void;
+  let dispose: (() => void) | undefined;
   afterEach(() => {
     dispose?.();
     dispose = undefined;
@@ -385,7 +385,7 @@ describe('watchCommentSight', () => {
     const element = document.createElement('div');
     watch(element);
     const observer = live()[0];
-    stops.pop()();
+    stops.pop()!();
     expect(observer.disconnected).toBe(true);
 
     observer.callback([{target: element, intersectionRatio: 1}]);

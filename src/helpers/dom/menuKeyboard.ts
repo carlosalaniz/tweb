@@ -17,8 +17,8 @@ export function getEnabledMenuItems(menu: HTMLElement) {
     const role = item.getAttribute('role');
     if(!(isRangeItem(item) || role?.startsWith('menuitem') || role === 'option') ||
       item.matches(':disabled, [aria-disabled="true"]') || item.closest('[hidden], [inert], [aria-hidden="true"], .hide')) return false;
-    const style = item.ownerDocument.defaultView.getComputedStyle(item);
-    return style.visibility !== 'hidden' && style.display !== 'none';
+    const style = item.ownerDocument.defaultView?.getComputedStyle(item);
+    return !!style && style.visibility !== 'hidden' && style.display !== 'none';
   });
 }
 
@@ -42,7 +42,7 @@ export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarg
     return;
   }
   // * a row's own action is pressed itself, the row a checkbox or radio is in as a whole
-  const activate = (item: HTMLElement) => (item.matches('.btn-menu-item [role="menuitem"]') ? item : item.closest<HTMLElement>('.btn-menu-item')).click();
+  const activate = (item: HTMLElement) => (item.matches('.btn-menu-item [role="menuitem"]') ? item : item.closest<HTMLElement>('.btn-menu-item'))?.click();
 
   if(isRangeItem(current) && event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
 
@@ -65,7 +65,7 @@ export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarg
     return;
   }
 
-  let next: HTMLElement;
+  let next: HTMLElement | undefined;
   switch(event.key) {
     case 'Home': next = items[0]; break;
     case 'End': next = items[items.length - 1]; break;
@@ -74,7 +74,7 @@ export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarg
     default:
       if(event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return;
       next = [...items.slice(index + 1), ...items.slice(0, index + 1)].find((item) =>
-        (item.getAttribute('aria-label') || item.closest('.btn-menu-item').textContent).trim().toLocaleLowerCase().startsWith(event.key.toLocaleLowerCase())
+        (item.getAttribute('aria-label') || item.closest('.btn-menu-item')?.textContent || '').trim().toLocaleLowerCase().startsWith(event.key.toLocaleLowerCase())
       );
   }
   if(next) {

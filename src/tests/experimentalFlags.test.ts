@@ -21,7 +21,7 @@ describe('experimental flags', () => {
     expect(flags.getKeptFlags().size).toBe(0);
 
     flags.setKeptFlags(new Set(['noPfs', 'debug']));
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEY))).toEqual(['debug', 'noPfs']);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!)).toEqual(['debug', 'noPfs']);
 
     localStorage.setItem(STORAGE_KEY, JSON.stringify(['a11y', 'whatever', 1]));
     expect([...flags.getKeptFlags()]).toEqual(['a11y']);
@@ -61,7 +61,7 @@ describe('experimental flags', () => {
     history.replaceState(null, '', '/k/?noPfs=1&debug=1&account=2#@durov');
     try {
       expect(flags.getURLWithoutFlags(['rtl'])).toBeUndefined();
-      const url = flags.getURLWithoutFlags(['noPfs', 'rtl']);
+      const url = flags.getURLWithoutFlags(['noPfs', 'rtl'])!;
       expect(url.searchParams.has('noPfs')).toBe(false);
       expect(url.searchParams.get('debug')).toBe('1');
       expect(url.searchParams.get('account')).toBe('2');

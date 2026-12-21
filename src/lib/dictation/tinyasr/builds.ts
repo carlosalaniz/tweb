@@ -147,7 +147,7 @@ export async function startThreaded<T>(
   const {alloc, tlsSize, task: run} = threadExports(instance);
   const workers: Worker[] = [];
   const terminate = () => workers.forEach((worker) => worker.terminate());
-  let timeout: ReturnType<typeof setTimeout>;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
       let up = 0;

@@ -144,9 +144,9 @@ describe('video receive transform — keyframe requests after a drop', () => {
     const requestsAt: number[] = [];
     for(let ms = 0; ms <= 40_000; ms += 250) {
       now = start + ms;
-      const before = t.sendKeyFrameRequest.mock.calls.length;
+      const before = t.sendKeyFrameRequest!.mock.calls.length;
       await t.push(garbage());
-      if(t.sendKeyFrameRequest.mock.calls.length > before) requestsAt.push(ms);
+      if(t.sendKeyFrameRequest!.mock.calls.length > before) requestsAt.push(ms);
     }
 
     expect(requestsAt).toEqual([0, 1000, 3000, 7000, 15000, 25000, 35000]);

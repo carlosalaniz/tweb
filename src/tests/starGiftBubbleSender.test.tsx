@@ -37,7 +37,7 @@ function drawCard(fromId: PeerId) {
     } as any,
     fromId
   }), container);
-  const peers = [...container.querySelectorAll<HTMLElement>('.title, .avatar')].map((element) => +element.dataset.peerId);
+  const peers = [...container.querySelectorAll<HTMLElement>('.title, .avatar')].map((element) => +element.dataset.peerId!);
   dispose();
   return peers;
 }

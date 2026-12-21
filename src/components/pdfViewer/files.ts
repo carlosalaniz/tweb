@@ -23,7 +23,7 @@ export type PdfPageState = 'shown' | 'hidden' | 'closed';
 // a scheduled message's id is numbered apart from the history's, and so is a welcome message's (a chat's template)
 type PdfFileMessage = {peerId?: PeerId, mid?: number, pFlags?: {is_scheduled?: true, welcome_template?: true}};
 type PdfSourceKind = 'history' | 'scheduled' | 'welcome';
-type PdfSource = {peerId: PeerId, mid: number, kind: PdfSourceKind};
+type PdfSource = {peerId?: PeerId, mid?: number, kind: PdfSourceKind};
 const getSourceKind = (message: PdfFileMessage): PdfSourceKind => {
   return message.pFlags?.is_scheduled ? 'scheduled' : message.pFlags?.welcome_template ? 'welcome' : 'history';
 };
@@ -79,14 +79,14 @@ const releaseLater = (file: PdfFile) => {
 // only the bytes: a file keeps its messages till its while is over
 const keepWithinBudget = (last: PdfFile) => {
   const unseen = [...files.values()].filter((file) => file !== last && file.blob && file.timeout !== undefined);
-  let bytes = unseen.reduce((bytes, file) => bytes + file.blob.size, last.blob?.size ?? 0);
-  unseen.sort((a, b) => a.unseenSince - b.unseenSince);
+  let bytes = unseen.reduce((bytes, file) => bytes + (file.blob?.size ?? 0), last.blob?.size ?? 0);
+  unseen.sort((a, b) => (a.unseenSince ?? 0) - (b.unseenSince ?? 0));
   for(const file of unseen) {
     if(bytes <= PDF_KEPT_BYTES) {
       break;
     }
 
-    bytes -= file.blob.size;
+    bytes -= file.blob?.size ?? 0;
     file.blob = undefined;
   }
 };
@@ -112,16 +112,16 @@ const forgetGone = (isGone: (source: PdfSource, file: PdfFile) => boolean) => {
 };
 
 hotListen(import.meta.hot, rootScope, 'history_delete', ({peerId, msgs}) => {
-  forgetGone((source) => source.kind === 'history' && source.peerId === peerId && msgs.has(source.mid));
+  forgetGone((source) => source.kind === 'history' && source.peerId === peerId && source.mid !== undefined && msgs.has(source.mid));
 });
 hotListen(import.meta.hot, rootScope, 'ephemeral_history_delete', ({peerId, msgs}) => {
-  forgetGone((source) => source.kind === 'history' && source.peerId === peerId && msgs.has(source.mid));
+  forgetGone((source) => source.kind === 'history' && source.peerId === peerId && source.mid !== undefined && msgs.has(source.mid));
 });
 hotListen(import.meta.hot, rootScope, 'scheduled_delete', ({peerId, mids}) => {
-  forgetGone((source) => source.kind === 'scheduled' && source.peerId === peerId && mids.includes(source.mid));
+  forgetGone((source) => source.kind === 'scheduled' && source.peerId === peerId && source.mid !== undefined && mids.includes(source.mid));
 });
 hotListen(import.meta.hot, rootScope, 'welcome_messages_delete', ({peerId, mids}) => {
-  forgetGone((source) => source.kind === 'welcome' && source.peerId === peerId && mids.includes(source.mid));
+  forgetGone((source) => source.kind === 'welcome' && source.peerId === peerId && source.mid !== undefined && mids.includes(source.mid));
 });
 hotListen(import.meta.hot, rootScope, 'dialog_flush', ({peerId}) => {
   forgetGone((source) => source.kind === 'history' && source.peerId === peerId);
@@ -143,10 +143,10 @@ const holdsDocument = (value: unknown, docId: DocId, depth = 0): boolean => {
 // again; those the server says are gone, or that hold another file now, go. A request that fails takes none
 hotListen(import.meta.hot, rootScope, 'history_reload', (peerId) => {
   // Keep the source objects from this request. A PDF opened from the same message while the check is pending may hold a different document.
-  const asked = new Set([...files.values()].flatMap((file) => {
-    return file.sources.filter((source) => source.kind === 'history' && source.peerId === peerId);
+  const asked = new Set<PdfSource>([...files.values()].flatMap((file) => {
+    return file.sources.filter((source) => source.kind === 'history' && source.peerId === peerId && source.mid !== undefined);
   }));
-  const mids = [...new Set([...asked].map((source) => source.mid))];
+  const mids = [...new Set([...asked].flatMap((source) => source.mid !== undefined ? [source.mid] : []))];
   if(!mids.length) {
     return;
   }
@@ -154,7 +154,7 @@ hotListen(import.meta.hot, rootScope, 'history_reload', (peerId) => {
   const {appMessagesManager} = bindManagersToSession(rootScope.managers);
   appMessagesManager.recheckMessages(peerId, mids).then(({messages, gone}) => {
     forgetGone((source, file) => {
-      if(!asked.has(source)) return false;
+      if(!asked.has(source) || source.mid === undefined) return false;
       const message = messages[mids.indexOf(source.mid)];
       return gone.includes(source.mid) || (message?._ === 'message' && !holdsDocument(message, file.doc.id));
     });
@@ -214,7 +214,7 @@ export function readPdfFile(doc: MyDocument, message: PdfFileMessage) {
 
     file.loading = (file.loading ?? 0) + 1;
     loading.catch(noop).finally(() => {
-      --file.loading;
+      if(file.loading) --file.loading;
       if(!file.gone && !file.page?.shown) releaseLater(file);
     });
     return loading;
@@ -250,9 +250,10 @@ export function readPdfFile(doc: MyDocument, message: PdfFileMessage) {
       }
 
       keep(file);
-      (file.tabs ??= new Set()).add(close);
+      const tabs = file.tabs ??= new Set();
+      tabs.add(close);
       return () => {
-        file.tabs.delete(close);
+        tabs.delete(close);
         dropIfUnheld(file);
       };
     }

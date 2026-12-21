@@ -183,7 +183,7 @@ describe('RtmpCallsController recovery and lifecycle', () => {
       const {controller, hangUp, leaveGroupCall} = makeController(joinGroupCall);
 
       await controller.joinCall(CHAT_ID);
-      const oldSsrc = controller.currentCall.ssrc;
+      const oldSsrc = controller.currentCall!.ssrc;
       const firstRejoin = controller.rejoinCall();
       const secondRejoin = controller.rejoinCall();
       expect(secondRejoin).toBe(firstRejoin);
@@ -247,7 +247,7 @@ describe('RtmpCallsController recovery and lifecycle', () => {
     ])('%s', async(_title, canManageCalls) => {
       const {controller} = makeController(vi.fn().mockResolvedValue(joinUpdate()), canManageCalls);
       await controller.joinCall(CHAT_ID);
-      expect(controller.currentCall.admin).toBe(canManageCalls);
+      expect(controller.currentCall!.admin).toBe(canManageCalls);
     });
   });
 
@@ -317,7 +317,7 @@ describe('RTMP viewer open transaction', () => {
 
     expect(leaveCall).toHaveBeenCalledTimes(1);
     expect(leaveCall).toHaveBeenCalledWith(false, joinedCall);
-    expect(joinedCall.call.id).toBe('rtmp-call');
+    expect(joinedCall!.call.id).toBe('rtmp-call');
     expect(viewerMocks.closeWithoutLeaving).toHaveBeenCalledTimes(1);
   });
 
@@ -350,7 +350,7 @@ describe('RTMP viewer open transaction', () => {
 
     await expect(opening).rejects.toBe(openError);
     expect(leaveCall).toHaveBeenCalledWith(false, joinedCall);
-    expect(rtmpCallsController.currentCall.call.id).toBe('newer-call');
+    expect(rtmpCallsController.currentCall!.call.id).toBe('newer-call');
     expect(viewerMocks.closeWithoutLeaving).toHaveBeenCalledTimes(1);
   });
 });

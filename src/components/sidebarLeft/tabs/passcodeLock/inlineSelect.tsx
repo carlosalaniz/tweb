@@ -18,15 +18,15 @@ const InlineSelect: Component<{
   value: any;
   onChange: (value: any) => void;
   options: {value: any; label: () => JSX.Element}[];
-  parent: HTMLElement;
+  parent?: HTMLElement;
 }> = (props) => {
-  let valueEl: HTMLDivElement;
+  let valueEl!: HTMLDivElement;
 
   const value = createMemo(() => props.options.find((option) => option.value === props.value)?.label);
 
   const [valueLabel, setValueLabel] = createSignal<JSX.Element>(); // Doesn't work without intermediary signal
   createEffect(() => {
-    setValueLabel(value()());
+    setValueLabel(value()?.());
   });
 
   const isSelected = createSelector(() => props.value);
@@ -113,10 +113,11 @@ const InlineSelect: Component<{
   };
 
   const onMouseMove = (e: MouseEvent) => {
-    const toCheck = [props.parent, selectEl()];
-    if(!toCheck.every(Boolean)) return;
+    const parent = props.parent;
+    const select = selectEl();
+    if(!parent || !select) return;
 
-    const isOutside = toCheck.every((el) => {
+    const isOutside = [parent, select].every((el) => {
       const rect = el.getBoundingClientRect();
       const max = Math.max(
         rect.left - e.clientX,

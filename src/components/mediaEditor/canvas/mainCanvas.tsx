@@ -14,8 +14,8 @@ import {onCleanup, onMount, Show} from 'solid-js';
 
 
 export default function MainCanvas() {
-  let container: HTMLDivElement;
-  const {editorState, mediaType} = useMediaEditorContext();
+  let container!: HTMLDivElement;
+  const {editorState, mediaType} = useMediaEditorContext()!;
 
   useFinalTransform();
 

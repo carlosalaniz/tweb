@@ -25,7 +25,7 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
 
     const conflictingEntity = findConflictingEntity(
       currentEntities,
-      adjustOffset || adjustLength ? {...entity, length: entity.length + adjustLength + adjustOffset} : entity,
+      adjustOffset || adjustLength ? {...entity, length: (entity.length ?? 0) + adjustLength + adjustOffset} : entity,
       true
     );
 
@@ -35,8 +35,8 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
   };
 
   const newTextParts: string[] = [];
-  let rawOffset = 0, match: RegExpMatchArray;
-  while(match = raw.match(MARKDOWN_REG_EXP)) {
+  let rawOffset = 0, match: RegExpExecArray | null;
+  while(match = MARKDOWN_REG_EXP.exec(raw)) {
     const matchWhitespace = match[1] || '';
     const matchIndexAfterWhitespace = match.index + matchWhitespace.length;
     const matchValueAfterWhitespace = match[0].slice(matchWhitespace.length);
@@ -145,8 +145,9 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
     const rawOffsetDiff = rawOffset - possibleNextRawOffset;
     if(rawOffsetDiff) {
       currentEntities.forEach((entity) => {
-        if(entity.offset >= matchIndex) {
-          entity.offset += rawOffsetDiff;
+        const {offset} = entity;
+        if(offset !== undefined && offset >= matchIndex) {
+          entity.offset = offset + rawOffsetDiff;
         }
       });
     }

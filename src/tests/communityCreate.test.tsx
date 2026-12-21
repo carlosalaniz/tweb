@@ -155,11 +155,11 @@ describe('CreateCommunity', () => {
     const dispose = render(() => <CreateCommunity />, container);
     const input = container.querySelector<HTMLInputElement>(
       'input[name="community-name"]'
-    );
+    )!;
     expect(input.maxLength).toBe(128);
     input.value = 'New Community';
     input.dispatchEvent(new InputEvent('input', {bubbles: true}));
-    container.querySelector<HTMLButtonElement>('[data-testid="create"]').click();
+    container.querySelector<HTMLButtonElement>('[data-testid="create"]')!.click();
 
     await vi.waitFor(() => {
       expect(mocks.openEdit).toHaveBeenCalledWith({communityId: 123});
@@ -183,7 +183,7 @@ describe('CreateCommunity', () => {
   });
 
   it('does not continue into edits or navigation after the source tab is destroyed', async() => {
-    let resolveCreate: (communityId: ChatId) => void;
+    let resolveCreate!: (communityId: ChatId) => void;
     mocks.createCommunity.mockReturnValue(new Promise<ChatId>((resolve) => {
       resolveCreate = resolve;
     }));
@@ -192,10 +192,10 @@ describe('CreateCommunity', () => {
     const dispose = render(() => <CreateCommunity />, container);
     const input = container.querySelector<HTMLInputElement>(
       'input[name="community-name"]'
-    );
+    )!;
     input.value = 'Created in flight';
     input.dispatchEvent(new InputEvent('input', {bubbles: true}));
-    container.querySelector<HTMLButtonElement>('[data-testid="create"]').click();
+    container.querySelector<HTMLButtonElement>('[data-testid="create"]')!.click();
     await vi.waitFor(() => {
       expect(mocks.createCommunity).toHaveBeenCalledOnce();
     });
@@ -218,7 +218,7 @@ describe('CreateCommunity', () => {
   });
 
   it('finishes creation when changing source visibility creates a request', async() => {
-    let resolveCreate: (communityId: ChatId) => void;
+    let resolveCreate!: (communityId: ChatId) => void;
     mocks.createCommunity.mockReturnValue(new Promise<ChatId>((resolve) => {
       resolveCreate = resolve;
     }));
@@ -228,15 +228,15 @@ describe('CreateCommunity', () => {
     const dispose = render(() => <CreateCommunity />, container);
     const input = container.querySelector<HTMLInputElement>(
       'input[name="community-name"]'
-    );
+    )!;
     input.value = 'Requested Community';
     input.dispatchEvent(new InputEvent('input', {bubbles: true}));
-    container.querySelector<HTMLButtonElement>('[data-testid="create"]').click();
+    container.querySelector<HTMLButtonElement>('[data-testid="create"]')!.click();
     await vi.waitFor(() => {
       expect(mocks.createCommunity).toHaveBeenCalledOnce();
     });
 
-    container.querySelector<HTMLButtonElement>('[data-testid="source-chat"]')
+    container.querySelector<HTMLButtonElement>('[data-testid="source-chat"]')!
     .click();
     const visibilityPayload = mocks.openEdit.mock.calls[0][0];
     visibilityPayload.onSave('hidden');

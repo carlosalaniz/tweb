@@ -33,7 +33,7 @@ type ProcessedLayer = {
 }
 
 export default function ResizableLayers() {
-  const context = useMediaEditorContext();
+  const context = useMediaEditorContext()!;
   const {editorState, mediaState, actions} = context;
   const isTextTab = () => editorState.currentTab === 'text';
   const canClick = () => ['stickers', 'text', 'adjustments'].includes(editorState.currentTab);
@@ -60,7 +60,7 @@ export default function ResizableLayers() {
     });
   });
 
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
 
   const normalizePoint = useNormalizePoint();
 
@@ -155,7 +155,7 @@ export default function ResizableLayers() {
 }
 
 export function ResizableContainer(props: ParentProps<ResizableLayerProps>) {
-  const {editorState, mediaState} = useMediaEditorContext();
+  const {editorState, mediaState} = useMediaEditorContext()!;
 
   const isMobile = useIsMobile();
   const processPoint = useProcessPoint(false);
@@ -184,7 +184,8 @@ export function ResizableContainer(props: ParentProps<ResizableLayerProps>) {
   }));
 
 
-  let container: HTMLDivElement, actionsButton: HTMLButtonElement;
+  let container!: HTMLDivElement;
+  let actionsButton: HTMLButtonElement | undefined;
 
   onMount(() => {
     useResizeHandles({
@@ -307,10 +308,10 @@ export function ResizableContainer(props: ParentProps<ResizableLayerProps>) {
 
 type UseResizeArgs = {
   container: HTMLDivElement;
-  leftTopEl: () => HTMLDivElement;
-  rightTopEl: () => HTMLDivElement;
-  leftBottomEl: () => HTMLDivElement;
-  rightBottomEl: () => HTMLDivElement;
+  leftTopEl: () => HTMLDivElement | undefined;
+  rightTopEl: () => HTMLDivElement | undefined;
+  leftBottomEl: () => HTMLDivElement | undefined;
+  rightBottomEl: () => HTMLDivElement | undefined;
 
   diff: NumberPair;
   layer: ResizableLayer;
@@ -327,12 +328,12 @@ function useResizeHandles({
   layer,
   processedLayer
 }: UseResizeArgs) {
-  const {editorState, mediaState} = useMediaEditorContext();
+  const {editorState, mediaState} = useMediaEditorContext()!;
 
   const normalizePoint = useNormalizePoint();
 
 
-  let firstTarget: EventTarget;
+  let firstTarget: EventTarget | null | undefined;
   let swipeStarted = false;
 
   const multipliers = [
@@ -390,7 +391,7 @@ function useResizeHandles({
     element: container,
     onSwipe(xDiff, yDiff, e) {
       if(!firstTarget) firstTarget = e.target;
-      if(multipliers.find(({el}) => el() === firstTarget)) return;
+      if(firstTarget && multipliers.find(({el}) => el() === firstTarget)) return;
 
       if(!swipeStarted) {
         // onStart messes up the typing
@@ -417,11 +418,11 @@ function useResizeHandles({
 type UseContextMenuArgs = {
   container: HTMLDivElement;
   layer: ResizableLayer;
-  actionsButton: HTMLButtonElement;
+  actionsButton?: HTMLButtonElement;
 }
 
 function useContextMenu({container, layer, actionsButton}: UseContextMenuArgs) {
-  const {editorState, mediaState, actions} = useMediaEditorContext();
+  const {editorState, mediaState, actions} = useMediaEditorContext()!;
   const processPoint = useProcessPoint(false);
   const normalizePoint = useNormalizePoint();
   const move = (x: number, y: number) => {
@@ -451,11 +452,13 @@ function useContextMenu({container, layer, actionsButton}: UseContextMenuArgs) {
 
   const physicalArrow = (icon: Icon) => {
     const element = Icon(icon);
-    element.classList.remove(getIconMirrorClass(icon));
+    const mirrorClass = getIconMirrorClass(icon);
+    if(mirrorClass) element.classList.remove(mirrorClass);
     return element;
   };
 
   const a11y = Modes.a11y;
+  const a11yButton = a11y ? actionsButton : undefined;
   const contextMenu = createContextMenu({
     buttons: [
       ...(a11y ? [
@@ -475,20 +478,20 @@ function useContextMenu({container, layer, actionsButton}: UseContextMenuArgs) {
       }
     ],
     listenTo: container,
-    ...(a11y ? {
-      findElement: () => actionsButton,
+    ...(a11yButton ? {
+      findElement: () => a11yButton,
       position: (event: MouseEvent | TouchEvent, menu: HTMLElement) => {
-        if('detail' in event && event.detail === 0) positionMenuTrigger(actionsButton, menu, 'bottom-right');
+        if('detail' in event && event.detail === 0) positionMenuTrigger(a11yButton, menu, 'bottom-right');
         else positionMenu(event, menu);
       },
-      onOpenAfter: () => actionsButton.setAttribute('aria-expanded', 'true'),
-      onClose: () => actionsButton.setAttribute('aria-expanded', 'false')
+      onOpenAfter: () => a11yButton.setAttribute('aria-expanded', 'true'),
+      onClose: () => a11yButton.setAttribute('aria-expanded', 'false')
     } : {}),
     onElementReady: (element) => {
       element.classList.add('night');
     }
   });
-  const detachClick = a11y ? attachClickEvent(actionsButton, contextMenu.open) : undefined;
+  const detachClick = a11yButton ? attachClickEvent(a11yButton, contextMenu.open) : undefined;
 
   onCleanup(() => {
     detachClick?.();

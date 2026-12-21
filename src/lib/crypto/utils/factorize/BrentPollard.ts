@@ -140,6 +140,10 @@ function primeFactors(pqBytes: Uint8Array | number[]) {
 
   do {
     const m = factors.pop();
+    if(m === undefined) {
+      break;
+    }
+
     spend();
 
     if(m === BIG_1) {

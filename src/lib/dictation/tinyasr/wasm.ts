@@ -68,7 +68,9 @@ export class TinyAsrWasm {
 
   constructor(instance: WebAssembly.Instance, memory?: WebAssembly.Memory, private threads = 1) {
     this.exports = instance.exports as unknown as TinyAsrExports;
-    this.memory = memory || this.exports.memory;
+    const resolvedMemory = memory || this.exports.memory;
+    if(!resolvedMemory) throw new Error('tinyasr: no wasm memory');
+    this.memory = resolvedMemory;
     const version = this.exports.tinyasr_version();
     if(version !== TINYASR_API_VERSION) {
       throw new Error(`tinyasr ${version}, the glue speaks ${TINYASR_API_VERSION}`);
@@ -81,7 +83,7 @@ export class TinyAsrWasm {
     return {p, n};
   }
 
-  public free(allocation: Allocation) {
+  public free(allocation: Allocation | undefined) {
     if(allocation) this.exports.tinyasr_dealloc(allocation.p, allocation.n);
   }
 
@@ -116,6 +118,7 @@ export class TinyAsrWasm {
       }
 
       if(this.threads > 1) {
+        if(!this.exports.tinyasr_web_parallel_for) throw new Error('tinyasr: no parallel_for export');
         this.exports.tinyasr_set_parallel_for(models, this.exports.tinyasr_web_parallel_for(), 0, this.threads);
       }
 
@@ -174,7 +177,7 @@ export class TinyAsrWasm {
   /** `beam` 0: tinyasr's default (4); 1: greedy. `freeFile` when done. */
   public newFile(models: Pointer, pcm: Float32Array, language: string, beam = 0): Pointer {
     const tag = this.languageTag(language);
-    let audio: Allocation;
+    let audio: Allocation | undefined;
     try {
       audio = this.alloc(Math.max(1, pcm.length) * 4);
       new Float32Array(this.memory.buffer, audio.p, pcm.length).set(pcm);
@@ -209,18 +212,23 @@ export class TinyLidWasm {
 
   constructor(instance: WebAssembly.Instance, model: Uint8Array, private pool?: ThreadPool) {
     this.exports = instance.exports as unknown as TinyLidExports;
-    this.memory = pool?.memory ?? this.exports.memory;
+    const resolvedMemory = pool?.memory ?? this.exports.memory;
+    if(!resolvedMemory) throw new Error('tinylid: no wasm memory');
+    this.memory = resolvedMemory;
     const allocation = this.exports.tinylid_alloc(model.length);
     if(!allocation) throw new Error('tinylid: no memory for the model');
     new Uint8Array(this.memory.buffer, allocation, model.length).set(model);
     this.model = this.exports.tinylid_load(allocation, model.length);
     this.exports.tinylid_dealloc(allocation, model.length);
     if(!this.model) throw new Error('tinylid could not load its model');
-    if(pool) this.exports.tinylid_web_set_threads(this.model, pool.threads);
+    if(pool) {
+      if(!this.exports.tinylid_web_set_threads) throw new Error('tinylid: no set_threads export');
+      this.exports.tinylid_web_set_threads(this.model, pool.threads);
+    }
 
     const count = this.exports.tinylid_num_languages(this.model);
     for(let i = 0; i < count; ++i) {
-      this.languages.push(readCString(this.memory, this.exports.tinylid_language(this.model, i)));
+      this.languages.push(readCString(this.memory, this.exports.tinylid_language(this.model, i)) ?? '');
     }
   }
 

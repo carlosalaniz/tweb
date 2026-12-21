@@ -210,7 +210,7 @@ function makePage(paragraph: string, detailsBody: string): Page.page {
 function findDetails(container: HTMLElement) {
   const title = Array.from(container.querySelectorAll('div'))
   .find((element) => element.textContent === 'Reasoning');
-  return title.parentElement.parentElement;
+  return title!.parentElement!.parentElement!;
 }
 
 function createTemmlRenderer() {
@@ -304,8 +304,8 @@ describe('InstantViewBlocks streaming updates', () => {
 
     await Promise.resolve();
     const root = container.firstElementChild;
-    const paragraph = container.querySelector('p');
-    const inlineText = paragraph.firstElementChild;
+    const paragraph = container.querySelector('p')!;
+    const inlineText = paragraph.firstElementChild!;
     const textNode = inlineText.firstChild;
     const details = findDetails(container);
     const summary = details.firstElementChild as HTMLElement;
@@ -421,8 +421,8 @@ describe('InstantViewBlocks streaming updates', () => {
     const plain = renderPage(makeBlocksPage([table()]));
     const compact = renderPage(makeBlocksPage([table(true)]));
     await Promise.resolve();
-    const plainWrapper = plain.container.querySelector('table').parentElement.parentElement;
-    const compactWrapper = compact.container.querySelector('table').parentElement.parentElement;
+    const plainWrapper = plain.container.querySelector('table')!.parentElement!.parentElement!;
+    const compactWrapper = compact.container.querySelector('table')!.parentElement!.parentElement!;
     const plainClasses = plainWrapper.className.split(' ');
     const compactClasses = compactWrapper.className.split(' ');
     expect(compactClasses.length).toBe(plainClasses.length + 1);
@@ -438,11 +438,11 @@ describe('InstantViewBlocks streaming updates', () => {
       const openQuote = renderPage(makeBlocksPage([quote({})]));
       const collapsedQuote = renderPage(makeBlocksPage([quote({collapsed: true})]));
       await Promise.resolve();
-      expect(openQuote.container.querySelector('blockquote').classList.contains('quote-like-collapsable')).toBe(false);
+      expect(openQuote.container.querySelector('blockquote')!.classList.contains('quote-like-collapsable')).toBe(false);
       expect(openQuote.container.querySelector('.quote-like-collapse')).toBeNull();
-      const collapsedEl = collapsedQuote.container.querySelector('blockquote');
+      const collapsedEl = collapsedQuote.container.querySelector('blockquote')!;
       expect(collapsedEl.classList.contains('quote-like-collapsable')).toBe(true);
-      const collapseButton = collapsedEl.querySelector<HTMLButtonElement>(':scope > .quote-like-collapse');
+      const collapseButton = collapsedEl.querySelector<HTMLButtonElement>(':scope > .quote-like-collapse')!;
       expect(collapseButton.tagName).toBe('BUTTON');
       expect(collapseButton.getAttribute('aria-label')).toBeTruthy();
       expect(collapseButton.getAttribute('aria-expanded')).toBe('false');
@@ -461,13 +461,13 @@ describe('InstantViewBlocks streaming updates', () => {
     ]));
     document.body.append(withDetails.container);
     await Promise.resolve();
-    const unfolded = withDetails.container.querySelector('blockquote');
+    const unfolded = withDetails.container.querySelector('blockquote')!;
     unfolded.classList.add('is-expanded');
-    const summary = unfolded.querySelector<HTMLButtonElement>(`.${styles.DetailsSummary}`);
+    const summary = unfolded.querySelector<HTMLButtonElement>(`.${styles.DetailsSummary}`)!;
     summary.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     expect(summary.getAttribute('aria-expanded')).toBe('true');
     expect(unfolded.classList.contains('is-expanded')).toBe(true);
-    unfolded.querySelector(`.${styles.Paragraph}`).dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    unfolded.querySelector(`.${styles.Paragraph}`)!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     expect(unfolded.classList.contains('is-expanded')).toBe(false);
     withDetails.dispose();
     withDetails.container.remove();
@@ -480,7 +480,7 @@ describe('InstantViewBlocks streaming updates', () => {
       [{_: 'pageBlockDocument', document_id: 78, caption}]
     ));
     await Promise.resolve();
-    expect(withDocument.container.querySelector('[data-document-id]').getAttribute('data-document-id')).toBe('77');
+    expect(withDocument.container.querySelector('[data-document-id]')!.getAttribute('data-document-id')).toBe('77');
     expect(missingDocument.container.querySelector('[data-document-id]')).toBeNull();
     withDocument.dispose();
     missingDocument.dispose();
@@ -615,7 +615,7 @@ describe('InstantViewBlocks streaming updates', () => {
 
   test('renders an empty rich page safely and updates it in place', async() => {
     const [state, setState] = createStore({
-      page: {...makePage('', ''), blocks: []},
+      page: {...makePage('', ''), blocks: [] as PageBlock[]},
       revision: 1
     });
     const container = document.createElement('div');
@@ -641,7 +641,7 @@ describe('InstantViewBlocks streaming updates', () => {
     await Promise.resolve();
 
     expect(container.firstElementChild).toBe(root);
-    expect(container.querySelector('p').textContent).toBe('arrived');
+    expect(container.querySelector('p')!.textContent).toBe('arrived');
 
     dispose();
   });
@@ -778,7 +778,7 @@ describe('InstantViewBlocks streaming updates', () => {
 
     await Promise.resolve();
     await Promise.resolve();
-    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]');
+    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]')!;
     expect(latex.textContent).toBe('');
 
     scheduler.step(0);
@@ -855,7 +855,7 @@ describe('InstantViewBlocks streaming updates', () => {
     scheduler.step(0);
     scheduler.step(2);
     await Promise.resolve();
-    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]');
+    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]')!;
     expect(latex.textContent).toBe('x');
     layouts.length = 0;
 
@@ -919,7 +919,7 @@ describe('InstantViewBlocks streaming updates', () => {
     scheduler.step(0);
     scheduler.step(2);
     await Promise.resolve();
-    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]');
+    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]')!;
     expect(latex.textContent).toBe('x');
     expect(instantViewMocks.loadTemml).not.toHaveBeenCalled();
 
@@ -940,7 +940,7 @@ describe('InstantViewBlocks streaming updates', () => {
     }>({source: 'x', revision: 1, phase: 'streaming'});
     const finalized: string[] = [];
     const container = document.createElement('div');
-    let coordinator: ReturnType<typeof createMessageTextRevealCoordinator>;
+    let coordinator!: ReturnType<typeof createMessageTextRevealCoordinator>;
     const dispose = render(() => {
       coordinator = createMessageTextRevealCoordinator({
         sourceRevision: () => snapshot().revision,
@@ -975,7 +975,7 @@ describe('InstantViewBlocks streaming updates', () => {
 
     await Promise.resolve();
     await Promise.resolve();
-    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]');
+    const latex = container.querySelector<HTMLElement>('[data-source-revision="1"]')!;
     expect(latex.textContent).toBe('x');
     expect(coordinator.phase()).toBe('streaming');
     expect(instantViewMocks.loadTemml).not.toHaveBeenCalled();
@@ -1017,26 +1017,26 @@ describe('InstantViewBlocks streaming updates', () => {
     };
 
     await revealCurrentToken(0);
-    const owner = container.querySelector('p').firstElementChild;
-    expect(container.querySelector('p').textContent).toBe('x');
+    const owner = container.querySelector('p')!.firstElementChild;
+    expect(container.querySelector('p')!.textContent).toBe('x');
     expect(instantViewMocks.loadTemml).not.toHaveBeenCalled();
 
     setSnapshot({source: 'xy', revision: 2, phase: 'streaming'});
     await revealCurrentToken(10);
-    expect(container.querySelector('p').textContent).toBe('xy');
+    expect(container.querySelector('p')!.textContent).toBe('xy');
     expect(instantViewMocks.loadTemml).not.toHaveBeenCalled();
 
     setSnapshot({source: 'xyz', revision: 3, phase: 'streaming'});
     await revealCurrentToken(20);
-    expect(container.querySelector('p').textContent).toBe('xyz');
+    expect(container.querySelector('p')!.textContent).toBe('xyz');
     expect(instantViewMocks.loadTemml).not.toHaveBeenCalled();
 
     setSnapshot({source: 'xyz', revision: 4, phase: 'finalizing'});
     await Promise.resolve();
     await Promise.resolve();
     expect(instantViewMocks.loadTemml).toHaveBeenCalledOnce();
-    expect(container.querySelector('p').firstElementChild).toBe(owner);
-    expect(container.querySelector('p').textContent).toBe('xyz');
+    expect(container.querySelector('p')!.firstElementChild).toBe(owner);
+    expect(container.querySelector('p')!.textContent).toBe('xyz');
     dispose();
     container.remove();
   });
@@ -1079,7 +1079,7 @@ describe('InstantViewBlocks streaming updates', () => {
     secondLoad.resolve(createTemmlRenderer());
     await Promise.resolve();
     await Promise.resolve();
-    const latex = container.querySelector<HTMLElement>('[data-source-revision="2"]');
+    const latex = container.querySelector<HTMLElement>('[data-source-revision="2"]')!;
     expect(latex.textContent).toBe('second');
     expect(resourcesReady).toEqual([2]);
 
@@ -1248,8 +1248,8 @@ describe('InstantViewBlocks streaming updates', () => {
       return options && {
         url: options.url,
         html: !!options.html,
-        sameOrigin: options.sandbox.split(' ').includes('allow-same-origin'),
-        modals: options.sandbox.split(' ').includes('allow-modals')
+        sameOrigin: options.sandbox!.split(' ').includes('allow-same-origin'),
+        modals: options.sandbox!.split(' ').includes('allow-modals')
       };
     };
 
@@ -1486,7 +1486,7 @@ describe('InstantViewBlocks streaming updates', () => {
     expect(instantViewMocks.photoMounted).not.toHaveBeenCalled();
     const currentMedia = container.querySelectorAll('[data-photo-id]');
     stableMedia.forEach((element, index) => expect(currentMedia[index]).toBe(element));
-    expect(container.querySelector('p').textContent).toBe('tail-b');
+    expect(container.querySelector('p')!.textContent).toBe('tail-b');
     findPhoto.mockRestore();
     dispose();
   });
@@ -1508,8 +1508,8 @@ describe('InstantViewBlocks streaming updates', () => {
     await vi.waitFor(() => {
       expect((container.querySelector('[data-photo-id="1"]')?.parentElement as HTMLElement).style.insetInlineStart).toBe('0%');
     });
-    const firstPhoto = container.querySelector('[data-photo-id="1"]');
-    const secondPhoto = container.querySelector('[data-photo-id="2"]');
+    const firstPhoto = container.querySelector('[data-photo-id="1"]')!;
+    const secondPhoto = container.querySelector('[data-photo-id="2"]')!;
 
     batch(() => {
       setState('page', reconcile(makeMediaPage([2, 1], true)));
@@ -1670,19 +1670,19 @@ describe('InstantViewBlocks streaming updates', () => {
     const page = makeMediaPage(ids, true);
     (page.blocks[0] as PageBlock.pageBlockCollage).caption = {_: 'pageCaption', text: text('the caption'), credit: {_: 'textEmpty'}};
     const {container, dispose} = renderPage(page.blocks, {photos: page.photos});
-    const item = (id: number) => container.querySelector(`[data-photo-id="${id}"]`).parentElement as HTMLElement;
+    const item = (id: number) => container.querySelector(`[data-photo-id="${id}"]`)!.parentElement as HTMLElement;
     await vi.waitFor(() => expect(item(25).style.top).not.toBe(''));
 
     expect(container.querySelectorAll(`.${styles.Collage}`)).toHaveLength(1);
-    expect(container.querySelector(`.${styles.Collage}`).classList.contains(styles.CollageStacked)).toBe(true);
+    expect(container.querySelector(`.${styles.Collage}`)!.classList.contains(styles.CollageStacked)).toBe(true);
     const top = (id: number) => parseFloat(item(id).style.top);
     const bottom = (id: number) => top(id) + parseFloat(item(id).style.height);
     const part = (from: number, to: number) => ids.slice(from - 1, to);
     expect(Math.max(...part(1, 10).map(bottom))).toBeLessThanOrEqual(Math.min(...part(11, 20).map(top)));
     expect(Math.max(...part(11, 20).map(bottom))).toBeLessThanOrEqual(Math.min(...part(21, 25).map(top)));
     expect(container.textContent.split('the caption')).toHaveLength(2);
-    const caption = [...container.querySelectorAll('*')].find((element) => !element.children.length && element.textContent === 'the caption');
-    expect(container.querySelector(`.${styles.Collage}`).compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const caption = [...container.querySelectorAll('*')].find((element) => !element.children.length && element.textContent === 'the caption')!;
+    expect(container.querySelector(`.${styles.Collage}`)!.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     dispose();
   });
 
@@ -1700,10 +1700,10 @@ describe('InstantViewBlocks streaming updates', () => {
         collapse={() => {}}
       />
     ), container);
-    const photo = (id: number) => container.querySelector(`[data-photo-id="${id}"]`);
+    const photo = (id: number) => container.querySelector(`[data-photo-id="${id}"]`)!;
     await vi.waitFor(() => expect((photo(10).parentElement as HTMLElement).style.top).not.toBe(''));
     const photos = ids.map(photo);
-    const collage = () => container.querySelector(`.${styles.Collage}`);
+    const collage = () => container.querySelector(`.${styles.Collage}`)!;
     expect(collage().classList.contains(styles.CollageStacked)).toBe(false);
 
     batch(() => {
@@ -1726,7 +1726,7 @@ describe('InstantViewBlocks streaming updates', () => {
     await Promise.resolve();
     expect(took).toBeLessThan(1000);
     expect(container.querySelectorAll('p')).toHaveLength(1);
-    expect(container.querySelector('p').textContent).toBe('covered');
+    expect(container.querySelector('p')!.textContent).toBe('covered');
     dispose();
   });
 
@@ -1735,7 +1735,7 @@ describe('InstantViewBlocks streaming updates', () => {
     const first = renderPage([anchor('3x')]);
     const second = renderPage([anchor('x')]);
     await Promise.resolve();
-    const ids = [first, second].map(({container}) => container.querySelector('[id]').id);
+    const ids = [first, second].map(({container}) => container.querySelector('[id]')!.id);
     expect(ids[0]).not.toBe(ids[1]);
     expect(ids[0].endsWith('-3x') && ids[1].endsWith('-x')).toBe(true);
     expect(ids[0].slice(0, -'3x'.length)).not.toBe(ids[1].slice(0, -'x'.length));
@@ -1810,7 +1810,7 @@ describe('InstantViewBlocks streaming updates', () => {
     await Promise.resolve();
 
     const isHidden = (el: Element) => el.hasAttribute('data-reveal-hidden');
-    const list = () => container.querySelector('ol');
+    const list = () => container.querySelector('ol')!;
     const items = () => [...container.querySelectorAll('li')];
     const paragraphs = () => [...container.querySelectorAll('p')];
     expect(isHidden(list())).toBe(true);

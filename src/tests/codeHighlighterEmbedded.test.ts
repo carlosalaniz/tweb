@@ -9,7 +9,7 @@ beforeAll(async() => {
 
 function draw(code: string, language: string[], embedded?: string[]) {
   const element = document.createElement('code');
-  element.innerHTML = highlightCode(code, language, embedded);
+  element.innerHTML = highlightCode(code, language, embedded)!;
   expect(element.textContent).toBe(code);
   return element;
 }

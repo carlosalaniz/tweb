@@ -11,7 +11,7 @@ import WalletWordFields, {parseWalletPastedWords} from '@components/wallet/scree
 const WORDLIST: ReadonlySet<string> = new Set(['abandon', 'ability', 'able', 'about', 'above', 'act', 'action', 'actor', 'zoo']);
 const PHRASE_WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident'.split(' ');
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -54,8 +54,8 @@ describe('the suggestions under a word field', () => {
   it('take the first with Enter until another one is picked', () => {
     const field = mount('ab');
     expect(field.options().map((option) => option.textContent)).toEqual(['abandon', 'ability', 'able']);
-    expect(field.picked().textContent).toBe('abandon');
-    expect(field.first.getAttribute('aria-activedescendant')).toBe(field.picked().id);
+    expect(field.picked()!.textContent).toBe('abandon');
+    expect(field.first.getAttribute('aria-activedescendant')).toBe(field.picked()!.id);
 
     field.press('Enter');
     expect(field.words()[0]).toBe('abandon');
@@ -66,13 +66,13 @@ describe('the suggestions under a word field', () => {
     const field = mount('ab');
     field.press('ArrowDown');
     field.press('ArrowDown');
-    expect(field.picked().textContent).toBe('able');
-    expect(field.first.getAttribute('aria-activedescendant')).toBe(field.picked().id);
+    expect(field.picked()!.textContent).toBe('able');
+    expect(field.first.getAttribute('aria-activedescendant')).toBe(field.picked()!.id);
 
     field.press('ArrowDown');
-    expect(field.picked().textContent).toBe('abandon');
+    expect(field.picked()!.textContent).toBe('abandon');
     field.press('ArrowUp');
-    expect(field.picked().textContent).toBe('able');
+    expect(field.picked()!.textContent).toBe('able');
 
     field.press('Tab');
     expect(field.words()[0]).toBe('able');
@@ -82,12 +82,12 @@ describe('the suggestions under a word field', () => {
   it('start over at the first when the word typed changes', () => {
     const field = mount('ab');
     field.press('ArrowDown');
-    expect(field.picked().textContent).toBe('ability');
+    expect(field.picked()!.textContent).toBe('ability');
 
     field.first.value = 'abo';
     field.first.dispatchEvent(new Event('input', {bubbles: true}));
     expect(field.options().map((option) => option.textContent)).toEqual(['about', 'above']);
-    expect(field.picked().textContent).toBe('about');
+    expect(field.picked()!.textContent).toBe('about');
 
     field.press('ArrowDown');
     field.press(' ');

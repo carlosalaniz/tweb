@@ -58,9 +58,9 @@ export async function openMessage(page: Page, {peerId, mid}: {peerId: number, mi
   }, args, {timeout: 60_000});
   await page.waitForTimeout(1500);
   const findMedia = ({selector, mediaSelector, scroll}: typeof args & {scroll?: boolean}) => {
-    const element = document.querySelector(selector);
+    const element = document.querySelector(selector)!;
     const bubble = element.closest('.bubble') || element;
-    const media = element.matches(mediaSelector) ? element : bubble.querySelector(mediaSelector);
+    const media = element.matches(mediaSelector) ? element : bubble.querySelector(mediaSelector)!;
     if(scroll) media.scrollIntoView({block: 'center'});
     const rect = media.getBoundingClientRect();
     return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};

@@ -41,8 +41,8 @@ describe('power saving switch', () => {
   });
 
   test('on and off again within the wait ends off', async() => {
-    const all = host.querySelector<HTMLInputElement>('#input-power-saving-all');
-    const form = host.querySelector('form');
+    const all = host.querySelector<HTMLInputElement>('#input-power-saving-all')!;
+    const form = host.querySelector('form')!;
 
     all.checked = true;
     form.dispatchEvent(new Event('change'));

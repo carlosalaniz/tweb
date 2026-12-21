@@ -32,6 +32,7 @@ import {
 import Icon from '@components/icon';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
 import getStickerSetType from '@lib/appManagers/utils/stickers/getStickerSetType';
+import {NULL_PEER_ID} from '@appManagers/constants';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import createStickersSearch, {StickersSearch} from '@components/emoticonsDropdown/stickersSearch';
 import appendClearRecentButton from '@components/emoticonsDropdown/clearRecentButton';
@@ -43,7 +44,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
   private stickerRenderer: SuperStickerRenderer;
   private groupSetController: GroupSetController;
   private groupSetHidden: boolean;
-  private stickersSearch: StickersSearch;
+  private stickersSearch?: StickersSearch;
 
   constructor(managers: ReadingManagers) {
     super({
@@ -68,10 +69,10 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
           return;
         }
 
-        const search = data.query && createStickersSearch(bindManagersToSession(this.managers), data.query, data.stickers);
-        this.stickersSearch = search || undefined;
-        const category = this.createCategory({styles: EmoticonsTabStyles.Stickers});
-        let cleaned = false, onCleaned: () => void;
+        const search = data.query ? createStickersSearch(bindManagersToSession(this.managers), data.query, data.stickers) : undefined;
+        this.stickersSearch = search;
+        const category = this.createCategory({styles: EmoticonsTabStyles.Stickers!});
+        let cleaned = false, onCleaned: (() => void) | undefined;
         onCleanup(() => {
           cleaned = true;
           onCleaned?.();
@@ -89,7 +90,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
         }
 
         if(search && this.stickersSearch !== search) {
-          return new Promise<HTMLElement>((resolve) => onCleaned = () => resolve(undefined));
+          return new Promise<HTMLElement | undefined>((resolve) => onCleaned = () => resolve(undefined));
         }
 
         const notFound = () => {
@@ -160,7 +161,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     this.groupSetController = new GroupSetController({
       managers: this.managers,
       listenerSetter: this.listenerSetter,
-      getPeerId: () => this.emoticonsDropdown ? this.emoticonsDropdown.chatInput?.chat?.peerId : undefined,
+      getPeerId: () => (this.emoticonsDropdown ? this.emoticonsDropdown.chatInput?.chat?.peerId : NULL_PEER_ID) ?? NULL_PEER_ID,
       isHidden: (chatId, set) => isGroupSetHidden(chatId, set),
       isInstalled: (set) => !!this.categories[set.id],
       render: (state) => this.renderGroupSet(state),
@@ -197,15 +198,23 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       id: GROUP_SET_CATEGORY_ID,
       stickerSet: set,
       title: getGroupSetTitle(set),
-      styles: EmoticonsTabStyles.Stickers
+      styles: EmoticonsTabStyles.Stickers!
     });
 
     category.elements.title.append(createGroupSetHeaderButton({
       canEdit,
       hidden,
       onClick: () => {
+        if(!chatId) {
+          return;
+        }
+
         if(canEdit) {
           openGroupSetTab(chatId, false);
+          return;
+        }
+
+        if(!set) {
           return;
         }
 
@@ -225,7 +234,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
         set.count,
         category,
         this.managers.appStickersManager.getStickerSet(getStickerSetInputById(set))
-        .then((stickerSet) => stickerSet.documents as MyDocument[])
+        .then((stickerSet) => (stickerSet?.documents || []) as MyDocument[])
       );
 
       this.renderStickerSetThumb({
@@ -271,6 +280,11 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
   };
 
   public init() {
+    if(this.inited) {
+      return;
+    }
+
+    this.inited = true;
     super.init();
 
     this.scrollable.onAdditionalScroll = () => {
@@ -285,7 +299,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       if(findUpClassName(target, 'category-title')) {
         const container = findUpClassName(target, 'emoji-category');
         const category = this.categoriesMap.get(container);
-        if(category.local) {
+        if(!category || category.local || !category.set) {
           return;
         }
 
@@ -329,14 +343,14 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       id: 'faved',
       title: 'FavoriteStickers',
       icon: 'savedmessages',
-      styles: EmoticonsTabStyles.Stickers
+      styles: EmoticonsTabStyles.Stickers!
     });
 
     const recentCategory = this.createLocalCategory({
       id: 'recent',
       title: 'Stickers.Recent',
       icon: 'recent',
-      styles: EmoticonsTabStyles.Stickers
+      styles: EmoticonsTabStyles.Stickers!
     });
     recentCategory.limit = 20;
 
@@ -477,8 +491,6 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     this.attachHelpers({
       verifyRecent: (target) => !!findUpAsChild(target, this.categories['recent'].elements.items)
     });
-
-    this.init = null;
   }
 
   public deleteCategory(category: StickersTabCategory<StickersTabItem>) {
@@ -589,7 +601,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
         const item = StickersTab.makeStickerItem(stickerRenderer, category, document);
         category.items.push(item);
         return item.element;
-      }).filter(Boolean);
+      }).filter((element): element is HTMLElement => !!element);
 
       if(isVisible) {
         category.elements.items.append(...elements);
@@ -606,7 +618,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     const category = tab.createCategory({
       stickerSet: set,
       title: wrapEmojiText(set.title),
-      styles: EmoticonsTabStyles.Stickers
+      styles: EmoticonsTabStyles.Stickers!
     });
     const {menuTabPadding} = category.elements;
 
@@ -616,7 +628,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       stickerRenderer,
       set.count,
       category,
-      promise.then((stickerSet) => stickerSet.documents as MyDocument[])
+      promise.then((stickerSet) => (stickerSet?.documents || []) as MyDocument[])
     );
 
     if(prepend !== undefined) {

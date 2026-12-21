@@ -27,7 +27,7 @@ export default class CheckboxField {
   public input: HTMLInputElement;
   public label: HTMLSpanElement;
   public toggleCircle: HTMLElement;
-  public listenerSetter: ListenerSetter;
+  public listenerSetter?: ListenerSetter;
 
   constructor(options: CheckboxFieldOptions = {}) {
     const label = this.label = document.createElement('span');
@@ -62,7 +62,8 @@ export default class CheckboxField {
       input.checked = true;
     }
 
-    if(options.stateKey) {
+    const stateKey = options.stateKey;
+    if(stateKey) {
       let loaded = options.checked !== undefined;
       const onChange = () => {
         if(!loaded) {
@@ -80,12 +81,12 @@ export default class CheckboxField {
           }
         }
 
-        rootScope.managers.appStateManager.setByKey(options.stateKey, value);
+        rootScope.managers.appStateManager.setByKey(stateKey, value);
       };
 
       !loaded && apiManagerProxy.getState().then((state) => {
         loaded = true;
-        const stateValue = getDeepProperty(state, options.stateKey);
+        const stateValue = getDeepProperty(state, stateKey);
         let checked: boolean;
         if(options.stateValues) {
           checked = options.stateValues.indexOf(stateValue) === 1;

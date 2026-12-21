@@ -13,13 +13,13 @@ const NEXT = 2 as PeerId;
 
 function makeStore(messages: Record<string, any> = {}, map = new Map<string, any>([[STORE_OWNER_KEY, ME]])) {
   const storage = makeLocalTranscriptionsStorage(map);
-  const state = {me: ME, settled: true};
+  const state: {me: PeerId | undefined, settled: boolean} = {me: ME, settled: true};
   let readFor = ME;
   const store = new LocalTranscriptions(storage, {
     isChannel: (peerId) => peerId === CHANNEL,
     getMessage: (peerId, mid) => messages[`${peerId}_${mid}`],
     getLegacyMessage: (mid) => messages[`legacy_${mid}`],
-    getUser: () => state.me,
+    getUser: () => state.me!,
     settle: async(userId) => {
       const settled = state.settled && userId === state.me;
       if(settled && readFor !== userId) {
@@ -58,7 +58,7 @@ describe('local transcriptions on disk', () => {
     for(let mid = 1; mid <= 5; ++mid) await store.set(CHANNEL, mid, text('t' + mid), Date.now());
     await store.set(USER, 3, text('u'), Date.now());
 
-    let releaseAll: () => void;
+    let releaseAll!: () => void;
     const released = new Promise<void>((resolve) => releaseAll = resolve);
     const deleteKey = storage.delete;
     const asked: string[] = [];
@@ -618,7 +618,7 @@ describe('local transcriptions: what is kept goes with its message', () => {
     await store.set(CHANNEL, 1, text('a'), Date.now());
 
     const set = storage.set;
-    let release: () => void;
+    let release!: () => void;
     const held = new Promise<void>((resolve) => release = resolve);
     storage.set = async(obj) => {
       await held;

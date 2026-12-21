@@ -80,8 +80,8 @@ test('a photo attached as a file is a file block, and music an audio all the sam
   await expect(page.locator('.chat-input-rich-media-upload')).toHaveCount(0);
   await expect(rows.nth(0).locator('.document-ico-text')).toHaveCSS('opacity', '0');
   const audioRing = await rows.nth(1).evaluate((row) => {
-    const toggle = row.querySelector<HTMLElement>('.audio-toggle');
-    const ring = row.querySelector<HTMLElement>('.audio-download');
+    const toggle = row.querySelector<HTMLElement>('.audio-toggle')!;
+    const ring = row.querySelector<HTMLElement>('.audio-download')!;
     const bounds = toggle.getBoundingClientRect();
     return {
       onTop: ring.contains(document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 4)),
@@ -115,7 +115,7 @@ test('a file and an audio line up with the text, their menu mid-row a gutter in 
 
   const measured = await rows.evaluateAll((elements) => {
     const box = (element: Element) => element.getBoundingClientRect();
-    const field = elements[0].closest('.input-message-input');
+    const field = elements[0].closest('.input-message-input')!;
     const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT);
     while(walker.nextNode() && walker.currentNode.textContent !== 'Before');
     const text = document.createRange();
@@ -123,12 +123,12 @@ test('a file and an audio line up with the text, their menu mid-row a gutter in 
     return {
       rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
       textStart: text.getBoundingClientRect().left,
-      button: box(field.closest('.new-message-wrapper').querySelector('.message-input-editor-toolbar-button')).toJSON(),
+      button: box(field.closest('.new-message-wrapper')!.querySelector('.message-input-editor-toolbar-button')!).toJSON(),
       rows: elements.map((row) => ({
         row: box(row).toJSON(),
-        icon: box(row.querySelector('.document-ico, .audio-toggle')).toJSON(),
-        name: box(row.querySelector('.document-name, .audio-title')).toJSON(),
-        more: box(row.querySelector('.chat-input-rich-media-more')).toJSON()
+        icon: box(row.querySelector('.document-ico, .audio-toggle')!).toJSON(),
+        name: box(row.querySelector('.document-name, .audio-title')!).toJSON(),
+        more: box(row.querySelector('.chat-input-rich-media-more')!).toJSON()
       }))
     };
   });
@@ -172,14 +172,14 @@ test('a file in the editor is only shown: a click puts the caret in its caption,
   await expect(row.getByRole('button')).toHaveCount(1);
   await expect(row.getByRole('button')).toHaveAccessibleName('More');
   expect(await row.evaluate((element) => [
-    getComputedStyle(element.querySelector('.document')).cursor,
-    getComputedStyle(element.closest('.input-message-input')).cursor
+    getComputedStyle(element.querySelector('.document')!).cursor,
+    getComputedStyle(element.closest('.input-message-input')!).cursor
   ]).then(([file, field]) => file === field)).toBe(true);
 
   for(const part of ['.document-name', '.document-ico']) {
     await row.locator(part).click();
     await expect.poll(() => page.evaluate(() => {
-      const anchor = document.getSelection().anchorNode;
+      const anchor = document.getSelection()?.anchorNode;
       return !!(anchor instanceof Element ? anchor : anchor?.parentElement)?.closest('[data-rich-caption]');
     }), part).toBe(true);
   }
@@ -229,12 +229,12 @@ test('a file\'s and an audio\'s upload fade out over the very row they drew, and
   const rows = page.locator('.chat-input-rich-media-item-row');
   await expect(rows.nth(1).locator('.audio-toggle')).toBeVisible();
   for(const [index, name] of [[0, '.document-name'], [1, '.audio-title']] as const) {
-    const box = await rows.nth(index).locator(name).boundingBox();
+    const box = (await rows.nth(index).locator(name).boundingBox())!;
     await page.mouse.move(box.x + 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, {steps: 8});
     await page.mouse.up();
-    expect(await page.evaluate(() => document.getSelection().toString()), `${index}: selected`).toBe('');
+    expect(await page.evaluate(() => document.getSelection()!.toString()), `${index}: selected`).toBe('');
   }
 });
 

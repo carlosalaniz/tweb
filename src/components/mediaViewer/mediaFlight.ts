@@ -70,7 +70,7 @@ export function getMediaFlightOrigin({
     return;
   }
 
-  let overflowElement: HTMLElement;
+  let overflowElement: HTMLElement | undefined;
   let edges: MediaFlightOrigin['edges'];
   let fade: MediaFlightOrigin['fade'];
   if(!skipSourceClip) {

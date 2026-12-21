@@ -62,11 +62,11 @@ test.describe('the media viewer', () => {
     expect(await page.evaluate(() => window.positionRequests), 'places asked of the server while paging').toEqual([]);
 
     const frames = await page.evaluate(() => {
-      const frames = window.headerFrames;
+      const frames = window.headerFrames!;
       window.headerFrames = undefined;
       return frames;
     });
-    const places = new Map(frames.filter(({place}) => place).map(({mid, place}) => [mid, place]));
+    const places = new Map(frames.filter(({place}) => !!place).map(({mid, place}) => [mid, place!] as const));
     expect(places.size, `the viewer paged through three photos: ${[...places.values()].join(', ')}`).toBeGreaterThanOrEqual(3);
 
     const tops = [...new Set(frames.map(({titleTop}) => titleTop))];
@@ -92,7 +92,7 @@ test.describe('the media viewer', () => {
         return [reverse ? count - offsetIdOffset + 1 : offsetIdOffset, count].join(' of ');
       }));
     }, [...places.keys()]);
-    const shown = [...places.values()].map((place) => place.match(/\d+/g).join(' of '));
+    const shown = [...places.values()].map((place) => place.match(/\d+/g)!.join(' of '));
     expect(shown, 'the places shown are the server\'s').toEqual(serverPlaces);
   });
 
@@ -131,8 +131,10 @@ test.describe('the media viewer', () => {
 
     await page.waitForTimeout(100);
     expect(await page.evaluate(() => {
-      const rect = window.movedAside.getBoundingClientRect();
-      return window.movedAside.isConnected && rect.right > 0 && rect.left < innerWidth;
+      const movedAside = window.movedAside;
+      if(!movedAside) return false;
+      const rect = movedAside.getBoundingClientRect();
+      return movedAside.isConnected && rect.right > 0 && rect.left < innerWidth;
     }), 'the media moved aside is still moving out').toBe(true);
 
     await expect.poll(() => page.evaluate((viewer) => {
@@ -157,9 +159,9 @@ test.describe('the media viewer', () => {
     }).toBe(opened);
     await page.waitForTimeout(1000);
 
-    const middle = page.viewportSize().width / 2;
-    const previous = await page.locator(`${VIEWER} .media-viewer-switcher-prev`).boundingBox();
-    const next = await page.locator(`${VIEWER} .media-viewer-switcher-next`).boundingBox();
+    const middle = page.viewportSize()!.width / 2;
+    const previous = (await page.locator(`${VIEWER} .media-viewer-switcher-prev`).boundingBox())!;
+    const next = (await page.locator(`${VIEWER} .media-viewer-switcher-next`).boundingBox())!;
     expect(previous.x, 'the button back stands on the right').toBeGreaterThanOrEqual(middle);
     expect(next.x + next.width, 'the button forward stands on the left').toBeLessThanOrEqual(middle);
   });
@@ -169,6 +171,7 @@ test.describe('the media viewer', () => {
     await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
     const found = await findMessage(page, 'photo');
     test.skip(!found, 'no chat with a photo in the recent chats of this account');
+    if(!found) return;
     await openMessage(page, found);
     expect(await clickVisible(page, '.chat-info'), 'there was no chat header to press').toBe(true);
 
@@ -180,7 +183,7 @@ test.describe('the media viewer', () => {
     const mid = await page.evaluate(async(tiles) => {
       const managers = (window as any).appImManager.managers;
       for(const tile of document.querySelectorAll<HTMLElement>(tiles)) {
-        const message = await managers.appMessagesManager.getMessageByPeer(tile.dataset.peerId.toPeerId(), +tile.dataset.mid);
+        const message = await managers.appMessagesManager.getMessageByPeer(tile.dataset.peerId!.toPeerId(), +tile.dataset.mid!);
         const media = message?.media;
         if(media?._ === 'messageMediaPhoto' && !media.pFlags.spoiler && !media.ttl_seconds) return tile.dataset.mid;
       }
@@ -195,7 +198,7 @@ test.describe('the media viewer', () => {
       const active = document.activeElement as HTMLElement;
       const inside = !!active.closest(viewer) && !active.closest('[inert]');
       let hidden = false;
-      for(let el: HTMLElement = active; el && !hidden; el = el.parentElement) hidden = getComputedStyle(el).opacity === '0';
+      for(let el: HTMLElement | null = active; el && !hidden; el = el.parentElement) hidden = getComputedStyle(el).opacity === '0';
       return (inside ? '' : 'OUT ') + (hidden ? 'HIDDEN ' : '') + (active.getAttribute('aria-label') || active.tagName);
     }, VIEWER);
     const stops: string[] = [];
@@ -206,7 +209,7 @@ test.describe('the media viewer', () => {
     expect(stops.filter((stop) => /^(OUT|HIDDEN) /.test(stop)), `the focus went: ${stops.join(', ')}`).toEqual([]);
     expect(stops.every((stop) => stop !== 'BUTTON'), `a control without a name: ${stops.join(', ')}`).toBe(true);
 
-    const inBar = () => page.evaluate(() => !!document.activeElement.closest('.zoom-container'));
+    const inBar = () => page.evaluate(() => !!document.activeElement?.closest('.zoom-container'));
     const tabTo = async(label: RegExp, bar = false) => {
       for(let i = 0; i < 12 && !(label.test(await stop()) && await inBar() === bar); ++i) await page.keyboard.press('Tab');
       expect(await stop()).toMatch(label);
@@ -527,7 +530,7 @@ test.describe('the media viewer', () => {
     await page.locator('a.chatlist-chat').first().focus();
     await openInViewer(page, message);
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
-    await expect.poll(() => page.evaluate((viewer) => !!document.activeElement.closest(viewer), VIEWER)).toBe(true);
+    await expect.poll(() => page.evaluate((viewer) => !!document.activeElement?.closest(viewer), VIEWER)).toBe(true);
     await page.locator(`${VIEWER} .ckin__player .right-controls > :last-child`).click();
     await page.waitForFunction(() => !!document.fullscreenElement, null, {timeout: 15_000});
 
@@ -537,7 +540,7 @@ test.describe('the media viewer', () => {
       stops.add(await page.evaluate(() => {
         const active = document.activeElement as HTMLElement;
         const label = active.getAttribute('aria-label') || active.getAttribute('title') || active.tagName;
-        return document.fullscreenElement.contains(active) || active === document.body ? label : 'OUT ' + label;
+        return document.fullscreenElement!.contains(active) || active === document.body ? label : 'OUT ' + label;
       }));
     }
     expect([...stops].filter((stop) => stop.startsWith('OUT ')), `the focus went: ${[...stops].join(', ')}`).toEqual([]);
@@ -643,7 +646,7 @@ test.describe('the media viewer', () => {
     await search.clear();
     await expectNoA11yViolations(page, '.btn-menu-submenu.active');
     const languages = options.getByRole('menuitemradio');
-    const name = await languages.last().getAttribute('aria-label');
+    const name = (await languages.last().getAttribute('aria-label'))!;
     await search.fill('000000');
     await expect(languages).toHaveCount(0);
     await page.keyboard.press('ArrowLeft');
@@ -719,6 +722,7 @@ test.describe('the media viewer', () => {
       return target === previous ? 'ArrowLeft' : 'ArrowRight';
     });
     test.skip(!key, 'neither neighbour of the photo opened is a photo');
+    if(!key) return;
 
     await page.keyboard.press(key);
     await page.waitForTimeout(5000);
@@ -871,18 +875,18 @@ test.describe('the media viewer', () => {
     const firstCentered = activeFrames.find((frame) => frame.centered);
     expect(firstCentered, 'the viewer settled into .center').toBeTruthy();
     const expectOnPath = (frame: FlightFrame, label: string) => {
-      const expectedX = photo.x * (1 - frame.progress) + firstCentered.cx * frame.progress;
-      const expectedY = photo.y * (1 - frame.progress) + firstCentered.cy * frame.progress;
+      const expectedX = photo.x * (1 - frame.progress) + firstCentered!.cx * frame.progress;
+      const expectedY = photo.y * (1 - frame.progress) + firstCentered!.cy * frame.progress;
       expect(Math.hypot(frame.cx - expectedX, frame.cy - expectedY), label).toBeLessThan(15);
     };
     const expectSettledStyles = (frame: FlightFrame, phase: string) => {
       expect(frame.decoding, `${phase} avoids async image decoding flashes`).not.toBe('async');
-      expect(frame.objectFit, `${phase} keeps the settled object-fit`).toBe(firstCentered.objectFit);
-      expect(frame.overflow, `${phase} keeps the settled overflow`).toBe(firstCentered.overflow);
-      expect(frame.left, `${phase} shares the settled left anchor`).toBe(firstCentered.left);
-      expect(frame.top, `${phase} shares the settled top anchor`).toBe(firstCentered.top);
+      expect(frame.objectFit, `${phase} keeps the settled object-fit`).toBe(firstCentered!.objectFit);
+      expect(frame.overflow, `${phase} keeps the settled overflow`).toBe(firstCentered!.overflow);
+      expect(frame.left, `${phase} shares the settled left anchor`).toBe(firstCentered!.left);
+      expect(frame.top, `${phase} shares the settled top anchor`).toBe(firstCentered!.top);
     };
-    expect(firstCentered.decoding, 'settled viewer image avoids async decoding flashes').not.toBe('async');
+    expect(firstCentered!.decoding, 'settled viewer image avoids async decoding flashes').not.toBe('async');
     const openInFlight = activeFrames.filter((frame) => !frame.centered);
     for(const frame of openInFlight) {
       expect(frame.imgReady, 'every opening flight frame shows a decoded picture').toBe(true);
@@ -911,6 +915,7 @@ async function openChatPhoto(page: Page, {photos = 1, query = ''}: {photos?: num
   await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
   const found = await findMessage(page, 'photo', {photos});
   test.skip(!found, `no chat with ${photos} photo(s) in the recent chats of this account`);
+  if(!found) throw new Error('unreachable');
   const photo = await openPhoto(page, found);
   return {found, photo};
 }

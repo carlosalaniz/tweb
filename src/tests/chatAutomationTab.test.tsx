@@ -326,7 +326,7 @@ function makeConnectedBot(
   };
 }
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 const botUser = () => ({
   _: 'user',
@@ -377,7 +377,7 @@ afterEach(() => {
 
 describe('ChatAutomationTab bot input', () => {
   it('hides the input for a connected bot and restores search after removal', async() => {
-    let resolveUser: (user: User.user) => void;
+    let resolveUser!: (user: User.user) => void;
     const userPromise = new Promise<User.user>((resolve) => resolveUser = resolve);
     const getUser = vi.fn(() => userPromise);
     const searchBusinessBots = vi.fn().mockResolvedValue({
@@ -414,7 +414,7 @@ describe('ChatAutomationTab bot input', () => {
       '[data-chat-automation-section="bot"] .chatlist-chat'
     );
     expect(connectedDialog).toBeTruthy();
-    simulateClickEvent(connectedDialog);
+    simulateClickEvent(connectedDialog!);
     expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: (42).toPeerId(false)});
     mocks.setInnerPeer.mockClear();
     const removeButton = container.querySelector<HTMLButtonElement>('[data-lang-key="ChatAutomation.RemoveBot"]');
@@ -422,30 +422,30 @@ describe('ChatAutomationTab bot input', () => {
     expect(removeButton).toBeTruthy();
     expect(sections[sections.length - 1].contains(removeButton)).toBe(true);
 
-    removeButton.click();
+    removeButton!.click();
     const input = container.querySelector<HTMLInputElement>('[data-chat-automation-section="bot"] input');
     expect(input).toBeTruthy();
-    expect(input.value).toBe('');
+    expect(input!.value).toBe('');
     expect(container.querySelector('[data-chat-automation-section="bot"] .chatlist-chat')).toBeFalsy();
     expect(container.querySelector('[data-chat-automation-section="permissions"]')).toBeFalsy();
 
-    input.value = 'other_bot';
-    input.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText'}));
+    input!.value = 'other_bot';
+    input!.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertText'}));
     expect(container.querySelector('[data-chat-automation-section="permissions"]')).toBeFalsy();
 
     await vi.advanceTimersByTimeAsync(400);
     expect(searchBusinessBots).toHaveBeenCalledWith('other_bot');
     const addButton = container.querySelector<HTMLButtonElement>('[data-lang-key="Add"]');
     expect(addButton).toBeTruthy();
-    expect(addButton.classList).toContain('btn-primary');
-    expect(addButton.classList).toContain('btn-color-primary');
-    expect(addButton.classList).toContain('btn-control-small');
-    expect(addButton.parentElement.classList).toContain('chatlist-chat');
+    expect(addButton!.classList).toContain('btn-primary');
+    expect(addButton!.classList).toContain('btn-color-primary');
+    expect(addButton!.classList).toContain('btn-control-small');
+    expect(addButton!.parentElement!.classList).toContain('chatlist-chat');
     expect(getTextWidth).toHaveBeenCalledWith('Add', expect.any(String));
-    expect(addButton.parentElement.style.paddingInlineEnd).toBe('78px');
-    expect(addButton.style.pointerEvents).toBe('all');
+    expect(addButton!.parentElement!.style.paddingInlineEnd).toBe('78px');
+    expect(addButton!.style.pointerEvents).toBe('all');
 
-    simulateClickEvent(addButton);
+    simulateClickEvent(addButton!);
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
     expect(container.querySelector('[data-chat-automation-section="bot"] input')).toBeFalsy();
     expect(container.querySelector('[data-chat-automation-section="bot"] .chatlist-chat')).toBeTruthy();
@@ -460,9 +460,9 @@ describe('ChatAutomationTab bot input', () => {
       exclude_users: [13]
     }));
 
-    const included = container.querySelector<HTMLElement>('[data-chat-automation-section="included-chats"]');
-    const excluded = container.querySelector<HTMLElement>('[data-chat-automation-section="excluded-chats"]');
-    const access = container.querySelector<HTMLElement>('[data-chat-automation-section="access"]');
+    const included = container.querySelector<HTMLElement>('[data-chat-automation-section="included-chats"]')!;
+    const excluded = container.querySelector<HTMLElement>('[data-chat-automation-section="excluded-chats"]')!;
+    const access = container.querySelector<HTMLElement>('[data-chat-automation-section="access"]')!;
     const accessRadioFields = access.querySelectorAll('.row-radio-field');
     expect(accessRadioFields).toHaveLength(2);
     expect([...accessRadioFields].every((field) => field.querySelector('.radio-field-main'))).toBe(true);
@@ -482,10 +482,10 @@ describe('ChatAutomationTab bot input', () => {
       appBusinessManager: {updateConnectedBot}
     }, {createTab: vi.fn(() => ({open: (options: any) => picker = options}))});
 
-    const section = container.querySelector<HTMLElement>(`[data-chat-automation-section="${kind}-chats"]`);
+    const section = container.querySelector<HTMLElement>(`[data-chat-automation-section="${kind}-chats"]`)!;
     expect(section.textContent).toContain(text);
 
-    section.querySelector<HTMLElement>('[role="button"]').click();
+    section.querySelector<HTMLElement>('[role="button"]')!.click();
     expect(picker.extraCategories.map((category: any) => category.text)).toContain(text);
     expect([...picker.selectedExtras]).toEqual(expect.arrayContaining([expect.any(String)]));
 
@@ -512,10 +512,10 @@ describe('ChatAutomationTab bot input', () => {
     const container = mountTab(connectedBot);
 
     const groups = container.querySelectorAll<HTMLElement>('.accordion-toggler');
-    const messagesGroup = [...groups].find((element) => element.textContent.includes('ManageMessages'));
+    const messagesGroup = [...groups].find((element) => element.textContent.includes('ManageMessages'))!;
     const messagesAccordion = messagesGroup.nextElementSibling as HTMLElement;
-    expect(messagesGroup.querySelector<HTMLInputElement>('input').checked).toBe(true);
-    messagesGroup.querySelector('label').lastElementChild.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    expect(messagesGroup.querySelector<HTMLInputElement>('input')!.checked).toBe(true);
+    messagesGroup.querySelector('label')!.lastElementChild!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
     await vi.advanceTimersByTimeAsync(0);
 
     expect([...messagesAccordion.querySelectorAll<HTMLInputElement>('input')].map((input) => input.checked)).toEqual([
@@ -527,9 +527,9 @@ describe('ChatAutomationTab bot input', () => {
     ]);
     expect(messagesGroup.textContent).toContain('1/5');
 
-    const giftsGroup = [...groups].find((element) => element.textContent.includes('ManageGifts'));
+    const giftsGroup = [...groups].find((element) => element.textContent.includes('ManageGifts'))!;
     const giftsAccordion = giftsGroup.nextElementSibling as HTMLElement;
-    giftsGroup.querySelector('label').lastElementChild.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    giftsGroup.querySelector('label')!.lastElementChild!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(confirmationPopup).toHaveBeenCalledTimes(1);
@@ -540,7 +540,7 @@ describe('ChatAutomationTab bot input', () => {
     expect(giftsGroup.textContent).toContain('0/5');
 
     vi.mocked(confirmationPopup).mockResolvedValue(undefined);
-    giftsGroup.querySelector('label').lastElementChild.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    giftsGroup.querySelector('label')!.lastElementChild!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
     await vi.advanceTimersByTimeAsync(0);
 
     expect(confirmationPopup).toHaveBeenCalledTimes(2);
@@ -549,7 +549,7 @@ describe('ChatAutomationTab bot input', () => {
   });
 
   it('keeps edits made during a save dirty and saves them in a follow-up request', async() => {
-    let resolveFirstSave: () => void;
+    let resolveFirstSave!: () => void;
     const firstSave = new Promise<void>((resolve) => resolveFirstSave = resolve);
     const updateConnectedBot = vi.fn()
     .mockImplementationOnce(() => firstSave)
@@ -557,7 +557,7 @@ describe('ChatAutomationTab bot input', () => {
     const container = mountTab(makeConnectedBot(), {appBusinessManager: {updateConnectedBot}});
 
     const groups = container.querySelectorAll<HTMLElement>('.accordion-toggler');
-    const messagesGroup = [...groups].find((element) => element.textContent.includes('ManageMessages'));
+    const messagesGroup = [...groups].find((element) => element.textContent.includes('ManageMessages'))!;
     const messagesAccordion = messagesGroup.nextElementSibling as HTMLElement;
     const inputs = messagesAccordion.querySelectorAll<HTMLInputElement>('input');
 

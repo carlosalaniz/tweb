@@ -3,7 +3,7 @@ import {CryptoMessagePort} from '@lib/crypto/cryptoMessagePort';
 import deferred from '@/tests/helpers/deferred';
 import portTasks from '@/tests/helpers/portTasks';
 
-const keyBytes = vi.hoisted(() => ({exported: undefined as Promise<Uint8Array>}));
+const keyBytes = vi.hoisted(() => ({exported: undefined as Promise<Uint8Array> | undefined}));
 vi.mock('@lib/crypto/utils/aesLocal', () => ({toLocalDataKeyBytes: () => keyBytes.exported}));
 
 test('a call with the local data key goes to the crypto port there once the key\'s bytes are', async() => {

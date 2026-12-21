@@ -26,7 +26,6 @@ import formatDuration from '@helpers/formatDuration';
 import {
   AnyButtonType,
   ButtonBackground,
-  CHATLESS_BUTTON_TYPES,
   RichPageButton,
   getButtonBackground,
   getButtonTypeIcon
@@ -79,7 +78,38 @@ function getButtonTypeHandler({
     }]
   };
 
-  if(!chat && !CHATLESS_BUTTON_TYPES.has(type._)) {
+  switch(type._) {
+    case 'inlineButtonTypeUrl': {
+      const anchor = createUrlButtonAnchor(type.url);
+      result.as = 'a';
+      result.classNames.push('is-link', anchor.className);
+      result.refCallbacks.push((ref) => copyUrlButtonAnchor(anchor, ref));
+      return result;
+    }
+
+    case 'inlineButtonTypeUserProfile': {
+      result.classNames.push('is-user-profile');
+      result.onClick = () => {
+        openUserProfile(type.user_id.toPeerId(false));
+      };
+      return result;
+    }
+
+    case 'inlineButtonTypeCopy': {
+      result.onClick = () => {
+        copyTextToClipboard(type.copy_text);
+        toastNew({langPackKey: 'TextCopied'});
+      };
+      return result;
+    }
+
+    case 'inlineButtonTypeDisabled': {
+      result.classNames.push('is-disabled');
+      return result;
+    }
+  }
+
+  if(!chat) {
     result.classNames.push('is-disabled');
     result.unavailable = true;
     return result;
@@ -87,7 +117,7 @@ function getButtonTypeHandler({
 
   // * a message's buttons act on its own chat, which the chat it is shown in is not always: a search of a hashtag in every
   // * chat shows the messages of many (a reply keyboard has no message: the chat's)
-  const peerId = message?.peerId ?? chat?.peerId;
+  const peerId = message?.peerId ?? chat.peerId;
   const messageMedia = message?.media;
   const messageMid = (replyMarkup as ReplyMarkup.replyKeyboardMarkup)?.mid || message?.mid;
   const botId = (replyMarkup as ReplyMarkup.replyKeyboardMarkup)?.fromId || message?.viaBotId || message?.fromId;
@@ -95,26 +125,19 @@ function getButtonTypeHandler({
   // * (bubbles' message_sent): a button built for the temporary message acts on the sent one, and on none while it is
   // * not sent yet - the temporary id would reach the message before it, as tdesktop drops a press on a pending one
   const getSentMessageMid = () => {
-    if(!isTempId(messageMid)) return messageMid;
+    if(messageMid === undefined || !isTempId(messageMid)) return messageMid;
     const bubble = buttonEl && findUpClassName(buttonEl, 'bubble');
-    const mid = bubble && +bubble.dataset.mid;
+    const mid = bubble?.dataset.mid ? +bubble.dataset.mid : undefined;
     return mid && !isTempId(mid) ? mid : undefined;
   };
 
   switch(type._) {
-    case 'inlineButtonTypeUrl': {
-      const anchor = createUrlButtonAnchor(type.url);
-      result.as = 'a';
-      result.classNames.push('is-link', anchor.className);
-      result.refCallbacks.push((ref) => copyUrlButtonAnchor(anchor, ref));
-      break;
-    }
-
     case 'inlineButtonTypeSwitchInline': {
       result.classNames.push('is-switch-inline');
       result.onClick = (e) => {
-        const managers = bindManagersToSession(rootScope.managers);
         cancelEvent(e);
+        if(!botId) return;
+        const managers = bindManagersToSession(rootScope.managers);
 
         let promise: Promise<PeerId>;
         if(type.pFlags.same_peer) promise = managers.appPeersManager.getPeerMigratedTo(peerId).then((migratedTo) => migratedTo || peerId);
@@ -123,7 +146,7 @@ function getButtonTypeHandler({
             return peerId;
           }
 
-          let types: TelegramChoosePeerType[];
+          let types: TelegramChoosePeerType[] | undefined;
           if(type.peer_types) {
             const map: {[type in InlineQueryPeerType['_']]?: TelegramChoosePeerType} = {
               inlineQueryPeerTypePM: 'users',
@@ -133,7 +156,7 @@ function getButtonTypeHandler({
               inlineQueryPeerTypeMegagroup: 'groups'
             };
 
-            types = type.peer_types.map((type) => map[type._]);
+            types = type.peer_types.map((type) => map[type._]).filter((t): t is TelegramChoosePeerType => Boolean(t));
           }
 
           return showPickUser3Popup(types, ['send_inline']);
@@ -142,7 +165,7 @@ function getButtonTypeHandler({
         promise.then(async(chosenPeerId) => {
           const threadId = chosenPeerId === chat.peerId ? chat.threadId : undefined;
           await chat.appImManager.setInnerPeer({peerId: chosenPeerId, threadId});
-          managers.appInlineBotsManager.switchInlineQuery(chosenPeerId, threadId, botId, type.query);
+          managers.appInlineBotsManager.switchInlineQuery(chosenPeerId, threadId!, botId, type.query);
         });
       };
       break;
@@ -262,10 +285,11 @@ function getButtonTypeHandler({
       result.classNames.push('is-game');
 
       result.onClick = () => {
-        const mid = message && getSentMessageMid();
+        if(!message) return;
+        const mid = getSentMessageMid();
         if(!mid) return;
         const target = (mid !== message.mid ?
-          chat.getMessageByPeer(message.peerId, mid) as Message.message :
+          chat.getMessageByPeer(peerId, mid) as Message.message :
           undefined) || message;
         chat.appImManager.playGame(target);
       };
@@ -313,12 +337,14 @@ function getButtonTypeHandler({
 
                 const user = createBotResult.user;
 
-                await managers.appMessagesManager.sendBotRequestedPeer(
-                  peerId,
-                  type.button_id,
-                  [user.id.toPeerId()],
-                  {mid: messageMid}
-                );
+                if(messageMid !== undefined) {
+                  await managers.appMessagesManager.sendBotRequestedPeer(
+                    peerId,
+                    type.button_id,
+                    [user.id.toPeerId()],
+                    {mid: messageMid}
+                  );
+                }
 
                 return true;
               } catch{
@@ -337,6 +363,7 @@ function getButtonTypeHandler({
           return;
         }
 
+        if(messageMid === undefined) return;
         managers.appMessagesManager.sendBotRequestedPeer(
           peerId,
           type.button_id,
@@ -351,27 +378,6 @@ function getButtonTypeHandler({
         });
       };
 
-      break;
-    }
-
-    case 'inlineButtonTypeUserProfile': {
-      result.classNames.push('is-user-profile');
-      result.onClick = () => {
-        openUserProfile(type.user_id.toPeerId(false));
-      };
-      break;
-    }
-
-    case 'inlineButtonTypeCopy': {
-      result.onClick = () => {
-        copyTextToClipboard(type.copy_text);
-        toastNew({langPackKey: 'TextCopied'});
-      };
-      break;
-    }
-
-    case 'inlineButtonTypeDisabled': {
-      result.classNames.push('is-disabled');
       break;
     }
 
@@ -408,7 +414,7 @@ function getButtonTypeHandler({
   // a welcome message is only a template until someone joins, and its id is no message's id: a
   // button that needs no message still works, anything that would ask a bot about "this
   // message" must not fire (desktop's `api_bot.cpp` guard)
-  if(message?.pFlags.welcome_template && !CHATLESS_BUTTON_TYPES.has(type._)) {
+  if(message?.pFlags.welcome_template) {
     result.onClick = undefined;
   }
 
@@ -424,7 +430,7 @@ export function getKeyboardButtonHandler({
   className
 }: {
   button: AnyKeyboardButton,
-  chat: Chat,
+  chat?: Chat,
   message?: Message.message,
   replyMarkup?: ReplyMarkup,
   wrapOptions?: WrapSomethingOptions,
@@ -440,7 +446,7 @@ export function getKeyboardButtonHandler({
   if(!typeHandler) return;
 
   const text = typeHandler.text || wrapRichText(button.text, {noLinks: true, noLinebreaks: true});
-  const classNamesArr: string[] = [className, ...typeHandler.classNames].filter(Boolean);
+  const classNamesArr: string[] = [className, ...typeHandler.classNames].filter((c): c is string => Boolean(c));
 
   const bg = getButtonBackground(button.style);
   if(bg) {
@@ -463,7 +469,7 @@ export function getKeyboardButtonHandler({
       wrapCustomEmoji({
         docIds: [button.style.icon],
         ...wrapOptions,
-        textColor: bg ? 'white' : wrapOptions.textColor,
+        textColor: bg ? 'white' : wrapOptions?.textColor,
         customEmojiSize
       }),
       ' '
@@ -497,7 +503,7 @@ export function getRichPageButtonHandler({
 
 export default function wrapKeyboardButton(options: {
   button: AnyKeyboardButton,
-  chat: Chat,
+  chat?: Chat,
   message?: Message.message,
   replyMarkup?: ReplyMarkup,
   wrapOptions?: WrapSomethingOptions,
@@ -511,7 +517,7 @@ export default function wrapKeyboardButton(options: {
   return ReplyMarkupLayout.Button({
     children: handler.text,
     class: classNames(...handler.classNames),
-    onClick: _onClick ? (e) => (_onClick(), handler.onClick?.(e)) : handler.onClick,
+    onClick: _onClick ? (e) => (_onClick(), handler.onClick?.(e)) : handler.onClick!,
     icon: handler.icon,
     ref: (ref) => {
       handler.refCallbacks.forEach((cb) => cb(ref));

@@ -47,8 +47,8 @@ const mocks = vi.hoisted(() => {
     private listeners = new Map<string, Set<Listener>>();
 
     public managers: any;
-    public accountNumber: number;
-    public myId: PeerId;
+    public accountNumber: number | undefined;
+    public myId: PeerId | undefined;
 
     constructor(options: {isOutgoing: boolean, interlocutorUserId: UserId, managers?: any, accountNumber?: number, myId?: PeerId}) {
       this.managers = options.managers;

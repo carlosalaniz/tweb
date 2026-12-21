@@ -131,8 +131,8 @@ export function createSubtitlesButton(
   layer.append(status);
   let language = '';
   const appearance = subtitleAppearance(layer);
-  let session: AbortController;
-  let timeout: number;
+  let session: AbortController | undefined;
+  let timeout: number | undefined;
   const canOpen = () => !destroyed && !button.classList.contains('hide');
   const toggle = () => {
     if(!canOpen()) return false;
@@ -190,8 +190,8 @@ export function createSubtitlesButton(
       });
       prepareMenu(menu);
       menu.classList.add('ckin__cc-options');
-      settings.forEach((item) => item.onOpen());
-      middleware.onClean(() => settings.forEach((item) => item.dispose()));
+      settings.forEach((item) => item.onOpen?.());
+      middleware.onClean(() => settings.forEach((item) => item.dispose?.()));
       return menu;
     }
   });
@@ -201,7 +201,7 @@ export function createSubtitlesButton(
     languageValue.textContent = languageName(language);
     if(!toggleItem.element) return;
     setMenuItemChecked(toggleItem.element, !!session);
-    toggleItem.element.querySelector('.btn-menu-item-icon').replaceWith(Icon(session ? 'checkboxon' : 'checkboxempty', 'btn-menu-item-icon'));
+    toggleItem.element.querySelector('.btn-menu-item-icon')?.replaceWith(Icon(session ? 'checkboxon' : 'checkboxempty', 'btn-menu-item-icon'));
   };
   let destroyed = false;
   const button = ButtonMenuToggle({
@@ -225,12 +225,12 @@ export function createSubtitlesButton(
       onMenuToggle?.(true);
       prepareMenu(menu);
       renderState();
-      languages.onOpen();
-      styles.onOpen();
+      languages.onOpen?.();
+      styles.onOpen?.();
     },
     onClose: () => onMenuToggle?.(false)
   });
-  button.title = button.getAttribute('aria-label');
+  button.title = button.getAttribute('aria-label') ?? '';
   button.setAttribute('aria-keyshortcuts', 'C');
   renderState();
   const ready = () => button.removeAttribute('aria-busy');
@@ -251,13 +251,13 @@ export function createSubtitlesButton(
     wrapper.append(layer);
     timeout = window.setTimeout(clear, 3500);
   };
-  let wasAvailable: boolean;
+  let wasAvailable: boolean | undefined;
   const update = () => {
     const available = isOnDeviceSpeechAvailable();
     if(available === wasAvailable) return;
     wasAvailable = available;
     const active = button.ownerDocument.activeElement;
-    const focused = Modes.a11y && !available &&
+    const focused = Modes.a11y && !available && !!active &&
       (button.contains(active) || layer.contains(active) || contextMenuController.isInMenuOpenedFrom(active, button));
     button.classList.toggle('hide', !available);
     wrapper.classList.toggle('has-subtitles-button', available);

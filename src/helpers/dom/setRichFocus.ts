@@ -5,7 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-export default function setRichFocus(field: HTMLElement, selectNode: Node, noCollapse?: boolean) {
+export default function setRichFocus(field: HTMLElement, selectNode?: Node | null, noCollapse?: boolean) {
   field.focus();
   if(selectNode &&
     selectNode.parentNode == field &&
@@ -15,7 +15,8 @@ export default function setRichFocus(field: HTMLElement, selectNode: Node, noCol
     selectNode = null;
   }
 
-  if(field.ownerDocument.defaultView.getSelection && field.ownerDocument.createRange) {
+  const win = field.ownerDocument.defaultView;
+  if(win && typeof win.getSelection === 'function' && typeof field.ownerDocument.createRange === 'function') {
     const range = field.ownerDocument.createRange();
     if(selectNode) {
       range.selectNode(selectNode);
@@ -27,8 +28,10 @@ export default function setRichFocus(field: HTMLElement, selectNode: Node, noCol
       range.collapse(false);
     }
 
-    const sel = field.ownerDocument.defaultView.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
+    const sel = win.getSelection();
+    if(sel) {
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
   }
 }

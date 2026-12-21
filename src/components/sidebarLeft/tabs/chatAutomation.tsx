@@ -86,8 +86,12 @@ type RightGroup = {
 
 type BotPermissionField = CheckboxFieldsField & {
   fixed?: boolean,
-  group?: RightGroup,
+  group: RightGroup,
   rightKey?: RightKey
+};
+
+type BotPermissionRightField = BotPermissionField & {
+  rightKey: RightKey
 };
 
 const RIGHT_GROUPS: RightGroup[] = [{
@@ -238,7 +242,7 @@ function BotDialogList(props: {userIds: UserId[], onAdd?: (userId: UserId) => vo
       {list}
       <Portal mount={list}>
         <For each={props.userIds}>
-          {(userId) => <BotDialog userId={userId} onAdd={props.onAdd && (() => props.onAdd(userId))} />}
+          {(userId) => <BotDialog userId={userId} onAdd={props.onAdd && (() => props.onAdd?.(userId))} />}
         </For>
       </Portal>
     </div>
@@ -253,12 +257,12 @@ function BotPermissions(props: {
   const [tab] = useSuperTab<AppChatAutomationTabType>();
   const fields: BotPermissionField[] = [];
   const rootFields: BotPermissionField[] = [];
-  const rightFields = new Map<RightKey, BotPermissionField>();
+  const rightFields = new Map<RightKey, BotPermissionRightField>();
 
   RIGHT_GROUPS.forEach((group) => {
     if(group.standalone) {
       const {key, title} = group.rights[0];
-      const field: BotPermissionField = {
+      const field: BotPermissionRightField = {
         text: title,
         checked: props.rights[key],
         group,
@@ -277,8 +281,8 @@ function BotPermissions(props: {
         fixed: true,
         group
       })),
-      ...group.rights.map(({key, title}): BotPermissionField => {
-        const field = {
+      ...group.rights.map(({key, title}): BotPermissionRightField => {
+        const field: BotPermissionRightField = {
           text: title,
           checked: props.rights[key],
           group,
@@ -311,22 +315,22 @@ function BotPermissions(props: {
 
   const readRights = () => {
     const rights = {} as Record<RightKey, boolean>;
-    RIGHT_KEYS.forEach((key) => rights[key] = rightFields.get(key).checkboxField.checked);
+    RIGHT_KEYS.forEach((key) => rights[key] = !!rightFields.get(key)?.checkboxField?.checked);
     return rights;
   };
 
   const syncRights = (rights: Record<RightKey, boolean>) => {
     RIGHT_KEYS.forEach((key) => {
-      rightFields.get(key).checkboxField.setValueSilently(rights[key]);
+      rightFields.get(key)?.checkboxField?.setValueSilently(rights[key]);
     });
     fields.forEach((field) => {
-      if(field.fixed) field.checkboxField.setValueSilently(true);
+      if(field.fixed) field.checkboxField?.setValueSilently(true);
     });
     rootFields.forEach((field) => {
       if(!field.nested) return;
 
-      const count = field.nested.filter(({checkboxField}) => checkboxField.checked).length;
-      field.checkboxField.setValueSilently(count === field.nested.length);
+      const count = field.nested.filter(({checkboxField}) => checkboxField?.checked).length;
+      field.checkboxField?.setValueSilently(count === field.nested.length);
       checkboxFields.setNestedCounter(field, count);
     });
   };
@@ -346,7 +350,7 @@ function BotPermissions(props: {
 
     const previousRights = {...props.rights};
     fields.forEach((field) => {
-      if(field.fixed) field.checkboxField.setValueSilently(true);
+      if(field.fixed) field.checkboxField?.setValueSilently(true);
     });
     const nextRights = readRights();
     syncRights(nextRights);
@@ -390,7 +394,7 @@ function BotPermissions(props: {
 
       if(!info.fixed) return;
 
-      info.checkboxField.input.disabled = true;
+      if(info.checkboxField) info.checkboxField.input.disabled = true;
       row.toggleDisability(true);
     },
     onAnyChange: () => {
@@ -420,7 +424,7 @@ export default function ChatAutomationTab() {
   const [searchFailed, setSearchFailed] = createSignal(false);
   const [editingBotQuery, setEditingBotQuery] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
-  let searchTimer: number;
+  let searchTimer: number | undefined;
   let searchRequestId = 0;
   let cleanedUp = false;
 
@@ -550,10 +554,10 @@ export default function ChatAutomationTab() {
         }
 
         const categoryValue = {
-          existingChats: extras.has('existingChats'),
-          newChats: extras.has('newChats'),
-          contacts: extras.has('contacts'),
-          nonContacts: extras.has('nonContacts')
+          existingChats: !!extras?.has('existingChats'),
+          newChats: !!extras?.has('newChats'),
+          contacts: !!extras?.has('contacts'),
+          nonContacts: !!extras?.has('nonContacts')
         };
         setStore('userIds', userIds);
         setStore('categories', categoryValue);
@@ -583,8 +587,10 @@ export default function ChatAutomationTab() {
 
   const confirmPermissionWarning = async(warningKey?: LangPackKey) => {
     if(warningKey) {
+      const botId = store.botId;
+      if(!botId) return false;
       const botUsername = new PeerTitle({
-        peerId: store.botId.toPeerId(false),
+        peerId: botId.toPeerId(false),
         username: true
       });
       try {
@@ -640,13 +646,13 @@ export default function ChatAutomationTab() {
     const categoryKeys = usesPrimarySelection ?
       getChatAutomationRecipientCategoryKeys(!store.excludeSelected, false, store.categories) :
       [];
-    const categories = categoryKeys
-    .filter((key) => store.categories[key])
-    .map((key) => i18n(RECIPIENT_CATEGORIES.find((category) => category.key === key).text));
-    const parts = [
-      userIds.length ? i18n('Users', [userIds.length]) : null,
+    const categories = RECIPIENT_CATEGORIES
+    .filter(({key}) => categoryKeys.includes(key) && store.categories[key])
+    .map(({text}) => i18n(text));
+    const parts: HTMLElement[] = [
+      ...(userIds.length ? [i18n('Users', [userIds.length])] : []),
       ...categories
-    ].filter(Boolean);
+    ];
 
     return parts.length ?
       join(parts, false) :
@@ -657,7 +663,7 @@ export default function ChatAutomationTab() {
     openRecipientsPicker(kind === 'excluded' && !store.excludeSelected);
   };
 
-  let savePromise: Promise<boolean>;
+  let savePromise: Promise<boolean> | undefined;
   let navigationCloseRequested = false;
   let closeAttemptPending = false;
   const save = () => {

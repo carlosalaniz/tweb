@@ -3,7 +3,7 @@ import {StoryItem} from '@layer';
 export type StoryPrivacyType = 'public' | 'close' | 'contacts' | 'selected';
 
 export default function getStoryPrivacyType(story: StoryItem.storyItem) {
-  let privacyType: StoryPrivacyType;
+  let privacyType: StoryPrivacyType | undefined;
   if(story.pFlags.close_friends) {
     privacyType = 'close';
   } else if(story.pFlags.public) {

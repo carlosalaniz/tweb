@@ -39,7 +39,7 @@ vi.mock('@components/chat/sendAs', () => ({default: class {
   }
 
   public async updateManual() {
-    this.options.onChange(defaultSendAs.get(this.peerId));
+    this.options.onChange(defaultSendAs.get(this.peerId)!);
     return () => this.options.onReady(this.container, true);
   }
 
@@ -58,7 +58,7 @@ vi.mock('@components/chat/sendAs', () => ({default: class {
 function createInput() {
   controls.length = 0;
   const managers = makeAnsweringManagers();
-  const chat = layoutChat({peerId: undefined as PeerId, isChannel: true, isMonoforum: false});
+  const chat = layoutChat({peerId: undefined as PeerId | undefined, isChannel: true, isMonoforum: false});
   const newMessageWrapper = document.createElement('div');
   const input = makeLayoutComposer({
     chat,
@@ -84,7 +84,7 @@ function createInput() {
   };
 
   const controlsShown = () => [...newMessageWrapper.children];
-  const controlOf = (peerId: PeerId) => controls.find((control) => control.peerId === peerId);
+  const controlOf = (peerId: PeerId) => controls.find((control) => control.peerId === peerId)!;
 
   return {input, open, controlsShown, controlOf};
 }

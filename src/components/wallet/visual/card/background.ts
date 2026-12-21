@@ -309,7 +309,7 @@ export interface CardBackgroundFrame {
   highlightTilt: Vec2,
   surfaceTilt: Vec2,
   slab: CardSlab,
-  lens: CardLens,
+  lens?: CardLens | null,
   chip?: Vec2,
   chipX: number
 }
@@ -319,7 +319,7 @@ export class CardBackground {
   public static maxSlices = 24;
 
   public canvas: HTMLCanvasElement;
-  public gl: WebGL2RenderingContext;
+  public gl: WebGL2RenderingContext | null;
   private program: WebGLProgram;
   private u: UniformMap;
   private vao: WebGLVertexArrayObject;
@@ -337,15 +337,14 @@ export class CardBackground {
       powerPreference: 'high-performance'});
     this.gl = gl;
     try {
-      this.setup();
+      this.setup(gl);
     } catch(error) {
       loseContext(gl);
       throw error;
     }
   }
 
-  private setup() {
-    const gl = this.gl;
+  private setup(gl: WebGL2RenderingContext) {
     this.program = createProgram(gl, VERTEX, FRAGMENT);
     this.u = uniformLocations(gl, this.program);
     this.vao = gl.createVertexArray();

@@ -708,8 +708,8 @@ export class AppCommunitiesManager extends AppManager {
     });
   }
 
-  public getPeerLinkedCommunityId(peerId: PeerId): ChatId {
-    let communityId: ChatId;
+  public getPeerLinkedCommunityId(peerId: PeerId): ChatId | undefined {
+    let communityId: ChatId | undefined;
     if(peerId.isUser()) {
       communityId = this.appUsersManager.getUser(
         peerId.toUserId()
@@ -857,7 +857,11 @@ export class AppCommunitiesManager extends AppManager {
     }
   }
 
-  private recomputeCommunityDialogByPeer(peerId: PeerId) {
+  private recomputeCommunityDialogByPeer(peerId?: PeerId) {
+    if(!peerId) {
+      return;
+    }
+
     const communityId = this.getPeerLinkedCommunityId(peerId);
     if(
       !communityId ||
@@ -1170,7 +1174,7 @@ export class AppCommunitiesManager extends AppManager {
       }
 
       for(const dialog of this.computedDialogs[communityId].dialogs) {
-        if(folderId === undefined || dialog.folder_id === folderId) {
+        if(dialog.peerId !== undefined && (folderId === undefined || dialog.folder_id === folderId)) {
           peerIds.add(dialog.peerId);
         }
       }
@@ -1318,7 +1322,7 @@ export class AppCommunitiesManager extends AppManager {
 
     const dialogs = this.getLinkedPeerIds(communityId)
     .map((peerId) => this.dialogsStorage.getDialogOnly(peerId))
-    .filter((dialog): dialog is Dialog => !!dialog)
+    .filter((dialog): dialog is Dialog & {peerId: PeerId} => !!dialog && dialog.peerId !== undefined)
     .sort((a, b) => {
       return this.dialogsStorage.getDialogActivityDate(b) -
         this.dialogsStorage.getDialogActivityDate(a);
@@ -1505,7 +1509,8 @@ export class AppCommunitiesManager extends AppManager {
   public async markCommunityRead(communityId: ChatId) {
     const currentState = this.assertCommunityDataCurrent(communityId);
     const peerIds = this.getCommunityDialog(currentState.communityId)
-    ?.joinedDialogs.map(({peerId}) => peerId) || [];
+    ?.joinedDialogs.map(({peerId}) => peerId)
+    .filter((peerId): peerId is PeerId => peerId !== undefined) || [];
     for(const peerId of peerIds) {
       if(!this.isCommunityDataCurrent(
         currentState.communityId,
@@ -2504,7 +2509,8 @@ export class AppCommunitiesManager extends AppManager {
       return;
     }
 
-    const oldCommunityId = this.getPeerLinkedCommunityId(message.peerId);
+    const peerId = message.peerId ?? this.appPeersManager.getPeerId(message.peer_id);
+    const oldCommunityId = this.getPeerLinkedCommunityId(peerId);
     const communityId = message.action.community_id;
     const newCommunityId = communityId &&
       communityId !== '0' &&
@@ -2515,7 +2521,7 @@ export class AppCommunitiesManager extends AppManager {
       return;
     }
 
-    this.setPeerLinkedCommunityId(message.peerId, newCommunityId);
+    this.setPeerLinkedCommunityId(peerId, newCommunityId);
     if(oldCommunityId) {
       this.recomputeCommunityDialog(oldCommunityId);
       this.refreshFullAfterMutation(

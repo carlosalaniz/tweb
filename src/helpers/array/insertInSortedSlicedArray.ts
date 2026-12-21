@@ -41,7 +41,7 @@ export function insertInSortedSlicedArray<T>(slice: T[], slices: T[][], compare:
 function compareRangeSlices<T>(a: T[], b: T[], compare: (a: T, b: T) => number) {
   if(!a.length || !b.length) return 0;
 
-  const aFirst = a[0], aLast = lastItem(a), bFirst = b[0], bLast = lastItem(b);
+  const aFirst = a[0], aLast = lastItem(a)!, bFirst = b[0], bLast = lastItem(b)!;
 
   if(compare(aLast, bFirst) < 0) return -1;
   else if(compare(bLast, aFirst) < 0) return 1;

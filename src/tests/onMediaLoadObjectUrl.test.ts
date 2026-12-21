@@ -105,7 +105,7 @@ describe('onMediaLoad listeners', () => {
 
   it('keeps listening after an ignored error and rejects on a real one', async() => {
     const video = document.createElement('video');
-    let error: MediaError = null;
+    let error: MediaError | null = null;
     Object.defineProperty(video, 'error', {
       configurable: true,
       get: () => error

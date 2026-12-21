@@ -15,7 +15,8 @@ import {createStore} from 'solid-js/store';
 import deepEqual from '@helpers/object/deepEqual';
 import ButtonIcon from '@components/buttonIcon';
 import throttle from '@helpers/schedulers/throttle';
-import {PopupPeerOptions} from '@components/popups/peer';
+import {PopupPeerButton} from '@components/popups/peer';
+import noop from '@helpers/noop';
 import confirmationPopup, {ConfirmationPopupRejectReason} from '@components/confirmationPopup';
 import toggleDisability from '@helpers/dom/toggleDisability';
 import {isParticipantCreator} from '@lib/appManagers/utils/chats/isParticipantAdmin';
@@ -33,7 +34,7 @@ export type AdministratorRightsCheckboxFieldsField = CheckboxFieldsField & {
 
 export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsField> {
   protected chat: Chat.chat | Chat.channel;
-  protected defaultBannedRights: ChatBannedRights.chatBannedRights;
+  protected defaultBannedRights: ChatBannedRights.chatBannedRights | undefined;
   protected untilDate: number;
 
   constructor(private options: {
@@ -59,7 +60,9 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
     const chat = this.chat = apiManagerProxy.getChat(options.chatId) as Chat.chat | Chat.channel;
     const isForum = apiManagerProxy.isForum(peerId);
     const defaultBannedRights = this.defaultBannedRights = chat.default_banned_rights;
-    const rights = options.participant ? combineParticipantBannedRights(chat as Chat.channel, options.participant.banned_rights) : defaultBannedRights;
+    const rights: ChatBannedRights = options.participant ?
+      combineParticipantBannedRights(chat as Chat.channel, options.participant.banned_rights) :
+      defaultBannedRights ?? {_: 'chatBannedRights', pFlags: {}, until_date: 0};
     this.untilDate = rights.until_date || BANNED_RIGHTS_UNTIL_FOREVER;
 
     const mediaNested: PermissionsCheckboxFieldsField[] = [
@@ -74,7 +77,7 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
       {flags: ['send_polls'], text: 'UserRestrictionsSendPolls', exceptionText: 'UserRestrictionsNoSendPolls'}
     ];
 
-    let v: PermissionsCheckboxFieldsField[] = [
+    const raw: (PermissionsCheckboxFieldsField | false)[] = [
       {flags: ['send_plain'], text: 'UserRestrictionsSend', exceptionText: 'UserRestrictionsNoSend'},
       {flags: ['send_media'], text: 'UserRestrictionsSendMedia', exceptionText: 'UserRestrictionsNoSendMedia', nested: mediaNested},
       {flags: ['invite_users'], text: 'UserRestrictionsInviteUsers', exceptionText: 'UserRestrictionsNoInviteUsers'},
@@ -83,7 +86,7 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
       {flags: ['edit_rank'], text: options.forChat ? 'UserRestrictionsEditRank' : 'UserRestrictionsEditRankSingle', exceptionText: 'UserRestrictionsNoEditRank'},
       {flags: ['change_info'], text: 'UserRestrictionsChangeInfo', exceptionText: 'UserRestrictionsNoChangeInfo'}
     ];
-    v = v.filter(Boolean);
+    const v = raw.filter((item): item is PermissionsCheckboxFieldsField => !!item);
 
 
     const map: {[action in ChatRights]?: PermissionsCheckboxFieldsField} = {};
@@ -94,15 +97,18 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
       info.checked = info.flags.every((flag) => hasRights(chat, flag, rights));
     });
 
-    mediaNested.forEach((info) => info.nestedTo = map.send_media);
-    map.send_media.toggleWith = {unchecked: mediaNested, checked: mediaNested};
-    map.embed_links.toggleWith = {checked: [map.send_plain]};
-    map.send_plain.toggleWith = {unchecked: [map.embed_links]};
+    const sendMedia = map.send_media!;
+    const embedLinks = map.embed_links!;
+    const sendPlain = map.send_plain!;
+    mediaNested.forEach((info) => info.nestedTo = sendMedia);
+    sendMedia.toggleWith = {unchecked: mediaNested, checked: mediaNested};
+    embedLinks.toggleWith = {checked: [sendPlain]};
+    sendPlain.toggleWith = {unchecked: [embedLinks]};
 
     this.fields = v;
 
     for(const info of this.fields) {
-      if(!options.forChat && info.flags.some((flag) => defaultBannedRights.pFlags[flag as keyof typeof defaultBannedRights['pFlags']])) {
+      if(!options.forChat && info.flags.some((flag) => defaultBannedRights?.pFlags[flag as keyof ChatBannedRights.chatBannedRights['pFlags']])) {
         info.restrictionText = 'UserRestrictionsDisabled';
       } else if(getPeerActiveUsernames(chat as Chat.channel)[0] && (info.flags.includes('pin_messages') || info.flags.includes('change_info'))) {
         info.restrictionText = options.participant ? 'UserRestrictionsDisabled' : 'EditCantEditPermissionsPublic';
@@ -114,12 +120,16 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
         continue;
       }
 
-      const {nodes} = this.createField(info);
-      options.appendTo.append(...nodes);
+      const created = this.createField(info);
+      if(created) {
+        options.appendTo.append(...created.nodes);
+      }
     }
 
     this.fields.forEach((field) => {
-      field.checkboxField.listenerSetter.add(field.checkboxField.input)('change', () => {
+      const {checkboxField} = field;
+      if(!checkboxField) return;
+      (checkboxField.listenerSetter ?? this.listenerSetter).add(checkboxField.input)('change', () => {
         this.options?.onSomethingChanged?.();
       });
     });
@@ -144,7 +154,7 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
       'send_media'
     ]);
     for(const info of this.fields) {
-      const banned = !info.checkboxField.checked;
+      const banned = !info.checkboxField?.checked;
       info.flags.forEach((flag) => {
         const key = flag as keyof ChatBannedRights['pFlags'];
         if(banned && !IGNORE_FLAGS.has(flag)) {
@@ -160,7 +170,7 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
 }
 
 export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsCheckboxFieldsField> {
-  protected rights: ChatAdminRights;
+  protected rights: ChatAdminRights | undefined;
   protected defaultBannedRights: ChatAdminRights;
   protected restrictionText: LangPackKey;
 
@@ -206,22 +216,22 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
     const isForum = !!(chat as Chat.channel)?.pFlags.forum;
     const rights = this.rights = options.rights ?? (options.participant ? options.participant.admin_rights : undefined);
 
-    const manageMessagesNested: AdministratorRightsCheckboxFieldsField[] = isBroadcast && [
+    const manageMessagesNested: AdministratorRightsCheckboxFieldsField[] | undefined = isBroadcast ? [
       {flags: ['post_messages'], text: 'EditAdminPostMessages'},
       {flags: ['edit_messages'], text: 'EditAdminEditMessages'},
       {flags: ['delete_messages'], text: 'EditAdminDeleteMessages'}
-    ];
+    ] : undefined;
 
-    const manageStoriesNested: AdministratorRightsCheckboxFieldsField[] = isBroadcast && [
+    const manageStoriesNested: AdministratorRightsCheckboxFieldsField[] | undefined = isBroadcast ? [
       {flags: ['post_stories'], text: 'AdminRights.PostStories'},
       {flags: ['edit_stories'], text: 'AdminRights.EditStories'},
       {flags: ['delete_stories'], text: 'AdminRights.DeleteStories'}
-    ];
+    ] : undefined;
 
     const isCreator = isParticipantCreator(options.participant);
     const manageMessagesNestedKey: ChatRights = 'post_messages_nested' as any;
     const manageStoriesNestedKey: ChatRights = 'post_stories_nested' as any;
-    let v: AdministratorRightsCheckboxFieldsField[] = options.fields?.map((field) => ({
+    const rawFields: (AdministratorRightsCheckboxFieldsField | false)[] = options.fields?.map((field) => ({
       ...field,
       flags: [...field.flags]
     })) || [
@@ -245,7 +255,7 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
     ];
 
     const map: {[action in ChatRights]?: AdministratorRightsCheckboxFieldsField} = {};
-    v = v.filter(Boolean);
+    const v = rawFields.filter((item): item is AdministratorRightsCheckboxFieldsField => !!item);
     if(manageMessagesNested) v.push(...manageMessagesNested);
     if(manageStoriesNested) v.push(...manageStoriesNested);
     v.forEach((info) => {
@@ -256,14 +266,16 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
         hasRights(chat, mainFlag, rights);
     });
 
-    if(manageMessagesNested) {
-      manageMessagesNested.forEach((info) => info.nestedTo = map[manageMessagesNestedKey]);
-      map[manageMessagesNestedKey].toggleWith = {unchecked: manageMessagesNested, checked: manageMessagesNested};
+    const manageMessagesParent = map[manageMessagesNestedKey];
+    if(manageMessagesNested && manageMessagesParent) {
+      manageMessagesNested.forEach((info) => info.nestedTo = manageMessagesParent);
+      manageMessagesParent.toggleWith = {unchecked: manageMessagesNested, checked: manageMessagesNested};
     }
 
-    if(manageStoriesNested) {
-      manageStoriesNested.forEach((info) => info.nestedTo = map[manageStoriesNestedKey]);
-      map[manageStoriesNestedKey].toggleWith = {unchecked: manageStoriesNested, checked: manageStoriesNested};
+    const manageStoriesParent = map[manageStoriesNestedKey];
+    if(manageStoriesNested && manageStoriesParent) {
+      manageStoriesNested.forEach((info) => info.nestedTo = manageStoriesParent);
+      manageStoriesParent.toggleWith = {unchecked: manageStoriesNested, checked: manageStoriesNested};
     }
 
     this.fields = v;
@@ -289,12 +301,16 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
         continue;
       }
 
-      const {nodes} = this.createField(info);
-      options.appendTo.append(...nodes);
+      const created = this.createField(info);
+      if(created) {
+        options.appendTo.append(...created.nodes);
+      }
     }
 
     this.fields.forEach((field) => {
-      field.checkboxField.listenerSetter.add(field.checkboxField.input)('change', () => {
+      const {checkboxField} = field;
+      if(!checkboxField) return;
+      (checkboxField.listenerSetter ?? this.listenerSetter).add(checkboxField.input)('change', () => {
         this.options?.onSomethingChanged?.();
       });
     });
@@ -312,7 +328,7 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       info.flags.forEach((flag) => {
         delete rights.pFlags[flag as keyof ChatAdminRights['pFlags']];
       });
-      if(!info.checkboxField.checked) {
+      if(!info.checkboxField?.checked) {
         continue;
       }
 
@@ -401,7 +417,7 @@ export const createSolidTabState = <StateStore extends object>({tab, save, alway
   tab.isConfirmationNeededOnClose = async() => {
     if(!hasChanges() || saving()) return;
 
-    const saveButton: PopupPeerOptions['buttons'][number] = unsavedConfirmationProps.button || {
+    const saveButton: PopupPeerButton = unsavedConfirmationProps.button || {
       langKey: 'Save'
     };
 
@@ -429,7 +445,7 @@ export const createSolidTabState = <StateStore extends object>({tab, save, alway
   };
 
   onCleanup(() => {
-    tab.isConfirmationNeededOnClose = undefined;
+    tab.isConfirmationNeededOnClose = noop;
   });
 
   return {

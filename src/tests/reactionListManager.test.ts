@@ -51,7 +51,7 @@ describe('getMessageReactionsListAndReadParticipants', () => {
     };
     const {manager, getMessageReactionsList} = createManager(reactionsList);
 
-    expect(message.reactions.recent_reactions).toBeUndefined();
+    expect(message.reactions!.recent_reactions).toBeUndefined();
 
     const result = await AppMessagesManager.prototype.getMessageReactionsListAndReadParticipants.call(
       manager,

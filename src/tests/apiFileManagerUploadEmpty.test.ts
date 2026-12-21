@@ -33,7 +33,7 @@ describe('ApiFileManager.upload', () => {
     const unhandled = await collectUnhandledRejections(async() => {
       const upload = manager.upload({file: new File(['text'], 'text.txt')});
       upload.catch(noop);
-      upload.cancel();
+      upload.cancel!();
       expect(await settled(upload)).toMatchObject({rejected: {type: 'UPLOAD_CANCELED'}});
     });
 

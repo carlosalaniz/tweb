@@ -250,7 +250,7 @@ const linkedChatId = 20 as ChatId;
 const linkedPeerId = linkedChatId.toPeerId(true);
 
 describe('EditCommunity', () => {
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
   let tabContent: HTMLElement;
 
   beforeEach(() => {
@@ -346,18 +346,18 @@ describe('EditCommunity', () => {
     const video = new File(['video'], 'video.mp4', {type: 'video/mp4'});
     const input = container.querySelector<HTMLInputElement>(
       'input[name="community-name"]'
-    );
+    )!;
 
     input.value = '  New title  ';
     input.dispatchEvent(new InputEvent('input', {bubbles: true}));
-    container.querySelector<HTMLButtonElement>('[data-testid="mode-admins"]')
+    container.querySelector<HTMLButtonElement>('[data-testid="mode-admins"]')!
     .click();
-    mocks.avatarCallback({
+    mocks.avatarCallback!({
       file: vi.fn().mockResolvedValue(photo),
       video: vi.fn().mockResolvedValue(video),
       videoStartTs: 2.5
     });
-    tabContent.querySelector<HTMLButtonElement>('[data-testid="save"]').click();
+    tabContent.querySelector<HTMLButtonElement>('[data-testid="save"]')!.click();
 
     await vi.waitFor(() => {
       expect(mocks.editPhoto).toHaveBeenCalledOnce();
@@ -388,7 +388,7 @@ describe('EditCommunity', () => {
     const container = renderEditCommunity();
     const pendingRequests = container.querySelector<HTMLButtonElement>(
       '[data-testid="pending-requests"]'
-    );
+    )!;
 
     expect(pendingRequests.textContent).toBe('3');
     pendingRequests.click();
@@ -403,7 +403,7 @@ describe('EditCommunity', () => {
 
     container.querySelector<HTMLButtonElement>(
       '[data-testid="PeerInfo.Administrators"]'
-    ).click();
+    )!.click();
 
     expect(mocks.tab.slider.createTab).toHaveBeenCalledWith(
       mocks.chatAdministratorsTab
@@ -416,7 +416,7 @@ describe('EditCommunity', () => {
 
     container.querySelector<HTMLButtonElement>(
       '[data-testid="ChannelBlockedUsers"]'
-    ).click();
+    )!.click();
 
     expect(mocks.tab.slider.createTab).toHaveBeenCalledWith(
       mocks.removedUsersTab
@@ -439,7 +439,7 @@ describe('EditCommunity', () => {
     const container = renderEditCommunity();
     const button = container.querySelector<HTMLButtonElement>(
       '[data-testid="Community.Delete"]'
-    );
+    )!;
 
     expect(button.classList.contains('danger')).toBe(true);
     button.click();
@@ -475,11 +475,11 @@ describe('EditCommunity', () => {
       'inline-icon-right'
     )).toBe(true);
 
-    container.querySelector<HTMLButtonElement>('[data-testid="linked-open"]')
+    container.querySelector<HTMLButtonElement>('[data-testid="linked-open"]')!
     .click();
     expect(mocks.openPeer).toHaveBeenCalledWith({peerId: linkedPeerId});
 
-    container.querySelector<HTMLButtonElement>('[data-testid="linked-remove"]')
+    container.querySelector<HTMLButtonElement>('[data-testid="linked-remove"]')!
     .click();
     await vi.waitFor(() => {
       expect(mocks.togglePeerLink).toHaveBeenCalledWith({
@@ -507,7 +507,7 @@ describe('EditCommunity', () => {
     mocks.communityFull.linked_peers[0].visible = true;
     const container = renderEditCommunity();
 
-    container.querySelector<HTMLButtonElement>('[data-testid="linked-open"]')
+    container.querySelector<HTMLButtonElement>('[data-testid="linked-open"]')!
     .click();
 
     await vi.waitFor(() => {

@@ -135,7 +135,7 @@ describe('the media viewer keeps the keyboard focus', () => {
     const exit = button('exit full screen');
     player.append(button('play'), exit);
     viewer.append(player);
-    let fullScreen: Element = player;
+    let fullScreen: Element | null = player;
     Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => fullScreen});
     try {
       exit.focus();

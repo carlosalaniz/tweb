@@ -18,7 +18,7 @@ beforeAll(async() => {
 
 async function fetchSegment(mode: RequestMode, mimeType: string) {
   const params = encodeURIComponent(JSON.stringify({docId: '100', dcId: 2, size: 25, mimeType}));
-  let response: Promise<Response>;
+  let response!: Promise<Response>;
   await onHlsStreamFetch({
     request: {mode, headers: new Headers({Range: 'bytes=0-24'})},
     clientId: '1',

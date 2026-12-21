@@ -49,12 +49,12 @@ async function dropOnRow(dataset: Record<string, string>) {
   Object.assign(row.dataset, dataset);
   const inside = row.appendChild(document.createElement('span'));
 
-  await listeners.get('dragover')(fileDragEvent('dragover', inside));
+  await listeners.get('dragover')!(fileDragEvent('dragover', inside));
   const drop = fileDragEvent('drop', inside);
-  await listeners.get('drop')(drop);
+  await listeners.get('drop')!(drop);
   await vi.waitFor(() => expect(onDocumentPaste).toHaveBeenCalledWith(drop, undefined, [FILE]));
   expect(setPeer).toHaveBeenCalledOnce();
-  return setPeer.mock.lastCall[0];
+  return setPeer.mock.lastCall![0];
 }
 
 test('on a chat\'s row, that chat', async() => {

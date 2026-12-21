@@ -64,5 +64,5 @@ export function getLabelDate(
 }
 
 export function getLabelTime(value: number) {
-  return new Date(value).toString().match(/(\d+:\d+):/)[1];
+  return new Date(value).toString().match(/(\d+:\d+):/)![1];
 }

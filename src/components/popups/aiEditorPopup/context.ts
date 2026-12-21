@@ -15,10 +15,10 @@ export type AiEditorPrimaryAction = {
 export type AiEditorPopupContextValue = AiEditorPopupProps & {
   actionPending: Accessor<boolean>;
   promptTextSignal: [Accessor<string>, Setter<string>];
-  primaryActionSignal: [Accessor<AiEditorPrimaryAction>, Setter<AiEditorPrimaryAction>];
-  resultTextSignal: [Accessor<TextWithEntities>, Setter<TextWithEntities>];
-  resultRichMessageSignal: [Accessor<RichMessage>, Setter<RichMessage>];
-  requestSignal: [Accessor<ComposeMessageWithAiArgs>, Setter<ComposeMessageWithAiArgs>];
+  primaryActionSignal: [Accessor<AiEditorPrimaryAction | undefined>, Setter<AiEditorPrimaryAction | undefined>];
+  resultTextSignal: [Accessor<TextWithEntities | undefined>, Setter<TextWithEntities | undefined>];
+  resultRichMessageSignal: [Accessor<RichMessage | undefined>, Setter<RichMessage | undefined>];
+  requestSignal: [Accessor<ComposeMessageWithAiArgs | undefined>, Setter<ComposeMessageWithAiArgs | undefined>];
   showSavedSendStyle: boolean;
   tones?: AiEditorTones;
   choosingByUser?: boolean;
@@ -59,22 +59,28 @@ export function createAiEditorPopupContextValue(
   lifecycle: {isActive: () => boolean, onError: (error: unknown) => void}
 ): AiEditorPopupContextValue {
   const [actionPending, setActionPending] = createSignal(false);
-  const wrapAction = <T extends unknown[]>(action: (...args: T) => AiEditorActionResult) => action && (async(...args: T) => {
-    if(!lifecycle.isActive() || actionPending()) return false;
-    setActionPending(true);
-    try {
-      const applied = await action(...args);
-      if(!lifecycle.isActive()) return false;
-      if(applied === false) return false;
-      close();
-      return true;
-    } catch(error) {
-      if(lifecycle.isActive()) lifecycle.onError(error);
-      return false;
-    } finally {
-      setActionPending(false);
-    }
-  });
+  function wrapAction<T extends unknown[]>(action: (...args: T) => AiEditorActionResult): (...args: T) => Promise<boolean>;
+  function wrapAction<T extends unknown[]>(action: ((...args: T) => AiEditorActionResult) | undefined): ((...args: T) => Promise<boolean>) | undefined;
+  function wrapAction<T extends unknown[]>(action: ((...args: T) => AiEditorActionResult) | undefined) {
+    if(!action) return undefined;
+    const fn = action;
+    return async(...args: T) => {
+      if(!lifecycle.isActive() || actionPending()) return false;
+      setActionPending(true);
+      try {
+        const applied = await fn(...args);
+        if(!lifecycle.isActive()) return false;
+        if(applied === false) return false;
+        close();
+        return true;
+      } catch(error) {
+        if(lifecycle.isActive()) lifecycle.onError(error);
+        return false;
+      } finally {
+        setActionPending(false);
+      }
+    };
+  }
 
   return {
     ...props,
@@ -96,5 +102,9 @@ export function createAiEditorPopupContextValue(
 export const AiEditorPopupContext = createContext<AiEditorPopupContextValue>();
 
 export const useAiEditorPopupContext = () => {
-  return useContext(AiEditorPopupContext);
+  const context = useContext(AiEditorPopupContext);
+  if(!context) {
+    throw new Error('useAiEditorPopupContext must be used inside AiEditorPopupContext.Provider');
+  }
+  return context;
 };

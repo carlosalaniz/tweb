@@ -29,37 +29,38 @@ export default function createSubmenuTrigger<T = {}>({
 }: CreateSubmenuTriggerArgs<T>) {
   let
     suppressHover = false,
-    currentMiddleware: MiddlewareHelper,
-    detachTriggerListeners: () => void
+    currentMiddleware: MiddlewareHelper | undefined,
+    detachTriggerListeners: (() => void) | undefined
   ;
 
   const onOpen = () => {
-    if(!menuBtnOptions.element) return;
+    const element = menuBtnOptions.element;
+    if(!element) return;
     // Menu item nodes are reused by several context-menu implementations.
     // Re-opening must replace the prior hover/keyboard listeners instead of
     // stacking another async submenu creator on the same trigger.
     detachTriggerListeners?.();
     currentMiddleware?.destroy();
-    currentMiddleware = getMiddleware();
+    const middlewareHelper = currentMiddleware = getMiddleware();
 
-    menuBtnOptions.element.classList.add('submenu-trigger');
-    menuBtnOptions.element.setAttribute('aria-haspopup', 'menu');
-    menuBtnOptions.element.setAttribute('aria-expanded', 'false');
+    element.classList.add('submenu-trigger');
+    element.setAttribute('aria-haspopup', 'menu');
+    element.setAttribute('aria-expanded', 'false');
 
     // ButtonMenuItem already stops the click. Stopping it in capture would also
     // block the trigger's own click when there was no preceding hover.
     detachTriggerListeners = attachFloatingButtonMenu({
-      element: menuBtnOptions.element,
+      element,
       direction,
       createMenu: async() => {
-        const menu = await createSubmenu({middleware: currentMiddleware.get()});
+        const menu = await createSubmenu({middleware: middlewareHelper.get()});
         menu.classList.add('btn-menu-submenu');
         return menu;
       },
       offset: [-5, -5],
       level,
       triggerEvent: ['mouseenter', CLICK_EVENT_NAME],
-      canOpen: (event) => !(suppressHover && event.type === 'mouseenter') && !isButtonMenuItemDisabled(menuBtnOptions.element),
+      canOpen: (event) => !(suppressHover && event.type === 'mouseenter') && !isButtonMenuItemDisabled(element),
       onClose: onClose
     });
   };
@@ -80,7 +81,12 @@ export default function createSubmenuTrigger<T = {}>({
       content.classList.add('submenu-label');
       const text = document.createElement('span');
       text.classList.add('submenu-label-text');
-      text.append(options.regularText ?? i18n(options.text));
+      const regularText = options.regularText;
+      if(regularText !== undefined) {
+        text.append(regularText);
+      } else if(options.text) {
+        text.append(i18n(options.text));
+      }
       content.append(text, Icon('arrowhead', 'submenu-label-arrow'));
       return content;
     },

@@ -10,7 +10,7 @@ import TLines from '@lib/tchart/lines';
 import TSwitchers from '@lib/tchart/switchers';
 import TTip from '@lib/tchart/tip';
 import {getFormatter, getXIndex, roundRange, triggerEvent} from '@lib/tchart/utils';
-import {TChartAnimationProperty, TChartConstructorOptions, TChartData, TChartDataDetails, TChartRange, TChartRangePaired, TChartRangeSingle, TChartSettings, TChartState, TChartStateZoom, TChartType, TChartTypeRenderer, TChartUnitOptions} from '@lib/tchart/types';
+import {TChartAnimationProperty, TChartConstructorOptions, TChartData, TChartDataSaved, TChartRange, TChartRangePaired, TChartRangeSingle, TChartSettings, TChartState, TChartStateZoom, TChartType, TChartTypeRenderer, TChartUnitOptions, TChartZoomData, TChartZoomDetails} from '@lib/tchart/types';
 import {getLabelDate, getLabelTime} from '@lib/tchart/format';
 import I18n from '@lib/langPack';
 import '@lib/tchart/chart.scss';
@@ -18,7 +18,7 @@ import '@lib/tchart/chart.scss';
 export default class TChart {
   private opts: TChartConstructorOptions;
   private state: TChartState;
-  private specialZoomTransition: boolean;
+  private specialZoomTransition: boolean | undefined;
   private settings: TChartSettings;
   private data: TChartData;
   private pairY: boolean;
@@ -65,7 +65,7 @@ export default class TChart {
     this.state.slaveVisibility = 0;
     this.specialZoomTransition = undefined;
 
-    const isIEOld = ((!!(window as any).ActiveXObject && +(/msie\s(\d+)/i.exec(navigator.userAgent)[1])) || NaN - 0) < 11
+    const isIEOld = ((!!(window as any).ActiveXObject && +(/msie\s(\d+)/i.exec(navigator.userAgent)?.[1] ?? NaN)) || NaN - 0) < 11;
     const isIE11 = navigator.userAgent.indexOf('Trident/') !== -1 && (navigator.userAgent.indexOf('rv:') !== -1 || navigator.appName.indexOf('Netscape') !== -1)
 
     const DAY_COLORS: TChartSettings['COLORS'] = {
@@ -157,12 +157,19 @@ export default class TChart {
         defaultZoom: opts.data.subchart && opts.data.subchart.defaultZoom
       },
       getLabelDate: opts.data.getLabelDate || getLabelDate,
-      getLabelTime: opts.data.getLabelTime || getLabelTime
+      getLabelTime: opts.data.getLabelTime || getLabelTime,
+      x: [],
+      maxXTickLength: 0,
+      mainPeriodLen: 0,
+      detailPeriodLen: 0,
+      dates: [],
+      datesShort: [],
+      datesRange: [],
+      ys: [],
+      yIds: {}
     };
 
-    if(opts.data.y_scaled) {
-      this.pairY = true;
-    }
+    this.pairY = !!opts.data.y_scaled;
 
     this.graphStyle = 'line';
     const settings = this.settings;
@@ -305,7 +312,7 @@ export default class TChart {
     let x2 = params.x2 === undefined ? this.state.x2 : params.x2;
     const xg1Orig = params.xg1 === undefined ? this.state.xg1 : params.xg1;
     const xg2Orig = params.xg2 === undefined ? this.state.xg2 : params.xg2;
-    const x = params.useSaved ? this.data.saved.x : this.data.x;
+    const x = params.useSaved && this.data.saved ? this.data.saved.x : this.data.x;
 
 
     const xg1Ind = Math.floor(getXIndex(x, this.state.xgMin));
@@ -318,7 +325,7 @@ export default class TChart {
     if(this.graphStyle === 'area') shift = 0;
 
     this.data.ys.forEach((item, ind) => {
-      var y = params.useSaved ? this.data.saved.y[ind] : item.y;
+      var y = params.useSaved && this.data.saved ? this.data.saved.y[ind] : item.y;
       if(this.state[`e_${ind}`]) {
         for(let i = xg1Ind; i <= xg2Ind - shift; ++i) {
           const v = y[i];
@@ -336,7 +343,7 @@ export default class TChart {
 
     if(minXInd >= maxXInd) {
       return {
-        isReduced: false
+        isReduced: false as const
       };
     }
 
@@ -345,7 +352,7 @@ export default class TChart {
 
     if(xg1Orig === xg1 && xg2Orig === xg2) {
       return {
-        isReduced: false
+        isReduced: false as const
       };
     }
 
@@ -364,7 +371,7 @@ export default class TChart {
     }
 
     return {
-      isReduced: true,
+      isReduced: true as const,
       x1: x1,
       x2: x2,
       xg1: xg1,
@@ -374,7 +381,7 @@ export default class TChart {
     };
   }
 
-  getDefaultZoom(params: TChartStateZoom) {
+  getDefaultZoom(params: {x1: number, x2: number, xg1: number, xg2: number, default?: [number, number]}) {
     if(!params.default) {
       return {
         x1: params.x1,
@@ -382,11 +389,10 @@ export default class TChart {
       };
     }
 
-    const res: TChartStateZoom = {};
-    res.x1 = params.default[0];
-    res.x2 = params.default[1];
-    res.x1 = Math.max(res.x1, params.xg1);
-    res.x2 = Math.min(res.x2, params.xg2);
+    const res = {
+      x1: Math.max(params.default[0], params.xg1),
+      x2: Math.min(params.default[1], params.xg2)
+    };
 
     if(res.x1 >= res.x2) {
       res.x1 = params.xg1;
@@ -398,7 +404,7 @@ export default class TChart {
 
   updateSpeed(speed?: number) {
     const points = this.state.activeColumnsCount * this.state.xCount * Math.pow((this.state.x2 - this.state.x1) / (this.state.xMainMax - this.state.xMainMin), 0.5);
-    const periods = (this.state.deviceSpeed * points / 16.66 << 0);
+    const periods = ((this.state.deviceSpeed ?? 0) * points / 16.66 << 0);
     let k = Math.max(1 - 0.25 * periods, 0);
     k = Math.pow(k, 0.85);
     if(this.state.deviceSpeed === undefined) {
@@ -423,20 +429,21 @@ export default class TChart {
     let yMax = -Number.MAX_VALUE;
     const datePerPixel = (x2 - x1) / graphAreaWidth;
 
-    let start = getXIndex(useSaved ? this.data.saved.x : this.data.x, x1 - datePerPixel * this.settings.PADD[3]);
-    let end = getXIndex(useSaved ? this.data.saved.x : this.data.x, x2 + datePerPixel * this.settings.PADD[1]);
+    const saved = useSaved ? this.data.saved : undefined;
+    let start = getXIndex(saved ? saved.x : this.data.x, x1 - datePerPixel * this.settings.PADD[3]);
+    let end = getXIndex(saved ? saved.x : this.data.x, x2 + datePerPixel * this.settings.PADD[1]);
     const yMinStep = this.data.yMinStep || 1;
     const resMin: number[] = [];
     const resMax: number[] = [];
     const settings = this.settings;
     const state = this.state;
-    let prevRange: ReturnType<typeof roundRange>;
+    let prevRange: ReturnType<typeof roundRange> | undefined;
     let yFirst: number;
     let yLast: number;
 
     if(!useSaved && this.state.zoomMode) {
-      start = Math.max(start, this.state.detailInd1);
-      end = Math.min(end, this.state.detailInd2);
+      start = Math.max(start, this.state.detailInd1!);
+      end = Math.min(end, this.state.detailInd2!);
     } else {
       start = Math.max(start, 0);
       end = Math.min(end, this.data.x.length - 1);
@@ -448,7 +455,7 @@ export default class TChart {
     const ceilEnd = Math.ceil(end);
 
     const proceedMinMax = (yMin: number, yMax: number, ind?: number, refRange?: ReturnType<typeof roundRange>) => {
-      let range: ReturnType<typeof roundRange>;
+      let range: ReturnType<typeof roundRange> | undefined;
       if(yMin === Number.MAX_VALUE) {
         if(isMini) {
           if(ind === undefined) {
@@ -498,7 +505,7 @@ export default class TChart {
 
     if(this.graphStyle === 'line' || this.graphStyle === 'step') {
       this.data.ys.forEach((item, ind) => {
-        const y = useSaved ? this.data.saved.y[ind] : item.y;
+        const y = saved ? saved.y[ind] : item.y;
         const startIndex = this.graphStyle === 'step' ? floorStart : ceilStart;
         const endIndex = this.graphStyle === 'step' ? ceilEnd : floorEnd;
 
@@ -550,7 +557,7 @@ export default class TChart {
       for(let i = floorStart; i <= ceilEnd; i++) {
         let yCur = 0;
         for(let j = 0; j < colsLen; j++) {
-          yCur += (useSaved ? this.data.saved.y[visibleCols[j]][i] : this.data.ys[visibleCols[j]].y[i]) || 0;
+          yCur += (saved ? saved.y[visibleCols[j]][i] : this.data.ys[visibleCols[j]].y[i]) || 0;
         }
         if(yCur > yMax) yMax = yCur;
       }
@@ -1022,7 +1029,7 @@ export default class TChart {
     var rangeGraph: TChartRange, rangeMini: TChartRange, i: number, props: TChartAnimationProperty[] = [],
       isCurrent: boolean, e: boolean[] = [],
       prevE: boolean[] = [];
-    var longTap: boolean, isAllOffExceptCurrent: boolean;
+    let longTap = false, isAllOffExceptCurrent = false;
 
     this.updateSpeed();
 
@@ -1214,7 +1221,7 @@ export default class TChart {
     this.animator.add(props);
   };
 
-  toggleSlave(enabled: boolean, zoomSpecialOrigin: number, details: TChartDataDetails, speed: number) {
+  toggleSlave(enabled: boolean, zoomSpecialOrigin: number, details: TChartZoomDetails | null, speed: number) {
     const props: TChartAnimationProperty[] = [];
 
     this.updateSpeed(speed);
@@ -1223,7 +1230,7 @@ export default class TChart {
 
     this.state.zoomSpecialOrigin = zoomSpecialOrigin;
 
-    if(enabled) {
+    if(enabled && details) {
       this.state.zoomModeSlave = true;
 
       this.switchers.switchers.forEach((div, ind) => {
@@ -1348,7 +1355,7 @@ export default class TChart {
     this.animator.add(props);
   }
 
-  toggleZoomSpecial(enabled: boolean, dt: number, details: TChartDataDetails) {
+  toggleZoomSpecial(enabled: boolean, dt: number | undefined, details: TChartZoomDetails | undefined) {
     var props: TChartAnimationProperty[] = [];
 
     if(this.state.zoomModeSpecial === enabled) return;
@@ -1359,7 +1366,7 @@ export default class TChart {
       var scale = (this.state.x2 - this.state.x1) / (this.state.dims.graph.w - this.settings.PADD[3] - this.settings.PADD[1]);
       var lPaddInDt = this.settings.PADD[3] * scale;
       var rPaddInDt = this.settings.PADD[1] * scale;
-      this.state.zoomSpecialOrigin = (dt - this.state.x1 + lPaddInDt) / (this.state.x2 - this.state.x1 + lPaddInDt + rPaddInDt);
+      this.state.zoomSpecialOrigin = (dt! - this.state.x1 + lPaddInDt) / (this.state.x2 - this.state.x1 + lPaddInDt + rPaddInDt);
 
       this.state.zoomModeSpecial = true;
       this.$h1.classList.add('tchart--header__hidden');
@@ -1369,7 +1376,7 @@ export default class TChart {
         div.classList.remove('tchart--switcher__visible');
       });
 
-      this.slaveChart.toggleSlave(true, this.state.zoomSpecialOrigin, details, speed);
+      this.slaveChart.toggleSlave(true, this.state.zoomSpecialOrigin, details ?? null, speed);
     } else {
       this.$h1.classList.remove('tchart--header__hidden');
       this.$zoom.classList.remove('tchart--zoom__visible');
@@ -1378,7 +1385,7 @@ export default class TChart {
         div.classList.add('tchart--switcher__visible');
       });
 
-      this.slaveChart.toggleSlave(false, this.state.zoomSpecialOrigin, null, speed);
+      this.slaveChart.toggleSlave(false, this.state.zoomSpecialOrigin!, null, speed);
     }
     var durationY = 450;
 
@@ -1406,7 +1413,7 @@ export default class TChart {
     this.animator.add(props);
   }
 
-  toggleZoom = (enabled: boolean, dt?: number, data?: TChartData) => {
+  toggleZoom = (enabled: boolean, dt?: number, data?: TChartZoomData) => {
     if(enabled) {
     }
 
@@ -1440,7 +1447,7 @@ export default class TChart {
       this.data.master = true;
       this.$el.classList.add('tchart__master');
 
-      if(!this.slaveChart) {
+      if(!this.slaveChart && data) {
         const clonedData: TChartConstructorOptions['data'] = JSON.parse(JSON.stringify(data));
         clonedData.yTickFormatter = data.yTickFormatter;
         clonedData.yTooltipFormatter = data.yTooltipFormatter;
@@ -1461,36 +1468,41 @@ export default class TChart {
     }
 
     if(data && !data.details) {
-      data.details = {
+      const parsedDetails: TChartZoomDetails = {
+        x: [],
         y: [],
-        names: []
-      } as TChartDataDetails;
+        names: [],
+        subchart: {show: true},
+        hidden: []
+      };
 
       data.columns.forEach((item) => {
-        const id = item.shift();
+        const id = item.shift()!;
         const tp = data.types[id];
         const label = data.names[id];
 
         if(tp === 'x') {
-          data.details.x = item;
+          parsedDetails.x = item;
         } else {
           if(this.specialZoomTransition) {
-            data.details.y.push(item);
-            data.details.names.push(label);
+            parsedDetails.y.push(item);
+            parsedDetails.names.push(label);
           } else {
-            data.details.y[this.data.yIds[id]] = item;
+            parsedDetails.y[this.data.yIds[id]] = item;
           }
         }
       });
+
+      data.details = parsedDetails;
     }
 
     if(data) {
       data.subchart = {
         show: data.subchart && data.subchart.show !== undefined ? data.subchart.show : true,
         defaultZoom: data.subchart && data.subchart.defaultZoom
-      }
-      data.details.subchart = data.subchart;
-      data.details.hidden = data.hidden || [];
+      };
+      data.details!.subchart = data.subchart;
+      data.details!.hidden = data.hidden || [];
     }
 
 
@@ -1508,6 +1520,8 @@ export default class TChart {
 
     if(this.state.zoomMode === enabled) return;
 
+    let x1: number, x2: number, xg1: number, xg2: number;
+
     if(enabled) {
       this.state.zoomMode = true;
       this.state.zoomDir = 1;
@@ -1523,22 +1537,24 @@ export default class TChart {
           xTickFormatter: data.xTickFormatter,
           xTooltipFormatter: data.xTooltipFormatter,
           xRangeFormatter: data.xRangeFormatter,
-          subchart: data.subchart,
+          subchart: data.subchart!,
           hidden: data.hidden || []
         };
       }
 
       if(!this.hasSavedData) {
-        this.data.saved = {};
-        this.data.saved.x = this.data.x.slice();
-        this.data.saved.dates = this.data.dates.slice();
-        this.data.saved.datesShort = this.data.datesShort.slice();
-        this.data.saved.datesRange = this.data.datesRange.slice();
-        this.data.saved.y = [];
+        const saved: TChartDataSaved = {
+          x: this.data.x.slice(),
+          dates: this.data.dates.slice(),
+          datesShort: this.data.datesShort.slice(),
+          datesRange: this.data.datesRange.slice(),
+          y: []
+        };
 
         for(let j = 0; j < this.data.ys.length; j++) {
-          this.data.saved.y[j] = this.data.ys[j].y.slice();
+          saved.y[j] = this.data.ys[j].y.slice();
         }
+        this.data.saved = saved;
         this.hasSavedData = true;
       }
 
@@ -1558,14 +1574,14 @@ export default class TChart {
         xg2: this.state.xg2,
         xgMin: this.state.xgMin,
         xgMax: this.state.xgMax
-      }
+      };
 
-      var periodLen = this.data.mainPeriodLen;
-      var x1 = dt;
-      var x2 = dt + periodLen;
+      const periodLen = this.data.mainPeriodLen;
+      x1 = dt!;
+      x2 = x1 + periodLen;
 
-      if(this.data.details) {
-        var defaultZoom = this.getDefaultZoom({
+      if(this.data.details && details) {
+        const defaultZoom = this.getDefaultZoom({
           x1: x1,
           x2: x2,
           xg1: details.x[0],
@@ -1573,20 +1589,19 @@ export default class TChart {
           default: this.data.details.subchart.defaultZoom
         });
 
-        var x1 = defaultZoom.x1;
-        var x2 = defaultZoom.x2;
+        x1 = defaultZoom.x1;
+        x2 = defaultZoom.x2;
       }
-      var xg1, xg2;
 
 
-      if(this.graphStyle !== 'area') {
+      if(this.graphStyle !== 'area' && details) {
         this.data.detailPeriodLen = details.x[1] - details.x[0];
 
         xg1 = details.x[0];
         xg2 = details.x[details.x.length - 1];
       } else {
         this.data.detailPeriodLen = periodLen;
-        var totalRange = this.data.pieZoomRange;
+        const totalRange = this.data.pieZoomRange;
         xg1 = x1 - (totalRange - periodLen) / 2;
         xg2 = xg1 + totalRange;
 
@@ -1613,7 +1628,7 @@ export default class TChart {
       xg2 = Math.round(xg2 / periodLen) * periodLen;
 
 
-      if(this.graphStyle !== 'area') {
+      if(this.graphStyle !== 'area' && details) {
         this.insertDetails(xg1, xg2, details);
       }
 
@@ -1635,12 +1650,13 @@ export default class TChart {
 
       this.state.zoomDir = -1;
 
-      x1 = this.state.zoomSaved.x1;
-      x2 = this.state.zoomSaved.x2;
-      xg1 = this.state.zoomSaved.xg1;
-      xg2 = this.state.zoomSaved.xg2;
-      this.state.xgMin = this.state.zoomSaved.xgMin;
-      this.state.xgMax = this.state.zoomSaved.xgMax;
+      const zoomSaved = this.state.zoomSaved!;
+      x1 = zoomSaved.x1;
+      x2 = zoomSaved.x2;
+      xg1 = zoomSaved.xg1;
+      xg2 = zoomSaved.xg2;
+      this.state.xgMin = zoomSaved.xgMin;
+      this.state.xgMax = zoomSaved.xgMax;
     }
 
     this.axisY.setForceUpdate(true);
@@ -1676,8 +1692,8 @@ export default class TChart {
       xg2 = reducedRange.xg2;
     }
 
-    this.state.xg1Ind = Math.floor(getXIndex(enabled ? this.data.x : this.data.saved.x, xg1));
-    this.state.xg2Ind = Math.ceil(getXIndex(enabled ? this.data.x : this.data.saved.x, xg2));
+    this.state.xg1Ind = Math.floor(getXIndex(enabled ? this.data.x : this.data.saved!.x, xg1));
+    this.state.xg2Ind = Math.ceil(getXIndex(enabled ? this.data.x : this.data.saved!.x, xg2));
 
     rangeGraph = this.getYMinMax(x1, x2, false, true, !enabled);
     rangeMini = this.getYMinMax(xg1, xg2, true, false, !enabled);
@@ -1820,7 +1836,7 @@ export default class TChart {
     this.animator.add(props);
   };
 
-  insertDetails(xg1: number, xg2: number, details: TChartDataDetails) {
+  insertDetails(xg1: number, xg2: number, details: TChartZoomDetails) {
     const startMain = Math.ceil(getXIndex(this.data.x, xg1));
     let endMain = Math.ceil(getXIndex(this.data.x, xg2));
     const startDetail = 0;
@@ -1890,7 +1906,9 @@ export default class TChart {
       cdx[i] = Math.ceil(dx);
     }
 
-    this.data.details.maxXTickLength = maxXTickLength;
+    if(this.data.details) {
+      this.data.details.maxXTickLength = maxXTickLength;
+    }
 
     for(let j = 0; j < this.data.ys.length; j++) {
       newY[j] = newY[j] || [];
@@ -1953,13 +1971,16 @@ export default class TChart {
   }
 
   revertDetails() {
-    this.data.x = this.data.saved.x;
-    this.data.dates = this.data.saved.dates;
-    this.data.datesShort = this.data.saved.datesShort;
-    this.data.datesRange = this.data.saved.datesRange;
+    const saved = this.data.saved;
+    if(!saved) return;
+
+    this.data.x = saved.x;
+    this.data.dates = saved.dates;
+    this.data.datesShort = saved.datesShort;
+    this.data.datesRange = saved.datesRange;
 
     for(let i = 0; i < this.data.ys.length; ++i) {
-      this.data.ys[i].y = this.data.saved.y[i];
+      this.data.ys[i].y = saved.y[i];
     }
   }
 }

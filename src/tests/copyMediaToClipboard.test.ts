@@ -38,7 +38,7 @@ describe('copyMediaToClipboard', () => {
   });
 
   it('starts the clipboard write before the full-size download settles', async() => {
-    let resolveDownload: (blob: Blob) => void;
+    let resolveDownload!: (blob: Blob) => void;
     const download = new Promise<Blob>((resolve) => {
       resolveDownload = resolve;
     });

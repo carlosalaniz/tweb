@@ -25,12 +25,12 @@ type ConstructorArgs = {
 };
 
 type OpenedTooltip = {
-  close: () => void;
+  close?: () => void;
   withStarsAmount: number;
 };
 
 type OpenTooltipArgs = {
-  starsAmount: number;
+  starsAmount: number | undefined;
   messageCount: number;
   requestId: number;
 };
@@ -48,7 +48,7 @@ class PriceChangedInterceptor {
 
   private openedTooltip?: OpenedTooltip;
 
-  private getStarsAmountForUser: AppManagers['appUsersManager']['getStarsAmount'];
+  private getStarsAmountForUser: (userId: UserId) => MaybePromise<number | undefined>;
 
   constructor(args: ConstructorArgs) {
     safeAssign(this, args);
@@ -63,6 +63,7 @@ class PriceChangedInterceptor {
   init() {
     this.listenerSetter.add(rootScope)('insufficent_stars_for_message', async({requestId, messageCount, invokeApiArgs}) => {
       const apiCallParams = invokeApiArgs[1];
+      if(!apiCallParams) return;
 
       const peer = 'peer' in apiCallParams ? apiCallParams.peer : 'to_peer' in apiCallParams ? apiCallParams.to_peer : undefined;
       if(!peer || !('allow_paid_stars' in apiCallParams)) return;
@@ -87,7 +88,7 @@ class PriceChangedInterceptor {
     });
   }
 
-  private async getAndUpdateStarsAmountIfNecessary(peerId: PeerId) {
+  private async getAndUpdateStarsAmountIfNecessary(peerId: PeerId): Promise<number | undefined> {
     const managers = bindManagersToSession(this.managers);
     if(!peerId.isUser()) return managers.appPeersManager.getStarsAmount(peerId);
 
@@ -99,16 +100,18 @@ class PriceChangedInterceptor {
   }
 
   private handleNewRepayRequest({starsAmount, messageCount, requestId}: OpenTooltipArgs) {
+    this.pendingRequests.push({
+      id: requestId,
+      messageCount
+    });
+
+    if(!starsAmount) return;
+
     if(this.openedTooltip && this.openedTooltip.withStarsAmount !== starsAmount) {
       this.closeTooltip();
     }
 
     if(!this.openedTooltip) this.openTooltip(starsAmount);
-
-    this.pendingRequests.push({
-      id: requestId,
-      messageCount
-    });
   }
 
   private openTooltip(starsAmount: number) {

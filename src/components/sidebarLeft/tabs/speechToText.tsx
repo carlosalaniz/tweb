@@ -185,15 +185,16 @@ const SpeechToText = () => {
   const liveText = createMemo(() => (version(), isLiveTextEnabled()));
   const accuracy = createMemo(() => (version(), getRecognitionAccuracy()));
   const automatic = () => accuracy() === 'auto';
-  const accuracyLevel = () => {
+  const accuracyLevel = (): AccuracyLevel => {
     const level = accuracy();
-    return level === 'auto' ? getAutomaticAccuracy() : level;
+    return level === 'auto' ? (getAutomaticAccuracy() ?? 'balanced') : level;
   };
   const transcriptionMode = createMemo(() => (version(), getVoiceTranscriptionMode(isPremium())));
 
   const download = async(base: string) => {
     if(!isSpeechToTextAllowed()) return;
     const model = getTinyAsrModel(base);
+    if(!model) return;
     const name = getLanguageName(base);
     try {
       await downloadDictationModel(model.id, {manual: true});
@@ -204,7 +205,7 @@ const SpeechToText = () => {
     }
   };
 
-  let autoDetectRow: HTMLElement;
+  let autoDetectRow: HTMLElement | undefined;
   const deleteAll = wrapAsyncClickHandler(async() => {
     try {
       await confirmationPopup({
@@ -270,15 +271,17 @@ const SpeechToText = () => {
     const fullName = () => hasVariants ? getVariantFullName(variant()) : name;
 
     const downloaded = () => isDownloaded(base);
-    const progress = createMemo(() => (version(), getDictationModelDownload(model.id)));
-    const updatable = () => downloaded() && !progress() && statuses().get(model.id) === 'update';
+    const progress = createMemo(() => (version(), model ? getDictationModelDownload(model.id) : undefined));
+    const updatable = () => downloaded() && !progress() && !!model && statuses().get(model.id) === 'update';
     const on = () => downloaded() && !autoDetect() && enabled().includes(base);
     const percent = () => {
-      const {loaded, total} = progress();
+      const current = progress();
+      if(!current) return 0;
+      const {loaded, total} = current;
       return total ? Math.min(100, Math.floor(loaded / total * 100)) : 0;
     };
     const size = () => {
-      if(downloaded()) return;
+      if(downloaded() || !model) return;
       const bytes = sizes().get(model.id);
       return bytes ? formatBytes(bytes).textContent : undefined;
     };
@@ -304,9 +307,9 @@ const SpeechToText = () => {
       }
     };
 
-    let anchor: HTMLElement, nameControl: HTMLElement;
+    let anchor!: HTMLElement, nameControl!: HTMLSpanElement;
     const [menuOpen, setMenuOpen] = createSignal(false);
-    const variantsMenu = hasVariants && createButtonMenuSelect<string>({
+    const variantsMenu = hasVariants ? createButtonMenuSelect<string>({
       direction: 'bottom-left',
       floatingDirection: 'bottom-start',
       floatingOptions: {constrainHeight: true},
@@ -324,18 +327,20 @@ const SpeechToText = () => {
           {option.chosen && <IconTsx icon="check" class="btn-menu-item-icon-right" />}
         </>
       )
-    });
+    }) : undefined;
 
     return (
       <Row as="div" clickable={onClick}>
         <Row.Title>
           <span class={styles.title}>
             <Show when={flag()}>
-              <span class={styles.flag} aria-hidden="true">
-                <Show when={hasVariants} fallback={wrapSingleEmoji(flag())}>
-                  <VariantFlag emoji={flag()} />
-                </Show>
-              </span>
+              {(emoji) => (
+                <span class={styles.flag} aria-hidden="true">
+                  <Show when={hasVariants} fallback={wrapSingleEmoji(emoji())}>
+                    <VariantFlag emoji={emoji()} />
+                  </Show>
+                </span>
+              )}
             </Show>
             <span
               ref={nameControl}
@@ -358,7 +363,7 @@ const SpeechToText = () => {
                 aria-label={`${I18n.format('SpeechToText.AccVariants', true)}: ${getVariantName(variant())}`}
                 onClick={(e) => {
                   cancelEvent(e);
-                  void variantsMenu.open(anchor);
+                  void variantsMenu?.open(anchor);
                 }}
               >
                 <Show when={variant() !== base}>

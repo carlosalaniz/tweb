@@ -39,7 +39,7 @@ const MEDIA_DUST_MIN_DURATION = 1800;
 const MEDIA_IMAGE_WAIT = 80;
 const MEDIA_COVER_HANDOFF_TIMEOUT = 1000;
 
-function getMediaPlacement(source: CanvasImageSource, canvasRect: DOMRect, dpr: number): MediaPlacement {
+function getMediaPlacement(source: CanvasImageSource, canvasRect: DOMRect, dpr: number): MediaPlacement | undefined {
   if(!(source instanceof HTMLElement)) return;
 
   const box = source.getBoundingClientRect();
@@ -93,8 +93,8 @@ const getTextSpoilerConfig = (dpr: number, dust: boolean): Partial<DotRendererCo
 export default class DotRenderer implements AnimationItemWrapper {
   private static createdIndex = -1;
 
-  private static imageSpoilerInstance: DotRenderer;
-  private static textSpoilerInstance: DotRenderer;
+  private static imageSpoilerInstance?: DotRenderer;
+  private static textSpoilerInstance?: DotRenderer;
 
   private static createdImageSpoilers = new WeakMap<HTMLCanvasElement, ReturnType<(typeof DotRenderer)['create']>>();
 
@@ -229,12 +229,12 @@ export default class DotRenderer implements AnimationItemWrapper {
     }
 
     const {width, height, middleware, animationGroup, config} = options;
-    let {imageSpoilerInstance: instance} = this;
-    if(!instance) {
-      instance = this.imageSpoilerInstance = new DotRenderer();
-      instance.resize(IMAGE_SPOILER_SIZE, IMAGE_SPOILER_SIZE);
-      (window as any).dotRenderer = instance;
+    if(!this.imageSpoilerInstance) {
+      const dotRenderer = this.imageSpoilerInstance = new DotRenderer();
+      dotRenderer.resize(IMAGE_SPOILER_SIZE, IMAGE_SPOILER_SIZE);
+      (window as any).dotRenderer = dotRenderer;
     }
+    const instance = this.imageSpoilerInstance;
 
     const dpr = window.devicePixelRatio;
     const {canvas, rotate, flipX, flipY} = this.createTargetCanvas(width, height, dpr, true);
@@ -246,17 +246,17 @@ export default class DotRenderer implements AnimationItemWrapper {
       progress: number,
       maxDist: number,
       maxDistUnderlyingCanvas: number,
-      underLyingCtx: CanvasRenderingContext2D
-    };
+      underLyingCtx: CanvasRenderingContext2D | null
+    } | undefined;
 
     const x = getUnsafeRandomInt(0, Math.max(0, instance.canvas.width - canvas.width));
     const y = getUnsafeRandomInt(0, Math.max(0, instance.canvas.height - canvas.height));
 
     const draw = () => {
       const {width, height} = canvas;
-      const isRevealed = revealAnimation?.progress >= 1;
+      const isRevealed = (revealAnimation?.progress ?? 0) >= 1;
 
-      if(isRevealed) return;
+      if(isRevealed || !context) return;
 
       context.clearRect(0, 0, width, height);
 
@@ -279,7 +279,9 @@ export default class DotRenderer implements AnimationItemWrapper {
         );
 
         drawClippingCircle(context, progress, transformedCoords, maxDist, instance.dpr);
-        drawClippingCircle(underLyingCtx, progress, underlyingCanvasClickCoords, maxDistUnderlyingCanvas, instance.dpr);
+        if(underLyingCtx) {
+          drawClippingCircle(underLyingCtx, progress, underlyingCanvasClickCoords, maxDistUnderlyingCanvas, instance.dpr);
+        }
       }
 
       if(config?.color) {
@@ -288,7 +290,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     };
 
     ++instance.targetCanvasesCount;
-    let removeTarget: () => void;
+    let removeTarget: (() => void) | undefined;
     const animation = new AnimationItemNested({
       onPlay: () => {
         removeTarget ??= instance.addTarget(canvas, draw);
@@ -336,7 +338,7 @@ export default class DotRenderer implements AnimationItemWrapper {
       const distToMargin = farthestCornerDistance(rectX, rectY, bcr.width, bcr.height);
       const maxDist = distToMargin * instance.dpr + 50;
 
-      revealAnimation = {
+      const anim = revealAnimation = {
         underlyingCanvasClickCoords: {
           x: rectX * underLyingCanvas.width / bcr.width,
           y: rectY * underLyingCanvas.height / bcr.height
@@ -355,7 +357,7 @@ export default class DotRenderer implements AnimationItemWrapper {
 
       animateValue(0, 1, 800 + (400/* px/ms */ - distToMargin),
         (v) => {
-          revealAnimation.progress = v
+          anim.progress = v
           draw()
         },
         {
@@ -378,12 +380,12 @@ export default class DotRenderer implements AnimationItemWrapper {
     return result;
   }
 
-  private static connection: SpoilerRendererConnection;
+  private static connection?: SpoilerRendererConnection;
   private static connectionUsers = 0;
   private static mediaInited = false;
   private static textInited = false;
-  private static mediaWorkerReady: CancellablePromise<void>;
-  private static textWorkerReady: CancellablePromise<void>;
+  private static mediaWorkerReady?: CancellablePromise<void>;
+  private static textWorkerReady?: CancellablePromise<void>;
   private static mediaReveals = new Map<number, {covered: () => void, revealed: () => void}>();
 
   private static getShaderURLs() {
@@ -430,8 +432,8 @@ export default class DotRenderer implements AnimationItemWrapper {
     deferred.then(() => clearTimeout(timeout), () => clearTimeout(timeout));
   }
 
-  private static initMediaSim() {
-    if(this.mediaInited) return;
+  private static initMediaSim(connection: SpoilerRendererConnection): CancellablePromise<void> {
+    if(this.mediaInited && this.mediaWorkerReady) return this.mediaWorkerReady;
     this.mediaInited = true;
 
     const deferred = this.mediaWorkerReady = deferredPromise<void>();
@@ -442,7 +444,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     });
 
     const dpr = window.devicePixelRatio;
-    this.connection.postMessage({
+    connection.postMessage({
       type: 'media-init',
       width: IMAGE_SPOILER_SIZE,
       height: IMAGE_SPOILER_SIZE,
@@ -450,10 +452,11 @@ export default class DotRenderer implements AnimationItemWrapper {
       config: buildDotRendererConfig(IMAGE_SPOILER_SIZE, IMAGE_SPOILER_SIZE, dpr, getImageSpoilerConfig(dpr)),
       ...this.getShaderURLs()
     });
+    return deferred;
   }
 
-  private static initTextSim() {
-    if(this.textInited) return;
+  private static initTextSim(connection: SpoilerRendererConnection): CancellablePromise<void> {
+    if(this.textInited && this.textWorkerReady) return this.textWorkerReady;
     this.textInited = true;
 
     const deferred = this.textWorkerReady = deferredPromise<void>();
@@ -464,7 +467,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     });
 
     const dpr = Math.min(2, window.devicePixelRatio);
-    this.connection.postMessage({
+    connection.postMessage({
       type: 'text-init',
       width: TEXT_SPOILER_WIDTH,
       height: TEXT_SPOILER_HEIGHT,
@@ -472,27 +475,28 @@ export default class DotRenderer implements AnimationItemWrapper {
       config: buildDotRendererConfig(TEXT_SPOILER_WIDTH, TEXT_SPOILER_HEIGHT, dpr, getTextSpoilerConfig(dpr, true)),
       ...this.getShaderURLs()
     });
+    return deferred;
   }
 
-  private static createTargetCanvas(width: number, height: number, dpr: number, disguise: boolean) {
+  private static createTargetCanvas(width: number | undefined, height: number | undefined, dpr: number, disguise: boolean) {
     const index = ++this.createdIndex;
 
     const canvas = document.createElement('canvas');
     canvas.classList.add('canvas-thumbnail', 'canvas-dots');
     if(width) {
       canvas.width = width * dpr;
-      canvas.height = height * dpr;
+      canvas.height = (height ?? 0) * dpr;
     }
 
     const rotate = disguise && (index % 4) === 1;
     const flipX = disguise && (index % 4) === 2;
     const flipY = disguise && (index % 4) === 3;
 
-    const transforms: string[] = [
+    const transforms = [
       rotate && 'rotate(180deg)',
       flipX && 'scaleX(-1)',
       flipY && 'scaleY(-1)'
-    ].filter(Boolean);
+    ].filter((t): t is string => Boolean(t));
     if(transforms.length) {
       canvas.style.transform = transforms.join(' ');
     }
@@ -509,7 +513,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     thumbnail
   }: Parameters<(typeof DotRenderer)['create']>[0]) {
     const connection = this.retainConnection();
-    this.initMediaSim();
+    const readyResult = this.initMediaSim(connection);
     const dpr = window.devicePixelRatio;
     const {canvas} = this.createTargetCanvas(width, height, dpr, false);
     const id = this.createdIndex;
@@ -570,9 +574,9 @@ export default class DotRenderer implements AnimationItemWrapper {
       const maxDist = distToMargin * dpr + 50;
       const dustDuration = Math.max(MEDIA_DUST_MIN_DURATION, (800 + (400 - distToMargin)) * MEDIA_DUST_SLOWDOWN);
       const deferred = deferredPromise<void>();
-      const imagePromise = mediaSource ?
-        createImageBitmap(mediaSource).catch((): ImageBitmap => undefined) :
-        Promise.resolve<ImageBitmap>(undefined);
+      const imagePromise: Promise<ImageBitmap | undefined> = mediaSource ?
+        createImageBitmap(mediaSource).catch(() => undefined) :
+        Promise.resolve(undefined);
       const placement = mediaSource && getMediaPlacement(mediaSource, bcr, dpr);
       withTimeout(imagePromise, MEDIA_IMAGE_WAIT).then((bitmap) => {
         if(!bitmap) imagePromise.then((late) => late?.close());
@@ -606,7 +610,7 @@ export default class DotRenderer implements AnimationItemWrapper {
 
     const result = {
       canvas,
-      readyResult: width && this.mediaWorkerReady,
+      readyResult: width && readyResult,
       revealWithAnimation
     };
 
@@ -708,7 +712,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     onDestroy?: () => void
   }) {
     const connection = this.retainConnection();
-    this.initTextSim();
+    const readyResult = this.initTextSim(connection);
 
     const id = ++this.createdIndex;
     const dpr = Math.min(2, window.devicePixelRatio);
@@ -735,7 +739,7 @@ export default class DotRenderer implements AnimationItemWrapper {
 
     return {
       dpr,
-      readyResult: this.textWorkerReady,
+      readyResult,
       overlay: {
         update: (payload: Omit<SpoilerOverlayUpdate, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-update', id, ...payload}),
         unwrap: (payload: Omit<SpoilerOverlayUnwrap, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-unwrap', id, ...payload}),
@@ -848,7 +852,7 @@ export default class DotRenderer implements AnimationItemWrapper {
 
   private static attachBluffTextSpoilerTargetWithWorker(element: HTMLElement, canvas: HTMLCanvasElement) {
     let destroyed = false;
-    let state: Omit<SpoilerOverlayUpdate, 'type' | 'id'>;
+    let state: Omit<SpoilerOverlayUpdate, 'type' | 'id'> | undefined;
     const target = this.attachTextSpoilerOverlay({
       canvas,
       animationGroup: 'BLUFF-SPOILER',
@@ -878,12 +882,12 @@ export default class DotRenderer implements AnimationItemWrapper {
 
   private static attachBluffTextSpoilerTargetOnMain(element: HTMLElement, canvas: HTMLCanvasElement) {
     const context = canvas.getContext('2d');
-    let state: Omit<SpoilerOverlayUpdate, 'type' | 'id'>;
+    let state: Omit<SpoilerOverlayUpdate, 'type' | 'id'> | undefined;
     let destroyed = false;
 
     const draw = () => {
       const {sourceCanvas, dpr} = target;
-      if(!state || !sourceCanvas) return;
+      if(!state || !sourceCanvas || !context) return;
 
       context.clearRect(0, 0, canvas.width, canvas.height);
 

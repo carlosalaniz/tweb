@@ -32,8 +32,8 @@ export default function createVideo({
   });
 
   let originalSrc = video.src;
-  let unpin: VoidFunction;
-  if(pinSrc) middleware.onClean(() => unpin?.());
+  let unpin: VoidFunction | undefined;
+  if(pinSrc) middleware?.onClean(() => unpin?.());
   // * the stream is the account's the source was set for: it is released after a switch too
   let srcAccountNumber = getCurrentAccount();
   Object.defineProperty(video, 'src', {
@@ -44,7 +44,7 @@ export default function createVideo({
       // Chromium's MP4 repair replaces src directly, bypassing the original loader.
       if(pinSrc) {
         unpin?.();
-        unpin = newValue && middleware() ? pinObjectURL(newValue) : undefined;
+        unpin = newValue && middleware?.() ? pinObjectURL(newValue) : undefined;
       }
       // * the new source is taken before the old one is let go of: a source of the same file (Chromium's mp4 fix)
       // * keeps its stream, which let go of first would be dropped with its parts on their way

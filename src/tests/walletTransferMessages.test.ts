@@ -7,7 +7,7 @@ const commentState = vi.hoisted(() => ({
   leaving: false,
   session: {accountNumber: 1, ended: false},
   getStatus: (() => Promise.resolve()) as (force?: boolean) => Promise<unknown>,
-  get: undefined as ReturnType<typeof vi.fn<(...args: any[]) => unknown>>
+  get: vi.fn<(...args: any[]) => unknown>()
 }));
 
 vi.mock('@lib/rootScope', () => ({default: {
@@ -69,7 +69,7 @@ function served(
   };
 }
 
-function apiError(code: number, type: string) {
+function apiError(code: number | undefined, type: string) {
   return {code, type} as ApiError;
 }
 
@@ -238,7 +238,7 @@ describe('send failures', () => {
     expect(isDefiniteTransferRefusal(apiError(400, 'NETWORK_BAD_RESPONSE'))).toBe(false);
     expect(isDefiniteTransferRefusal(apiError(500, 'INTERNAL'))).toBe(false);
     expect(isDefiniteTransferRefusal(apiError(undefined, 'TIMEOUT'))).toBe(false);
-    expect(isDefiniteTransferRefusal(undefined)).toBe(false);
+    expect(isDefiniteTransferRefusal(undefined as unknown as ApiError)).toBe(false);
     expect(isDefiniteTransferRefusal(apiError(400, 'RANDOM_ID_DUPLICATE'))).toBe(false);
   });
 

@@ -76,7 +76,7 @@ describe('forum tab in the left column: closing itself', () => {
     const firstPage = deferredPromise<void>();
     tab.init = () => firstPage;
 
-    const opened = tab.open({peerId: 1 as PeerId, managers: undefined});
+    const opened = tab.open({peerId: 1 as PeerId, managers: undefined as any});
     requestClose();
     expect(onCloseTab).not.toHaveBeenCalled();
 

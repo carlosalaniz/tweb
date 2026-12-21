@@ -21,7 +21,7 @@ import rootScope from '@lib/rootScope';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {AuthFlowHost, MountAuthFlowState} from '@/pages/mountAuthFlow';
 
-let adding: {close: () => void};
+let adding: {close: () => void} | undefined;
 
 /** What the user asked for from outside (a notification, a call's screen) is shown: the screens give way to it, and a navigation begun before they came finishes under them. */
 export function closeAddAccount() {
@@ -41,7 +41,7 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
   const self = adding = {close: () => signingIn || close(false, false)};
   const page = document.getElementById('page-chats');
   // nothing of the app behind the screens takes focus or a click; the skip link stands before it
-  const app = [page, document.getElementById('skip-to-content')].filter(Boolean);
+  const app = [page, document.getElementById('skip-to-content')].filter((el): el is HTMLElement => !!el);
   // the menu the item was picked from has given the focus back to its button by now
   const opener = document.activeElement as HTMLElement;
   const listenerSetter = new ListenerSetter();
@@ -79,24 +79,24 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
   };
 
   const hideApp = async() => {
-    page.classList.add('main-screen-exit');
+    page?.classList.add('main-screen-exit');
     if(!liteMode.isAvailable('animations')) {
-      page.classList.add('main-screen-exiting');
+      page?.classList.add('main-screen-exiting');
       return;
     }
 
     await doubleRaf();
-    open && page.classList.add('main-screen-exiting');
+    open && page?.classList.add('main-screen-exiting');
     await pause(200);
   };
 
   const showApp = async(instantly?: boolean) => {
-    page.classList.remove('main-screen-exiting');
+    page?.classList.remove('main-screen-exiting');
     if(!instantly && liteMode.isAvailable('animations')) {
       await pause(200);
     }
 
-    page.classList.remove('main-screen-exit');
+    page?.classList.remove('main-screen-exit');
     releaseAnimations?.();
   };
 
@@ -173,7 +173,9 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
       return;
     }
 
-    releaseAnimations = animationIntersector.holdUnder(page);
+    if(page) {
+      releaseAnimations = animationIntersector.holdUnder(page);
+    }
 
     // starts where the last sign-in of the slot stopped, but for a web-token import: that belongs to the page opened with
     // it and would route its destination through the app of this account

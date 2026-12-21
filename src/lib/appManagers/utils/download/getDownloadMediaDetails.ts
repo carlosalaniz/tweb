@@ -17,6 +17,8 @@ export default function getDownloadMediaDetails(options: DownloadMediaOptions) {
   else if(isWebFileLocation(media)) {
     downloadOptions = getWebFileDownloadOptions(media);
     if(options.fileName) downloadOptions.fileName = options.fileName;
+  } else {
+    throw new Error('Unknown media type');
   }
 
   downloadOptions.downloadId = options.downloadId;

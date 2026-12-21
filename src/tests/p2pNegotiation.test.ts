@@ -111,7 +111,7 @@ describe('P2P video codec selection', () => {
     const result = filterRemoteVideoPayloadTypes(video(NATIVE_VIDEO), {capabilities: CHROME});
 
     expect(ids(result)).toEqual([98, 99, 100, 101, 102, 103, 106, 107, 108]);
-    expect(result[0]).toBe(NATIVE_VIDEO[2]);
+    expect(result![0]).toBe(NATIVE_VIDEO[2]);
   });
 
   it('puts H.264 ahead of VP8, otherwise in the peer\'s order', () => {
@@ -452,7 +452,7 @@ describe('P2P renegotiation SDP', () => {
   const TWCC_URI = 'http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01';
 
   const OPUS_PAYLOAD = [{id: 111, name: 'opus', clockrate: 48000, channels: 2, parameters: {minptime: 10, useinbandfec: 1}}];
-  const VP8_PAYLOAD = [{id: 96, name: 'VP8', clockrate: 90000, parameters: {}}, {id: 97, name: 'rtx', clockrate: 90000, parameters: {apt: 96}}];
+  const VP8_PAYLOAD: P2PPayloadType[] = [{id: 96, name: 'VP8', clockrate: 90000, parameters: {}}, {id: 97, name: 'rtx', clockrate: 90000, parameters: {apt: 96}}];
 
   const transport = [
     'c=IN IP4 0.0.0.0',
@@ -605,7 +605,7 @@ describe('P2P renegotiation SDP', () => {
       {type: 'video', ssrc: '2222', ssrcGroups: [{semantics: 'FID', ssrcs: ['2222', '3333']}], payloadTypes: VP8_PAYLOAD, rtpExtensions: []}
     ];
 
-    const getSection = (sdp: string, mid: string) => parseSdpSections(sdp).find((section) => section.mid === mid);
+    const getSection = (sdp: string, mid: string) => parseSdpSections(sdp).find((section) => section.mid === mid)!;
 
     it('keeps the caller\'s audio on the shared section', () => {
       const sdp: string = (makeRenegotiatingInstance() as any).buildRemoteSdp(REMOTE_SETUP, accepted, true);

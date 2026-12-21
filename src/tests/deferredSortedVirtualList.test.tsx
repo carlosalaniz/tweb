@@ -244,7 +244,7 @@ describe('deferred sorted virtual list reveal threshold', () => {
     const oldStep = (q: number[]) => Math.min(...q) + 1;
 
     expect(drain(window, oldStep)).toBe(20);
-    expect(drain(window, (q) => getNextRevealIdx(q))).toBe(1);
+    expect(drain(window, (q) => getNextRevealIdx(q)!)).toBe(1);
   });
 
   it('handles a single queued row', () => {

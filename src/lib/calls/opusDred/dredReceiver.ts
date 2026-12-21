@@ -150,16 +150,16 @@ function findPeriod(x: Float32Array, max: number) {
 }
 
 export default class DredReceiver {
-  private decoder: OpusDecoder;
-  private dred: DredDecoder;
-  private encoder: OpusEncoder;
+  private decoder: OpusDecoder | undefined;
+  private dred: DredDecoder | undefined;
+  private encoder: OpusEncoder | undefined;
   private active = false;
   private lastDredAt = -Infinity;
-  private lastSequence: number;
-  private lastTimestamp: number;
+  private lastSequence: number | undefined;
+  private lastTimestamp: number | undefined;
   private lastSamples = 0;
   private mediaMs = 0;
-  private baseDelay: number;
+  private baseDelay: number | undefined;
   private baseDelayAt: number;
   private history = new Float32Array(HISTORY_SAMPLES);
   private rebuiltRanges: {start: number, length: number}[] = [];
@@ -201,15 +201,17 @@ export default class DredReceiver {
 
     if(!this.active) {
       if(!hasDred) return;
-      this.activate();
+      const decoder = this.activate();
       this.follow(sequenceNumber, timestamp, samples, arrivedAt);
-      this.keepHistory(this.decoder.decode(packet));
+      this.keepHistory(decoder.decode(packet));
       return;
     }
 
+    const decoder = this.decoder!;
+
     // By timestamps: sequence numbers skip packets that never carried audio (bandwidth-probing padding), so they only tell a
     // duplicate, a late packet and a restart.
-    const expected = (this.lastTimestamp + this.lastSamples) >>> 0;
+    const expected = (this.lastTimestamp! + this.lastSamples) >>> 0;
     const gap = (timestamp - expected) | 0;
     let late = false, restarted = gap > MAX_GAP_SAMPLES;
     if(sequenceNumber !== undefined && this.lastSequence !== undefined) {
@@ -237,7 +239,7 @@ export default class DredReceiver {
     if(restarted) {
       this.restart();
       this.follow(sequenceNumber, timestamp, samples, arrivedAt);
-      this.keepHistory(this.decoder.decode(packet));
+      this.keepHistory(decoder.decode(packet));
       return;
     }
 
@@ -246,7 +248,7 @@ export default class DredReceiver {
     }
 
     this.follow(sequenceNumber, timestamp, samples, arrivedAt);
-    const pcm = this.decoder.decode(packet);
+    const pcm = decoder.decode(packet);
     this.trackLevel(pcm);
     if(!this.transcoding) {
       this.keepHistory(pcm);
@@ -267,7 +269,7 @@ export default class DredReceiver {
     if(gap > STALL_MS * SAMPLES_PER_MS || lateMs > STALL_MS) {
       ++stats.skippedGaps;
       this.stopTranscoding();
-      this.decoder.reset();
+      this.decoder?.reset();
       this.history.fill(0);
       return;
     }
@@ -275,7 +277,7 @@ export default class DredReceiver {
     const room = MAX_OWED_SAMPLES - this.owed.length;
     // The DRED of a multi-frame packet starts at the last frame, as libopus writes it.
     const reach = hasDred && room >= PIECE ?
-      this.dred.parse(packet, Math.min(gap + samples, OPUS_SAMPLE_RATE)).reach :
+      this.getDred().parse(packet, Math.min(gap + samples, OPUS_SAMPLE_RATE)).reach :
       0;
     if(!reach) {
       ++stats.skippedGaps;
@@ -314,9 +316,9 @@ export default class DredReceiver {
     for(let offset = gap; offset > 0;) {
       const piece = offset % PIECE || PIECE;
       if(offset > covered) {
-        this.decoder.conceal(piece);
+        this.decoder!.conceal(piece);
       } else {
-        const pcm = this.decoder.decodeDred(this.dred, offset, piece);
+        const pcm = this.decoder!.decodeDred(this.getDred(), offset, piece);
         if(offset <= keep) {
           rebuilt.push(pcm);
         }
@@ -341,7 +343,7 @@ export default class DredReceiver {
     const owedMs = owed.length / SAMPLES_PER_MS;
     stats.maxOwedMs = Math.max(stats.maxOwedMs, owedMs);
     stats.owedMsSum += owedMs;
-    const encoded = this.encoder.encode(out);
+    const encoded = this.encoder!.encode(out);
     ++stats.transcodedPackets;
     if(owed.length <= SMALL_DEBT && this.isQuiet(getRms(out, out.length - PIECE))) {
       this.stopTranscoding();
@@ -397,8 +399,8 @@ export default class DredReceiver {
 
   /** Against the earliest any packet came, which is let rise by a millisecond a second. */
   private lateness(timestamp: number, arrivedAt: number) {
-    const mediaMs = this.mediaMs + ((timestamp - this.lastTimestamp) | 0) / SAMPLES_PER_MS;
-    const base = this.baseDelay + (arrivedAt - this.baseDelayAt) / 1000;
+    const mediaMs = this.mediaMs + ((timestamp - this.lastTimestamp!) | 0) / SAMPLES_PER_MS;
+    const base = this.baseDelay! + (arrivedAt - this.baseDelayAt) / 1000;
     return Math.max(0, arrivedAt - mediaMs - base);
   }
 
@@ -434,17 +436,18 @@ export default class DredReceiver {
   }
 
   private startTranscoding() {
-    if(!this.encoder) {
-      this.encoder = this.library.createEncoder(OpusConst.APPLICATION_RESTRICTED_LOWDELAY)
+    let encoder = this.encoder;
+    if(!encoder) {
+      this.encoder = encoder = this.library.createEncoder(OpusConst.APPLICATION_RESTRICTED_LOWDELAY)
       .set(OpusConst.SET_BITRATE, TRANSCODE_BITRATE)
       .set(OpusConst.SET_COMPLEXITY, TRANSCODE_COMPLEXITY)
       .set(OpusConst.SET_VBR, 1);
     } else {
-      this.encoder.set(OpusConst.RESET_STATE, 0);
+      encoder.set(OpusConst.RESET_STATE, 0);
     }
 
     // Prime the encoder with the last audio the listener heard so the first re-encoded packet continues from it.
-    this.encoder.encode(this.history);
+    encoder.encode(this.history);
     this.transcoding = true;
   }
 
@@ -458,23 +461,25 @@ export default class DredReceiver {
   }
 
   private activate() {
-    if(!this.decoder) {
-      this.decoder = this.library.createDecoder().loadWeights();
+    let decoder = this.decoder;
+    if(!decoder) {
+      this.decoder = decoder = this.library.createDecoder().loadWeights();
     } else {
-      this.decoder.reset();
+      decoder.reset();
     }
 
     this.active = true;
     this.history.fill(0);
     this.speechLevel = 0;
     this.lastSequence = this.lastTimestamp = undefined;
+    return decoder;
   }
 
   private restart() {
     ++this.stats.restarts;
     this.rebuiltRanges = [];
     this.stopTranscoding();
-    this.decoder.reset();
+    this.decoder?.reset();
     this.history.fill(0);
     this.lastSequence = this.lastTimestamp = undefined;
   }

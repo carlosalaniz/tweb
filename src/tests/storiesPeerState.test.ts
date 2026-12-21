@@ -137,7 +137,7 @@ describe('the link to a story', () => {
         constructor(public data: Record<string, Promise<Blob>>) {}
       });
 
-      let answer: (link: string) => void;
+      let answer!: (link: string) => void;
       const copied = copyPendingTextToClipboard(new Promise((resolve) => answer = resolve));
       expect(write).toHaveBeenCalledTimes(1);
       answer('https://t.me/named/s/5');
@@ -271,7 +271,7 @@ describe('what the peers on screen have in stories', () => {
 
     maxIds.push(recent(7));
     await manager.pollPeersStories([stranger]);
-    expect((peers.get(stranger) as User.user).stories_max_id.max_id).toBe(7);
+    expect((peers.get(stranger) as User.user).stories_max_id?.max_id).toBe(7);
     expect(dispatchEvent).toHaveBeenCalledWith('peer_stories', {peerId: stranger, available: true});
 
     const result = await manager.getPeerStoriesSegments(stranger);
@@ -342,7 +342,7 @@ describe('what the peers on screen have in stories', () => {
   });
 
   it('given as none to a question asked before the stories were read, takes nothing away', async() => {
-    let answerPoll: (recentStories: RecentStory[]) => void;
+    let answerPoll!: (recentStories: RecentStory[]) => void;
     const {manager, peers} = withServer((method) => method === 'stories.getPeerMaxIDs' ?
       new Promise((resolve) => answerPoll = resolve) :
       {_: 'stories.peerStories', stories: peerStories(stranger, [story(5)], 0), chats: [], users: []});
@@ -353,11 +353,11 @@ describe('what the peers on screen have in stories', () => {
     answerPoll([recent()]);
     await polled;
     expect(manager.getPeerStoriesCache(stranger).stories).toEqual([5]);
-    expect((peers.get(stranger) as User.user).stories_max_id.max_id).toBe(5);
+    expect((peers.get(stranger) as User.user).stories_max_id?.max_id).toBe(5);
   });
 
   it('as the feed has them, asked before a poll found them changed, are not taken for them', async() => {
-    let answerFeed: () => void;
+    let answerFeed!: () => void;
     const {manager} = withServer((method) => {
       if(method === 'stories.getPeerMaxIDs') return [recent(7)];
       if(method === 'stories.getAllReadPeerStories') return {_: 'updates', updates: [], users: [], chats: [], date: 0, seq: 0};

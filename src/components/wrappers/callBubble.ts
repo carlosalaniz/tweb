@@ -26,7 +26,7 @@ export function getConferenceCallParticipants(
   }
 
   const peerIds = [fromId, ...action.other_participants.map((peer) => getPeerId(peer))];
-  return Array.from(new Set(peerIds.filter(Boolean)));
+  return Array.from(new Set(peerIds.filter((peerId): peerId is PeerId => !!peerId)));
 }
 
 function getPhoneCallLangKey(

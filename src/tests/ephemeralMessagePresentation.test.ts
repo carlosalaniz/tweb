@@ -65,7 +65,7 @@ describe('ephemeral message presentation', () => {
     const badge = document.createElement('div');
     container.append(content);
 
-    placeEphemeralBadge(container, undefined, badge);
+    placeEphemeralBadge(container, undefined as unknown as HTMLElement, badge);
 
     expect(container.firstElementChild).toBe(badge);
   });
@@ -76,7 +76,7 @@ describe('ephemeral message presentation', () => {
     const badge = document.createElement('div');
     container.append(content);
 
-    placeEphemeralBadge(container, undefined, badge, true);
+    placeEphemeralBadge(container, undefined as unknown as HTMLElement, badge, true);
 
     expect(container.firstElementChild).toBe(badge);
     expect(badge.classList.contains('floating-part')).toBe(true);

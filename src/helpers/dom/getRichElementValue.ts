@@ -167,18 +167,21 @@ export function getFormattedDateEntityByElement(
   const pFlags = Object.fromEntries(
     FORMATTED_DATE_FLAGS.filter((flag) => dateFlags.has(flag)).map((flag) => [flag, true])
   ) as MessageEntity.messageEntityFormattedDate['pFlags'];
+  const existing = ENTITY_ELEMENT_MAP.get(element) as MessageEntity.messageEntityFormattedDate | undefined;
   return {
     _: 'messageEntityFormattedDate',
     pFlags,
     date: 0,
-    ...((ENTITY_ELEMENT_MAP.get(element) as MessageEntity.messageEntityFormattedDate) || {}),
+    ...existing,
     ...(date ? {date} : {}),
     offset,
     length
   };
 }
 
-function pushEntity(entities: MessageEntity[], entity: MessageEntity) {
+type PositionedMessageEntity = MessageEntity & {offset: number, length: number};
+
+function pushEntity<T extends PositionedMessageEntity>(entities: MessageEntity[], entity: T): T {
   entities.push(entity);
   return entity;
 }
@@ -189,17 +192,17 @@ function checkElementForEntity(
   entities: MessageEntity[],
   offset: {offset: number},
   line: string[],
-  currentEntities: {[_ in MessageEntity['_']]?: MessageEntity}
+  currentEntities: {[_ in MessageEntity['_']]?: PositionedMessageEntity}
 ) {
   for(const type in markdownTags) {
     const tag = markdownTags[type as MarkdownType];
-    const closest: HTMLElement = element.closest(tag.match + ', [contenteditable="true"]');
-    if(closest?.getAttribute('contenteditable') !== null) {
+    const closest = element.closest<HTMLElement>(tag.match + ', [contenteditable="true"]');
+    if(!closest || closest.getAttribute('contenteditable') !== null) {
       continue;
     }
 
-    let codeElement: HTMLElement;
-    if(tag.entityName === 'messageEntityCode' && (codeElement = element.closest('[data-language]'))) {
+    let codeElement: HTMLElement | null;
+    if(tag.entityName === 'messageEntityCode' && (codeElement = element.closest<HTMLElement>('[data-language]'))) {
       (currentEntities[tag.entityName] ||= pushEntity(entities, {
         _: 'messageEntityPre',
         language: codeElement.dataset.language || '',
@@ -224,7 +227,7 @@ function checkElementForEntity(
           const url2Before = normalizeUrlProtocol(value);
 
           let url2: URL;
-          let url2String: string;
+          let url2String: string | undefined;
           try {
             url2 = new URL(url2Before);
             url2String = url2.toString();
@@ -247,8 +250,8 @@ function checkElementForEntity(
       }
     } else if(tag.entityName === 'messageEntityMentionName') {
       // `data-follow` also arrives with pasted HTML, so it is untrusted: only a numeric user id becomes an entity (any other value would reach `getUserInput` as NaN, i.e. `inputUserSelf`).
-      const follow = (closest as HTMLElement).dataset.follow;
-      if(!/^\d+$/.test(follow) || !+follow) {
+      const follow = closest.dataset.follow;
+      if(!follow || !/^\d+$/.test(follow) || !+follow) {
         continue;
       }
 
@@ -274,7 +277,7 @@ function checkElementForEntity(
 
       const entity = getFormattedDateEntityByElement(closest, offset.offset, value.length);
       const {originalText, fakeText} = closest.dataset;
-      if(originalText) {
+      if(originalText && fakeText !== undefined) {
         entity.length = originalText.length + value.length - fakeText.length; // * can have \x02 (quoting), calculating the difference
         offset.offset += originalText.length - fakeText.length;
         line[line.length - 1] = line[line.length - 1].replace(fakeText, () => originalText); // * a function: the text is the message's own, `$&` and all
@@ -317,14 +320,14 @@ export default function getRichElementValue(
   selOffset?: number,
   entities?: MessageEntity[],
   offset: {offset: number, contentEnd?: number} = {offset: 0},
-  currentEntities: {[_ in MessageEntity['_']]?: MessageEntity} = {}
+  currentEntities: {[_ in MessageEntity['_']]?: PositionedMessageEntity} = {}
 ) {
   if(node.nodeType === node.TEXT_NODE) {
-    let nodeValue = node.nodeValue;
+    let nodeValue = node.nodeValue || '';
     nodeValue = nodeValue.replace(BOM_REG_EXP, '');
 
     if(nodeValue) {
-      if(selNode === node) {
+      if(selNode === node && selOffset !== undefined) {
         line.push(nodeValue.substr(0, selOffset) + SELECTION_SEPARATOR + nodeValue.substr(selOffset));
       } else {
         line.push(nodeValue);
@@ -362,15 +365,16 @@ export default function getRichElementValue(
   } else {
     const alt = node.dataset.stickerEmoji || (node as HTMLImageElement).alt;
     const stickerEmoji = node.dataset.stickerEmoji;
+    const docId = node.dataset.docId;
 
     if(alt && entities) {
       checkElementForEntity(node, alt, entities, offset, line, currentEntities);
     }
 
-    if(stickerEmoji && entities) {
+    if(stickerEmoji && docId && entities) {
       entities.push({
         _: 'messageEntityCustomEmoji',
-        document_id: node.dataset.docId,
+        document_id: docId,
         offset: offset.offset,
         length: alt.length
       });
@@ -452,9 +456,9 @@ export default function getRichElementValue(
     line.push(' ');
     ++offset.offset;
 
-    if(wasEntitiesLength !== undefined) {
+    if(entities && wasEntitiesLength !== undefined) {
       for(let i = wasEntitiesLength, length = entities.length; i < length; ++i) {
-        ++entities[i].length;
+        entities[i].length = (entities[i].length ?? 0) + 1;
       }
     }
   }

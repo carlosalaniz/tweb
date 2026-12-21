@@ -29,7 +29,7 @@ const ALLOWED_SCRIPT_SETS: Script[][] = [
 
 const LATIN_CONFUSABLE_SCRIPTS: Script[] = ['Cyrillic', 'Greek', 'Armenian'];
 
-const scriptsCache: Map<string, Script> = new Map();
+const scriptsCache: Map<string, Script | null> = new Map();
 function getScript(char: string) {
   let script = scriptsCache.get(char);
   if(script === undefined) {

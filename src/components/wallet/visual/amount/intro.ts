@@ -43,7 +43,7 @@ function amountAt(time: number) {
 
 export class AmountIntroClock {
   private start: number;
-  private finish: {at: number, progress: number, caret: number, chip: number};
+  private finish?: {at: number, progress: number, caret: number, chip: number};
   private over: boolean;
 
   constructor(now: number) {
@@ -65,7 +65,7 @@ export class AmountIntroClock {
     this.over = true;
   }
 
-  public frame(now: number): AmountIntroFrame {
+  public frame(now: number): AmountIntroFrame | null {
     if(this.over) return null;
     const elapsed = now - this.start;
     if(this.finish) {

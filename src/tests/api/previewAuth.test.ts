@@ -271,7 +271,7 @@ describeOrSkip('preview auth', () => {
       const otherDcs = DC_IDS.filter((dcId) => dcId <= lastDcId && dcId !== homeDc);
       await Promise.all(otherDcs.map(async(dcId) => {
         try {
-          await fresh.apiManager.invokeApi('users.getUsers', {
+          await fresh!.apiManager.invokeApi('users.getUsers', {
             id: [{_: 'inputUserSelf'}]
           }, {dcId});
           console.log(`[previewAuth] authorized dc${dcId}`);
@@ -281,7 +281,7 @@ describeOrSkip('preview auth', () => {
       }));
       await AccountController.whenUpdated(2);
 
-      let timeOffset: number;
+      let timeOffset: number | undefined;
       try {
         timeOffset = await sessionStorage.get('server_time_offset' as any) as number;
       } catch{}

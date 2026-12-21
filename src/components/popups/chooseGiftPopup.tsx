@@ -30,7 +30,7 @@ export default function showChooseGiftPopup(options: {
     actions.loadNext();
 
     const isGiftSelected = (gift: MyStarGift) => {
-      if(selectedCollectionId && gift.saved.collection_id?.includes(selectedCollectionId)) {
+      if(selectedCollectionId && gift.saved?.collection_id?.includes(selectedCollectionId)) {
         return !deselected().includes(gift);
       }
       return selected().includes(gift);
@@ -68,7 +68,7 @@ export default function showChooseGiftPopup(options: {
                     scrollParent={scrollableRef}
                     selected={isGiftSelected}
                     onClick={(clickedItem) => {
-                      if(selectedCollectionId && clickedItem.saved.collection_id?.includes(selectedCollectionId)) {
+                      if(selectedCollectionId && clickedItem.saved?.collection_id?.includes(selectedCollectionId)) {
                         const idx = deselected().indexOf(clickedItem);
                         if(idx !== -1) {
                           setDeselected(deselected().filter((it, i) => i !== idx));

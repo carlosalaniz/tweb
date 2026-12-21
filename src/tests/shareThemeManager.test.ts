@@ -86,8 +86,8 @@ describe('setShareTheme', () => {
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   it('writes the full peer before the answer, tells the app, and sends the own profile as inputPeerSelf', async() => {
-    let seenByRequest: ShareTheme;
-    let resolveRequest: (value: boolean) => void;
+    let seenByRequest: ShareTheme | undefined;
+    let resolveRequest!: (value: boolean) => void;
     const {manager, apiManager, dispatchEvent, getFull} = makeProfileManager(() => {
       seenByRequest = getFull().share_theme;
       return new Promise((resolve) => resolveRequest = resolve);
@@ -131,7 +131,7 @@ describe('setShareTheme', () => {
 
   it('does not undo a theme something else wrote meanwhile', async() => {
     const later: ShareTheme = {_: 'shareThemeDefault'};
-    let fail: (error: Error) => void;
+    let fail!: (error: Error) => void;
     const {manager, getFull} = makeProfileManager(() => new Promise((_, reject) => fail = reject));
 
     const promise = manager.setShareTheme(SELF.toPeerId(false), theme);

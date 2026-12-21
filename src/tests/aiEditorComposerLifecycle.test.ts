@@ -13,7 +13,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import type {MessageEntity, RichMessage} from '@layer';
 
 const mocks = vi.hoisted(() => ({
-  click: undefined as (() => Promise<void>),
+  click: undefined as (() => Promise<void>) | undefined,
   open: vi.fn(),
   create: vi.fn(),
   getTones: vi.fn()
@@ -91,7 +91,7 @@ function setup(mode: 'legacy' | 'selection' | 'create' = 'legacy') {
       starsAmount: 0,
       getMessageSendingParams: () => ({peerId: host.chat.peerId, threadId: host.chat.threadId})
     },
-    editMsgId: undefined as number,
+    editMsgId: undefined as number | undefined,
     getMiddleware: () => () => current,
     stopDictationForHandOff: vi.fn(),
     isEphemeralComposerMode: () => false,
@@ -121,7 +121,7 @@ function setup(mode: 'legacy' | 'selection' | 'create' = 'legacy') {
     changeContent: () => {input.textContent = 'New draft'; ++revision;},
     destroy: () => current = false,
     open: async() => {
-      await mocks.click();
+      await mocks.click!();
       return (mode === 'create' ? mocks.create : mocks.open).mock.calls[0]?.[0] as
         AiEditorPopupProps & CreateWithAiPopupProps;
     }
@@ -155,7 +155,7 @@ for(const mode of ['legacy', 'selection', 'create'] as const) for(const format o
     if(format === 'plain') popup.onApply(text);
     else popup.onApplyRichMessage(richMessage);
     const target = mode === 'legacy' ? state.apply :
-      format === 'plain' ? state.editor.replaceDocumentRange : state.editor.replaceDocumentRangeWithRichMessage;
+      format === 'plain' ? state.editor!.replaceDocumentRange : state.editor!.replaceDocumentRangeWithRichMessage;
     expect(target).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
     expect(state.host.setInputValue).not.toHaveBeenCalled();
   });
@@ -167,8 +167,8 @@ for(const format of ['plain', 'rich'] as const) {
     const popup = await state.open();
     if(interruption === 'peer') state.host.chat.peerId = 43;
     else state.changeContent();
-    if(format === 'plain') await popup.onSend(text);
-    else await popup.onSendRichMessage(richMessage);
+    if(format === 'plain') await popup.onSend!(text);
+    else await popup.onSendRichMessage!(richMessage);
     expect(state.send).not.toHaveBeenCalled();
     expect(state.host.setInputValue).not.toHaveBeenCalled();
   });
@@ -178,7 +178,7 @@ for(const format of ['plain', 'rich'] as const) {
     const pending = deferredPromise<false | {messageCount: number}>();
     state.send.mockReturnValue(pending);
     const popup = await state.open();
-    const task = format === 'plain' ? popup.onSend(text) : popup.onSendRichMessage(richMessage);
+    const task = format === 'plain' ? popup.onSend!(text) : popup.onSendRichMessage!(richMessage);
     expect(state.send).toHaveBeenCalledWith(expect.objectContaining({
       sendingParams: expect.objectContaining({peerId: 42, threadId: 1})
     }));

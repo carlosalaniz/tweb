@@ -65,7 +65,7 @@ const forYouQueue = (batches: any[]) => async() => ({entries: batches.shift().ma
 describe('For you', () => {
   test('takes 100 posts first, 40 more after, and a refresh of 100 is a fresh feed in place of the old one', async() => {
     const batches = [[1, 2, 3], [4, 5], [6, 1, 7]];
-    const getForYou = vi.fn(async() => ({entries: batches.shift().map((id) => ({messages: [post(id)]})), recommendationId: 9}));
+    const getForYou = vi.fn(async() => ({entries: batches.shift()!.map((id) => ({messages: [post(id)]})), recommendationId: 9}));
     const {feed} = setup('forYou', {getForYou});
 
     await feed.loadMore();
@@ -146,7 +146,7 @@ describe('For you', () => {
 
   test('ends with a batch that brings nothing new', async() => {
     const batches = [[1, 2], [2, 1]];
-    const {feed} = setup('forYou', {getForYou: async() => ({entries: batches.shift().map((id) => ({messages: [post(id)]}))})});
+    const {feed} = setup('forYou', {getForYou: async() => ({entries: batches.shift()!.map((id) => ({messages: [post(id)]}))})});
     await feed.loadMore();
     expect(feed.isEnd()).toBe(false);
     await feed.loadMore();
@@ -303,7 +303,7 @@ describe('Added', () => {
       feed.onRead(position(2));
       await vi.advanceTimersByTimeAsync(500);
       expect(managers.appNewsManager.readAddedFeed).toHaveBeenCalledTimes(1);
-      expect(feed.readPosition().id).toBe(3);
+      expect(feed.readPosition()!.id).toBe(3);
     } finally {
       vi.useRealTimers();
     }
@@ -419,8 +419,8 @@ describe('what changes after a feed was read', () => {
     const {feed} = setup('forYou', {getForYou: async() => batches.shift()});
     await feed.loadMore();
     await feed.loadMore();
-    const card = feed.posts().find((post) => post.parts.length === 2);
-    expect(feed.recommendationOf(card.parts.find((part) => part.id === 21))).toMatchObject({id: 1, rank: 2});
+    const card = feed.posts().find((post) => post.parts.length === 2)!;
+    expect(feed.recommendationOf(card.parts.find((part) => part.id === 21)!)).toMatchObject({id: 1, rank: 2});
     expect(feed.recommendationOf(card.message)).toMatchObject({id: 2, rank: 1});
   });
 
@@ -433,7 +433,7 @@ describe('what changes after a feed was read', () => {
     await feed.loadMore();
     feed.editMessage(part(22, {message: 'edited', edit_date: 2000}));
     await feed.loadMore();
-    const album = feed.posts().find((post) => post.parts.length === 2);
+    const album = feed.posts().find((post) => post.parts.length === 2)!;
     expect(album.message.message).toBe('edited');
   });
 
@@ -458,8 +458,8 @@ describe('what changes after a feed was read', () => {
     });
     await feed.loadMore();
     const card = feed.posts()[0];
-    expect(feed.recommendationOf(card.parts.find((part) => part.id === 10))).toMatchObject({id: 1, rank: 1});
-    expect(feed.recommendationOf(card.parts.find((part) => part.id === 11))).toMatchObject({id: 2, rank: 3});
+    expect(feed.recommendationOf(card.parts.find((part) => part.id === 10)!)).toMatchObject({id: 1, rank: 1});
+    expect(feed.recommendationOf(card.parts.find((part) => part.id === 11)!)).toMatchObject({id: 2, rank: 3});
   });
 
   test('For you keeps an album out whose part is restricted in a group it is not first in, for a later batch too', async() => {
@@ -474,7 +474,7 @@ describe('what changes after a feed was read', () => {
   });
 
   test('a reading answered late, applied again once a page is in, does not take back an edit told since, of its second', async() => {
-    let page: () => void;
+    let page!: () => void;
     const pages: any[] = [{entries: [{messages: [post(3)]}]}, new Promise((resolve) => page = () => resolve({entries: [{messages: [post(2)]}]}))];
     const {feed} = setup('forYou', {getForYou: () => pages.shift()});
     await feed.loadMore();
@@ -484,7 +484,7 @@ describe('what changes after a feed was read', () => {
     page();
     await loading;
     await pause(0);
-    expect(feed.posts().find((post) => post.message.id === 3).message.message).toBe('pushed');
+    expect(feed.posts().find((post) => post.message.id === 3)!.message.message).toBe('pushed');
   });
 
   test('For you puts a group of two albums withheld back once, a later part of either joined to it', async() => {
@@ -681,7 +681,7 @@ describe('what changes after a feed was read', () => {
     await feed.loadMore();
     await feed.loadMore();
     await feed.loadMore();
-    const album = feed.posts().find((post) => post.parts.some((part) => part.id === 4));
+    const album = feed.posts().find((post) => post.parts.some((part) => part.id === 4))!;
     expect(album.key).toBe(getNewsPostKey(album.parts[0]));
   });
 
@@ -728,11 +728,11 @@ describe('what changes after a feed was read', () => {
       {messages: [post(1, {media: webpage as any})]}
     ]})});
     await feed.loadMore();
-    expect(feed.posts().map((post) => [post.message.id, post.media.media._, (post.media.media as any).photo.id])).toEqual([
+    expect(feed.posts().map((post) => [post.message.id, post.media!.media!._, (post.media!.media as any).photo.id])).toEqual([
       [2, 'messageMediaPhoto', 4],
       [1, 'messageMediaPhoto', 4]
     ]);
-    expect(feed.posts()[1].parts[0].media._).toBe('messageMediaWebPage');
+    expect(feed.posts()[1].parts[0].media!._).toBe('messageMediaWebPage');
   });
 
   test('For you shows a post it gives again edited as it is now, and an album shown with a part restricted since goes', async() => {
@@ -803,7 +803,7 @@ describe('what changes after a feed was read', () => {
     await added.loadMore();
     expect(added.isEnd()).toBe(false);
     await added.loadMore();
-    expect(getAddedFeed.mock.calls[1][0].offsetPosition.id).toBe(5);
+    expect(getAddedFeed.mock.calls[1][0].offsetPosition!.id).toBe(5);
     expect(added.posts().map((post) => post.message.id)).toEqual([4]);
 
     const batches: any[] = [
@@ -1096,7 +1096,7 @@ describe('what changes after a feed was read', () => {
   });
 
   test('a channel read anew has its posts asked about again: shown as they are now, or gone — those of a page on its way too', async() => {
-    let release: () => void;
+    let release!: () => void;
     const pages: any[] = [{messages: [post(3), post(2), post(1)]}, {messages: [post(0, {message: 'as it was'})]}];
     const {feed} = setup('added', {
       getAddedFeed: async() => {
@@ -1413,7 +1413,7 @@ describe('what changes after a feed was read', () => {
     const {feed} = setup('added', {getAddedFeed: async() => pages.shift()});
     await feed.loadMore();
     await feed.refresh();
-    expect((feed.posts()[0].media.media as any).photo.id).toBe(9);
+    expect((feed.posts()[0].media!.media as any).photo.id).toBe(9);
   });
 
   test('For you\'s item with new parts of two albums of its batch puts each with its own album', async() => {
@@ -1432,7 +1432,7 @@ describe('what changes after a feed was read', () => {
     const {feed} = setup('added', {getAddedFeed: async() => pages.shift()});
     await feed.loadMore();
     await feed.refresh();
-    expect((feed.posts()[0].media.media as any).pFlags.spoiler).toBe(true);
+    expect((feed.posts()[0].media!.media as any).pFlags.spoiler).toBe(true);
   });
 
   test('For you\'s card that several groups of a later batch add to takes the posts of all of them', async() => {
@@ -1784,7 +1784,7 @@ describe('what changes after a feed was read', () => {
   });
 
   test('Added emptied while a refresh is on its way takes its answer as its first page', async() => {
-    let resolve: (value: any) => void;
+    let resolve!: (value: any) => void;
     const pages: any[] = [
       {messages: [post(5)]},
       new Promise((r) => resolve = r),
@@ -2189,7 +2189,7 @@ describe('what changes after a feed was read', () => {
     const OTHER = (8 as ChatId).toPeerId(true);
     const pages: any[] = [{messages: [post(3)]}, {messages: [bare(2, {peerId: OTHER})]}];
     const {feed} = setup('added', {getAddedFeed: async() => pages.shift()});
-    let channels: PeerId[];
+    let channels!: PeerId[];
     createRoot(() => createEffect(() => channels = feed.channels()));
     await feed.loadMore();
     await feed.loadMore();
@@ -2314,7 +2314,7 @@ describe('what changes after a feed was read', () => {
   test('a refresh of Added takes a post restricted since out before what it brings new is prepared', async() => {
     const hidden = {restriction_reason: [{_: 'restrictionReason', platform: 'all', reason: 'porn', text: ''}] as any[]};
     const pages: any[] = [{messages: [post(5), post(3)]}, {messages: [post(6), post(5, hidden), post(3)]}];
-    let prepared = 0, shownAsPrepared: number[];
+    let prepared = 0, shownAsPrepared!: number[];
     const {feed} = setup('added', {getAddedFeed: async() => pages.shift()}, (feed) => {
       if(++prepared === 2) shownAsPrepared = feed.posts().map((post) => post.message.id);
     });
@@ -2366,7 +2366,7 @@ describe('where Added opens', () => {
     const {feed} = setup('added', {getAddedFeed: async() => pages.shift()});
     await feed.loadMore();
     expect(feed.posts().slice(0, 2).map((post) => post.message.id)).toEqual([302, 301]);
-    expect(feed.readAnchor()).toBe(feed.posts().find((post) => post.message.id === 251).key);
+    expect(feed.readAnchor()).toBe(feed.posts().find((post) => post.message.id === 251)!.key);
   });
 
   test('at the same post while it is read anew, and where the read fails; at its newest once one comes', async() => {

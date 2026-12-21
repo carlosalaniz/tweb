@@ -6,7 +6,7 @@ import {AppManager} from '@appManagers/manager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import getStarGiftChannelPeerId from '@appManagers/utils/gifts/getStarGiftChannelPeerId';
 import {nanotonToJsNumber} from '@helpers/nanoton';
-import {inputStarGiftEquals} from '@appManagers/utils/gifts/inputStarGiftEquals';
+import {getSavedStarGiftInput, inputStarGiftEquals} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import getUniqueGiftAttributes from '@appManagers/utils/gifts/getUniqueGiftAttributes';
 import getWornGiftSlug from '@appManagers/utils/gifts/getWornGiftSlug';
 import {randomLong} from '@helpers/random';
@@ -63,8 +63,8 @@ function mapPremiumOptions(premiumOptions: PremiumGiftCodeOption.premiumGiftCode
     if(option.users !== 1) continue;
     if(option.months !== 3 && option.months !== 6 && option.months !== 12) continue;
 
-    if(map.has(option.months)) {
-      const oldOption = map.get(option.months);
+    const oldOption = map.get(option.months);
+    if(oldOption) {
       if(oldOption.currency === STARS_CURRENCY) {
         oldOption.priceStars = oldOption.price;
         oldOption.price = option.amount;
@@ -86,23 +86,26 @@ function mapPremiumOptions(premiumOptions: PremiumGiftCodeOption.premiumGiftCode
     });
   }
 
-  const threePrice = bigInt(map.get(3).price as number);
-  const calcDiscount = (option: MyPremiumGiftOption, mul: number) => {
-    const optionPrice = option.price;
-    const rawPrice = threePrice.multiply(mul);
+  const three = map.get(3);
+  const six = map.get(6);
+  const twelve = map.get(12);
 
-    if(rawPrice.lt(optionPrice)) return;
-    option.discountPercent = rawPrice.subtract(optionPrice).toJSNumber() / rawPrice.toJSNumber() * 100;
+  if(three) {
+    const threePrice = bigInt(three.price as number);
+    const calcDiscount = (option: MyPremiumGiftOption | undefined, mul: number) => {
+      if(!option) return;
+      const optionPrice = option.price;
+      const rawPrice = threePrice.multiply(mul);
+
+      if(rawPrice.lt(optionPrice)) return;
+      option.discountPercent = rawPrice.subtract(optionPrice).toJSNumber() / rawPrice.toJSNumber() * 100;
+    };
+
+    calcDiscount(six, 2);
+    calcDiscount(twelve, 4);
   }
 
-  calcDiscount(map.get(6), 2);
-  calcDiscount(map.get(12), 4);
-
-  return [
-    map.get(3),
-    map.get(6),
-    map.get(12)
-  ];
+  return [three, six, twelve].filter((option): option is MyPremiumGiftOption => Boolean(option));
 }
 
 export default class AppGiftsManager extends AppManager {
@@ -160,7 +163,7 @@ export default class AppGiftsManager extends AppManager {
       return {
         type: 'stargift',
         raw: gift,
-        sticker: this.appDocsManager.saveDoc(gift.sticker)
+        sticker: this.appDocsManager.saveDoc(gift.sticker)!
       };
     } else {
       const {
@@ -169,8 +172,12 @@ export default class AppGiftsManager extends AppManager {
         pattern: attrPatern,
         original: attrOrig
       } = getUniqueGiftAttributes(gift);
-      if(attrModel) attrModel.document = this.appDocsManager.saveDoc(attrModel.document);
-      if(attrPatern) attrPatern.document = this.appDocsManager.saveDoc(attrPatern.document);
+      const modelDoc = attrModel ? this.appDocsManager.saveDoc(attrModel.document) : undefined;
+      if(attrModel && modelDoc) attrModel.document = modelDoc;
+      if(attrPatern) {
+        const patternDoc = this.appDocsManager.saveDoc(attrPatern.document);
+        if(patternDoc) attrPatern.document = patternDoc;
+      }
 
       let resellPriceStars: Long | undefined;
       let resellPriceTon: Long | undefined;
@@ -188,18 +195,18 @@ export default class AppGiftsManager extends AppManager {
       return {
         type: 'stargift',
         raw: gift,
-        sticker: this.appDocsManager.saveDoc(attrModel.document),
+        sticker: modelDoc!,
         collectibleAttributes: {
-          model: attrModel,
-          backdrop: attrBackdrop,
-          pattern: attrPatern,
+          model: attrModel!,
+          backdrop: attrBackdrop!,
+          pattern: attrPatern!,
           original: attrOrig
         },
         resellPriceStars,
         resellPriceTon,
         resellOnlyTon: gift.pFlags.resale_ton_only,
-        ownerId: getPeerId(gift.owner_id),
-        input: {_:'inputSavedStarGiftSlug', slug: gift.slug},
+        ownerId: gift.owner_id ? getPeerId(gift.owner_id) : undefined,
+        input: {_: 'inputSavedStarGiftSlug', slug: gift.slug},
         isWearing: gift.slug === getWornGiftSlug(this.appUsersManager.getSelf()?.emoji_status)
       };
     }
@@ -233,7 +240,7 @@ export default class AppGiftsManager extends AppManager {
       // layer 229 lets a resale carry its own message; otherwise the gift's original one stands
       message: action._ === 'messageActionStarGift' ?
         action.message :
-        (action.message || baseWrap.collectibleAttributes.original?.message),
+        (action.message || baseWrap.collectibleAttributes?.original?.message),
       msg_id: action._ === 'messageActionStarGift' && action.pFlags.prepaid_upgrade ? action.gift_msg_id : message.id,
       convert_stars: gift._ === 'starGift' ? gift.convert_stars : undefined,
       upgrade_stars: gift._ === 'starGift' ? gift.upgrade_stars : undefined,
@@ -258,15 +265,19 @@ export default class AppGiftsManager extends AppManager {
       saved,
       input: isChannelGift ? (action.saved_id !== undefined ?
         this.makeChatGiftInput(this.appPeersManager.getInputPeerById(channelPeerId), action.saved_id) :
-        undefined) : {
+        undefined) : (saved.msg_id !== undefined ? {
         _: 'inputSavedStarGiftUser',
         msg_id: saved.msg_id
-      }
+      } : undefined)
     };
   }
 
-  private makeSavedGiftInput(isUser: boolean, inputPeer: InputPeer, saved: SavedStarGift.savedStarGift): InputSavedStarGift {
-    return isUser ? {_: 'inputSavedStarGiftUser', msg_id: saved.msg_id} : this.makeChatGiftInput(inputPeer, saved.saved_id);
+  private makeSavedGiftInput(isUser: boolean, inputPeer: InputPeer, saved: SavedStarGift.savedStarGift): InputSavedStarGift | undefined {
+    if(isUser) {
+      return saved.msg_id !== undefined ? {_: 'inputSavedStarGiftUser', msg_id: saved.msg_id} : undefined;
+    }
+
+    return saved.saved_id !== undefined ? this.makeChatGiftInput(inputPeer, saved.saved_id) : undefined;
   }
 
   private makeChatGiftInput(peer: InputPeer, savedId: string | number): InputSavedStarGift.inputSavedStarGiftChat {
@@ -443,7 +454,7 @@ export default class AppGiftsManager extends AppManager {
     });
 
     if(res._ === 'payments.starGiftsNotModified') {
-      return this.cachedStarGiftOptions;
+      return this.cachedStarGiftOptions ?? [];
     }
 
     this.cachedStarGiftOptionsHash = res.hash;
@@ -487,7 +498,7 @@ export default class AppGiftsManager extends AppManager {
     if(gift._ !== 'inputSavedStarGiftUser') return;
     const mid = this.appMessagesIdsManager.generateMessageId(gift.msg_id);
     const message = this.appMessagesManager.getMessageById(mid) as Message.messageService;
-    if(message?._ !== 'messageService' || message.action._ !== 'messageActionStarGift') return;
+    if(message?._ !== 'messageService' || message.action._ !== 'messageActionStarGift' || !message.peerId || !message.mid) return;
 
     const storage = this.appMessagesManager.getHistoryMessagesStorage(message.peerId);
     this.appMessagesManager.modifyMessage(message, (message) => {
@@ -515,7 +526,7 @@ export default class AppGiftsManager extends AppManager {
     for(const attribute of attrs) {
       switch(attribute._) {
         case 'starGiftAttributeModel': {
-          attribute.document = this.appDocsManager.saveDoc(attribute.document);
+          attribute.document = this.appDocsManager.saveDoc(attribute.document) || attribute.document;
           models.push(attribute);
           break;
         }
@@ -526,7 +537,7 @@ export default class AppGiftsManager extends AppManager {
         }
 
         case 'starGiftAttributePattern': {
-          attribute.document = this.appDocsManager.saveDoc(attribute.document);
+          attribute.document = this.appDocsManager.saveDoc(attribute.document) || attribute.document;
           patterns.push(attribute);
           break;
         }
@@ -578,7 +589,7 @@ export default class AppGiftsManager extends AppManager {
   }
 
   /** A collectible among the gifts of `peerId` as the server has it now, addressed as their list addresses it (pins go by that); nothing when not among them or not answered. */
-  public async getSavedGiftBySlug(slug: string, peerId: PeerId): Promise<Pick<MyStarGift, 'saved' | 'input'>> {
+  public async getSavedGiftBySlug(slug: string, peerId: PeerId): Promise<Pick<MyStarGift, 'saved' | 'input'> | undefined> {
     const [saved, pinnedGifts] = await Promise.all([
       this.apiManager.invokeApiSingleProcess({
         method: 'payments.getSavedStarGift',
@@ -600,11 +611,15 @@ export default class AppGiftsManager extends AppManager {
     }
 
     const profilePeer = saved.gift._ === 'starGiftUnique' ? saved.gift.owner_id ?? saved.gift.host_id : undefined;
-    if((profilePeer && getPeerId(profilePeer) !== peerId) || (isUser ? saved.msg_id : saved.saved_id) === undefined) {
+    if(profilePeer && getPeerId(profilePeer) !== peerId) {
       return;
     }
 
     const input = this.makeSavedGiftInput(isUser, this.appPeersManager.getInputPeerById(peerId), saved);
+    if(!input) {
+      return;
+    }
+
     if(!pinnedGifts) {
       return {saved: undefined, input};
     }
@@ -621,7 +636,12 @@ export default class AppGiftsManager extends AppManager {
       // the whole pinned list read off the first page, as tdesktop does: a filter's or collection's page has only some of them
       const pinnedGifts = (await this.getPinnedGifts(peerId)).filter((it) => it.saved?.pFlags.pinned_to_top);
       const idx = pinnedGifts.findIndex((it) => inputStarGiftEquals(it, gift));
-      const inputs = pinnedGifts.map((it) => it.input);
+      const maybeInputs = pinnedGifts.map(getSavedStarGiftInput);
+      if(maybeInputs.some((it) => !it)) {
+        return;
+      }
+
+      const inputs = maybeInputs as InputSavedStarGift[];
       if((idx !== -1) !== pinned) {
         if(pinned) {
           inputs.push(gift);
@@ -678,14 +698,17 @@ export default class AppGiftsManager extends AppManager {
       sort_by_price: params.sort === 'price',
       attributes: params.filters,
       attributes_hash: params.attributesHash,
-      offset: params.offset,
+      offset: params.offset ?? '',
       limit: 51
     })
 
     this.appPeersManager.saveApiPeers(res);
 
     const wrappedGifts: MyStarGift[] = res.gifts.map((it) => this.wrapGift(it));
-    const ownedGifts = wrappedGifts.filter((it) => getPeerId((it.raw as StarGift.starGiftUnique).owner_id) === this.rootScope.myId);
+    const ownedGifts = wrappedGifts.filter((it): it is MyStarGift & {input: InputSavedStarGift} => {
+      const ownerId = (it.raw as StarGift.starGiftUnique).owner_id;
+      return Boolean(ownerId && getPeerId(ownerId) === this.rootScope.myId && it.input);
+    });
     if(ownedGifts.length > 0) {
       const savedGifts = await this.apiManager.invokeApiSingle('payments.getSavedStarGift', {
         stargift: ownedGifts.map((it) => it.input)
@@ -731,13 +754,15 @@ export default class AppGiftsManager extends AppManager {
           // need price in stars. we cant refetch the gift directly so estimate it based on rates
 
           const appConfig = await this.apiManager.getAppConfig();
-          const usd = nanotonToJsNumber(price.amount) * appConfig.ton_usd_rate;
-          const stars = usd / (appConfig.stars_usd_sell_rate_x1000 / 100) * 1000;
-          prices.push({
-            _: 'starsAmount',
-            amount: Math.round(stars),
-            nanos: 0
-          });
+          if(appConfig.ton_usd_rate && appConfig.stars_usd_sell_rate_x1000) {
+            const usd = nanotonToJsNumber(price.amount) * appConfig.ton_usd_rate;
+            const stars = usd / (appConfig.stars_usd_sell_rate_x1000 / 100) * 1000;
+            prices.push({
+              _: 'starsAmount',
+              amount: Math.round(stars),
+              nanos: 0
+            });
+          }
         }
 
         this.rootScope.dispatchEvent('star_gift_update', {input: gift, resalePrice: prices});
@@ -799,14 +824,14 @@ export default class AppGiftsManager extends AppManager {
       title,
       peer: this.appPeersManager.getInputPeerById(peerId),
       stargift: []
-    });
+    }).finally(() => this.renewReadKey(peerId, 'collectionsOrder'));
   }
 
   public deleteCollection(peerId: PeerId, collectionId: number) {
     return this.apiManager.invokeApi('payments.deleteStarGiftCollection', {
       collection_id: collectionId,
       peer: this.appPeersManager.getInputPeerById(peerId)
-    });
+    }).finally(() => this.renewReadKey(peerId, 'collectionsOrder'));
   }
 
   // `order` must contain every collection ID in display order.

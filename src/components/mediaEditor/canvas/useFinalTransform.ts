@@ -16,7 +16,7 @@ export type FinalTransform = {
 };
 
 export default function useFinalTransform() {
-  const {editorState, mediaState} = useMediaEditorContext();
+  const {editorState, mediaState} = useMediaEditorContext()!;
 
   const cropOffset = useCropOffset();
 
@@ -72,16 +72,18 @@ export default function useFinalTransform() {
   });
 
   const cropTrnsl = createMemo(() => {
-    if(!editorState.canvasSize || !additionalImageScales()) return;
-    const {fromCroppedScale} = additionalImageScales();
+    const scales = additionalImageScales();
+    if(!editorState.canvasSize || !scales) return;
+    const {fromCroppedScale} = scales;
 
     return mediaState.translation.map((x) => x * fromCroppedScale - x) as NumberPair;
   });
 
   const cropTranslation = createMemo(() => {
-    if(!editorState.canvasSize || !additionalImageScales()) return;
+    const scales = additionalImageScales();
+    if(!editorState.canvasSize || !scales) return;
     const [, h] = editorState.canvasSize;
-    const {fromCroppedScale} = additionalImageScales();
+    const {fromCroppedScale} = scales;
 
     return lerpArray(
       mediaState.translation.map((x) => x * fromCroppedScale - x),
@@ -94,10 +96,12 @@ export default function useFinalTransform() {
   let prevTranslation: NumberPair;
 
   function updatePrevValues() {
-    if(!additionalImageScales() || !cropTrnsl()) return;
-    const {toCropScale, fromCroppedScale, snappedImageScale} = additionalImageScales();
+    const scales = additionalImageScales();
+    const trnsl = cropTrnsl();
+    if(!scales || !trnsl) return;
+    const {toCropScale, fromCroppedScale, snappedImageScale} = scales;
     prevScale = toCropScale * snappedImageScale * fromCroppedScale;
-    prevTranslation = cropTrnsl();
+    prevTranslation = trnsl;
   }
 
   createEffect(
@@ -113,11 +117,13 @@ export default function useFinalTransform() {
 
   createEffect(
     on(() => editorState.canvasSize, () => {
-      if(!editorState.canvasSize || !additionalImageScales()) return;
       const prevSize = editorState.canvasSize;
-      const {toCropScale, fromCroppedScale, snappedImageScale} = additionalImageScales();
+      const scales = additionalImageScales();
+      const trnsl = cropTrnsl();
+      if(!prevSize || !scales || !trnsl) return;
+      const {toCropScale, fromCroppedScale, snappedImageScale} = scales;
       prevScale = toCropScale * snappedImageScale * fromCroppedScale;
-      prevTranslation = cropTrnsl();
+      prevTranslation = trnsl;
 
       onCleanup(() => {
         batch(() => {
@@ -131,19 +137,23 @@ export default function useFinalTransform() {
 
   createEffect(
     on(prevCanvasSize, () => {
-      if(!prevCanvasSize || !prevAdditionalScale()) return;
+      const prevSize = prevCanvasSize();
+      const prevScaleValue = prevAdditionalScale();
+      if(!prevSize || !prevScaleValue) return;
       const currentSize = editorState.canvasSize;
-      const {toCropScale, fromCroppedScale, snappedImageScale} = additionalImageScales();
+      const scales = additionalImageScales();
+      if(!currentSize || !scales) return;
+      const {toCropScale, fromCroppedScale, snappedImageScale} = scales;
       const currentAdditionalScale = toCropScale * snappedImageScale * fromCroppedScale;
 
       const scaleToChange = getSnappedViewportsScale(
         mediaState.currentImageRatio,
         currentSize[0],
         currentSize[1],
-        prevCanvasSize()[0],
-        prevCanvasSize()[1]
+        prevSize[0],
+        prevSize[1]
       );
-      const counterScale = prevAdditionalScale() / currentAdditionalScale;
+      const counterScale = prevScaleValue / currentAdditionalScale;
 
       const totalScale = scaleToChange * counterScale;
 
@@ -156,9 +166,11 @@ export default function useFinalTransform() {
 
   createEffect(() => {
     const payload = editorState.renderingPayload;
-    if(!payload) return;
+    const scales = additionalImageScales();
+    const translation = cropTranslation();
+    if(!payload || !scales || !translation) return;
 
-    let {fromCroppedScale, toCropScale, snappedImageScale} = additionalImageScales();
+    let {fromCroppedScale, toCropScale, snappedImageScale} = scales;
 
     toCropScale *= lerp(fromCroppedScale, 1, editorState.cropTabAnimationProgress);
 
@@ -166,7 +178,7 @@ export default function useFinalTransform() {
       t.flip = mediaState.flip,
       t.rotation = mediaState.rotation,
       t.scale = mediaState.scale * editorState.pixelRatio * snappedImageScale * toCropScale;
-      t.translation = [cropTranslation()[0] + mediaState.translation[0], cropTranslation()[1] + mediaState.translation[1]].map(
+      t.translation = [translation[0] + mediaState.translation[0], translation[1] + mediaState.translation[1]].map(
         (v) => v * editorState.pixelRatio
       ) as NumberPair
     }));

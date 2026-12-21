@@ -133,8 +133,8 @@ export namespace ReferenceContext {
 
   export type referenceContextStarsTransaction = {
     type: 'starsTransaction',
-    peerId: PeerId,
-    mid: number,
+    peerId?: PeerId,
+    mid?: number,
     ownerPeerId: PeerId,
     transactionId: string,
     refund?: boolean,
@@ -198,7 +198,7 @@ export type ReferenceContexts = Set<ReferenceContext>;
 export class ReferencesStorage extends AppManager {
   private contexts: Map<ReferenceBytes, ReferenceContexts> = new Map();
   private links: {[hex: string]: ReferenceBytes} = {};
-  private refreshEmojiesSoundsPromise: Promise<any>;
+  private refreshEmojiesSoundsPromise: Promise<any> | undefined;
 
   constructor() {
     super();
@@ -206,7 +206,7 @@ export class ReferencesStorage extends AppManager {
     this.logIgnoreDebugReset = true;
   }
 
-  public saveContext(reference: ReferenceBytes, context: ReferenceContext, contexts?: ReferenceContexts) {
+  public saveContext(reference: ReferenceBytes, context?: ReferenceContext, contexts?: ReferenceContexts) {
     [contexts, reference] = this.getContexts(reference);
     // nothing to refresh by: kept, it would hold the reference after its last real context is gone; the bytes still lead to the array the contexts keep, as they may have just been renewed in it
     if(!context && !contexts) {
@@ -236,7 +236,7 @@ export class ReferencesStorage extends AppManager {
     return this.links[bytesToHex(reference)];
   }
 
-  public getContexts(reference: ReferenceBytes): [ReferenceContexts, ReferenceBytes] {
+  public getContexts(reference: ReferenceBytes): [ReferenceContexts | undefined, ReferenceBytes] {
     const contexts = this.contexts.get(reference) || (
       reference = this.getReferenceByLink(reference) || reference,
       this.contexts.get(reference)
@@ -244,9 +244,14 @@ export class ReferencesStorage extends AppManager {
     return [contexts, reference];
   }
 
-  public getContext(reference: ReferenceBytes): [ReferenceContext, ReferenceBytes] {
+  public getContext(reference: ReferenceBytes): [ReferenceContext, ReferenceBytes] | undefined {
     const contexts = this.getContexts(reference);
-    return contexts[0] ? [contexts[0].values().next().value, contexts[1]] : undefined;
+    if(contexts[0]) {
+      const first = contexts[0].values().next().value;
+      if(first !== undefined) {
+        return [first, contexts[1]];
+      }
+    }
   }
 
   public deleteContext(reference: ReferenceBytes, context: ReferenceContext, contexts?: ReferenceContexts) {

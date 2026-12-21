@@ -56,7 +56,10 @@ export default function AddChatToCommunity() {
     getMoreCustom: async(query, middleware) => {
       const [chats, bots] = await candidatesPromise;
       if(!middleware()) {
-        return;
+        return {
+          result: [],
+          isEnd: true
+        };
       }
 
       const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -88,7 +91,7 @@ export default function AddChatToCommunity() {
   });
   selector.section.container.classList.add(styles.listSection);
 
-  let actionsSection: HTMLDivElement;
+  let actionsSection!: HTMLDivElement;
   onMount(() => {
     selector.scrollable.prepend(actionsSection);
     selector.checkForTriggers();

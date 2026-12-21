@@ -601,7 +601,7 @@ describe('Tiptap chat input editor: Core', () => {
     const {editor} = mountEditor();
     const tiptap = (editor as TiptapEditorInternals).editor;
     expect(editor.setDocument(tableDocument([['A', 'B']], false))).toBe(true);
-    expect(tiptap.state.doc.lastChild.type.name).toBe('paragraph');
+    expect(tiptap.state.doc.lastChild!.type.name).toBe('paragraph');
 
     editor.focusAtEnd(false);
     expect(tiptap.state.selection.$from.parent.textContent).toBe('B');
@@ -619,7 +619,7 @@ describe('Tiptap chat input editor: Core', () => {
     editor.focusAtEnd(false, true);
     const writer = new DictationWriter(editor);
     expect(writer.update(editor, 'hello', '')).toBe(true);
-    expect(tiptap.state.doc.firstChild.textContent).toBe('AB');
+    expect(tiptap.state.doc.firstChild!.textContent).toBe('AB');
     expect(tiptap.state.doc.child(1).textContent.trim()).toBe('hello');
 
     const {editor: other} = mountEditor();
@@ -627,7 +627,7 @@ describe('Tiptap chat input editor: Core', () => {
     expect(other.setDocument(tableDocument([['A', 'B']], false))).toBe(true);
     const otherWriter = new DictationWriter(other);
     expect(otherWriter.update(other, 'there', '')).toBe(true);
-    expect(otherTiptap.state.doc.firstChild.textContent).toBe('AB');
+    expect(otherTiptap.state.doc.firstChild!.textContent).toBe('AB');
     expect(otherTiptap.state.doc.child(1).textContent.trim()).toBe('there');
   });
 });
@@ -904,11 +904,11 @@ describe('Tiptap chat input editor: replacing a range with lines that join the t
     expect(editor.replaceDocumentRange(from, to, '\nTwo', [], {joinLines: true})).toBe(true);
     const blocks = editor.getDocument().content;
     expect(blocks).toHaveLength(1);
-    expect(blocks[0].type).toBe('codeBlock');
-    expect(tiptap.state.doc.firstChild.textContent).toBe('one\nTwoEND');
+    expect(blocks![0].type).toBe('codeBlock');
+    expect(tiptap.state.doc.firstChild!.textContent).toBe('one\nTwoEND');
     expect(editor.captureSelection().from).toBe(from + '\nTwo'.length);
     editor.undo();
-    expect(tiptap.state.doc.firstChild.textContent).toBe('oneEND');
+    expect(tiptap.state.doc.firstChild!.textContent).toBe('oneEND');
   });
 
   test('in a field of inline content only a line break stays in the field, as a hard break', () => {
@@ -922,10 +922,10 @@ describe('Tiptap chat input editor: replacing a range with lines that join the t
         {type: 'blockquoteCaption', content: [{type: 'text', text: 'AB'}]}
       ]
     }]});
-    const quote = () => tiptap.state.doc.firstChild;
-    const caption = quote().lastChild;
+    const quote = () => tiptap.state.doc.firstChild!;
+    const caption = quote().lastChild!;
     expect(caption.type.name).toBe('blockquoteCaption');
-    const at = 1 + quote().firstChild.nodeSize + 1 + 1;
+    const at = 1 + quote().firstChild!.nodeSize + 1 + 1;
     tiptap.commands.setTextSelection(at);
     expect(tiptap.state.selection.$from.parent.type.name).toBe('blockquoteCaption');
     const blocksBefore = tiptap.state.doc.childCount;
@@ -933,8 +933,8 @@ describe('Tiptap chat input editor: replacing a range with lines that join the t
     expect(editor.replaceDocumentRange(from, to, ' one\nTwo ', [], {joinLines: true})).toBe(true);
     expect(tiptap.state.doc.childCount).toBe(blocksBefore);
     expect(quote().childCount).toBe(2);
-    expect(quote().firstChild.textContent).toBe('Body');
-    expect(quote().lastChild.type.name).toBe('blockquoteCaption');
-    expect(quote().lastChild.textBetween(0, quote().lastChild.content.size, '', '|')).toBe('A one|Two B');
+    expect(quote().firstChild!.textContent).toBe('Body');
+    expect(quote().lastChild!.type.name).toBe('blockquoteCaption');
+    expect(quote().lastChild!.textBetween(0, quote().lastChild!.content.size, '', '|')).toBe('A one|Two B');
   });
 });

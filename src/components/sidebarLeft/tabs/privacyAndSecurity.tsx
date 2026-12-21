@@ -53,35 +53,41 @@ const PrivacyAndSecurity: Component = () => {
   const [privacyCaption, setPrivacyCaption] = createSignal<LangPackKey>();
   const [newChatsHidden, setNewChatsHidden] = createSignal(false);
   const [sensitiveHidden, setSensitiveHidden] = createSignal(true);
-  const topPeersSignal = createSignal<boolean>();
+  const topPeersSignal = createSignal(false);
+  const [topPeersLoaded, setTopPeersLoaded] = createSignal(false);
+  const setTopPeers = (enabled: boolean | undefined) => {
+    setTopPeersLoaded(enabled !== undefined);
+    topPeersSignal[1](enabled ?? false);
+  };
   const accountTTLSignal = createSignal(0);
 
   const saveTopPeers = createOptimisticSave((enabled: boolean) => {
     return tab.managers.appUsersManager.toggleTopPeers(enabled);
   }, (enabled) => {
-    topPeersSignal[1](enabled);
+    setTopPeers(enabled);
     toastNew({langPackKey: 'Error.AnError'});
   }, () => tab.managers.appUsersManager.isTopPeersEnabled());
   const onTopPeersChange = (enabled: boolean) => saveTopPeers(enabled, !enabled);
 
   const onClearClick = () => {
+    const checkboxes: NonNullable<PopupConfirmationOptions['checkboxes']> = [{
+      text: 'PrivacyClearShipping',
+      checked: true
+    }, {
+      text: 'PrivacyClearPayment',
+      checked: true
+    }];
     const options: PopupConfirmationOptions = {
       titleLangKey: 'PrivacyPaymentsClearAlertTitle',
       descriptionLangKey: 'PrivacyPaymentsClearAlertText',
       button: {
         langKey: 'Clear'
       },
-      checkboxes: [{
-        text: 'PrivacyClearShipping',
-        checked: true
-      }, {
-        text: 'PrivacyClearPayment',
-        checked: true
-      }]
+      checkboxes
     };
 
     confirmationPopup(options).then(() => {
-      const [info, payment] = options.checkboxes.map((c) => c.checkboxField.checked);
+      const [info, payment] = checkboxes.map((c) => !!c.checkboxField?.checked);
       const toggle = toggleDisability([clearButton], true);
       tab.managers.appPaymentsManager.clearSavedInfo(info, payment).then(() => {
         if(!info && !payment) {
@@ -126,7 +132,7 @@ const PrivacyAndSecurity: Component = () => {
         let passwordState: AccountPassword;
         // Refresh the password state when opening the flow. Another device may have changed the password or its recovery email since Privacy opened.
         const refreshPasswordState = async() => {
-          const state = await tab.managers.passwordManager.getState().catch((err: ApiError): AccountPassword => {
+          const state = await tab.managers.passwordManager.getState().catch((err: ApiError): AccountPassword | undefined => {
             return err?.type === 'MIDDLEWARE' ? undefined : passwordState;
           });
           if(state) applyPasswordState(state);
@@ -445,7 +451,7 @@ const PrivacyAndSecurity: Component = () => {
             <For each={rows}>{(row) => (
               <Row clickable={row.clickable}>
                 <Row.Title>{row.title}</Row.Title>
-                <Row.Subtitle>{rowsByKeys[row.key][0]()}</Row.Subtitle>
+                <Row.Subtitle>{rowsByKeys[row.key]?.[0]()}</Row.Subtitle>
               </Row>
             )}</For>
           ),
@@ -467,7 +473,7 @@ const PrivacyAndSecurity: Component = () => {
           const getLangKeyForMessagesPrivacy = (globalPrivacy: GlobalPrivacySettings.globalPrivacySettings): LangPackKey => {
             if(!rootScope.premium) return map[PrivacyType.Everybody];
 
-            if(+globalPrivacy.noncontact_peers_paid_stars) return 'PrivacySettingsController.Paid';
+            if(+(globalPrivacy.noncontact_peers_paid_stars ?? 0)) return 'PrivacySettingsController.Paid';
 
             if(globalPrivacy.pFlags.new_noncontact_peers_require_premium) return 'Privacy.ContactsAndPremium';
 
@@ -618,7 +624,7 @@ const PrivacyAndSecurity: Component = () => {
         }
       }
 
-      promises.push(tab.managers.appUsersManager.isTopPeersEnabled().then(topPeersSignal[1], noop));
+      promises.push(tab.managers.appUsersManager.isTopPeersEnabled().then(setTopPeers, noop));
       tab.managers.appAccountManager.getAccountTTL().then(accountTTLSignal[1], noop);
 
       await Promise.all(promises);
@@ -675,7 +681,7 @@ const PrivacyAndSecurity: Component = () => {
             <CheckboxFieldTsx
               signal={topPeersSignal}
               toggle
-              disabled={topPeersSignal[0]() === undefined}
+              disabled={!topPeersLoaded()}
               onChange={onTopPeersChange}
             />
           </Row.CheckboxFieldToggle>

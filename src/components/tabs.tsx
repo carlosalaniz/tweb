@@ -228,7 +228,7 @@ Tabs.Simple = (props: {
   const tabId = (index: number) => `${idBase}-tab-${index}`;
   const panelId = (index: number) => `${idBase}-panel-${index}`;
 
-  let tabs: HTMLDivElement, content: HTMLDivElement;
+  let tabs!: HTMLDivElement, content!: HTMLDivElement;
 
   const menuElement = (
     <Tabs.Menu ref={tabs} class={`${className}-tabs`}>

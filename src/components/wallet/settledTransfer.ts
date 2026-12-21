@@ -38,7 +38,7 @@ export function findSettledTransfer(transactions: WalletTransaction[], pending: 
 
   const address = canonicalTonAddress(pending.address);
   const since = Math.floor(pending.date / 1000) - SETTLED_CLOCK_SKEW;
-  let found: WalletTransaction;
+  let found: WalletTransaction | undefined;
   for(const transaction of transactions) {
     if(transaction.date < since) break;
     const peer = transaction.peer;
@@ -50,7 +50,7 @@ export function findSettledTransfer(transactions: WalletTransaction[], pending: 
       canonicalTonAddress(peer.address) !== address
     ) continue;
 
-    const same = pending.nft ? transaction.nft.address === pending.nft.address : isSettledAmount(transaction, pending);
+    const same = pending.nft ? transaction.nft?.address === pending.nft.address : isSettledAmount(transaction, pending);
     if(!same) continue;
     if(found) return;
     found = transaction;

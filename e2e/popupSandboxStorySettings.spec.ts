@@ -81,7 +81,7 @@ test('fits a narrow viewport with an accessible footer', async({page}) => {
   const popup = page.locator('.popup.active');
   const button = popup.getByRole('button', {name: 'SAVE SETTINGS'});
   await expect(button).toBeInViewport();
-  const box = await popup.locator('.popup-container').boundingBox();
+  const box = (await popup.locator('.popup-container').boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(375);
 });
@@ -89,8 +89,8 @@ test('fits a narrow viewport with an accessible footer', async({page}) => {
 test('shares the leading selection and media layout with the square selector', async({page}) => {
   const measure = (rows: Locator) => rows.evaluateAll((elements) => elements.map((row) => {
     const bounds = row.getBoundingClientRect();
-    const media = row.querySelector('.row-media').getBoundingClientRect();
-    const title = row.querySelector('.row-title').getBoundingClientRect();
+    const media = row.querySelector('.row-media')!.getBoundingClientRect();
+    const title = row.querySelector('.row-title')!.getBoundingClientRect();
     return {
       mediaOffset: media.left - bounds.left,
       titleOffset: title.left - bounds.left

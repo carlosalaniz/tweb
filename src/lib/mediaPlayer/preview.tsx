@@ -18,13 +18,13 @@ export type Storyboard = {
 };
 
 export type PreviewProps = {
-  storyboard: Accessor<Storyboard>,
+  storyboard: Accessor<Storyboard | undefined>,
   visible: Accessor<boolean>,
   time: Accessor<number>
 };
 
 function Preview(props: PreviewProps) {
-  createEffect<StoryboardFrame>((prevFrame) => {
+  createEffect<StoryboardFrame | undefined>((prevFrame) => {
     const storyboard = props.storyboard();
     if(!props.visible() || !storyboard) {
       return;
@@ -39,6 +39,9 @@ function Preview(props: PreviewProps) {
 
     const {width, height} = canvasRef;
     const context = canvasRef.getContext('2d');
+    if(!context) {
+      return prevFrame;
+    }
     context.clearRect(0, 0, width, height);
     context.drawImage(
       storyboard.image,
@@ -55,16 +58,21 @@ function Preview(props: PreviewProps) {
     return frame;
   });
 
-  let canvasRef: HTMLCanvasElement;
+  const style = () => {
+    const storyboard = props.storyboard();
+    return storyboard && {
+      width: `${storyboard.frameWidth * 1.5}px`,
+      height: `${storyboard.frameHeight * 1.5}px`
+    };
+  };
+
+  let canvasRef!: HTMLCanvasElement;
   return (
     <canvas
       ref={canvasRef}
       width={props.storyboard()?.frameWidth}
       height={props.storyboard()?.frameHeight}
-      style={props.storyboard() && {
-        width: `${props.storyboard().frameWidth * 1.5}px`,
-        height: `${props.storyboard().frameHeight * 1.5}px`
-      }}
+      style={style()}
     />
   );
 }

@@ -18,7 +18,7 @@ describe('a chat the server marked as spam', () => {
       appMessagesManager: {getDialogOnly: (_peerId: PeerId) => _peerId === peerId ? dialog : undefined, reloadConversation, scheduleHandleNewDialogs}
     });
     (manager as any).apiManager.invokeApi = invokeApi;
-    const pushSettings = (settings: PeerSettings) => updateListeners.updatePeerSettings({_: 'updatePeerSettings', peer, settings});
+    const pushSettings = (settings: PeerSettings) => updateListeners.updatePeerSettings!({_: 'updatePeerSettings', peer, settings});
 
     return {manager: manager as any, dialog, invokeApi, reloadConversation, scheduleHandleNewDialogs, dispatchEvent, pushSettings};
   }

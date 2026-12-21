@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => {
     createSelectorForTab: vi.fn(),
     getPeerTitle: vi.fn(),
     guard: vi.fn(),
-    myId: undefined as PeerId,
+    myId: undefined as unknown as PeerId,
     openRights: vi.fn(),
     participantSelectorOptions: undefined as any,
     popupOptions: undefined as any,
@@ -255,7 +255,7 @@ describe('community administrators shared tab', () => {
   }
 
   let container: HTMLDivElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
   let getParticipantCandidates: ReturnType<typeof vi.fn>;
   let getParticipants: ReturnType<typeof vi.fn>;
   let hasRights: ReturnType<typeof vi.fn>;
@@ -389,7 +389,7 @@ describe('community administrators shared tab', () => {
   });
 
   it('does not finish initialization after the Solid root is disposed', async() => {
-    let resolveRights: (value: boolean) => void;
+    let resolveRights!: (value: boolean) => void;
     hasRights.mockReturnValue(new Promise<boolean>((resolve) => {
       resolveRights = resolve;
     }));
@@ -414,7 +414,7 @@ describe('community admin rights shared tab', () => {
   });
 
   let container: HTMLElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
   let editAdmin: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -545,7 +545,7 @@ describe('community admin rights shared tab', () => {
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
 
     const saveButton = (mocks.tab.header as HTMLElement)
-    .querySelector<HTMLElement>('.appear-zoom');
+    .querySelector<HTMLElement>('.appear-zoom')!;
     expect(saveButton.classList).not.toContain('appear-zoom--active');
 
     const rights = scrollable.querySelectorAll<HTMLInputElement>(
@@ -603,7 +603,7 @@ describe('community admin rights shared tab', () => {
 
     const scrollable = mocks.tab.scrollable as HTMLElement;
     const saveButton = (mocks.tab.header as HTMLElement)
-    .querySelector<HTMLElement>('.appear-zoom');
+    .querySelector<HTMLElement>('.appear-zoom')!;
     expect(saveButton.classList).toContain('appear-zoom--active');
     expect(scrollable.querySelectorAll('input[type="checkbox"]'))
     .toHaveLength(4);
@@ -627,7 +627,7 @@ describe('community admin rights shared tab', () => {
     await waitForStateUpdate();
 
     const saveButton = (mocks.tab.header as HTMLElement)
-    .querySelector<HTMLElement>('.appear-zoom');
+    .querySelector<HTMLElement>('.appear-zoom')!;
     saveButton.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));
 
     await vi.waitFor(() => {
@@ -696,7 +696,7 @@ describe('shared RemovedUsers tab', () => {
   }
 
   let container: HTMLDivElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
   let getParticipant: ReturnType<typeof vi.fn>;
   let getParticipantCandidates: ReturnType<typeof vi.fn>;
   let getParticipantJoinedChats: ReturnType<typeof vi.fn>;
@@ -864,7 +864,7 @@ describe('shared RemovedUsers tab', () => {
 
     (mocks.tab.content as HTMLElement).querySelector<HTMLButtonElement>(
       '.btn-corner'
-    ).click();
+    )!.click();
     expect(mocks.popupOptions.peerType).toEqual(['custom']);
     expect(mocks.popupOptions.multiSelect).toBeUndefined();
     await expect(mocks.popupOptions.getMoreCustom(
@@ -910,7 +910,7 @@ describe('shared RemovedUsers tab', () => {
     await renderTab();
     (mocks.tab.content as HTMLElement).querySelector<HTMLButtonElement>(
       '.btn-corner'
-    ).click();
+    )!.click();
 
     await mocks.popupOptions.onSelect([{peerId: participantId}]);
 
@@ -963,7 +963,7 @@ describe('shared RemovedUsers tab', () => {
   });
 
   it('does not finish initialization after the Solid root is disposed', async() => {
-    let resolveRights: (value: boolean) => void;
+    let resolveRights!: (value: boolean) => void;
     mocks.tab.managers.appCommunitiesManager.hasRights.mockReturnValue(
       new Promise<boolean>((resolve) => {
         resolveRights = resolve;

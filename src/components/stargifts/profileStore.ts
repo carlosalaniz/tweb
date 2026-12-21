@@ -94,8 +94,9 @@ export function createProfileGiftsStore(props: {
   const saveCollectionsOrder = createOptimisticSave((ids: number[]) => {
     return managers.appGiftsManager.reorderCollections(props.peerId, ids);
   }, (ids) => {
-    if(ids) {
-      setStore('collections', putInOrder(unwrap(store.collections), ids, getCollectionId));
+    const collections = store.collections;
+    if(ids && collections) {
+      setStore('collections', putInOrder(unwrap(collections), ids, getCollectionId));
     }
 
     props.onSaveFailed?.();
@@ -150,7 +151,7 @@ export function createProfileGiftsStore(props: {
     });
 
     if(id !== nextReqId) return;
-    currentOffset = res.next;
+    currentOffset = res.next ?? '';
     batch(() => {
       if(!fetchedCanManageGifts) {
         fetchedCanManageGifts = true;
@@ -243,7 +244,9 @@ export function createProfileGiftsStore(props: {
         if(deletingChosenCollection) {
           setStore('chosenCollection', ALL_COLLECTIONS_ID)
         }
-        setStore('collections', store.collections.filter((it) => it.collection_id !== collectionId))
+        if(store.collections) {
+          setStore('collections', store.collections.filter((it) => it.collection_id !== collectionId))
+        }
       })
 
       if(deletingChosenCollection) {
@@ -251,7 +254,8 @@ export function createProfileGiftsStore(props: {
       }
     },
     reorderCollections: (ids) => {
-      const collections = unwrap(store.collections);
+      const collections = store.collections && unwrap(store.collections);
+      if(!collections) return;
       setStore('collections', putInOrder(collections, ids, getCollectionId))
       saveCollectionsOrder(ids, collections.map(getCollectionId))
     },
@@ -259,7 +263,7 @@ export function createProfileGiftsStore(props: {
       const shown = store.chatNotificationsEnabled;
       setStore('chatNotificationsEnabled', enabled)
       ++notificationsRevision;
-      saveNotifications(enabled, shown)
+      saveNotifications(enabled, shown ?? !enabled)
     },
     updateCollection: (collection, options) => {
       collectionCache.delete(collection.collection_id)
@@ -267,14 +271,16 @@ export function createProfileGiftsStore(props: {
       let needReload = options?.reload ?? needSwitch
 
       batch(() => {
-        const newArray = store.collections.slice();
-        const idx = newArray.findIndex((it) => it.collection_id === collection.collection_id);
-        if(idx !== -1) {
-          newArray[idx] = collection;
-        } else {
-          newArray.push(collection);
+        if(store.collections !== undefined) {
+          const newArray = store.collections.slice();
+          const idx = newArray.findIndex((it) => it.collection_id === collection.collection_id);
+          if(idx !== -1) {
+            newArray[idx] = collection;
+          } else {
+            newArray.push(collection);
+          }
+          setStore('collections', newArray);
         }
-        setStore('collections', newArray);
         if(needSwitch) {
           setStore('chosenCollection', collection.collection_id)
           needReload = true
@@ -285,10 +291,10 @@ export function createProfileGiftsStore(props: {
       }
     },
     handleSwipe: (xDiff: number, setCollectionOverride?: (collectionId: number) => void) => {
-      if(!store.hasCollections) return false
+      const collections$ = store.collections;
+      if(!store.hasCollections || !collections$) return false
       const direction = xDiff > 0 ? 1 : -1
 
-      const collections$ = store.collections;
       const chosenCollection$ = store.chosenCollection;
       const currentIndex =
         chosenCollection$ === ALL_COLLECTIONS_ID ? -1 :
@@ -333,24 +339,28 @@ export function createProfileGiftsStore(props: {
       const unpinned: MyStarGift[] = [];
       for(let i = 0; i < items.length; i++) {
         const item = items[i];
+        if(!item.saved) continue;
         const shouldBePinned = event.gifts.some((it) => inputStarGiftEquals(item, it))
         const wasPinned = !!item.saved.pFlags.pinned_to_top
 
         if(shouldBePinned !== wasPinned) {
-          items[i] = {...item}
-          setBooleanFlag(items[i].saved.pFlags, 'pinned_to_top', shouldBePinned)
-          if(wasPinned) unpinned.push(items[i]);
+          const updated = {...item};
+          items[i] = updated;
+          setBooleanFlag(item.saved.pFlags, 'pinned_to_top', shouldBePinned)
+          if(wasPinned) unpinned.push(updated);
         }
       }
 
       items.sort((a, b) => {
-        if(a.saved.pFlags.pinned_to_top && !b.saved.pFlags.pinned_to_top) return -1;
-        if(!a.saved.pFlags.pinned_to_top && b.saved.pFlags.pinned_to_top) return 1;
-        if(a.saved.pFlags.pinned_to_top && b.saved.pFlags.pinned_to_top) {
+        const aPinned = !!a.saved?.pFlags.pinned_to_top;
+        const bPinned = !!b.saved?.pFlags.pinned_to_top;
+        if(aPinned && !bPinned) return -1;
+        if(!aPinned && bPinned) return 1;
+        if(aPinned && bPinned) {
           const idxA = event.gifts.findIndex((it) => inputStarGiftEquals(a, it))
           const idxB = event.gifts.findIndex((it) => inputStarGiftEquals(b, it))
           return idxA - idxB
-        };
+        }
         return 0;
       })
 
@@ -359,8 +369,9 @@ export function createProfileGiftsStore(props: {
         items.splice(items.indexOf(gift), 1);
       }
       for(const gift of unpinned) {
+        const giftDate = gift.saved?.date ?? 0;
         let to = 0;
-        while(to < items.length && (items[to].saved.pFlags.pinned_to_top || items[to].saved.date > gift.saved.date)) {
+        while(to < items.length && (items[to].saved?.pFlags.pinned_to_top || (items[to].saved?.date ?? 0) > giftDate)) {
           ++to;
         }
 

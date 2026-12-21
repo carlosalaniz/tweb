@@ -52,7 +52,7 @@ describe('the page\'s custom properties are reset on the shadow host', () => {
   const mount = () => {
     reads.length = 0;
     const real = window.getComputedStyle.bind(window);
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string) => {
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
       reads.push(el);
       return el.classList?.contains('page-parent') ? computed(pageVariables) : real(el, pseudo);
     });

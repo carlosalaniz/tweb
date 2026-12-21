@@ -202,7 +202,7 @@ describe('Tiptap chat input editor: Uploads', () => {
       expect(input.querySelector('audio-element.audio')).not.toBeNull();
     });
     const media = input.querySelector<HTMLElement>('.chat-input-rich-media')!;
-    const audio = media.querySelector<Row>('audio-element.audio');
+    const audio = media.querySelector<Row>('audio-element.audio')!;
     expect(media.dataset.richMediaType).toBe('pageBlockAudio');
     expect((audio.message.media as MessageMedia.messageMediaDocument).document).toBe(localDocument);
     expect(audio.uploadingFileName).toBe('track-upload');
@@ -349,7 +349,7 @@ describe('Tiptap chat input editor: Uploads', () => {
     expect(editor.captureSelection().revision).toBe(saved.revision);
 
     editor.setTextWithEntities('Changed');
-    expect(editor.captureSelection().revision).toBeGreaterThan(saved.revision);
+    expect(editor.captureSelection().revision).toBeGreaterThan(saved.revision!);
   });
 
   test.each(['add', 'replace'] as const)('undoes a completed %s upload without restoring orphaned upload metadata', (action) => {

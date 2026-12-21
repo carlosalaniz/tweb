@@ -72,7 +72,7 @@ function outcome(promise: Promise<void>) {
   return result;
 }
 
-const submit = () => document.querySelector<HTMLButtonElement>('[data-testid="submit"]').click();
+const submit = () => document.querySelector<HTMLButtonElement>('[data-testid="submit"]')!.click();
 
 beforeEach(() => {
   vi.useFakeTimers();

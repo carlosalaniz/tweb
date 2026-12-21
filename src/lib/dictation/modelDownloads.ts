@@ -53,7 +53,7 @@ export function downloadDictationModel(modelId: string, options: {
   return downloadIn(modelId, options, getOwner());
 }
 
-function downloadIn(modelId: string, options: Parameters<typeof downloadDictationModel>[1], owner: AppManagers): Promise<void> {
+function downloadIn(modelId: string, options: NonNullable<Parameters<typeof downloadDictationModel>[1]>, owner: AppManagers): Promise<void> {
   // A dictation can share file transfers with a full install but must not wait for its optional detector download or model update.
   const missingOnly = !!options.missingOnly;
   const missing = !missingOnly && findTinyAsrTransfer({kind: 'install', modelId, missingOnly: true, owner});

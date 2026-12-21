@@ -20,7 +20,7 @@ test.describe('link direction', () => {
         line.style.cssText = 'position: fixed; left: 20px; width: 760px; font-size: 14px; white-space: nowrap';
         line.append(wrapRichText(before + url, {entities: [{_: 'messageEntityTextUrl', offset: before.length, length: url.length, url}]}));
         document.body.append(line);
-        return line.querySelector('a');
+        return line.querySelector('a')!;
       };
 
       const leftOf = (link: HTMLAnchorElement, index: number) => {
@@ -96,7 +96,7 @@ test.describe('link press and plates', () => {
     return page.locator(LINK, {hasText: 'Open call'}).evaluate((a) => {
       const style = getComputedStyle(a);
       const text: DOMRect[] = [];
-      const walker = document.createTreeWalker(a.parentElement, NodeFilter.SHOW_TEXT);
+      const walker = document.createTreeWalker(a.parentElement!, NodeFilter.SHOW_TEXT);
       for(let node = walker.nextNode(); node; node = walker.nextNode()) {
         const range = document.createRange();
         range.selectNodeContents(node);
@@ -142,7 +142,7 @@ test.describe('link press and plates', () => {
     expect(parseColor(idle.background)[3]).toBe(0);
     expect(idle.plates).toEqual([]);
 
-    const box = await link.boundingBox();
+    const box = (await link.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     const held = await readLink(page);
@@ -156,7 +156,7 @@ test.describe('link press and plates', () => {
     expect(held.lines).toEqual(idle.lines);
     expect(held.text, 'the text moved under the plate').toEqual(idle.text);
     await expect.poll(async() => (await readLink(page)).waves).toBe(1);
-    const [r, g, b, alpha] = parseColor((await readLink(page)).wave);
+    const [r, g, b, alpha] = parseColor((await readLink(page)).wave!);
     const [cr, cg, cb] = parseColor(held.color);
     expect(alpha).toBeCloseTo(.2, 2);
     expect([r, g, b].map((v) => Math.round(v * 255))).toEqual([cr, cg, cb].map((v) => Math.round(v * 255)));
@@ -173,7 +173,7 @@ test.describe('link press and plates', () => {
   test('the mouse over a link underlines it, and draws no plate', async({page}) => {
     const link = await openLinkStory(page);
     const idle = await readLink(page);
-    const box = await link.boundingBox();
+    const box = (await link.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     expect(idle.decoration).toBe('none');
     await expect.poll(async() => (await readLink(page)).decoration).toBe('underline');
@@ -216,7 +216,7 @@ test.describe('link press and plates', () => {
     const decoration = (id: string) => page.locator(`#${id}`).evaluate((a) => getComputedStyle(a).textDecorationLine);
     for(const id of ['link-hashtag', 'link-mention', 'link-command', 'link-email', 'link-url', 'link-name']) {
       const idle = await decoration(id);
-      const box = await page.locator(`#${id}`).boundingBox();
+      const box = (await page.locator(`#${id}`).boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       expect(await decoration(id), id).toBe(id === 'link-name' ? 'none' : 'underline');
       await page.mouse.move(box.x + box.width / 2, box.y + 200);
@@ -248,7 +248,7 @@ test.describe('link press and plates', () => {
   test('a menu opened from a link keeps its plate lit until it closes', async({page}) => {
     const link = await openLinkStory(page);
     const idle = await readLink(page);
-    const box = await link.boundingBox();
+    const box = (await link.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 
     await holdPlate(link);
@@ -256,7 +256,7 @@ test.describe('link press and plates', () => {
     const held = await readLink(page);
     expect({lit: held.lit, waves: held.waves}).toEqual({lit: true, waves: 0});
     expect(held.over.plate).toEqual(held.over.around);
-    const [r, g, b, alpha] = parseColor(held.tint.color);
+    const [r, g, b, alpha] = parseColor(held.tint!.color);
     const [cr, cg, cb] = parseColor(held.color);
     expect(alpha).toBeCloseTo(.2, 2);
     expect([r, g, b].map((v) => Math.round(v * 255))).toEqual([cr, cg, cb].map((v) => Math.round(v * 255)));
@@ -289,7 +289,7 @@ test.describe('link press and plates', () => {
 
     const date = page.locator('#date-host .formatted-date');
     await expect(date).toHaveText('noon');
-    const box = await date.boundingBox();
+    const box = (await date.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(() => date.evaluate((element) => element.classList.contains('is-link-hovered'))).toBe(true);
 
@@ -343,7 +343,7 @@ test.describe('link press and plates', () => {
     const read = () => page.evaluate(() => (window as any).plateOverLines(document.getElementById('long-link')));
 
     const last = await page.evaluate(() => {
-      const rects = [...document.getElementById('long-link').getClientRects()];
+      const rects = [...document.getElementById('long-link')!.getClientRects()];
       const rect = rects[rects.length - 1];
       return {x: rect.left + 4, y: rect.top + rect.height / 2};
     });
@@ -360,13 +360,13 @@ test.describe('link press and plates', () => {
     const link = await openLinkStory(page);
     const idle = await readLink(page);
     await turnAnimationsOff(page);
-    const box = await link.boundingBox();
+    const box = (await link.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     const held = await readLink(page);
     expect(held.pressed).toBe(true);
     expect(held.waves).toBe(0);
-    expect(held.tint.opacity).toBe(1);
+    expect(held.tint!.opacity).toBe(1);
     expect(held.over.plate).toEqual(held.over.around);
     expect(held.background).toBe(idle.background);
     await page.mouse.up();
@@ -375,7 +375,7 @@ test.describe('link press and plates', () => {
 
   test('a held link keeps its ripple wherever the pointer goes, until it is let go', async({page}) => {
     const link = await openLinkStory(page);
-    const box = await link.boundingBox();
+    const box = (await link.boundingBox())!;
     const y = box.y + box.height / 2;
     await page.mouse.move(box.x + 4, y);
     await page.mouse.down();
@@ -398,7 +398,7 @@ test.describe('link press and plates', () => {
 
   test('a context menu over a held link lets it go', async({page}) => {
     const link = await openLinkStory(page);
-    const box = await link.boundingBox();
+    const box = (await link.boundingBox())!;
     await page.mouse.move(box.x + 4, box.y + box.height / 2);
     await page.mouse.down();
     await expect.poll(async() => (await readLink(page)).waves).toBe(1);
@@ -429,14 +429,14 @@ test.describe('link press and plates', () => {
     const clipMargin = await page.evaluate(() => CSS.supports('overflow-clip-margin', '2px'));
 
     for(const id of ['bubble-name', 'ranked-name']) {
-      const box = await page.locator(`#${id}`).boundingBox();
+      const box = (await page.locator(`#${id}`).boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       const held = await page.evaluate((id) => {
-        const link = document.getElementById(id);
+        const link = document.getElementById(id)!;
         return {
           over: (window as any).plateOverLines(link, getComputedStyle(link).display === 'inline'),
-          lineLeft: Math.round(link.closest('.name').getBoundingClientRect().left)
+          lineLeft: Math.round(link.closest('.name')!.getBoundingClientRect().left)
         };
       }, id);
       expect(held.over, id).toBeTruthy();
@@ -456,7 +456,7 @@ test.describe('link press and plates', () => {
     const anchor = page.locator('[data-rich-button] a', {hasText: 'the docs'});
     await expect(anchor).toBeVisible();
     await keepFromActing(anchor);
-    const box = await anchor.boundingBox();
+    const box = (await anchor.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.waitForTimeout(100);
@@ -478,7 +478,7 @@ test.describe('link press and plates', () => {
       decoration: getComputedStyle(b).textDecorationLine,
       plated: b.classList.contains('has-link-plate')
     }));
-    const box = await button.boundingBox();
+    const box = (await button.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.waitForTimeout(100);
@@ -506,12 +506,12 @@ test.describe('link press and plates', () => {
     const read = () => page.evaluate(() => {
       const textPosition = (element: Element) => {
         const range = document.createRange();
-        range.selectNodeContents(document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode());
+        range.selectNodeContents(document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!);
         const rect = range.getBoundingClientRect();
         return [rect.left, rect.top].map(Math.round);
       };
       const describe = (id: string) => {
-        const element = document.getElementById(id);
+        const element = document.getElementById(id)!;
         const style = getComputedStyle(element);
         return {
           plated: element.classList.contains('has-link-plate'),
@@ -524,13 +524,13 @@ test.describe('link press and plates', () => {
         'inline-name': describe('inline-name'),
         'row-name': describe('row-name'),
         'via-name': describe('via-name'),
-        rank: textPosition(document.getElementById('rank'))
+        rank: textPosition(document.getElementById('rank')!)
       };
     });
 
     const idle = await read();
     for(const id of ['inline-name', 'row-name', 'via-name'] as const) {
-      const box = await page.locator(`#${id}`).boundingBox();
+      const box = (await page.locator(`#${id}`).boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
       const held = await read();
@@ -559,9 +559,9 @@ test.describe('link press and plates', () => {
       const cdp = await page.context().newCDPSession(page);
       const touch = (type: string, x?: number, y?: number) => cdp.send('Input.dispatchTouchEvent', {
         type: type as 'touchStart',
-        touchPoints: type === 'touchEnd' ? [] : [{x, y}]
+        touchPoints: type === 'touchEnd' ? [] : [{x: x!, y: y!}]
       });
-      const box = await link.boundingBox();
+      const box = (await link.boundingBox())!;
       const x = box.x + 4, y = box.y + box.height / 2;
 
       await touch('touchStart', x, y);
@@ -595,9 +595,10 @@ test.describe('open URL confirmation and story links', () => {
   function rectOfText(page: Page, text: string, selector = MASKED_URL_POPUP) {
     return page.evaluate(({selector, text}) => {
       const root = document.querySelector(selector);
+      if(!root) return null;
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for(let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const index = node.textContent.indexOf(text);
+        const index = node.textContent!.indexOf(text);
         if(index === -1) continue;
         const range = document.createRange();
         range.setStart(node, index);
@@ -625,10 +626,10 @@ test.describe('open URL confirmation and story links', () => {
 
         const host = await rectOfText(page, HOST);
         expect(host, 'the host is drawn').not.toBeNull();
-        expect(host.top, 'the host is in the window').toBeGreaterThanOrEqual(0);
-        expect(host.bottom, 'the host is in the window').toBeLessThanOrEqual(size.height);
+        expect(host!.top, 'the host is in the window').toBeGreaterThanOrEqual(0);
+        expect(host!.bottom, 'the host is in the window').toBeLessThanOrEqual(size.height);
 
-        const open = await page.locator(`${MASKED_URL_POPUP} .popup-button:not(.btn-cancel)`, {hasText: /open/i}).boundingBox();
+        const open = (await page.locator(`${MASKED_URL_POPUP} .popup-button:not(.btn-cancel)`, {hasText: /open/i}).boundingBox())!;
         expect(open.y, 'Open is in the window').toBeGreaterThanOrEqual(0);
         expect(open.y + open.height, 'Open is in the window').toBeLessThanOrEqual(size.height);
       });
@@ -643,13 +644,13 @@ test.describe('open URL confirmation and story links', () => {
       const followed = await recordFollowedLinks();
       await openQuestion(page, 'openUrl/longAddress');
       await holdLength(page);
-      const start = await rectOfText(page, 'https://telegram.org');
+      const start = (await rectOfText(page, 'https://telegram.org'))!;
       const x = (start.left + start.right) / 2, y = (start.top + start.bottom) / 2;
       const under = await page.evaluate(({x, y}) => {
         const hit = document.elementFromPoint(x, y);
         const holdsAddress = [...hit?.childNodes ?? []]
-        .some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.includes('https://telegram.org'));
-        return !holdsAddress ? 'something else' : hit.closest('a') ? 'a link' : 'the address';
+        .some((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.includes('https://telegram.org'));
+        return !holdsAddress ? 'something else' : hit!.closest('a') ? 'a link' : 'the address';
       }, {x, y});
       expect(under, 'what the press lands on').toBe('the address');
 
@@ -709,7 +710,7 @@ test.describe('open URL confirmation and story links', () => {
       const box = {left, right, top: Math.max(top, 0), bottom: Math.min(bottom, window.innerHeight)};
       const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
       for(let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const index = node.textContent.indexOf(host);
+        const index = node.textContent!.indexOf(host);
         if(index === -1) continue;
         const lost: string[] = [];
         for(let i = 0; i < host.length; ++i) {
@@ -754,8 +755,8 @@ test.describe('open URL confirmation and story links', () => {
 
         const host = await rectOfText(page, 'gift.telegram.org.example.com', `${popup} .invite-link`);
         expect(host, 'the host is drawn whole').not.toBeNull();
-        expect(host.bottom, 'the host is in the window').toBeLessThanOrEqual(size.height);
-        const open = await page.locator(`${popup} button`, {hasText: /open/i}).boundingBox();
+        expect(host!.bottom, 'the host is in the window').toBeLessThanOrEqual(size.height);
+        const open = (await page.locator(`${popup} button`, {hasText: /open/i}).boundingBox())!;
         expect(open.y + open.height, 'Open is in the window').toBeLessThanOrEqual(size.height);
       });
     }
@@ -781,7 +782,7 @@ test.describe('collapsed quote link unfolding', () => {
       const host = document.createElement('div');
       host.style.cssText = 'position: fixed; left: 100px; top: 100px; width: 420px; z-index: 10000';
       host.innerHTML = '<div class="bubble is-in is-group-first"><div class="bubble-content"><div class="message"></div></div></div>';
-      const message = host.querySelector<HTMLDivElement>('.message');
+      const message = host.querySelector<HTMLDivElement>('.message')!;
       const urlEntity = (url: string) => ({_: 'messageEntityUrl' as const, offset: text.indexOf(url), length: url.length});
       message.append(wrapRichText(text, {
         middleware: getMiddleware().get(),
@@ -801,7 +802,7 @@ test.describe('collapsed quote link unfolding', () => {
       const presses: {e: MouseEvent, followed: boolean}[] = (window as any).quotePresses = [];
       window.addEventListener('click', (e) => presses.push({e, followed: false}), true);
       window.addEventListener('click', (e) => {
-        presses.find((press) => press.e === e).followed = !e.defaultPrevented;
+        presses.find((press) => press.e === e)!.followed = !e.defaultPrevented;
         e.preventDefault();
       });
     }, dir);
@@ -811,7 +812,7 @@ test.describe('collapsed quote link unfolding', () => {
 
   function isCut(page: Page, url: string) {
     return page.locator(`a[href="${url}"]`).evaluate((a) => {
-      const quote = a.closest('blockquote').getBoundingClientRect();
+      const quote = a.closest('blockquote')!.getBoundingClientRect();
       return Array.from(a.getClientRects()).some((rect) => rect.bottom > quote.bottom + 1);
     });
   }
@@ -834,7 +835,7 @@ test.describe('collapsed quote link unfolding', () => {
 
   for(const [dir, by] of [['ltr', 'mouse'], ['rtl', 'mouse'], ['ltr', 'Enter']] as const) test(`a press on a link the fold cuts unfolds the quote, the next one opens it (${dir}, ${by})`, async({page}) => {
     await mount(page, dir);
-    const url = await page.locator('a.anchor-url').nth(1).getAttribute('href');
+    const url = (await page.locator('a.anchor-url').nth(1).getAttribute('href'))!;
     expect(await isCut(page, url)).toBe(true);
     if(by === 'Enter') {
       await page.locator(`a[href="${url}"]`).focus();

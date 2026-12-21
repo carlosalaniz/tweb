@@ -9,7 +9,7 @@ import {IgnoredRestrictionReasons, makeIgnoredRestrictionReasons, SENSITIVE_REST
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
 
-function keepAnswer<T>(request: Promise<T>, kept: T | Promise<T>, answer: T, keep: (answer: T) => void): T | Promise<T> {
+function keepAnswer<T>(request: Promise<T>, kept: T | Promise<T> | undefined, answer: T, keep: (answer: T) => void): T | Promise<T> {
   if(kept && kept !== request) {
     return kept;
   }
@@ -29,8 +29,8 @@ export class AppPrivacyManager extends AppManager {
     [key in PrivacyKey['_']]: SerializedQueue
   }> = {};
 
-  private appConfigIgnoredReasons: string[];
-  private contentSettings: AccountContentSettings;
+  private appConfigIgnoredReasons: string[] | undefined;
+  private contentSettings: AccountContentSettings | undefined;
   private ignoredRestrictionReasons: IgnoredRestrictionReasons = new Set();
   private needAgeVerification: boolean;
   private contentSettingsVersion = 0;
@@ -115,7 +115,7 @@ export class AppPrivacyManager extends AppManager {
     return promise;
   }
 
-  private globalPrivacy: GlobalPrivacySettings | Promise<GlobalPrivacySettings>;
+  private globalPrivacy: GlobalPrivacySettings | Promise<GlobalPrivacySettings> | undefined;
   private globalPrivacySaves = createSerializedQueue();
 
   public getGlobalPrivacySettings() {
@@ -184,8 +184,9 @@ export class AppPrivacyManager extends AppManager {
     else delete pFlags.sensitive_enabled;
 
     ++this.contentSettingsVersion;
-    this.setLocalContentSettings({_: 'account.contentSettings', ...this.contentSettings, pFlags});
-    this.appStateManager.pushToState('accountContentSettings', {value: this.contentSettings, timestamp: Date.now()});
+    const nextSettings: AccountContentSettings = {...this.contentSettings, _: 'account.contentSettings', pFlags};
+    this.setLocalContentSettings(nextSettings);
+    this.appStateManager.pushToState('accountContentSettings', {value: nextSettings, timestamp: Date.now()});
     Promise.all([this.apiManager.getAppConfig(true), this.getContentSettings(true)]).catch(noop);
   }
 

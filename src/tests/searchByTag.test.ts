@@ -20,7 +20,7 @@ describe('searchByTag', () => {
 
   test('activates before resolving and reactivates after opening the target peer', async() => {
     const calls: string[] = [];
-    let finishResolving: (peer: {id: number}) => void;
+    let finishResolving!: (peer: {id: number}) => void;
     const resolving = new Promise<{id: number}>((resolve) => {
       finishResolving = resolve;
     });

@@ -22,7 +22,7 @@ describe('the chat list\'s first page from what the worker keeps', () => {
 
     const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 20, forceLocal: true});
     expect(getTopMessages).toHaveBeenCalledTimes(1);
-    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([200, 100]);
+    expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([200, 100]);
   });
 
   test('is the kept one, however short, for a list paged before', async() => {
@@ -34,7 +34,7 @@ describe('the chat list\'s first page from what the worker keeps', () => {
 
     const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 20, forceLocal: true});
     expect(getTopMessages).not.toHaveBeenCalled();
-    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100]);
+    expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100]);
     expect(page.isEnd).toBeFalsy();
   });
 
@@ -57,7 +57,7 @@ describe('the chat list\'s first page from what the worker keeps', () => {
 
     const page = await storage.getDialogs({filterId: folderId, limit: 20, forceLocal: true});
     expect(getTopMessages).not.toHaveBeenCalled();
-    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100]);
+    expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100]);
     expect(page.isEnd).toBeFalsy();
   });
 
@@ -73,7 +73,7 @@ describe('the chat list\'s first page from what the worker keeps', () => {
 
     const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 20, forceLocal: true});
     expect(getTopMessages).not.toHaveBeenCalled();
-    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100]);
+    expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100]);
   });
 
   test('is its end once All was loaded to its end, the archive not', async() => {
@@ -87,7 +87,7 @@ describe('the chat list\'s first page from what the worker keeps', () => {
 
     const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 20, forceLocal: true});
     expect(getTopMessages).not.toHaveBeenCalled();
-    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100]);
+    expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100]);
     expect(page.isEnd).toBe(true);
   });
 
@@ -105,7 +105,7 @@ describe('the chat list\'s first page from what the worker keeps', () => {
 
     const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 3, forceLocal: true});
     expect(getTopMessages).toHaveBeenCalledTimes(1);
-    expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([200, 100, 101]);
+    expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([200, 100, 101]);
   });
 });
 
@@ -165,7 +165,7 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       const context = await setup(...folder);
       const {storage, save} = context;
       const kept = rows.map(([peerId, date]) => {
-        const dialog = storage.getDialogOnly(+getPeerId(save(peerId, 1, date, {fields: archived.includes(peerId) ? {folder_id: FOLDER_ID_ARCHIVE} : {}}).peer));
+        const dialog = storage.getDialogOnly(+getPeerId(save(peerId, 1, date, {fields: archived.includes(peerId) ? {folder_id: FOLDER_ID_ARCHIVE} : {}}).peer))!;
         (dialog as any).index_0 = storage.generateIndexForDialog(dialog, true);
         return dialog;
       });
@@ -194,7 +194,7 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       });
 
       const page = await storage.getDialogs({filterId: FILTER_ID, limit: 2, forceLocal: true});
-      expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100, 101]);
+      expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100, 101]);
       expect(fillContacts).not.toHaveBeenCalled();
       expect(getTopMessages).not.toHaveBeenCalled();
     });
@@ -206,7 +206,7 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       }, [[100, DATE + 1], [300, DATE - 3]], [300]);
 
       const page = await storage.getDialogs({filterId: FILTER_ID, limit: 20, forceLocal: true});
-      expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100]);
+      expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100]);
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 
@@ -227,7 +227,7 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       const page = await storage.getDialogs({filterId: FILTER_ID, limit: 2, forceLocal: true});
       expect(reloadMissingPeerIds).toHaveBeenCalled();
       expect(reloaded, 'the pinned chats reloaded before the page').toBe(true);
-      expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100, 101]);
+      expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100, 101]);
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 
@@ -247,7 +247,7 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
 
       const page = await storage.getDialogs({filterId: FILTER_ID, limit: 2, forceLocal: true});
       expect(reloaded, 'the pinned chats reloaded before the page').toBe(true);
-      expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100, 101]);
+      expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100, 101]);
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 
@@ -267,7 +267,7 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       }, undefined, undefined, [{exclude_archived: true}]);
 
       const page = await storage.getDialogs({filterId: FILTER_ID, limit: 2, forceLocal: true});
-      expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100, 101]);
+      expect(page.dialogs.map((dialog) => +dialog.peerId!)).toEqual([100, 101]);
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 

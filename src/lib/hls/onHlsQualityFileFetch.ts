@@ -28,6 +28,7 @@ export async function onHlsQualityFileFetch(event: FetchEvent, params: string, s
     const docId = params;
 
     const client = await ctx.clients.get(event.clientId);
+    if(!client) throw new Error('Client not found');
     const accountNumber = await getClientAccount(client);
 
     const result = await requestSynchronizer.performRequest(
@@ -82,12 +83,13 @@ async function replaceQualityFileWithLocalURLs(fileString: string, accountNumber
   if(!targetDocId) throw new Error('Wrong Hls quality file format');
 
   const doc = await serviceMessagePort.invoke('requestDoc', {docId: targetDocId, accountNumber}, undefined, getMtprotoMessagePort());
+  if(!doc) throw new Error('Document not found');
 
   const params: HlsStreamUrlParams = {
     docId: targetDocId,
     dcId: doc.dc_id,
-    size: doc.size,
-    mimeType: doc.mime_type
+    size: doc.size ?? 0,
+    mimeType: doc.mime_type ?? ''
   };
   const pathname = `hls_stream/${encodeURIComponent(JSON.stringify(params))}`;
 

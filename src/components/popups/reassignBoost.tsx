@@ -24,6 +24,7 @@ import {createListTransition} from '@vendor/createListTransition';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getServerTime} from '@stores/serverTime';
+import {NULL_PEER_ID} from '@appManagers/constants';
 
 const className = 'popup-boost';
 
@@ -47,6 +48,7 @@ export default async function showReassignBoostPopup(
   createPopup(() => {
     onCleanup(() => middlewareHelper.destroy());
 
+    const getBoostPeerId = (myBoost: MyBoost) => myBoost.peer ? getPeerId(myBoost.peer) : NULL_PEER_ID;
     const [selected, setSelected] = createSignal<MyBoost[]>([]);
     const [count, setCount] = createSignal(0);
     const [processing, setProcessing] = createSignal(false);
@@ -75,7 +77,7 @@ export default async function showReassignBoostPopup(
         previous?.forEach((peerId, index) => {
           previosIndexes.set(peerId, index);
         });
-        const current = filterUnique(selected().map((myBoost) => getPeerId(myBoost.peer)).reverse());
+        const current = filterUnique(selected().map(getBoostPeerId).reverse());
         current.sort((a, b) => (previosIndexes.get(a) ?? 0) - (previosIndexes.get(b) ?? 0));
         return current;
       });
@@ -122,7 +124,7 @@ export default async function showReassignBoostPopup(
 
       return (
         <div
-          class={classNames(`${className}-avatars`, peerIds().length && 'has-left')}
+          class={classNames(`${className}-avatars`, !!peerIds().length && 'has-left')}
           style={`transform: translateX(calc(${Math.max(0, peerIds().length - 1) * (offset / 2)}px * var(--reflect)))`}
         >
           <div class={`${className}-avatars-left`}>
@@ -145,7 +147,7 @@ export default async function showReassignBoostPopup(
       middleware,
       appendTo: body,
       onChange: (length) => {
-        setSelected(selector.getSelected().map((key) => map.get(key as any as string)));
+        setSelected(selector.getSelected().map((key) => map.get(key as any as string)).filter((myBoost): myBoost is MyBoost => !!myBoost));
         setCount(length);
       },
       onFirstRender: () => {
@@ -159,6 +161,7 @@ export default async function showReassignBoostPopup(
       peerType: [],
       getSubtitleForElement: (key) => {
         const myBoost = map.get(key as any as string);
+        if(!myBoost) return;
         return createRoot((dispose) => {
           middleware.onDestroy(() => {
             dispose();
@@ -179,7 +182,7 @@ export default async function showReassignBoostPopup(
 
           leftTimes.set(key as any as string, leftTime);
 
-          const interval: number = leftTime() ? window.setInterval(() => {
+          const interval: number | undefined = leftTime() ? window.setInterval(() => {
             setTimestamp(getServerTime());
           }, 1e3) : undefined;
 
@@ -196,7 +199,7 @@ export default async function showReassignBoostPopup(
         createRoot((dispose) => {
           middleware.onDestroy(dispose);
           createEffect(() => {
-            dialogElement.container.classList.toggle('is-unavailable', !!leftTime());
+            dialogElement.container.classList.toggle('is-unavailable', !!leftTime?.());
           });
         });
       }
@@ -205,7 +208,7 @@ export default async function showReassignBoostPopup(
     const _add = selector.add.bind(selector);
     selector.add = (...args) => {
       const element = selector.getElementByKey(args[0].key as any);
-      if(element.classList.contains('is-unavailable')) {
+      if(element?.classList.contains('is-unavailable')) {
         toastNew({
           langPackKey: 'Boost.Reassign.Wait',
           langPackArguments: [
@@ -225,7 +228,7 @@ export default async function showReassignBoostPopup(
     };
 
     const keys = myBoosts.my_boosts.map((myBoost) => {
-      const boostPeerId = getPeerId(myBoost.peer);
+      const boostPeerId = getBoostPeerId(myBoost);
       if(boostPeerId === peerId) {
         return;
       }
@@ -242,7 +245,7 @@ export default async function showReassignBoostPopup(
       setProcessing(true);
       try {
         const slots = selected().map((myBoost) => myBoost.slot);
-        const uniquePeers = filterUnique(selected().map((myBoost) => getPeerId(myBoost.peer)));
+        const uniquePeers = filterUnique(selected().map(getBoostPeerId));
         await rootScope.managers.appBoostsManager.applyBoost(peerId, slots);
         setShow(false);
         toastNew({

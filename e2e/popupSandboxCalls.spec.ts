@@ -32,7 +32,7 @@ test.describe('incoming call accept hold', () => {
     const accept = page.getByRole('button', {name: 'Accept', exact: true});
     await expect(accept).toBeEnabled();
     await page.waitForTimeout(700);
-    const box = await accept.boundingBox();
+    const box = (await accept.boundingBox())!;
     await page.evaluate(() => window.popupSandbox.closePopups());
     await expect(accept).toHaveCount(0);
 
@@ -83,7 +83,7 @@ test.describe('group call and conference', () => {
     expect(await openStory(page, 'call/conference')).toBeNull();
     const panel = page.locator('.group-call');
     const handle = page.locator('.popup-group-call > .movable-element-resize-handler-side-e');
-    const box = await handle.boundingBox();
+    const box = (await handle.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 320, box.y + box.height / 2, {steps: 8});
@@ -104,8 +104,8 @@ test.describe('group call and conference', () => {
     await expect(panel).toHaveClass(/is-big-layout/);
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     expect(await page.evaluate(() => (window as any).encryptionPillSlides)).toEqual([]);
-    const pill = await page.locator('.encryption-badge-card').boundingBox();
-    const column = await panel.locator('> .popup-body').boundingBox();
+    const pill = (await page.locator('.encryption-badge-card').boundingBox())!;
+    const column = (await panel.locator('> .popup-body').boundingBox())!;
     expect(Math.abs(pill.x + pill.width / 2 - column.x - column.width / 2)).toBeLessThan(2);
   });
 
@@ -175,7 +175,7 @@ test.describe('group call and conference', () => {
         const canvas = row.querySelector<HTMLCanvasElement>('.group-call-participant-blobs');
         let painted = 0, red = 0, green = 0;
         if(canvas) {
-          const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+          const {data} = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
           for(let i = 0; i < data.length; i += 4) {
             if(data[i + 3]) {
               ++painted;
@@ -186,11 +186,11 @@ test.describe('group call and conference', () => {
         }
 
         return {
-          peerId: +row.dataset.peerId,
+          peerId: +row.dataset.peerId!,
           speaking: !!row.querySelector('.group-call-participant-status.is-speaking'),
           painted,
           green: green > red,
-          transform: row.querySelector<HTMLElement>('.dialog-avatar').style.transform
+          transform: row.querySelector<HTMLElement>('.dialog-avatar')!.style.transform
         };
       });
     });
@@ -203,7 +203,7 @@ test.describe('group call and conference', () => {
 
     await page.evaluate(() => {
       const instance = window.groupCallController.groupCall;
-      const peerIds = [...document.querySelectorAll<HTMLElement>('.group-call-participant')].map((row) => +row.dataset.peerId);
+      const peerIds = [...document.querySelectorAll<HTMLElement>('.group-call-participant')].map((row) => +row.dataset.peerId!);
       window.groupCallTestLevels = new Map(peerIds.map((peerId) => [peerId, 0.2]));
       instance.sampleSpeakingLevels = () => [...window.groupCallTestLevels];
     });
@@ -238,7 +238,7 @@ test.describe('group call and conference', () => {
       const animate = Element.prototype.animate;
       Element.prototype.animate = function(this: HTMLElement, ...args: Parameters<Element['animate']>) {
         if(this.classList.contains('group-call-participant') && JSON.stringify(args[0]).includes('translateY')) {
-          window.groupCallTestGlides.push(this.dataset.peerId);
+          window.groupCallTestGlides.push(this.dataset.peerId!);
         }
 
         return animate.apply(this, args);
@@ -255,23 +255,24 @@ test.describe('group call and conference', () => {
       const instance = window.groupCallController.groupCall;
       const rows = [...document.querySelectorAll<HTMLElement>('.group-call-participant')];
       for(let index = 1; index < rows.length - 1; ++index) {
-        const participant = await instance.getParticipantByPeerId(+rows[index].dataset.peerId);
+        const participant = await instance.getParticipantByPeerId(+rows[index].dataset.peerId!);
         if(participant.pFlags.self) {
           continue;
         }
 
-        const viewport = rows[index].closest('.scrollable').getBoundingClientRect();
+        const viewport = rows[index].closest('.scrollable')!.getBoundingClientRect();
         const height = rows[index].getBoundingClientRect().height;
         const below = rows.slice(index + 1).filter((row) => {
           const top = row.getBoundingClientRect().top;
           return top + height > viewport.top && top - height < viewport.bottom;
-        }).map((row) => row.dataset.peerId);
+        }).map((row) => row.dataset.peerId!);
         (window as any).rootScope.dispatchEvent('group_call_participant', {
           groupCallId: instance.id,
           participant: {...participant, pFlags: {...participant.pFlags, left: true}}
         });
-        return {below, left: rows[index].dataset.peerId};
+        return {below, left: rows[index].dataset.peerId!};
       }
+      throw new Error('No non-self participant found');
     });
     const glidesBut = (left: string) => page.evaluate((left) => window.groupCallTestGlides.filter((peerId) => peerId !== left), left);
 
@@ -310,9 +311,10 @@ test.describe('group call and conference', () => {
     const peerId = await page.evaluate(async() => {
       const instance = window.groupCallController.groupCall;
       for(const row of document.querySelectorAll<HTMLElement>('.group-call-participant')) {
-        const participant = await instance.getParticipantByPeerId(+row.dataset.peerId);
-        if(!participant.pFlags.self) return row.dataset.peerId;
+        const participant = await instance.getParticipantByPeerId(+row.dataset.peerId!);
+        if(!participant.pFlags.self) return row.dataset.peerId!;
       }
+      throw new Error('No non-self participant found');
     });
     await page.locator(`.group-call-participant[data-peer-id="${peerId}"]`).click({button: 'right'});
     const menu = page.locator('.group-call-participant-menu.active');
@@ -344,17 +346,17 @@ test.describe('group call and conference', () => {
     const overlay = page.locator('.encryption-badge-overlay');
     await expect(card).toHaveAttribute('aria-expanded', 'false');
     await expect(overlay).toBeHidden();
-    let pill = await card.boundingBox();
+    let pill = (await card.boundingBox())!;
     await expect.poll(async() => {
       const previous = pill;
       await page.waitForTimeout(100);
-      pill = await card.boundingBox();
+      pill = (await card.boundingBox())!;
       return pill.y === previous.y && pill.x === previous.x;
     }).toBe(true);
 
     const centerOffset = async() => {
       const [box, panel] = await Promise.all([card.boundingBox(), page.locator('.group-call').boundingBox()]);
-      return Math.abs(box.y + box.height / 2 - (panel.y + panel.height / 2));
+      return Math.abs(box!.y + box!.height / 2 - (panel!.y + panel!.height / 2));
     };
 
     await card.click();
@@ -366,7 +368,7 @@ test.describe('group call and conference', () => {
     await page.keyboard.press('Escape');
     await expect(card).toHaveAttribute('aria-expanded', 'false');
     await expect(page.locator('.popup-group-call')).toBeVisible();
-    await expect.poll(async() => (await card.boundingBox()).y).toBeCloseTo(pill.y, 0);
+    await expect.poll(async() => (await card.boundingBox())!.y).toBeCloseTo(pill.y, 0);
     await expect(overlay).toBeHidden();
 
     await card.click();
@@ -386,9 +388,9 @@ test.describe('group call and conference', () => {
     const card = page.locator('.encryption-badge-card');
     const column = page.locator('.group-call > .popup-body');
     const settled = async() => {
-      const before = await card.boundingBox();
+      const before = (await card.boundingBox())!;
       await page.waitForTimeout(100);
-      const after = await card.boundingBox();
+      const after = (await card.boundingBox())!;
       return before.x === after.x && before.y === after.y && before.width === after.width;
     };
     const centre = (box: {x: number, y: number, width: number, height: number}) => ({
@@ -404,6 +406,7 @@ test.describe('group call and conference', () => {
         column.locator('.group-call-participant').first().boundingBox(),
         page.locator('.group-call-stage').boundingBox()
       ]);
+      if(!pill || !columnBox || !header || !firstRow || !stage) throw new Error('Missing bounding box');
       expect(pill.x).toBeGreaterThanOrEqual(columnBox.x);
       expect(pill.x + pill.width).toBeLessThanOrEqual(columnBox.x + columnBox.width);
       expect(Math.abs(centre(pill).x - centre(columnBox).x)).toBeLessThan(1);
@@ -419,12 +422,13 @@ test.describe('group call and conference', () => {
     await expect(card).toHaveAttribute('aria-expanded', 'true');
     await expect(card).not.toHaveClass(/is-morphing/);
     const [open, panelBox] = await Promise.all([card.boundingBox(), panel.boundingBox()]);
+    if(!open || !panelBox) throw new Error('Missing bounding box');
     expect(Math.abs(centre(open).x - centre(panelBox).x)).toBeLessThan(1);
     expect(Math.abs(centre(open).y - centre(panelBox).y)).toBeLessThan(2);
 
     await page.evaluate(() => {
-      const track = document.querySelector('.encryption-badge-track');
-      track.querySelector('.encryption-badge-card').addEventListener('click', () => setTimeout(() => {
+      const track = document.querySelector('.encryption-badge-track')!;
+      track.querySelector('.encryption-badge-card')!.addEventListener('click', () => setTimeout(() => {
         (window as any).groupCallTestTransitions = track.getAnimations()
         .filter((animation) => animation instanceof CSSTransition)
         .map((animation) => (animation as CSSTransition).transitionProperty);
@@ -445,6 +449,7 @@ test.describe('group call and conference', () => {
         header.locator('.group-call-header-info').boundingBox(),
         header.locator('.btn-icon[aria-label="Show participants"]').boundingBox()
       ]);
+      if(!pill || !panelNow || !stage || !title || !button) throw new Error('Missing bounding box');
       expect(Math.abs(centre(pill).y - (panelNow.y + stage.y) / 2)).toBeLessThan(.5);
       const [beforeButton, afterTitle] = dir === 'ltr' ?
         [button.x - (pill.x + pill.width), pill.x - (title.x + title.width)] :
@@ -479,19 +484,19 @@ test.describe('group call and conference', () => {
     expect(await openStory(page, 'call/conference')).toBeNull();
     const card = page.locator('.encryption-badge-card');
     await expect.poll(async() => {
-      const before = await card.boundingBox();
+      const before = (await card.boundingBox())!;
       await page.waitForTimeout(100);
-      const after = await card.boundingBox();
+      const after = (await card.boundingBox())!;
       return before.x === after.x && before.y === after.y;
     }).toBe(true);
 
     await page.evaluate(() => {
-      document.querySelector('.encryption-badge-card').addEventListener('click', () => setTimeout(() => {
+      document.querySelector('.encryption-badge-card')!.addEventListener('click', () => setTimeout(() => {
         (window as any).groupCallTestAnimations = document.getAnimations();
         (window as any).groupCallTestAnimations.forEach((animation: Animation) => animation.pause());
       }), {once: true});
     });
-    const box = await card.boundingBox();
+    const box = (await card.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await expect.poll(() => card.evaluate((element) => getComputedStyle(element).scale)).toBe('0.97');
@@ -500,9 +505,9 @@ test.describe('group call and conference', () => {
 
     const surfaceAt = (time: number) => page.evaluate((time) => {
       (window as any).groupCallTestAnimations.forEach((animation: Animation) => animation.currentTime = time);
-      const card = document.querySelector('.encryption-badge-card');
-      const topLeft = card.querySelector('.encryption-badge-surface-tl').getBoundingClientRect();
-      const bottomRight = card.querySelector('.encryption-badge-surface-br').getBoundingClientRect();
+      const card = document.querySelector('.encryption-badge-card')!;
+      const topLeft = card.querySelector('.encryption-badge-surface-tl')!.getBoundingClientRect();
+      const bottomRight = card.querySelector('.encryption-badge-surface-br')!.getBoundingClientRect();
       return {width: bottomRight.right - topLeft.left, height: bottomRight.bottom - topLeft.top};
     }, time);
 
@@ -514,7 +519,7 @@ test.describe('group call and conference', () => {
     // finish(), not play(): a finished animation played again starts over
     await page.evaluate(() => (window as any).groupCallTestAnimations.forEach((animation: Animation) => animation.finish()));
     await expect(card).not.toHaveClass(/is-morphing/);
-    const open = await card.boundingBox();
+    const open = (await card.boundingBox())!;
     expect(last.width).toBeCloseTo(open.width, 0);
     expect(last.height).toBeCloseTo(open.height, 0);
   });
@@ -533,7 +538,7 @@ test.describe('group call and conference', () => {
     await page.locator('.group-call-buttons').getByRole('button', {name: 'Settings', exact: true}).click();
     await expect.poll(() => page.evaluate(() => !!document.fullscreenElement?.querySelector('.call-settings-popup'))).toBe(true);
     await expect(page.locator('.call-settings-popup')).toBeVisible();
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.call-settings-popup .popup-body')).position)).toBe('static');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('.call-settings-popup .popup-body')!).position)).toBe('static');
     expect(await page.evaluate(() => !!document.fullscreenElement?.classList.contains('group-call'))).toBe(true);
   });
 
@@ -551,6 +556,7 @@ test.describe('group call and conference', () => {
       const button = toolbar.getByRole('button', {name, exact: true});
       const label = toolbar.locator('.call-button-text', {hasText: new RegExp(`^${name}$`)});
       const [buttonBox, labelBox] = await Promise.all([button.boundingBox(), label.boundingBox()]);
+      if(!buttonBox || !labelBox) throw new Error('Missing bounding box');
       expect(labelBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height);
       expect(Math.abs((labelBox.x + labelBox.width / 2) - (buttonBox.x + buttonBox.width / 2))).toBeLessThan(1);
     }

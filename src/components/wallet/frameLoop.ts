@@ -27,20 +27,20 @@ export type WalletFrameClient = {
 };
 
 const clients: Set<WalletFrameClient> = new Set();
-let cancelNext: () => void;
+let cancelNext: (() => void) | undefined;
 let resting = false;
 let last = 0;
 let wasHidden = false;
-let unbindVisibility: () => void;
+let unbindVisibility: (() => void) | undefined;
 
 const offScreen: Set<Element> = new Set();
 const observed: Map<Element, number> = new Map();
-let observer: IntersectionObserver;
+let observer: IntersectionObserver | undefined;
 
-function createObserver() {
+function createObserver(): IntersectionObserver | undefined {
   const IO = (getAppWindow() as Window & typeof globalThis).IntersectionObserver;
   if(!IO) return;
-  observer = new IO((entries) => {
+  return new IO((entries) => {
     let back = false;
     for(const entry of entries) {
       if(entry.isIntersecting) back = offScreen.delete(entry.target) || back;
@@ -52,7 +52,7 @@ function createObserver() {
 }
 
 export function watchWalletElement(element: Element) {
-  if(!observer) createObserver();
+  observer ??= createObserver();
   const count = observed.get(element) || 0;
   observed.set(element, count + 1);
   if(!count) observer?.observe(element);
@@ -61,7 +61,7 @@ export function watchWalletElement(element: Element) {
   return () => {
     if(!watched) return;
     watched = false;
-    const count = observed.get(element);
+    const count = observed.get(element) || 0;
     if(count > 1) {
       observed.set(element, count - 1);
       return;
@@ -185,8 +185,10 @@ hotEffect(import.meta.hot, () => onAppWindowChange(() => {
     observer = undefined;
     offScreen.clear();
     if(observed.size) {
-      createObserver();
-      for(const element of observed.keys()) observer?.observe(element);
+      const next = observer = createObserver();
+      if(next) {
+        for(const element of observed.keys()) next.observe(element);
+      }
     }
   }
 

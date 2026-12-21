@@ -156,7 +156,7 @@ export default function attachListNavigation({
   if(!focusable) list.classList.add('navigable-list');
 
   const onMouseMove = (e: MouseEvent) => {
-    const target = findUpAsChild(e.target as HTMLElement, list) as HTMLElement;
+    const target = findUpAsChild(e.target as HTMLElement, list);
     if(!target) {
       return;
     }
@@ -167,7 +167,7 @@ export default function attachListNavigation({
   const onClick = (e: Event) => {
     cancelEvent(e);
 
-    const target = findUpAsChild(e.target as HTMLElement, list) as HTMLElement;
+    const target = findUpAsChild(e.target as HTMLElement, list);
     if(!target) {
       return;
     }
@@ -183,7 +183,7 @@ export default function attachListNavigation({
     }
   };
 
-  let attached = false, attachedDocument: Document, detachClickEvent: () => void;
+  let attached = false, attachedDocument: Document, detachClickEvent: (() => void) | undefined;
   const attach = () => {
     if(attached) return;
     attached = true;
@@ -213,7 +213,7 @@ export default function attachListNavigation({
     const _onKeyDown = onKeyDown;
     onKeyDown = (e) => {
       if(e.defaultPrevented || Modes.a11y && isKeyboardControl(e.target as HTMLElement)) return;
-      if(waitForKeySet.has(e.key)) {
+      if(waitForKeySet?.has(e.key)) {
         cancelEvent(e);
 
         attachedDocument.removeEventListener(HANDLE_EVENT, onKeyDown, {capture: true});

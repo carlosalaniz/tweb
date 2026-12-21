@@ -1,5 +1,6 @@
 import {createSignal, getOwner, runWithOwner} from 'solid-js';
 import {animate} from '@helpers/animation';
+import {canvasToOptionalBlob} from '@helpers/canvas/canvasToBlob';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -23,7 +24,7 @@ import createRenderResources from '@components/mediaEditor/finalRender/renderRes
 
 
 type Args = {
-  renderingPayload: RenderingPayload;
+  renderingPayload: NonNullable<RenderingPayload>;
   hasAnimatedStickers: boolean;
   scaledLayers: ScaledLayersAndLines['scaledLayers'];
   scaledWidth: number;
@@ -56,7 +57,9 @@ export default async function renderToActualVideo({
   brushCanvas,
   resultCanvas
 }: Args) {
-  const context = useMediaEditorContext();
+  const _context = useMediaEditorContext();
+  if(!_context) throw new Error('MediaEditorContext is not available');
+  const context = _context;
 
   const {
     editorState: {pixelRatio},
@@ -65,7 +68,9 @@ export default async function renderToActualVideo({
     dontCreatePreview
   } = context;
 
-  const {media: {video}} = renderingPayload;
+  const {media: {video: _video}} = renderingPayload;
+  if(!_video) throw new Error('Video element is missing');
+  const video = _video;
 
   const owner = getOwner();
 
@@ -94,11 +99,11 @@ export default async function renderToActualVideo({
   const thumbnailTimeInClip = thumbnailTime - startTime;
 
   let
-    currentVideoFrameDeferred: CancellablePromise<number>,
-    encodingPausedDeferred: CancellablePromise<void>,
+    currentVideoFrameDeferred: CancellablePromise<number> | undefined,
+    encodingPausedDeferred: CancellablePromise<void> | undefined,
     lastTime = 0,
     lastEncodedTime = -Infinity,
-    frameCallbackId: number,
+    frameCallbackId = 0,
     drewThumbnail = false,
     canceled = false,
     progressRAF = 0
@@ -133,11 +138,14 @@ export default async function renderToActualVideo({
   async function initMuxerAndEncoder() {
     const {BufferTarget, EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output} = await import('mediabunny');
 
-    let audioBuffer: AudioBuffer, mediaBlob: Blob;
+    let audioBuffer: AudioBuffer | undefined;
 
-    if(!videoMuted && await supportsAudioEncoding() && (mediaBlob = await getMediaBlob())) try {
-      audioBuffer = await extractAudioFragment(mediaBlob, startTime, endTime);
-    } catch{}
+    if(!videoMuted && await supportsAudioEncoding()) {
+      const mediaBlob = await getMediaBlob();
+      if(mediaBlob) try {
+        audioBuffer = await extractAudioFragment(mediaBlob, startTime, endTime);
+      } catch{}
+    }
 
     const output = new Output({
       format: new Mp4OutputFormat({fastStart: 'in-memory'}),
@@ -180,8 +188,8 @@ export default async function renderToActualVideo({
       output,
       encoder,
       audioBuffer,
-      addAudioChunk: (chunk: EncodedAudioChunk, meta?: EncodedAudioChunkMetadata) =>
-        audioSource.add(EncodedPacket.fromEncodedChunk(chunk), meta),
+      addAudioChunk: audioSource ? (chunk: EncodedAudioChunk, meta?: EncodedAudioChunkMetadata) =>
+        audioSource.add(EncodedPacket.fromEncodedChunk(chunk), meta) : undefined,
       waitForVideoPackets: () => videoAddChain
     };
   }
@@ -198,13 +206,13 @@ export default async function renderToActualVideo({
   };
 
   async function prepareAndRenderFrame(encoder: VideoEncoder, frameNo: number) {
-    currentVideoFrameDeferred = deferredPromise();
+    const frameDeferred = currentVideoFrameDeferred = deferredPromise<number>();
 
     const callback = (mediaTime: number) => {
       drawToTexture();
       video.pause();
 
-      currentVideoFrameDeferred.resolve(mediaTime);
+      frameDeferred.resolve(mediaTime);
     };
 
     if(frameNo === 0) callback(0);
@@ -215,7 +223,7 @@ export default async function renderToActualVideo({
 
     let mediaTime: number;
     try {
-      mediaTime = await currentVideoFrameDeferred;
+      mediaTime = await frameDeferred;
     } catch(e: unknown) {
       video.pause();
       if(e === ThrowReason.Canceled || canceled) throw ThrowReason.Canceled;
@@ -265,8 +273,10 @@ export default async function renderToActualVideo({
     });
 
     if(!drewThumbnail && thumbnailTimeInClip - 0.5 / EXPECTED_FPS <= currentTime && currentTime <= thumbnailTimeInClip + 0.5 / EXPECTED_FPS) {
-      drewThumbnail = true;
-      thumbnailCtx.drawImage(resultCanvas, 0, 0, thumbnailCanvas.width, thumbnailCanvas.height);
+      if(thumbnailCtx) {
+        drewThumbnail = true;
+        thumbnailCtx.drawImage(resultCanvas, 0, 0, thumbnailCanvas.width, thumbnailCanvas.height);
+      }
     }
   }
 
@@ -292,9 +302,9 @@ export default async function renderToActualVideo({
 
     scaledLayers.forEach((layer) => {
       if(layer.type === 'text') drawTextLayer(context, ctx, layer);
-      if(layer.type === 'sticker' && renderers.has(layer.id)) {
+      if(layer.type === 'sticker') {
         const renderer = renderers.get(layer.id);
-        drawStickerLayer(context, ctx, layer, renderer.getRenderedFrame(), renderer.getRatio());
+        if(renderer) drawStickerLayer(context, ctx, layer, renderer.getRenderedFrame(), renderer.getRatio());
       }
     });
 
@@ -385,8 +395,9 @@ export default async function renderToActualVideo({
           if(e === ThrowReason.Canceled || canceled) throw ThrowReason.Canceled;
           if(typeof e !== 'number') break;
 
-          if(e === ThrowReason.EncodingPaused) await raceCancel(encodingPausedDeferred);
-          else if(e === ThrowReason.TimeLoopback) break;
+          if(e === ThrowReason.EncodingPaused) {
+            if(encodingPausedDeferred) await raceCancel(encodingPausedDeferred);
+          } else if(e === ThrowReason.TimeLoopback) break;
         }
 
         updateProgress(clamp((video.currentTime - startTime) / (endTime - startTime), 0, 1));
@@ -398,7 +409,7 @@ export default async function renderToActualVideo({
       video.pause();
       throwIfCanceled();
 
-      if(!drewThumbnail) {
+      if(!drewThumbnail && thumbnailCtx) {
         const deferred = deferredPromise<void>();
 
         video.addEventListener('seeked', () => {
@@ -412,10 +423,11 @@ export default async function renderToActualVideo({
         drawToTexture();
         await renderFrame({frameNo: 0, timestamp: 0, appendToMuxer: false, encoder});
 
+        drewThumbnail = true;
         thumbnailCtx.drawImage(resultCanvas, 0, 0, thumbnailCanvas.width, thumbnailCanvas.height);
       }
 
-      if(audioBuffer) await raceCancel(encodeAndMuxAudio(audioBuffer, addAudioChunk));
+      if(audioBuffer && addAudioChunk) await raceCancel(encodeAndMuxAudio(audioBuffer, addAudioChunk));
       throwIfCanceled();
 
       await raceCancel(encoder.flush());
@@ -430,18 +442,19 @@ export default async function renderToActualVideo({
       release();
 
       const {buffer} = output.target;
+      if(!buffer) throw new Error('Failed to finalize video buffer');
 
       setProgress(1);
 
-      const thumbBlob = await new Promise<Blob>(resolve => thumbnailCanvas.toBlob(resolve));
+      const thumbBlob = drewThumbnail ? await canvasToOptionalBlob(thumbnailCanvas) : undefined;
 
       resolve({
         blob: new Blob([buffer], {type: 'video/mp4'}),
         hasSound: !!audioBuffer,
-        thumb: {
+        thumb: thumbBlob ? {
           blob: thumbBlob,
           size: new MediaSize(thumbnailCanvas.width, thumbnailCanvas.height)
-        }
+        } : undefined
       });
     } catch(e: unknown) {
       release();
@@ -449,7 +462,7 @@ export default async function renderToActualVideo({
     }
   });
 
-  let result: MediaEditorFinalResultPayload;
+  let result: MediaEditorFinalResultPayload | undefined;
 
   resultPromise.then((value) => (result = value)).catch(noop);
 

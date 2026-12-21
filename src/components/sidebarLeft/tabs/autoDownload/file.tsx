@@ -72,7 +72,7 @@ export default autoDownloadTab((tab) => {
   const MAX = 20 * 1024 * 1024;
   const MAX_RANGE = MAX - MIN;
 
-  const sizeMax = appSettings.autoDownloadNew.file_size_max;
+  const sizeMax = appSettings.autoDownloadNew.file_size_max ?? MIN;
   const value = Math.sqrt(Math.sqrt((sizeMax - MIN) / MAX_RANGE));
   const upTo = new I18n.IntlElement({
     key: 'AutodownloadSizeLimitUpTo',

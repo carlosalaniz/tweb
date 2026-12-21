@@ -195,16 +195,19 @@ function RecipientResult(props: {link: WalletTransferLink, onClick: () => void})
       <Row clickable={props.onClick}>
         <Show
           when={peerId}
+          keyed
           fallback={<>
             <Row.Icon icon="gram_filled" />
             <Row.Title><span dir="ltr">{shortAddress(recipient.address, 6)}</span></Row.Title>
             <Row.Subtitle>{subtitle()}</Row.Subtitle>
           </>}
         >
-          <Row.Media size="abitbigger"><AvatarNewTsx peerId={peerId} size={42} /></Row.Media>
-          {/* * its own boundary: the name loading must not suspend the whole screen (it would be taken out and put back) */}
-          <Row.Title><Suspense><PeerTitleTsx peerId={peerId} /></Suspense></Row.Title>
-          <Row.Subtitle><span dir="ltr">{shortAddress(recipient.address, 6)}</span></Row.Subtitle>
+          {(id) => <>
+            <Row.Media size="abitbigger"><AvatarNewTsx peerId={id} size={42} /></Row.Media>
+            {/* * its own boundary: the name loading must not suspend the whole screen (it would be taken out and put back) */}
+            <Row.Title><Suspense><PeerTitleTsx peerId={id} /></Suspense></Row.Title>
+            <Row.Subtitle><span dir="ltr">{shortAddress(recipient.address, 6)}</span></Row.Subtitle>
+          </>}
         </Show>
       </Row>
     </Section>

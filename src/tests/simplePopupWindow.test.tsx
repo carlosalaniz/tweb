@@ -24,12 +24,12 @@ it('keeps the passcode confirmation Escape handler in the document containing th
   const close = vi.fn(() => setVisible(false));
   dispose = render(() => <SimplePopup visible={visible()} title="Confirm" description="Local fixture"
     confirmButtonContent="Confirm" onConfirm={vi.fn()} onClose={close} />, host);
-  const popup = document.querySelector<HTMLElement>('.popup');
-  const portal = popup.parentElement;
-  setAppWindow(iframe.contentWindow);
-  iframe.contentDocument.body.append(portal);
+  const popup = document.querySelector<HTMLElement>('.popup')!;
+  const portal = popup.parentElement!;
+  setAppWindow(iframe.contentWindow!);
+  iframe.contentDocument!.body.append(portal);
   await Promise.resolve();
-  popup.querySelector('button').dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+  popup.querySelector('button')!.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
   expect(close).toHaveBeenCalledOnce();
   expect(visible()).toBe(false);
 });

@@ -55,7 +55,7 @@ vi.mock('@lib/dictation/tinyasr', async() => {
     }),
     getDownloadBytes: async(id: string) => engine.installed.includes(id) ?
       0 :
-      engine.models.find((model) => model.id === id).bytes + engine.VAD_BYTES,
+      engine.models.find((model) => model.id === id)!.bytes + engine.VAD_BYTES,
     installTinyAsr: vi.fn(),
     markTinyAsrModelManual: vi.fn(),
     ensureTinyAsrSessionModels: vi.fn(async() => 'ready'),
@@ -344,7 +344,7 @@ describe('dictation: on-device models (tinyasr)', () => {
 
     async function openVariants(button: HTMLElement) {
       const items = await openMenu(button);
-      items.find((item) => item.textContent.startsWith('Uzbek')).click();
+      items.find((item) => item.textContent.startsWith('Uzbek'))!.click();
       await pause(0);
       await pause(0);
       const submenus = document.querySelectorAll<HTMLElement>('.btn-menu-submenu');
@@ -451,7 +451,7 @@ describe('dictation: on-device models (tinyasr)', () => {
     test('a pick whose download is still going, then a pick of an installed language: the older one changes nothing when it ends', async() => {
       const {button, session, finish} = await pickWhileDownloading();
 
-      (await openMenu(button)).find((item) => item.textContent.startsWith('Russian')).click();
+      (await openMenu(button)).find((item) => item.textContent.startsWith('Russian'))!.click();
       contextMenuController.close();
       await pause(0);
       await pause(0);
@@ -466,7 +466,7 @@ describe('dictation: on-device models (tinyasr)', () => {
 
     test('one whose model is still downloading, then the dictation is thrown away: the download is called off', async() => {
       const {dictation} = await pickWhileDownloading();
-      const {signal} = vi.mocked(installTinyAsr).mock.calls[0][1];
+      const signal = vi.mocked(installTinyAsr).mock.calls[0][1]!.signal!;
       expect(signal.aborted).toBe(false);
       dictation.cancel();
       await pause(0);
@@ -477,7 +477,7 @@ describe('dictation: on-device models (tinyasr)', () => {
     test('one a session cannot take up, its model downloading for the dictation started anew: thrown away, the download is called off', async() => {
       engine.installed = ['en-ru-uk'];
       vi.mocked(installTinyAsr).mockImplementation(() => new Promise<void>(() => {}));
-      const startSession = vi.mocked(startTinyAsr).getMockImplementation();
+      const startSession = vi.mocked(startTinyAsr).getMockImplementation()!;
       vi.mocked(startTinyAsr).mockImplementation(async(options, callbacks) => {
         const session = await startSession(options, callbacks);
         delete session.setLanguage;
@@ -488,7 +488,7 @@ describe('dictation: on-device models (tinyasr)', () => {
       contextMenuController.close();
       for(let i = 0; i < 4; ++i) await pause(0);
       expect(vi.mocked(installTinyAsr).mock.calls.map(([id]) => id)).toEqual(['uz']);
-      const {signal} = vi.mocked(installTinyAsr).mock.calls[0][1];
+      const signal = vi.mocked(installTinyAsr).mock.calls[0][1]!.signal!;
       dictation.cancel();
       await pause(0);
       expect(signal.aborted).toBe(true);
@@ -502,7 +502,7 @@ describe('dictation: on-device models (tinyasr)', () => {
       const [recognition] = FakeSpeechRecognition.instances;
       recognition.emit([['good morning', true]]);
       const items = await openMenu(button);
-      items.find((item) => item.textContent === 'Russian').click();
+      items.find((item) => item.textContent === 'Russian')!.click();
       contextMenuController.close();
       await pause(0);
       await pause(0);
@@ -541,7 +541,7 @@ describe('dictation: on-device models (tinyasr)', () => {
   });
 
   describe('the pill while a language picked is taken up (Android\'s DictationController.selectLanguage)', () => {
-    const pillOf = (screen: {field: HTMLElement}) => screen.field.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    const pillOf = (screen: {field: HTMLElement} | undefined) => screen!.field.querySelector<HTMLElement>('[aria-haspopup="menu"]')!;
 
     test('it says the language picked at once, while everything heard is recognised again in it', async() => {
       setDictationAutoDetect(true);
@@ -550,10 +550,10 @@ describe('dictation: on-device models (tinyasr)', () => {
       button.click();
       await pause(0);
       const session = sessions[sessions.length - 1];
-      session.callbacks.onLanguage('en');
+      session.callbacks.onLanguage!('en');
       expect(pillOf(screen).textContent).toContain('English');
 
-      (await openMenu(button)).find((item) => item.textContent.startsWith('Russian')).click();
+      (await openMenu(button)).find((item) => item.textContent.startsWith('Russian'))!.click();
       contextMenuController.close();
       await pause(0);
       await pause(0);
@@ -565,19 +565,19 @@ describe('dictation: on-device models (tinyasr)', () => {
     test('its model downloading: the language picked at once; the download failing, the language listened in again', async() => {
       setDictationAutoDetect(true);
       engine.installed = ['en-ru-uk'];
-      let fail: () => void;
+      let fail!: () => void;
       vi.mocked(installTinyAsr).mockImplementation(() => new Promise<void>((_, reject) => fail = () => reject(new Error('network'))));
       const {button, screen} = await mountDictation('', {screen: true});
       button.click();
       await pause(0);
       const session = sessions[sessions.length - 1];
-      session.callbacks.onLanguage('en');
+      session.callbacks.onLanguage!('en');
 
-      (await openMenu(button)).find((item) => item.textContent.startsWith('Persian')).click();
+      (await openMenu(button)).find((item) => item.textContent.startsWith('Persian'))!.click();
       contextMenuController.close();
       await pause(0);
       expect(pillOf(screen).textContent).toContain('Persian');
-      session.callbacks.onLanguage('ru');
+      session.callbacks.onLanguage!('ru');
       expect(pillOf(screen).textContent).toContain('Persian');
 
       fail();
@@ -595,7 +595,7 @@ describe('dictation: on-device models (tinyasr)', () => {
     const slider = makeTabStackSlider();
     registerHotReloadGuard({appSidebarLeft: slider, tabs: {AppSpeechToTextTab}} as any);
     const pressSettings = (context: Awaited<ReturnType<typeof mountDictation>>) =>
-      context.screen.field.querySelector<HTMLElement>('[aria-label="Speech to Text Settings"]').click();
+      context.screen!.field.querySelector<HTMLElement>('[aria-label="Speech to Text Settings"]')!.click();
     const context = await mountDictation('', {screen: true});
     context.button.click();
     await pause(0);
@@ -651,8 +651,8 @@ describe('dictation: on-device models (tinyasr)', () => {
       engine.installed = [];
       selectDictationLanguage('ru');
       vi.mocked(installTinyAsr).mockImplementation((id, options) => {
-        signal = options.signal;
-        progress = options.onProgress;
+        signal = options!.signal!;
+        progress = options!.onProgress!;
         return new Promise((resolve, reject) => finish = (error) => {
           if(error) return reject(error);
           engine.installed.push(id);
@@ -662,7 +662,7 @@ describe('dictation: on-device models (tinyasr)', () => {
     });
 
     const placeholder = vi.fn<(placeholder: HTMLElement | undefined) => void>();
-    const shown = () => placeholder.mock.lastCall[0]?.textContent;
+    const shown = () => placeholder.mock.lastCall?.[0]?.textContent;
     beforeEach(() => placeholder.mockReset());
 
     test('the microphone listens at once, the audio waiting for the model; the empty field says how far it is, then that it listens', async() => {
@@ -679,7 +679,7 @@ describe('dictation: on-device models (tinyasr)', () => {
       expect(toast).not.toHaveBeenCalled();
 
       let ready = false;
-      sessions[0].options.modelReady.then(() => ready = true);
+      sessions[0].options.modelReady!.then(() => ready = true);
       finish();
       await pause(0);
       expect(ready).toBe(true);
@@ -687,7 +687,7 @@ describe('dictation: on-device models (tinyasr)', () => {
 
       sessions[0].callbacks.onEnd();
       await pause(0);
-      expect(placeholder.mock.lastCall[0]).toBeUndefined();
+      expect(placeholder.mock.lastCall![0]).toBeUndefined();
     });
 
     test('the pack downloaded at the start is the settings\' to show, and no full install is waited for', async() => {
@@ -723,15 +723,15 @@ describe('dictation: on-device models (tinyasr)', () => {
 
     test('the backlog full while the model still downloads: it finishes with the bin still there, which calls it all off', async() => {
       const {button, screen} = await mountDictation('', {setPlaceholder: placeholder, screen: true});
-      const bin = () => screen.field.querySelector<HTMLElement>('[aria-label="Delete"]');
+      const bin = () => screen!.field.querySelector<HTMLElement>('[aria-label="Delete"]');
       button.click();
       await pause(0);
       expect(bin()).not.toBeNull();
-      sessions[0].callbacks.onBacklog();
+      sessions[0].callbacks.onBacklog!();
       expect(sessions[0].stop).toHaveBeenCalledTimes(1);
       expect(button.getAttribute('aria-busy')).toBe('true');
       expect(bin()).not.toBeNull();
-      bin().click();
+      bin()!.click();
       expect(signal.aborted).toBe(true);
       expect(sessions[0].abort).toHaveBeenCalled();
       expect(button.getAttribute('aria-pressed')).toBe('false');
@@ -740,10 +740,10 @@ describe('dictation: on-device models (tinyasr)', () => {
 
     test('the backlog full, then the model comes: the bin goes, the last words come in', async() => {
       const {button, screen} = await mountDictation('', {setPlaceholder: placeholder, screen: true});
-      const bin = () => screen.field.querySelector<HTMLElement>('[aria-label="Delete"]');
+      const bin = () => screen!.field.querySelector<HTMLElement>('[aria-label="Delete"]');
       button.click();
       await pause(0);
-      sessions[0].callbacks.onBacklog();
+      sessions[0].callbacks.onBacklog!();
       expect(bin()).not.toBeNull();
       finish();
       await pause(0);
@@ -760,10 +760,10 @@ describe('dictation: on-device models (tinyasr)', () => {
       await pause(0);
       expect(sessions[0].options.lid).toBeDefined();
       expect(shown()).toBe('Listening…');
-      const pill = screen.field.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+      const pill = screen!.field.querySelector<HTMLElement>('[aria-haspopup="menu"]')!;
       expect(pill.textContent).toContain('Detecting…');
       expect(pill.getAttribute('aria-label')).toBe('Change Language, Detecting…');
-      sessions[0].callbacks.onLanguage('ru');
+      sessions[0].callbacks.onLanguage!('ru');
       expect(shown()).toBe('Listening…');
       expect(pill.textContent).not.toContain('Detecting…');
       expect(pill.getAttribute('aria-label')).not.toContain('Detecting…');
@@ -775,9 +775,9 @@ describe('dictation: on-device models (tinyasr)', () => {
       const {button, screen} = await mountDictation('', {setPlaceholder: placeholder, screen: true});
       button.click();
       await pause(0);
-      const pill = screen.field.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+      const pill = screen!.field.querySelector<HTMLElement>('[aria-haspopup="menu"]')!;
       expect(pill.getAttribute('aria-label')).toBe('Change Language, Detecting…');
-      sessions[0].callbacks.onNoDetection();
+      sessions[0].callbacks.onNoDetection!();
       expect(pill.getAttribute('aria-label')).not.toContain('Detecting…');
     });
 
@@ -789,13 +789,13 @@ describe('dictation: on-device models (tinyasr)', () => {
       await pause(0);
       const session = sessions[0];
       session.callbacks.onUpdate('Hello there', '');
-      const pill = screen.field.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+      const pill = screen!.field.querySelector<HTMLElement>('[aria-haspopup="menu"]')!;
       expect(pill.getAttribute('aria-label')).toBe('Change Language, Detecting…');
       button.click();
       session.callbacks.onEnd();
       await pause(0);
       await pause(0);
-      const readyPill = screen.field.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+      const readyPill = screen!.field.querySelector<HTMLElement>('[aria-haspopup="menu"]')!;
       expect(readyPill.getAttribute('aria-label')).toMatch(/^Change Language, /);
       expect(readyPill.getAttribute('aria-label')).not.toContain('Detecting…');
       expect(readyPill.textContent).not.toContain('Detecting…');
@@ -858,7 +858,7 @@ describe('dictation: on-device models (tinyasr)', () => {
       button.click();
       await pause(0);
       expect(sessions[0].options.modelReady).toBeInstanceOf(Promise);
-      screen.field.querySelector<HTMLElement>('[aria-label="Speech to Text Settings"]').click();
+      screen!.field.querySelector<HTMLElement>('[aria-label="Speech to Text Settings"]')!.click();
       expect(signal.aborted).toBe(true);
       expect(sessions[0].abort).toHaveBeenCalled();
       expect(sessions[0].stop).not.toHaveBeenCalled();
@@ -882,7 +882,7 @@ describe('dictation: on-device models (tinyasr)', () => {
     test('the microphone refused while the settings download the same model: that download goes on', async() => {
       const installs = new Map<boolean, {signal: AbortSignal, finish: () => void}>();
       vi.mocked(installTinyAsr).mockImplementation((id, options) => new Promise((resolve) => {
-        installs.set(!!options.missingOnly, {signal: options.signal, finish: () => {
+        installs.set(!!options!.missingOnly, {signal: options!.signal!, finish: () => {
           engine.installed.push(id);
           resolve();
         }});
@@ -893,8 +893,8 @@ describe('dictation: on-device models (tinyasr)', () => {
       const settings = downloadDictationModel('en-ru-uk');
       await pause(0);
       expect(toastKeys()).toEqual(['NoMicrophoneAccess']);
-      expect(installs.get(false).signal.aborted).toBe(false);
-      installs.get(false).finish();
+      expect(installs.get(false)!.signal.aborted).toBe(false);
+      installs.get(false)!.finish();
       await expect(settings).resolves.toBeUndefined();
       expect(toastKeys()).toEqual(['NoMicrophoneAccess']);
     });
@@ -919,7 +919,7 @@ describe('dictation: on-device models (tinyasr)', () => {
       await pause(0);
       const [session] = sessions;
       expect(shown()).toBe('Downloading model…');
-      (await openMenu(button)).find((item) => item.textContent.startsWith('Persian')).click();
+      (await openMenu(button)).find((item) => item.textContent.startsWith('Persian'))!.click();
       contextMenuController.close();
       await pause(0);
       await pause(0);
@@ -1030,7 +1030,7 @@ describe('dictation: on-device models (tinyasr)', () => {
       button.click();
       expect(session.stop).toHaveBeenCalled();
       expect(track.stop).not.toHaveBeenCalled();
-      session.callbacks.onCaptured();
+      session.callbacks.onCaptured!();
       expect(track.stop).toHaveBeenCalled();
       expect(button.getAttribute('aria-busy')).toBe('true');
       expect(session.abort).not.toHaveBeenCalled();
@@ -1042,7 +1042,7 @@ describe('dictation: on-device models (tinyasr)', () => {
 
     test('the engine minutes behind: it stops as the stop button stops it, and what it heard still comes in', async() => {
       const {session, button, text} = await startListening('');
-      session.callbacks.onBacklog();
+      session.callbacks.onBacklog!();
       expect(session.stop).toHaveBeenCalledTimes(1);
       expect(button.getAttribute('aria-busy')).toBe('true');
       session.callbacks.onUpdate('Every word.', '');

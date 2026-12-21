@@ -83,16 +83,22 @@ type BrowserPageProps<T = {}> = T & {
   id?: string,
   menuButtons?: ButtonMenuItemOptionsVerifiable[],
   menuKey?: () => unknown,
-  scrollFromPage?: BrowserPageProps<any>,
+  scrollFromPage?: BrowserPage,
   content?: JSX.Element | (() => JSX.Element),
   cacheKey?: string,
 
   isCatalogue?: boolean,
   isDocument?: boolean,
 
-  isConfirmationNeededOnClose?: () => void | Promise<boolean>,
+  isConfirmationNeededOnClose?: () => void | boolean | Promise<unknown>,
   needBackButton?: boolean,
   onBackClick?: () => void
+};
+
+type BrowserPage<T = {}> = BrowserPageProps<T> & {
+  id: string,
+  titleWidth: () => number,
+  menuButtons: ButtonMenuItemOptionsVerifiable[]
 };
 
 const COLLAPSED_ICON_STEP = 14;
@@ -129,12 +135,12 @@ function BrowserHeaderButton(props: Parameters<typeof ButtonIconTsx>[0]) {
 }
 
 function BrowserHeaderTab(props: {
-  page: BrowserPageProps,
+  page: BrowserPage,
   ref: Ref<HTMLDivElement>,
   openPageMenu: (e: MouseEvent | TouchEvent) => void,
   index: Accessor<number>
 }) {
-  const [state, actions] = useContext(BrowserContext);
+  const [state, actions] = useBrowserContext();
   const isActive = createMemo(() => !state.collapsed && state.page === props.page);
   const transform = createMemo(() => {
     if(!state.collapsed) {
@@ -158,7 +164,7 @@ function BrowserHeaderTab(props: {
   });
   const [titleBox, setTitleBox] = createSignal<HTMLElement>();
   // Measure the rendered title because canvas text metrics miss the actual width of emoji images.
-  const titleBoxSize = useElementSize(() => titleDirection() && titleBox());
+  const titleBoxSize = useElementSize(() => (titleDirection() ? titleBox() : undefined)!);
   const isTitleCut = createMemo(() => {
     const box = titleDirection() && titleBox();
     return !!(box && titleBoxSize.width) && box.scrollWidth > box.clientWidth;
@@ -226,7 +232,7 @@ function BrowserHeaderTab(props: {
 
 function pressBrowserBack([state, actions]: BrowserContextValue) {
   if(state.page.needBackButton) {
-    state.page.onBackClick();
+    state.page.onBackClick?.();
   } else {
     actions.close(state.page);
   }
@@ -234,7 +240,7 @@ function pressBrowserBack([state, actions]: BrowserContextValue) {
 
 function BrowserHeader(props: {
 }) {
-  const [state, actions] = useContext(BrowserContext);
+  const [state, actions] = useBrowserContext();
   const needBackButton = createMemo(() => !!state.page.needBackButton);
   const tabMap: Map<string, HTMLDivElement> = new Map();
 
@@ -245,9 +251,14 @@ function BrowserHeader(props: {
       return;
     }
 
+    const element = tabMap.get(page.id);
+    if(!element) {
+      return;
+    }
+
     fastSmoothScroll({
       container: scrollableRef,
-      element: tabMap.get(page.id),
+      element,
       position: 'center',
       axis: 'x',
       forceDuration: 200,
@@ -336,7 +347,7 @@ function BrowserHeader(props: {
     }
   });
 
-  let scrollableRef: HTMLDivElement;
+  let scrollableRef!: HTMLDivElement;
   return (
     <div class={styles.BrowserHeader} style={{'--collapsed-icon-step': COLLAPSED_ICON_STEP + 'px'}}>
       <BrowserHeaderButton
@@ -407,20 +418,20 @@ function BrowserHeader(props: {
 }
 
 type BrowserContextState = {
-  pages: BrowserPageProps[],
+  pages: BrowserPage[],
   index: number,
-  page: BrowserPageProps,
+  page: BrowserPage,
   destroyed: boolean,
   collapsed: boolean,
   canCollapse: boolean
 };
 type BrowserContextActions = {
   add: (page: BrowserPageProps, select?: boolean) => void,
-  select: (page: BrowserPageProps | number) => void,
+  select: (page: BrowserPage | number) => void,
   close: (page: BrowserPageProps, withoutConfirmation?: boolean) => Promise<void>,
   destroy: () => void,
   toggleCollapsed: (collapse?: boolean) => void,
-  replace: (page: BrowserPageProps, originalPage: BrowserPageProps) => void,
+  replace: (page: BrowserPageProps, originalPage: BrowserPage) => void,
   setCanCollapse: (canCollapse: boolean) => void
 };
 
@@ -447,9 +458,9 @@ function createBrowserStore(props: {
 
   const actions: BrowserContextActions = untrackActions({
     add: (page, select = true) => {
-      page = makeBrowserPage(page, state.pages);
+      const madePage = makeBrowserPage(page, state.pages);
       setState('pages', (pages) => {
-        return [...pages, page];
+        return [...pages, madePage];
       });
       if(select) actions.select(state.pages.length - 1);
     },
@@ -508,7 +519,7 @@ function createBrowserStore(props: {
       const pages = state.pages.slice();
       pages.splice(index, 1);
 
-      let newIndex: number;
+      let newIndex: number | undefined;
       if(index < state.index) {
         newIndex = state.index - 1;
       } else if(index === state.index) {
@@ -543,9 +554,9 @@ function createBrowserStore(props: {
     replace: (page, originalPage) => {
       if(state.page?.id === originalPage.id) markPageShown();
       page.id = originalPage.id;
-      page = makeBrowserPage(page, state.pages.filter((_page) => _page.id !== originalPage.id));
+      const madePage = makeBrowserPage(page, state.pages.filter((_page) => _page.id !== originalPage.id));
       originalPage.dispose();
-      setState('pages', state.pages.findIndex((_page) => _page.id === originalPage.id), reconcile(page));
+      setState('pages', state.pages.findIndex((_page) => _page.id === originalPage.id), reconcile(madePage));
     },
     setCanCollapse: (canCollapse) => {
       setState({
@@ -568,15 +579,18 @@ function createBrowserStore(props: {
 // Allow roughly 90% of an A4 page's width plus the margins pdf.js draws around it.
 const DOCUMENT_WIDTH = 760;
 const WINDOW_MARGIN = 16;
-let documentState: {state: MovableState, rtl: boolean};
+let documentState: {state: MovableState, rtl: boolean} | undefined;
 
 const getFullHeight = () => windowSize.height - WINDOW_MARGIN * 2;
 
-function getDocumentState(): MovableState {
+function getDocumentState(): MovableState & {left: number} {
   const rtl = I18n.getIsRTL();
   if(documentState) {
     const {state} = documentState;
-    return documentState.rtl === rtl ? state : {...state, left: windowSize.width - state.left - state.width};
+    const left = state.left;
+    if(left !== undefined) {
+      return documentState.rtl === rtl ? {...state, left} : {...state, left: windowSize.width - left - state.width};
+    }
   }
 
   const width = Math.min(DOCUMENT_WIDTH, windowSize.width - WINDOW_MARGIN * 2);
@@ -596,6 +610,15 @@ const BROWSER_FADE_KEYFRAMES: Keyframe[] = [
 ];
 
 const BrowserContext = createContext<BrowserContextValue>();
+function useBrowserContext(): BrowserContextValue {
+  const context = useContext(BrowserContext);
+  if(!context) {
+    throw new Error('BrowserContext is not provided');
+  }
+
+  return context;
+}
+
 function Browser(props: {
   onExit: () => void
 }) {
@@ -606,7 +629,7 @@ function Browser(props: {
   const minWidth = 328;
   const minHeight = height * (minWidth / width) + additionalHeight;
 
-  const [state, actions] = lastContext = useContext(BrowserContext);
+  const [state, actions] = lastContext = useBrowserContext();
 
   if(!IS_MOVABLE_PANEL) {
     const navigationItem: NavigationItem = {
@@ -628,7 +651,7 @@ function Browser(props: {
   // * a frame the user cannot press - in a page not shown, in the minimized browser, under a popup - holds no keyboard
   // * focus: the keys typed into the client would go to it. One that takes it by itself (a script can, with no press)
   // * gives it back to the client's element that had it; one that is put away holding it lets it go
-  let lastFocused: HTMLElement;
+  let lastFocused: HTMLElement | undefined;
   const canPress = (frame: Element) => !state.collapsed && !!frame.getClientRects().length && !isUnderModalPopup(frame);
   const takeFocusBack = (restore: boolean) => {
     const frame = ref?.ownerDocument.activeElement as HTMLElement;
@@ -658,7 +681,7 @@ function Browser(props: {
 
   onMount(() => {
     const listenerSetter = new ListenerSetter();
-    let stripLeftAfterTurn: number;
+    let stripLeftAfterTurn: number | undefined;
     const movablePanel = new MovablePanel({
       listenerSetter,
       movableOptions: {
@@ -770,7 +793,7 @@ function Browser(props: {
     createEffect(on(I18n.isRTL, () => {
       const {movable} = movablePanel;
       const current = movable?.state;
-      if(current?.left === undefined) {
+      if(!movable || current?.left === undefined) {
         return;
       }
 
@@ -780,7 +803,9 @@ function Browser(props: {
         const stripMoved = current.left !== (stripLeftAfterTurn ?? expanded.left);
         const expandedLeft = stripMoved ? current.left : expanded.left;
         // Mirror by the expanded panel's own width and leave its position unclamped so switching back restores it exactly.
-        setMovableState({...expanded, left: windowSize.width - expandedLeft - expanded.width});
+        if(expandedLeft !== undefined) {
+          setMovableState({...expanded, left: windowSize.width - expandedLeft - expanded.width});
+        }
         stripLeftAfterTurn = left;
       }
 
@@ -793,13 +818,13 @@ function Browser(props: {
     });
   });
 
-  let ref: HTMLDivElement, bodyRef: HTMLDivElement;
+  let ref!: HTMLDivElement, bodyRef!: HTMLDivElement;
   // * minimized, its pages are clipped out of sight, and under a popup's overlay they are covered: nothing in them is to
   // * be reached then - by Tab, nor by a frame's own script where a frame can take the focus without the window knowing
   // * (Firefox). Unless the popup is in them: one over a Mini App in full screen is put into its page, and taken out of it
   // * over them when the app leaves full screen. A frame of theirs in full screen holds no popup: it is left at once
   const overlaid = useIsOverlayActive();
-  let popupsWereInside = false, focusedBeforePopupsLeft: HTMLElement;
+  let popupsWereInside = false, focusedBeforePopupsLeft: HTMLElement | undefined;
   createEffect(() => {
     const popupsInside = bodyRef.contains(fullScreenPopupHolder());
     const inert = state.collapsed || (overlaid() && !popupsInside);
@@ -829,7 +854,7 @@ function Browser(props: {
         }}
       >
         <For each={state.pages}>{(page) => {
-          let pageRef: HTMLDivElement;
+          let pageRef!: HTMLDivElement;
           const hidden = () => state.page !== page;
           // * a page that is not shown (another one is, or the browser is minimized) holds no full screen, neither once it
           // * is put away nor when it asks for it then: the browser keeps a hidden element in full screen, and nothing of
@@ -878,35 +903,40 @@ function Browser(props: {
   );
 }
 
-function makeBrowserPage(props: BrowserPageProps, otherPages: BrowserPageProps[]): BrowserPageProps {
-  props.titleWidth = () => Math.min(getTextWidth(props.title, FontFullBold), props.titleMaxWidth ?? Infinity);
+function makeBrowserPage(props: BrowserPageProps, otherPages: BrowserPage[]): BrowserPage {
+  const titleWidth = () => Math.min(getTextWidth(props.title, FontFullBold), props.titleMaxWidth ?? Infinity);
   if(props.hasGlyphIcon) {
     const used = new Set(otherPages.map((page) => page.iconColor));
     const free = GLYPH_ICON_COLORS.filter((color) => !used.has(color));
     props.iconColor ??= randomItem(free.length ? free : GLYPH_ICON_COLORS);
   }
-  props.id ??= Math.random().toString(36).slice(2);
-  props.menuButtons ??= [];
-  props.menuButtons.push({
+  const id = props.id ?? Math.random().toString(36).slice(2);
+  const menuButtons = props.menuButtons ?? [];
+  const page: BrowserPage = Object.assign(props, {id, titleWidth, menuButtons});
+  menuButtons.push({
     icon: 'close',
     text: 'Close',
     onClick: () => {
-      lastContext[1].close(props);
+      lastContext?.[1].close(page);
     }
   });
-  return props;
+  return page;
 }
 
-let lastContext: BrowserContextValue;
+let lastContext: BrowserContextValue | undefined;
 // Track when the visible page was requested so a slow PDF cannot take over after the reader moves on.
-let pageShownAt = 0, nextShownRequestedAt: number;
-let disposingPageShown: boolean;
+let pageShownAt = 0, nextShownRequestedAt: number | undefined;
+let disposingPageShown: boolean | undefined;
 function markPageShown() {
   pageShownAt = nextShownRequestedAt ?? performance.now();
   nextShownRequestedAt = undefined;
 }
 
 export function openInAppBrowser(page?: BrowserPageProps, behind?: boolean) {
+  if(!page) {
+    return;
+  }
+
   // * not into one on its way out (its close still fading): whatever went into it would go with it
   if(lastContext && !lastContext[0].destroyed) {
     lastContext[1].add(page, !behind);
@@ -918,7 +948,7 @@ export function openInAppBrowser(page?: BrowserPageProps, behind?: boolean) {
     const pages: BrowserPageProps[] = [page];
 
     const store = createBrowserStore({
-      pages: pages.filter(Boolean)
+      pages
     });
 
     return (
@@ -938,8 +968,8 @@ export function isInAppBrowserShown() {
   return !!lastContext && !lastContext[0].destroyed && !lastContext[0].collapsed;
 }
 
-function isPageShown(page: BrowserPageProps) {
-  return !!page && isInAppBrowserShown() && lastContext[0].page?.id === page.id;
+function isPageShown(page: BrowserPageProps | undefined) {
+  return !!page && isInAppBrowserShown() && lastContext?.[0].page?.id === page.id;
 }
 
 export function closeInAppBrowser() {
@@ -977,7 +1007,7 @@ function findOpenPage(cacheKey: string) {
 
 function showOpenPage(cacheKey: string) {
   const page = findOpenPage(cacheKey);
-  if(!page) {
+  if(!page || !lastContext) {
     return false;
   }
 
@@ -987,12 +1017,13 @@ function showOpenPage(cacheKey: string) {
 }
 
 function openPageInAppBrowser(page: BrowserPageProps, behind?: boolean) {
-  const state = lastContext?.[0];
+  const context = lastContext;
+  const state = context?.[0];
   if(behind) {
     openInAppBrowser(page, true);
-  } else if(state && !state.destroyed && state.page?.isCatalogue) {
-    lastContext[1].replace(page, lastContext[0].page);
-    lastContext[1].toggleCollapsed(false);
+  } else if(context && state && !state.destroyed && state.page?.isCatalogue) {
+    context[1].replace(page, state.page);
+    context[1].toggleCollapsed(false);
   } else {
     openInAppBrowser(page);
   }
@@ -1003,7 +1034,7 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
   const deferred = deferredPromise<void>();
   const [needBackButton, setNeedBackButton] = createSignal(false);
   const [destroy, setDestroy] = createSignal<false | 'user' | 'app'>(false);
-  let page: BrowserPageProps;
+  let page: BrowserPageProps | undefined;
   const webApp = new WebApp({
     ...options,
     header: document.createElement('div'),
@@ -1066,7 +1097,7 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
       if(closing) {
         // * a close the user declined (the app asked to confirm it) leaves the app open, and able to close itself
         // * again: left set, the signal would never change, and this would never run again
-        lastContext[1].close(initialState, closing === 'app').catch(() => {
+        lastContext?.[1].close(initialState, closing === 'app').catch(() => {
           setDestroy((closing) => closing === 'user' ? false : closing);
         });
       }
@@ -1110,11 +1141,12 @@ export async function openGameInAppBrowser(options: {
   const shareMessage = async(withMyScore?: boolean) => {
     const managers = bindManagersToSession(rootScope.managers);
     const mids = await managers.appMessagesManager.getMidsByMessage(message);
-    if(isSessionLeaving(session)) {
+    if(isSessionLeaving(session) || message.peerId === undefined) {
       return;
     }
 
-    hotReloadGuard.showForwardPopup({[message.peerId]: mids}, undefined, undefined, undefined, undefined, undefined, withMyScore);
+    const validMids = mids.filter((mid): mid is number => mid !== undefined);
+    hotReloadGuard.showForwardPopup({[message.peerId]: validMids}, undefined, undefined, undefined, undefined, undefined, withMyScore);
   };
 
   const body = document.createElement('div');
@@ -1269,7 +1301,7 @@ export async function openPdfInAppBrowser(options: {
       }, {
         icon: 'newtab',
         text: 'OpenInNewTab',
-        onClick: () => options.openInNewTab(),
+        onClick: () => options.openInNewTab?.(),
         verify: () => !!options.openInNewTab && viewer.isReadable()
       }, viewer.downloadMenuButton],
       menuKey: viewer.isReadable,
@@ -1293,7 +1325,7 @@ export async function openPdfInAppBrowser(options: {
     onCleanup(() => options.onPageChange?.('closed', closePage));
 
     // Keep focus targets weak so an open PDF cannot retain a detached chat row and its message.
-    let opener: WeakRef<HTMLElement>;
+    let opener: WeakRef<HTMLElement> | undefined;
     const returnFocusTo = options.returnFocusTo && new WeakRef(options.returnFocusTo);
     const takeKeyboard = (from: HTMLElement) => {
       opener = new WeakRef(from);
@@ -1315,7 +1347,7 @@ export async function openPdfInAppBrowser(options: {
         !!doc.querySelector(`[data-page-id="${initialState.id}"]`)?.contains(focused) :
         !!focused?.closest?.(`.${styles.BrowserHeader}`);
       const keyboardWasHere = closedFromHeader || isFocusWithinOrLost(viewer.element);
-      const takesFocus = (element: HTMLElement) => {
+      const takesFocus = (element: HTMLElement | null | undefined) => {
         if(!element?.isConnected) return false;
         element.focus({preventScroll: true});
         return element.ownerDocument.activeElement === element;
@@ -1323,7 +1355,7 @@ export async function openPdfInAppBrowser(options: {
       const focusShownTab = () => {
         const browserState = lastContext?.[0];
         const shownPageId = !browserState?.collapsed && browserState?.page?.id;
-        const shownTab = shownPageId && doc.querySelector<HTMLElement>(`[data-page-id="${shownPageId}"] .${styles.BrowserHeaderTabIcon}`);
+        const shownTab = shownPageId ? doc.querySelector<HTMLElement>(`[data-page-id="${shownPageId}"] .${styles.BrowserHeaderTabIcon}`) : null;
         return takesFocus(shownTab || doc.querySelector<HTMLElement>(`.${styles.BrowserHeader} [data-browser-collapse]`));
       };
       if(closedFromHeader && disposingPageShown === false) {
@@ -1384,7 +1416,7 @@ export async function openCatalogueInAppBrowser() {
       untrack(() => {
         botIds.forEach((botId) => {
           const user = useUser(botId) as User.user;
-          searchIndex.indexObjectArray(botId, [user.first_name, user.last_name, ...getPeerActiveUsernames(user)].filter(Boolean));
+          searchIndex.indexObjectArray(botId, [user.first_name, user.last_name, ...getPeerActiveUsernames(user)].filter((s): s is string => !!s));
         });
       });
 
@@ -1443,7 +1475,7 @@ export async function openCatalogueInAppBrowser() {
         </Loader>
         <Loader
           loader={() => {
-            let offset = '';
+            let offset: string | undefined = '';
             return async() => {
               const result = await rootScope.managers.appAttachMenuBotsManager.getPopularAppBots(offset, 50);
               offset = result.nextOffset;
@@ -1479,10 +1511,19 @@ export async function openCatalogueInAppBrowser() {
               }
 
               const botId = targets.get(target);
+              if(!botId) {
+                return;
+              }
+
+              const domain = getPeerActiveUsernames(useUser(botId) as User.user)[0];
+              if(!domain) {
+                return;
+              }
+
               hotReloadGuard.internalLinkProcessor.processWebAppLink({
                 _: INTERNAL_LINK_TYPE.WEB_APP,
                 appname: '',
-                domain: getPeerActiveUsernames(useUser(botId) as User.user)[0]
+                domain
               });
             }}
           >
@@ -1508,14 +1549,19 @@ function Loader<T>(props: {
 }) {
   const loader = createMemo(props.loader);
   const [ready, setReady] = createSignal(false);
-  const [rendered, setRendered] = createSignal<JSX.Element[]>(undefined, {equals: false});
+  const [rendered, setRendered] = createSignal<JSX.Element[]>([], {equals: false});
 
   const loadMore = (first?: boolean) => {
     const _loader = loader();
-    const [result, setResult] = createSignal<T>();
-    _loader().then(setResult);
+    const [result, setResult] = createSignal<{value: T}>();
+    _loader().then((value) => setResult({value}));
 
     createReaction(() => {
+      const current = result();
+      if(!current) {
+        return;
+      }
+
       const onReady = () => {
         setRendered((v) => {
           if(first) {
@@ -1530,7 +1576,7 @@ function Loader<T>(props: {
       };
 
       let returned = false;
-      const rendered = props.render(result(), () => {
+      const rendered = props.render(current.value, () => {
         if(returned) {
           onReady();
         } else {
@@ -1557,7 +1603,7 @@ function Loader<T>(props: {
 
 type InstantViewPageExtraProps = {
   url: string,
-  setAnchor: Setter<string>
+  setAnchor: Setter<string | undefined>
 };
 
 export function openInstantViewInAppBrowser({
@@ -1572,7 +1618,7 @@ export function openInstantViewInAppBrowser({
   anchor?: string // * expect it to be '#name'
 }) {
   if(!cachedPage && anchor) {
-    (lastContext[0].page as BrowserPageProps<InstantViewPageExtraProps>).setAnchor(anchor);
+    (lastContext?.[0].page as BrowserPageProps<InstantViewPageExtraProps> | undefined)?.setAnchor(anchor);
     return;
   }
 
@@ -1596,7 +1642,7 @@ export function openInstantViewInAppBrowser({
     cachedPage = undefined;
     anchor = new URL(url).hash;
 
-    const page = lastContext?.[0].page as BrowserPageProps<InstantViewPageExtraProps>;
+    const page = lastContext?.[0].page as BrowserPageProps<InstantViewPageExtraProps> | undefined;
     if(/* anchor &&  */page?.setAnchor && page.url) {
       const u1 = new URL(page.url);
       const u2 = new URL(url);
@@ -1608,33 +1654,45 @@ export function openInstantViewInAppBrowser({
     }
   }
 
-  assumeType<Page>(cachedPage);
+  const initialCachedPage = cachedPage;
 
-  const [webPageId, setWebPageId] = createSignal<Long>(_webPageId);
-  const [page, setPageStore] = createStore<Page>(undefined);
-  const [pageResource] = createResource<Page>(async() => {
+  const [webPageId, setWebPageId] = createSignal<Long | undefined>(_webPageId);
+  const [page, setPageStore] = createStore<Page>({
+    _: 'page',
+    pFlags: {},
+    url,
+    blocks: [],
+    photos: [],
+    documents: []
+  });
+  const [pageResource] = createResource<Page | undefined>(async() => {
     const managers = bindManagersToSession(rootScope.managers);
     if(
       !TEST_PART &&
-      hadCachedPage &&
-      (!cachedPage.pFlags.part && cachedPage.views !== undefined)
+      initialCachedPage &&
+      (!initialCachedPage.pFlags.part && initialCachedPage.views !== undefined)
     ) {
-      return cachedPage;
+      return initialCachedPage;
     }
 
     if(TEST_PART) await pause(10000);
     return managers.appWebPagesManager.getWebPage(url)
     .then((webPage) => {
+      if(!webPage) {
+        return;
+      }
+
       setWebPageId(webPage.id);
       return (webPage as WebPage.webPage).cached_page;
     });
-  }, {initialValue: cachedPage});
+  }, {initialValue: initialCachedPage});
 
   const needFadeIn = !hadCachedPage;
   createRoot((dispose) => {
     createComputed(() => {
-      if(pageResource()) {
-        setPageStore(reconcile(pageResource()));
+      const loadedPage = pageResource();
+      if(loadedPage) {
+        setPageStore(reconcile(loadedPage));
       }
     });
 
@@ -1705,7 +1763,7 @@ export function openInstantViewInAppBrowser({
               anchor={_anchor()}
               needFadeIn={needFadeIn}
               collapse={() => {
-                lastContext[1].toggleCollapsed(true);
+                lastContext?.[1].toggleCollapsed(true);
               }}
               onReady={waitForReady ? () => queueMicrotask(onReady) : undefined}
             />

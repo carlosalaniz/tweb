@@ -41,7 +41,7 @@ export default function wrapStoryGridItem(props: {
     noPlayButton: true
   });
 
-  let author: string, badges: string;
+  let author: string | undefined, badges: string | undefined;
   const setLabel = () => {
     (wrapped.container as HTMLElement).setAttribute('aria-label', [author, label(), badges].filter(Boolean).join(', '));
   };
@@ -70,11 +70,11 @@ function attachStoryGridBadges(
   pinned: () => boolean = () => false,
   onLabel: (text: string) => void
 ) {
-  let cornerIcon: HTMLElement, cornerIconName: Icon;
-  let views: HTMLElement, viewsCount: HTMLElement;
+  let cornerIcon: HTMLElement | undefined, cornerIconName: Icon | undefined;
+  let views: HTMLElement | undefined, viewsCount: HTMLElement | undefined;
   let text = '';
   createEffect(() => {
-    let iconName: Icon, audience: string;
+    let iconName: Icon | undefined, audience: string | undefined;
     if(pinned()) {
       iconName = 'pin2_filled';
     } else if(own() && story._ === 'storyItem') {
@@ -87,7 +87,7 @@ function attachStoryGridBadges(
 
     if(cornerIconName !== iconName) {
       cornerIcon?.remove();
-      cornerIcon = iconName && Icon(iconName, 'grid-item-corner-icon', ...(iconName === 'pin2_filled' ? ['is-pin'] : []));
+      cornerIcon = iconName ? Icon(iconName, 'grid-item-corner-icon', ...(iconName === 'pin2_filled' ? ['is-pin'] : [])) : undefined;
       cornerIconName = iconName;
       if(cornerIcon) {
         tile.append(cornerIcon);
@@ -96,7 +96,7 @@ function attachStoryGridBadges(
 
     const viewsNumber = own() && story.views?.views_count;
     if(viewsNumber) {
-      if(!views) {
+      if(!views || !viewsCount) {
         views = document.createElement('span');
         views.classList.add('video-time', 'grid-item-views');
         views.setAttribute('aria-hidden', 'true');
@@ -107,7 +107,7 @@ function attachStoryGridBadges(
       viewsCount.textContent = formatNumber(viewsNumber, 1);
     } else if(views) {
       views.remove();
-      views = undefined;
+      views = viewsCount = undefined;
     }
 
     const newText = [viewsNumber && I18n.format('Views', true, [viewsNumber]), audience].filter(Boolean).join(', ');

@@ -21,7 +21,7 @@ describe('getWebViewTgLink', () => {
 
   test('survives an empty path', () => {
     expect(getWebViewTgLink('')).toBe('https://t.me/');
-    expect(getWebViewTgLink(undefined)).toBe('https://t.me/');
+    expect(getWebViewTgLink(undefined as unknown as string)).toBe('https://t.me/');
   });
 });
 
@@ -195,7 +195,7 @@ describe('TelegramWebView origin binding', () => {
 
   test('addresses outgoing events to the bound origin', () => {
     const webView = track(createWebView(MINI_APP_ORIGIN));
-    const postMessage = vi.spyOn(webView.iframe.contentWindow, 'postMessage');
+    const postMessage = vi.spyOn(webView.iframe.contentWindow!, 'postMessage');
 
     webView.dispatchWebViewEvent('popup_closed', {});
 
@@ -204,7 +204,7 @@ describe('TelegramWebView origin binding', () => {
 
   test('addresses outgoing events to any origin when the frame is not bound to one', () => {
     const webView = track(createWebView());
-    const postMessage = vi.spyOn(webView.iframe.contentWindow, 'postMessage');
+    const postMessage = vi.spyOn(webView.iframe.contentWindow!, 'postMessage');
 
     webView.dispatchWebViewEvent('popup_closed', {});
 

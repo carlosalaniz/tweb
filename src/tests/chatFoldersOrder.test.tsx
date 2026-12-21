@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   titleGate: undefined as Promise<void> | undefined,
   failingTitle: undefined as string | undefined,
   tab: undefined as any,
-  sortable: undefined as {onSort: VoidFunction}
+  sortable: undefined as {onSort: VoidFunction} | undefined
 }));
 
 vi.mock('@lib/rootScope', () => ({
@@ -62,7 +62,7 @@ vi.mock('@helpers/dom/sortable', () => ({
 }));
 vi.mock('@components/popups/limit', () => ({default: () => {}}));
 vi.mock('@stores/foldersSidebar', () => ({default: () => [() => false, () => {}]}));
-vi.mock('@stores/folderTags', () => ({getFolderTagColor: (): number => undefined, useFolderTagsShown: () => () => false}));
+vi.mock('@stores/folderTags', () => ({getFolderTagColor: (): number | undefined => undefined, useFolderTagsShown: () => () => false}));
 vi.mock('@stores/premiumFeaturesHidden', () => ({default: () => () => true}));
 vi.mock('@components/folderTags/folderTag', () => ({FolderTagColorDot: (): null => null}));
 vi.mock('@components/radioFieldTsx', () => ({default: (): null => null}));
@@ -88,7 +88,7 @@ const FILTERS = [
   folder(5, 7, 'D')
 ];
 
-const emit = (event: string, ...args: any[]) => mocks.listeners.get(event)(...args);
+const emit = (event: string, ...args: any[]) => mocks.listeners.get(event)!(...args);
 const rowTitles = () => [...document.querySelectorAll('.row-sortable .row-title')].map((title) => title.textContent);
 
 let dispose: VoidFunction;
@@ -152,7 +152,7 @@ test('a folder made with the id of one deleted goes last, not where the deleted 
 test('a row drawn while a drag is being saved leaves the dragged rows where they are', async() => {
   const rows = [...document.querySelectorAll('.row-sortable')];
   rows[1].before(rows[4]);
-  mocks.sortable.onSort();
+  mocks.sortable!.onSort();
   expect(mocks.tab.managers.filtersStorage.updateDialogFiltersOrder).toHaveBeenCalledWith([0, 5, 2, 3, 4]);
 
   emit('filter_update', folder(6, 8, 'New'));
@@ -163,7 +163,7 @@ test('a row drawn while a drag is being saved leaves the dragged rows where they
 describe('the recommended folders', () => {
   const suggested = (id: number): DialogFilterSuggested => ({
     _: 'dialogFilterSuggested',
-    filter: makeDialogFilter(id, undefined) as DialogFilterSuggested['filter'],
+    filter: makeDialogFilter(id, undefined as unknown as number) as DialogFilterSuggested['filter'],
     description: 'Recommended ' + id
   });
   const shown = () => document.body.textContent.match(/Recommended \d+/g) ?? [];

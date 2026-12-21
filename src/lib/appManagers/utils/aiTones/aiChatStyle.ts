@@ -12,11 +12,11 @@ export type AiChatStyle = {
 };
 
 /** The server reads a style that asks for nothing as none */
-export function isEmptyAiComposeStyle(style: InputAiComposeStyle) {
+export function isEmptyAiComposeStyle(style: InputAiComposeStyle | undefined) {
   return !style || (!style.tone && !style.to_lang && !style.pFlags.emojify && !style.pFlags.proofread);
 }
 
-export function isSameAiComposeTone(a: InputAiComposeTone, b: InputAiComposeTone) {
+export function isSameAiComposeTone(a: InputAiComposeTone | undefined, b: InputAiComposeTone | undefined) {
   if(!a || !b || a._ !== b._) return !a && !b;
   switch(a._) {
     case 'inputAiComposeToneSlug': return a.slug === (b as typeof a).slug;
@@ -26,8 +26,8 @@ export function isSameAiComposeTone(a: InputAiComposeTone, b: InputAiComposeTone
 }
 
 /** By what it asks for: the server's copy carries its flags, one made here does not */
-export function isSameAiComposeStyle(a: InputAiComposeStyle, b: InputAiComposeStyle) {
-  if(isEmptyAiComposeStyle(a) || isEmptyAiComposeStyle(b)) return isEmptyAiComposeStyle(a) === isEmptyAiComposeStyle(b);
+export function isSameAiComposeStyle(a: InputAiComposeStyle | undefined, b: InputAiComposeStyle | undefined) {
+  if(!a || !b || isEmptyAiComposeStyle(a) || isEmptyAiComposeStyle(b)) return isEmptyAiComposeStyle(a) === isEmptyAiComposeStyle(b);
   return (a.to_lang || undefined) === (b.to_lang || undefined) &&
     !a.pFlags.emojify === !b.pFlags.emojify &&
     !a.pFlags.proofread === !b.pFlags.proofread &&

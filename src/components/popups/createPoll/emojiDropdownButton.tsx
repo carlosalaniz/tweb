@@ -18,7 +18,7 @@ export const EmojiDropdownButton = (props: EmojiDropdownButtonProps) => {
   const {createEmojiDropdownButton} = useHotReloadGuard();
 
   const button = createMemo(() => {
-    let emoticonsDropdown: EmoticonsDropdown;
+    let emoticonsDropdown!: EmoticonsDropdown;
 
     const {button} = createEmojiDropdownButton({
       inputField: props.inputField,

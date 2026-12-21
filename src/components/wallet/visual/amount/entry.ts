@@ -7,10 +7,10 @@ export class AmountEntry {
 
   public integer: string;
   /** null — no point typed yet; '' — a point with no digits after it. */
-  public fraction: string;
+  public fraction: string | null;
   public maxFraction: number;
 
-  constructor(integer = '0', fraction: string = null, maxFraction = AmountEntry.maxFraction) {
+  constructor(integer = '0', fraction: string | null = null, maxFraction = AmountEntry.maxFraction) {
     this.integer = integer;
     this.fraction = fraction;
     this.maxFraction = maxFraction;
@@ -102,7 +102,7 @@ export function parseTypedAmount(text: string): string | null {
   if(!/^[\d.,]*\d[\d.,]*$/.test(value)) return null;
   const count = (char: string) => value.split(char).length - 1;
   const dots = count('.'), commas = count(',');
-  let point: string;
+  let point: string | undefined;
   if(dots && commas) point = value.lastIndexOf('.') > value.lastIndexOf(',') ? '.' : ',';
   else if(dots === 1) point = '.';
   else if(commas === 1) point = ',';
@@ -111,7 +111,7 @@ export function parseTypedAmount(text: string): string | null {
   const pointAt = point ? value.lastIndexOf(point) : -1;
   const whole = pointAt === -1 ? value : value.slice(0, pointAt);
   const fraction = pointAt === -1 ? undefined : value.slice(pointAt + 1);
-  if(point === ',' && !dots && /^[1-9]\d{0,2}$/.test(whole) && /^\d{3}$/.test(fraction)) return null;
+  if(point === ',' && !dots && /^[1-9]\d{0,2}$/.test(whole) && fraction !== undefined && /^\d{3}$/.test(fraction)) return null;
 
   const groups = whole.split(/[.,]/);
   if(groups.length > 1) {

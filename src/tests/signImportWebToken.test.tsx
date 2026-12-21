@@ -52,7 +52,7 @@ const payload = {
   tgAddr: ''
 } as AuthState.signImport['data'];
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 function mount() {
   const container = document.createElement('div');

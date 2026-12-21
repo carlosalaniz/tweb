@@ -169,7 +169,7 @@ describe('a chat\'s AI style, as the server keeps it', () => {
   });
 
   test('names its tone anew when the list changes on another device, a change told of during a read too', async() => {
-    let pirate = 'Pirate', renameDuringRead: () => void;
+    let pirate = 'Pirate', renameDuringRead: (() => void) | undefined;
     const {manager, toneListChanged} = await setup({}, undefined, () => {
       const tones = [{...TONES[1], title: pirate} as AiComposeTone];
       // * told of once the read is on its way, before its answer is taken

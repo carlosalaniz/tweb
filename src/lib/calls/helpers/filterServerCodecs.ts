@@ -10,7 +10,7 @@ const log = logger('SDP');
 export default function filterServerCodecs(mainChannels: SDPMediaSection[], data: UpdateGroupCallConnectionData) {
   // ! Need to filter server's extmap for Firefox
   const performExtmap = (channel: typeof mainChannels[0]) => {
-    const out: {[id: string]: string} = {};
+    const out: {[id: string]: string | null} = {};
     const extmap = channel.attributes.get('extmap');
     extmap.forEach((extmap) => {
       const id = extmap.key.split('/', 1)[0];
@@ -20,8 +20,13 @@ export default function filterServerCodecs(mainChannels: SDPMediaSection[], data
     return out;
   };
 
-  const codecsToPerform: [Codec, 'audio' | 'video'][] =
-    ['audio' as const, 'video' as const].filter((type) => data[type]).map((type) => ([data[type], type]));
+  const codecsToPerform: [Codec, 'audio' | 'video'][] = [];
+  for(const type of ['audio', 'video'] as const) {
+    const codec = data[type];
+    if(codec) {
+      codecsToPerform.push([codec, type]);
+    }
+  }
 
   codecsToPerform.forEach(([codec, type]) => {
     const channel = mainChannels.find((line) => line.mediaType === type);

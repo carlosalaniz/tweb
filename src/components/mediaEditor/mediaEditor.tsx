@@ -48,8 +48,8 @@ export function MediaEditor(props: MediaEditorProps) {
 
   const {editorState, canFinish} = contextValue;
 
-  let overlay: HTMLDivElement;
-  let focusTrap: FocusTrap;
+  let overlay!: HTMLDivElement;
+  let focusTrap: FocusTrap | undefined;
   let isClosing = false;
   let isDestroyed = false;
   const isLeaving = () => isClosing || isDestroyed;
@@ -66,7 +66,7 @@ export function MediaEditor(props: MediaEditorProps) {
   onMount(() => {
     const ownerDocument = overlay.ownerDocument;
     const previouslyFocused = ownerDocument.activeElement as HTMLElement;
-    focusTrap = createFocusTrap(overlay);
+    const trap = focusTrap = createFocusTrap(overlay);
 
     void (async() => {
       overlay.classList.add('media-editor__overlay--hidden');
@@ -79,7 +79,7 @@ export function MediaEditor(props: MediaEditorProps) {
       overlay.classList.remove('media-editor__overlay--hidden');
       overlay.removeAttribute('aria-hidden');
       const closeButton = overlay.querySelector<HTMLButtonElement>('.media-editor__topbar > button:not([disabled])');
-      focusTrap.activate(previouslyFocused, closeButton);
+      trap.activate(previouslyFocused, closeButton || undefined);
     })();
 
     const navigationItem: NavigationItem = {
@@ -92,17 +92,18 @@ export function MediaEditor(props: MediaEditorProps) {
 
     onCleanup(() => {
       isDestroyed = true;
-      focusTrap.deactivate();
+      trap.deactivate();
       cleanupOverlayCounter();
       appNavigationController.removeItem(navigationItem);
     });
   });
 
   createEffect(() => {
-    if(!editorState.imageCanvas) return;
+    const {imageCanvas} = editorState;
+    if(!imageCanvas) return;
 
-    (async() =>{
-      await props.onCanvasReady(editorState.imageCanvas);
+    (async() => {
+      await props.onCanvasReady(imageCanvas);
       editorState.isReady = true;
     })();
   });

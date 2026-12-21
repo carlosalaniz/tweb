@@ -139,7 +139,7 @@ export default class SortedUserList extends SortedList<SortedUser> {
 
   protected renderRank(peerId: PeerId, dialogElement: DialogElement) {
     const rank = this.ranks.get(peerId);
-    let element: HTMLElement;
+    let element: HTMLElement | undefined;
     if(rank?.rank !== undefined) {
       element = wrapMemberTag(rank as MemberTagBadge);
     } else if(rank?.editable) {
@@ -148,7 +148,7 @@ export default class SortedUserList extends SortedList<SortedUser> {
       element.append(i18n('MemberTag.AddMine'));
     }
 
-    if(element && rank.editable) {
+    if(element && rank?.editable) {
       element.classList.add('member-tag-editable');
       makeMemberTagPressable(element);
       element.dataset.dialogListAction = 'true';

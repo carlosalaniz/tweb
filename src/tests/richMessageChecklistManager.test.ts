@@ -86,7 +86,7 @@ describe('sent rich-message checklist manager', () => {
         checked: true
       });
 
-      const list = message.rich_message.blocks[0] as PageBlock.pageBlockList;
+      const list = message.rich_message!.blocks[0] as PageBlock.pageBlockList;
       expect(list.items.map((item) => !!item.pFlags.checked)).toEqual([true, true]);
       expect(dispatchEvent).toHaveBeenCalledTimes(2);
       expect(editMessage).not.toHaveBeenCalled();
@@ -96,7 +96,7 @@ describe('sent rich-message checklist manager', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(editMessage).toHaveBeenCalledOnce();
 
-      const payload = editMessage.mock.calls[0][2].richMessage as RichMessagePayload;
+      const payload = editMessage.mock.calls[0][2]!.richMessage as RichMessagePayload;
       const sentList = payload.input.blocks[0] as PageBlock.pageBlockList;
       expect(sentList.items.map((item) => !!item.pFlags.checked)).toEqual([true, true]);
     } finally {
@@ -118,7 +118,7 @@ describe('sent rich-message checklist manager', () => {
       });
       await vi.advanceTimersByTimeAsync(350);
 
-      const list = message.rich_message.blocks[0] as PageBlock.pageBlockList;
+      const list = message.rich_message!.blocks[0] as PageBlock.pageBlockList;
       expect(list.items.map((item) => !!item.pFlags.checked)).toEqual([false, false]);
     } finally {
       vi.useRealTimers();
@@ -140,7 +140,7 @@ for(const block of serverBlocks) test(`persists checkbox edits through real conv
   try {
     const {manager, message, editMessage} = setup();
     editMessage.mockRestore();
-    message.rich_message.blocks.push(block);
+    message.rich_message!.blocks.push(block);
     const invokeApi = vi.fn().mockResolvedValue({_: 'updates', updates: [], users: [], chats: [], date: 0, seq: 0});
     Object.assign(manager, {
       apiManager: {getAppConfig: async() => ({}), invokeApi},
@@ -154,8 +154,8 @@ for(const block of serverBlocks) test(`persists checkbox edits through real conv
     const input = invokeApi.mock.calls[0][1].rich_message;
     expect(input.blocks[0].items[0].pFlags.checked).toBe(true);
     expect(JSON.stringify(input)).not.toMatch(/textAutoUrl|"_":"pageBlockMap"|"num"/);
-    expect((message.rich_message.blocks[0] as PageBlock.pageBlockList).items[0].pFlags.checked).toBe(true);
-    expect(message.rich_message.blocks[1]).toBe(block);
+    expect((message.rich_message!.blocks[0] as PageBlock.pageBlockList).items[0].pFlags.checked).toBe(true);
+    expect(message.rich_message!.blocks[1]).toBe(block);
   } finally {vi.useRealTimers();}
 });
 

@@ -14,7 +14,7 @@ export default class RangeSelector {
   public mousedown = false;
   protected rect: DOMRect;
   protected rtl = false;
-  protected _removeListeners: () => void;
+  protected _removeListeners?: (() => void) | null;
 
   private events: Partial<{
     onMouseDown: RangeSelector['onMouseDown'],

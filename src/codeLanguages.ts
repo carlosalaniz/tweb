@@ -986,7 +986,7 @@ export function resolveCodeLanguage(language: string): CodeLanguage | undefined 
   const name = getCodeLanguageName(lowerCase);
   if(name) return {name};
 
-  let host: string;
+  let host: string | undefined;
   for(
     let split = lowerCase.indexOf('-');
     split !== -1 && split <= LONGEST_CODE_LANGUAGE_ALIAS;
@@ -1000,7 +1000,7 @@ export function resolveCodeLanguage(language: string): CodeLanguage | undefined 
     host ??= prefix;
   }
 
-  return host && {name: host};
+  return host ? {name: host} : undefined;
 }
 
 /** The name the editor shows and sends for a language the detector names */
@@ -1026,7 +1026,7 @@ export function highlightCode(code: string, language?: CodeLanguage): MaybePromi
     () => highlightCodeInWorker(
       code,
       CodeLanguageMap[language.name],
-      language.embedded && CodeLanguageMap[language.embedded]
+      language.embedded ? CodeLanguageMap[language.embedded] : undefined
     ).then((html) => html ? {html, language: language.name} : undefined)
   );
 }

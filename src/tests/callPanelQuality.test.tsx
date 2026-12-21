@@ -220,7 +220,7 @@ class FakeCallInstance extends EventListenerBase<{
     return type === 'output' ? this.outputMediaState : undefined;
   }
 
-  public getVideoElement(): HTMLVideoElement {
+  public getVideoElement(): HTMLVideoElement | undefined {
     return undefined;
   }
 
@@ -266,10 +266,10 @@ function open(options: {state?: CALL_STATE, signalBars?: number, isOutgoing?: bo
   showCallPopup(instance as any);
 }
 
-const panel = () => document.querySelector<HTMLElement>('[data-testid="call-panel"]');
-const bars = () => panel().querySelector<HTMLElement>('.call-subtitle [role="img"]');
+const panel = () => document.querySelector<HTMLElement>('[data-testid="call-panel"]')!;
+const bars = () => panel().querySelector<HTMLElement>('.call-subtitle [role="img"]')!;
 const pill = (text: string) => [...panel().querySelectorAll<HTMLElement>('.call-party-state')]
-.find((element) => element.textContent === text);
+.find((element) => element.textContent === text)!;
 const announcements = () => [...panel().querySelectorAll<HTMLElement>('.call-party-states [role="status"]')]
 .map((element) => element.textContent)
 .filter(Boolean);
@@ -294,10 +294,10 @@ describe('call panel signal bars', () => {
   it('puts the bars in front of the duration, counted in words', () => {
     open({signalBars: 3});
 
-    const subtitle = panel().querySelector('.call-subtitle');
+    const subtitle = panel().querySelector('.call-subtitle')!;
     expect(subtitle.firstElementChild).toBe(bars());
-    expect(subtitle.lastElementChild.classList).toContain('call-description');
-    expect(subtitle.lastElementChild.classList).toContain('has-duration');
+    expect(subtitle.lastElementChild!.classList).toContain('call-description');
+    expect(subtitle.lastElementChild!.classList).toContain('has-duration');
     expect(bars().hidden).toBe(false);
     expect(bars().getAttribute('aria-label')).toBe('Signal strength: 3 of 4');
     expect(bars().children).toHaveLength(4);
@@ -356,7 +356,7 @@ describe('call panel notices about the other side', () => {
     const battery = pill('Anna\'s battery is low');
     const muted = pill('Anna\'s microphone is off');
     expect(battery.parentElement).toBe(muted.parentElement);
-    expect(battery.querySelector('svg').getAttribute('aria-hidden')).toBe('true');
+    expect(battery.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
     expect(battery.classList.contains('is-visible')).toBe(false);
 
     instance.setRemoteMediaState({lowBattery: true});
@@ -395,8 +395,8 @@ describe('call panel Add People', () => {
     expect(panel().classList).toContain('has-add-people');
 
     const label = [...panel().querySelectorAll<HTMLElement>('.call-button-text')]
-    .find((element) => element.textContent === 'Add People');
-    panel().querySelector<HTMLButtonElement>(`button[aria-labelledby="${label.id}"]`).click();
+    .find((element) => element.textContent === 'Add People')!;
+    panel().querySelector<HTMLButtonElement>(`button[aria-labelledby="${label.id}"]`)!.click();
     expect(addPeopleToCall).toHaveBeenCalledWith(instance);
   });
 
@@ -455,8 +455,8 @@ describe('call panel closing', () => {
     open();
     expect(mocks.icons.length).toBeGreaterThan(0);
 
-    mocks.onClose();
-    mocks.dispose();
+    mocks.onClose!();
+    mocks.dispose!();
     mocks.dispose = undefined;
     expect(detach).toHaveBeenCalled();
     expect(mocks.icons.every((icon) => icon.destroyed)).toBe(true);
@@ -477,9 +477,9 @@ describe('call panel closing', () => {
     });
     open();
 
-    mocks.onClose();
+    mocks.onClose!();
     instance.setRemoteMediaState({muted: true});
-    mocks.dispose();
+    mocks.dispose!();
     mocks.dispose = undefined;
 
     expect(ticking.size).toBe(0);

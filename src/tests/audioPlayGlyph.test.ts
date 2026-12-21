@@ -64,13 +64,13 @@ describe('SMIL declarations read as keyframes', () => {
   });
 
   test('the two transforms on one element compose the way SMIL stacks them', () => {
-    const group = animations.find(({target}) => target.tagName === 'g');
+    const group = animations.find(({target}) => target.tagName === 'g')!;
     expect(group.keyframes[0].transform).toBe('translate(120px, 120px) rotate(270deg)');
     expect(group.keyframes[2].transform).toBe('translate(120px, 120px) rotate(360deg)');
   });
 
   test('a path morph becomes the CSS d property', () => {
-    const path = animations.find(({target}) => target.tagName === 'path');
+    const path = animations.find(({target}) => target.tagName === 'path')!;
     expect(path.keyframes[0].d).toMatch(/^path\("M0 -40 /);
     expect(path.keyframes[2].d).not.toBe(path.keyframes[0].d);
   });

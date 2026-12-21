@@ -24,7 +24,7 @@ export function setSendingStatus(
   message?: C | Message.message | Message.messageService,
   animate?: boolean
 ) {
-  let state: C;
+  let state: C | undefined;
   if(typeof(message) === 'string') {
     state = message;
   } else if(message?.pFlags.out) {

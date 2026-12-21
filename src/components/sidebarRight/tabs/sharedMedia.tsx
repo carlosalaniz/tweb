@@ -9,7 +9,7 @@ import I18n, {LangPackKey, i18n} from '@lib/langPack';
 import ButtonCorner from '@components/buttonCorner';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {getPeerProfileTitleKey, renderPeerProfile} from '@components/peerProfile';
-import {Message} from '@layer';
+import {Message, MessagesFilter} from '@layer';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import liteMode from '@helpers/liteMode';
 import addChatUsers from '@components/addChatUsers';
@@ -44,7 +44,7 @@ type SharedMediaHistoryStorage = Partial<{
 
 const historiesStorage: {
   [peerId: PeerId]: {
-    [threadId: number]: SharedMediaHistoryStorage
+    [threadId: string]: SharedMediaHistoryStorage
   }
 } = {};
 
@@ -60,7 +60,7 @@ const SharedMedia: Component = () => {
   let updateButtonMenuVisibility = () => {};
 
   const getHistoryStorage = (peerId: PeerId, threadId?: number) => {
-    return (historiesStorage[peerId] ??= {})[threadId] ??= {};
+    return (historiesStorage[peerId] ??= {})[threadId ?? 'undefined'] ??= {};
   };
 
   const setQuery = () => {
@@ -92,7 +92,7 @@ const SharedMedia: Component = () => {
   const changeTitleKey = async() => {
     const {peerId, threadId} = tab;
     const isSavedDialog = !!(peerId === rootScope.myId && threadId);
-    const usePeerId = isSavedDialog ? threadId : peerId;
+    const usePeerId = isSavedDialog && threadId ? threadId : peerId;
     const {isForum, isBotforum, isBroadcast, isBot, peerTitle} = await namedPromises({
       isForum: tab.managers.appPeersManager.isForum(usePeerId),
       isBotforum: tab.managers.appPeersManager.isBotforum(usePeerId),
@@ -134,9 +134,9 @@ const SharedMedia: Component = () => {
       show = peerId !== rootScope.myId && await tab.managers.appUsersManager.canEdit(peerId.toUserId());
     } else {
       const chatId = peerId.toChatId();
-      const isTopic = tab.threadId && apiManagerProxy.isForum(peerId);
-      if(isTopic) {
-        show = await tab.managers.dialogsStorage.canManageTopic(await tab.managers.dialogsStorage.getForumTopic(peerId, tab.threadId));
+      const {threadId} = tab;
+      if(threadId && apiManagerProxy.isForum(peerId)) {
+        show = await tab.managers.dialogsStorage.canManageTopic(await tab.managers.dialogsStorage.getForumTopic(peerId, threadId));
       } else {
         const chat = apiManagerProxy.getChat(chatId);
         if(chat._ === 'channel') {
@@ -216,7 +216,7 @@ const SharedMedia: Component = () => {
   const setSearchTab = (type: SearchSuperMediaType) => {
     const idx = tab.searchSuper.mediaTabs.findIndex((t) => t.type === type)
     if(idx === -1) return;
-    tab.searchSuper.selectTab(idx);
+    tab.searchSuper.selectTab?.(idx);
   };
 
   const setLoadMutex = (promise: Promise<any>) => {
@@ -224,11 +224,13 @@ const SharedMedia: Component = () => {
   };
 
   const _renderNewMessage = (message: Message.message | Message.messageService, peerId = message.peerId, threadId?: number) => {
-    const historyStorage = historiesStorage[peerId]?.[threadId];
+    if(peerId === undefined) return;
+    const historyStorage = historiesStorage[peerId]?.[threadId ?? 'undefined'];
     if(!historyStorage) return;
 
     for(const mediaTab of tab.searchSuper.mediaTabs) {
       const inputFilter = mediaTab.inputFilter;
+      if(!inputFilter) continue;
       const history = historyStorage[inputFilter];
       if(!history) {
         // Count new messages in unloaded tabs here. A tab with a zero counter stays hidden and cannot load itself.
@@ -261,15 +263,21 @@ const SharedMedia: Component = () => {
       }
 
       const toInsert = filtered
-      .filter((message) => !history.find((m) => m.mid === message.mid && m.peerId === message.peerId))
+      .filter((message): message is typeof message & {mid: number, peerId: PeerId} => (
+        message.mid !== undefined &&
+        message.peerId !== undefined &&
+        !history.find((m) => m.mid === message.mid && m.peerId === message.peerId)
+      ))
       .map((message) => ({mid: message.mid, peerId: message.peerId}));
       history.unshift(...toInsert);
 
+      const usedFromHistory = tab.searchSuper.usedFromHistory[inputFilter];
       if(
         isMessageOfSharedMediaTab(mediaTab.type, tab, peerId, threadId) &&
-        tab.searchSuper.usedFromHistory[inputFilter] !== -1
+        usedFromHistory !== undefined &&
+        usedFromHistory !== -1
       ) {
-        tab.searchSuper.usedFromHistory[inputFilter] += filtered.length;
+        tab.searchSuper.usedFromHistory[inputFilter] = usedFromHistory + filtered.length;
         tab.searchSuper.performSearchResult({messages: filtered, mediaTab, append: false}).then((length) => {
           const counter = tab.searchSuper.counters[mediaTab.type];
           if(counter !== undefined) tab.searchSuper.setCounter(mediaTab.type, counter + length);
@@ -280,6 +288,7 @@ const SharedMedia: Component = () => {
 
   const renderNewMessage = async(message: Message.message | Message.messageService) => {
     const {peerId} = message;
+    if(peerId === undefined) return;
     const isForum = await tab.managers.appPeersManager.isForum(peerId);
     const threadId = getMessageThreadId(message, {isForum});
 
@@ -303,6 +312,7 @@ const SharedMedia: Component = () => {
     for(const mid of mids) {
       for(const mediaTab of tab.searchSuper.mediaTabs) {
         const inputFilter = mediaTab.inputFilter;
+        if(!inputFilter) continue;
 
         const history = historyStorage[inputFilter];
         if(!history) continue;
@@ -318,7 +328,7 @@ const SharedMedia: Component = () => {
           const container = tab.searchSuper.tabs[inputFilter];
           const div = container.querySelector(`[data-mid="${mid}"][data-peer-id="${peerId}"]`) as HTMLElement;
           if(div) {
-            if(tab.searchSuper.selection.isSelecting) {
+            if(tab.searchSuper.selection?.isSelecting) {
               tab.searchSuper.selection.toggleByElement(div);
             }
 
@@ -326,14 +336,18 @@ const SharedMedia: Component = () => {
             const idx = Array.from(divs).indexOf(div);
             div.remove();
 
-            if(idx !== -1 && tab.searchSuper.usedFromHistory[inputFilter] >= (idx + 1)) {
-              --tab.searchSuper.usedFromHistory[inputFilter];
+            const usedFromHistory = tab.searchSuper.usedFromHistory[inputFilter];
+            if(idx !== -1 && usedFromHistory !== undefined && usedFromHistory >= (idx + 1)) {
+              tab.searchSuper.usedFromHistory[inputFilter] = usedFromHistory - 1;
             }
 
-            tab.searchSuper.setCounter(
-              mediaTab.type,
-              tab.searchSuper.counters[mediaTab.type] - 1
-            );
+            const counter = tab.searchSuper.counters[mediaTab.type];
+            if(counter !== undefined) {
+              tab.searchSuper.setCounter(
+                mediaTab.type,
+                counter - 1
+              );
+            }
           } else {
             notFound.add(mediaTab);
           }
@@ -343,13 +357,18 @@ const SharedMedia: Component = () => {
 
     if(tab.peerId === peerId && tab.threadId === threadId) {
       for(const mediaTab of tab.searchSuper.mediaTabs) {
-        if(isCounterDrivenMediaTab(mediaTab) && !historyStorage[mediaTab.inputFilter]) {
+        if(isCounterDrivenMediaTab(mediaTab) && mediaTab.inputFilter && !historyStorage[mediaTab.inputFilter]) {
           notFound.add(mediaTab);
         }
       }
     }
 
-    const filters = Array.from(notFound).map((mediaTab) => ({_: mediaTab.inputFilter}));
+    const filters: MessagesFilter[] = Array.from(notFound).reduce<MessagesFilter[]>((acc, mediaTab) => {
+      if(mediaTab.inputFilter) {
+        acc.push({_: mediaTab.inputFilter});
+      }
+      return acc;
+    }, []);
     if(!filters.length) {
       return;
     }
@@ -411,22 +430,24 @@ const SharedMedia: Component = () => {
     const element = document.createElement('div');
     element.classList.add('transition-item');
 
-    title ??= tab.title.cloneNode() as any;
-    title.append(titleInner);
+    const titleEl = title ?? tab.title.cloneNode() as HTMLElement;
+    if(titleInner) {
+      titleEl.append(titleInner);
+    }
 
-    let subtitle: HTMLElement;
+    let subtitle: HTMLElement | undefined;
     if(noCounter) {
-      element.append(title);
+      element.append(titleEl);
     } else {
       const rows = document.createElement('div');
       rows.classList.add('sidebar-header__rows');
       subtitle = document.createElement('div');
       subtitle.classList.add('sidebar-header__subtitle');
-      rows.append(title, subtitle);
+      rows.append(titleEl, subtitle);
       element.append(rows);
     }
 
-    return {element, title, subtitle};
+    return {element, title: titleEl, subtitle};
   };
 
   const titleI18n = new I18n.IntlElement();
@@ -438,23 +459,24 @@ const SharedMedia: Component = () => {
     photos: true,
     videos: true
   };
-  let mediaCounters: SearchSuperMediaCounters;
+  let mediaCounters: SearchSuperMediaCounters | undefined;
   const mediaSubtitle = document.createElement('span');
   mediaSubtitle.append(i18n('Loading'));
   const updateMediaSubtitle = () => {
-    if(!mediaCounters) {
+    const counters = mediaCounters;
+    if(!counters) {
       return;
     }
 
     const enabled = (Object.keys(MEDIA_COUNTER_LANG_KEYS) as (keyof SearchSuperMediaCounters)[])
     .filter((key) => mediaFilters[key]);
-    const nonEmpty = enabled.filter((key) => mediaCounters[key]);
+    const nonEmpty = enabled.filter((key) => counters[key]);
     const parts: Node[] = [];
     for(const key of nonEmpty.length ? nonEmpty : enabled.slice(0, 1)) {
       if(parts.length) {
         parts.push(document.createTextNode(', '));
       }
-      parts.push(i18n(MEDIA_COUNTER_LANG_KEYS[key], [mediaCounters[key]]));
+      parts.push(i18n(MEDIA_COUNTER_LANG_KEYS[key], [counters[key]]));
     }
 
     mediaSubtitle.replaceChildren(...parts);
@@ -544,7 +566,7 @@ const SharedMedia: Component = () => {
   const sharedMediaTitle = transitionSharedMedia.title;
 
   const sharedMediaTransitionContainer = createTransitionContainer();
-  transitionSharedMedia.subtitle.append(sharedMediaTransitionContainer);
+  transitionSharedMedia.subtitle?.append(sharedMediaTransitionContainer);
 
   const c: [SearchSuperMediaTab['type'], LangPackKey][] = [
     ['savedDialogs', 'SavedDialogsTabCount'],
@@ -781,7 +803,7 @@ const SharedMedia: Component = () => {
       }
 
       const key: LangPackKey = type === 'similar' && tab.peerId.isUser() ? 'SimilarBotsCount' : item[1];
-      subtitles.get(type).compareAndUpdate({key, args: [length]});
+      subtitles.get(type)?.compareAndUpdate({key, args: [length]});
     },
     onMediaCountersChange: (counters) => {
       mediaCounters = counters;
@@ -798,7 +820,7 @@ const SharedMedia: Component = () => {
     scrollOffset: OFFSET
   });
 
-  let mainProfileTabTarget: SearchSuperMediaTab;
+  let mainProfileTabTarget: SearchSuperMediaTab | undefined;
   let mainProfileTabChanging = false;
   const canSetMainProfileTab = () => {
     const mediaTab = mainProfileTabTarget;
