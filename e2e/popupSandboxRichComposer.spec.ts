@@ -645,8 +645,10 @@ test.describe('editor link popup, captions and tooltip', () => {
     await text.fill('Link');
     await text.press('Enter');
     await expect(url).toBeFocused();
-    await url.fill('two words');
-    await expect(popup.getByRole('button', {name: 'Create', exact: true})).toBeDisabled();
+    for(const invalid of ['two words', '/help']) {
+      await url.fill(invalid);
+      await expect(popup.getByRole('button', {name: 'Create', exact: true})).toBeDisabled();
+    }
     await url.fill('example.com');
     await url.press('Enter');
     await expect.poll(() => page.evaluate(() => window.linkPickerResult)).toEqual({text: 'Link', url: 'https://example.com'});

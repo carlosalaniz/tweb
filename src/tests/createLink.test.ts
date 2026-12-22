@@ -23,7 +23,11 @@ describe('normalizeLinkUrl', () => {
     'tg:',
     'tonsite:',
     'https://',
-    '##section'
+    '##section',
+    '/help',
+    '//example.com',
+    '../guide',
+    '?page=2'
   ])('rejects %s', (source) => {
     expect(normalizeLinkUrl(source)).toBeUndefined();
   });
