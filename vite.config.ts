@@ -250,11 +250,14 @@ import(${JSON.stringify(id.slice(prefix.length))}).then(() => {
 // except what a page can load without the app (sign-in screens, the worker run in the page, a lazy import before the app is up) and what those import: a chunk
 // is evaluated whole, so a sign-in screen importing one of the app's modules would run the whole app. Each chunk imports only those before it (a cycle stays in one).
 const APP_TOP_LEVEL = /[\\/]src[\\/]pages[\\/]appTopLevel\.ts$/;
+// standalone GPU warmup chunk imported directly by Electron's /gpu-warm.html helper without booting the app
+const WARM_GPU = /[\\/]src[\\/]lib[\\/]warmGpuShaders\.ts$/;
 // the sandboxes of a preview's bundle reach most of the app through their stories: they load its chunk rather than keep it apart
 const DEBUG_TOOLS = /[\\/]src[\\/](components[\\/](popupSandbox|bubbleSandbox|widgetSandbox)|lib[\\/]widgetSandbox[\\/]debug)[\\/.]/;
 // of source as it is transformed, ~600 KB minified
 const APP_CHUNK_SIZE = 1.3 * 1024 * 1024;
 function bootChunkPlugin(): Plugin {
+  let bootModules: Set<string> | undefined;
   let appModules: Map<string, string> | undefined;
   return {
     name: 'boot-chunk',
@@ -265,7 +268,8 @@ function bootChunkPlugin(): Plugin {
           output: {
             codeSplitting: {
               groups: [
-                {name: 'boot', tags: ['$initial']},
+                // Keep boot limited to index.html's static closure so the emitted warmGpuShaders entry never enters initial page load.
+                {name: 'boot', test: (id) => bootModules?.has(id) ?? false, includeDependenciesRecursively: false, priority: 30},
                 // the set is complete as it is: a module's imports outside it are in another chunk on purpose
                 {name: (id) => appModules?.get(id) ?? null, includeDependenciesRecursively: false}
               ]
@@ -274,12 +278,17 @@ function bootChunkPlugin(): Plugin {
         }
       }
     }),
+    buildStart() {
+      this.emitFile({
+        type: 'chunk',
+        id: path.resolve(rootDir, 'src/lib/warmGpuShaders.ts'),
+        preserveSignature: 'exports-only'
+      });
+    },
     buildEnd() {
+      bootModules = undefined;
       appModules = undefined;
       const ids = [...this.getModuleIds()];
-      const topLevel = ids.find((id) => APP_TOP_LEVEL.test(id));
-      if(!topLevel) return;
-
       const info = (id: string) => this.getModuleInfo(id);
       const staticClosure = (from: string[], stop?: Set<string>) => reachable(
         from,
@@ -287,13 +296,19 @@ function bootChunkPlugin(): Plugin {
         (id: string) => !!info(id) && !stop?.has(id)
       );
 
-      const initial = staticClosure(ids.filter((id) => info(id)?.isEntry));
+      const initial = staticClosure(ids.filter((id) => info(id)?.isEntry && !WARM_GPU.test(id)));
+      bootModules = initial;
+      const warmGpu = ids.find((id) => WARM_GPU.test(id));
+
+      const topLevel = ids.find((id) => APP_TOP_LEVEL.test(id));
+      if(!topLevel) return;
+
       const app = staticClosure([topLevel], initial);
 
       // what a page can load without the app: what the entry reaches through every import but the app's own ways in
-      // (bootstrapIm: the top level, or its two parts after a failed load)
+      // (bootstrapIm: the top level, or its two parts after a failed load), plus warmGpuShaders for Electron's helper
       const ways = new Set([topLevel, ...(info(topLevel)?.importedIds ?? [])]);
-      const outside = reachable(initial, (id: string) => [
+      const outside = reachable(warmGpu ? [...initial, warmGpu] : initial, (id: string) => [
         ...(info(id)?.importedIds ?? []).filter((imported) => !ways.has(imported)),
         ...(info(id)?.dynamicallyImportedIds ?? []).filter((imported) => !ways.has(imported) && !DEBUG_TOOLS.test(imported))
       ], (id: string) => !!info(id));

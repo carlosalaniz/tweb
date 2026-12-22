@@ -2,6 +2,7 @@
 // LuxDiamondSparkleGeometry from the iOS demo. Computed once on load: an
 // octagon with broad facets, rounded edges and corners.
 
+import {STONE_VERTEX_FLOATS} from '@components/wallet/visual/gem/shaders';
 import {v3, mat4, Mat4, Vec2, Vec3, Vec4} from '@components/wallet/visual/math';
 
 export const ROUNDING = 0.055;
@@ -65,7 +66,7 @@ export function starProjection(aspect: number, zoom: number): Mat4 {
 
 // Vertex: position (3), normal (3), surface (4): xy — weights of the table
 // and the crown on the roundings, z — facet kind, w — sector.
-export const VERTEX_FLOATS = 10;
+export const VERTEX_FLOATS = STONE_VERTEX_FLOATS;
 
 type MeshVertex = number[];
 

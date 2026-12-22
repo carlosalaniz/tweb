@@ -355,6 +355,7 @@ declare global {
   // matches any element whose id happens to be `electronHelpers`, which message content can render
   const electronHelpers: {
     openExternal(url): void;
+    readonly externalGpuWarmup?: boolean;
   } | undefined;
 
   type DOMRectMinified = {top: number, right: number, bottom: number, left: number};

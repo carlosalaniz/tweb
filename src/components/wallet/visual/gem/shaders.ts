@@ -3,6 +3,52 @@
 // the sparkles. The stars around the gem (stars.ts) and the reference's running
 // glints are not drawn here.
 
+export const GEM_CONTEXT_ATTRIBUTES: WebGLContextAttributes = {
+  alpha: true,
+  premultipliedAlpha: true,
+  antialias: true,
+  depth: true,
+  preserveDrawingBuffer: false,
+  powerPreference: 'high-performance'
+};
+
+export const STONE_VERTEX_FLOATS = 10;
+export const SPARKLE_VERTEX_FLOATS = 5;
+
+export function bindStoneVertexLayout(gl: WebGL2RenderingContext, buffer: WebGLBuffer, data: Float32Array) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  const stride = STONE_VERTEX_FLOATS * 4;
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 24);
+}
+
+export function bindSparkleVertexLayout(gl: WebGL2RenderingContext, buffer: WebGLBuffer, data: Float32Array) {
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  const stride = SPARKLE_VERTEX_FLOATS * 4;
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 1, gl.FLOAT, false, stride, 16);
+}
+
+export function createGemTextTexture(gl: WebGL2RenderingContext): WebGLTexture | null {
+  const texture = gl.createTexture();
+  if(!texture) return null;
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return texture;
+}
+
 const UNIFORMS = /* glsl */`
 uniform mat4 u_model;
 uniform mat4 u_projection;

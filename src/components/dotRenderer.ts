@@ -12,7 +12,7 @@ import applyColorOnContext from '@helpers/canvas/applyColorOnContext';
 import rootScope from '@lib/rootScope';
 import animationIntersector, {AnimationItemGroup, AnimationItemNested, AnimationItemWrapper} from '@components/animationIntersector';
 import BluffSpoilerController from '@components/bluffSpoilerController';
-import DotRendererCore, {buildDotRendererConfig, drawClippingCircle, getDefaultParticlesCount, DotRendererConfig, DotRendererShaderURLs} from '@components/dotRendererCore';
+import DotRendererCore, {buildDotRendererConfig, drawClippingCircle, getDefaultParticlesCount, SPOILER_SHADER_URLS, DotRendererConfig} from '@components/dotRendererCore';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
 import {adjustSpaceBetweenCloseRects, farthestCornerDistance, getInnerCustomRect, toDOMRectArray} from '@components/messageSpoilerOverlay/utils';
 import {observeResize} from '@components/resizeObserver';
@@ -25,10 +25,7 @@ import {appFrame, doubleRaf} from '@helpers/schedulers';
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 import {getCoverScale, placeAtMiddle} from '@helpers/canvas/getCoverCrop';
 
-const SHADER_URLS: DotRendererShaderURLs = {
-  vertex: 'assets/img/spoiler_vertex.glsl',
-  fragment: 'assets/img/spoiler_fragment.glsl'
-};
+const SHADER_URLS = SPOILER_SHADER_URLS;
 
 const TEXT_SPOILER_WIDTH = 240;
 const TEXT_SPOILER_HEIGHT = 120;
