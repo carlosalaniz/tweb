@@ -18,7 +18,8 @@ import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import onQuoteClick, {FOLDABLE_QUOTE_SELECTOR, keepFoldCutControlsInert} from '@helpers/dom/onQuoteClick';
-import {carryMessageSpoilerReveal} from '@components/messageSpoilerOverlay';
+import {carryMessageSpoilerReveal, findSpoilersContainer} from '@components/messageSpoilerOverlay';
+import {restartReveal} from '@components/messageSpoilerOverlay/reveal';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import {createAppWindowFrameScheduler} from '@helpers/appWindow';
 import getNewsPostText, {getNewsShownText, getNewsSnippet} from '@components/news/postText';
@@ -917,6 +918,8 @@ export function NewsExpandedPost(props: NewsPostProps) {
       headBox.style.minHeight = growing + 'px';
     }
 
+    const shown = headBox?.firstElementChild;
+    if(shown) restartReveal(findSpoilersContainer(shown));
     setShowAll(true);
     wholePosts?.add(props.post.key);
     props.onExpand?.(props.post);

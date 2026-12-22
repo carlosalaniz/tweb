@@ -19,6 +19,7 @@ import {reachesRichQuote} from '@lib/richQuote';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import type Chat from '@components/chat/chat';
 import changeBubble from '@components/chat/changeBubble';
+import {restartReveal} from '@components/messageSpoilerOverlay/reveal';
 import Modes from '@config/modes';
 import {isFocusWithinOrLost, refocusIfLost} from '@helpers/dom/focusTrap';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -306,7 +307,9 @@ export function RichMessageBubble(props: {
 
   const openFull = (e: MouseEvent) => {
     cancelEvent(e);
-    if(!loading()) void loadFullPage();
+    if(loading()) return;
+    restartReveal(element.closest<HTMLElement>('.spoilers-container'));
+    void loadFullPage();
   };
 
   return (

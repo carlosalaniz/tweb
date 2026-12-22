@@ -650,13 +650,14 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
 const overlayControls = new WeakMap<Element, MessageSpoilerOverlayControls>();
 
+export const findSpoilersContainer = (root: Element) => root.classList.contains('spoilers-container') ?
+  root as HTMLElement : root.querySelector<HTMLElement>('.message.spoilers-container, .attachment.spoilers-container');
+
 export function carryMessageSpoilerReveal(from: Element, to: HTMLElement) {
-  const message = (root: Element) => root.classList.contains('spoilers-container') ?
-    root as HTMLElement : root.querySelector<HTMLElement>('.message.spoilers-container, .attachment.spoilers-container');
-  const fromMessage = message(from);
+  const fromMessage = findSpoilersContainer(from);
   const deadline = fromMessage ? textSpoilerDeadline(fromMessage) : undefined;
   if(!deadline || !(deadline > Date.now())) return;
-  const next = message(to);
+  const next = findSpoilersContainer(to);
   if(!next) return;
   const overlay = next.querySelector(':scope > .message-spoiler-overlay');
   const controls = overlay ? overlayControls.get(overlay) : undefined;
