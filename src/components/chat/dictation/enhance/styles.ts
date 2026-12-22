@@ -8,8 +8,8 @@ import type {AiComposeTone, TextWithEntities} from '@layer';
 import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
 import getAiComposeToneKey, {findAiComposeToneByKey} from '@appManagers/utils/aiTones/getAiComposeToneKey';
 import RECOGNIZED_SPEECH_TONE from '@appManagers/utils/aiTones/recognizedSpeechTone';
+import {languageNameKey} from '@components/chat/dictation/languageNameKey';
 import I18n, {i18n} from '@lib/langPack';
-import type {LangPackKey} from '@lib/langPack';
 
 export type EnhanceStyle = {
   kind: 'enhance'
@@ -35,8 +35,6 @@ export function isSameEnhanceStyle(a: EnhanceStyle, b: EnhanceStyle) {
   if(a.kind === 'translate') return a.lang === (b as typeof a).lang;
   return true;
 }
-
-const languageNameKey = (lang: string) => `Language.${lang}` as LangPackKey;
 
 export function getEnhanceLanguageName(lang: string) {
   const key = languageNameKey(lang);

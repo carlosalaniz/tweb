@@ -86,7 +86,7 @@ export type FormatterArguments = FormatterArgument[];
 export const UNSUPPORTED_LANG_PACK_KEY: LangPackKey = IS_MOBILE ? 'Message.Unsupported.Mobile' : 'Message.Unsupported.Desktop';
 const TEST_LOCAL = IS_BETA && true;
 
-type LocalLangPackString = LangPackString & {local?: true};
+export type LocalLangPackString = LangPackString & {local?: true};
 
 // Chromium's ICU carries date names only for its own interface languages (measured in Chromium 149; Firefox and Safari
 // carry all of these). A formatter of another language either falls back to the browser's language (ky, ps, si, ckb,

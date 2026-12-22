@@ -4,10 +4,11 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+import {languageNameKey} from '@components/chat/dictation/languageNameKey';
 import capitalizeFirstLetter from '@helpers/string/capitalizeFirstLetter';
 import {hasDictationVariants} from '@lib/dictation/dictationPreferences';
 import {getBaseLanguage} from '@lib/dictation/tinyasr/catalog';
-import I18n, {LangPackKey, resolveIntlLocale} from '@lib/langPack';
+import I18n, {LangPackKey, LocalLangPackString, resolveIntlLocale} from '@lib/langPack';
 
 // * tinyasr's variants that no standard subtag names, by their subtags (in lower case, as written)
 const VARIANT_KEYS: {[subtags: string]: LangPackKey} = {
@@ -26,19 +27,33 @@ const displayLocale = () => {
   return resolvedLocale[1];
 };
 
-const displayNames = (type: Intl.DisplayNamesType) => {
+/** The browser's name for `code` in `locale`, unless it has none and gives the code back */
+const nameIn = (locale: string, type: Intl.DisplayNamesType, code: string) => {
   try {
-    return new Intl.DisplayNames([displayLocale()], {type, fallback: 'none'});
+    const name = new Intl.DisplayNames([locale], {type, fallback: 'none'}).of(code);
+    return name && name.toLowerCase() !== code.toLowerCase() ? capitalizeFirstLetter(name, true) : undefined;
   } catch{}
 };
 
-export function getLanguageName(lang: string) {
+const isDisplayLocaleSupported = (locale: string) => {
   try {
-    const name = displayNames('language')?.of(lang);
-    return name ? capitalizeFirstLetter(name, true) : lang;
+    return Intl.DisplayNames.supportedLocalesOf([locale]).length > 0;
   } catch{
-    return lang;
+    return false;
   }
+};
+
+export function getLanguageName(lang: string) {
+  const activeLang = I18n.getLastRequestedLangCode() || 'en';
+  // The browser's own names go first: an old cached pack does not mark its English stand-ins (`local`). Asked for the
+  // language itself, not for `displayLocale()`, so one the browser lacks is named by its pack before its fallback.
+  const nativeName = isDisplayLocaleSupported(activeLang) ? nameIn(activeLang, 'language', lang) : undefined;
+  if(nativeName) return nativeName;
+
+  const entry: LocalLangPackString | undefined = I18n.strings.get(languageNameKey(lang)); // oxlint-disable-line tweb/no-direct-lang-strings -- dynamic Language.<code> lookup
+  const packName = entry?._ === 'langPackString' ? capitalizeFirstLetter(entry.value.trim(), true) : undefined;
+  const isTranslated = !entry?.local || activeLang.split('-', 1)[0].toLowerCase() === 'en';
+  return (isTranslated && packName) || nameIn(displayLocale(), 'language', lang) || packName || lang;
 }
 
 const capital = (subtag: string) => subtag.charAt(0).toUpperCase() + subtag.slice(1).toLowerCase();
@@ -56,10 +71,7 @@ export function getVariantName(tag: string) {
 
   const named = subtags.map((subtag) => {
     const type: Intl.DisplayNamesType | undefined = /^[a-z]{4}$/i.test(subtag) ? 'script' : /^([a-z]{2}|\d{3})$/i.test(subtag) ? 'region' : undefined;
-    try {
-      const name = type && displayNames(type)?.of(type === 'script' ? capital(subtag) : subtag.toUpperCase());
-      return name && name.toLowerCase() !== subtag.toLowerCase() ? capitalizeFirstLetter(name, true) : undefined;
-    } catch{}
+    return type && nameIn(displayLocale(), type, type === 'script' ? capital(subtag) : subtag.toUpperCase());
   });
   return (named.every(Boolean) ? named : subtags.map(capital)).join(', ');
 }

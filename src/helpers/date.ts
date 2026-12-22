@@ -72,6 +72,20 @@ type FormatDateOptions = {
   overrideIntlOptions?: Intl.DateTimeFormatOptions;
 };
 
+const hasTimeIntlOptions = (options: Intl.DateTimeFormatOptions) => (
+  'hour' in options ||
+  'minute' in options ||
+  'second' in options ||
+  'timeStyle' in options ||
+  'dayPeriod' in options ||
+  'fractionalSecondDigits' in options ||
+  'timeZoneName' in options ||
+  'hour12' in options ||
+  'hourCycle' in options ||
+  'timeZone' in options ||
+  'numberingSystem' in options
+);
+
 export function formatDate(date: Date, {today, withTime, shortMonth, overrideIntlOptions}: FormatDateOptions = {}) {
   if(!today) {
     today = new Date();
@@ -83,7 +97,10 @@ export function formatDate(date: Date, {today, withTime, shortMonth, overrideInt
     month: shortMonth ? 'short' : 'long'
   };
 
-  if(withTime) {
+  // Join date and time through the pack's `formatDateAtTime`: passing hour/minute to one DateTimeFormat uses the browser's locale connector instead of the language pack's.
+  const useDateAtTime = withTime && !(overrideIntlOptions && hasTimeIntlOptions(overrideIntlOptions));
+
+  if(withTime && !useDateAtTime) {
     options.hour = '2-digit';
     options.minute = '2-digit';
   }
@@ -96,10 +113,12 @@ export function formatDate(date: Date, {today, withTime, shortMonth, overrideInt
     Object.assign(options, overrideIntlOptions);
   }
 
-  return new I18n.IntlDateElement({
+  const element = new I18n.IntlDateElement({
     date,
     options
   }).element;
+
+  return useDateAtTime ? i18n('formatDateAtTime', [element, formatTime(date)]) : element;
 }
 
 export function formatDateAccordingToTodayNew(time: Date) {

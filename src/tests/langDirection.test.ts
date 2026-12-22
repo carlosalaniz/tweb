@@ -3,29 +3,18 @@ import {createRoot, createMemo} from 'solid-js';
 import I18n, {isRTLLangCode} from '@lib/langPack';
 import Icon from '@components/icon';
 import {getIconMirrorClass} from '@/iconsReverse';
-import commonStateStorage from '@lib/commonStateStorage';
 import rootScope from '@lib/rootScope';
-import type {LangPackDifference} from '@layer';
+import {applyCachedLangPack, makeLangPackString} from '@/tests/helpers/localLangPack';
 
-function storedPack(langCode: string, rtl?: boolean): LangPackDifference {
-  return {
-    _: 'langPackDifference',
-    lang_code: langCode,
-    rtl,
-    from_version: 0,
-    version: 1,
-    strings: [
-      {_: 'langPackString', key: 'Cancel', value: 'إلغاء'},
-      {_: 'langPackString', key: 'OK', value: 'OK.', local: true} as LangPackDifference['strings'][number],
-      {_: 'langPackString', key: 'Loading', value: ' (loading)', local: true} as LangPackDifference['strings'][number]
-    ]
-  };
-}
+const storedStrings = [
+  makeLangPackString('Cancel', 'إلغاء'),
+  makeLangPackString('OK', 'OK.', true),
+  makeLangPackString('Loading', ' (loading)', true)
+];
 
-async function applyStoredPack(langCode: string, rtl?: boolean) {
+function applyStoredPack(langCode: string, rtl?: boolean) {
   vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
-  vi.spyOn(commonStateStorage, 'get').mockResolvedValueOnce(storedPack(langCode, rtl) as any);
-  await I18n.getCacheLangPackAndApply();
+  return applyCachedLangPack({langCode, strings: storedStrings, rtl});
 }
 
 describe('language direction', () => {
@@ -34,6 +23,7 @@ describe('language direction', () => {
   afterEach(() => {
     I18n.forceRTL(undefined);
     I18n.applyDirection('en');
+    vi.restoreAllMocks();
   });
 
   test('right-to-left languages are recognised by their base code', () => {
