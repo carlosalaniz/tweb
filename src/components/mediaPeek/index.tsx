@@ -76,6 +76,7 @@ type Entry = {
 const GROUP: AnimationItemGroup = 'MEDIA-PEEK';
 const TRANSITION_DURATION = 200;
 const MEDIA_MARGIN = 48;
+const GIF_MIN_SIDE = 480;
 const DEFAULT_SELECTOR = '.media-sticker-wrapper, .media-gif-wrapper';
 
 let isBusy = false;
@@ -133,20 +134,17 @@ export function getMessageMediaPeekSource(message: Message | undefined, index?: 
 }
 
 function getEntryLayout(kind: MediaPeekKind, media: MediaPeekSource['media'], rect: DOMRect, isOut: boolean) {
-  const {width: windowWidth, height: windowHeight} = windowSize;
-  if(kind === 'photo' || kind === 'video') {
-    const dimensions = getMediaDimensions(media) || makeMediaSize(rect.width, rect.height);
-    const scale = Math.max(1, getCoverScale(dimensions.width, dimensions.height, rect.width, rect.height));
-    const size = makeMediaSize(dimensions.width * scale, dimensions.height * scale)
-    .aspectFitted(makeMediaSize(windowWidth - MEDIA_MARGIN * 2, windowHeight - MEDIA_MARGIN * 2));
+  if(kind !== 'sticker') {
+    const {width, height} = getMediaDimensions(media) || makeMediaSize(rect.width, rect.height);
+    const scale = Math.max(
+      1,
+      getCoverScale(width, height, rect.width, rect.height),
+      // many GIFs are so small that they would come out no bigger than where they were pressed
+      kind === 'gif' ? GIF_MIN_SIDE / Math.max(width, height) : 0
+    );
+    const size = makeMediaSize(width * scale, height * scale)
+    .aspectFitted(makeMediaSize(windowSize.width - MEDIA_MARGIN * 2, windowSize.height - MEDIA_MARGIN * 2));
     return {box: size, size, shift: 0};
-  }
-
-  if(kind === 'gif') {
-    const side = Math.min(480, windowWidth - MEDIA_MARGIN * 2, windowHeight - 200);
-    const box = makeMediaSize(side, side);
-    // grown to fill the box: a GIF is mostly smaller than it and would come out no bigger than where it was pressed
-    return {box, size: (getMediaDimensions(media) || box).aspect(box, false), shift: 0};
   }
 
   const hasEffect = !!getStickerEffectThumb(media as MyDocument);

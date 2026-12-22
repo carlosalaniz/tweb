@@ -4481,9 +4481,10 @@ export default class ChatBubbles {
 
   private findMediaPeekTarget(target: HTMLElement) {
     if(this.chat.type === ChatType.Logs || target.closest('.ckin__controls, .ckin__fullscreen, .inline-video-play')) return;
+    // a video without a thumbnail never gets `media-container`; its bubble is a `video` one before anything loads
     return isRichMessageTarget(target) ?
       findRegisteredMediaPeekElement(target) :
-      target.closest<HTMLElement>('.album-item, .attachment.media-container, .webpage-preview.media-container');
+      target.closest<HTMLElement>('.album-item, .attachment.media-container, .webpage-preview.media-container, .bubble.video:not(.is-album) :is(.attachment, .webpage-preview)');
   }
 
   private getMediaPeekSource(element: HTMLElement) {
