@@ -86,7 +86,8 @@ export default function cachePattern(
   win?.addEventListener('resize', onResize, true);
   canvas.addEventListener('contextlost', live);
   const stopRestoring = onCanvasRestored([canvas], refresh);
-  refresh();
+  // Defer the initial blend until the wallpaper swap or chat transition settles.
+  afterMotion();
 
   return () => {
     gradientRenderer.onBackgroundChange = undefined;
