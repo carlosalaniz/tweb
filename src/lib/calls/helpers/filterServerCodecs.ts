@@ -4,6 +4,7 @@ import {UpdateGroupCallConnectionData, Codec} from '@lib/calls/types';
 import {logger} from '@lib/logger';
 import {VIDEO_RTP_CLOCKRATE} from '@lib/calls/constants';
 import ANSWER_SERVER_OFFERS from '@lib/calls/answerServerOffers';
+import {filterReceivableVideoPayloadTypes} from '@lib/calls/p2P/utils';
 
 const log = logger('SDP');
 
@@ -26,6 +27,13 @@ export default function filterServerCodecs(mainChannels: SDPMediaSection[], data
     if(codec) {
       codecsToPerform.push([codec, type]);
     }
+  }
+
+  // Our offer lists the server's codecs in the sections of others' video (fixLocalOffer), and WebRTC rejects it whole
+  // over one it cannot decode: the server lists AV1, which not every Safari has. Firefox picks from the server's offer
+  // itself (ANSWER_SERVER_OFFERS).
+  if(!ANSWER_SERVER_OFFERS && data.video) {
+    data.video['payload-types'] = filterReceivableVideoPayloadTypes(data.video['payload-types']);
   }
 
   codecsToPerform.forEach(([codec, type]) => {

@@ -547,14 +547,32 @@ function getPayloadParameters(payloadType: Pick<P2PPayloadType | PayloadType, 'p
   return toLowerCaseParameters(payloadType.parameters as Record<string, string | number>);
 }
 
+/** The codec an RTX entry retransmits, NaN for any other entry. */
+function getRtxAssociatedId(payloadType: Pick<P2PPayloadType | PayloadType, 'parameters'>) {
+  return Number(getPayloadParameters(payloadType).apt);
+}
+
 function findRtx<T extends P2PPayloadType | PayloadType>(payloadTypes: T[], id: number) {
   return payloadTypes.find((payloadType) => {
-    return payloadType.name.toUpperCase() === RTX_CODEC && Number(getPayloadParameters(payloadType).apt) === id;
+    return payloadType.name.toUpperCase() === RTX_CODEC && getRtxAssociatedId(payloadType) === id;
   });
 }
 
 function getCapabilityName(capability: VideoCodecCapability) {
   return capability.mimeType.split('/')[1]?.toUpperCase();
+}
+
+/** The codecs the browser can decode, each with its RTX. All of them when the browser does not say what it decodes. */
+export function filterReceivableVideoPayloadTypes(payloadTypes: PayloadType[]): PayloadType[] {
+  const names = new Set(getVideoCodecCapabilities().receive.map(getCapabilityName));
+  if(!names.size) {
+    return payloadTypes;
+  }
+
+  const unsupported = new Set(payloadTypes.filter(({name}) => !names.has(name.toUpperCase())).map(({id}) => id));
+  return payloadTypes.filter((payloadType) => {
+    return !unsupported.has(payloadType.id) && !unsupported.has(getRtxAssociatedId(payloadType));
+  });
 }
 
 function isSameVideoFormat(name: string, a: Record<string, string>, b: Record<string, string>) {
@@ -615,7 +633,7 @@ export function toSectionPayloadTypes(payloadTypes: PayloadType[], section: SdpS
       return id === undefined ? [] : [{...payloadType, id}];
     }
 
-    const apt = ids.get(Number(getPayloadParameters(payloadType).apt));
+    const apt = ids.get(getRtxAssociatedId(payloadType));
     const rtx = apt !== undefined && findRtx(offered, apt);
     if(!rtx) {
       return [];

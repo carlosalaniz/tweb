@@ -31,6 +31,10 @@ import {PayloadType, UpdateGroupCallConnectionData} from '@lib/calls/types';
 import data from '@/mock/webrtc/data';
 import {P2P_MIDS, REMOTE_SETUP, setupOnlyP2pSdpOptions} from '@/tests/helpers/p2pSdp';
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('SDP safety and InitialSetup injection checks', () => {
   const setup = (over: any = {}) => ({
     '@type': 'InitialSetup' as const,
@@ -583,6 +587,30 @@ describe('Firefox call SDP compatibility', () => {
   });
 
   describe('a voice chat\'s server data', () => {
+    const ALL_IDS = [100, 101, 102, 103, 104, 105, 106, 107];
+    const listedAfterJoin = (receive: string[]) => {
+      vi.stubGlobal('RTCRtpReceiver', {getCapabilities: () => ({codecs: receive.map((name) => ({mimeType: `video/${name}`}))})});
+      const serverData: UpdateGroupCallConnectionData = structuredClone(data);
+      serverData.video['payload-types'].push(
+        {id: 106, name: 'AV1', clockrate: 9000, parameters: []},
+        {id: 107, name: 'rtx', clockrate: 90000, parameters: {apt: '106'}}
+      );
+      filterServerCodecs([], serverData);
+      return serverData.video['payload-types'].map(({id}) => id);
+    };
+
+    it('loses the codecs the browser cannot decode, with their RTX', () => {
+      expect(listedAfterJoin(['VP8', 'rtx', 'VP9', 'H264'])).toEqual([100, 101, 102, 103, 104, 105]);
+    });
+
+    it('keeps AV1 where the browser decodes it', () => {
+      expect(listedAfterJoin(['VP8', 'rtx', 'VP9', 'H264', 'AV1'])).toEqual(ALL_IDS);
+    });
+
+    it('keeps every codec when the browser does not say what it decodes', () => {
+      expect(listedAfterJoin([])).toEqual(ALL_IDS);
+    });
+
     it('gets a 90 kHz clock for every video codec', () => {
       const serverData: UpdateGroupCallConnectionData = structuredClone(data);
       const offer = parseSdp(sdp(
@@ -679,10 +707,6 @@ describe('P2P media constraints', () => {
   beforeEach(() => {
     mocks.appSettings.callDevices = {cameraId: '', microphoneId: ''};
     mocks.getStream.mockReset().mockResolvedValue({});
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
   });
 
   describe('camera capture', () => {
