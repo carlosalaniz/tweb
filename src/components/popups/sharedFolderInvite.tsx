@@ -1,6 +1,7 @@
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import filterUnique from '@helpers/array/filterUnique';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {setDirection} from '@helpers/dom/setInnerHTML';
 import shake from '@helpers/dom/shake';
 import {ChatlistsChatlistInvite, ChatlistsChatlistUpdates, DialogFilter, Peer} from '@layer';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -78,9 +79,10 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   } else if(!isJoining) {
     _i18n(description, isAlready ? 'SharedFolder.Link.DescriptionAlready' : 'SharedFolder.Link.Description');
   } else if(filter) {
-    descriptionAddI18n = new I18n.IntlElement();
+    descriptionAddI18n = new I18n.IntlElement({element: description});
     descriptionAddTitle = document.createElement('span');
     descriptionAddTitle.append(await wrapFolderTitle(filter.title, middleware));
+    setDirection(descriptionAddTitle);
   }
 
   const counterI18n = new I18n.IntlElement();

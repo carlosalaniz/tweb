@@ -417,6 +417,7 @@ export default class AppSelectPeers {
       this.selectorSearch = new SelectorSearch({
         middlewareHelper: this.middlewareHelper,
         multiSelect: this.multiSelect !== 'disabled',
+        placeholder: this.placeholder,
         onInput: () => this.onInput(),
         onChipClick: (key) => {
           if(this.freezed) return;

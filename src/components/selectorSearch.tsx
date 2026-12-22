@@ -15,6 +15,7 @@ import liteMode from '@helpers/liteMode';
 import {FocusDirection} from '@helpers/fastSmoothScroll';
 import {Middleware, MiddlewareHelper} from '@helpers/middleware';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
+import {LangPackKey} from '@lib/langPack';
 
 export default class SelectorSearch {
   public section: SectionParts;
@@ -31,6 +32,7 @@ export default class SelectorSearch {
   constructor(options: {
     middlewareHelper: MiddlewareHelper,
     multiSelect: boolean,
+    placeholder?: LangPackKey,
     onInput: () => void,
     onChipClick: (key: string | PeerId) => void
   }) {
@@ -39,7 +41,7 @@ export default class SelectorSearch {
     this.flipElements = new Set();
 
     this.inputSearch = new InputSearch({
-      placeholder: 'Search',
+      placeholder: options.placeholder || 'Search',
       onChange: options.onInput,
       debounceTime: 200,
       noBorder: true,

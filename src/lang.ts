@@ -1219,6 +1219,7 @@ const lang = {
   'Language.rw': 'Kinyarwanda',
   'Language.ko': 'Korean',
   'Language.ku': 'Kurdish',
+  'Language.ckb': 'Kurdish (Sorani)',
   'Language.ky': 'Kyrgyz',
   'Language.lo': 'Lao',
   'Language.la': 'Latin',
