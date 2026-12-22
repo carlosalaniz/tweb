@@ -6,7 +6,8 @@ import rootScope from '@lib/rootScope';
 import deferredPromise from '@helpers/cancellablePromise';
 import {PromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import type {HelpCountriesList, LangPackDifference} from '@layer';
+import {stubLangPackManagers} from '@/tests/helpers/langPackManagers';
+import type {LangPackDifference} from '@layer';
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [{header: document.createElement('div'), container: document.createElement('div')}]
@@ -35,19 +36,8 @@ let stored: LangPackDifference | undefined;
 const packs: {[langCode: string]: Promise<LangPackDifference>} = {};
 
 beforeEach(() => {
-  vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
   stored = undefined;
-  vi.spyOn(commonStateStorage, 'set').mockImplementation(async(obj: any) => {
-    stored = obj.langPack;
-  });
-  rootScope.managers = {
-    appLangPackManager: {
-      getLangPack: (langCode: string) => packs[langCode],
-      getCountriesList: async(): Promise<HelpCountriesList.helpCountriesList> => ({_: 'help.countriesList', countries: [], hash: 0}),
-      getLanguage: async(): Promise<undefined> => undefined,
-      getLanguages: async() => ['en', 'ar'].map((lang_code) => ({_: 'langPackLanguage', lang_code, name: lang_code, native_name: lang_code}))
-    }
-  } as any;
+  stubLangPackManagers((langCode) => packs[langCode], (langPack) => stored = langPack);
 });
 
 afterEach(() => {

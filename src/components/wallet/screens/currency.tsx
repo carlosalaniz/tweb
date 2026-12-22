@@ -10,7 +10,7 @@ import type AppSelectPeers from '@components/appSelectPeers';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import Currencies from '@config/currencies';
 import SearchIndex from '@lib/searchIndex';
-import I18n from '@lib/langPack';
+import I18n, {resolveIntlLocale} from '@lib/langPack';
 import {useWallet} from '@components/wallet/context';
 import {WalletHeader} from '@components/wallet/parts';
 import WalletPicker, {WalletPickerOptions} from '@components/wallet/picker';
@@ -35,7 +35,7 @@ export default function WalletCurrencyScreen() {
 
   let names: Intl.DisplayNames | undefined;
   try {
-    names = new Intl.DisplayNames([I18n.getLastAppliedLangCode() || 'en', 'en'], {type: 'currency'});
+    names = new Intl.DisplayNames([resolveIntlLocale(I18n.getLastAppliedLangCode() || 'en'), 'en'], {type: 'currency'});
   } catch(err) {}
 
   let selector!: AppSelectPeers;

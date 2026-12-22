@@ -7,7 +7,7 @@
 import capitalizeFirstLetter from '@helpers/string/capitalizeFirstLetter';
 import {hasDictationVariants} from '@lib/dictation/dictationPreferences';
 import {getBaseLanguage} from '@lib/dictation/tinyasr/catalog';
-import I18n, {LangPackKey} from '@lib/langPack';
+import I18n, {LangPackKey, resolveIntlLocale} from '@lib/langPack';
 
 // * tinyasr's variants that no standard subtag names, by their subtags (in lower case, as written)
 const VARIANT_KEYS: {[subtags: string]: LangPackKey} = {
@@ -18,9 +18,17 @@ const VARIANT_KEYS: {[subtags: string]: LangPackKey} = {
   'nynorsk': 'SpeechToText.Variant.Nynorsk'
 };
 
+// * resolved once per interface language: a menu asks for a name per row, and resolving probes date formatters
+let resolvedLocale: [langCode: string, locale: string];
+const displayLocale = () => {
+  const langCode = I18n.getLastRequestedLangCode() || 'en';
+  if(resolvedLocale?.[0] !== langCode) resolvedLocale = [langCode, resolveIntlLocale(langCode)];
+  return resolvedLocale[1];
+};
+
 const displayNames = (type: Intl.DisplayNamesType) => {
   try {
-    return new Intl.DisplayNames([I18n.getLastRequestedLangCode() || 'en'], {type, fallback: 'none'});
+    return new Intl.DisplayNames([displayLocale()], {type, fallback: 'none'});
   } catch{}
 };
 

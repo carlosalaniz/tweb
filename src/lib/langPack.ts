@@ -88,6 +88,64 @@ const TEST_LOCAL = IS_BETA && true;
 
 type LocalLangPackString = LangPackString & {local?: true};
 
+// Chromium's ICU carries date names only for its own interface languages (measured in Chromium 149; Firefox and Safari
+// carry all of these). A formatter of another language either falls back to the browser's language (ky, ps, si, ckb,
+// ku, be, tg…: "May 31, 8:00 PM" inside a Kyrgyz sentence) or claims the language with ICU's root data (pa, kk, uz,
+// az: "M05 31"). Such a language borrows the dates of one its readers also read, of its region or script, with the
+// same hour cycle - tdesktop and Telegram for iOS do not depend on the platform's locale either, they take month
+// names from their packs, which the web pack has none of.
+const FALLBACKS: {[langCode: string]: string} = {
+  az: 'tr',
+  be: 'ru',
+  ckb: 'ar-IQ',
+  kk: 'ru',
+  ku: 'tr',
+  ky: 'ru',
+  pa: 'en-IN',
+  ps: 'fa-AF',
+  si: 'en-GB',
+  tg: 'ru',
+  tk: 'ru',
+  uz: 'ru'
+};
+
+// What a language's dates need beyond its data, in its own locale and in its fallback alike. ps and ckb default to
+// Eastern Arabic digits (ps also to the solar Hijri calendar), while their packs and every count the app writes use
+// 0-9, and the date picker's grid is Gregorian; Telegram's apps print dates in 0-9 and Gregorian too. fa keeps its
+// own digits and calendar, as shipped.
+const LOCALE_OPTIONS: {[langCode: string]: Intl.LocaleOptions} = {
+  ckb: {numberingSystem: 'latn'},
+  ps: {calendar: 'gregory', numberingSystem: 'latn'}
+};
+
+function hasDateNames(locale: string) {
+  try {
+    return !!Intl.DateTimeFormat.supportedLocalesOf(locale).length &&
+      // root data names a month by its number
+      !/^M\d+$/.test(new Intl.DateTimeFormat(locale, {month: 'long'}).format(new Date(2024, 4, 15)));
+  } catch{
+    return false;
+  }
+}
+
+/** The locale to format dates and names in for the language `langCode`: itself where the browser has its data */
+export function resolveIntlLocale(langCode: string) {
+  const baseLangCode = langCode.split('-')[0];
+  const fallback = FALLBACKS[baseLangCode];
+  // * the whole tag: Chromium has uz-Cyrl's names, though not uz's
+  const locale = !fallback || hasDateNames(langCode) || !hasDateNames(fallback) ? langCode : fallback;
+  const options = LOCALE_OPTIONS[baseLangCode];
+  if(!options) {
+    return locale;
+  }
+
+  try {
+    return new Intl.Locale(locale, options).toString();
+  } catch{
+    return locale;
+  }
+}
+
 namespace I18n {
   export const strings: Map<LangPackKey, LangPackString> = new Map();
   // * keys a right-to-left pack leaves to the English stand-in: that text reads left to right
@@ -98,6 +156,8 @@ namespace I18n {
   let cacheLangPackPromise: Promise<LangPackDifference> | undefined;
   let lastRequestedLangCode: string;
   let lastRequestedNormalizedLangCode: string;
+  // * dates go in this locale, not the language's code: plurals stay the pack's
+  let intlLocale: string;
   let lastAppliedLangCode: string;
   let timeFormat: StateSettings['timeFormat'];
   // a signal so what JS lays out (icons, menus, transitions) follows a language switched on the fly; outside a reactive scope read it untracked through `getIsRTL()`
@@ -145,6 +205,7 @@ namespace I18n {
   function setLangCode(langCode: string) {
     lastRequestedLangCode = langCode;
     lastRequestedNormalizedLangCode = langCode.split('-')[0];
+    intlLocale = resolveIntlLocale(lastRequestedNormalizedLangCode);
     setLangCodeNormalized(lastRequestedNormalizedLangCode.split('-')[0] as any);
   }
 
@@ -692,7 +753,7 @@ namespace I18n {
     const json = JSON.stringify(options);
     let dateTimeFormat = cachedDateTimeFormats.get(json);
     if(!dateTimeFormat) {
-      dateTimeFormat = new Intl.DateTimeFormat(lastRequestedNormalizedLangCode + (timeFormat ? '-u-hc-' + timeFormat : ''), options);
+      dateTimeFormat = new Intl.DateTimeFormat(timeFormat ? new Intl.Locale(intlLocale, {hourCycle: timeFormat}) : intlLocale, options);
       cachedDateTimeFormats.set(json, dateTimeFormat);
     }
 
