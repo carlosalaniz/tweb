@@ -1,7 +1,7 @@
 import {onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ListenerSetter from '@helpers/listenerSetter';
-import I18n, {LangPackKey, i18n} from '@lib/langPack';
+import {LangPackKey, i18n, _i18n} from '@lib/langPack';
 import ButtonIcon from '@components/buttonIcon';
 import ConnectionStatusComponent from '@components/connectionStatus';
 import Icon from '@components/icon';
@@ -91,7 +91,7 @@ export default class InputSearch {
 
     const searchIcon = this.searchIcon = this.createIcon('search', 'input-search-icon');
     const clearBtn = this.clearBtn = this.createButtonIcon('close', 'input-search-clear');
-    clearBtn.setAttribute('aria-label', I18n.format('Clear', true));
+    _i18n(clearBtn, 'Clear', undefined, 'aria-label');
 
     this.listenerSetter.add(input)('input', this.onInput);
     this.listenerSetter.add(input)('keydown', this.onKeyDown);
@@ -199,7 +199,7 @@ export default class InputSearch {
     }
     this.container.append(this.currentPlaceholder);
 
-    this.input.setAttribute('aria-label', I18n.format(langPackKey, true));
+    _i18n(this.input, langPackKey, undefined, 'aria-label');
   };
 
   onInput = () => {

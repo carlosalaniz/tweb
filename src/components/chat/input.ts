@@ -669,6 +669,7 @@ export default class ChatInput {
   private toggleControlButtonDisability?: () => void;
 
   private botCommandsToggle: HTMLElement;
+  private botCommandsLabel: I18n.IntlElement;
   private botCommands: ChatBotCommands;
   private botCommandsIcon: HTMLElement;
   private botCommandsView: HTMLElement;
@@ -1377,7 +1378,7 @@ export default class ChatInput {
     this.botCommandsToggle = document.createElement('div');
     this.botCommandsToggle.classList.add('new-message-bot-commands');
     this.botCommandsToggle.setAttribute('role', 'button');
-    this.botCommandsToggle.setAttribute('aria-label', I18n.format('Chat.BotCommands', true));
+    this.botCommandsLabel = new I18n.IntlElement({element: this.botCommandsToggle, key: 'Chat.BotCommands', property: 'aria-label'});
     if(Modes.a11y) this.botCommandsToggle.tabIndex = -1;
     this.botCommandsToggle.append(Icon('webview', 'new-message-bot-commands-view-icon'));
 
@@ -1835,6 +1836,10 @@ export default class ChatInput {
     this.addStarsBadge();
 
     this.btnSendContainer.append(this.btnSend);
+
+    this.listenerSetter.add(rootScope)('language_apply', () => {
+      if(this.sendBtnIcon) this.updateSendBtnLabel();
+    });
 
     createRoot((dispose) => {
       this.chat.destroyMiddlewareHelper.onDestroy(dispose);
@@ -3734,7 +3739,13 @@ export default class ChatInput {
     const menuButton = botInfo?.menu_button;
     const hasBotCommands = !!botInfo?.commands?.length;
     const botMenuButton = menuButton?._ === 'botMenuButton' ? menuButton : undefined;
-    this.botCommandsToggle.setAttribute('aria-label', botMenuButton?.text || I18n.format('Chat.BotCommands', true));
+    if(botMenuButton?.text) {
+      this.botCommandsLabel.update({key: undefined});
+      this.botCommandsToggle.setAttribute('aria-label', botMenuButton.text);
+    } else {
+      // Unconditional update refreshes the label even if the toggle was detached during a language switch.
+      this.botCommandsLabel.update({key: 'Chat.BotCommands'});
+    }
     if(hasBotCommands === this.hasBotCommands && deepEqual(botMenuButton, this.botMenuButton)) {
       return;
     }

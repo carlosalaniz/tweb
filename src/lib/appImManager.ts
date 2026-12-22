@@ -404,8 +404,7 @@ export class AppImManager extends EventListenerBase<{
 
     const skipLink = document.getElementById('skip-to-content');
     if(skipLink && Modes.a11y) attachSkipToContent(skipLink, this.columnEl);
-    this.setStaticLandmarkLabels();
-    rootScope.addEventListener('language_change', this.setStaticLandmarkLabels);
+    setLandmarkLabels(appSidebarLeft.sidebarEl, appSidebarRight.sidebarEl);
 
     idleController.addEventListener('change', (idle) => {
       this.offline = idle;
@@ -3572,10 +3571,6 @@ export class AppImManager extends EventListenerBase<{
 
     return animationPromise;
   }
-
-  private setStaticLandmarkLabels = () => {
-    setLandmarkLabels(appSidebarLeft.sidebarEl, appSidebarRight.sidebarEl);
-  };
 
   private updateColumnAccessibility() {
     if(!Modes.a11y) return;

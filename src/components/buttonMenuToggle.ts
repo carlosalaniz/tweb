@@ -15,7 +15,7 @@ import {
   positionFloatingMenu,
   positionMenuTrigger
 } from '@helpers/positionMenu';
-import I18n from '@lib/langPack';
+import {_i18n} from '@lib/langPack';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import Modes from '@config/modes';
@@ -143,7 +143,7 @@ export default function ButtonMenuToggle({
 
   const button = container ?? ButtonIcon(noIcon ? undefined : icon, resolvedButtonOptions);
   if(container && buttonOptions?.ariaLabel) {
-    button.setAttribute('aria-label', I18n.format(buttonOptions.ariaLabel, true));
+    _i18n(button, buttonOptions.ariaLabel, undefined, 'aria-label');
   }
 
   const autoPosition = !appendTo;

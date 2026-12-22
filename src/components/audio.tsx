@@ -200,7 +200,8 @@ function AudioRow(props: {
   // Built once, up here: JSX written straight into the `element` prop compiles to a getter, and
   // every read of it builds another button — Row would dress one and mount a bare other.
   const toggle = (Modes.a11y ? (
-    <button type="button" class="audio-toggle" ref={props.ref} aria-label={I18n.format('Play', true)}>
+    // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- aria-label is owned by toggleLabel IntlElement on mount
+    <button type="button" class="audio-toggle" ref={props.ref}>
       <div class="audio-play-icon" ref={props.playIconRef} aria-hidden="true" />
     </button>
   ) : (
@@ -653,6 +654,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
 
   ctx.element = el;
   const setPlayIcon = createPlayPauseIcon(() => playIconContainer);
+  const toggleLabel = new I18n.IntlElement({element: toggle, key: 'Play', property: 'aria-label'});
 
   /** The glyph follows the media's `paused`, whoever caused it, not the click. `animate: false` is for mounting the row and resolving its media */
   const syncPlayState = (animate?: boolean) => {
@@ -661,7 +663,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
     // * the row wears it, not the button: the waveform it dims while playing is no sibling of the
     // * button since the row became a `Row`, and nothing else read the button's own class
     setState('isPlaying', playing);
-    toggle.setAttribute('aria-label', I18n.format(playing ? 'Pause' : 'Play', true));
+    toggleLabel.compareAndUpdate({key: playing ? 'Pause' : 'Play'});
     setPlayIcon(playing, animate);
   };
 

@@ -15,7 +15,7 @@ import {getDictationModelLanguages} from '@lib/dictation/dictationEngine';
 import {getDictationCandidates} from '@lib/dictation/dictationLanguages';
 import {isOnDeviceSpeechAvailable, onSpeechToTextAvailabilityChange} from '@lib/dictation/speechAvailability';
 import {getBaseLanguage, getBases, getTinyAsrVariants} from '@lib/dictation/tinyasr/catalog';
-import I18n, {i18n, type LangPackKey} from '@lib/langPack';
+import I18n, {_i18n, i18n, type LangPackKey} from '@lib/langPack';
 import {ButtonMenuItemWithAuxiliaryText} from '@lib/mediaPlayer/qualityLevelsSwitchButton';
 import type {SubtitleSource} from '@lib/mediaPlayer/subtitleAudio';
 import {resetSubtitlePosition} from '@lib/mediaPlayer/subtitlePosition';
@@ -230,7 +230,7 @@ export function createSubtitlesButton(
     },
     onClose: () => onMenuToggle?.(false)
   });
-  button.title = button.getAttribute('aria-label') ?? '';
+  _i18n(button, 'Video.Subtitles', undefined, 'title');
   button.setAttribute('aria-keyshortcuts', 'C');
   renderState();
   const ready = () => button.removeAttribute('aria-busy');

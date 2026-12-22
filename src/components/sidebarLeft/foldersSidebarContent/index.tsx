@@ -38,8 +38,7 @@ export function FoldersSidebarContent(props: {
     appDialogsManager,
     AppChatFoldersTab,
     AppEditFolderTab,
-    i18n,
-    I18n
+    i18n
   } = useHotReloadGuard();
 
   const {selectedFolderId, onClick, folderItems, getFolderIndex} = useFolders();
@@ -142,7 +141,7 @@ export function FoldersSidebarContent(props: {
         ref={setMenuTarget}
         class="folders-sidebar__menu-button is-first"
         icon="menu"
-        aria-label={I18n.format('MultiAccount.More', true)}
+        ariaLabel="MultiAccount.More"
         notifications={{
           count: props.allNotificationsCount(),
           muted: false
@@ -198,7 +197,7 @@ export function FoldersSidebarContent(props: {
       <FolderItem
         class="folders-sidebar__menu-button is-last"
         icon="equalizer"
-        aria-label={I18n.format('Filters', true)}
+        ariaLabel="Filters"
         onClick={() => {
           if(openingChatFolders || appSidebarLeft.getTab(AppChatFoldersTab)) return;
           appSidebarLeft.closeTabsBefore(() => {

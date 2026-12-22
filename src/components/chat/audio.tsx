@@ -3,7 +3,7 @@ import appMediaPlaybackController, {AppMediaPlaybackController} from '@component
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import PeerTitle from '@components/peerTitle';
-import I18n, {i18n} from '@lib/langPack';
+import {i18n} from '@lib/langPack';
 import {formatFullSentTime} from '@helpers/date';
 import getAudioTitles from '@appManagers/utils/docs/getAudioTitles';
 import MediaProgressLine from '@components/mediaProgressLine';
@@ -118,7 +118,7 @@ export default function createChatAudio(
               ref={prevEl}
               class="btn-icon"
               noRipple
-              aria-label={I18n.format('KeyboardShortcuts.Action.PreviousMedia', true)}
+              ariaLabel="KeyboardShortcuts.Action.PreviousMedia"
               onClick={(e) => { cancelEvent(e); rewindIcon.play(); appMediaPlaybackController.previous(); }}
             >
               {rewindIcon.element}
@@ -126,7 +126,7 @@ export default function createChatAudio(
             <Button
               class="btn-icon pinned-audio-ico"
               noRipple
-              aria-label={I18n.format(playing() ? 'Pause' : 'Play', true)}
+              ariaLabel={playing() ? 'Pause' : 'Play'}
               onClick={(e) => { cancelEvent(e); appMediaPlaybackController.toggle(); }}
             >
               <div class="pinned-audio-play-icon" ref={playIconContainer} />
@@ -135,7 +135,7 @@ export default function createChatAudio(
               ref={nextEl}
               class="btn-icon"
               noRipple
-              aria-label={I18n.format('KeyboardShortcuts.Action.NextMedia', true)}
+              ariaLabel="KeyboardShortcuts.Action.NextMedia"
               onClick={(e) => { cancelEvent(e); forwardIcon.play(); appMediaPlaybackController.next(); }}
             >
               {forwardIcon.element}
@@ -156,7 +156,7 @@ export default function createChatAudio(
               ref={repeatEl}
               icon={repeatIcon()}
               noRipple
-              aria-label={I18n.format('Schedule.Repeat', true)}
+              ariaLabel="Schedule.Repeat"
               onClick={(e) => {
                 cancelEvent(e);
                 const params = appMediaPlaybackController.getPlaybackParams();

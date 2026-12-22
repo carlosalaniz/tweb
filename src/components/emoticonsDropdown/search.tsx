@@ -7,7 +7,7 @@ import {ignoreCancelled} from '@helpers/middleware';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {EmojiGroup} from '@layer';
 import {AppEmojiManager} from '@appManagers/appEmojiManager';
-import I18n, {LangPackKey} from '@lib/langPack';
+import {_i18n, LangPackKey} from '@lib/langPack';
 import Modes from '@config/modes';
 import rootScope from '@lib/rootScope';
 import InputSearch from '@components/inputSearch';
@@ -109,7 +109,7 @@ function addSearchCategories(props: {
   inputSearch.currentPlaceholder.classList.remove('will-animate');
 
   const arrowButton = inputSearch.createButtonIcon('arrow_prev', 'will-animate', 'emoticons-search-input-arrow');
-  arrowButton.setAttribute('aria-label', I18n.format('StarsRating.Back', true));
+  _i18n(arrowButton, 'StarsRating.Back', undefined, 'aria-label');
   inputSearch.searchIcon.classList.add('will-animate');
   inputSearch.searchIcon.after(arrowButton);
 

@@ -198,17 +198,18 @@ vi.mock('@lib/appImManager', () => ({
   }
 }));
 
-vi.mock('@lib/langPack', () => ({
-  default: {
-    getIsRTL: () => false,
-    format: (key: string) => key
-  },
-  i18n: (key: string) => document.createTextNode(key),
-  i18n_: (options: {element: HTMLElement, key: string}) => {
-    options.element.textContent = options.key;
-    return options.element;
-  }
-}));
+vi.mock('@lib/langPack', async() => {
+  const {mockI18nElement} = await import('@/tests/helpers/domMocks');
+  return {
+    default: {
+      getIsRTL: () => false,
+      format: (key: string) => key
+    },
+    i18n: (key: string) => document.createTextNode(key),
+    i18n_: (options: {element: HTMLElement, key: string}) => mockI18nElement(options.element, options.key),
+    _i18n: mockI18nElement
+  };
+});
 
 vi.mock('@lib/rootScope', () => ({
   default: {

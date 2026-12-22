@@ -11,7 +11,7 @@ import {DEFAULT_THEME} from '@config/state';
 import {blendWallpaperForTinted, getCloudThemeWallpaper} from '@config/themePresets';
 import {BaseTheme, Theme} from '@layer';
 import rootScope from '@lib/rootScope';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {i18n, _i18n, LangPackKey} from '@lib/langPack';
 import themeController from '@helpers/themeController';
 import liteMode from '@helpers/liteMode';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
@@ -141,7 +141,7 @@ export default function ChatThemesPicker(props: ChatThemesPickerProps) {
   const scrollable = new ScrollableX(root);
   scrollable.container.classList.add('themes-container');
   scrollable.container.setAttribute('role', 'toolbar');
-  scrollable.container.setAttribute('aria-label', I18n.format('ColorTheme', true));
+  _i18n(scrollable.container, 'ColorTheme', undefined, 'aria-label');
   const detachPickerGrid = attachPickerGrid(scrollable.container, '.theme-container', (container) => {
     const item = themesMap.get(container)?.item;
     if(item?.label) return I18n.format(item.label, true);

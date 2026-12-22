@@ -4,7 +4,7 @@ import {isElementRTL} from '@helpers/dom/isDocumentRTL';
 import onRangeInlineArrowKey from '@helpers/dom/onRangeInlineArrowKey';
 import clamp from '@helpers/number/clamp';
 import safeAssign from '@helpers/object/safeAssign';
-import I18n, {LangPackKey} from '@lib/langPack';
+import {_i18n, LangPackKey} from '@lib/langPack';
 
 export default class RangeSelector {
   public container: HTMLDivElement;
@@ -69,7 +69,7 @@ export default class RangeSelector {
     const seek = this.seek = document.createElement('input');
     seek.classList.add('progress-line__seek');
     seek.type = 'range';
-    if(options.ariaLabel) seek.setAttribute('aria-label', I18n.format(options.ariaLabel, true));
+    if(options.ariaLabel) _i18n(seek, options.ariaLabel, undefined, 'aria-label');
     seek.step = '' + this.step;
     this.setMinMax(this.min, this.max);
     seek.value = '' + value;

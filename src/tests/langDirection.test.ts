@@ -5,18 +5,16 @@ import Icon from '@components/icon';
 import {getIconMirrorClass} from '@/iconsReverse';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import formatBytes from '@helpers/formatBytes';
-import rootScope from '@lib/rootScope';
-import {applyCachedLangPack, makeLangPackString} from '@/tests/helpers/localLangPack';
-
-const storedStrings = [
-  makeLangPackString('Cancel', 'إلغاء'),
-  makeLangPackString('OK', 'OK.', true),
-  makeLangPackString('Loading', ' (loading)', true)
-];
+import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
 
 function applyStoredPack(langCode: string, rtl?: boolean) {
-  vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
-  return applyCachedLangPack({langCode, strings: storedStrings, rtl});
+  return applyCachedLangPack(langCode, {Cancel: 'إلغاء'}, {
+    rtl,
+    localEntries: {
+      OK: 'OK.',
+      Loading: ' (loading)'
+    }
+  });
 }
 
 describe('language direction', () => {

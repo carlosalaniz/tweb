@@ -7,7 +7,8 @@ import {_tgico} from '@helpers/tgico';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import Button, {replaceButtonIcon} from '@components/button';
 import Modes from '@config/modes';
-import {muteButtonLabel} from '@helpers/dom/iconButtonLabel';
+import {getMuteButtonLabelKey} from '@helpers/dom/iconButtonLabel';
+import I18n from '@lib/langPack';
 import RangeSelector from '@components/rangeSelector';
 
 const className = 'player-volume';
@@ -21,6 +22,7 @@ export default class VolumeSelector extends RangeSelector {
   protected media: HTMLMediaElement;
   protected useGlobalVolume: 'auto';
   private muteButton: HTMLElement;
+  private muteButtonLabel: I18n.IntlElement | undefined;
   protected onVolumeChange: ((type: 'global' | 'click') => void) | undefined;
   protected ignoreGlobalEvents: boolean;
 
@@ -64,6 +66,7 @@ export default class VolumeSelector extends RangeSelector {
     btn.classList.add('btn-icon', className);
     if(this.media && !this.useGlobalVolume) {
       this.muteButton = Button('player-volume__toggle', {asDiv: !Modes.a11y, noRipple: true});
+      this.muteButtonLabel = new I18n.IntlElement({element: this.muteButton, property: 'aria-label'});
       btn.append(this.muteButton);
     }
 
@@ -152,7 +155,7 @@ export default class VolumeSelector extends RangeSelector {
       iconIndex = 2;
     }
 
-    this.muteButton?.setAttribute('aria-label', muteButtonLabel(!iconIndex));
+    this.muteButtonLabel?.compareAndUpdate({key: getMuteButtonLabelKey(!iconIndex)});
     const newIcon = replaceButtonIcon(this.muteButton || this.btn, VolumeSelector.ICONS[iconIndex]);
     newIcon.classList.add(className + '__icon');
 

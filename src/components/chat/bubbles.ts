@@ -5221,7 +5221,7 @@ export default class ChatBubbles {
     // the history is a scroll that has to be in the tab order (the arrows scroll it, `shouldPreserveKeyboardFocus`): a stop with no role and name announces nothing
     if(Modes.a11y) this.scrollable.container.tabIndex = 0;
     this.scrollable.container.setAttribute('role', 'region');
-    this.scrollable.container.setAttribute('aria-label', I18n.format('AccDescr.MessageHistory', true));
+    _i18n(this.scrollable.container, 'AccDescr.MessageHistory', undefined, 'aria-label');
     this.setLoaded('top', false, false);
     this.setLoaded('bottom', false, false);
 

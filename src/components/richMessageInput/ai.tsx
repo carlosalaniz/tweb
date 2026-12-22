@@ -1,5 +1,4 @@
 import Button from '@components/buttonTsx';
-import I18n from '@lib/langPack';
 import createAiEditorIcon from '@components/chat/createAiEditorIcon';
 import type InputField from '@components/inputField';
 import {observeResize} from '@components/resizeObserver';
@@ -110,7 +109,7 @@ const createAiEditorButton = ({
 
   const button = Button({
     class: classNames('chat-input-ai-editor-button', className, 'btn-icon'),
-    'aria-label': I18n.format('Chat.Input.Editor.Toolbar.AI', true),
+    ariaLabel: 'Chat.Input.Editor.Toolbar.AI',
     children: icon,
     onClick: async() => {
       const editor = getChatInputEditor(inputField.input);

@@ -26,7 +26,7 @@ import findUpAsChild from '@helpers/dom/findUpAsChild';
 import whichChild from '@helpers/dom/whichChild';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {createCurrentTime} from '@helpers/solid/createCurrentTime';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {_i18n, i18n, LangPackKey} from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import useAnimationGroupActive from '@hooks/useAnimationGroupActive';
@@ -280,7 +280,7 @@ function NewsModeButton(props: {expanded: boolean, onClick: () => void}) {
   return (
     <Button
       class={classNames('btn-icon', styles.modeButton)}
-      aria-label={I18n.format('News.Expanded', true)}
+      ariaLabel="News.Expanded"
       aria-pressed={props.expanded}
       tabIndex={Modes.a11y ? undefined : -1}
       onClick={props.onClick}
@@ -633,7 +633,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   insert(inputSearch.container, () => (
     <Button
       class={classNames('btn-icon', styles.searchRefresh)}
-      aria-label={I18n.format('News.Refresh', true)}
+      ariaLabel="News.Refresh"
       tabIndex={Modes.a11y ? undefined : -1}
       onClick={() => refresh()}
     >
@@ -2740,7 +2740,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
       ref={(element) => settingsButton = element}
       class={styles.settingsButton}
       icon="settings"
-      aria-label={I18n.format('News.Settings', true)}
+      ariaLabel="News.Settings"
       onClick={openSettings}
     />
   ));
@@ -2770,7 +2770,6 @@ function NewsIsland(props: {chatOpen: boolean}) {
     <Button.Icon
       class={classNames(styles.closeButton, sizes.isMobile && styles.backButton)}
       icon={sizes.isMobile ? 'left' : 'close'}
-      aria-label={I18n.format(sizes.isMobile ? 'AccDescr.Back' : 'Close', true)}
       onClick={() => setNewsOpen(false)}
     />
   ));
@@ -2820,10 +2819,12 @@ function NewsIsland(props: {chatOpen: boolean}) {
       feedSize: () => feed()?.isEnd() ? items().length : -1
     }}>
       <section
-        ref={island}
+        ref={(el) => {
+          island = el;
+          _i18n(el, 'News', undefined, 'aria-label');
+        }}
         class={classNames(styles.island, isNewsOpen() && styles.islandOpen)}
         inert={Modes.a11y && !visible() ? true : undefined}
-        aria-label={I18n.format('News', true)}
       >
         <div class={styles.islandContent}>
           <header ref={header} class={styles.header}>

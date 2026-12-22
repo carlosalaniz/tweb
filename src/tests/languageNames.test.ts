@@ -52,18 +52,15 @@ describe('dictation languageNames', () => {
 
   afterEach(async() => {
     Object.defineProperty(Intl, 'DisplayNames', {value: originalDisplayNames, configurable: true, writable: true});
-    await applyCachedLangPack({langCode: 'en', strings: []});
+    await applyCachedLangPack('en', []);
     vi.restoreAllMocks();
   });
 
   test('prefers native Intl.DisplayNames over legacy cached packs without .local markers', async() => {
-    await applyCachedLangPack({
-      langCode: 'de',
-      strings: [
-        makeLangPackString('Language.cy', 'Welsh'),
-        makeLangPackString('Language.en', 'Englisch')
-      ]
-    });
+    await applyCachedLangPack('de', [
+      makeLangPackString('Language.cy', 'Welsh'),
+      makeLangPackString('Language.en', 'Englisch')
+    ]);
 
     expect(getLanguageName('cy')).toBe('Walisisch');
     expect(getLanguageName('en')).toBe('Englisch');
@@ -82,17 +79,14 @@ describe('dictation languageNames', () => {
       of: (_locales, options, code) => new originalDisplayNames(['en'], options).of(code)
     });
 
-    await applyCachedLangPack({
-      langCode: 'ckb',
-      strings: [
-        makeLangPackString('Language.uk', 'ئۆکرانی'),
-        makeLangPackString('Language.fr', 'فەرەنسی'),
-        makeLangPackString('Language.uz', 'ئۆزبەکی'),
-        makeLangPackString('Language.cy', 'Bundled Welsh', true),
-        {_: 'langPackStringDeleted', key: 'Language.de'},
-        makeLangPackString('Language.ja', '   ')
-      ]
-    });
+    await applyCachedLangPack('ckb', [
+      makeLangPackString('Language.uk', 'ئۆکرانی'),
+      makeLangPackString('Language.fr', 'فەرەنسی'),
+      makeLangPackString('Language.uz', 'ئۆزبەکی'),
+      makeLangPackString('Language.cy', 'Bundled Welsh', true),
+      {_: 'langPackStringDeleted', key: 'Language.de'},
+      makeLangPackString('Language.ja', '   ')
+    ]);
 
     expect(getLanguageName('uk')).toBe('ئۆکرانی');
     expect(getDictationLanguageName('fr')).toBe('فەرەنسی');
@@ -103,14 +97,14 @@ describe('dictation languageNames', () => {
     expect(getLanguageName('ja')).toBe('Japanese');
     expect(getDictationLanguageName('en-US')).toBe('American English');
 
-    await applyCachedLangPack({langCode: 'ps', strings: [makeLangPackString('Language.en', 'انګلیسي')]});
+    await applyCachedLangPack('ps', [makeLangPackString('Language.en', 'انګلیسي')]);
     expect(getLanguageName('en')).toBe('انګلیسي');
 
-    await applyCachedLangPack({langCode: 'si', strings: [makeLangPackString('Language.ja', 'ජපන්')]});
+    await applyCachedLangPack('si', [makeLangPackString('Language.ja', 'ජපන්')]);
     expect(getDictationLanguageName('ja')).toBe('ජපන්');
 
     // Lowercase pack entries are capitalized consistently with Intl.DisplayNames.
-    await applyCachedLangPack({langCode: 'ky', strings: [makeLangPackString('Language.uk', 'украинче')]});
+    await applyCachedLangPack('ky', [makeLangPackString('Language.uk', 'украинче')]);
     expect(getLanguageName('uk')).toBe('Украинче');
   });
 
@@ -123,45 +117,33 @@ describe('dictation languageNames', () => {
       }
     });
 
-    await applyCachedLangPack({
-      langCode: 'pa',
-      strings: [
-        makeLangPackString('Language.uk', 'ਯੂਕਰੇਨੀ'),
-        makeLangPackString('Language.cy', 'Welsh', true)
-      ]
-    });
+    await applyCachedLangPack('pa', [
+      makeLangPackString('Language.uk', 'ਯੂਕਰੇਨੀ'),
+      makeLangPackString('Language.cy', 'Welsh', true)
+    ]);
 
     expect(getLanguageName('uk')).toBe('ਯੂਕਰੇਨੀ');
     expect(getLanguageName('cy')).toBe('Welsh');
     expect(getLanguageName('zzz')).toBe('zzz');
 
-    await applyCachedLangPack({
-      langCode: 'kk',
-      strings: [
-        makeLangPackString('Language.fr', 'француз тілі'),
-        makeLangPackString('Language.cy', 'Welsh', true)
-      ]
-    });
+    await applyCachedLangPack('kk', [
+      makeLangPackString('Language.fr', 'француз тілі'),
+      makeLangPackString('Language.cy', 'Welsh', true)
+    ]);
 
     expect(getLanguageName('fr')).toBe('Француз тілі');
     expect(getLanguageName('cy')).toBe('Welsh');
   });
 
   test('formats regional subtags and falls back cleanly when Intl.DisplayNames throws or is unavailable', async() => {
-    await applyCachedLangPack({
-      langCode: 'en',
-      strings: [makeLangPackString('Language.en', 'English', true)]
-    });
+    await applyCachedLangPack('en', [makeLangPackString('Language.en', 'English', true)]);
     expect(getLanguageName('en-US')).toBe('American English');
     expect(getDictationLanguageName('en-US')).toBe('American English');
 
-    await applyCachedLangPack({
-      langCode: 'de',
-      strings: [
-        makeLangPackString('Language.en', 'Englisch'),
-        makeLangPackString('Language.cy', 'Welsh', true)
-      ]
-    });
+    await applyCachedLangPack('de', [
+      makeLangPackString('Language.en', 'Englisch'),
+      makeLangPackString('Language.cy', 'Welsh', true)
+    ]);
 
     stubDisplayNames({
       supportedLocalesOf: () => {
@@ -183,10 +165,7 @@ describe('dictation languageNames', () => {
     expect(getLanguageName('en-US')).toBe('en-US');
     expect(getLanguageName('zzz')).toBe('zzz');
 
-    await applyCachedLangPack({
-      langCode: 'en',
-      strings: [makeLangPackString('Language.en', 'English', true)]
-    });
+    await applyCachedLangPack('en', [makeLangPackString('Language.en', 'English', true)]);
     expect(getLanguageName('en')).toBe('English');
   });
 });

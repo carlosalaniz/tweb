@@ -22,6 +22,7 @@ import commonStateStorage from '@lib/commonStateStorage';
 import Icon from '@components/icon';
 import currencyStarIcon from '@components/currencyStarIcon';
 import whenIdle from '@helpers/schedulers/whenIdle';
+import {getAppWindow} from '@helpers/appWindow';
 
 export const langPack: {[actionType: string]: LangPackKey} = {
   'messageActionChatCreate': 'ActionCreateGroup',
@@ -444,15 +445,27 @@ namespace I18n {
     updateElements();
   }
 
-  function updateElements() {
-    const elements = Array.from(document.querySelectorAll(`.i18n`)) as HTMLElement[];
-    elements.forEach((element) => {
-      const instance = weakMap.get(element);
+  function updateDocumentElements(doc: Document) {
+    doc.querySelectorAll<HTMLElement>(`.i18n`).forEach((element) => {
+      weakMap.get(element)?.update();
+    });
 
-      if(instance) {
-        instance.update();
+    doc.querySelectorAll<HTMLElement>(`[data-i18n-attr]`).forEach((element) => {
+      const instances = attributeWeakMap.get(element);
+      if(instances) {
+        for(const property in instances) {
+          instances[property as IntlAttribute]?.update();
+        }
       }
     });
+  }
+
+  function updateElements() {
+    updateDocumentElements(document);
+    const appDoc = getAppWindow()?.document;
+    if(appDoc && appDoc !== document) {
+      updateDocumentElements(appDoc);
+    }
 
     rootScope.dispatchEventSingle('language_apply');
   }
@@ -721,24 +734,33 @@ namespace I18n {
     }
   }
 
-  export const weakMap: WeakMap<HTMLElement, IntlElementBase<IntlElementBaseOptions>> = new WeakMap();
+  export type IntlAttribute = 'aria-label' | 'title';
+  type IntlTextProperty = 'innerText' | 'innerHTML' | 'placeholder' | 'textContent';
+  type IntlAnyElementBaseOptions = IntlElementBaseOptions<IntlTextProperty | IntlAttribute>;
+  export const weakMap: WeakMap<HTMLElement, IntlElementBase<IntlAnyElementBaseOptions>> = new WeakMap();
+  const attributeWeakMap: WeakMap<HTMLElement, Partial<Record<IntlAttribute, IntlElement>>> = new WeakMap();
 
-  export type IntlElementBaseOptions = {
+  function isIntlAttribute(property: IntlElementOptions['property']): property is IntlAttribute {
+    return property === 'aria-label' || property === 'title';
+  }
+
+  export type IntlElementBaseOptions<P extends string = IntlTextProperty> = {
     element?: HTMLElement,
-    property?: 'innerText' | 'innerHTML' | 'placeholder' | 'textContent',
+    property?: P,
   };
 
-  abstract class IntlElementBase<Options extends IntlElementBaseOptions> {
+  abstract class IntlElementBase<Options extends IntlAnyElementBaseOptions> {
     public element: HTMLElement;
-    public property: IntlElementBaseOptions['property'];
+    public property: Options['property'];
 
     constructor(options?: Options) {
       this.element = options?.element || document.createElement('span');
-      this.element.classList.add('i18n');
-
       this.property = options?.property;
 
-      weakMap.set(this.element, this);
+      if(!isIntlAttribute(this.property)) {
+        this.element.classList.add('i18n');
+        weakMap.set(this.element, this);
+      }
     }
 
     abstract update(options?: Options): void;
@@ -764,13 +786,14 @@ namespace I18n {
     element.append(...[leading, isolate, trailing].filter((part): part is string | HTMLSpanElement => Boolean(part)));
   }
 
-  export type IntlElementOptions = IntlElementBaseOptions & {
+  export type IntlElementOptions = IntlAnyElementBaseOptions & {
     key?: LangPackKey,
     args?: FormatterArguments
   };
   export class IntlElement extends IntlElementBase<IntlElementOptions> {
     public key: IntlElementOptions['key'];
     public args: IntlElementOptions['args'];
+    private lastAttributeValue: string | undefined;
 
     constructor(options: IntlElementOptions = {}) {
       super({...options, property: options.property ?? 'innerHTML'});
@@ -780,8 +803,59 @@ namespace I18n {
       }
     }
 
+    private registerAttribute() {
+      const property = this.property as IntlAttribute;
+      // Marker lives in a data attribute (not `.i18n` or any class) so callers assigning `className` keep it, and attribute labels never collide with `.i18n` CSS/lookup rules or a text IntlElement on the same node.
+      this.element.dataset.i18nAttr = '';
+      let map = attributeWeakMap.get(this.element);
+      if(!map) attributeWeakMap.set(this.element, map = {});
+      map[property] = this;
+    }
+
+    private unregisterAttribute() {
+      const property = this.property as IntlAttribute;
+      const map = attributeWeakMap.get(this.element);
+      if(map?.[property] === this) {
+        delete map[property];
+        if(!Object.keys(map).length) {
+          attributeWeakMap.delete(this.element);
+          delete this.element.dataset.i18nAttr;
+        }
+      }
+    }
+
     public update(options?: IntlElementOptions) {
       safeAssign(this, options);
+      if(options && 'key' in options && !options.key) {
+        this.key = undefined;
+      }
+
+      if(isIntlAttribute(this.property)) {
+        // Leave the attribute alone on refresh if a caller replaced or removed it directly.
+        if(!options && this.lastAttributeValue !== undefined && this.element.getAttribute(this.property) !== this.lastAttributeValue) {
+          this.unregisterAttribute();
+          return;
+        }
+
+        if(!this.key) {
+          if(this.lastAttributeValue !== undefined) {
+            if(this.element.getAttribute(this.property) === this.lastAttributeValue) {
+              this.element.removeAttribute(this.property);
+            }
+            this.lastAttributeValue = undefined;
+          }
+          this.unregisterAttribute();
+          return;
+        }
+
+        if(options) {
+          this.registerAttribute();
+        }
+        const formatted = format(this.key, true, this.args);
+        this.lastAttributeValue = formatted;
+        this.element.setAttribute(this.property, formatted);
+        return;
+      }
 
       if(!this.key) {
         this.element.replaceChildren();

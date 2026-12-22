@@ -27,8 +27,8 @@ import ButtonIcon from '@components/buttonIcon';
 import Button from '@components/button';
 import Icon from '@components/icon';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
-import {i18n} from '@lib/langPack';
-import iconButtonLabel from '@helpers/dom/iconButtonLabel';
+import {_i18n, i18n} from '@lib/langPack';
+import {getIconButtonLabelKey} from '@helpers/dom/iconButtonLabel';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {numberThousandSplitterForWatching} from '@helpers/number/numberThousandSplitter';
 import createCanvasStream from '@helpers/canvas/createCanvasStream';
@@ -310,10 +310,10 @@ export default class VideoPlayer extends ControlsHover {
 
     this.wrapper.classList.toggle('is-playing', isPlaying);
     const icon: Icon = isPlaying ? 'pause_filled' : 'play_filled';
-    const label = iconButtonLabel(icon);
+    const labelKey = getIconButtonLabelKey(icon);
     this.toggles.forEach((toggle) => {
       toggle.replaceChildren(Icon(icon));
-      if(label) toggle.setAttribute('aria-label', label);
+      if(labelKey) _i18n(toggle, labelKey, undefined, 'aria-label');
     });
   }
 
@@ -760,8 +760,8 @@ export default class VideoPlayer extends ControlsHover {
     this.wrapper.classList.toggle('ckin__fullscreen', isFull);
     const icon: Icon = isFull ? 'smallscreen' : 'fullscreen';
     fullScreenButton.replaceChildren(Icon(icon));
-    const title = iconButtonLabel(icon);
-    if(title) fullScreenButton.setAttribute('title', title);
+    const titleKey = getIconButtonLabelKey(icon);
+    if(titleKey) _i18n(fullScreenButton, titleKey, undefined, 'title');
 
     !noEvent && this.onFullScreen?.(isFull);
   }

@@ -45,10 +45,10 @@ const LockButton = () => {
     });
   });
 
+  // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- aria-label is owned by ariaLabel IntlElement below
   <button
     ref={button}
     class="btn-icon sidebar-lock-button"
-    aria-label={I18n.format('PasscodeLock.TapToLock', true)}
     onClick={() => {
       apiManagerProxy.willLock();
       PasscodeLockScreenController.lock(iconWrapper, () => {
@@ -70,18 +70,24 @@ const LockButton = () => {
     </span>
   </button>
 
-  return button;
+  const ariaLabel = new I18n.IntlElement({
+    element: button,
+    key: 'PasscodeLock.TapToLock',
+    property: 'aria-label'
+  });
+
+  return {element: button, update: () => ariaLabel.update()};
 };
 
 const createLockButton = () => {
   let dispose!: () => void;
 
-  const element = createRoot((_dispose) => {
+  const {element, update} = createRoot((_dispose) => {
     dispose = _dispose;
     return LockButton();
   });
 
-  return {element, dispose};
+  return {element, dispose, update};
 };
 
 export default createLockButton;

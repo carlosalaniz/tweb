@@ -1,6 +1,7 @@
 // @vitest-environment ./src/tests/domEnv.ts
 import {emptyCaption, slideAt} from '@/tests/helpers/chatInputEditorFixtures';
 import {useChatInputEditorHarness, TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
+import {applyCachedLangPack, applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import makePhoto from '@/tests/mocks/photo';
 import type {JSONContent} from '@tiptap/core';
 import {closeHistory} from '@tiptap/pm/history';
@@ -1147,4 +1148,48 @@ describe('Tiptap chat input editor: Media', () => {
       expect(tiptap.state.selection.from).toBe(mediaPosition + 1 + caption.length);
     }
   );
+
+  test('updates media tooltip and menu button aria-label/title on live language switch', async() => {
+    onTestFinished(() => {
+      I18n.applyDirection('en');
+      applyLocalLangPack();
+    });
+    await applyCachedLangPack('en', {
+      'Chat.Input.Editor.Media.Replace': 'Replace media',
+      'Chat.Input.Editor.Media.Add': 'Add media',
+      'MultiAccount.More': 'More'
+    });
+
+    const {editor, input} = mountEditor();
+    expect(editor.insertRichMedia([{
+      type: 'photo',
+      photo: sizedPhoto(299, 600, 400),
+      previewUrl: 'blob:lang-switch-photo'
+    }])).toBe(true);
+
+    const [replaceButton, addButton] = Array.from(
+      input.querySelectorAll<HTMLButtonElement>('.chat-input-rich-media-tooltip .btn-icon')
+    );
+    const moreButton = input.querySelector<HTMLElement>('.chat-input-rich-media-more.btn-icon');
+
+    expect(replaceButton.getAttribute('aria-label')).toBe('Replace media');
+    expect(replaceButton.title).toBe('Replace media');
+    expect(addButton.getAttribute('aria-label')).toBe('Add media');
+    expect(addButton.title).toBe('Add media');
+    expect(moreButton?.getAttribute('aria-label')).toBe('More');
+    expect(moreButton?.title).toBe('More');
+
+    await applyCachedLangPack('ru', {
+      'Chat.Input.Editor.Media.Replace': 'Заменить медиа',
+      'Chat.Input.Editor.Media.Add': 'Добавить медиа',
+      'MultiAccount.More': 'Ещё'
+    });
+
+    expect(replaceButton.getAttribute('aria-label')).toBe('Заменить медиа');
+    expect(replaceButton.title).toBe('Заменить медиа');
+    expect(addButton.getAttribute('aria-label')).toBe('Добавить медиа');
+    expect(addButton.title).toBe('Добавить медиа');
+    expect(moreButton?.getAttribute('aria-label')).toBe('Ещё');
+    expect(moreButton?.title).toBe('Ещё');
+  });
 });

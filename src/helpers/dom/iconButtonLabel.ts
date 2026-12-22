@@ -31,8 +31,12 @@ export function getIconButtonLabelKey(icon: Icon) {
   return labels[icon];
 }
 
+export function getMuteButtonLabelKey(muted: boolean): LangPackKey {
+  return muted ? 'VoipUnmute' : 'Call.Mute';
+}
+
 export function muteButtonLabel(muted: boolean) {
-  return I18n.format(muted ? 'VoipUnmute' : 'Call.Mute', true);
+  return I18n.format(getMuteButtonLabelKey(muted), true);
 }
 
 export default function iconButtonLabel(icon: Icon) {

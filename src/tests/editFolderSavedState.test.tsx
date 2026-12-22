@@ -58,10 +58,14 @@ vi.mock('@components/sidebarLeft/tabs/editFolderShared', () => ({deleteFolder: a
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
   hotReloadGuard: {appDialogsManager: {createChatList: () => document.createElement('ul')}}
 }));
-vi.mock('@lib/langPack', async() => ({
-  default: {format: (key: string) => key, isRTL: () => false, getIsRTL: () => false},
-  i18n: (await import('@/tests/helpers/domMocks')).textSpan
-}));
+vi.mock('@lib/langPack', async() => {
+  const {mockI18nElement, textSpan} = await import('@/tests/helpers/domMocks');
+  return {
+    default: {format: (key: string) => key, isRTL: () => false, getIsRTL: () => false},
+    i18n: textSpan,
+    _i18n: mockI18nElement
+  };
+});
 
 let EditFolder: typeof import('@components/sidebarLeft/tabs/editFolder')['default'];
 beforeAll(async() => {

@@ -2,11 +2,13 @@ import {JSX, splitProps} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 import Icon from '@components/icon';
 import ripple from '@components/ripple';
-import iconButtonLabel from '@helpers/dom/iconButtonLabel';
+import {getIconButtonLabelKey} from '@helpers/dom/iconButtonLabel';
+import {bindLocalizedAriaLabel} from '@helpers/solid/i18n';
+import type {LangPackKey} from '@lib/langPack';
 import Modes from '@config/modes';
 
-export const ButtonIconTsx = (inProps: {icon?: Icon, noRipple?: boolean} & JSX.ButtonHTMLAttributes<HTMLButtonElement>) => {
-  const [props, restProps] = splitProps(inProps, ['icon', 'class', 'children', 'noRipple', 'tabIndex']);
+export const ButtonIconTsx = (inProps: {icon?: Icon, noRipple?: boolean, ariaLabel?: LangPackKey} & JSX.ButtonHTMLAttributes<HTMLButtonElement>) => {
+  const [props, restProps] = splitProps(inProps, ['icon', 'class', 'children', 'noRipple', 'tabIndex', 'ariaLabel', 'aria-label']);
   const hasRipple = !props.noRipple;
 
   const btn = (
@@ -19,14 +21,19 @@ export const ButtonIconTsx = (inProps: {icon?: Icon, noRipple?: boolean} & JSX.B
       // Out of the tab order by default without the a11y layer — most of these
       // sit inside something already focusable.
       tabIndex={props.tabIndex ?? (Modes.a11y ? restProps.tabindex : -1)}
-      aria-label={restProps['aria-label'] || (!restProps['aria-labelledby'] && !restProps.title && props.icon ? iconButtonLabel(props.icon) : undefined)}
     >
       {props.icon && Icon(props.icon)}
       {props.children}
     </button>
+  ) as HTMLButtonElement;
+
+  bindLocalizedAriaLabel(
+    btn,
+    () => props['aria-label'],
+    () => props.ariaLabel || (!restProps['aria-labelledby'] && !restProps.title && props.icon ? getIconButtonLabelKey(props.icon) : undefined)
   );
 
-  if(hasRipple) ripple(btn as HTMLElement);
+  if(hasRipple) ripple(btn);
 
   return btn;
 };

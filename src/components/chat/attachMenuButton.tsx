@@ -3,9 +3,9 @@ import {ProgressCircleSVG} from '@components/progressCircleSVG';
 import ripple from '@components/ripple';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {attachHotClassName} from '@helpers/solid/classname';
+import {bindLocalizedAriaLabel} from '@helpers/solid/i18n';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {createEffect, createSignal, onCleanup, Show} from 'solid-js';
-import I18n from '@lib/langPack';
 import Modes from '@config/modes';
 import styles from './attachMenuButton.module.scss';
 
@@ -25,10 +25,11 @@ const AttachMenuButton = defineSolidElement({
     attachHotClassName(props.element, styles.Container, 'btn-menu-toggle', 'btn-icon');
     ripple(props.element, () => true);
 
-    createEffect(() => {
-      const label = props.isLoading ? 'Cancel' : props.isReplacingMedia ? 'Edit' : 'Chat.Input.Attach';
-      props.element.setAttribute('aria-label', I18n.format(label, true));
-    });
+    bindLocalizedAriaLabel(
+      props.element,
+      () => undefined,
+      () => props.isLoading ? 'Cancel' : props.isReplacingMedia ? 'Edit' : 'Chat.Input.Attach'
+    );
 
     createEffect(() => {
       if(!props.isLoading) return;

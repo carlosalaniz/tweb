@@ -3,7 +3,9 @@ import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
 import {keepMe} from '@helpers/keepMe';
 import createMiddleware from '@helpers/solid/createMiddleware';
+import {localizedAriaLabelRef} from '@helpers/solid/i18n';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
+import type {LangPackKey} from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import Badge from '@components/badge';
 import {IconTsx} from '@components/iconTsx';
@@ -19,7 +21,8 @@ type FolderItemProps = FolderItemPayload & {
   class?: string,
   selected?: boolean,
   onClick?: () => void,
-  'aria-label'?: string
+  'aria-label'?: string,
+  ariaLabel?: LangPackKey
 };
 
 const ICON_SIZE = 30;
@@ -57,11 +60,14 @@ export default function FolderItem(props: FolderItemProps) {
     hasCustomIcon() && setFailedToFetchIconDoc(false);
   });
 
+  const ariaLabelRef = localizedAriaLabelRef(props);
+
   return (
     <div
       use:ripple
-      ref={(el) => {
-        props.ref?.(el);
+      ref={(element) => {
+        ariaLabelRef?.(element);
+        props.ref?.(element);
       }}
       class="folders-sidebar__folder-item"
       classList={{
@@ -70,7 +76,7 @@ export default function FolderItem(props: FolderItemProps) {
       }}
       role="button"
       tabindex={Modes.a11y ? 0 : undefined}
-      aria-label={props['aria-label']}
+      aria-label={ariaLabelRef ? undefined : props['aria-label']}
       aria-pressed={props.selected ? 'true' : undefined}
       {...(props.id !== undefined ?
         {'data-filter-id': props.id} :

@@ -27,7 +27,7 @@ import {getMiddleware} from '@helpers/middleware';
 import mediaSizes from '@helpers/mediaSizes';
 import windowSize from '@helpers/windowSize';
 import {replaceButtonIcon} from '@components/button';
-import I18n from '@lib/langPack';
+import I18n, {LangPackKey} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import {QUOTE_COLLAPSE_TOGGLE_CLASS} from '@components/chat/inputEditor/extensions/quotes';
 import onRichMessageInputTextPaste from '@components/richMessageInput/richPaste';
@@ -85,6 +85,8 @@ export class RichMessageInputController {
   public expanded: boolean;
   private readonly layout: HTMLElement;
   private readonly expandButton: HTMLButtonElement;
+  private readonly expandButtonAriaLabel: I18n.IntlElement;
+  private readonly expandButtonTitle: I18n.IntlElement;
   public readonly richReady: Promise<void>;
   private richAvailable = true;
   private richSendable = true;
@@ -142,6 +144,8 @@ export class RichMessageInputController {
     });
     if(options.expandable !== false) {
       this.expandButton = ButtonIcon('fullscreen toggle-message-input-size', {noRipple: true});
+      this.expandButtonAriaLabel = new I18n.IntlElement({element: this.expandButton, property: 'aria-label'});
+      this.expandButtonTitle = new I18n.IntlElement({element: this.expandButton, property: 'title'});
       let restoreFocus = false;
       this.listenerSetter.add(this.expandButton)('mousedown', () => {
         restoreFocus = this.input.ownerDocument.activeElement === this.input;
@@ -595,12 +599,9 @@ export class RichMessageInputController {
     this.toolbar.history?.setAttribute('aria-hidden', expanded ? 'false' : 'true');
     this.toolbar.bottom?.setAttribute('aria-hidden', expanded ? 'false' : 'true');
 
-    const label = I18n.format(
-      expanded ? 'Chat.Input.CollapseEditor' : 'Chat.Input.ExpandEditor',
-      true
-    );
-    this.expandButton.setAttribute('aria-label', label);
-    this.expandButton.title = label;
+    const labelKey: LangPackKey = expanded ? 'Chat.Input.CollapseEditor' : 'Chat.Input.ExpandEditor';
+    this.expandButtonAriaLabel.compareAndUpdate({key: labelKey});
+    this.expandButtonTitle.compareAndUpdate({key: labelKey});
     replaceButtonIcon(this.expandButton, expanded ? 'smallscreen' : 'fullscreen');
     MarkupTooltip.getInstance().hide();
 

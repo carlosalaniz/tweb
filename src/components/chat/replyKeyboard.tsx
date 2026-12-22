@@ -20,7 +20,7 @@ import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
 import {getFocusableElements} from '@helpers/dom/focusTrap';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
-import {I18n} from '@lib/langPack';
+import {_i18n} from '@lib/langPack';
 import Modes from '@config/modes';
 import liteMode from '@helpers/liteMode';
 import noop from '@helpers/noop';
@@ -76,7 +76,7 @@ export default class ReplyKeyboard extends EventListenerBase<{
     this.element.classList.add(ReplyKeyboard.BASE_CLASS);
     this.element.id = `${ReplyKeyboard.BASE_CLASS}-${++keyboardId}`;
     this.element.setAttribute('role', 'group');
-    this.element.setAttribute('aria-label', I18n.format('General.Keyboard', true));
+    _i18n(this.element, 'General.Keyboard', undefined, 'aria-label');
 
     this.middlewareHelper = options.middleware.create();
     this.appendTo.append(this.element);

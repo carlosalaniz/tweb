@@ -4,12 +4,9 @@ import I18n, {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {applyCachedLangPack, makeLangPackString} from '@/tests/helpers/localLangPack';
 
-const englishDatePack = {
-  langCode: 'en',
-  strings: [
-    makeLangPackString('formatDateAtTime', '%1$s at %2$s'),
-    makeLangPackString('Privacy.Passkey.Created', 'Created %1$s')
-  ]
+const englishDateStrings = {
+  'formatDateAtTime': '%1$s at %2$s',
+  'Privacy.Passkey.Created': 'Created %1$s'
 };
 
 describe('formatDate', () => {
@@ -20,14 +17,14 @@ describe('formatDate', () => {
   beforeEach(async() => {
     vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
     I18n.setTimeFormat('h23', false);
-    await applyCachedLangPack(englishDatePack);
+    await applyCachedLangPack('en', englishDateStrings);
   });
 
   afterEach(async() => {
     document.body.replaceChildren();
     I18n.forceRTL(undefined);
     I18n.setTimeFormat(undefined!, false);
-    await applyCachedLangPack(englishDatePack);
+    await applyCachedLangPack('en', englishDateStrings);
     vi.restoreAllMocks();
   });
 
@@ -77,47 +74,35 @@ describe('formatDate', () => {
       expect(nested.textContent).toBe(`${expectedOuterPrefix}${nestedDateEl.textContent}${connector}${nestedTimeEl.textContent}`);
     };
 
-    await applyCachedLangPack({
-      langCode: 'ps',
-      strings: [
-        makeLangPackString('formatDateAtTime', '%1$s په %2$s'),
-        makeLangPackString('Privacy.Passkey.Created', 'جوړ شوی %1$s')
-      ]
-    });
+    await applyCachedLangPack('ps', [
+      makeLangPackString('formatDateAtTime', '%1$s په %2$s'),
+      makeLangPackString('Privacy.Passkey.Created', 'جوړ شوی %1$s')
+    ]);
     checkLive(' په ', 'جوړ شوی ');
 
-    await applyCachedLangPack({
-      langCode: 'ckb',
-      strings: [
-        makeLangPackString('formatDateAtTime', '%1$s لە %2$s'),
-        makeLangPackString('Privacy.Passkey.Created', 'دروستکرا %1$s')
-      ]
-    });
+    await applyCachedLangPack('ckb', [
+      makeLangPackString('formatDateAtTime', '%1$s لە %2$s'),
+      makeLangPackString('Privacy.Passkey.Created', 'دروستکرا %1$s')
+    ]);
     checkLive(' لە ', 'دروستکرا ');
 
-    await applyCachedLangPack({
-      langCode: 'si',
-      strings: [
-        makeLangPackString('formatDateAtTime', '%1$s දින %2$s'),
-        makeLangPackString('Privacy.Passkey.Created', 'සාදන ලදී %1$s')
-      ]
-    });
+    await applyCachedLangPack('si', [
+      makeLangPackString('formatDateAtTime', '%1$s දින %2$s'),
+      makeLangPackString('Privacy.Passkey.Created', 'සාදන ලදී %1$s')
+    ]);
     checkLive(' දින ', 'සාදන ලදී ');
 
     // Untranslated formatDateAtTime in an RTL pack gets an LTR isolate, then unwraps cleanly when switching back.
-    await applyCachedLangPack({
-      langCode: 'ckb',
-      strings: [
-        makeLangPackString('formatDateAtTime', '%1$s at %2$s', true),
-        makeLangPackString('Privacy.Passkey.Created', 'Created %1$s', true)
-      ]
-    });
+    await applyCachedLangPack('ckb', [
+      makeLangPackString('formatDateAtTime', '%1$s at %2$s', true),
+      makeLangPackString('Privacy.Passkey.Created', 'Created %1$s', true)
+    ]);
     expect(el.querySelector(':scope > span[dir="ltr"]')).not.toBeNull();
     expect(el.contains(dateEl)).toBe(true);
     expect(el.contains(timeEl)).toBe(true);
     expect(el.textContent).toBe(`${dateEl.textContent} at ${timeEl.textContent}`);
 
-    await applyCachedLangPack(englishDatePack);
+    await applyCachedLangPack('en', englishDateStrings);
     expect(el.querySelector(':scope > span[dir="ltr"]')).toBeNull();
     expect(el.querySelectorAll('.i18n')).toHaveLength(2);
     expect(el.contains(dateEl)).toBe(true);

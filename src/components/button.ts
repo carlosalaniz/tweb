@@ -1,4 +1,4 @@
-import I18n, {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
+import {FormatterArguments, i18n, _i18n, LangPackKey} from '@lib/langPack';
 import Icon from '@components/icon';
 import ripple from '@components/ripple';
 import {getIconButtonLabelKey} from '@helpers/dom/iconButtonLabel';
@@ -48,7 +48,7 @@ export default function Button<T extends ButtonOptions>(className: string, optio
 
   const ariaLabel = options.ariaLabel || (!options.text && options.icon && getIconButtonLabelKey(options.icon));
   if(ariaLabel) {
-    button.setAttribute('aria-label', I18n.format(ariaLabel, true));
+    _i18n(button, ariaLabel, undefined, 'aria-label');
   }
 
   return button as any;

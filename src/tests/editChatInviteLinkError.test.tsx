@@ -51,11 +51,15 @@ vi.mock('@helpers/date', async(importOriginal) => {
     formatFullSentTime: (timestamp: number) => textSpan('' + timestamp)
   };
 });
-vi.mock('@lib/langPack', async() => ({
-  default: {format: (key: string) => key},
-  i18n: (await import('@/tests/helpers/domMocks')).textSpan,
-  join: (elements: any[]) => elements
-}));
+vi.mock('@lib/langPack', async() => {
+  const {mockI18nElement, textSpan} = await import('@/tests/helpers/domMocks');
+  return {
+    default: {format: (key: string) => key},
+    i18n: textSpan,
+    _i18n: mockI18nElement,
+    join: (elements: any[]) => elements
+  };
+});
 
 let EditChatInviteLink: typeof import('@components/sidebarRight/tabs/editChatInviteLink')['default'];
 // * the tab's graph wants the browser APIs jsdom lacks on import

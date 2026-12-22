@@ -44,7 +44,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware} from '@helpers/middleware';
 import type {Document, Message, PageBlock, Photo, RichText} from '@layer';
 import type {AudioElement} from '@components/audio';
-import I18n from '@lib/langPack';
+import I18n, {_i18n} from '@lib/langPack';
 import {
   parsedOpaqueRichBlock,
   richCaptionContentElement,
@@ -233,12 +233,10 @@ export const ChatRichMedia = Node.create({
       mediaTooltip.hidden = true;
       mediaTooltipWrapper.className = 'markup-tooltip-wrapper';
       mediaTooltipTools.className = 'markup-tooltip-tools';
-      const replaceLabel = I18n.format('Chat.Input.Editor.Media.Replace', true);
-      const addLabel = I18n.format('Chat.Input.Editor.Media.Add', true);
-      mediaReplaceButton.setAttribute('aria-label', replaceLabel);
-      mediaReplaceButton.title = replaceLabel;
-      mediaAddButton.setAttribute('aria-label', addLabel);
-      mediaAddButton.title = addLabel;
+      _i18n(mediaReplaceButton, 'Chat.Input.Editor.Media.Replace', undefined, 'aria-label');
+      _i18n(mediaReplaceButton, 'Chat.Input.Editor.Media.Replace', undefined, 'title');
+      _i18n(mediaAddButton, 'Chat.Input.Editor.Media.Add', undefined, 'aria-label');
+      _i18n(mediaAddButton, 'Chat.Input.Editor.Media.Add', undefined, 'title');
       mediaTooltipTools.append(mediaReplaceButton, mediaAddButton);
       mediaTooltipWrapper.append(mediaTooltipTools);
       mediaTooltip.append(mediaTooltipWrapper);
@@ -712,8 +710,6 @@ export const ChatRichMedia = Node.create({
         editor.view.focus();
       }
 
-      const moreLabel = I18n.format('MultiAccount.More', true);
-
       function mediaMenuButtons(record: RenderedMediaItem): ButtonMenuItemOptionsVerifiable[] {
         const itemIndex = () => record.sourceIndex;
         const visualItem = () => {
@@ -832,8 +828,7 @@ export const ChatRichMedia = Node.create({
           record.sourceIndex === undefined ||
           isRenderedMediaItemPending(record)
         );
-        moreButton.setAttribute('aria-label', moreLabel);
-        moreButton.title = moreLabel;
+        _i18n(moreButton, 'MultiAccount.More', undefined, 'title');
         ButtonMenuToggle({
           buttons: mediaMenuButtons(record),
           container: moreButton,

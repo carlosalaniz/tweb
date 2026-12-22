@@ -15,7 +15,7 @@ import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSpli
 import throttle from '@helpers/schedulers/throttle';
 import Animated from '@helpers/solid/animations';
 import classNames from '@helpers/string/classNames';
-import I18n, {LangPackKey} from '@lib/langPack';
+import {_i18n, LangPackKey} from '@lib/langPack';
 import SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 import {Accessor, createEffect, createSignal, onCleanup, Show, untrack} from 'solid-js';
 import {Portal} from 'solid-js/web';
@@ -79,7 +79,7 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
 
     if(btnConfirm) {
       btnConfirm.classList.add(_additionalClass);
-      if(!btnConfirm.hasAttribute('aria-label')) btnConfirm.setAttribute('aria-label', I18n.format('Send', true));
+      if(!btnConfirm.hasAttribute('aria-label')) _i18n(btnConfirm, 'Send', undefined, 'aria-label');
 
       <Portal
         mount={btnConfirm}
@@ -93,7 +93,7 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
     } else {
       <Button
         {...(props.btnProps || {})}
-        aria-label={props.btnProps?.['aria-label'] || I18n.format('Send', true)}
+        ariaLabel="Send"
         ref={(ref) => {
           btnConfirm = ref;
           if(typeof(props.btnProps?.ref) === 'function') {

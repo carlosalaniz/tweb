@@ -2,7 +2,7 @@
 import I18n, {LangPackKey, resolveIntlLocale} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {stubLangPackManagers} from '@/tests/helpers/langPackManagers';
-import type {LangPackDifference} from '@layer';
+import {makeCachedLangPack} from '@/tests/helpers/localLangPack';
 
 // Chromium 149: no date data at all (falls back to the browser's language), or the language claimed with root data
 const NO_DATA = new Set(['ckb', 'ku', 'ky', 'ps', 'si']);
@@ -85,13 +85,7 @@ describe('the locale dates are formatted in', () => {
   test('a pack in Chromium shows its fallback\'s dates, Gregorian, in the chosen hour cycle and keeps its plurals', async() => {
     likeChromium();
     const KEY = 'Test.IntlLocale' as LangPackKey;
-    const pack: LangPackDifference = {
-      _: 'langPackDifference',
-      lang_code: 'ky',
-      from_version: 0,
-      version: 1,
-      strings: [{_: 'langPackStringPluralized', key: KEY, one_value: 'one', other_value: 'other'}]
-    };
+    const pack = makeCachedLangPack('ky', {[KEY]: {one_value: 'one', other_value: 'other'}});
     stubLangPackManagers(async() => pack);
 
     I18n.setTimeFormat('h12', false);

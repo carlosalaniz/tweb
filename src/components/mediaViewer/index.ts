@@ -27,7 +27,7 @@ import {ChatType, getMessageChatType} from '@components/chat/chatType';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import TranslatableMessage from '@components/translatableMessage';
 import {MAX_FILE_SAVE_SIZE, NULL_PEER_ID} from '@appManagers/constants';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {_i18n, i18n, LangPackKey} from '@lib/langPack';
 import wrapEmojiText from '@richTextProcessor/wrapEmojiText';
 import wrapWebPageDescription from '@components/wrappers/webPageDescription';
 import Button from '@components/button';
@@ -133,7 +133,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     }), ['edit', 'delete', 'forward', 'copy'], sponsored ? 60 : 0);
 
     this.buttons.copy.classList.add('media-viewer-copy-button');
-    this.buttons.copy.setAttribute('aria-label', i18n('MediaViewer.Context.Copy').textContent);
+    _i18n(this.buttons.copy, 'MediaViewer.Context.Copy', undefined, 'aria-label');
 
     this.listLoader.onEmptied = () => {
       this.close();
@@ -725,13 +725,13 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }) {
     if(options.editLangKey) {
       this.btnMenuEditText.compareAndUpdate({key: options.editLangKey});
-      this.buttons.edit.setAttribute('aria-label', I18n.format(options.editLangKey, true));
+      _i18n(this.buttons.edit, options.editLangKey, undefined, 'aria-label');
     }
 
     const copyLangKey: LangPackKey = options.copyFrame ? 'MediaViewer.Context.CopyFrame' : 'MediaViewer.Context.Copy';
     if(this.btnMenuCopyText.key !== copyLangKey) {
       this.btnMenuCopyText.compareAndUpdate({key: copyLangKey});
-      this.buttons.copy.setAttribute('aria-label', I18n.format(copyLangKey, true));
+      _i18n(this.buttons.copy, copyLangKey, undefined, 'aria-label');
     }
 
     this.canShareAtTime = !(options.cantShareAtTime ?? true);

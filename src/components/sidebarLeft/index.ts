@@ -19,7 +19,7 @@ import {AppContactsTab} from '@components/solidJsTabs/tabs';
 import {AppCallsTab} from '@components/solidJsTabs/tabs';
 import {AppArchivedTab} from '@components/solidJsTabs/tabs';
 import createNewGroupTab from '@components/sidebarLeft/tabs/createNewGroupTab';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {i18n, _i18n, LangPackKey} from '@lib/langPack';
 import ButtonMenu, {ButtonMenuItemOptions, ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {IS_APPLE, IS_MOBILE_SAFARI} from '@environment/userAgent';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
@@ -198,7 +198,7 @@ export class AppSidebarLeft extends SidebarSlider {
     sidebarHeader.append(this.title);
 
     this.backBtn = this.sidebarEl.querySelector('.sidebar-back-button') as HTMLButtonElement;
-    this.backBtn.setAttribute('aria-label', I18n.format('StarsRating.Back', true));
+    _i18n(this.backBtn, 'StarsRating.Back', undefined, 'aria-label');
 
     this.toolsBtn = this.createToolsMenu();
     this.toolsBtn.classList.add('sidebar-tools-button');
@@ -378,11 +378,19 @@ export class AppSidebarLeft extends SidebarSlider {
     sidebarHeader.append(newsToggle);
 
     const toggleRightButtons = (isPremium: boolean, isUsingPasscode: boolean) => {
-      if(isPremium) newsToggle.before(statusBtnIcon);
-      else statusBtnIcon.remove();
+      if(isPremium) {
+        if(!statusBtnIcon.isConnected) _i18n(statusBtnIcon, 'SetAsEmojiStatus', undefined, 'aria-label');
+        newsToggle.before(statusBtnIcon);
+      } else {
+        statusBtnIcon.remove();
+      }
 
-      if(isUsingPasscode) newsToggle.before(lockButton.element);
-      else lockButton.element.remove();
+      if(isUsingPasscode) {
+        if(!lockButton.element.isConnected) lockButton.update();
+        newsToggle.before(lockButton.element);
+      } else {
+        lockButton.element.remove();
+      }
     };
 
     appImManager.addEventListener('premium_toggle', onPremium);

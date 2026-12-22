@@ -71,8 +71,8 @@ import setCurrentTime from '@helpers/dom/setCurrentTime';
 import {MediaSize} from '@helpers/mediaSize';
 import {getRtmpStreamUrl} from '@lib/rtmp/url';
 import boxBlurCanvasRGB from '@vendor/fastBlur';
-import I18n, {i18n} from '@lib/langPack';
-import iconButtonLabel from '@helpers/dom/iconButtonLabel';
+import {_i18n, i18n} from '@lib/langPack';
+import {getIconButtonLabelKey} from '@helpers/dom/iconButtonLabel';
 import {setDirection} from '@helpers/dom/setInnerHTML';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
@@ -338,7 +338,7 @@ export default class AppMediaViewerBase<
     this.wholeDiv.classList.add(MEDIA_VIEWER_CLASSNAME + '-whole');
     this.wholeDiv.setAttribute('role', 'dialog');
     this.wholeDiv.setAttribute('aria-modal', 'true');
-    this.wholeDiv.setAttribute('aria-label', I18n.format('KeyboardShortcuts.Section.MediaViewer', true));
+    _i18n(this.wholeDiv, 'KeyboardShortcuts.Section.MediaViewer', undefined, 'aria-label');
 
     this.overlaysDiv = document.createElement('div');
     this.overlaysDiv.classList.add('overlays');
@@ -745,8 +745,8 @@ export default class AppMediaViewerBase<
 
     const zoomIcon: Icon = !enable ? 'zoomin' : 'zoomout';
     replaceButtonIcon(this.buttons.zoomin, zoomIcon);
-    const label = iconButtonLabel(zoomIcon);
-    if(label) this.buttons.zoomin.setAttribute('aria-label', label);
+    const labelKey = getIconButtonLabelKey(zoomIcon);
+    if(labelKey) _i18n(this.buttons.zoomin, labelKey, undefined, 'aria-label');
     this.zoomElements.container.classList.toggle('is-visible', this.isZooming = enable);
     if(Modes.a11y) {
       const {container} = this.zoomElements;
