@@ -373,7 +373,8 @@ body {
   width: 100%;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  // * `clip`, not `hidden`: a scroll container lets focus/scrollIntoView on off-screen columns in RTL scroll `body.scrollLeft` permanently
+  overflow: clip;
 
   @include respond-to(handhelds) {
     // Pin to the JS-tracked viewport so the iOS URL bar collapsing leaves no gap below body.

@@ -1660,10 +1660,15 @@ class ChatTableView extends TableView {
     const ownerWindow = ownerDocument.defaultView;
     const triggerRect = this.cellHandle.getBoundingClientRect();
     const menuRect = this.menu.getBoundingClientRect();
+    // * before openBtnMenu adds .active, .btn-menu is scaled to 0.8 under animation-level-2; measure layout size so right-edge clamping is exact
+    const menuSize = {
+      height: this.menu.offsetHeight || menuRect.height,
+      width: this.menu.offsetWidth || menuRect.width
+    };
     const visualViewport = ownerWindow?.visualViewport;
     const {left, maxHeight, maxWidth, top} = getChatInputTableMenuLayout(
       triggerRect,
-      menuRect,
+      menuSize,
       {
         height: visualViewport?.height ||
           ownerDocument.documentElement.clientHeight ||

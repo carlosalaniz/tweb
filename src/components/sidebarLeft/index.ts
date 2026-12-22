@@ -55,6 +55,7 @@ import mediaSizes from '@helpers/mediaSizes';
 import updateColumnWidths, {setOpenTabsLeftSidebar} from '@helpers/updateColumnWidths';
 import installColumnResize from '@helpers/installColumnResize';
 import {fastRaf} from '@helpers/schedulers';
+import fastSmoothScroll, {FocusDirection} from '@helpers/fastSmoothScroll';
 import {getInstallPrompt} from '@helpers/dom/installPrompt';
 import DOCUMENT_PICTURE_IN_PICTURE_SUPPORTED from '@environment/documentPictureInPictureSupport';
 import openClientPip, {closeClientPip, isClientPipOpen} from '@components/clientPip';
@@ -1538,11 +1539,33 @@ export class AppSidebarLeft extends SidebarSlider {
     };
 
     let finishHelperSwap: (() => void) | undefined;
+    const scrollNavToActive = () => {
+      const container = searchSuper.nav.parentElement!;
+      const maxScroll = Math.max(0, searchSuper.nav.scrollWidth - container.clientWidth);
+      if(!maxScroll) {
+        container.scrollLeft = 0;
+        return;
+      }
+      const active = searchSuper.nav.querySelector<HTMLElement>('.active');
+      if(!active) return;
+      fastSmoothScroll({
+        container,
+        element: active,
+        position: 'center',
+        forceDirection: FocusDirection.Static,
+        axis: 'x'
+      });
+      // * while a wider .search-helper fades out, container.scrollWidth exceeds nav's; clamp to nav so onLeft() does not jump
+      if(Math.abs(container.scrollLeft) > maxScroll) {
+        container.scrollLeft = Math.sign(container.scrollLeft) * maxScroll;
+      }
+    };
+
     const onHelperLength = (hide = !helper.firstElementChild) => {
       finishHelperSwap?.();
       const [shown, hidden] = hide ? [searchSuper.nav, helper] : [helper, searchSuper.nav];
       const leaving = hidden.classList.contains('hide') ? undefined : hidden;
-      shown.classList.remove('hide');
+      const wasHidden = shown.classList.contains('hide');
       const onLeft = () => {
         hidden.classList.add('hide');
         if(hidden === helper) {
@@ -1550,13 +1573,32 @@ export class AppSidebarLeft extends SidebarSlider {
         }
       };
 
+      const syncScroll = () => {
+        if(!hide) {
+          searchSuper.nav.parentElement!.scrollLeft = 0;
+        } else if(wasHidden) {
+          scrollNavToActive();
+        }
+      };
+
       if(!leaving || !liteMode.isAvailable('animations') || !helper.isConnected || document.hidden) {
+        shown.classList.remove('hide');
         onLeft();
+        syncScroll();
         return;
       }
 
+      // * syncScroll moves container.scrollLeft under the still-opaque leaving strip; pin it visually for the fade
+      const edge = I18n.getIsRTL() ? 'right' : 'left';
+      const prevEdge = leaving.getBoundingClientRect()[edge];
+      shown.classList.remove('hide');
       leaving.classList.add('search-helper-leaving');
       leaving.inert = true;
+      syncScroll();
+      const dx = prevEdge - leaving.getBoundingClientRect()[edge];
+      if(Math.abs(dx) >= .5) {
+        leaving.style.transform = `translateX(${dx}px)`;
+      }
       const options = getAnimatedOptions(getSearchTransitionDuration());
       const animations = [
         shown.animate(CROSS_FADE_KEYFRAMES, options),
@@ -1565,6 +1607,7 @@ export class AppSidebarLeft extends SidebarSlider {
       const finish = finishHelperSwap = () => {
         finishHelperSwap = undefined;
         animations.forEach((animation) => animation.cancel());
+        leaving.style.transform = '';
         leaving.classList.remove('search-helper-leaving');
         leaving.inert = false;
         onLeft();
@@ -1580,6 +1623,7 @@ export class AppSidebarLeft extends SidebarSlider {
       }
 
       if(!helper.classList.contains('hide') && !helper.classList.contains('search-helper-leaving')) {
+        searchSuper.nav.parentElement!.scrollLeft = 0;
         crossfadeContent(helper, elements);
         return;
       }

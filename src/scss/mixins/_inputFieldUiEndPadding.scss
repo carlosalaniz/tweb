@@ -1,0 +1,17 @@
+// Clearance on the UI's inline-end edge for `.input-field-input` when the input takes its own `dir` from text content
+// (e.g. `dir="auto"` or script-driven `dir`), where `padding-inline-end` would follow the text rather than the UI.
+@mixin input-field-ui-end-padding($end, $global: false) {
+  padding-right: $end;
+
+  @if $global {
+    :global(.is-rtl) & {
+      padding-left: $end;
+      padding-right: calc(var(--padding-horizontal) - var(--border-width));
+    }
+  } @else {
+    .is-rtl & {
+      padding-left: $end;
+      padding-right: calc(var(--padding-horizontal) - var(--border-width));
+    }
+  }
+}

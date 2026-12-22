@@ -4,18 +4,21 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpTag from '@helpers/dom/findUpTag';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import fastSmoothScroll from '@helpers/fastSmoothScroll';
+import isRTL from '@helpers/string/isRTL';
 import {randomLong} from '@helpers/random';
+import WeakRefSet from '@helpers/weakRefSet';
 import {HelpCountry, HelpCountryCode} from '@layer';
 import I18n, {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import rootScope from '@lib/rootScope';
 import {getCountryEmoji} from '@vendor/emoji';
-import InputField, {InputFieldOptions} from '@components/inputField';
+import InputField, {InputFieldOptions, InputFieldValue} from '@components/inputField';
 import Scrollable from '@components/scrollable';
 import appNavigationController from '@components/appNavigationController';
 import Modes from '@config/modes';
 
 let countries: HelpCountry.helpCountry[];
+const instances = new WeakRefSet<CountryInputField>();
 const setCountries = () => {
   countries = I18n.countriesList
   .filter((country) => !country.pFlags?.hidden)
@@ -27,6 +30,7 @@ let init: (() => void) | undefined = () => {
   setCountries();
   rootScope.addEventListener('language_apply', () => {
     setCountries();
+    instances.forEachLive((instance) => instance.updateDirection());
   });
 };
 
@@ -108,6 +112,9 @@ export default class CountryInputField extends InputField {
     this.input.setAttribute('aria-autocomplete', 'list');
     this.input.setAttribute('aria-controls', selectList.id);
     this.input.setAttribute('aria-expanded', 'false');
+    instances.track(this);
+    this.updateDirection();
+    this.input.addEventListener('input', () => this.updateDirection());
 
     const scroll = new Scrollable(selectWrapper);
 
@@ -338,6 +345,21 @@ export default class CountryInputField extends InputField {
     if(li) {
       this.selectCountryByTarget(li);
     }
+  }
+
+  public updateDirection() {
+    // * explicit dir avoids `.is-rtl [dir="auto"]` (`direction: rtl; unicode-bidi: plaintext`), where WebKit swaps inline padding for LTR text
+    const text = this.value;
+    if(!text) {
+      this.input.removeAttribute('dir');
+    } else {
+      this.input.dir = isRTL(text) ? 'rtl' : 'ltr';
+    }
+  }
+
+  public override setValueSilently(value: InputFieldValue, fromSet?: boolean) {
+    super.setValueSilently(value, fromSet);
+    if(!fromSet) this.updateDirection();
   }
 
   public override(country?: HelpCountry, code?: HelpCountryCode, countryName?: string) {

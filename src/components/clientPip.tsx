@@ -48,7 +48,7 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
   const disposeStyles = mirrorDocumentStyles(document, doc);
 
   const reset = doc.createElement('style');
-  reset.textContent = 'html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden}';
+  reset.textContent = 'html,body{margin:0;padding:0;width:100%;height:100%;overflow:clip}';
   doc.head.append(reset);
   doc.title = document.title;
 

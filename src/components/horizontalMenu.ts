@@ -62,21 +62,21 @@ export async function selectTarget({
     }
   }
 
-  if(!target) {
+  if(!target || target.parentElement !== tabs) {
     return false;
   }
 
   if(scrollableX) {
     const containerEl = scrollableX.container;
-    // skip the scroll round-trip when nothing scrolls: no overflow, or the first tab at scrollLeft 0 (fastSmoothScroll clamps to 0)
+    // skip when nothing scrolls: no overflow, hidden tab strip (0-size rect would scroll RTL to the end), or first tab at scrollLeft 0
     const noOverflow = containerEl.scrollWidth <= containerEl.clientWidth;
     const isFirstAndAtStart = id === 0 && containerEl.scrollLeft === 0;
     if(!noOverflow && !isFirstAndAtStart) {
-      const scrollElement = target.parentElement?.children[id] as HTMLElement | undefined;
-      if(scrollElement) {
+      const targetEl = tabs.children[id] as HTMLElement | undefined;
+      if(targetEl?.offsetWidth) {
         fastSmoothScroll({
           container: containerEl,
-          element: scrollElement,
+          element: targetEl,
           position: 'center',
           forceDirection: animate ? undefined : FocusDirection.Static,
           forceDuration: transitionTime,
