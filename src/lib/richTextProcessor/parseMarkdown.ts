@@ -44,12 +44,12 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
     const possibleNextRawOffset = matchIndex + matchValueAfterWhitespace.length;
     const beforeMatch = matchIndexAfterWhitespace > 0 && raw.slice(0, matchIndexAfterWhitespace);
     beforeMatch && newTextParts.push(beforeMatch);
-    const text = match[3] || match[8] || match[11];
+    const text = match[3] || match[7] || match[11];
 
     let entity: MessageEntity;
     pushedEntity = false;
-    if(text.match(/^`*$/)) {
-      // content of only backticks is not inline code: skip, the `!pushedEntity` push below emits the run once
+    if(!text || text.match(/^`*$/)) {
+      // an address is no formatting, and content of only backticks is not inline code: skip, the `!pushedEntity` push below emits either once
     } else if(match[3]) {
       const languageMatch = match[3].match(/(.*?)\n/);
       // the first line is a language tag only when it is a single identifier token (```json); otherwise it is code and must not be swallowed
@@ -98,27 +98,27 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
 
         rawOffset -= match[2].length + match[4].length;
       }
-    } else if(match[7]) {
-      const isSOH = match[6] === '\x01';
-      const symbol = match[7];
+    } else if(match[10]) {
+      const isSOH = match[9] === '\x01';
+      const symbol = match[10];
 
       entity = {
         _: MARKDOWN_ENTITIES[symbol] as (MessageEntity.messageEntityBold | MessageEntity.messageEntityCode | MessageEntity.messageEntityItalic | MessageEntity.messageEntitySpoiler)['_'],
-        offset: matchIndex + (isSOH ? 0 : match[6].length),
+        offset: matchIndex + (isSOH ? 0 : match[9].length),
         length: text.length
       };
 
       if(pushEntity(entity, symbol.length, symbol.length)) {
         if(!isSOH) {
-          newTextParts.push(match[6] + text + match[9]);
+          newTextParts.push(match[9] + text + match[12]);
         } else {
           newTextParts.push(text);
         }
 
         rawOffset -= symbol.length * 2 + (isSOH ? 2 : 0);
       }
-    } else if(match[10]) {
-      const url = match[12];
+    } else if(match[6]) {
+      const url = match[8];
       entity = {
         _: 'messageEntityTextUrl',
         url: url,
@@ -131,7 +131,7 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
       if(pushEntity(entity, adjustOffset, adjustLength)) {
         newTextParts.push(text);
 
-        rawOffset -= match[10].length - text.length;
+        rawOffset -= match[6].length - text.length;
       }
     }
 

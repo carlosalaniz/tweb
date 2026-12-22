@@ -14,6 +14,7 @@ import {CHAT_INPUT_EXTENSIONS, TIPTAP_BASE_EXTENSIONS} from '@components/chat/in
 import type {ChatInputEditor, ChatInputFormatting} from '@components/chat/inputEditor/types';
 import {getInstantViewHeadingPresentation, instantViewStyles} from '@components/instantViewFormatting';
 import type {MarkdownType} from '@helpers/dom/getRichElementValue';
+import type {MessageEntity} from '@layer';
 
 const SELECTED = 'selected';
 const paragraph = (text: string): JSONContent => ({type: 'paragraph', content: [{type: 'text', text}]});
@@ -427,6 +428,143 @@ describe('Tiptap chat input editor: Formatting', () => {
     buttons = Array.from(input.querySelectorAll<HTMLButtonElement>('.chat-input-checklist-button'))
     .filter((element) => !element.hidden);
     expect(buttons).toHaveLength(2);
+  });
+});
+
+describe('Tiptap chat input editor: Markdown as it is typed', () => {
+  const {mountEditor} = useChatInputEditorHarness();
+
+  const typeInto = (editor: ChatInputEditor, typed: string) => {
+    typeTextThroughEditorView((editor as TiptapEditorInternals).editor, typed);
+    const {value, entities} = editor.getRichValue(true, false);
+    return {
+      value,
+      parts: entities.map((entity) => [
+        entity._,
+        value.substr(entity.offset!, entity.length!),
+        ...('url' in entity ? [entity.url] : [])
+      ])
+    };
+  };
+  const type = (typed: string) => {
+    const {editor} = mountEditor();
+    editor.focusAtEnd(false);
+    return typeInto(editor, typed);
+  };
+
+  test.each([
+    ['(**374/374**)', '(374/374)', [['messageEntityBold', '374/374']]],
+    ['«__word__»', '«word»', [['messageEntityItalic', 'word']]],
+    ['"~~gone~~"', '"gone"', [['messageEntityStrike', 'gone']]],
+    ['(||secret||)', '(secret)', [['messageEntitySpoiler', 'secret']]],
+    ['run `npm test`.', 'run npm test.', [['messageEntityCode', 'npm test']]],
+    ['see [the docs](example.com/a_(b))!', 'see the docs!', [['messageEntityTextUrl', 'the docs', 'https://example.com/a_(b)']]]
+  ])('%s is formatted, the text around it kept', (typed, value, parts) => {
+    expect(type(typed)).toEqual({value, parts});
+  });
+
+  test('one character of a marker is text inside it', () => {
+    expect(type('||Team A | Team B||')).toEqual({value: 'Team A | Team B', parts: [['messageEntitySpoiler', 'Team A | Team B']]});
+    expect(type('**5*3**')).toEqual({value: '5*3', parts: [['messageEntityBold', '5*3']]});
+  });
+
+  test('formatting goes round code, and code in a spoiler or a link is their text', () => {
+    expect(type('**Run `npm test` now**')).toEqual({value: 'Run npm test now', parts: [
+      ['messageEntityBold', 'Run '],
+      ['messageEntityCode', 'npm test'],
+      ['messageEntityBold', ' now']
+    ]});
+    expect(type('||Use `secret` here||')).toEqual({value: 'Use secret here', parts: [['messageEntitySpoiler', 'Use secret here']]});
+    expect(type('[`x`](https://a.b)')).toEqual({value: 'x', parts: [['messageEntityTextUrl', 'x', 'https://a.b']]});
+  });
+
+  test('a marker in code or in a link\'s address closes nothing', () => {
+    for(const [code, after] of [['a||b', ' and secret'], ['a || b', ' and secret'], ['foo|', '']]) {
+      const value = `Answer: ${code}${after}`;
+      expect(type(`||Answer: \`${code}\`${after}||`)).toEqual({value, parts: [['messageEntitySpoiler', value]]});
+    }
+    expect(type('**[foo](https://a.b/**/c)**')).toEqual({
+      value: 'foo',
+      parts: [['messageEntityTextUrl', 'foo', 'https://a.b/**/c'], ['messageEntityBold', 'foo']]
+    });
+    expect(type('**https://a.b/c**')).toEqual({value: 'https://a.b/c', parts: [['messageEntityBold', 'https://a.b/c']]});
+  });
+
+  test('a marker inside finished code opens nothing', () => {
+    expect(type('`a || b` and ||secret||')).toEqual({
+      value: 'a || b and secret',
+      parts: [['messageEntityCode', 'a || b'], ['messageEntitySpoiler', 'secret']]
+    });
+  });
+
+  test.each([
+    ['||', '||', {_: 'messageEntityFormattedDate', date: 1784635200, pFlags: {}}],
+    ['[', '](https://a.b)', {_: 'messageEntityFormattedDate', date: 1784635200, pFlags: {}}],
+    ['[', '](https://a.b)', {_: 'messageEntityMentionName', user_id: 42}]
+  ] as const)('%s…%s round a mark it cannot go on stays text', (open, close, entity) => {
+    const {editor} = mountEditor();
+    editor.setTextWithEntities(`${open}on Alice`, [{...entity, offset: open.length + 3, length: 5} as MessageEntity]);
+    editor.focusAtEnd(false);
+    expect(typeInto(editor, close)).toEqual({value: `${open}on Alice${close}`, parts: [[entity._, 'Alice']]});
+  });
+
+  test('what is typed next has only the formatting that was there before', () => {
+    expect(type('[**docs**](https://a.b) now').parts).toEqual([['messageEntityTextUrl', 'docs', 'https://a.b'], ['messageEntityBold', 'docs']]);
+    expect(type('**foo `bar`** next').parts).toEqual([['messageEntityBold', 'foo '], ['messageEntityCode', 'bar']]);
+  });
+
+  test.each([['||a', 4, 4], ['||ac', 4, 5]])('text put in at once with its closing marker stays whole (%s, %i-%i)', (before, from, to) => {
+    const {editor} = mountEditor();
+    const {editor: tiptap} = editor as TiptapEditorInternals;
+    editor.setTextWithEntities(before);
+    editor.restoreSelection({from, to}, false);
+    expect(tiptap.view.someProp('handleTextInput', (handle) => (
+      handle(tiptap.view, from, to, 'b||', () => tiptap.state.tr.insertText('b||', from, to))
+    ))).toBeFalsy();
+    expect(editor.getRichValue().value).toBe(before);
+  });
+
+  test('a link keeps the formatting of its text in a field without code', () => {
+    const {editor} = mountEditor(undefined, {plainOnly: true, formatting: new Set(['bold', 'italic', 'link'])});
+    editor.focusAtEnd(false);
+    expect(typeInto(editor, '[**docs**](https://a.b)').parts).toEqual([
+      ['messageEntityTextUrl', 'docs', 'https://a.b'],
+      ['messageEntityBold', 'docs']
+    ]);
+  });
+
+  test.each(['a || b || c', '[key](https://a.b)', '(**x**)', ' **x** '])('%j typed in code is the code', (code) => {
+    expect(type('`' + code + '`')).toEqual({value: code, parts: [['messageEntityCode', code]]});
+  });
+
+  test('an address keeps its characters', () => {
+    const address = 'https://example.com/pkg/__init__.py';
+    expect(type(address)).toEqual({value: address, parts: []});
+    expect(type(`[docs](${address})`)).toEqual({value: 'docs', parts: [['messageEntityTextUrl', 'docs', address]]});
+  });
+
+  test.each([
+    'a**b**c snake__case__name',
+    'src/__tests__/a.ts',
+    '**/*.ts, **/*.js',
+    '/** a */ b(); /** c */',
+    'see ```if (a || b || c)```',
+    '[x](javascript:alert(1))',
+    '[docs](/help/start)',
+    '[docs](../guide)',
+    '[docs](docs/guide.md)',
+    // a rich message with one of these cannot be sent
+    '[file](ftp://example.com)',
+    '[mail](mailto:x)'
+  ])('%s stays text', (typed) => {
+    expect(type(typed)).toEqual({value: typed, parts: []});
+  });
+
+  test('code typed into a spoiler does not show through it', () => {
+    const {editor} = mountEditor();
+    editor.setTextWithEntities('ab cd', [{_: 'messageEntitySpoiler', offset: 0, length: 5}]);
+    editor.restoreSelection({from: 4, to: 4}, false);
+    expect(typeInto(editor, '`x` ')).toEqual({value: 'ab `x` cd', parts: [['messageEntitySpoiler', 'ab `x` cd']]});
   });
 });
 

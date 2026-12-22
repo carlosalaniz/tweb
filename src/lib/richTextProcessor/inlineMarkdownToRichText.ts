@@ -17,6 +17,7 @@ const ESC_PUA_RE = new RegExp(
   '[' + String.fromCharCode(ESC_PUA_BASE) + '-' + String.fromCharCode(ESC_PUA_BASE + ESCAPABLE.length - 1) + ']',
   'g'
 );
+const escapePlaceholder = (ch: string) => String.fromCharCode(ESC_PUA_BASE + ESCAPABLE.indexOf(ch));
 const SOH = '\x01';
 // A dedicated sentinel, not `[N](#fn-N)`: parseMarkdown would make a link entity that severs the pair.
 const FN_SENTINEL = '\x03';
@@ -177,6 +178,18 @@ function encodeInlineMathOutsideCode(s: string): string {
     s.replace(INLINE_MATH_RE, (_full, src) => encodeInlineMath(src));
 }
 
+// Code is shown as written: its characters go as escaped ones, which no pass after reads.
+function escapeCode(s: string): string {
+  let out = '';
+  let last = 0;
+  forEachCodeSpan(s, (start, end) => {
+    const [, opening, code] = s.slice(start, end).match(/^(`+)([\s\S]*?)`+$/)!;
+    out += s.slice(last, start) + opening + code.replace(/[\\*_`\[\]<>~|()#+\-=!.]/g, escapePlaceholder) + opening;
+    last = end;
+  }, true);
+  return out + s.slice(last);
+}
+
 const CONVERTIBLE = new Set<MessageEntity['_']>([
   'messageEntityBold',
   'messageEntityItalic',
@@ -198,6 +211,7 @@ function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: M
   let s = raw;
 
   s = s.replace(/<!--[\s\S]*?-->/g, '');
+  s = escapeCode(s);
   s = s.replace(/<br\s*\/?>/gi, '\n');
 
   s = s.replace(/<sub\b[^<>]*>([\s\S]*?)<\/sub>/gi, `${SUB_SENTINEL}$1${SUB_SENTINEL}`);
@@ -210,13 +224,13 @@ function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: M
   s = s.replace(/<([\w.+-]+@[\w.-]+\.\w+)>/g, '[$1](mailto:$1)');
 
   s = s.replace(/\[\^([^\]\n]+)\]/g, (_full, id) => {
-    const n = footnoteNumbers?.get(id);
+    const n = footnoteNumbers?.get(cleanup(id));
     return n !== undefined ? FN_SENTINEL + n + FN_SENTINEL : SUP_SENTINEL + id + SUP_SENTINEL;
   });
 
   if(refs && refs.size > 0) {
     s = s.replace(/\[([^\]\n]+)\]\[([^\]\n]+)\]/g, (full, text, id) => {
-      const url = refs.get(String(id).toLowerCase());
+      const url = refs.get(cleanup(id).toLowerCase());
       return url ? `[${text}](${url})` : full;
     });
   }
@@ -225,7 +239,7 @@ function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: M
 
   s = encodeInlineMathOutsideCode(s);
 
-  s = s.replace(/\\([\\*_`\[\]<>~|()#+\-=!.])/g, (_full, ch) => String.fromCharCode(ESC_PUA_BASE + ESCAPABLE.indexOf(ch)));
+  s = s.replace(/\\([\\*_`\[\]<>~|()#+\-=!.])/g, (_full, ch) => escapePlaceholder(ch));
 
   // Must run before single `__X__` so the inserted inner `__` markers stay paired.
   const tripleReplacement = `${SOH}**${SOH}__${SOH}$1${SOH}__${SOH}**${SOH}`;

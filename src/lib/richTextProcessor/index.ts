@@ -66,8 +66,25 @@ export const INVISIBLE_CHARACTER_REG_EXP = new RegExp(INVISIBLE_CHARACTER, 'u');
 export const BLANK_CHARACTER_REG_EXP = new RegExp('[\\s\\u2800]|' + INVISIBLE_CHARACTER, 'u');
 
 export const EMAIL_REG_EXP = /^(([^<>()[\]\\.,;:\s@\"]+(\.[^<>()[\]\\.,;:\s@\"]+)*)|(\".+\"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
+// What may stand before a marker that opens and after one that closes: tdesktop's separators (lib_ui text_entity.cpp),
+// so that `(**a**)` is formatted and `a**b**c` is not. Without its `/`, which takes the markers off paths, globs and
+// comments (`src/__tests__/a.ts`, `src/**/*.ts, test/**/*.ts`), and the marker characters it adds for some markers (`*`,
+// `` ` ``, `~`): next to them a run of markers would be read in another place.
+export const MARKDOWN_MARKER_EDGE = String.raw`[\s\x01.,:;<>|'"\[\]{}!?%^()\-+=\u00ab\u00bb\u201c\u201d\u2018\u2019\u2026]`;
+// `[text](address)`: a pair of brackets in the text, of parentheses in the address
+export const MARKDOWN_LINK = String.raw`\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(((?:[^()\n]|\([^()\n]*\))+)\)`;
+// An address from its `://` or the end of its host (a domain or an IP, its port) on, up to a space or a link right behind
+// it: the markers in it are its own, as in tdesktop (`https://example.com/__init__.py`)
+export const MARKDOWN_ADDRESS = String.raw`(?::\/\/|(?:\.[A-Z${ALPHA_CHARS_REG_EXP}]{2,24}|(?:\.\d{1,3}){3})(?::\d{2,5})?[\/?#])(?:[^\s\x01\[]|\[(?![^\[\]\n]*\]\())*`;
 // Every opening has one place to close: with anything allowed, a line is rescanned from every opening in it (24000 `[` and `](` took minutes).
-export const MARKDOWN_REG_EXP = /(^|\s|\n)(````?)((?:(?![\s\x01.,:?!;)]```(?!`?(?:[\s.,:?!;]|$)))[\s\S])+?)(````?)([\s\n\.,:?!;]|$)|(^|\s|\x01)(`|~~|\*\*|__|_-_|\|\|)((?:(?![\s\x01.,:?!;)]\7(?![\x01\s.,:?!;]|$))[^\n])+?)\7([\x01\s\.,:?!;]|$)|(\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(((?:[^()\n]|\([^()\n]*\))+)\))/m;
+// A link goes before the markers, which its brackets are an edge for (`[**a**](b)`, `**a**[b](c)`).
+export const MARKDOWN_REG_EXP = new RegExp(
+  /(^|\s|\n)(````?)((?:(?![\s\x01.,:?!;)]```(?!`?(?:[\s.,:?!;]|$)))[\s\S])+?)(````?)([\s\n\.,:?!;]|$)/.source +
+  `|(${MARKDOWN_LINK})` +
+  String.raw`|(^|${MARKDOWN_MARKER_EDGE})(\x60|~~|\*\*|__|_-_|\|\|)((?:(?!${MARKDOWN_MARKER_EDGE}\10(?!${MARKDOWN_MARKER_EDGE}|$))[^\n])+?)\10((?=\[)|${MARKDOWN_MARKER_EDGE}|$)` +
+  `|${MARKDOWN_ADDRESS}`,
+  'm'
+);
 export const SITE_HASHTAGS: {[siteName: string]: string} = {
   'Telegram': 'tg://search_hashtag?hashtag={1}',
   'Twitter': 'https://twitter.com/hashtag/{1}',

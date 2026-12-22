@@ -187,6 +187,54 @@ describe('markdown code and inline entities', () => {
     });
   });
 
+  test('entities between punctuation, as tdesktop reads them', () => {
+    expect(parsed('all tests (**374/374**) passed, «__a__», "~~b~~", [||c||], (`d`), -_-_e_-_-')).toEqual({
+      text: 'all tests (374/374) passed, «a», "b", [c], (d), -e-',
+      parts: [
+        ['messageEntityBold', '374/374'],
+        ['messageEntityItalic', 'a'],
+        ['messageEntityStrike', 'b'],
+        ['messageEntitySpoiler', 'c'],
+        ['messageEntityCode', 'd'],
+        ['messageEntityUnderline', 'e']
+      ]
+    });
+  });
+
+  test('an address keeps its characters, as in tdesktop', () => {
+    const text = 'https://example.com/__a__/x[0]/__init__.py example.com/__b__/c example.com:8080/__d__ 192.168.0.1/__e__ example.com?f=__f__';
+    expect(parsed(text)).toEqual({text, parts: []});
+    expect(parsed(`**https://example.com/a** ${text}`)).toEqual({
+      text: `https://example.com/a ${text}`,
+      parts: [['messageEntityBold', 'https://example.com/a']]
+    });
+    expect(parsed('https://a.com,[b](https://c.d)')).toEqual({
+      text: 'https://a.com,b',
+      parts: [['messageEntityTextUrl', 'b', 'https://c.d']]
+    });
+    expect(parsed('**https://a.com/x/**/y**')).toEqual({text: 'https://a.com/x/**/y', parts: [['messageEntityBold', 'https://a.com/x/**/y']]});
+  });
+
+  test.each([
+    'src/__tests__/a.ts',
+    'src/**/*.ts, test/**/*.ts',
+    '**/*.ts, **/*.js',
+    '/** a */ b(); /** c */'
+  ])('%s keeps its characters', (text) => {
+    expect(parsed(text)).toEqual({text, parts: []});
+  });
+
+  test('a link right behind formatting stays a link', () => {
+    expect(parsed('**see**[more](https://a.b)')).toEqual({
+      text: 'seemore',
+      parts: [['messageEntityBold', 'see'], ['messageEntityTextUrl', 'more', 'https://a.b']]
+    });
+  });
+
+  test('markers inside a word stay text', () => {
+    expect(parsed('a**b**c snake__case__name')).toEqual({text: 'a**b**c snake__case__name', parts: []});
+  });
+
   test('an entity keeps its own symbol inside a word', () => {
     expect(parsed('__a__b__ and `c.` and ||d || e||')).toEqual({
       text: 'a__b and c. and d  e||',
@@ -214,6 +262,9 @@ describe('markdown that opens and never closes', () => {
     ['links inside a link\'s text', '[a ' + '[b](c '.repeat(700)],
     ['inline code', ' `a'.repeat(30000)],
     ['bold', ' **a'.repeat(20000)],
+    ['bold after punctuation', '(**a'.repeat(20000)],
+    ['bold in brackets', '[**a'.repeat(20000)],
+    ['addresses', 'https://a[b.com/'.repeat(10000)],
     ['code blocks', ' ```a'.repeat(20000)],
     ['code blocks on lines', '\n```a'.repeat(20000)],
     ['runs of backticks', '````\x01````'.repeat(6000) + 'x']

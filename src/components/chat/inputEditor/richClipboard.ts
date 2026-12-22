@@ -7,6 +7,7 @@ import {effectiveOrderedListItemValue, listItemMarkers} from '@components/chat/i
 import {entitiesFittingSchema, telegramTextToTiptap} from '@components/chat/inputEditor/model';
 import {richMessageToTiptap} from '@components/chat/inputEditor/richMessage';
 import {parsePastedMarkdown, pastedEdges} from '@components/chat/inputEditor/markdownPaste';
+import {keepsMarkdownText} from '@components/chat/inputEditor/extensions/marks';
 import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
 import {buildChatTableClipboardSerializer} from '@components/chat/inputEditor/tableClipboard';
 import {getCopiedTextWithEntities} from '@helpers/prepareTextWithEntitiesForCopying';
@@ -911,13 +912,8 @@ export function takeTextPaste(
 ): TextPaste | undefined {
   const read = textPastes.get(view);
   textPastes.delete(view);
-  // code takes its text as it is, a code block's or inline code's; so do a spoiler and a link or a mention, whose mark
-  // the text takes as a paste of text does: a code span of it would show through the spoiler, a link of it lead
-  // elsewhere
   const {storedMarks, selection: {$from}} = view.state;
-  if($from.parent.type.spec.code || (storedMarks ?? $from.marks()).some(({type}) => (
-    type.spec.code || type.name === 'spoiler' || type.name === 'link' || type.name === 'mentionName'
-  ))) return;
+  if($from.parent.type.spec.code || (storedMarks ?? $from.marks()).some(keepsMarkdownText)) return;
   // source code copied from VS Code goes to the code block's own reading of it, with its language
   if(event.clipboardData?.getData('vscode-editor-data')) return;
   if(read) {

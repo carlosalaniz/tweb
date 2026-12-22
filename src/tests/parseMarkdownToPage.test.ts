@@ -75,6 +75,32 @@ describe('inlineMarkdownToRichText: emphasis', () => {
     expect(texts.find((t) => t._ === 'textFixed')).toBeTruthy();
   });
 
+  test('bold and code between punctuation', () => {
+    expect(inlineMarkdownToRichText('(**374/374**)')).toEqual({_: 'textConcat', texts: [
+      {_: 'textPlain', text: '('},
+      {_: 'textBold', text: {_: 'textPlain', text: '374/374'}},
+      {_: 'textPlain', text: ')'}
+    ]});
+    expect(inlineMarkdownToRichText('"`x`"')).toEqual({_: 'textConcat', texts: [
+      {_: 'textPlain', text: '"'},
+      {_: 'textFixed', text: {_: 'textPlain', text: 'x'}},
+      {_: 'textPlain', text: '"'}
+    ]});
+  });
+
+  test.each(['(**a**)', 'a **b** c', '__init__', '[k](https://a.b)', '<https://a.b>', '<div>', '\\*'])('code shows %s as written', (code) => {
+    expect(inlineMarkdownToRichText('`' + code + '`')).toEqual({_: 'textFixed', text: {_: 'textPlain', text: code}});
+  });
+
+  test('bold that is all of a link\'s text', () => {
+    expect(inlineMarkdownToRichText('[**docs**](https://example.com)')).toEqual({
+      _: 'textUrl',
+      text: {_: 'textBold', text: {_: 'textPlain', text: 'docs'}},
+      url: 'https://example.com',
+      webpage_id: 0
+    });
+  });
+
   test('snake_case is not italic', () => {
     expect(inlineMarkdownToRichText('a_b_c')).toEqual({_: 'textPlain', text: 'a_b_c'});
   });

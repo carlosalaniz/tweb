@@ -71,7 +71,7 @@ const allot = (parse: Parse, blocks = 1) => (parse.blocks -= blocks) >= 0;
 // tdesktop's: a scheme, `www.` or `mailto:` — and only where a message can carry the link: one it refuses would make
 // the whole message unsendable. Nor a user's link, which the field makes a mention of: one that needs the user's
 // access hash, which a paste does not bring
-function linkUrl(inside: string) {
+export function linkUrl(inside: string) {
   const trimmed = inside.trim(), close = trimmed.indexOf('>');
   // CommonMark's destination in angle brackets, which may hold spaces; else up to a title
   const url = !trimmed.startsWith('<') ? trimmed.split(' ')[0] : close > 0 ? trimmed.slice(1, close) : '';
