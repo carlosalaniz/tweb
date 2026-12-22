@@ -92,6 +92,17 @@ describe('inlineMarkdownToRichText: emphasis', () => {
     expect(inlineMarkdownToRichText('`' + code + '`')).toEqual({_: 'textFixed', text: {_: 'textPlain', text: code}});
   });
 
+  test('bold holds code', () => {
+    expect(inlineMarkdownToRichText('**a `b`**')).toEqual({_: 'textBold', text: {_: 'textConcat', texts: [
+      {_: 'textPlain', text: 'a '},
+      {_: 'textFixed', text: {_: 'textPlain', text: 'b'}}
+    ]}});
+  });
+
+  test('a bold path', () => {
+    expect(inlineMarkdownToRichText('__/usr/lib/__')).toEqual({_: 'textBold', text: {_: 'textPlain', text: '/usr/lib/'}});
+  });
+
   test('bold that is all of a link\'s text', () => {
     expect(inlineMarkdownToRichText('[**docs**](https://example.com)')).toEqual({
       _: 'textUrl',

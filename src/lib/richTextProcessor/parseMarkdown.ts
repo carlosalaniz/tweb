@@ -5,7 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import {MARKDOWN_ENTITIES, MARKDOWN_REG_EXP} from '.';
+import {MARKDOWN_ENTITIES, MARKDOWN_REG_EXP, SINGLE_ENTITIES, isMarkdownOperator} from '.';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import {MessageEntity} from '@layer';
 import combineSameEntities from '@lib/richTextProcessor/combineSameEntities';
@@ -13,43 +13,57 @@ import findConflictingEntity from '@lib/richTextProcessor/findConflictingEntity'
 import mergeEntities from '@lib/richTextProcessor/mergeEntities';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
 
-export default function parseMarkdown(raw: string, currentEntities: MessageEntity[] = [], noTrim?: boolean) {
+/**
+ * @param outer the markers round the text, none of which is read in it again; `null` leaves the Markdown inside
+ * formatting as written
+ */
+export default function parseMarkdown(
+  raw: string,
+  currentEntities: MessageEntity[] = [],
+  noTrim?: boolean,
+  outer: readonly string[] | null = []
+) {
   const entities: MessageEntity[] = [];
-  let pushedEntity = false;
-  const pushEntity = (
-    entity: MessageEntity,
-    adjustOffset = 0,
-    adjustLength = 0
-  ) => {
-    // push the entity even with no length, as the other apps do
-
-    const conflictingEntity = findConflictingEntity(
-      currentEntities,
-      adjustOffset || adjustLength ? {...entity, length: (entity.length ?? 0) + adjustLength + adjustOffset} : entity,
-      true
-    );
-
-    return !conflictingEntity ?
-      (entities.push(entity), pushedEntity = true) :
-      pushedEntity = false;
+  const givenEntities = currentEntities;
+  // code is one word to the Markdown round it: its characters come back once that is read
+  const code = givenEntities.filter(({_}) => _ === 'messageEntityCode').map((entity) => {
+    const text = raw.substr(entity.offset!, entity.length!);
+    raw = raw.slice(0, entity.offset) + 'x'.repeat(text.length) + raw.slice(entity.offset! + text.length);
+    return {entity, text};
+  });
+  const parseInside = (text: string, marker?: string): [string, MessageEntity[]] => {
+    if(!outer) return [text, []];
+    const [inner, innerEntities] = parseMarkdown(text, [], true, marker ? [...outer, marker] : outer);
+    // as in pasted Markdown, code in a spoiler or a link is their text, and so is a link in a link
+    return [inner, marker && marker !== '||' ? innerEntities : innerEntities.filter(({_}) => (
+      !SINGLE_ENTITIES.has(_) && (marker || _ !== 'messageEntityTextUrl')
+    ))];
   };
+  const isConflicting = (offset: number, length: number, except: MessageEntity[] = []) => !!findConflictingEntity(
+    currentEntities.filter((entity) => !except.includes(entity)),
+    {_: 'messageEntityUnknown', offset, length},
+    true
+  );
 
-  const newTextParts: string[] = [];
-  let rawOffset = 0, match: RegExpExecArray | null;
+  let newText = '', match: RegExpExecArray | null;
   while(match = MARKDOWN_REG_EXP.exec(raw)) {
-    const matchWhitespace = match[1] || '';
-    const matchIndexAfterWhitespace = match.index + matchWhitespace.length;
-    const matchValueAfterWhitespace = match[0].slice(matchWhitespace.length);
-    const matchIndex = rawOffset + matchIndexAfterWhitespace;
-    const possibleNextRawOffset = matchIndex + matchValueAfterWhitespace.length;
-    const beforeMatch = matchIndexAfterWhitespace > 0 && raw.slice(0, matchIndexAfterWhitespace);
-    beforeMatch && newTextParts.push(beforeMatch);
+    const markdownStart = match.index + (match[1] || '').length;
+    newText += raw.slice(0, markdownStart);
     const text = match[3] || match[7] || match[11];
+    const isSOH = match[9] === '\x01';
+    // what stands before an inline marker stays, and so does an entity on it
+    const beforeMarker = !isSOH && match[9] || '';
+    const offset = newText.length + beforeMarker.length;
 
-    let entity: MessageEntity;
-    pushedEntity = false;
-    if(!text || text.match(/^`*$/)) {
-      // an address is no formatting, and content of only backticks is not inline code: skip, the `!pushedEntity` push below emits either once
+    let read = match[0].slice(markdownStart - match.index);
+    let written: string | undefined;
+    if(
+      !text ||
+      text.match(/^`*$/) ||
+      outer?.includes(match[10]) ||
+      match[10] && !isSOH && isMarkdownOperator(match[10], beforeMarker || newText, text, match[12] + raw.slice(match.index + match[0].length))
+    ) {
+      // an address and operators are no formatting, nor what is round the text already, and content of only backticks is not inline code
     } else if(match[3]) {
       const languageMatch = match[3].match(/(.*?)\n/);
       // the first line is a language tag only when it is a single identifier token (```json); otherwise it is code and must not be swallowed
@@ -62,105 +76,81 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
       const startIndex = code[0] === '\n' ? 1 : 0;
       const endIndex = code[code.length - 1] === '\n' ? -1 : undefined;
       code = code.slice(startIndex, endIndex);
-      entity = {
-        _: 'messageEntityPre',
-        language: language,
-        offset: matchIndex,
-        length: code.length
-      };
 
-      const adjustOffset = match[2].length + (language ? language.length : 0) + (startIndex ? 1 : 0);
-      const adjustLength = match[4].length + (endIndex ? 1 : 0);
-      if(pushEntity(entity, adjustOffset, adjustLength)) {
-        if(startIndex) {
-          rawOffset -= 1;
-        }
-
-        if(endIndex) {
-          rawOffset -= 1;
-        }
-
-        if(language) {
-          rawOffset -= language.length;
-        }
-
-        let whitespace = '';
-        if(matchWhitespace && false) {
-          whitespace = matchWhitespace;
-        } else {
-          const previousPart = newTextParts[newTextParts.length - 1];
-          if(previousPart && !/\s/.test(previousPart[previousPart.length - 1])) {
-            whitespace = '\n';
-          }
-        }
-
-        newTextParts.push(whitespace, code, match[5]);
-
-        rawOffset -= match[2].length + match[4].length;
+      const whitespace = newText && !/\s/.test(newText.slice(-1)) ? '\n' : '';
+      const entity: MessageEntity = {_: 'messageEntityPre', language, offset: offset + whitespace.length, length: code.length};
+      if(!isConflicting(offset, match[2].length + match[3].length + match[4].length)) {
+        entities.push(entity);
+        written = whitespace + code + match[5];
       }
     } else if(match[10]) {
-      const isSOH = match[9] === '\x01';
       const symbol = match[10];
+      const type = MARKDOWN_ENTITIES[symbol] as (MessageEntity.messageEntityBold | MessageEntity.messageEntityCode | MessageEntity.messageEntityItalic | MessageEntity.messageEntitySpoiler)['_'];
+      const isSpoiler = type === 'messageEntitySpoiler';
+      // a spoiler goes round the entities in its text, as refused it would go out open; code and dates, which share their
+      // text with nothing, are its text, as code is in pasted Markdown
+      const textFrom = offset + symbol.length;
+      const inside = !isSpoiler ? [] : currentEntities.filter(({offset, length}) => (
+        offset! >= textFrom && offset! + length! <= textFrom + text.length
+      ));
+      if(!isConflicting(offset, text.length + symbol.length * 2, inside)) {
+        currentEntities = currentEntities.filter((current) => !SINGLE_ENTITIES.has(current._) || !inside.includes(current));
+        // before the closing marker they lose the opening one alone, unlike what comes after
+        inside.forEach((current) => current.offset! += symbol.length);
 
-      entity = {
-        _: MARKDOWN_ENTITIES[symbol] as (MessageEntity.messageEntityBold | MessageEntity.messageEntityCode | MessageEntity.messageEntityItalic | MessageEntity.messageEntitySpoiler)['_'],
-        offset: matchIndex + (isSOH ? 0 : match[9].length),
-        length: text.length
-      };
+        const [inner, innerEntities] = symbol === '`' || inside.length ? [text, []] : parseInside(text, symbol);
+        // the formatting goes round the code in it
+        let from = 0;
+        innerEntities.concat({_: 'messageEntityCode', offset: inner.length, length: 0}).forEach((entity) => {
+          if(!SINGLE_ENTITIES.has(entity._)) return;
+          if(entity.offset! > from) entities.push({_: type, offset: offset + from, length: entity.offset! - from});
+          from = entity.offset! + entity.length!;
+        });
+        innerEntities.forEach((entity) => entities.push({...entity, offset: entity.offset! + offset}));
 
-      if(pushEntity(entity, symbol.length, symbol.length)) {
-        if(!isSOH) {
-          newTextParts.push(match[9] + text + match[12]);
-        } else {
-          newTextParts.push(text);
-        }
-
-        rawOffset -= symbol.length * 2 + (isSOH ? 2 : 0);
+        written = beforeMarker + inner + (isSOH ? '' : match[12]);
       }
-    } else if(match[6]) {
-      const url = match[8];
-      entity = {
-        _: 'messageEntityTextUrl',
-        url: url,
-        offset: matchIndex,
-        length: text.length
-      };
-
-      const adjustOffset = 1;
-      const adjustLength = 4 + url.length;
-      if(pushEntity(entity, adjustOffset, adjustLength)) {
-        newTextParts.push(text);
-
-        rawOffset -= match[6].length - text.length;
-      }
+    } else if(match[6] && !isConflicting(offset, match[6].length)) {
+      const [inner, innerEntities] = parseInside(text);
+      entities.push({_: 'messageEntityTextUrl', url: match[8], offset, length: inner.length});
+      innerEntities.forEach((entity) => entities.push({...entity, offset: entity.offset! + offset}));
+      written = inner;
     }
 
-    if(!pushedEntity) {
-      newTextParts.push(matchValueAfterWhitespace);
+    if(written === undefined) {
+      // an inline marker that marks nothing is text alone, with all of its characters there: what follows them is read on
+      if(match[10]) {
+        const from = match.index + match[9].length;
+        let to = from + match[10].length;
+        while(raw[to] === match[10][0]) ++to;
+        read = match[9] + raw.slice(from, to);
+      }
+      written = read;
     }
 
-    raw = raw.substr(matchIndexAfterWhitespace + matchValueAfterWhitespace.length);
-    rawOffset += matchIndexAfterWhitespace + matchValueAfterWhitespace.length;
+    newText += written;
+    raw = raw.slice(markdownStart + read.length);
 
-    const rawOffsetDiff = rawOffset - possibleNextRawOffset;
-    if(rawOffsetDiff) {
-      currentEntities.forEach((entity) => {
-        const {offset} = entity;
-        if(offset !== undefined && offset >= matchIndex) {
-          entity.offset = offset + rawOffsetDiff;
+    const shift = written.length - read.length;
+    if(shift) {
+      givenEntities.forEach((entity) => {
+        if(entity.offset !== undefined && entity.offset >= offset) {
+          entity.offset += shift;
         }
       });
     }
   }
 
-  raw && newTextParts.push(raw);
-  let newText = newTextParts.join('');
+  newText += raw;
+  code.forEach(({entity: {offset}, text}) => newText = newText.slice(0, offset) + text + newText.slice(offset! + text.length));
   if(!newText.replace(/\s+/g, '').length) {
-    newText = raw;
+    newText = code.length ? newText : raw;
     entities.splice(0, entities.length);
   }
 
-  currentEntities = mergeEntities(currentEntities, entities);
+  // not merged as the others are: a link that is all of a spoiler's text would take its place
+  const spoilers = entities.filter((entity) => entity._ === 'messageEntitySpoiler');
+  currentEntities = mergeEntities(currentEntities.concat(spoilers), entities.filter((entity) => entity._ !== 'messageEntitySpoiler'));
   combineSameEntities(currentEntities);
 
   if(!noTrim) {

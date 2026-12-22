@@ -1,11 +1,13 @@
 import '@helpers/peerIdPolyfill';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import type {MessageEntity} from '@layer';
+import {entityParts, LITERAL_MARKDOWN} from '@/tests/helpers/markdown';
 
 const pre = (entities: ReturnType<typeof parseMarkdown>[1]) =>
   entities.find((e) => e._ === 'messageEntityPre')!;
 
 const bold = (offset: number, length: number): MessageEntity => ({_: 'messageEntityBold', offset, length});
+const code = (offset: number, length: number): MessageEntity => ({_: 'messageEntityCode', offset, length});
 const italic = (offset: number, length: number): MessageEntity => ({_: 'messageEntityItalic', offset, length});
 
 const formatted = (text: string, entities: MessageEntity[]) => {
@@ -18,15 +20,7 @@ const formatted = (text: string, entities: MessageEntity[]) => {
 
 const parsed = (text: string) => {
   const [newText, entities] = parseMarkdown(text, [], true);
-  return {
-    text: newText,
-    parts: entities.map((entity) => [
-      entity._,
-      newText.slice(entity.offset, entity.offset! + entity.length!),
-      ...('url' in entity ? [entity.url] : []),
-      ...('language' in entity ? [entity.language] : [])
-    ])
-  };
+  return {text: newText, parts: entityParts(newText, entities)};
 };
 
 describe('parseMarkdown ``` code block language detection', () => {
@@ -212,15 +206,38 @@ describe('markdown code and inline entities', () => {
       text: 'https://a.com,b',
       parts: [['messageEntityTextUrl', 'b', 'https://c.d']]
     });
+    expect(parsed('__See https://a.com/b__-c__.d here__')).toEqual({
+      text: 'See https://a.com/b__-c__.d here',
+      parts: [['messageEntityItalic', 'See https://a.com/b__-c__.d here']]
+    });
+    expect(parsed('<https://a.b/__c__>**d** (https://a.b):||e|| https://a.b/(__c__)/__d__')).toEqual({
+      text: '<https://a.b/__c__>d (https://a.b):e https://a.b/(__c__)/__d__',
+      parts: [['messageEntityBold', 'd'], ['messageEntitySpoiler', 'e']]
+    });
+    expect(parsed('__see a.com/b__-c__').parts).toEqual([['messageEntityItalic', 'see a.com/b__-c']]);
+    expect(parsed('__https://a.com/b__, __c__').parts).toEqual([['messageEntityItalic', 'https://a.com/b'], ['messageEntityItalic', 'c']]);
     expect(parsed('**https://a.com/x/**/y**')).toEqual({text: 'https://a.com/x/**/y', parts: [['messageEntityBold', 'https://a.com/x/**/y']]});
   });
 
-  test.each([
-    'src/__tests__/a.ts',
-    'src/**/*.ts, test/**/*.ts',
-    '**/*.ts, **/*.js',
-    '/** a */ b(); /** c */'
-  ])('%s keeps its characters', (text) => {
+  test('text may end with an opening bracket', () => {
+    expect(parsed('||sad :(||, **sad (** and `[` ||a|| `]`').parts).toEqual([
+      ['messageEntitySpoiler', 'sad :('],
+      ['messageEntityBold', 'sad ('],
+      ['messageEntityCode', '['],
+      ['messageEntitySpoiler', 'a'],
+      ['messageEntityCode', ']']
+    ]);
+  });
+
+  test('spoilers with a slash between are two, whatever they start with', () => {
+    expect(parsed('||+12||/||+34||').parts).toEqual([['messageEntitySpoiler', '+12'], ['messageEntitySpoiler', '+34']]);
+  });
+
+  test('a name after a formatted one and a slash keeps its characters', () => {
+    expect(parsed('**dir**/__init__.py')).toEqual({text: 'dir/__init__.py', parts: [['messageEntityBold', 'dir']]});
+  });
+
+  test.each([...LITERAL_MARKDOWN, '__tests__/__mocks__/a.ts', '(__tests__/__mocks__)'])('%s keeps its characters', (text) => {
     expect(parsed(text)).toEqual({text, parts: []});
   });
 
@@ -231,8 +248,185 @@ describe('markdown code and inline entities', () => {
     });
   });
 
-  test('markers inside a word stay text', () => {
-    expect(parsed('a**b**c snake__case__name')).toEqual({text: 'a**b**c snake__case__name', parts: []});
+  test('formatted words with a slash between', () => {
+    expect(parsed('**да**/**нет** `GET`/`POST` и/~~или~~ ||a||/b')).toEqual({
+      text: 'да/нет GET/POST и/или a/b',
+      parts: [
+        ['messageEntityBold', 'да'],
+        ['messageEntityBold', 'нет'],
+        ['messageEntityCode', 'GET'],
+        ['messageEntityCode', 'POST'],
+        ['messageEntityStrike', 'или'],
+        ['messageEntitySpoiler', 'a']
+      ]
+    });
+  });
+
+  test('a spoiler with spaces inside is one, unless they are on all sides of its markers', () => {
+    expect(parsed('||a || || b ||').parts).toEqual([['messageEntitySpoiler', 'a '], ['messageEntitySpoiler', ' b ']]);
+    for(const after of ['', ' ', '.', '\nnext', ' \nnext']) {
+      expect(parsed('see: || 42 ||' + after).parts).toEqual([['messageEntitySpoiler', ' 42 ']]);
+    }
+    expect(parsed('a || b || c; **||d||** e')).toEqual({
+      text: 'a || b || c; d e',
+      parts: expect.arrayContaining([['messageEntityBold', 'd'], ['messageEntitySpoiler', 'd']])
+    });
+    expect(parsed('a || b || c ||-5|| d')).toEqual({text: 'a || b || c -5 d', parts: [['messageEntitySpoiler', '-5']]});
+    expect(parsed('a || b || c (||-d||)')).toEqual({text: 'a || b || c (-d)', parts: [['messageEntitySpoiler', '-d']]});
+    expect(parsed('||a ||/||b||').parts).toEqual([['messageEntitySpoiler', 'a '], ['messageEntitySpoiler', 'b']]);
+    expect(parsed('a || b ||(c)')).toEqual({text: 'a || b ||(c)', parts: []});
+    expect(parsed('a || b || c ||«d»||')).toEqual({text: 'a || b || c «d»', parts: [['messageEntitySpoiler', '«d»']]});
+    expect(parsed('see:\n|| 42 || next').parts).toEqual([['messageEntitySpoiler', ' 42 ']]);
+    expect(parsed('**x** || b || c ||d||').parts).toEqual([['messageEntityBold', 'x'], ['messageEntitySpoiler', 'd']]);
+  });
+
+  test('a spoiler goes round the entities in its text, not round a part of one', () => {
+    const link = (offset: number, length: number): MessageEntity => ({_: 'messageEntityTextUrl', offset, length, url: 'https://a.b'});
+    const emoji = (offset: number): MessageEntity => ({_: 'messageEntityCustomEmoji', offset, length: 2, document_id: '1'});
+    expect(formatted('see: || a title 😎 || b', [link(10, 5), emoji(16)])).toEqual({
+      text: 'see: || a title 😎 || b',
+      parts: [['messageEntityTextUrl', 'title', 5], ['messageEntityCustomEmoji', '😎', 2]]
+    });
+    expect(formatted('see: ||a title 😎||, b', [link(9, 5), emoji(15), code(21, 1)])).toEqual({
+      text: 'see: a title 😎, b',
+      parts: [
+        ['messageEntitySpoiler', 'a title 😎', 10],
+        ['messageEntityTextUrl', 'title', 5],
+        ['messageEntityCustomEmoji', '😎', 2],
+        ['messageEntityCode', 'b', 1]
+      ]
+    });
+    expect(formatted('||title||', [link(2, 5)])).toEqual({
+      text: 'title',
+      parts: expect.arrayContaining([['messageEntitySpoiler', 'title', 5], ['messageEntityTextUrl', 'title', 5]])
+    });
+    expect(formatted('||Dec 25||', [{_: 'messageEntityFormattedDate', offset: 2, length: 6, date: 1, pFlags: {}}])).toEqual({
+      text: 'Dec 25',
+      parts: [['messageEntitySpoiler', 'Dec 25', 6]]
+    });
+    expect(formatted('||secret||', [code(0, 10)])).toEqual({text: '||secret||', parts: [['messageEntityCode', '||secret||', 10]]});
+  });
+
+  test('a path with `__` in it takes other markers round it', () => {
+    expect(parsed('`src/__tests__/__mocks__` ||__tests__/__mocks__/a.ts||')).toEqual({
+      text: 'src/__tests__/__mocks__ __tests__/__mocks__/a.ts',
+      parts: [['messageEntityCode', 'src/__tests__/__mocks__'], ['messageEntitySpoiler', '__tests__/__mocks__/a.ts']]
+    });
+  });
+
+  test('a spoiler hides the code in it', () => {
+    const text = 'Answer: || secret one ||.';
+    expect(formatted(text, [code(11, 6), code(18, 3)])).toEqual({
+      text: 'Answer:  secret one .',
+      parts: [['messageEntitySpoiler', ' secret one ', 12]]
+    });
+    expect(formatted('||a|| b', [code(6, 1)])).toEqual({
+      text: 'a b',
+      parts: [['messageEntitySpoiler', 'a', 1], ['messageEntityCode', 'b', 1]]
+    });
+  });
+
+  test('formatting is read inside formatting, and after a marker that marks nothing', () => {
+    expect(parsed('(**Winner: ||Alice|| to__d__ay, __now__**)')).toEqual({
+      text: '(Winner: Alice to__d__ay, now)',
+      parts: [
+        ['messageEntityBold', 'Winner: Alice to__d__ay, now'],
+        ['messageEntitySpoiler', 'Alice'],
+        ['messageEntityItalic', 'now']
+      ]
+    });
+    expect(formatted('(**a @me ||b|| c**) d', [{_: 'messageEntityMention', offset: 5, length: 3}, code(20, 1)])).toEqual({
+      text: '(**a @me b c**) d',
+      parts: [['messageEntityMention', '@me', 3], ['messageEntitySpoiler', 'b', 1], ['messageEntityCode', 'd', 1]]
+    });
+  });
+
+  test.each([
+    ['asterisks', '*'.repeat(40000)],
+    ['pipes in bold', '** ' + '|'.repeat(40000) + ' a**'],
+    ['markers in each other', '**__'.repeat(5000) + 'a' + '__**'.repeat(5000)],
+    ['asterisks in bold', '**a ' + '*'.repeat(40000) + ' b**']
+  ])('%s without end are read in well under a second', (_name, text) => {
+    const startTime = performance.now();
+    expect(parsed(text).parts.length).toBeLessThan(8);
+    expect(performance.now() - startTime).toBeLessThan(500);
+  });
+
+  test('formatting goes round code written in it', () => {
+    expect(parsed('**Run `npm test` now**')).toEqual({text: 'Run npm test now', parts: [
+      ['messageEntityBold', 'Run '],
+      ['messageEntityCode', 'npm test'],
+      ['messageEntityBold', ' now']
+    ]});
+    expect(parsed('||**`a [b](c)` d**) e|| `').parts[0]).toEqual(['messageEntitySpoiler', 'a [b](c) d) e']);
+    expect(parsed('**Run ```npm install``` now**').parts).toEqual([
+      ['messageEntityBold', 'Run '],
+      ['messageEntityPre', 'npm install', ''],
+      ['messageEntityBold', ' now']
+    ]);
+  });
+
+  test('a link\'s address closes nothing round it', () => {
+    const link = '[x](https://a.com/__b__/||)';
+    expect(parsed(`__${link}__`)).toEqual({
+      text: 'x',
+      parts: expect.arrayContaining([['messageEntityItalic', 'x'], ['messageEntityTextUrl', 'x', 'https://a.com/__b__/||']])
+    });
+    expect(parsed(`||see ${link} secret||`)).toEqual({
+      text: 'see x secret',
+      parts: [['messageEntitySpoiler', 'see x secret'], ['messageEntityTextUrl', 'x', 'https://a.com/__b__/||']]
+    });
+  });
+
+  test('a link\'s text is formatted, and code is its text', () => {
+    expect(parsed('[**a** ||b||](c)')).toEqual({
+      text: 'a b',
+      parts: [['messageEntityTextUrl', 'a b', 'c'], ['messageEntityBold', 'a'], ['messageEntitySpoiler', 'b']]
+    });
+    expect(parsed('[`a`](c)')).toEqual({text: 'a', parts: [['messageEntityTextUrl', 'a', 'c']]});
+    expect(parsed('[a [b](c)](d)')).toEqual({text: 'a b', parts: [['messageEntityTextUrl', 'a b', 'd']]});
+  });
+
+  test('spoilers with nothing between are two', () => {
+    expect(parsed('||one||||two||')).toEqual({text: 'onetwo', parts: [['messageEntitySpoiler', 'onetwo']]});
+  });
+
+  test('a spoiler among globs is one', () => {
+    expect(parsed('**/a ||b||, **/c').parts).toEqual([['messageEntitySpoiler', 'b']]);
+  });
+
+  test('a spoiler goes round code written in it, whatever that holds', () => {
+    const text = 'Result: a||[] and secret';
+    expect(parsed('||Result: `a||[]` and secret||')).toEqual({text, parts: [['messageEntitySpoiler', text]]});
+    expect(parsed('||Result: ```a||[]``` and secret||')).toEqual({text, parts: [['messageEntitySpoiler', text]]});
+  });
+
+  test('what follows a code block put on a line of its own keeps its formatting', () => {
+    const link = (offset: number, length: number): MessageEntity => ({_: 'messageEntityTextUrl', offset, length, url: 'https://a.b'});
+    expect(formatted('[x](y)```X``` abc d', [code(14, 3), link(18, 1)])).toEqual({
+      text: 'x\nX abc d',
+      parts: [['messageEntityTextUrl', 'x', 1], ['messageEntityPre', 'X', 1], ['messageEntityCode', 'abc', 3], ['messageEntityTextUrl', 'd', 1]]
+    });
+    expect(formatted('```js\n```\ntest:ok!', [code(15, 2)])).toEqual({
+      text: 'test:ok!',
+      parts: expect.arrayContaining([['messageEntityCode', 'ok', 2]])
+    });
+    expect(parsed('(```X```)')).toEqual({text: '(```X```)', parts: []});
+  });
+
+  test('markers in code are its text', () => {
+    expect(formatted('see: || a ||b|| c ||.', [code(10, 5)])).toEqual({text: 'see:  a ||b|| c .', parts: [['messageEntitySpoiler', ' a ||b|| c ', 11]]});
+    expect(formatted('a || b and ||c||', [code(0, 6)])).toEqual({
+      text: 'a || b and c',
+      parts: [['messageEntityCode', 'a || b', 6], ['messageEntitySpoiler', 'c', 1]]
+    });
+  });
+
+  test('an entity on what stands before a marker stays on it', () => {
+    expect(formatted('1+**2** 3', [italic(1, 1), code(8, 1)])).toEqual({
+      text: '1+2 3',
+      parts: [['messageEntityItalic', '+', 1], ['messageEntityBold', '2', 1], ['messageEntityCode', '3', 1]]
+    });
   });
 
   test('an entity keeps its own symbol inside a word', () => {
@@ -263,8 +457,10 @@ describe('markdown that opens and never closes', () => {
     ['inline code', ' `a'.repeat(30000)],
     ['bold', ' **a'.repeat(20000)],
     ['bold after punctuation', '(**a'.repeat(20000)],
+    ['bold after slashes', '/**a'.repeat(20000)],
     ['bold in brackets', '[**a'.repeat(20000)],
     ['addresses', 'https://a[b.com/'.repeat(10000)],
+    ['asterisks after a space', ' ' + '*'.repeat(40001) + 'a'],
     ['code blocks', ' ```a'.repeat(20000)],
     ['code blocks on lines', '\n```a'.repeat(20000)],
     ['runs of backticks', '````\x01````'.repeat(6000) + 'x']

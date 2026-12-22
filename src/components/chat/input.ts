@@ -4423,7 +4423,7 @@ export default class ChatInput {
     this.throttledSetMessageCountToBadgeState(richValue);
 
 
-    this.processWebPage(richValue, entities);
+    this.processWebPage(value, entities);
 
     const isUserInput = !!(e?.isTrusted || (e as ChatInputEditorInputEvent)?.chatInputEditorUserInput);
 

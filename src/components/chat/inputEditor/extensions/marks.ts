@@ -1,4 +1,4 @@
-import {InputRule, Mark, getMarksBetween, markPasteRule, mergeAttributes} from '@tiptap/core';
+import {InputRule, Mark, getMarksBetween, getTextContentFromNodes, markPasteRule, mergeAttributes} from '@tiptap/core';
 import type {Mark as ProseMirrorMark, MarkType} from '@tiptap/pm/model';
 import {
   Bold,
@@ -14,9 +14,11 @@ import {isAllowedLinkHref} from '@helpers/string/normalizeLinkUrl';
 import {
   MARKDOWN_ADDRESS,
   MARKDOWN_LINK,
-  MARKDOWN_MARKER_EDGE,
+  MARKDOWN_OPENING,
   URL_PROTOCOL_REG_EXP_PART,
-  URL_REG_EXP
+  URL_REG_EXP,
+  isMarkdownOperator,
+  markdownText
 } from '@lib/richTextProcessor';
 import {linkUrl} from '@components/chat/inputEditor/markdownPaste';
 
@@ -47,61 +49,87 @@ const refusesMark = (mark: ProseMirrorMark, type: MarkType) => (
   )
 );
 
-// what is before a character of code still being typed, or of a `[text](address)`'s address
-const LITERAL_SO_FAR = new RegExp(
-  String.raw`(?:(?<=^|${MARKDOWN_MARKER_EDGE})(?:\x60(?!\x60)[^\x60\n]*|\x60{3}(?:(?!\x60{3})[^\n])*)|\]\((?:[^()\s]|\([^()\s]*\))*(?:\([^()\s]*)?)$`
-);
-const ADDRESS_SO_FAR = new RegExp(MARKDOWN_ADDRESS + '$');
+const ADDRESS_SO_FAR = new RegExp(MARKDOWN_ADDRESS + String.raw`(?:\([^\s()]*)?$`);
+const LINK_ADDRESS_SO_FAR = /\]\((?:[^()\s]|\([^()\s]*\))*(?:\([^()\s]*)?$/;
+const CLOSED_CODE = new RegExp(String.raw`(?<=^|\s)(\x60{3,})[\s\S]+?\1|${MARKDOWN_OPENING}\x60[^\x60\n]+\x60`, 'g');
+const OPEN_FENCE = /(?<=^|\s)`{3}/;
+const OPEN_CODE = new RegExp(String.raw`${MARKDOWN_OPENING}\x60(?!\x60)`);
+// a fence is of any lines, inline code of one
+const endsInCode = (text: string) => {
+  const rest = text.replace(CLOSED_CODE, 'x');
+  return OPEN_FENCE.test(rest) || OPEN_CODE.test(rest.slice(rest.lastIndexOf('\n') + 1));
+};
 
 /**
- * Applies the mark once the Markdown in `pattern` (its first group is the text) is typed to its end. Not Tiptap's
- * markInputRule, which refuses text with code in it: as in pasted Markdown, bold goes round the code, and in a spoiler or
- * a link the code is their text. No attributes leave the text as typed.
+ * Applies the mark once its Markdown is typed to the end, `closer`: `pattern` finds the whole of it, the text in the
+ * first group. Not Tiptap's markInputRule, which reads the text without its marks: here code is one word to the Markdown
+ * round it, so bold goes round code, and in a spoiler or a link code is their text, as in pasted Markdown.
  */
 function markdownInputRule(
-  pattern: RegExp,
   type: MarkType,
-  getAttributes: (match: RegExpMatchArray) => Record<string, any> | undefined
+  closer: string,
+  pattern: RegExp,
+  // nothing leaves the text as typed; `typed` is all that is before `closer`
+  getAttributes: (match: RegExpMatchArray, typed: string) => Record<string, any> | undefined
 ) {
   return new InputRule({
-    find: (typed) => {
-      const match = typed.match(pattern);
-      const before = match && typed.slice(0, match.index);
-      if(!match || LITERAL_SO_FAR.test(before!) || ADDRESS_SO_FAR.test(before!)) return null;
-      const data = getAttributes(match);
-      return data ? {index: match.index!, text: match[0], replaceWith: match[1], data} : null;
-    },
-    handler: ({state: {tr, schema, storedMarks, selection}, range, match: [markdown, text], match: {data}}) => {
-      const from = range.from + markdown.indexOf(text), to = from + text.length;
-      // the end of the text came with its closing marker at once (a keyboard's replacement) and is not in the field yet
-      if(to > selection.from) return null;
-      if(getMarksBetween(range.from, range.to, tr.doc).some(({mark}) => refusesMark(mark, type))) return null;
-      // an opening marker in code is the code's
-      const {code} = schema.marks;
-      if(code && tr.doc.rangeHasMark(range.from, from, code)) return null;
-
-      // what is typed next goes on as before the closing marker, not as the text's own end (`**a `b`** c`)
+    find: (typed) => typed.endsWith(closer) ? {index: typed.length - closer.length, text: closer} : null,
+    handler: ({state: {tr, doc, schema: {marks: {code}}, storedMarks, selection}, range: {from: end, to}, match: {input}}) => {
+      if(end > to) return null;
+      const $end = doc.resolve(end);
       const typing = storedMarks ?? selection.$from.marks();
-      if(code && (type.name === 'spoiler' || type.name === 'link')) tr.removeMark(from, to, code);
-      tr.addMark(from, to, type.create(data))
-      .delete(to, range.to)
-      .delete(range.from, from)
-      .setStoredMarks(typing)
-      .removeStoredMark(type);
+      let typed = '';
+      $end.parent.forEach((node, _offset, index) => {
+        const has = (name: string, marks = node.marks) => marks.some((mark) => mark.type.name === name);
+        // finished spoilers and links are words too: code that became their text may hold markers
+        const isWord = has('code') || ['link', 'spoiler'].some((name) => has(name) && !has(name, typing));
+        typed += node.type.name === 'hardBreak' ? '\n' : node.isText && !isWord ? node.text : 'x'.repeat(node.nodeSize);
+        // what follows formatting is not in its word: a closing marker was between them
+        const next = $end.parent.maybeChild(index + 1);
+        if(next && node.marks.some((mark) => !mark.isInSet(next.marks))) typed = typed.slice(0, -1) + '\x01';
+      });
+      typed = typed.slice(0, $end.parentOffset);
+
+      const match = (typed + closer).match(pattern);
+      const attributes = match && getAttributes(match, typed);
+      if(!attributes) return null;
+
+      const start = $end.start() + match.index!;
+      const textFrom = start + match[0].indexOf(match[1]), textTo = textFrom + match[1].length;
+      // text that came at once with the closing marker, a keyboard's replacement, is not in the field yet
+      const inField = getTextContentFromNodes($end, end - start) + closer;
+      if(!input!.endsWith(inField.slice(-input!.length))) return null;
+      // a link's address with code or an emoji in it is not read here as it is written
+      if(!inField.endsWith(typed.slice(textTo - $end.start()) + closer)) return null;
+      if(getMarksBetween(start, to, doc).some(({mark}) => refusesMark(mark, type))) return null;
+
+      if(code && (type.name === 'spoiler' || type.name === 'link')) tr.removeMark(textFrom, textTo, code);
+      tr.addMark(textFrom, textTo, type.create(attributes))
+      .delete(textTo, to)
+      .delete(start, textFrom)
+      // what is typed next goes on as before the closing marker, not as the text's own end (`**a `b`** c`)
+      .setStoredMarks(typing);
     }
   });
 }
 
-// a marker opens, and holds no other opening one, as in the sent message's parser (MARKDOWN_REG_EXP); next to more of its
-// characters (`***a***`) it is text, as in tdesktop
+// a marker opens as in the sent message's parser (MARKDOWN_REG_EXP); before more of its characters (`***a***`) it is text,
+// as in tdesktop
 function markerInputRule(marker: string, type: MarkType) {
-  const m = escapeRegExp(marker), character = escapeRegExp(marker[0]), edge = MARKDOWN_MARKER_EDGE;
-  return markdownInputRule(new RegExp(
-    String.raw`(?<=^|${edge})${m}(?!${character}|\s+${m})((?:(?!${edge}${m}(?!${edge}|$))[^\n])+?)${m}$`
-  ), type, ({input, 1: text}) => {
-    // `**/*.ts, **` is the second glob of a list
-    const opensAnother = /[\s(]$/.test(text) && text.includes(marker[0]);
-    return opensAnother || !type.spec.code && LITERAL_SO_FAR.test(input!.slice(0, -marker.length)) ? undefined : {};
+  const m = escapeRegExp(marker);
+  // as isMarkdownOperator, before the text is known: `||` with spaces on both sides, which more may follow, or before
+  // closing punctuation, as the closing one of such a pair (`|| 42 ||, `), and a glob's `**`
+  const notOperator = marker === '||' ?
+    String.raw`(?<![^\S\n]\|\|(?=\s|[.,:;!?)\]}\u00bb\u201d\u2019\u2026]+(?:[\s|]|$)))` :
+    marker === '**' ? String.raw`(?!\/\*)` : '';
+  return markdownInputRule(type, marker, new RegExp(
+    String.raw`${MARKDOWN_OPENING}${m}${notOperator}(?!${escapeRegExp(marker[0])}|\s+${m})${markdownText(m)}${m}$`
+  ), (match, typed) => {
+    const before = typed.slice(0, match.index);
+    return ADDRESS_SO_FAR.test(before) ||
+      LINK_ADDRESS_SO_FAR.test(typed) ||
+      endsInCode(type.spec.code ? before : typed) ||
+      isMarkdownOperator(marker, before, match[1], '') ? undefined : {};
   });
 }
 
@@ -377,9 +405,11 @@ export const ChatLink = Mark.create({
   },
 
   // the address may go without its scheme, but not without its host: `/help` would lead to another site. One a rich
-  // message cannot carry stays text
+  // message cannot carry stays text, and so does one with a space or a `>` in it, which linkUrl reads only up to it
   addInputRules() {
-    return [markdownInputRule(new RegExp(MARKDOWN_LINK + '$'), this.type, ({2: address}) => {
+    return [markdownInputRule(this.type, ')', new RegExp(MARKDOWN_LINK + '$'), ({2: address, index}, typed) => {
+      const before = typed.slice(0, index);
+      if(/\s|>./.test(address) || ADDRESS_SO_FAR.test(before) || LINK_ADDRESS_SO_FAR.test(before) || endsInCode(before)) return;
       const href = linkUrl(STARTS_WITH_HOST.test(address) ? 'https://' + address : address);
       return href ? {href} : undefined;
     })];

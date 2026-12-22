@@ -66,24 +66,51 @@ export const INVISIBLE_CHARACTER_REG_EXP = new RegExp(INVISIBLE_CHARACTER, 'u');
 export const BLANK_CHARACTER_REG_EXP = new RegExp('[\\s\\u2800]|' + INVISIBLE_CHARACTER, 'u');
 
 export const EMAIL_REG_EXP = /^(([^<>()[\]\\.,;:\s@\"]+(\.[^<>()[\]\\.,;:\s@\"]+)*)|(\".+\"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
-// What may stand before a marker that opens and after one that closes: tdesktop's separators (lib_ui text_entity.cpp),
-// so that `(**a**)` is formatted and `a**b**c` is not. Without its `/`, which takes the markers off paths, globs and
-// comments (`src/__tests__/a.ts`, `src/**/*.ts, test/**/*.ts`), and the marker characters it adds for some markers (`*`,
-// `` ` ``, `~`): next to them a run of markers would be read in another place.
-export const MARKDOWN_MARKER_EDGE = String.raw`[\s\x01.,:;<>|'"\[\]{}!?%^()\-+=\u00ab\u00bb\u201c\u201d\u2018\u2019\u2026]`;
+// tdesktop's separators (lib_ui text_entity.cpp), next to which a marker opens and closes, so that `(**a**)` is formatted
+// and `a**b**c` is not. Without the marker characters it adds for some markers (`*`, `` ` ``, `~`): next to them a run of
+// markers would be read in another place.
+const MARKDOWN_SEPARATOR = String.raw`[\s\x01.,:;<>|'"\[\]{}!?%^()\-+=\u00ab\u00bb\u201c\u201d\u2018\u2019\u2026]`;
+// Its `/` is one only right between markers and their text (`**yes**/**no**`), a word for `**`, and never for `__`: paths,
+// globs and comments keep their characters (`src/__tests__/a.ts`, `src/**/*.ts, test/**/*.ts`, `/** a */`).
+const MARKDOWN_SLASH_MARKER = String.raw`(?:\x60|~~|\|\|)`;
+const MARKDOWN_BEFORE_MARKER = String.raw`(?:${MARKDOWN_SEPARATOR}|\/(?=${MARKDOWN_SLASH_MARKER}(?![\s\/])|\*\*(?!${MARKDOWN_SEPARATOR}|[\/*])))`;
+const MARKDOWN_AFTER_MARKER = String.raw`(?:${MARKDOWN_SEPARATOR}|(?<=[^\/]${MARKDOWN_SLASH_MARKER}|(?!${MARKDOWN_SEPARATOR}|\/).\*\*)\/)`;
+// where a marker opens: at an edge, or right behind others that open there (`**||a|| b**`), no more than there are kinds
+// of them: a run of asterisks is looked back through from each
+export const MARKDOWN_OPENING = String.raw`(?<=(?:^|${MARKDOWN_BEFORE_MARKER})(?:\*\*|__|~~|_-_|\|\|){0,5})`;
+const MARKDOWN_LINK_ADDRESS = String.raw`(?:[^()\n]|\([^()\n]*\))+`;
 // `[text](address)`: a pair of brackets in the text, of parentheses in the address
-export const MARKDOWN_LINK = String.raw`\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\(((?:[^()\n]|\([^()\n]*\))+)\)`;
-// An address from its `://` or the end of its host (a domain or an IP, its port) on, up to a space or a link right behind
-// it: the markers in it are its own, as in tdesktop (`https://example.com/__init__.py`)
-export const MARKDOWN_ADDRESS = String.raw`(?::\/\/|(?:\.[A-Z${ALPHA_CHARS_REG_EXP}]{2,24}|(?:\.\d{1,3}){3})(?::\d{2,5})?[\/?#])(?:[^\s\x01\[]|\[(?![^\[\]\n]*\]\())*`;
-// Every opening has one place to close: with anything allowed, a line is rescanned from every opening in it (24000 `[` and `](` took minutes).
+export const MARKDOWN_LINK = String.raw`\[((?:[^\[\]\n]|\[[^\[\]\n]*\])+)\]\((${MARKDOWN_LINK_ADDRESS})\)`;
+// The text between two markers, with no other opening one in it: with anything allowed, a line is rescanned from every
+// opening in it (24000 `[` and `](` took minutes). A code span and a link's address are one piece of it each, whatever
+// markers they hold. Between two `__`, nor `__/__`, which joins a path's names (`__tests__/__mocks__`).
+export const markdownText = (marker: string) => {
+  const piece = String.raw`(?!${marker})(?:(?<=^|\s)\x60{3}[^\n]+?\x60{3}|${MARKDOWN_OPENING}\x60[^\x60\n]+\x60|\]\(${MARKDOWN_LINK_ADDRESS}\))`;
+  const opening = String.raw`(?=${marker})${MARKDOWN_OPENING}(?<!${marker})${marker}(?!${MARKDOWN_AFTER_MARKER}|$)`;
+  return String.raw`((?:${piece}|(?!${piece}|${opening}|(?=_)${marker}\/${marker})[^\n])+?)`;
+};
+// An address from its `://` or the end of its host (a domain or an IP, its port) on, up to a space, a bracket that is not
+// of a pair in it, or a link right behind it: the markers in it are its own, as in tdesktop (`https://example.com/__init__.py`)
+const MARKDOWN_ADDRESS_START = String.raw`(?::\/\/|(?:\.[A-Z${ALPHA_CHARS_REG_EXP}]{2,24}|(?:\.\d{1,3}){3})(?::\d{2,5})?[\/?#])`;
+export const MARKDOWN_ADDRESS = String.raw`${MARKDOWN_ADDRESS_START}(?:[^\s\x01\[()<>]|\([^\s()]*\)|\[(?![^\[\]\n]*\]\())*`;
+// `__` that an address goes on after is the address's (`__see https://a.com/b__-c__`)
+const NOT_IN_ADDRESS = String.raw`(?<!${MARKDOWN_ADDRESS}__(?=[\-.=&?%+:#][^\s_]))`;
 // A link goes before the markers, which its brackets are an edge for (`[**a**](b)`, `**a**[b](c)`).
 export const MARKDOWN_REG_EXP = new RegExp(
   /(^|\s|\n)(````?)((?:(?![\s\x01.,:?!;)]```(?!`?(?:[\s.,:?!;]|$)))[\s\S])+?)(````?)([\s\n\.,:?!;]|$)/.source +
   `|(${MARKDOWN_LINK})` +
-  String.raw`|(^|${MARKDOWN_MARKER_EDGE})(\x60|~~|\*\*|__|_-_|\|\|)((?:(?!${MARKDOWN_MARKER_EDGE}\10(?!${MARKDOWN_MARKER_EDGE}|$))[^\n])+?)\10((?=\[)|${MARKDOWN_MARKER_EDGE}|$)` +
+  String.raw`|(^|${MARKDOWN_BEFORE_MARKER})((?!\x60{3})${MARKDOWN_SLASH_MARKER}|\*\*|__|_-_)${markdownText('\\10')}\10${NOT_IN_ADDRESS}(\x01|(?=\[|${MARKDOWN_AFTER_MARKER})|$)` +
   `|${MARKDOWN_ADDRESS}`,
   'm'
+);
+// Markers that mark nothing: globs' (`**/.git/**`, `**/*.ts, **/*.js`), and operators, the first with spaces on both sides
+// and the next with something after it on the line (`a || b || c`, `a || b ||(c)`): a spoiler that ends the line, a space
+// after it or not, is one.
+export const isMarkdownOperator = (marker: string, before: string, text: string, after: string) => (
+  marker === '**' ? /^\/(?:\*|.*[\s,;|("'[{/]$)/.test(text) :
+  marker === '||' && /[^\S\n]$/.test(before) && /^\s/.test(text) && (
+    /\s$/.test(text) && /^[^\S\n]+\S/.test(after) || /^[^\s.,:;!?)\]}\u00bb\u201d\u2019\u2026]/.test(after)
+  )
 );
 export const SITE_HASHTAGS: {[siteName: string]: string} = {
   'Telegram': 'tg://search_hashtag?hashtag={1}',

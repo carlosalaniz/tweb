@@ -8,10 +8,13 @@ import {MessageEntity, RichText} from '@layer';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import sortEntities from '@lib/richTextProcessor/sortEntities';
 import {encodeInlineMath} from '@helpers/math/mathMarker';
+import escapeRegExp from '@helpers/string/escapeRegExp';
 import anchorHref from '@lib/richTextProcessor/anchorHref';
 
 // Escapes become Private Use Area placeholders, one per escapable char, so the emphasis regexes and parseMarkdown do not read them as delimiters.
 const ESCAPABLE = '\\*_`[]<>~|()#+-=!.';
+const ESCAPABLE_RE = new RegExp(`[${escapeRegExp(ESCAPABLE)}]`, 'g');
+const ESCAPED_RE = new RegExp(String.raw`\\(${ESCAPABLE_RE.source})`, 'g');
 const ESC_PUA_BASE = 0xE000;
 const ESC_PUA_RE = new RegExp(
   '[' + String.fromCharCode(ESC_PUA_BASE) + '-' + String.fromCharCode(ESC_PUA_BASE + ESCAPABLE.length - 1) + ']',
@@ -68,7 +71,7 @@ export function findBacktickRun(text: string, from: number, length: number) {
 
 export function forEachCodeSpan(
   text: string,
-  onSpan: (start: number, end: number) => void,
+  onSpan: (start: number, end: number, markerLength: number) => void,
   skipLinkDestinations?: boolean
 ) {
   if(!text.includes('`')) return;
@@ -152,7 +155,7 @@ export function forEachCodeSpan(
         cursor.set(key, k);
         if(k < list.length) {
           const closeIdx = list[k];
-          onSpan(openStart, runs[closeIdx].end);
+          onSpan(openStart, runs[closeIdx].end, length);
           r = closeIdx + 1;
           continue;
         }
@@ -182,10 +185,10 @@ function encodeInlineMathOutsideCode(s: string): string {
 function escapeCode(s: string): string {
   let out = '';
   let last = 0;
-  forEachCodeSpan(s, (start, end) => {
-    const [, opening, code] = s.slice(start, end).match(/^(`+)([\s\S]*?)`+$/)!;
-    out += s.slice(last, start) + opening + code.replace(/[\\*_`\[\]<>~|()#+\-=!.]/g, escapePlaceholder) + opening;
-    last = end;
+  forEachCodeSpan(s, (start, end, markerLength) => {
+    const from = start + markerLength, to = end - markerLength;
+    out += s.slice(last, from) + s.slice(from, to).replace(ESCAPABLE_RE, escapePlaceholder);
+    last = to;
   }, true);
   return out + s.slice(last);
 }
@@ -239,7 +242,7 @@ function preprocess(raw: string, refs?: Map<string, string>, footnoteNumbers?: M
 
   s = encodeInlineMathOutsideCode(s);
 
-  s = s.replace(/\\([\\*_`\[\]<>~|()#+\-=!.])/g, (_full, ch) => escapePlaceholder(ch));
+  s = s.replace(ESCAPED_RE, (_full, ch) => escapePlaceholder(ch));
 
   // Must run before single `__X__` so the inserted inner `__` markers stay paired.
   const tripleReplacement = `${SOH}**${SOH}__${SOH}$1${SOH}__${SOH}**${SOH}`;
@@ -364,7 +367,8 @@ function buildSegment(text: string, entities: MessageEntity[], from: number, to:
 
 function parseAndBuild(text: string): RichText {
   if(!text) return {_: 'textEmpty'};
-  const [t, entities] = parseMarkdown(text, [], true);
+  // what is inside formatting is read below: here it may hold code, which a message's cannot
+  const [t, entities] = parseMarkdown(text, [], true, null);
   const filtered = entities.filter((e) => CONVERTIBLE.has(e._));
   sortEntities(filtered);
   return buildSegment(t, filtered, 0, t.length);
