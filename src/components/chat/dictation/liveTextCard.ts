@@ -121,7 +121,6 @@ export default class LiveTextCard {
     scroller.className = `${styles.scroller} no-scrollbar`;
     this.textElement = document.createElement('span');
     this.textElement.id = `live-text-${++idCounter}`;
-    this.textElement.dir = 'auto';
     this.textNode = document.createTextNode('');
     this.caret = document.createElement('span');
     this.caret.className = styles.caret;

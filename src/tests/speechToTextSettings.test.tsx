@@ -312,7 +312,7 @@ describe('Transcription settings: the languages', () => {
     expect(subtitle(row('English').row)).toBe('Downloaded');
     expect(row('Persian').control).toMatchObject({role: 'button'});
     expect(row('Persian').control.getAttribute('aria-label')).toBe('Persian, 32.4 MB, Not downloaded');
-    expect(row('Persian').row.querySelector('.row-subtitle [dir="ltr"]')!.textContent).toBe('32.4 MB');
+    expect(row('Persian').row.querySelector('.row-subtitle bdi')!.textContent).toBe('32.4 MB');
     expect(row('Persian').row.querySelector('.btn-control-small')!.textContent).toBe('Download');
   });
 

@@ -24,6 +24,7 @@ import wrapEmojiStatus from '@components/wrappers/emojiStatus';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import {AckedResult} from '@lib/superMessagePort';
 import {Accessor, createSignal, For, Show} from 'solid-js';
 import TopbarPlate, {createTopbarPlate, TopbarPlateController} from '@components/chat/topbarPlate';
@@ -272,7 +273,7 @@ export default function createChatActionsPlate(
         titleLangKey: 'ShareYouPhoneNumberTitle',
         descriptionLangKey: 'AreYouSureShareMyContactInfoUser',
         descriptionLangArgs: [
-          myPhone ? formatUserPhone(myPhone) : '',
+          myPhone ? wrapLeftToRight(formatUserPhone(myPhone)) : '',
           await wrapPeerTitle({peerId})
         ],
         button: {langKey: 'OK'}

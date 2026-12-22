@@ -22,6 +22,7 @@ import {toFriendlyTonAddress} from '@lib/wallet/tonAddress';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import classNames from '@helpers/string/classNames';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import Modes from '@config/modes';
 import styles from '@components/wallet/tonConnect/tonConnect.module.scss';
 
@@ -241,16 +242,16 @@ function TransferContent(props: {
     if(props.previewFailed) return i18n('Wallet.Request.FeeFailed');
     const nanos = fee();
     if(nanos === undefined) return i18n('Wallet.Request.FeeLoading');
-    const grams = formatGramsCut(nanos, 5) + ' GRAM';
+    const grams = wrapLeftToRight(formatGramsCut(nanos, 5) + ' GRAM');
     return props.fiatPerGram ?
-      i18n('WalletFeeAmountWithCurrency', [grams, formatFiat(nanos, props.fiatPerGram, props.currency, 4)]) :
+      i18n('WalletFeeAmountWithCurrency', [grams, wrapLeftToRight(formatFiat(nanos, props.fiatPerGram, props.currency, 4))]) :
       i18n('WalletFeeAmount', [grams]);
   };
 
   return (
     <>
       <MediaHeader class={styles.amountHeader}>
-        <div class={styles.amount} style={{'--amount-ems': amountEms.toFixed(2)}} aria-label={formatGrams(total) + ' GRAM'}>
+        <div class={styles.amount} dir="ltr" style={{'--amount-ems': amountEms.toFixed(2)}} aria-label={formatGrams(total) + ' GRAM'}>
           <span>{whole}<Show when={fraction}><span class={styles.amountFraction}>.{fraction}</span></Show></span>
           <span class={styles.amountSuffix}>GRAM</span>
         </div>

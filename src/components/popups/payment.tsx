@@ -429,8 +429,8 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       wrapPeerTitle({peerId: isStars ? NULL_PEER_ID : (paymentForm as PaymentsPaymentForm.paymentsPaymentForm).provider_id.toPeerId()})
     ]);
 
-    const wrapAmount = (amount: string | number, skipSymbol?: boolean) => {
-      return paymentsWrapCurrencyAmount(amount, currency, skipSymbol, USE_NATIVE_SYMBOL, true);
+    const wrapAmount = <T extends boolean = false>(amount: string | number, skipSymbol?: T) => {
+      return paymentsWrapCurrencyAmount(amount, currency, skipSymbol, USE_NATIVE_SYMBOL, skipSymbol);
     };
 
     const {invoice} = paymentForm;

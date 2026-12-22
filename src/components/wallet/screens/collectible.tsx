@@ -24,7 +24,8 @@ import {
   WalletNftClass
 } from '@lib/wallet/nftKind';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
-import {formatPhoneNumber} from '@helpers/formatPhoneNumber';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
+import formatUserPhone from '@components/wrappers/formatUserPhone';
 import noop from '@helpers/noop';
 import {useWallet} from '@components/wallet/context';
 import {copyWalletAddress, WalletHeader} from '@components/wallet/parts';
@@ -35,8 +36,8 @@ import detailsStyles from '@components/wallet/screens/details.module.scss';
 import collectibleStyles from '@components/wallet/screens/collectible.module.scss';
 
 function walletNftAbout(item: WalletNftItem, {kind, key}: WalletNftClass) {
-  if(key && kind === 'username') return i18n('Wallet.Collectible.UsernameAbout', ['@' + key]);
-  if(key && kind === 'number') return i18n('Wallet.Collectible.NumberAbout', ['+' + formatPhoneNumber(key).formatted]);
+  if(key && kind === 'username') return i18n('Wallet.Collectible.UsernameAbout', [wrapLeftToRight('@' + key)]);
+  if(key && kind === 'number') return i18n('Wallet.Collectible.NumberAbout', [wrapLeftToRight(formatUserPhone(key))]);
   if(kind === 'gift') return;
   return item.description?.trim() || i18n('Wallet.Collectible.NftAbout');
 }

@@ -274,24 +274,27 @@ const SpeechToText = () => {
     const progress = createMemo(() => (version(), model ? getDictationModelDownload(model.id) : undefined));
     const updatable = () => downloaded() && !progress() && !!model && statuses().get(model.id) === 'update';
     const on = () => downloaded() && !autoDetect() && enabled().includes(base);
-    const percent = () => {
+    const percent = createMemo(() => {
       const current = progress();
-      if(!current) return 0;
+      if(!current) return;
       const {loaded, total} = current;
       return total ? Math.min(100, Math.floor(loaded / total * 100)) : 0;
-    };
+    });
+    const sizeBytes = () => downloaded() || !model ? undefined : sizes().get(model.id);
     const size = () => {
-      if(downloaded() || !model) return;
-      const bytes = sizes().get(model.id);
+      const bytes = sizeBytes();
       return bytes ? formatBytes(bytes).textContent : undefined;
     };
-    const subtitle = () => progress() ? I18n.format('SpeechToText.LangDownloading', true, [percent()]) :
-      downloaded() ? I18n.format('SpeechToText.LangDownloaded', true) :
-      undefined;
+    const subtitle = createMemo(() => {
+      const value = percent();
+      return value !== undefined ? i18n('SpeechToText.LangDownloading', [value]) :
+        downloaded() ? i18n('SpeechToText.LangDownloaded') :
+        undefined;
+    });
     const label = () => [
       fullName(),
       size(),
-      progress() ? I18n.format('SpeechToText.AccDownloading', true, [percent()]) :
+      progress() ? I18n.format('SpeechToText.AccDownloading', true, [percent() ?? 0]) :
         !downloaded() ? I18n.format('SpeechToText.AccNotDownloaded', true) :
         updatable() ? I18n.format('SpeechToText.AccUpdateAvailable', true) :
         undefined
@@ -374,10 +377,10 @@ const SpeechToText = () => {
             </Show>
           </span>
         </Row.Title>
-        <Show when={subtitle() || size()}>
+        <Show when={subtitle() || sizeBytes()}>
           <Row.Subtitle>
             {/* * the name above says all of it */}
-            <span aria-hidden="true" dir={subtitle() ? 'auto' : 'ltr'}>{subtitle() || size()}</span>
+            <span aria-hidden="true">{subtitle() || formatBytes(sizeBytes()!)}</span>
           </Row.Subtitle>
         </Show>
         <Row.RightContent>
@@ -385,7 +388,7 @@ const SpeechToText = () => {
             <Match when={progress()}>
               <span class={styles.spinner} aria-hidden="true">
                 <ProgressCircleSVG
-                  progress={clamp(percent() / 100, .1, .9)}
+                  progress={clamp((percent() ?? 0) / 100, .1, .9)}
                   stroke="var(--primary-color)"
                   strokeThickness={1 / 6}
                   animate={liteMode.isAvailable('animations')}

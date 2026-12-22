@@ -59,6 +59,7 @@ import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import htmlToDocumentFragment from '@helpers/dom/htmlToDocumentFragment';
 import reflowScrollableElement from '@helpers/dom/reflowScrollableElement';
 import setInnerHTML, {setDirection} from '@helpers/dom/setInnerHTML';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import highlightText, {findTextRect, TextHighlightMatch} from '@helpers/dom/textHighlight';
 import whichChild from '@helpers/dom/whichChild';
 import {animateSingle, cancelAnimationByKey, getAnimationInstance} from '@helpers/animation';
@@ -12121,8 +12122,7 @@ export default class ChatBubbles {
         storyFromPeerId;
       const isHidden = !!(fwdFrom && (!fwdFrom.from_id || fwdFromName));
       if(message.viaBotId) {
-        titleVia = document.createElement('span');
-        titleVia.innerText = '@' + (await this.managers.appPeersManager.getPeerUsername(message.viaBotId));
+        titleVia = wrapLeftToRight('@' + (await this.managers.appPeersManager.getPeerUsername(message.viaBotId)));
         titleVia.classList.add('peer-title');
         titleVia.setAttribute(TEXT_LINK_ATTRIBUTE, '');
       }

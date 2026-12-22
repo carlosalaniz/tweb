@@ -304,7 +304,8 @@ describe('the live card (iOS\'s live field)', () => {
   }
 
   const send = (card: {element: HTMLElement}) => card.element.querySelector<HTMLElement>('[aria-label="Send"]')!;
-  const caret = (card: {element: HTMLElement}) => card.element.querySelector<HTMLElement>('[dir="auto"] > [aria-hidden="true"]')!;
+  const textElement = (card: {element: HTMLElement}) => card.element.querySelector<HTMLElement>('[id^="live-text-"]')!;
+  const caret = (card: {element: HTMLElement}) => textElement(card).querySelector<HTMLElement>('[aria-hidden="true"]')!;
 
   test('its words go to the dictation\'s effect; Send stands in its corner once there are some', async() => {
     const card = await make(0);
@@ -463,7 +464,7 @@ describe('the live card (iOS\'s live field)', () => {
   test('the first lines out of sight fade out under its top edge', async() => {
     const card = await make(0);
     card.mount(container);
-    const scroller = card.element.querySelector<HTMLElement>('[dir="auto"]')!.parentElement!;
+    const scroller = textElement(card).parentElement!;
     const className = scroller.className;
     scroller.scrollTop = 30;
     scroller.dispatchEvent(new Event('scroll'));
@@ -711,7 +712,7 @@ describe('the live card (iOS\'s live field)', () => {
       const card = new LiveTextCard({...options(), onEdit});
       card.mount(container);
       card.setText('Hello world');
-      const text = card.element.querySelector<HTMLElement>('[dir="auto"]')!;
+      const text = textElement(card);
       const edit = text.parentElement!;
       expect(edit.getAttribute('role')).toBe('button');
       document.getSelection()!.selectAllChildren(text);
@@ -736,7 +737,7 @@ describe('the live card (iOS\'s live field)', () => {
     const card = new LiveTextCard({...options(), onEdit});
     card.mount(container);
     card.setText('Hello world');
-    const edit = card.element.querySelector<HTMLElement>('[dir="auto"]')!.parentElement!;
+    const edit = textElement(card).parentElement!;
     const Pointer = (window as any).PointerEvent || MouseEvent;
     const press = (x: number) => edit.dispatchEvent(new Pointer('pointerdown', {bubbles: true, clientX: x, clientY: 10, pointerType: 'mouse'}));
     const release = (x: number) => edit.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1, clientX: x, clientY: 10}));

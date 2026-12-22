@@ -1,5 +1,6 @@
 import {
   children,
+  createMemo,
   createRenderEffect,
   createSignal,
   JSX,
@@ -278,6 +279,14 @@ const Row = (props: {children: JSX.Element} & Partial<{
   return element;
 };
 
+function hasUiText(nodes: ReturnType<ReturnType<typeof children>['toArray']>) {
+  return nodes.some((node) => {
+    if(!(node instanceof Element || node instanceof DocumentFragment)) return false;
+    if(node instanceof Element && node.classList.contains('i18n') && !node.hasAttribute('dir')) return true;
+    return !!node.querySelector('.i18n:not([dir])');
+  });
+}
+
 Row.RowPart = (props: {
   class: string,
   part?: JSX.Element,
@@ -285,15 +294,21 @@ Row.RowPart = (props: {
   detectLabel?: boolean
 }) => {
   const resolved = children(() => props.part);
-  // only a lang-pack label may wrap beside a right part: a name, a link or a number keeps one line
-  const isLabel = () => {
-    if(!props.detectLabel) return false;
+  // Inspect before Solid inserts `value` into the DOM, which empties any DocumentFragment.
+  const partInfo = createMemo(() => {
+    const value = resolved();
     // a condition that renders nothing (`{count && <Counter />}`) leaves false or null in the children
     const nodes = resolved.toArray().filter((node) => node != null && typeof node !== 'boolean');
-    return !!nodes.length && nodes.every((node) => node instanceof Element && node.classList.contains('i18n'));
-  };
+    return {
+      value,
+      isUi: hasUiText(nodes),
+      // only a lang-pack label may wrap beside a right part: a name, a link or a number keeps one line
+      isLabel: !!props.detectLabel && !!nodes.length &&
+        nodes.every((node) => node instanceof Element && node.classList.contains('i18n'))
+    };
+  });
   return (
-    <Show when={!!props.elementRef || !!resolved()}>
+    <Show when={!!props.elementRef || !!partInfo().value}>
       <div
         ref={(element) => {
           if(typeof(props.elementRef) === 'function') {
@@ -304,10 +319,10 @@ Row.RowPart = (props: {
           'row-' + props.class,
           useContext(RowContext)?.noWrap && 'no-wrap'
         )}
-        classList={{'is-label': isLabel()}}
-        dir="auto"
+        classList={{'is-label': partInfo().isLabel}}
+        dir={partInfo().isUi ? undefined : 'auto'}
       >
-        {resolved()}
+        {partInfo().value}
       </div>
     </Show>
   );

@@ -72,7 +72,7 @@ export const Explanation = (props: LocalTextWithEntities & {
           <I18nTsx key='Chat.Quiz.Explanation' />
         </div>
         <Show when={props.text}>
-          <div class={classNames(styles.explanationText, 'reply-subtitle')}>
+          <div class={classNames(styles.explanationText, 'reply-subtitle')} dir="auto">
             <TranslatableMessageTsx
               peerId={contextProps.peerId}
               textWithEntities={{_: 'textWithEntities', text: props.text, entities: unwrap(props.entities)}}

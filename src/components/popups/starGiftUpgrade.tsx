@@ -271,7 +271,7 @@ export default async function createStarGiftUpgradePopup(props: {
               <I18nTsx
                 key={freeUpgrade ? 'StarGiftUpgradeFree' : props.descriptionForPeerId ? 'StarGiftUpgradePrepaid' : 'StarGiftUpgrade'}
                 args={freeUpgrade ? [] : [
-                  <span class="popup-star-gift-upgrade-price-wrap">
+                  <span class="popup-star-gift-upgrade-price-wrap" dir="ltr">
                     <IconTsx icon="star" class="currency-star-icon" />
                     {priceCounter.container}
                   </span>

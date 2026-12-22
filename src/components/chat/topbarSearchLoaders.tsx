@@ -160,7 +160,7 @@ export const createParticipantsLoader = (options: TopbarSearchLoadOptions) => {
         <RowTsx clickable class="topbar-search-left-sender">
           <RowTsx.Title>
           <span>
-            <b>{title}</b> {username && <span class="secondary">{`@${username}`}</span>}
+            <b>{title}</b> {username && <span class="secondary" dir="ltr">{`@${username}`}</span>}
           </span>
           </RowTsx.Title>
           <RowTsx.Media size="40">{avatar.node}</RowTsx.Media>

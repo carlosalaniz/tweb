@@ -216,7 +216,7 @@ function PremiumContent(props: {
   const [option, setOption] = createSignal<PremiumSubscriptionOption>(data.premiumPromo.period_options[0]);
 
   const shortestOption = data.premiumPromo.period_options.slice().sort((a, b) => a.months - b.months)[0];
-  const wrapCurrency = (amount: Long) => paymentsWrapCurrencyAmount(amount, shortestOption.currency, false, true, true);
+  const wrapCurrency = (amount: Long) => paymentsWrapCurrencyAmount(amount, shortestOption.currency, false, true);
 
   let tabsEl!: HTMLDivElement;
   let transition: ReturnType<typeof TransitionSlider>;

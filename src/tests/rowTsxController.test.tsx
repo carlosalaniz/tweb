@@ -134,6 +134,59 @@ describe('rowTsxController', () => {
     expect(subtitleRight).toBe(row.querySelector('.row-subtitle-right'));
   });
 
+  it('omits dir="auto" on Row.Subtitle for a DocumentFragment with .i18n and keeps it for user text', () => {
+    const makeUiFragment = () => {
+      const fragment = document.createDocumentFragment();
+      const dateEl = document.createElement('span');
+      dateEl.classList.add('i18n');
+      dateEl.textContent = 'Today';
+      const atEl = document.createElement('span');
+      atEl.classList.add('i18n');
+      atEl.textContent = 'at';
+      fragment.append(dateEl, ' ', atEl, ' 12:00');
+      return fragment;
+    };
+
+    const userFragment = document.createDocumentFragment();
+    userFragment.append(document.createTextNode('Plain user bio'));
+
+    let subtitleWithRef!: HTMLDivElement;
+    let dispose!: VoidFunction;
+    const rows = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return [
+        (
+          <RowTsx>
+            <RowTsx.Subtitle>{makeUiFragment()}</RowTsx.Subtitle>
+          </RowTsx>
+        ) as HTMLElement,
+        (
+          <RowTsx>
+            <RowTsx.Subtitle ref={subtitleWithRef}>{makeUiFragment()}</RowTsx.Subtitle>
+          </RowTsx>
+        ) as HTMLElement,
+        (
+          <RowTsx>
+            <RowTsx.Subtitle>{userFragment}</RowTsx.Subtitle>
+          </RowTsx>
+        ) as HTMLElement
+      ];
+    });
+
+    const uiSubtitle = rows[0].querySelector('.row-subtitle')!;
+    expect(uiSubtitle.textContent).toBe('Today at 12:00');
+    expect(uiSubtitle.hasAttribute('dir')).toBe(false);
+
+    expect(subtitleWithRef.textContent).toBe('Today at 12:00');
+    expect(subtitleWithRef.hasAttribute('dir')).toBe(false);
+
+    const userSubtitle = rows[2].querySelector('.row-subtitle')!;
+    expect(userSubtitle.textContent).toBe('Plain user bio');
+    expect(userSubtitle.getAttribute('dir')).toBe('auto');
+
+    dispose();
+  });
+
   it('keeps a title whose right part comes later, goes and comes back', async() => {
     const [right, setRight] = createSignal<string>();
     const row = createRoot(() => (

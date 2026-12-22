@@ -82,7 +82,7 @@ export function transferStarGiftConfirmationPopup(options: {
       rows.push([
         'StarGiftValue',
         // stars and TON come back as a styled element, so the value cannot be built by interpolation
-        <>~{paymentsWrapCurrencyAmount(gift.value_amount, gift.value_currency)}</>
+        <span dir="ltr">~{paymentsWrapCurrencyAmount(gift.value_amount, gift.value_currency)}</span>
       ]);
     }
 

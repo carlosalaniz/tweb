@@ -1,4 +1,5 @@
 import {createEffect, createResource, JSX, on} from 'solid-js';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import classNames from '@helpers/string/classNames';
 import {MessageEntity, ReplyMarkup} from '@layer';
 import {generateTail} from '@components/chat/utils';
@@ -9,11 +10,10 @@ import ReplyMarkupLayout from '@components/chat/bubbleParts/replyMarkupLayout';
 
 function ViaUsername(props: {botId: BotId}) {
   const [resource, ctx] = createResource(async() => {
-    const via = document.createElement('span');
-    via.innerText = '@' + (await rootScope.managers.appPeersManager.getPeerUsername(props.botId.toPeerId()));
+    const via = wrapLeftToRight('@' + (await rootScope.managers.appPeersManager.getPeerUsername(props.botId.toPeerId())));
     via.classList.add('peer-title');
-    return via
-  })
+    return via;
+  });
 
   createEffect(on(() => props.botId, () => ctx.refetch()));
 

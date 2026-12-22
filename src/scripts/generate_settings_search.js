@@ -35,7 +35,9 @@ const DENY_KEY_SHAPE = /(Info\d*$|Caption|Desc$|Description|Help$|Notice|Hint$|S
 // nothing to point at.
 const TRANSIENT_KEYS = new Set([
   'SpeechToText.DeleteAllModels',
-  'SpeechToText.Accuracy'
+  'SpeechToText.Accuracy',
+  'SpeechToText.LangDownloaded',
+  'SpeechToText.LangDownloading'
 ]);
 const STOP_KEYS = new Set([
   'On', 'Off', 'Delete', 'Clear', 'Save', 'Done', 'Cancel', 'OK', 'Ok', 'Edit', 'Add', 'Close',

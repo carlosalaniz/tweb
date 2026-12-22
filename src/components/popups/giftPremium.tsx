@@ -24,7 +24,7 @@ export default async function showGiftPremiumPopup(peerId: PeerId, giftOptions: 
 
   createPopup(() => {
     const shortestOption = giftOptions.slice().sort((a, b) => a.months - b.months)[0];
-    const wrapCurrency = (amount: number | string) => paymentsWrapCurrencyAmount(amount, shortestOption.currency, false, true, true);
+    const wrapCurrency = (amount: number | string) => paymentsWrapCurrencyAmount(amount, shortestOption.currency, false, true);
 
     const [selectedOption, setSelectedOption] = createSignal(giftOptions[0]);
 

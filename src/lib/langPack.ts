@@ -15,6 +15,7 @@ import capitalizeFirstLetter from '@helpers/string/capitalizeFirstLetter';
 import matchUrlProtocol from '@lib/richTextProcessor/matchUrlProtocol';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 import {setDirection} from '@helpers/dom/setInnerHTML';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import {createSignal} from 'solid-js';
 import commonStateStorage from '@lib/commonStateStorage';
@@ -181,6 +182,7 @@ namespace I18n {
 
   let forcedRTL: boolean | undefined = Modes.rtl || undefined;
   let languageRTL: boolean;
+  const isEffectiveRTL = () => forcedRTL ?? languageRTL ?? false;
 
   export function forceRTL(rtl: boolean | undefined) {
     forcedRTL = rtl;
@@ -189,7 +191,7 @@ namespace I18n {
 
   export function applyDirection(langCode: string, rtl = isRTLLangCode(langCode)) {
     languageRTL = rtl;
-    rtl = forcedRTL ?? rtl;
+    rtl = isEffectiveRTL();
     setIsRTL(rtl);
 
     if(typeof(document) === 'undefined') {
@@ -496,6 +498,73 @@ namespace I18n {
     }
   }
 
+  function pushPlaceholder(
+    out: ReturnType<typeof superFormatter>,
+    placeholder: string,
+    args: FormatterArguments,
+    indexHolder: {i: number}
+  ) {
+    const index = replaceNonNumber(placeholder);
+    pushNextArgument(
+      out,
+      args,
+      indexHolder,
+      !index || Number.isNaN(+index) ? undefined : Math.min(args.length - 1, +index - 1)
+    );
+  }
+
+  function pushLtrPlaceholder(
+    out: ReturnType<typeof superFormatter>,
+    args: FormatterArguments | undefined,
+    indexHolder: {i: number},
+    placeholder: string,
+    prefix?: string,
+    suffix?: string
+  ) {
+    if(!args) {
+      if(prefix) out.push(prefix);
+      if(suffix) out.push(suffix);
+      return;
+    }
+
+    const parts: ReturnType<typeof superFormatter> = [];
+    if(prefix) parts.push(prefix);
+    pushPlaceholder(parts, placeholder, args, indexHolder);
+    if(suffix) parts.push(suffix);
+    const span = wrapLeftToRight('');
+    for(let i = 0; i < parts.length; ++i) {
+      if(parts[i] !== undefined) span.append(parts[i] as any);
+    }
+    out.push(span);
+  }
+
+  function handleRtlMatch(
+    out: ReturnType<typeof superFormatter>,
+    args: FormatterArguments | undefined,
+    indexHolder: {i: number},
+    match: string,
+    rest: any[]
+  ) {
+    const [arrow, at, atPlaceholder, sign, signedPlaceholder, signedPercent, percentPlaceholder, percent] = rest;
+    if(arrow) {
+      const span = document.createElement('span');
+      span.classList.add('icon-mirror');
+      span.textContent = arrow;
+      out.push(span);
+    } else if(at) {
+      if(atPlaceholder) pushLtrPlaceholder(out, args, indexHolder, atPlaceholder, '@');
+      else out.push(wrapLeftToRight(match));
+    } else if(sign) {
+      pushLtrPlaceholder(out, args, indexHolder, signedPlaceholder, sign, signedPercent);
+    } else if(percentPlaceholder) {
+      pushLtrPlaceholder(out, args, indexHolder, percentPlaceholder, undefined, percent);
+    } else {
+      return false;
+    }
+
+    return true;
+  }
+
   const IconMap: Record<string, Icon | (() => HTMLElement)> = {
     '>': 'next',
     '<': 'previous'
@@ -503,28 +572,44 @@ namespace I18n {
 
   const iconsNoWhitespace = '><';
   const iconsKeys = Object.keys(IconMap);
+  const COMMON_PATTERN = `(\\*\\*|__)(.+?)\\1|(\\n)|(\\[.+?\\]\\(.*?\\))|(?:^|\\s)(${iconsKeys.join('|')})(?:$|\\s)`;
+  const PLACEHOLDER_PATTERN = 'un\\d|%\\d\\$.|%\\S';
+  const RTL_PLACEHOLDER_PATTERN = 'un\\d|%\\d\\$.|%[ds@]';
+  const BASE_FORMATTER_REGEXP = new RegExp(`${COMMON_PATTERN}|${PLACEHOLDER_PATTERN}`, 'g');
+  // `→` is not Unicode Bidi_Mirrored (unlike `›`), so wrap only `→`; `%(?!\S)` is the exact complement of `%\S`.
+  const RTL_FORMATTER_REGEXP = new RegExp(
+    `${COMMON_PATTERN}|(→)|(?<![\\w%$])(@)(?:(${RTL_PLACEHOLDER_PATTERN})|[A-Za-z0-9_]+)|(?<=^|[\\s(\\[«"'])([+\\-])(${RTL_PLACEHOLDER_PATTERN})(%(?!\\S))?|(${RTL_PLACEHOLDER_PATTERN})(%(?!\\S))|${PLACEHOLDER_PATTERN}`,
+    'g'
+  );
 
-  export function superFormatter(input: string, args?: FormatterArguments, indexHolder?: {i: number}): Exclude<FormatterArgument, FormatterArgument[]>[] {
+  export function superFormatter(
+    input: string,
+    args?: FormatterArguments,
+    indexHolder?: {i: number},
+    plain?: boolean
+  ): Exclude<FormatterArgument, FormatterArgument[]>[] {
     if(!indexHolder) {
       indexHolder = {i: 0};
       const indexes = input.match(/(%|un)\d+/g);
       if(indexes?.length) {
-        indexHolder.i = Math.max(...indexes.map((str) => +str.replace(/\D/g, '')));
+        indexHolder.i = Math.max(...indexes.map((str) => +replaceNonNumber(str)));
       }
     }
 
     const out: ReturnType<typeof superFormatter> = [];
-    const regExp = new RegExp(`(\\*\\*|__)(.+?)\\1|(\\n)|(\\[.+?\\]\\(.*?\\))|(?:^|\\s)(${iconsKeys.join('|')})(?:$|\\s)|un\\d|%\\d\\$.|%\\S`, 'g');
+    const useRTL = !plain && isEffectiveRTL();
+    const regExp = useRTL ? RTL_FORMATTER_REGEXP : BASE_FORMATTER_REGEXP;
 
     let lastIndex = 0;
-    input.replace(regExp, (match, p1: any, p2: any, p3: any, p4: string, p5: string, offset: number, string: string) => {
+    input.replace(regExp, (match, p1: any, p2: any, p3: any, p4: string, p5: string, ...rest: any[]) => {
+      const offset: number = rest[rest.length - 2];
       if(offset > lastIndex) {
-        out.push(string.slice(lastIndex, offset));
+        out.push(input.slice(lastIndex, offset));
       }
 
       if(p1) {
         const element = document.createElement(p1 === '**' ? 'b' : 'i');
-        element.append(...superFormatter(p2, args, indexHolder) as any);
+        element.append(...superFormatter(p2, args, indexHolder, plain) as any);
         out.push(element);
       } else if(p3) {
         out.push(document.createElement('br'));
@@ -555,7 +640,7 @@ namespace I18n {
           }
         }
 
-        const formatted = superFormatter(text, args, indexHolder) as any;
+        const formatted = superFormatter(text, args, indexHolder, plain) as any;
         if(!a) {
           out.push(...formatted);
         } else {
@@ -575,14 +660,8 @@ namespace I18n {
           out.push(Icon(i, className));
         }
         if(!noWhitespace && match.startsWith(p5)) out.push(match[match.length - 1]);
-      } else if(args) {
-        const index = match.replace(/\D/g, '');
-        pushNextArgument(
-          out,
-          args,
-          indexHolder,
-          !index || Number.isNaN(+index) ? undefined : Math.min(args.length - 1, +index - 1)
-        );
+      } else if(!(useRTL && handleRtlMatch(out, args, indexHolder, match, rest)) && args) {
+        pushPlaceholder(out, match, args, indexHolder);
       }
 
       lastIndex = offset + match.length;
@@ -634,7 +713,7 @@ namespace I18n {
       input = key;
     }
 
-    const result = superFormatter(input, args);
+    const result = superFormatter(input, args, undefined, plain);
     if(plain) {
       return result.map((item) => item instanceof HTMLBRElement ? '\n' : (item instanceof Node ? item.textContent : item)).join('') as any;
     } else {

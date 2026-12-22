@@ -1,5 +1,6 @@
 import {Component, For, JSX, Show} from 'solid-js';
 import {makeDateFromTimestamp} from '@helpers/date/makeDateFromTimestamp';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import formatDuration from '@helpers/formatDuration';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {ChannelAdminLogEvent, ChannelAdminLogEventAction, ChatBannedRights, ForumTopic} from '@layer';
@@ -67,6 +68,10 @@ type MapCallbackArgs<Key extends ChannelAdminLogEventAction['_']> = {
 type MapCallback<Key extends ChannelAdminLogEventAction['_']> = (args: MapCallbackArgs<Key>) => MapCallbackResult;
 
 const defaultBubbleClass = 'can-have-tail has-fake-service is-forced-rounded';
+
+function makeParticipantArgs(makePeerTitle: RenderArgs['makePeerTitle'], peerId: PeerId, username: string) {
+  return [linkColor(makePeerTitle(peerId)), username ? linkColor(wrapLeftToRight(`@${username}`)) : ''];
+}
 
 function makeSimpleServiceEntry(
   key: LangPackKey,
@@ -454,13 +459,13 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
             <Show when={isBanned}>
               <I18nTsx
                 key={username ? 'AdminLog.ParticipantBannedUsername' : 'AdminLog.ParticipantBanned'}
-                args={[linkColor(makePeerTitle(participantPeerId)), username ? linkColor(`@${username}`) : '']}
+                args={makeParticipantArgs(makePeerTitle, participantPeerId, username)}
               />
             </Show>
             <Show when={!isBanned}>
               <I18nTsx
                 key={username ? 'AdminLog.ParticipantPermissionsToggledUsername' : 'AdminLog.ParticipantPermissionsToggled'}
-                args={[linkColor(makePeerTitle(participantPeerId)), username ? linkColor(`@${username}`) : '']}
+                args={makeParticipantArgs(makePeerTitle, participantPeerId, username)}
               />
             </Show>
             <Show when={!isBanned}>
@@ -517,7 +522,7 @@ const adminLogsMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>}
           >
             <I18nTsx
               key={username ? 'AdminLog.AdminPermissionsChangedUsername' : 'AdminLog.AdminPermissionsChanged'}
-              args={[linkColor(makePeerTitle(participantPeerId)), username ? linkColor(`@${username}`) : '']}
+              args={makeParticipantArgs(makePeerTitle, participantPeerId, username)}
             />
             <Space amount='0.5rem' />
             <For each={added}>

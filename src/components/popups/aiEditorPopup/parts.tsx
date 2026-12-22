@@ -281,7 +281,7 @@ export const Result = (props: {
                   class={previewStyles.richTextScrollable}
                   withBorders='manual'
                 >
-                  <div class={classNames(previewStyles.richTextScrollableContent, previewStyles.nonInteractive)}>
+                  <div class={classNames(previewStyles.richTextScrollableContent, previewStyles.nonInteractive)} dir='auto'>
                     {wrapRichText(text.text, {entities: processEntities(text.entities), middleware: createMiddleware().get()})}
                   </div>
                 </Scrollable>

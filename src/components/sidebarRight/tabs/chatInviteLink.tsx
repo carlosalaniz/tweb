@@ -4,6 +4,7 @@ import {formatFullSentTime} from '@helpers/date';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import {DialogElement} from '@components/dialogElement';
 import {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
@@ -91,7 +92,7 @@ const ChatInviteLinkTab: Component = () => {
       const stars = chatInvite.subscription_pricing.amount;
       const usage = chatInvite.usage ?? 0;
       const title = i18n('InviteLink.Observe.Fee.Title', [StarsAmount({stars}) as HTMLElement, usage]);
-      const subtitle = i18n('InviteLink.Observe.Fee.Subtitle', ['$' + (usage * +stars * 0.02).toFixed(2)]);
+      const subtitle = i18n('InviteLink.Observe.Fee.Subtitle', [wrapLeftToRight('$' + (usage * +stars * 0.02).toFixed(2))]);
       tab.scrollable.append(wrapSolidComponent(() => (
         <Section name="InviteLink.Observe.Fee">
           <UsernameRow

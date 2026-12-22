@@ -563,7 +563,7 @@ export const PollMessageContent =
           </div>
         </Show>
         <Show when={descriptionText()}>
-          <div ref={setDescriptionElement} class={styles.description}>
+          <div ref={setDescriptionElement} class={styles.description} dir="auto">
             <TranslatableMessageTsx
               peerId={props.peerId}
               textWithEntities={{_: 'textWithEntities', text: descriptionText(), entities: unwrap(descriptionEntities()) ?? []}}
@@ -573,7 +573,7 @@ export const PollMessageContent =
         </Show>
         <div class={styles.header}>
           <div class={styles.headerTitleContainer}>
-            <div class={styles.headerTitle} id={questionId}>
+            <div class={styles.headerTitle} id={questionId} dir="auto">
               <TranslatableMessageTsx
                 peerId={props.peerId}
                 textWithEntities={unwrap(question())}

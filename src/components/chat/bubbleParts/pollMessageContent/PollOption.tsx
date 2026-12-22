@@ -177,7 +177,7 @@ export const PollOption = (props: {
       </div>
       <div class={styles.pollOptionSpacerFirst}></div>
       <div class={styles.labelRow}>
-        <div class={styles.labelText} id={labelId}>
+        <div class={styles.labelText} id={labelId} dir="auto">
           <TranslatableMessageTsx
             peerId={contextProps.peerId}
             textWithEntities={{_: 'textWithEntities', text: props.text.text, entities: unwrap(props.text.entities)}}

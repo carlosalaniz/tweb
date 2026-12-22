@@ -22,7 +22,7 @@ function measurePopup(): {width: number, boxes: Box[]} {
 
   const walk = (element: Element, path: string) => {
     const style = getComputedStyle(element);
-    if(style.display === 'none' || style.visibility === 'hidden' || style.position === 'fixed' || style.opacity === '0') return;
+    if(style.display === 'none' || style.visibility === 'hidden' || style.position === 'fixed' || style.opacity === '0' || element.classList.contains('sr-only')) return;
     if(style.animationName !== 'none' && style.animationPlayState === 'running') return;
 
     if(style.direction !== (rtl ? 'rtl' : 'ltr')) return;

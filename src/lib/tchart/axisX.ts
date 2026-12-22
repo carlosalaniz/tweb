@@ -231,7 +231,7 @@ export default class TAxisX {
     if(opts.data.datesRange[x1End] === opts.data.datesRange[x2End]) {
       datesStr = opts.data.datesRange[x1End];
     } else {
-      datesStr = opts.data.datesRange[x1End] + ' — ' + opts.data.datesRange[x2End];
+      datesStr = `\u2068${opts.data.datesRange[x1End]}\u2069 — \u2068${opts.data.datesRange[x2End]}\u2069`;
     }
 
     let fontSize = opts.settings.DATES_FONT_SIZE;

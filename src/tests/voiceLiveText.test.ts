@@ -189,7 +189,7 @@ describe('the text of a voice message while it is recorded', () => {
   const isShown = (element: HTMLElement | null | undefined) => !!element && !element.closest('[hidden]');
   const lastControl = () => vi.mocked(createEnhanceControl).mock.results.slice(-1)[0].value as ReturnType<typeof createEnhanceControl> & {target: EnhanceTarget};
   const enhanceTarget = () => lastControl().target;
-  const textElement = () => [...card()!.querySelectorAll<HTMLElement>('[dir="auto"]')].find((element) => !element.closest('[aria-label^="Change Language"]'))!;
+  const textElement = () => card()!.querySelector<HTMLElement>('[id^="live-text-"]')!;
   const cardText = () => card() && textElement().textContent;
   const status = () => {
     const element = textElement().nextElementSibling as HTMLElement;

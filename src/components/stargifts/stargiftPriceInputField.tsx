@@ -63,26 +63,14 @@ export function StarGiftPriceInputField(props: {
   let inputRef!: StarGiftPriceInputFieldClass
 
   createEffect(on(() => [props.ton, props.value], ([ton, valueStr]) => {
-    if(ton) {
-      const rate = appConfig.ton_usd_rate;
-      if(!rate) {
-        inputRef.setApproxText('');
-        return;
-      }
-      const float = Number(valueStr);
-      const usd = rate * float;
-      inputRef.setApproxText(`≈${paymentsWrapCurrencyAmount(usd * 100, 'USD')}`);
-      return;
-    }
-
-    const rate = appConfig.stars_usd_sell_rate_x1000;
+    const rate = ton ? appConfig.ton_usd_rate : appConfig.stars_usd_sell_rate_x1000;
     if(!rate) {
       inputRef.setApproxText('');
       return;
     }
-    const value = +valueStr;
-    const usd = rate / 1000 * value / 100;
-    inputRef.setApproxText(`≈${paymentsWrapCurrencyAmount(usd * 100, 'USD')}`);
+    const value = Number(valueStr);
+    const usd = ton ? rate * value : rate / 1000 * value / 100;
+    inputRef.setApproxText(`≈${paymentsWrapCurrencyAmount(usd * 100, 'USD', false, false, true)}`);
   }));
 
   createEffect(on(() => props.ton, (ton, prev) => {

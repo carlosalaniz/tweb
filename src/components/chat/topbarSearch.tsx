@@ -659,7 +659,7 @@ export default function TopbarSearch(props: {
                 <StackedAvatarsTsx peerIds={found().peerIds} avatarSize={STORIES_AVATAR_SIZE} />
               </RowTsx.Media>
               <RowTsx.Title>{i18n('HashtagStoriesFound', [found().count])}</RowTsx.Title>
-              <RowTsx.Subtitle>{i18n('HashtagStoriesFoundSubtitle', [found().hashtag])}</RowTsx.Subtitle>
+              <RowTsx.Subtitle>{i18n('HashtagStoriesFoundSubtitle', [<bdi>{found().hashtag}</bdi> as HTMLElement])}</RowTsx.Subtitle>
             </RowTsx>
           )}</Show>
           {!isEmpty() && loader().rendered}
@@ -668,7 +668,7 @@ export default function TopbarSearch(props: {
           <div class="topbar-search-left-results-empty">
             {_isHashtag && (count() === undefined ?
               i18n('Search.HelpHashtag') :
-              i18n('Search.EmptyHashtag', [wrapEmojiText(stringMiddleOverflow(query, 18))]))}
+              i18n('Search.EmptyHashtag', [<bdi>{wrapEmojiText(stringMiddleOverflow(query, 18))}</bdi> as HTMLElement]))}
             {!_isHashtag && (fromPeerId ?
               i18n('Search.EmptyFrom', [(() => {
                 const peerTitle = new PeerTitle({peerId: fromPeerId});
