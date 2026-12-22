@@ -325,10 +325,17 @@ $color-inactive: rgba(255, 255, 255, .5);
         height: 21px;
 
         &.hasRepost {
-          display: flex;
+          display: grid;
+          grid-template-columns: minmax(0, max-content) minmax(0, max-content);
           align-items: center;
           white-space: pre;
         }
+      }
+
+      &Time.hasRepost &Secondary {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       &Left,
@@ -370,11 +377,16 @@ $color-inactive: rgba(255, 255, 255, .5);
         font-size: var(--font-size-14);
         font-weight: var(--font-weight-bold);
         max-width: 100%;
+        min-width: 0;
         overflow: hidden;
-        flex: 0 0 auto;
 
         &Title {
           @include text-overflow(true);
+        }
+
+        :global(.avatar),
+        :global(.tgico) {
+          flex-shrink: 0;
         }
       }
     }

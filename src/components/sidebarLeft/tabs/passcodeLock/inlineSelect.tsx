@@ -2,6 +2,7 @@ import {Component, createEffect, createMemo, createSelector, createSignal, For, 
 import {Portal} from 'solid-js/web';
 import {Transition} from 'solid-transition-group';
 import {animateValue, simpleEasing} from '@helpers/animateValue';
+import clamp from '@helpers/number/clamp';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
 import {keepMe} from '@helpers/keepMe';
@@ -62,7 +63,14 @@ const InlineSelect: Component<{
     const optionBottom = optionTop + selectedOptionRect.height;
     const distToOptionCenter = optionTop + selectedOptionRect.height / 2;
 
-    const x = valueRect.left + valueRect.width / 2;
+    const innerRect = (selectEl.firstElementChild as HTMLElement)?.getBoundingClientRect();
+    const halfWidth = (innerRect?.width ?? selectRect.width) / 2;
+    const margin = 8;
+    const minX = halfWidth + margin;
+    const maxX = window.innerWidth - halfWidth - margin;
+    const x = minX > maxX ?
+      window.innerWidth / 2 :
+      clamp(valueRect.left + valueRect.width / 2, minX, maxX);
     let y = valueRect.top + valueRect.height / 2 - distToOptionCenter;
 
     const isOverflowing = y + selectRect.height > window.innerHeight || y < 0;

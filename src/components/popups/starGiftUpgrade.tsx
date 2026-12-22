@@ -1,4 +1,5 @@
-import {createEffect, createMemo, createSignal, onCleanup} from 'solid-js';
+import {createEffect, createMemo, createSignal, onCleanup, Show} from 'solid-js';
+import classNames from '@helpers/string/classNames';
 import PopupElement from '@components/popups/indexTsx';
 import {MyStarGift} from '@appManagers/appGiftsManager';
 import {StarGiftAttribute} from '@layer';
@@ -141,6 +142,7 @@ export default async function createStarGiftUpgradePopup(props: {
   })
 
   const hasFuturePrices = () => currentPriceIdx() < nextPrices().length - 1
+  const isTwoLine = () => !freeUpgrade && hasFuturePrices()
 
   const currentPrice = () => nextPrices()[currentPriceIdx()]
   const currentPriceRemains = () => {
@@ -262,7 +264,10 @@ export default async function createStarGiftUpgradePopup(props: {
               callback={() => setShow(false)}
             />
           ) : (
-            <PopupElement.FooterButton callback={handleUpgrade}>
+            <PopupElement.FooterButton
+              class={classNames(isTwoLine() && 'popup-footer-button-twoline popup-star-gift-upgrade-button-twoline')}
+              callback={handleUpgrade}
+            >
               <I18nTsx
                 key={freeUpgrade ? 'StarGiftUpgradeFree' : props.descriptionForPeerId ? 'StarGiftUpgradePrepaid' : 'StarGiftUpgrade'}
                 args={freeUpgrade ? [] : [
@@ -272,13 +277,13 @@ export default async function createStarGiftUpgradePopup(props: {
                   </span>
                 ]}
               />
-              {!freeUpgrade && hasFuturePrices() && (
+              <Show when={isTwoLine()}>
                 <I18nTsx
                   class="popup-star-gift-upgrade-price-decrease"
                   key="StarGiftPriceDecrease"
                   args={[wrapLeftDuration(currentPriceRemains())]}
                 />
-              )}
+              </Show>
             </PopupElement.FooterButton>
           )}
           {hasFuturePrices() && !canPrepay && (

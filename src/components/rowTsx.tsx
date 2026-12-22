@@ -281,9 +281,17 @@ const Row = (props: {children: JSX.Element} & Partial<{
 Row.RowPart = (props: {
   class: string,
   part?: JSX.Element,
-  elementRef?: Ref<HTMLDivElement>
+  elementRef?: Ref<HTMLDivElement>,
+  detectLabel?: boolean
 }) => {
   const resolved = children(() => props.part);
+  // only a lang-pack label may wrap beside a right part: a name, a link or a number keeps one line
+  const isLabel = () => {
+    if(!props.detectLabel) return false;
+    // a condition that renders nothing (`{count && <Counter />}`) leaves false or null in the children
+    const nodes = resolved.toArray().filter((node) => node != null && typeof node !== 'boolean');
+    return !!nodes.length && nodes.every((node) => node instanceof Element && node.classList.contains('i18n'));
+  };
   return (
     <Show when={!!props.elementRef || !!resolved()}>
       <div
@@ -296,6 +304,7 @@ Row.RowPart = (props: {
           'row-' + props.class,
           useContext(RowContext)?.noWrap && 'no-wrap'
         )}
+        classList={{'is-label': isLabel()}}
         dir="auto"
       >
         {resolved()}
@@ -323,6 +332,7 @@ Row.Row = (props: {
       elementRef={props.leftRef}
       class={classNames(props.class, props.additionalClass)}
       part={props.left}
+      detectLabel={props.class === 'title'}
     />
   );
   const resolved = children(() => props.right);

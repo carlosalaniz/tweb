@@ -1333,7 +1333,7 @@ export default function showStarGiftInfoPopup(options: {
             confirm
             class={classNames(
               isResale() && 'popup-star-gift-info-resale-button',
-              hasResaleSubtitle() && 'popup-star-gift-info-resale-button-twoline'
+              hasResaleSubtitle() && 'popup-footer-button-twoline popup-star-gift-info-resale-button-twoline'
             )}
             callback={handleConfirm}
           >

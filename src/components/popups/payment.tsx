@@ -774,7 +774,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
           </Show>
           <Show when={!isReceipt && (isRecurring || hasTerms)}>
             <hr />
-            <Row class={`${className}-row`} noWrap>
+            <Row class={`${className}-row`}>
               <Row.CheckboxField>
                 <CheckboxFieldTsx signal={acceptTermsSignal} />
               </Row.CheckboxField>

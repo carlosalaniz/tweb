@@ -1,7 +1,7 @@
 import ButtonIcon from '@components/buttonIcon';
 import {horizontalMenu} from '@components/horizontalMenu';
 import ripple from '@components/ripple';
-import Scrollable from '@components/scrollable2';
+import Scrollable, {ScrollableContextValue} from '@components/scrollable2';
 import ListenerSetter from '@helpers/listenerSetter';
 import attachTabList from '@helpers/dom/tabList';
 import Modes from '@config/modes';
@@ -145,10 +145,11 @@ Tabs.MenuScrollable = (props: {
   ref?: Ref<HTMLDivElement>,
   scrollableProps?: Partial<Parameters<typeof Scrollable>[0]>,
   class?: string,
+  betweenSections?: boolean,
   children: JSX.Element
 }) => {
   return (
-    <Tabs.MenuShell ref={props.ref} class={props.class}>
+    <Tabs.MenuShell ref={props.ref} class={props.class} betweenSections={props.betweenSections}>
       <Scrollable axis="x" {...(props.scrollableProps || {})}>
         {props.children}
       </Scrollable>
@@ -259,8 +260,15 @@ Tabs.Simple = (props: {
     </Tabs.Content>
   );
 
+  let scrollable: ScrollableContextValue | undefined;
   const children = wrapContent ? [
-    <Tabs.MenuShell betweenSections class={`${className}-tabs-shell`}>{menuElement}</Tabs.MenuShell>,
+    <Tabs.MenuScrollable
+      betweenSections
+      class={`${className}-tabs-shell is-filled`}
+      scrollableProps={{contextRef: (value) => scrollable = value}}
+    >
+      {menuElement}
+    </Tabs.MenuScrollable>,
     wrapContent(contentElement)
   ] : [menuElement, contentElement];
 
@@ -283,7 +291,7 @@ Tabs.Simple = (props: {
     },
     undefined,
     undefined,
-    undefined,
+    scrollable,
     listenerSetter
   );
   selectTab(props.tab());

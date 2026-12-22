@@ -8,6 +8,7 @@ import Scrollable from '@components/scrollable';
 import ScrollableLoader from '@helpers/scrollableLoader';
 import {DialogDom, DialogElement} from '@components/dialogElement';
 import replaceContent from '@helpers/dom/replaceContent';
+import htmlToSpan from '@helpers/dom/htmlToSpan';
 import wrapSticker from '@components/wrappers/sticker';
 import ReactionElement, {ReactionLayoutType} from '@components/chat/reaction';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
@@ -80,12 +81,22 @@ export async function processDialogElementForReaction({
   }
 
   if(date && isMine) {
-    const c = document.createElement('span');
-    dom.lastMessageSpan.style.cssText = `display: flex !important; align-items: center;`;
+    dom.lastMessageSpan.classList.add('reacted-list-subtitle');
     const span = Icon(icon || (reaction ? 'reactions' : 'checks'), 'reacted-list-checks');
+    const dateSpan = htmlToSpan(formatFullSentTime(date, false));
+    dateSpan.className = 'reacted-list-date';
+    dateSpan.dir = 'auto';
     const fragment = document.createDocumentFragment();
-    c.append(formatFullSentTime(date, false), ...(after || []));
-    fragment.append(span, c);
+    fragment.append(span, dateSpan);
+    if(after?.length) {
+      for(const part of after) {
+        const afterSpan = document.createElement('span');
+        afterSpan.className = 'reacted-list-after';
+        if(typeof part !== 'string') afterSpan.dir = 'auto';
+        afterSpan.append(part);
+        fragment.append(afterSpan);
+      }
+    }
     replaceContent(dom.lastMessageSpan, fragment);
   } else if(peerId.isUser()) {
     const user = await managers.appUsersManager.getUser(peerId.toUserId());

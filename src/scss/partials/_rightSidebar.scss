@@ -278,6 +278,17 @@
   .profile-subtitle {
     margin-bottom: 1rem;
   }
+
+  .btn-primary.btn-transparent {
+    height: auto;
+    min-height: $button-height;
+    padding-block: .625rem;
+    text-align: start;
+
+    .button-icon {
+      flex-shrink: 0;
+    }
+  }
 }
 
 .group-type-container {

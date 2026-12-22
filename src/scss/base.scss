@@ -1878,8 +1878,24 @@ hr {
   }
 
   &-checks {
+    flex: 0 0 auto;
     margin-inline-end: .25rem;
     font-size: 1.125rem;
+  }
+
+  &-subtitle {
+    display: flex !important;
+    align-items: center;
+  }
+
+  &-date {
+    min-width: 0;
+    @include text-overflow();
+  }
+
+  &-after {
+    flex: 0 0 auto;
+    white-space: pre;
   }
 }
 
@@ -2068,6 +2084,11 @@ hr {
     border-radius: 1px;
     opacity: .2;
   }
+}
+
+// the schedule stands at a fixed offset under the header, which keeps its title to one line
+.business-hours-container .row-row > .row-title.is-label {
+  white-space: nowrap;
 }
 
 .business-hours {

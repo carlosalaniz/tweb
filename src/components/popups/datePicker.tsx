@@ -661,7 +661,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions | DateP
         <PopupElement.Header>
           <PopupElement.CloseButton />
           <PopupElement.Title>
-            <div class="date-picker-month-title">{monthTitleEl()}</div>
+            {monthTitleEl()}
           </PopupElement.Title>
           <div class="date-picker-controls">
             <Show when={opts.headerActions}>

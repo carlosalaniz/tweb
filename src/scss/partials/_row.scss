@@ -54,14 +54,14 @@ $row-border-radius: $border-radius-medium;
   &-grid {
     display: grid;
     justify-content: initial;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
     grid-template-areas: "left title right" "left subtitle right";
     align-items: center;
     padding-inline-start: 1rem !important;
 
     &.row-with-padding {
-      grid-template-columns: 3.5rem 1fr auto;
+      grid-template-columns: 3.5rem minmax(0, 1fr) auto;
     }
 
     &.no-subtitle {
@@ -79,36 +79,34 @@ $row-border-radius: $border-radius-medium;
       grid-template-rows: auto auto auto;
     }
 
-    .row-title {
-      grid-area: title;
-      align-self: flex-end;
-    }
-
+    .row-title,
     .row-title-row {
       grid-area: title;
       align-self: flex-end;
       min-width: 0;
     }
 
-    .row-subtitle {
-      grid-area: subtitle;
-      align-self: flex-start;
-    }
-
+    .row-subtitle,
     .row-subtitle-row {
       grid-area: subtitle;
-      align-self: flex-start;
-      min-width: 0;
     }
 
     .row-midtitle,
     .row-midtitle-row {
       grid-area: midtitle;
-      align-self: flex-start;
     }
 
+    .row-subtitle,
+    .row-subtitle-row,
+    .row-midtitle,
     .row-midtitle-row {
+      align-self: flex-start;
       min-width: 0;
+      overflow-wrap: anywhere;
+
+      &.no-wrap {
+        @include text-overflow(true);
+      }
     }
 
     > .row-checkbox-field {
@@ -147,6 +145,14 @@ $row-border-radius: $border-radius-medium;
         overflow: hidden;
         text-overflow: ellipsis;
       }
+    }
+
+    // an interface label wraps beside its toggle or value as it does alone (`is-label`: rowTsx); a row that wants one
+    // line says so (`noWrap`). Between words only: squeezed by a wide value (a shortcut's keys) it would break into a
+    // letter a line, where a word that does not fit ends in an ellipsis
+    > .row-title.is-label {
+      white-space: normal;
+      word-break: normal;
     }
   }
 

@@ -321,7 +321,13 @@ export async function renderStarsTransaction(transaction: StarsTransaction, midd
       >
         <Row.Title><b>{_title}</b></Row.Title>
         <Row.Midtitle>{midtitle}</Row.Midtitle>
-        <Row.Subtitle>{subtitleStatus ? [subtitle, ' — ', subtitleStatus] : subtitle}</Row.Subtitle>
+        <Row.Subtitle class={subtitleStatus && 'transaction-row-subtitle-with-status'}>
+          {subtitleStatus ? [
+            <span class="transaction-row-date" dir="auto">{subtitle}</span>,
+            <span class="transaction-row-status">{' — '}</span>,
+            <span class="transaction-row-status" dir="auto">{subtitleStatus}</span>
+          ] : subtitle}
+        </Row.Subtitle>
         <Row.RightContent><StarsChange stars={amount} ton={transaction.amount._ === 'starsTonAmount'} /></Row.RightContent>
         <Row.Media size="abitbigger">{media}</Row.Media>
       </Row>
@@ -840,7 +846,8 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     if(options.historyPeerId) {
         const title = await wrapPeerTitle({peerId: options.historyPeerId});
       if(!middleware()) return;
-      content = (
+      // made inside the popup's root, which disposes of what it holds: the list's scroller among them
+      content = () => untrack(() => (
         <>
           <MediaHeader class="popup-stars-intro">
             <MediaHeader.Title class="popup-stars-history-title">{title}</MediaHeader.Title>
@@ -848,7 +855,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
           </MediaHeader>
           <StarsTransactionsList peerId={options.historyPeerId} ton={options.ton} middleware={middleware} setLoadMore={setLoadMore} />
         </>
-      );
+      ));
       openPopup();
       setShow(true);
       return;

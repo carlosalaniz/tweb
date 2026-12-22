@@ -52,10 +52,21 @@
 
 .transaction-row {
   .row-midtitle,
-  .row-subtitle {
+  .row-subtitle,
+  .transaction-row-date {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  // the date gives way to the status (refunded, failed, pending): the status is what the line is read for
+  .row-subtitle.transaction-row-subtitle-with-status {
+    display: flex;
+  }
+
+  .transaction-row-status {
+    flex: 0 0 auto;
+    white-space: pre;
   }
 
   @include respond-to(handhelds) {

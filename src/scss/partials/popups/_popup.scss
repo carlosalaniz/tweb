@@ -38,6 +38,10 @@
   color: var(--primary-text-color);
   font-size: 1rem;
 
+  @include respond-to(handhelds) {
+    padding: 1rem;
+  }
+
   &.no-overlay {
     padding: 0;
     background-color: transparent;
@@ -246,13 +250,25 @@
       height: var(--popup-footer-height);
     }
 
+    // a label too long for one line takes a second one instead of losing it: the button grows, a line stays centred in it.
+    // A line is 1.5rem for the 24px stickers some labels hold, which would make a shorter one grow
     &-button.btn-primary {
+      $line-height: 1.5rem;
+      --popup-footer-button-padding-block: calc((var(--popup-footer-button-height) - #{$line-height}) / 2);
       display: block;
-      padding: 0 1.0625rem;
-      height: var(--popup-footer-button-height);
-      line-height: var(--popup-footer-button-height);
+      padding: var(--popup-footer-button-padding-block) 1.0625rem;
+      height: auto;
+      min-height: var(--popup-footer-button-height);
+      line-height: $line-height;
       border-radius: calc(var(--popup-footer-button-height) / 2);
       text-transform: uppercase;
+    }
+
+    // a floating footer covers one button's height of the scroll's end (`--popup-footer-height`): its button keeps one line
+    &-floating #{&}-button.btn-primary {
+      padding-block: 0;
+      height: var(--popup-footer-button-height);
+      line-height: var(--popup-footer-button-height);
     }
 
     &-caption {
@@ -266,6 +282,13 @@
     &-button {
       & + & {
         margin-top: .625rem;
+      }
+
+      &-twoline.btn-primary {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
       }
     }
 
@@ -345,19 +368,31 @@
     }
   }
 
+  // buttons that do not fit side by side go one under another rather than cutting each other's labels
   &-buttons {
 		display: flex;
     flex-direction: row-reverse;
+    flex-wrap: wrap;
     justify-content: flex-start;
     align-items: center;
-    height: 3rem;
+    gap: 0 .625rem;
+    min-height: 3rem;
     padding: 0 .5rem;
     flex: 0 0 auto;
 
+    > .popup-button {
+      flex-shrink: 0;
+    }
+
+    // the gap instead: a margin would push a button that wrapped off the edge
+    > .popup-button + .popup-button {
+      margin-inline-end: 0;
+    }
+
     &.is-vertical-layout {
       flex-direction: column;
-      height: auto;
       align-items: stretch;
+      gap: 0;
 
       .popup-button {
         margin: 0 !important;
