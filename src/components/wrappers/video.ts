@@ -43,7 +43,7 @@ import LazyLoadQueue from '@components/lazyLoadQueue';
 import ProgressivePreloader from '@components/preloader';
 import wrapPhoto from '@components/wrappers/photo';
 import attachInlineVideo, {clearPreviewButton, createInlineVideo} from '@components/wrappers/inlineVideo';
-import {INLINE_VIDEO_ENABLED} from '@config/inlineVideo';
+import {isInlineVideoEnabled} from '@config/inlineVideo';
 import Modes from '@config/modes';
 import {ChatAutoDownloadSettings} from '@hooks/useAutoDownloadSettings';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -122,7 +122,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   let spanTime: HTMLElement | undefined, spanPlay: HTMLElement | undefined;
   let detachPlay: (() => void) | undefined;
 
-  const inline = inlinePlayer && INLINE_VIDEO_ENABLED && doc.type === 'video' && !noInfo && !onlyPreview && !noPlayButton ?
+  const inline = inlinePlayer && isInlineVideoEnabled(inlinePlayer.news) && doc.type === 'video' && !noInfo && !onlyPreview && !noPlayButton ?
     inlinePlayer.host || container : undefined;
   const manualInline = !!(inline && (!canAutoplay || noAutoDownload));
   const showMutedIcon = () => spanTime?.append(Icon('nosound_filled', 'video-time-icon'));

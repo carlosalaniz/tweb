@@ -87,14 +87,14 @@ describe('experimental flags', () => {
   });
 
   test('a worker gets the kept flags in its URL, but not the ones only the page reads', async() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(['debug', 'logs', 'rtl', 'noObjectUrlRevoke', 'toggleInlineVideo']));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(['debug', 'logs', 'rtl', 'noObjectUrlRevoke', 'inlineVideo']));
     const {workerProxy} = await loadFresh();
     const url = workerProxy.makeWorkerURL('https://web.telegram.org/k/worker.js');
     expect(url.searchParams.get('debug')).toBe('1');
     expect(url.searchParams.get('noObjectUrlRevoke')).toBe('1');
     expect(url.searchParams.has('logs')).toBe(false);
     expect(url.searchParams.has('rtl')).toBe(false);
-    expect(url.searchParams.has('toggleInlineVideo')).toBe(false);
+    expect(url.searchParams.has('inlineVideo')).toBe(false);
   });
 
   test('nor the page\'s own URL flags that only the page reads, while its own ?logs=1 goes on', async() => {
@@ -109,5 +109,25 @@ describe('experimental flags', () => {
     } finally {
       history.replaceState(null, '', initial);
     }
+  });
+
+  test('inline video defaults to expanded News on desktop and stays opt-in for chats', async() => {
+    const check = async(mobile: boolean, optedIn: boolean) => {
+      if(optedIn) localStorage.setItem(STORAGE_KEY, JSON.stringify(['inlineVideo']));
+      else localStorage.removeItem(STORAGE_KEY);
+      vi.resetModules();
+      vi.doMock('@environment/userAgent', () => ({IS_MOBILE: mobile}));
+      try {
+        const {isInlineVideoEnabled} = await import('@config/inlineVideo');
+        return {chat: isInlineVideoEnabled(false), news: isInlineVideoEnabled(true)};
+      } finally {
+        vi.doUnmock('@environment/userAgent');
+      }
+    };
+
+    expect(await check(false, false)).toEqual({chat: false, news: true});
+    expect(await check(false, true)).toEqual({chat: true, news: true});
+    expect(await check(true, false)).toEqual({chat: false, news: false});
+    expect(await check(true, true)).toEqual({chat: true, news: true});
   });
 });

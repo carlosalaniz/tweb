@@ -244,7 +244,7 @@ test.describe('the media viewer', () => {
   });
 
   test('plays and seeks inside a bubble, but opens the viewer from the picture', async({page, browserName}) => {
-    const message = await findVideo(page, {a11y: true, single: true, withSound: true});
+    const message = await findVideo(page, {a11y: true, single: true, withSound: true, inlineVideo: true});
     await openMessage(page, message);
     const selector = `#column-center .bubble[data-mid="${message.mid}"] .media-video-mini`;
     const host = page.locator(selector);
@@ -323,7 +323,7 @@ test.describe('the media viewer', () => {
       await page.touchscreen.tap(point.x, point.y);
       await expect(page.locator(VIEWER)).toBeVisible();
 
-      await page.goto('/?noSharedWorker=1&toggleInlineVideo=1');
+      await page.goto('/?noSharedWorker=1&inlineVideo=1');
       await page.waitForSelector('.chatlist-chat');
       await openMessage(page, message);
       const host = bubble.locator('.media-video-mini');
@@ -345,8 +345,8 @@ test.describe('the media viewer', () => {
     });
   });
 
-  async function renderRichVideos(page: Page, {spoiler = false, a11y = true} = {}) {
-    const source = await findVideo(page, {a11y});
+  async function renderRichVideos(page: Page, {spoiler = false, a11y = true, inlineVideo = false} = {}) {
+    const source = await findVideo(page, {a11y, inlineVideo});
     test.skip(!await hasSourceModules(page), 'the rich bubble fixture needs a dev preview with source modules');
     await page.evaluate(async({peerId, mid, spoiler}) => {
       const load = window.__e2eLoadModule!;
@@ -387,7 +387,7 @@ test.describe('the media viewer', () => {
   }
 
   test('a rich video opens from the picture in chat and pauses there in expanded News', async({page}) => {
-    await renderRichVideos(page);
+    await renderRichVideos(page, {inlineVideo: true});
     for(const kind of ['news', 'chat']) {
       const selector = `#${kind}-sample .media-video-mini`;
       const host = page.locator(selector);
@@ -441,7 +441,7 @@ test.describe('the media viewer', () => {
   });
 
   test('a spoiler edit interrupts a seek and preserves a manual pause', async({page}) => {
-    await renderRichVideos(page, {a11y: false});
+    await renderRichVideos(page, {a11y: false, inlineVideo: true});
     const bubble = page.locator('#chat-sample');
     const video = bubble.locator('video.media-video');
     await bubble.scrollIntoViewIfNeeded();
@@ -548,7 +548,7 @@ test.describe('the media viewer', () => {
   });
 
   async function findSubtitleVideo(page: Page, single = false) {
-    const message = await findVideo(page, {a11y: true, download: !single, withSound: true, single});
+    const message = await findVideo(page, {a11y: true, download: !single, withSound: true, single, inlineVideo: single});
     test.skip(!await hasSourceModules(page), 'subtitle availability check needs a dev preview with source modules');
     const available = await page.evaluate(async() => {
       const load = window.__e2eLoadModule!;
@@ -936,8 +936,8 @@ async function startInlineVideo(host: Locator) {
   return true;
 }
 
-async function findVideo(page: Page, {a11y = false, single = false, download = false, withSound = false} = {}) {
-  await page.goto('/?noSharedWorker=1' + (a11y ? '&a11y=1' : ''));
+async function findVideo(page: Page, {a11y = false, single = false, download = false, withSound = false, inlineVideo = false} = {}) {
+  await page.goto('/?noSharedWorker=1' + (a11y ? '&a11y=1' : '') + (inlineVideo ? '&inlineVideo=1' : ''));
   await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
   const message = await page.evaluate(async({single, download, withSound}) => {
     const managers = (window as any).appImManager.managers;

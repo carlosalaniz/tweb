@@ -17,7 +17,7 @@ export const KEPT_FLAGS = [
   'logs',
   'a11y',
   'rtl',
-  'toggleInlineVideo',
+  'inlineVideo',
   'noSharedWorker',
   'noServiceWorker',
   'noWorker',
