@@ -179,6 +179,7 @@ export interface MTAppConfig {
   stars_stargift_resale_commission_permille?: number;
   channel_autotranslation_level_min?:         number;
   group_emoji_stickers_level_min?:            number;
+  channel_restrict_sponsored_level_min?:      number;
   translations_auto_enabled?:                 'enabled' | 'disabled';
   translations_manual_enabled?:               'enabled' | 'disabled';
   freeze_since_date?:                         number;

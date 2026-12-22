@@ -1,8 +1,11 @@
 import showFeatureDetailsPopup from '@components/popups/featureDetails';
 import createFeatureDetailsIconSticker from '@components/featureDetailsIconSticker';
 import {i18n} from '@lib/langPack';
+import {useAppConfig} from '@stores/appState';
 
 export default function showAboutAdPopup() {
+  // the default is Android's, for a config without the key
+  const restrictSponsoredLevel = useAppConfig().channel_restrict_sponsored_level_min ?? 30;
   showFeatureDetailsPopup({
     sticker: {
       element: createFeatureDetailsIconSticker('ads')
@@ -21,7 +24,7 @@ export default function showAboutAdPopup() {
     }, {
       icon: 'nochannel',
       title: i18n('RevenueSharingAdsInfo3Title'),
-      subtitle: i18n('RevenueSharingAdsInfo3Subtitle')
+      subtitle: i18n('RevenueSharingAdsInfo3Subtitle', [restrictSponsoredLevel])
     }],
     caption: {
       title: i18n('RevenueSharingAdsInfo4Title'),

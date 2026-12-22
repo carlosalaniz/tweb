@@ -1451,6 +1451,8 @@
 "CantBoostChat" = "Sorry, you can't boost this group or channel.";
 "UserBoostedGroup_one" = "**%s** boosted the group %s times";
 "UserBoostedGroup_other" = "**%s** boosted the group %s times";
+"UserBoostedGroupTimes_one" = "**%2$s** boosted the group %1$d time";
+"UserBoostedGroupTimes_other" = "**%2$s** boosted the group %1$d times";
 "EventLogRankRemove" = "%1$s removed %2$s’s «%3$s» tag";
 "EventLogRankEdit" = "%1$s changed %2$s’s tag from «%3$s» to «%4$s»";
 "EventLogRankAdd" = "%1$s set %2$s’s tag to «%3$s»";
@@ -5765,6 +5767,10 @@
 "StarsRating.PendingDescription_other" = "The rating updates in **%s** after purchases. **%s points** are pending.";
 "StarsRating.FutureDescription_one" = "This will be your rating in **%s**, after **%s point** is added.";
 "StarsRating.FutureDescription_other" = "This will be your rating in **%s**, after **%s points** are added.";
+"StarsRating.PendingPointsDescription_one" = "The rating updates in **%2$s** after purchases. **%1$s point** is pending.";
+"StarsRating.PendingPointsDescription_other" = "The rating updates in **%2$s** after purchases. **%1$s points** are pending.";
+"StarsRating.FuturePointsDescription_one" = "This will be your rating in **%2$s**, after **%1$s point** is added.";
+"StarsRating.FuturePointsDescription_other" = "This will be your rating in **%2$s**, after **%1$s points** are added.";
 "StarsRating.Preview" = "Preview";
 "StarsRating.Back" = "Back";
 "StarsRating.Understood" = "UNDERSTOOD";

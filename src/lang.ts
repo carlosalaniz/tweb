@@ -1626,6 +1626,10 @@ const lang = {
     'one_value': '**%s** boosted the group %s times',
     'other_value': '**%s** boosted the group %s times'
   },
+  'UserBoostedGroupTimes': {
+    'one_value': '**%2$s** boosted the group %1$d time',
+    'other_value': '**%2$s** boosted the group %1$d times'
+  },
   'EventLogRankRemove': '%1$s removed %2$s’s «%3$s» tag',
   'EventLogRankEdit': '%1$s changed %2$s’s tag from «%3$s» to «%4$s»',
   'EventLogRankAdd': '%1$s set %2$s’s tag to «%3$s»',
@@ -6487,6 +6491,14 @@ const lang = {
   'StarsRating.FutureDescription': {
     'one_value': 'This will be your rating in **%s**, after **%s point** is added.',
     'other_value': 'This will be your rating in **%s**, after **%s points** are added.'
+  },
+  'StarsRating.PendingPointsDescription': {
+    'one_value': 'The rating updates in **%2$s** after purchases. **%1$s point** is pending.',
+    'other_value': 'The rating updates in **%2$s** after purchases. **%1$s points** are pending.'
+  },
+  'StarsRating.FuturePointsDescription': {
+    'one_value': 'This will be your rating in **%2$s**, after **%1$s point** is added.',
+    'other_value': 'This will be your rating in **%2$s**, after **%1$s points** are added.'
   },
   'StarsRating.Preview': 'Preview',
   'StarsRating.Back': 'Back',

@@ -14060,7 +14060,7 @@ export default class ChatBubbles {
         elements.push(new BotforumNewTopic);
       } else if(isBot && message._ === 'message') {
         if(isMessageForVerificationBot(message)) {
-          elements.push(I18n.format('VerificationCodesBotDescription', true));
+          elements.push(i18n('VerificationCodesBotDescription'));
           elementsMethod = 'replaceChildren';
 
           bubble.classList.add('placeholder-when-no-messages');

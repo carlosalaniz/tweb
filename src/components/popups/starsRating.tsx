@@ -112,10 +112,10 @@ export default function showStarsRatingPopup(props: {
                 <Show when={!isFuture()}>
                   <div>
                     <I18nTsx
-                      key="StarsRating.PendingDescription"
+                      key="StarsRating.PendingPointsDescription"
                       args={[
-                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1)),
-                        pendingStars.toString()
+                        pendingStars.toString(),
+                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1))
                       ]}
                     />
                     <A11yButton as="a" class={styles.previewButton} onClick={() => setIsFuture(true)}>
@@ -127,10 +127,10 @@ export default function showStarsRatingPopup(props: {
                 <Show when={isFuture()}>
                   <div>
                     <I18nTsx
-                      key="StarsRating.FutureDescription"
+                      key="StarsRating.FuturePointsDescription"
                       args={[
-                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1)),
-                        pendingStars.toString()
+                        pendingStars.toString(),
+                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1))
                       ]}
                     />
                     <A11yButton as="a" class={styles.previewButton} onClick={() => setIsFuture(false)}>

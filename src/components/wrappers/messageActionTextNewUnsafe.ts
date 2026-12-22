@@ -306,7 +306,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         langPackKey = isBroadcast ? 'ChatList.Service.VoiceChatScheduled.Channel' : 'ChatList.Service.VoiceChatScheduled';
         args = [];
         const myId = rootScope.myId;
-        if(fromId === myId) {
+        if(!isBroadcast && fromId === myId) {
           langPackKey = (langPackKey + 'You') as LangPackKey;
         } else if(!isBroadcast) {
           args.push(getNameDivHTML(fromId, plain));
@@ -990,10 +990,10 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         break;
       }
       case 'messageActionBoostApply': {
-        langPackKey = 'UserBoostedGroup';
+        langPackKey = 'UserBoostedGroupTimes';
         args = [
-          getNameDivHTML(fromId, plain),
-          action.boosts
+          action.boosts,
+          getNameDivHTML(fromId, plain)
         ];
         break;
       }

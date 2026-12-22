@@ -2947,8 +2947,8 @@ const Stories = (props: {
             setQuizHint({
               title: i18n('Stories.StealthMode.Activated.Title'),
               textElement: i18n('Stories.StealthMode.Activated.Subtitle', [
-                wrapStoriesStealthModeDuration(appConfig.stories_stealth_future_period ?? 0),
-                wrapStoriesStealthModeDuration(appConfig.stories_stealth_past_period ?? 0)
+                wrapStoriesStealthModeDuration(appConfig.stories_stealth_past_period ?? 0),
+                wrapStoriesStealthModeDuration(appConfig.stories_stealth_future_period ?? 0)
               ]),
               appendTo: storyDiv,
               from: 'bottom',

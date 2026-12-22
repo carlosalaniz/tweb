@@ -6534,7 +6534,7 @@ export default class ChatInput {
       if(peerTitles.length < 3) {
         senderTitles.append(...join(peerTitles, false));
       } else {
-        senderTitles.append(peerTitles[0], i18n('AndOther', [peerTitles.length - 1]));
+        senderTitles.append(peerTitles[0], ' ', i18n('AndOther', [peerTitles.length - 1]));
       }
 
       let firstMessage: Message.message | undefined, usingFullGrouped = false;
@@ -6580,7 +6580,7 @@ export default class ChatInput {
       forwardElements.modifyArgs.forEach((b, idx) => {
         const text = b.textElement!;
         const intl: I18n.IntlElement = I18n.weakMap.get(text) as any;
-        intl.args = [idx < 2 ? fromPeerIds.length : messagesWithCaptionsLength];
+        intl.args = [idx < 2 ? peerTitles.length : messagesWithCaptionsLength];
         intl.update();
       });
 

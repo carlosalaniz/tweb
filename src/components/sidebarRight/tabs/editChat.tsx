@@ -662,7 +662,7 @@ function EditChatForm(props: {
         </Portal>
       </Show>
 
-      <Section noDelimiter caption="PeerInfo.SetAboutDescription">
+      <Section noDelimiter caption={isBroadcast() ? 'Channel.DescriptionHolderDescrpiton' : 'PeerInfo.SetAboutDescription'}>
         <div class="input-wrapper">
           <InputFieldTsx
             label={isBroadcast() ? 'EnterChannelName' : 'CreateGroup.NameHolder'}
@@ -978,7 +978,7 @@ function EditChatForm(props: {
           linkedCommunityId={linkedCommunityId()}
           communities={props.data.joinedCommunities}
           middleware={tab.middlewareHelper.get()}
-          caption="Community.Description"
+          caption={isBroadcast() ? 'Community.ChannelDescription' : 'Community.Description'}
           addIcon="newgroup_filled"
           addText={isBroadcast() ?
             'Community.AddChannel' :
