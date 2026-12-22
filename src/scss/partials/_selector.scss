@@ -205,6 +205,12 @@
     &-title {
       pointer-events: none;
       @include text-overflow();
+
+      // the name cuts itself: the block around it, laid out right to left, would cut a Latin name's beginning
+      > .peer-title:not(.with-icons) {
+        display: block;
+        @include text-overflow();
+      }
     }
   }
 

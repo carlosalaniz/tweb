@@ -1982,7 +1982,15 @@ export default class AppSearchSuper {
             toJoin.push(await getChatMembersString(peerId.toChatId()));
           }
 
-          dom.lastMessageSpan.append(...join(toJoin.filter((item): item is Node | string => Boolean(item)), false));
+          const joined = join(toJoin.filter((item): item is Node | string => Boolean(item)), false);
+          if(usernameElement && joined.length > 1) {
+            const rest = document.createElement('span');
+            rest.append(...joined.splice(1));
+            joined.push(rest);
+            dom.lastMessageSpan.classList.add('search-group-username-line');
+          }
+
+          dom.lastMessageSpan.append(...joined);
         }
       }
 
