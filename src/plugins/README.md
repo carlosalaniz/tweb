@@ -69,9 +69,6 @@ plugin), so the next plugin can reuse it.
 | File | Hook |
 |---|---|
 | `src/pages/bootstrapIm.ts` | `boot`: loads `@/plugins` and installs them before `appDialogsManager.start()` |
-| `src/components/chat/bubbles.ts` | `translation.includeOutgoing` |
-| `src/components/chat/messageRender.ts` | `translation.includeOutgoing` |
-| `src/components/chat/contextMenu.ts` | `translation.includeOutgoing` |
 | `src/components/chat/bubbleParts/solidMessageBody.tsx` | `translation.result` |
 | `src/components/translatableMessage.ts` | `translation.result` |
 | `src/components/sidebarLeft/tabs/settings.tsx` | `<PluginSlot name="settings.sections"/>` |
@@ -101,7 +98,7 @@ export default definePlugin({
   name: 'My plugin',
   setup(ctx) {
     const settings = ctx.settings({enabled: true});
-    ctx.addFilter('translation.includeOutgoing', (value) => value || settings.values.enabled);
+    ctx.addFilter('translation.result', (value, {text}) => settings.values.enabled ? myTranslate(value, text) : value);
     ctx.patch(ChatInput.prototype, 'updateSendBtn', {after: (input) => {/* … */}});
     ctx.settingsPage({title: 'My plugin', icon: 'tools', tab: MyPluginTab});
   }

@@ -2,7 +2,11 @@ import {render} from 'solid-js/web';
 import {addFilter, applyFilter, hasFilters, registerSlot, resetHooks} from '@/plugins/sdk/hooks';
 import PluginSlot from '@/plugins/sdk/pluginSlot';
 
-const message = {_: 'message', mid: 1, pFlags: {out: true}} as any;
+// marker values: the filters below only pass them on or swap them
+const A = {_: 'textWithEntities', text: 'a', entities: []} as any;
+const B = {_: 'textWithEntities', text: 'b', entities: []} as any;
+const ctx = {kind: 'text' as const, text: 'hi', lang: 'en'};
+const swap = (v: any) => v === A ? B : A;
 
 describe('plugin SDK filters', () => {
   afterEach(() => resetHooks());
@@ -10,42 +14,41 @@ describe('plugin SDK filters', () => {
   test('with no filter registered the value passes through untouched', () => {
     const value = Promise.resolve({_: 'textWithEntities', text: 'hi', entities: []} as any);
     expect(applyFilter('translation.result', value, {kind: 'text', text: 'hi', lang: 'en'})).toBe(value);
-    expect(applyFilter('translation.includeOutgoing', false, {message})).toBe(false);
-    expect(hasFilters('translation.includeOutgoing')).toBe(false);
+    expect(hasFilters('translation.result')).toBe(false);
   });
 
   test('filters run by priority, then registration order', () => {
     const calls: string[] = [];
-    addFilter('translation.includeOutgoing', (v) => (calls.push('b'), v), {priority: 10});
-    addFilter('translation.includeOutgoing', (v) => (calls.push('a'), v), {priority: 1});
-    addFilter('translation.includeOutgoing', (v) => (calls.push('c'), !v), {priority: 10});
+    addFilter('translation.result', (v) => (calls.push('b'), v), {priority: 10});
+    addFilter('translation.result', (v) => (calls.push('a'), v), {priority: 1});
+    addFilter('translation.result', (v) => (calls.push('c'), swap(v)), {priority: 10});
 
-    expect(applyFilter('translation.includeOutgoing', false, {message})).toBe(true);
+    expect(applyFilter('translation.result', A, ctx)).toBe(B);
     expect(calls).toEqual(['a', 'b', 'c']);
   });
 
   test('a filter receives the context core passes', () => {
-    const fn = vi.fn((v: boolean) => v);
-    addFilter('translation.includeOutgoing', fn);
-    applyFilter('translation.includeOutgoing', false, {message});
-    expect(fn).toHaveBeenCalledWith(false, {message});
+    const fn = vi.fn((v: any) => v);
+    addFilter('translation.result', fn);
+    applyFilter('translation.result', A, ctx);
+    expect(fn).toHaveBeenCalledWith(A, ctx);
   });
 
   test('a throwing filter is skipped and the chain continues', () => {
-    addFilter('translation.includeOutgoing', () => {
+    addFilter('translation.result', () => {
       throw new Error('boom');
     });
-    addFilter('translation.includeOutgoing', (v) => !v);
-    expect(applyFilter('translation.includeOutgoing', false, {message})).toBe(true);
+    addFilter('translation.result', swap);
+    expect(applyFilter('translation.result', A, ctx)).toBe(B);
   });
 
   test('the disposer removes only its own filter', () => {
-    const off = addFilter('translation.includeOutgoing', () => true);
-    addFilter('translation.includeOutgoing', (v) => v);
+    const off = addFilter('translation.result', () => B);
+    addFilter('translation.result', (v) => v);
     off();
-    expect(applyFilter('translation.includeOutgoing', false, {message})).toBe(false);
+    expect(applyFilter('translation.result', A, ctx)).toBe(A);
     off(); // idempotent
-    expect(hasFilters('translation.includeOutgoing')).toBe(true);
+    expect(hasFilters('translation.result')).toBe(true);
   });
 });
 

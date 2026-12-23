@@ -10,8 +10,7 @@
  * upstream merge moves the code one is anchored to.
  */
 
-import type {Message, RichMessage, TextWithEntities} from '@layer';
-import type {MyMessage} from '@appManagers/appMessagesManager';
+import type {RichMessage, TextWithEntities} from '@layer';
 import {createSignal, Accessor} from 'solid-js';
 import {logger} from '@lib/logger';
 
@@ -26,15 +25,6 @@ const log = logger('PLUGINS');
  *   }
  */
 export interface FilterMap {
-  /**
-   * Whether an outgoing message may be translated. Core only translates
-   * incoming messages; a plugin returning `true` lifts that for the bubble
-   * text, the reply preview, and hides "Quote" while the chat is translated.
-   */
-  'translation.includeOutgoing': {
-    value: boolean,
-    ctx: {message: Message | MyMessage}
-  },
   /**
    * The result of a Telegram translation, before it is rendered. `value` may
    * be a promise; return one to replace or post-process the result.

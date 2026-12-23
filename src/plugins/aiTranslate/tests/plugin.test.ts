@@ -132,10 +132,6 @@ describe('aiTranslate plugin', () => {
   });
 
   describe('filters', () => {
-    test('outgoing messages become translatable', () => {
-      expect(applyFilter('translation.includeOutgoing', false, {message: {pFlags: {out: true}} as any})).toBe(true);
-    });
-
     test('text translations get the AI fallback; rich and summary do not', async() => {
       const unchanged = {_: 'textWithEntities', text: 'привет', entities: []} as any;
       const ctx = {text: 'привет', lang: 'en'};

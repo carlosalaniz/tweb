@@ -18,7 +18,6 @@ const read = (file: string) => readFileSync(join(ROOT, file), 'utf8');
 // every hook the SDK declares; the type makes a new FilterMap / SlotMap key fail to compile here
 const HOOKS: Record<FilterName | SlotName | 'boot', true> = {
   'boot': true,
-  'translation.includeOutgoing': true,
   'translation.result': true,
   'settings.sections': true
 };

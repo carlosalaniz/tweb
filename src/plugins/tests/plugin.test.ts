@@ -1,7 +1,9 @@
 import {applyFilter, resetHooks} from '@/plugins/sdk/hooks';
 import {definePlugin, disposeAllPlugins, getInstalledPlugins, installPlugins} from '@/plugins/sdk/plugin';
 
-const message = {_: 'message', pFlags: {out: true}} as any;
+const A = {_: 'textWithEntities', text: 'a', entities: []} as any;
+const B = {_: 'textWithEntities', text: 'b', entities: []} as any;
+const resultCtx = {kind: 'text' as const, text: 'hi', lang: 'en'};
 
 class Host {
   public run() {
@@ -23,17 +25,17 @@ describe('plugin lifecycle', () => {
       id: 'a',
       name: 'A',
       setup(ctx) {
-        ctx.addFilter('translation.includeOutgoing', () => true);
+        ctx.addFilter('translation.result', () => B);
         ctx.patch(Host.prototype, 'run', {after: () => 'patched'});
         ctx.onDispose(onDispose);
       }
     })]);
 
-    expect(applyFilter('translation.includeOutgoing', false, {message})).toBe(true);
+    expect(applyFilter('translation.result', A, resultCtx)).toBe(B);
     expect(new Host().run()).toBe('patched');
 
     handle.dispose();
-    expect(applyFilter('translation.includeOutgoing', false, {message})).toBe(false);
+    expect(applyFilter('translation.result', A, resultCtx)).toBe(A);
     expect(new Host().run()).toBe('core');
     expect(onDispose).toHaveBeenCalledOnce();
     expect(getInstalledPlugins()).toEqual([]);
@@ -45,7 +47,7 @@ describe('plugin lifecycle', () => {
         id: 'broken',
         name: 'Broken',
         setup(ctx) {
-          ctx.addFilter('translation.includeOutgoing', () => true);
+          ctx.addFilter('translation.result', () => B);
           // e.g. upstream renamed a method this plugin patches
           ctx.patch(Host.prototype, 'renamed', {});
         }
@@ -54,7 +56,7 @@ describe('plugin lifecycle', () => {
     ]);
 
     expect(installed.map((p) => p.plugin.id)).toEqual(['fine']);
-    expect(applyFilter('translation.includeOutgoing', false, {message})).toBe(false);
+    expect(applyFilter('translation.result', A, resultCtx)).toBe(A);
   });
 
   test('async setup is awaited', async() => {

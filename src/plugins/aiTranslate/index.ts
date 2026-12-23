@@ -17,9 +17,6 @@ export default definePlugin({
   setup(ctx) {
     migrateLegacySettings();
 
-    // translate our own messages too, not only incoming ones
-    ctx.addFilter('translation.includeOutgoing', () => true);
-
     const withFallback = createAiTranslateFallback();
     ctx.addFilter('translation.result', (value, {kind, text, lang, onlyCache}) => {
       // rich messages and summaries keep Telegram's result; a cache-only probe

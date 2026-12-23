@@ -55,27 +55,6 @@ export const CORE_PATCHES: CorePatch[] = [{
   replace: `  await pluginsPromise; appDialogsManager.start();`,
   note: 'waits for the plugins to install before appDialogsManager.start(), so their patches land before the first chat opens'
 }, {
-  file: 'src/components/chat/bubbles.ts',
-  hook: 'translation.includeOutgoing',
-  find: `const canTranslate = !bigEmojis && (!our || (isMessage && message.summary_from_language)) && this.chat.type !== ChatType.Search;`,
-  replace: `const canTranslate = !bigEmojis && (!our || (isMessage && message.summary_from_language) || applyFilter('translation.includeOutgoing', false, {message})) && this.chat.type !== ChatType.Search;`,
-  imports: [IMPORT_APPLY_FILTER],
-  note: 'OR-ed into the bubble\'s `canTranslate` next to `!our`'
-}, {
-  file: 'src/components/chat/messageRender.ts',
-  hook: 'translation.includeOutgoing',
-  find: `canTranslate: originalMessage && !isReplyFromAnotherPeer ? !originalMessage.pFlags.out : undefined,`,
-  replace: `canTranslate: originalMessage && !isReplyFromAnotherPeer ? !originalMessage.pFlags.out || applyFilter('translation.includeOutgoing', false, {message: originalMessage}) : undefined,`,
-  imports: [IMPORT_APPLY_FILTER],
-  note: 'OR-ed into the reply preview\'s `canTranslate` next to `!originalMessage.pFlags.out`'
-}, {
-  file: 'src/components/chat/contextMenu.ts',
-  hook: 'translation.includeOutgoing',
-  find: `(!this.chat.peerTranslation.enabled() || this.message.pFlags.out) &&`,
-  replace: `(!this.chat.peerTranslation.enabled() || (this.message.pFlags.out && !applyFilter('translation.includeOutgoing', false, {message: this.message}))) &&`,
-  imports: [IMPORT_APPLY_FILTER],
-  note: 'Quote item: an outgoing message stops being exempt from the "chat is translated" check'
-}, {
   file: 'src/components/chat/bubbleParts/solidMessageBody.tsx',
   hook: 'translation.result',
   find: `const result = await acknowledged.result;`,
