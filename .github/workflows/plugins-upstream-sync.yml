@@ -24,6 +24,8 @@ concurrency:
 env:
   SYNC_BRANCH: plugins/upstream-sync
   UPSTREAM_URL: https://github.com/morethanwords/tweb.git
+  # gh otherwise picks the `upstream` remote added below, and looks for and opens PRs in morethanwords/tweb
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   sync:
