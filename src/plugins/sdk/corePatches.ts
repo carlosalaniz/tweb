@@ -46,8 +46,8 @@ export const CORE_PATCHES: CorePatch[] = [{
   file: 'src/pages/bootstrapIm.ts',
   hook: 'boot',
   find: `  const [appDialogsManager, recorder] = await Promise.all([`,
-  replace: `  const pluginsPromise = import('@/plugins').then((m) => m.default()).catch((err) => console.error('[plugins] not loaded', err)); const [appDialogsManager, recorder] = await Promise.all([`,
-  note: 'starts loading the plugins alongside the app\'s own top-level modules'
+  replace: `  const pluginsPromise = importAppTopLevel().then(() => import('@/plugins')).then((m) => m.default()).catch((err) => console.error('[plugins] not loaded', err)); const [appDialogsManager, recorder] = await Promise.all([`,
+  note: 'loads the plugins once the app\'s top level is in: they import core modules, and a second graph entering the app\'s import cycle at the same time races for its evaluation order'
 }, {
   file: 'src/pages/bootstrapIm.ts',
   hook: 'boot',

@@ -40,6 +40,15 @@ describe('core patches', () => {
     await expect(transform(patched, {loader: file.endsWith('.tsx') ? 'tsx' : 'ts', jsx: 'preserve'})).resolves.toBeTruthy();
   });
 
+  test('the plugins\' modules are asked for only after the app\'s top level is in', () => {
+    // a second graph entering the app's import cycle beside the first can
+    // evaluate a class before the one it extends (see importAppTopLevel)
+    const file = 'src/pages/bootstrapIm.ts';
+    const patched = applyCorePatches(file, read(file));
+    expect(patched.match(/import\('@\/plugins'\)/g)).toHaveLength(1);
+    expect(patched).toContain('importAppTopLevel().then(() => import(\'@/plugins\'))');
+  });
+
   test('every hook the SDK declares is wired into core, and nothing else is', () => {
     const wired = new Set(CORE_PATCHES.map((patch) => patch.hook));
     expect([...wired].sort()).toEqual(Object.keys(HOOKS).sort());

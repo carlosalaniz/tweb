@@ -54,6 +54,8 @@ vi.mock('@components/chat/input', async() => {
     public editMsgId: number;
     public onUpdateSendBtn = vi.fn();
     public sendMessage = vi.fn();
+    public dictation = {onSendPress: vi.fn(() => false)};
+    public stopDictationForHandOff = vi.fn();
 
     constructor() {
       // core's editor: Enter-to-send bound on the input itself, first
@@ -279,6 +281,33 @@ describe('aiTranslate plugin', () => {
       resolve('hola');
       await first;
       expect(mocks.translateText).toHaveBeenCalledOnce();
+    });
+
+    test('while dictation holds the send, the draft is neither translated nor sent', async() => {
+      configure({enterTranslates: true});
+      const input = newInput();
+      input.messageInput.textContent = 'hello';
+      (input as any).dictation.onSendPress.mockReturnValue(true);
+
+      pressEnter(input);
+      await translateAndSend(input);
+
+      expect(mocks.translateText).not.toHaveBeenCalled();
+      expect(input.sendMessage).not.toHaveBeenCalled();
+      expect(input.messageInput.textContent).toBe('hello');
+      expect((input as any).stopDictationForHandOff).not.toHaveBeenCalled();
+    });
+
+    test('a running dictation is stopped before the draft leaves the field', async() => {
+      const input = newInput();
+      input.messageInput.textContent = 'hello';
+      const stop = (input as any).stopDictationForHandOff;
+      stop.mockImplementation(() => expect(input.messageInput.textContent).toBe('hello'));
+
+      await translateAndSend(input);
+
+      expect(stop).toHaveBeenCalledOnce();
+      expect(input.messageInput.textContent).toBe('hola');
     });
 
     test('uninstalling the plugin leaves new inputs untouched', () => {
