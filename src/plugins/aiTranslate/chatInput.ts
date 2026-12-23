@@ -146,6 +146,10 @@ export async function translateAndSend(input: ChatInput) {
   const state = parts.get(input);
   if(state?.busy) return;
 
+  // core's guard on every send: while dictation has heard nothing yet, is still
+  // getting its last words or is rewriting them, the draft stays as it is
+  if(input['dictation']?.onSendPress()) return;
+
   const {value} = getRichValueWithCaret(input.messageInput, true, false);
   const text = value.trim();
   if(!text) return;
@@ -159,6 +163,10 @@ export async function translateAndSend(input: ChatInput) {
     }).then(() => openSettingsTab(AiTranslateSettingsTab), () => {});
     return;
   }
+
+  // the draft is about to leave the field: a running dictation stops, keeping
+  // its words, as for core's own hand-offs
+  input.stopDictationForHandOff();
 
   // Captured up front so switching chats mid-translation can't send the
   // result into the wrong conversation.

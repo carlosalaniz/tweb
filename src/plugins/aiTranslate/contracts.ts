@@ -16,7 +16,8 @@ export const AI_TRANSLATE_CONTRACTS: PatchContract[] = [{
     'createButtonIcon',
     'isInputEmpty',
     'setInputValue',
-    'sendMessage'
+    'sendMessage',
+    'stopDictationForHandOff'
   ],
   fields: [
     'chat',
@@ -28,6 +29,12 @@ export const AI_TRANSLATE_CONTRACTS: PatchContract[] = [{
     'btnSend',
     'btnSendContainer',
     'editMsgId',
-    'onUpdateSendBtn'
+    'onUpdateSendBtn',
+    'dictation'
   ]
+}, {
+  // the guard core puts on every send, asked before the draft is translated
+  file: 'src/components/chat/dictation/index.ts',
+  className: 'ComposerDictation',
+  methods: ['onSendPress']
 }];
