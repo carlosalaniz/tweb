@@ -12,7 +12,9 @@ set -uo pipefail
 UPSTREAM_SHA=${1:?upstream sha}
 OUT=${2:?out file}
 # physical paths: vitest reports resolved ones (macOS /var -> /private/var)
-WORK=$(cd "$(mktemp -d)" && pwd -P)
+# not under /tmp: tweb's Vite config serves nothing below a tmp/ folder, so no
+# test file of the upstream copy would load there and every one counts as failing
+WORK=$(cd "$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gate.XXXXXX")" && pwd -P)
 ROOT=$(pwd -P)
 status=0
 
