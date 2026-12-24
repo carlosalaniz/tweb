@@ -11,3 +11,4 @@ certs
 ssh.json
 e2e
 snapshot-server
+src/plugins/assistant/server

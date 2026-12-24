@@ -33,7 +33,8 @@ src/plugins/
 │   └── contracts.ts       # source-level checks of the core members plugins rely on
 ├── ci/                    # gate.sh, typecheck.mjs, the sync and review agents' prompts
 ├── tests/                 # SDK tests + the core-patch, contract and footprint guards
-└── aiTranslate/           # a plugin (its own tests in aiTranslate/tests/)
+├── aiTranslate/           # a plugin (its own tests in aiTranslate/tests/)
+└── assistant/             # a plugin and its server (assistant/PLAN.md)
 ```
 
 ## Running

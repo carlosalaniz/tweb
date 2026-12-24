@@ -1,0 +1,22 @@
+name: tweb-assistant
+services:
+  companion:
+    build: .
+    init: true
+    restart: unless-stopped
+    environment:
+      TELEGRAM_API_ID: ${TELEGRAM_API_ID:-}
+      TELEGRAM_API_HASH: ${TELEGRAM_API_HASH:-}
+    ports:
+      - "127.0.0.1:${ASSISTANT_PORT:-8787}:8787"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  # holds the Telegram session: whoever reads it can act as the account
+  data:

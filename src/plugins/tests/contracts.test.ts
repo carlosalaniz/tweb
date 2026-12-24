@@ -8,10 +8,12 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {checkContract, PatchContract, SDK_CONTRACTS} from '@/plugins/sdk/contracts';
 import {AI_TRANSLATE_CONTRACTS} from '@/plugins/aiTranslate/contracts';
+import {ASSISTANT_CONTRACTS} from '@/plugins/assistant/contracts';
 
 const ALL: [string, PatchContract[]][] = [
   ['sdk', SDK_CONTRACTS],
-  ['aiTranslate', AI_TRANSLATE_CONTRACTS]
+  ['aiTranslate', AI_TRANSLATE_CONTRACTS],
+  ['assistant', ASSISTANT_CONTRACTS]
 ];
 
 describe('core contracts', () => {

@@ -1,0 +1,31 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0 1rem 1rem;
+}
+
+.text {
+  margin: 0;
+  color: var(--secondary-text-color);
+  line-height: var(--line-height);
+}
+
+// the plugin's texts are English in every language: read left to right, aligned with the screen
+.text {
+  unicode-bidi: plaintext;
+
+  :global(.is-rtl) & {
+    text-align: right;
+  }
+}
+
+.error {
+  color: var(--danger-color);
+}
+
+// long lists: rows out of sight are not laid out
+.chat {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3.5rem;
+}

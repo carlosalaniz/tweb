@@ -6,9 +6,11 @@
 import type {InstalledPlugin, Plugin} from '@/plugins/sdk/plugin';
 import {disposeAllPlugins, installPlugins} from '@/plugins/sdk/plugin';
 import aiTranslate from '@/plugins/aiTranslate';
+import assistant from '@/plugins/assistant';
 
 export const PLUGINS: Plugin[] = [
-  aiTranslate
+  aiTranslate,
+  assistant
 ];
 
 let installing: Promise<InstalledPlugin[]>;
