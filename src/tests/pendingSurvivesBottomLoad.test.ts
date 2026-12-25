@@ -14,7 +14,7 @@ function setup(server: number[]) {
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid} as any);
 
   const manager = makeChannelHistoryManager(idsManager);
-  vi.spyOn(manager, 'reloadConversation').mockReturnValue(undefined);
+  vi.spyOn(manager, 'reloadConversation').mockReturnValue(undefined as any);
   vi.spyOn(manager, 'getDialogOnly').mockReturnValue(undefined);
 
   const storage = manager.getHistoryMessagesStorage(peerId);

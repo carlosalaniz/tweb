@@ -34,14 +34,19 @@ function _usePeerTranslation(peerId: PeerId) {
   };
 
   const shouldShow = createMemo<boolean | undefined>(() => {
-    if(!canTranslate() || !peerLanguage() || !appSettings.translations.enabled) {
+    if(!canTranslate()) {
+      return;
+    }
+
+    const _peerLanguage = peerLanguage();
+    if(!_peerLanguage || !appSettings.translations.enabled) {
       return;
     }
 
     const _fullPeer = fullPeer();
     if(
       (!_fullPeer || ('pFlags' in _fullPeer && _fullPeer.pFlags.translations_disabled)) ||
-      appSettings.translations.doNotTranslate.includes(peerLanguage())
+      appSettings.translations.doNotTranslate.includes(_peerLanguage)
     ) {
       return false;
     }

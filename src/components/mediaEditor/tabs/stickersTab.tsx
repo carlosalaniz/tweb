@@ -1,4 +1,4 @@
-import {batch, createEffect, createResource, createSignal, For, onCleanup, onMount, Show, useContext} from 'solid-js';
+import {batch, createEffect, createResource, createSignal, For, onCleanup, onMount, Show} from 'solid-js';
 
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -17,7 +17,7 @@ import {HistoryItem, useMediaEditorContext} from '@components/mediaEditor/contex
 import {ResizableLayer} from '@components/mediaEditor/types';
 import {delay} from '@components/mediaEditor/utils';
 
-import {TabContentContext} from '@components/mediaEditor/tabs/tabContent';
+import {useTabContentContext} from '@components/mediaEditor/tabs/tabContent';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
 import A11yButton from '@components/a11yButton';
 import smoothScrollBehavior from '@helpers/dom/smoothScrollBehavior';
@@ -26,8 +26,8 @@ import Modes from '@config/modes';
 
 export default function StickersTab() {
   const {wrapStickerSetThumb, EmoticonsSearch} = useHotReloadGuard();
-  const context = useMediaEditorContext();
-  const {container, scrollAmount} = useContext(TabContentContext);
+  const context = useMediaEditorContext()!;
+  const {container, scrollAmount} = useTabContentContext();
 
   const {managers, editorState, mediaState, actions} = context;
 
@@ -71,7 +71,7 @@ export default function StickersTab() {
   }
 
   function StickerSetThumb(props: {set: StickerSet.stickerSet}) {
-    let renderContainer: HTMLElement;
+    let renderContainer!: HTMLElement;
 
 
     onMount(() => {
@@ -108,7 +108,7 @@ export default function StickersTab() {
   }
 
   function Sticker(props: {doc: Document.document}) {
-    let container: HTMLElement;
+    let container!: HTMLElement;
 
     onMount(() => {
       stickerRenderer.renderSticker(props.doc, container);
@@ -116,11 +116,13 @@ export default function StickersTab() {
     });
 
     function onClick() {
+      const canvasSize = editorState.canvasSize;
+      if(!canvasSize) return;
       const id = context.resizableLayersSeed++;
       const transform = editorState.finalTransform;
       const newLayer = {
         id,
-        position: normalizePoint([editorState.canvasSize[0] / 2, editorState.canvasSize[1] / 2]),
+        position: normalizePoint([canvasSize[0] / 2, canvasSize[1] / 2]),
         rotation: -transform.rotation,
         scale: 1 / transform.scale,
         type: 'sticker',
@@ -155,13 +157,14 @@ export default function StickersTab() {
   }
 
   function StickerSetLabel(props: {set: StickerSet.stickerSet}) {
-    let label: HTMLDivElement;
+    let label!: HTMLDivElement;
 
     createEffect(() => {
-      if(intersectionObserver()) {
-        intersectionObserver().observe(label);
+      const observer = intersectionObserver();
+      if(observer) {
+        observer.observe(label);
         onCleanup(() => {
-          intersectionObserver()?.unobserve(label);
+          observer.unobserve(label);
         });
       }
     });
@@ -181,25 +184,25 @@ export default function StickersTab() {
         <Space amount="16px" />
         <StickerSetLabel set={props.set} />
         <div class="media-editor__stickers-grid">
-          <For each={stickers().documents}>{(doc) => <Sticker doc={doc as Document.document} />}</For>
+          <For each={stickers()?.documents}>{(doc) => <Sticker doc={doc as Document.document} />}</For>
         </div>
       </Show>
     );
   }
 
   function ThumbList() {
-    let thumbsListScrollable: HTMLDivElement;
+    let thumbsListScrollable!: HTMLDivElement;
 
     onMount(() => {
       // the strip is in no document yet (a template's clone belongs to the template's own), so its ownerDocument finds nothing
-      container().closest('.media-editor__toolbar')?.querySelector('.media-editor__tabs')?.append(thumbsListScrollable);
+      container()?.closest('.media-editor__toolbar')?.querySelector('.media-editor__tabs')?.append(thumbsListScrollable);
       new ScrollableX(thumbsListScrollable);
     });
     onCleanup(() => {
       thumbsListScrollable.remove();
     });
 
-    const visible = () => editorState.currentTab === 'stickers' && stickerSets() && !filteredStickers();
+    const visible = () => editorState.currentTab === 'stickers' && !!stickerSets() && !filteredStickers();
     <div
       class="media-editor__stickers-thumb-list-scrollable"
       classList={{
@@ -235,38 +238,42 @@ export default function StickersTab() {
   }
 
   createEffect(() => {
-    setIntersectionObserver(
-      new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if(!scrolling() && entry.isIntersecting) {
-              const id = (entry.target as HTMLDivElement).dataset.setId;
-              if(id) setActiveSet(id);
-            }
-          });
-        },
-        {
-          root: container(),
-          rootMargin: `0px 0px -${container().clientHeight - 100}px 0px`
-        }
-      )
+    const root = container();
+    if(!root) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if(!scrolling() && entry.isIntersecting) {
+            const id = (entry.target as HTMLDivElement).dataset.setId;
+            if(id) setActiveSet(id);
+          }
+        });
+      },
+      {
+        root,
+        rootMargin: `0px 0px -${root.clientHeight - 100}px 0px`
+      }
     );
+    setIntersectionObserver(observer);
 
     onCleanup(() => {
-      intersectionObserver()?.disconnect();
+      observer.disconnect();
     });
   });
 
   createEffect(() => {
-    if(intersectionObserver() && recentLabel()) {
-      intersectionObserver().observe(recentLabel());
+    const observer = intersectionObserver();
+    const label = recentLabel();
+    if(observer && label) {
+      observer.observe(label);
       onCleanup(() => {
-        intersectionObserver()?.unobserve(recentLabel());
+        observer.unobserve(label);
       });
     }
   });
 
-  let filteredEnd: HTMLDivElement;
+  let filteredEnd!: HTMLDivElement;
   createEffect(() => {
     const query = search();
     const g = !query && group();
@@ -292,14 +299,15 @@ export default function StickersTab() {
     const stickersSearch = createStickersSearch(managers, query);
     onCleanup(stickersSearch.destroy);
     stickersSearch.local().then(stickersSearch.first).then((stickers) => {
-      if(!active) {
+      const root = container();
+      if(!active || !root) {
         return;
       }
 
       setFilteredStickers(stickers);
-      stickersSearch.paginate(filteredEnd, container(), (more) => {
+      stickersSearch.paginate(filteredEnd, root, (more) => {
         if(active) {
-          setFilteredStickers((stickers) => [...stickers, ...more]);
+          setFilteredStickers((stickers) => [...(stickers || []), ...more]);
         }
       });
     });
@@ -329,7 +337,7 @@ export default function StickersTab() {
       {/* TODO: Favorties */}
       <Space amount="16px" />
 
-      <Show when={recentStickers()?.length > 0 && !filteredStickers()}>
+      <Show when={!!recentStickers()?.length && !filteredStickers()}>
         <div ref={setRecentLabel} class="media-editor__label" data-set-id="recent">
           {i18n('MediaEditor.RecentlyUsed')}
         </div>
@@ -347,7 +355,7 @@ export default function StickersTab() {
       </Show>
 
       <Show when={stickerSets() && !filteredStickers()}>
-        <For each={stickerSets().sets}>{(set) => <StickerSetSection set={set} />}</For>
+        <For each={stickerSets()?.sets}>{(set) => <StickerSetSection set={set} />}</For>
       </Show>
     </>
   );

@@ -25,6 +25,7 @@ import {AiTranslateSettingsTab} from '@/plugins/aiTranslate/settingsTab';
 import {translateText} from '@/plugins/aiTranslate/translateService';
 import {gatherContext} from '@/plugins/aiTranslate/contextGatherer';
 import {getLanguageName} from '@/plugins/aiTranslate/languageNames';
+import withMarkdown from '@/plugins/aiTranslate/markdown';
 
 /** Desktop long-press threshold; touch uses the platform's contextmenu. */
 export const LONG_PRESS_MS = 450;
@@ -150,9 +151,11 @@ export async function translateAndSend(input: ChatInput) {
   // getting its last words or is rewriting them, the draft stays as it is
   if(input['dictation']?.onSendPress()) return;
 
-  const {value} = getRichValueWithCaret(input.messageInput, true, false);
-  const text = value.trim();
-  if(!text) return;
+  const {value, entities} = getRichValueWithCaret(input.messageInput, true, false);
+  if(!value.trim()) return;
+  const text = withMarkdown(value, entities).trim();
+  // what goes back into the field when there is no translation: the draft, formatting and all
+  const draft = {_: 'textWithEntities' as const, text: value, entities};
 
   const settings = {...aiTranslateSettings.values};
   if(!settings.apiKey || !settings.targetLanguage) {
@@ -180,7 +183,7 @@ export async function translateAndSend(input: ChatInput) {
   if(state && !state.preloader) {
     state.preloader = input.createButtonIcon('none btn-preloader float show disable-hover', {noRipple: true});
     putPreloader(state.preloader, true);
-    input.inputMessageContainer.parentElement.insertBefore(state.preloader, input.inputMessageContainer.nextSibling);
+    input.inputMessageContainer.parentElement!.insertBefore(state.preloader, input.inputMessageContainer.nextSibling);
   }
   state?.preloader?.classList.remove('hide');
   blurActiveElement();
@@ -199,7 +202,7 @@ export async function translateAndSend(input: ChatInput) {
     });
 
     if(input.chat.peerId !== targetPeerId) {
-      input.setInputValue(text, false, true);
+      input.setInputValue(draft, false, true);
       toastNew({langPackKey: 'Alert' as any, langPackArguments: ['Translation cancelled — switched chats']});
       return;
     }
@@ -209,7 +212,7 @@ export async function translateAndSend(input: ChatInput) {
       input.sendMessage();
     }
   } catch(err) {
-    input.setInputValue(text, false, true);
+    input.setInputValue(draft, false, true);
     confirmationPopup({
       titleLangKey: 'Translate' as any,
       description: errorMessage(err as Error),

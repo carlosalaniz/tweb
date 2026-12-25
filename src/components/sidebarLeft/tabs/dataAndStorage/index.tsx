@@ -28,7 +28,7 @@ function getAutoDownloadSubtitle(settings: AutoDownloadPeerTypeSettings, sizeMax
   const args: FormatterArguments = [];
 
   const peerKeys = Object.keys(settings) as (keyof typeof AUTO_DOWNLOAD_FOR_KEYS)[];
-  const enabledKeys = peerKeys.map((key) => settings[key] ? AUTO_DOWNLOAD_FOR_KEYS[key] : undefined).filter(Boolean);
+  const enabledKeys = peerKeys.filter((key) => settings[key]).map((key) => AUTO_DOWNLOAD_FOR_KEYS[key]);
   if(!enabledKeys.length || sizeMax === 0) {
     key = 'AutoDownloadOff';
   } else {

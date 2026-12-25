@@ -14,7 +14,7 @@ describe('getChatPhotosCount', () => {
   });
 
   test('falls back to the loaded length when there is no server count', () => {
-    expect(getChatPhotosCount(undefined, 2, false)).toBe(2);
-    expect(getChatPhotosCount(undefined, 2, true)).toBe(3);
+    expect(getChatPhotosCount(undefined as any, 2, false)).toBe(2);
+    expect(getChatPhotosCount(undefined as any, 2, true)).toBe(3);
   });
 });

@@ -36,6 +36,8 @@ export default async function createChatAdministratorsSource(options: {
   ]);
 
   const canSeeAntiSpam = !isBroadcast &&
+    chat.participants_count !== undefined &&
+    appConfig.telegram_antispam_group_size_min !== undefined &&
     chat.participants_count >= appConfig.telegram_antispam_group_size_min;
 
   return {
@@ -82,22 +84,22 @@ export default async function createChatAdministratorsSource(options: {
         peerId,
         onSelect: async(chosen) => {
           const userId = chosen[0].peerId;
-          let participant: AdministratorParticipant = popup.selector.participants.get(userId);
+          let participant = popup.selector?.participants.get(userId);
           if(!participant) {
             let missing: boolean;
-            let error: ApiError;
             try {
               ({participant, missing} = await managers.appProfileManager.getParticipantOrMissing(chatId, userId));
             } catch(err) {
-              error = err as ApiError;
-            }
+              const error = err as ApiError | undefined;
+              if(closed || !middleware() || error?.type === 'MIDDLEWARE') {
+                return;
+              }
 
-            if(closed || !middleware() || error?.type === 'MIDDLEWARE') {
+              toastNew({langPackKey: 'Error.AnError'});
               return;
             }
 
-            if(error) {
-              toastNew({langPackKey: 'Error.AnError'});
+            if(closed || !middleware()) {
               return;
             }
 

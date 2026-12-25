@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test, vi} from 'vitest';
 import type {JSX} from 'solid-js';
 import type {Message, Page, RichMessage} from '@layer';

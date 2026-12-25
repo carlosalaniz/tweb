@@ -1,4 +1,3 @@
-import {resolveFirst} from '@solid-primitives/refs';
 import {createMemo, createSignal, For} from 'solid-js';
 import {Portal} from 'solid-js/web';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -26,7 +25,7 @@ const AutoDeleteMessages = () => {
   const initialPeriod = findMatchingCustomOption(tab.payload.period)?.value || tab.payload.period;
 
   const defaultOptions: Option[] = getDefaultOptions({
-    offLabel: () => resolveFirst(() => <I18nTsx key='Off' />, item => item instanceof Element)()
+    offLabel: () => i18n('Off')
   });
 
   const [period, setPeriod] = createSignal(initialPeriod);

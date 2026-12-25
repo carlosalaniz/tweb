@@ -32,7 +32,7 @@ export function getRichTextFlatText(text: RichText): string {
 }
 
 /** What a reply asks for of its quote: a quote of a rich message (`rich`) goes by itself, with its fragments and where it starts; with a text beside it the server takes it for a quote of a text */
-export function getInputReplyQuote(quote: MessageSendingParams['replyToQuote']) {
+export function getInputReplyQuote(quote: NonNullable<MessageSendingParams['replyToQuote']>) {
   return quote.rich ? {
     quote_rich: quote.rich,
     quote_offset: quote.offset
@@ -72,7 +72,7 @@ export function flattenRichMessageContent(richMessage?: RichMessage): Summary {
   return flattenRichMessage(richMessage, false);
 }
 
-function flattenRichMessage(richMessage: RichMessage, includeFallbacks: boolean): Summary {
+function flattenRichMessage(richMessage: RichMessage | undefined, includeFallbacks: boolean): Summary {
   const summary = emptySummary();
   if(richMessage) appendBlocks(summary, richMessage.blocks || [], '', includeFallbacks);
   return summary;
@@ -240,7 +240,7 @@ const MAX_LIST_MARKER_LENGTH = 16;
 export function getOrderedListItemNumber(block: PageBlock.pageBlockOrderedList, index: number, value?: number) {
   const start = block.start ?? (block.pFlags.reversed ? block.items.length : 1);
   const num = block.items[index].num;
-  if(num?.length > MAX_LIST_MARKER_LENGTH) {
+  if(num && num.length > MAX_LIST_MARKER_LENGTH) {
     return limitSymbols(num, MAX_LIST_MARKER_LENGTH, MAX_LIST_MARKER_LENGTH);
   }
 
@@ -449,8 +449,9 @@ export function wrapSummaryRichText(richText: RichText): TextWithEntities {
     _: 'textWithEntities',
     text: out,
     entities: (textWithEntities.entities || []).map((entity) => {
-      const offset = shiftOffset(entity.offset);
-      const end = shiftOffset(entity.offset + entity.length);
+      const entityOffset = entity.offset ?? 0;
+      const offset = shiftOffset(entityOffset);
+      const end = shiftOffset(entityOffset + (entity.length ?? 0));
       return {
         ...entity,
         offset,
@@ -474,7 +475,7 @@ function appendTextWithEntitiesLine(summary: Summary, textWithEntities: TextWith
   appendEntities(summary, textWithEntities.entities, lineStart + prefix.length);
 }
 
-function appendPlainLine(summary: Summary, text: string, prefix = '') {
+function appendPlainLine(summary: Summary, text: string | undefined, prefix = '') {
   if(!text?.trim()) {
     return;
   }
@@ -490,7 +491,7 @@ function appendEntities(summary: Summary, entities: MessageEntity[], offset: num
   for(const entity of entities || []) {
     summary.entities.push({
       ...entity,
-      offset: entity.offset + offset
+      offset: (entity.offset ?? 0) + offset
     });
   }
 }
@@ -517,6 +518,11 @@ function joinTexts(texts: TextWithEntities[], separator: string): Summary {
 const PLAIN_MESSAGE_DIVIDER = '——————————';
 const PLAIN_MESSAGE_TABLE_CELL_SEPARATOR = '  |  ';
 
+/** A rich message of blocks alone, with no media of its own */
+export function richMessageOfBlocks(blocks: PageBlock[]): RichMessage.richMessage {
+  return {_: 'richMessage', pFlags: {}, blocks, photos: [], documents: []};
+}
+
 /** A rich message as a plain one, for a sender who may not post rich text (as Android's RichMessageConvert does): what a plain message carries stays, a heading turns bold, a formula code, a list and a table are written out as text, a picture leaves its caption. Entities only a rich message carries are left for the receiving field to drop */
 export function richMessageToPlainMessage(richMessage: RichMessage): Summary {
   const plain = joinTexts(plainMessageBlocks(richMessage.blocks || []), '\n');
@@ -524,8 +530,8 @@ export function richMessageToPlainMessage(richMessage: RichMessage): Summary {
   return plain;
 }
 
-function plainMessageBlocks(blocks: PageBlock[], depth = 0) {
-  return blocks.map((block) => plainMessageBlock(block, depth)).filter(Boolean);
+function plainMessageBlocks(blocks: PageBlock[], depth = 0): Summary[] {
+  return blocks.map((block) => plainMessageBlock(block, depth)).filter((block): block is Summary => !!block);
 }
 
 function plainMessageBlock(block: PageBlock, depth: number): Summary | undefined {
@@ -645,6 +651,6 @@ function plainText(text: string): Summary {
   return {_: 'textWithEntities', text: text || '', entities: []};
 }
 
-function nonEmpty(texts: TextWithEntities[]) {
-  return texts.filter((text) => text?.text);
+function nonEmpty(texts: (TextWithEntities | undefined)[]): TextWithEntities[] {
+  return texts.filter((text): text is TextWithEntities => !!text?.text);
 }

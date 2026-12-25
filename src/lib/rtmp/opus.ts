@@ -19,13 +19,13 @@ export async function reencodeOpusToFlac(params: OpusReencodeOptions) {
   const {decodeOpus, chunk, samples} = params;
   const samplesPerFrame = 2048;
 
-  let pcms: Int16Array[][] = null;
+  let pcms: Int16Array[][] | null = null;
   let pendingPcmsCount = 0;
   let totalPcmCount = 0;
 
   const flacFrames: FlacFrame[] = [];
   function encodePendingPcms(force = false) {
-    if(!force && pendingPcmsCount < samplesPerFrame) return;
+    if(!pcms || (!force && pendingPcmsCount < samplesPerFrame)) return;
 
     const blockSize = force ? pendingPcmsCount : samplesPerFrame;
     const frame = encodeFlacFrame({
@@ -44,7 +44,7 @@ export async function reencodeOpusToFlac(params: OpusReencodeOptions) {
     pendingPcmsCount += samplesDecoded;
     totalPcmCount += samplesDecoded;
 
-    if(pcms === null) pcms = Array.from({length: channelData.length}, () => [] as any);
+    if(pcms === null) pcms = Array.from({length: channelData.length}, (): Int16Array[] => []);
     for(let i = 0; i < channelData.length; i++) {
       pcms[i].push(floatPcmTo16BitPcm(channelData[i]));
     }

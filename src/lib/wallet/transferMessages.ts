@@ -41,7 +41,7 @@ export type GramTransferDraft = GramTransferDraftContent & {
  */
 export type GramTransferPairing = 'pair' | 'keep' | 'drop';
 
-export function canonicalTonAddress(address: string) {
+export function canonicalTonAddress(address?: string) {
   const parts = parseTonAddress(address);
   return parts ? parts.workchain + ':' + bytesToHex(parts.hash) : '';
 }
@@ -82,8 +82,9 @@ export function isSameGramTransfer(
  * reached the server, and that one may have gone out.
  */
 export function isDefiniteTransferRefusal(error: ApiError) {
+  const code = error?.code;
   const type = String(error?.type);
-  return error?.code >= 400 && error.code < 500 && !type.startsWith('NETWORK_') && !type.includes('DUPLICATE');
+  return code !== undefined && code >= 400 && code < 500 && !type.startsWith('NETWORK_') && !type.includes('DUPLICATE');
 }
 
 /**
@@ -185,7 +186,7 @@ export default class GramTransferDrafts {
     action: MessageAction,
     held: boolean,
     isSending: (draft: GramTransferDraft) => boolean
-  }): GramTransferDraft {
+  }): GramTransferDraft | undefined {
     const {action} = options;
     if(!this.drafts.length || action._ !== 'messageActionGramTransfer' || !options.out) {
       return;

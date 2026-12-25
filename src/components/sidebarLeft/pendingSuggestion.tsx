@@ -14,7 +14,7 @@ import selectPendingSuggestion, {PendingSuggestionType} from '@components/sideba
 import {toastNew} from '@components/toast';
 import documentFragmentToNodes from '@helpers/dom/documentFragmentToNodes';
 import classNames from '@helpers/string/classNames';
-import I18n, {i18n} from '@lib/langPack';
+import {_i18n, i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import useBotConnectionReviews from '@stores/chatAutomation';
@@ -65,7 +65,7 @@ function BotConnectionReviewSuggestion() {
             component="button"
             type="button"
             class={classNames(collapsedPanelStyles.button, 'hover-danger-effect')}
-            aria-label={I18n.format('ChatAutomation.ConnectionReview.Title', true)}
+            ref={(el) => _i18n(el, 'ChatAutomation.ConnectionReview.Title', undefined, 'aria-label')}
             onClick={() => setIsSidebarCollapsed(false)}
           >
             {documentFragmentToNodes(wrapEmojiText('⚠️'))}

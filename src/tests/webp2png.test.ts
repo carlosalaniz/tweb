@@ -81,7 +81,7 @@ describe('webp2png', () => {
   ])('gives back %s as it came, without decoding it', (_, make) => {
     decoding.allowed = false;
     const data = make();
-    let result: ReturnType<typeof webp2png>;
+    let result: ReturnType<typeof webp2png> | undefined;
     try {
       result = webp2png(data);
     } catch(err) {}

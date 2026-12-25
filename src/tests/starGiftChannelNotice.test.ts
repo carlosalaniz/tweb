@@ -75,7 +75,7 @@ describe('a gift notice', () => {
     }));
 
     expect(wrapped.input).toBeUndefined();
-    let matches: boolean;
+    let matches: boolean | undefined;
     expect(() => matches = inputStarGiftEquals(wrapped, {_: 'inputSavedStarGiftUser', msg_id: 7002})).not.toThrow();
     expect(matches).toBe(false);
   });

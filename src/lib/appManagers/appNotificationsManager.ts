@@ -8,7 +8,7 @@
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import tsNow from '@helpers/tsNow';
-import {Chat, InputChannel, InputNotifyPeer, InputPeerNotifySettings, NotificationSound, NotifyPeer, Peer, PeerNotifySettings, ReactionsNotifySettings, Update, Updates} from '@layer';
+import {Chat, InputChannel, InputNotifyPeer, InputPeerNotifySettings, NotificationSound, NotifyPeer, Peer, PeerNotifySettings, ReactionNotificationsFrom, ReactionsNotifySettings, Update, Updates} from '@layer';
 import {MUTE_UNTIL} from '@appManagers/constants';
 import throttle from '@helpers/schedulers/throttle';
 import convertInputKeyToKey from '@helpers/string/convertInputKeyToKey';
@@ -40,6 +40,7 @@ type MyInputNotifyPeer =
   InputNotifyPeer.inputNotifyChats['_'] |
   InputNotifyPeer.inputNotifyBroadcasts['_'];
 type OwnSettingsKey = 'notifyPeer' | 'notifyForumTopic' | 'notifyCommunity';
+type PeerNotifyTarget = {peerId: PeerId, threadId?: number};
 
 const NOTIFY_PEER_TYPES: MyInputNotifyPeer[] = ['inputNotifyBroadcasts', 'inputNotifyUsers', 'inputNotifyChats'];
 
@@ -56,26 +57,26 @@ export class AppNotificationsManager extends AppManager {
   private peerSettings = {
     notifyPeer: {} as {[peerId: string]: ImSadAboutIt},
     notifyCommunity: {} as {[communityId: string]: ImSadAboutIt},
-    notifyUsers: null as ImSadAboutIt,
-    notifyChats: null as ImSadAboutIt,
-    notifyBroadcasts: null as ImSadAboutIt,
+    notifyUsers: null as ImSadAboutIt | null | undefined,
+    notifyChats: null as ImSadAboutIt | null | undefined,
+    notifyBroadcasts: null as ImSadAboutIt | null | undefined,
     notifyForumTopic: {} as {[peerId_threadId: string]: ImSadAboutIt}
   };
-  private exceptions: Partial<Record<GlobalNotifySettingsKey, Map<PeerId, boolean>>>;
-  private resetting: Promise<void>;
+  private exceptions: Partial<Record<GlobalNotifySettingsKey, Map<PeerId, boolean>>> | undefined;
+  private resetting: Promise<void> | undefined;
   // The settings clock: ticks with every change here (`settingsChangedAt` per key, `settingsResetAt` per Reset All); an answer asked for at a tick (`askedAt`) is not kept over what changed after it, and is `stale` after a reset
   private settingsClock = 0;
   private settingsResetAt = 0;
   private settingsChangedAt = new Map<string, number>();
 
-  private getNotifyPeerTypePromise: Promise<any>;
+  private getNotifyPeerTypePromise: Promise<any> | undefined;
 
-  private checkMuteUntilTimeout: number;
+  private checkMuteUntilTimeout: number | undefined;
   private checkMuteUntilThrottled: () => void;
 
-  private notifyContactsSignUp: Promise<boolean>;
+  private notifyContactsSignUp: Promise<boolean> | undefined;
 
-  private reactionsNotifySettings: Promise<ReactionsNotifySettings> | ReactionsNotifySettings;
+  private reactionsNotifySettings: Promise<ReactionsNotifySettings> | ReactionsNotifySettings | undefined;
 
   protected after() {
     this.checkMuteUntilThrottled = throttle(this.checkMuteUntil, 1000, false);
@@ -88,9 +89,11 @@ export class AppNotificationsManager extends AppManager {
       if(state.notifySettings) {
         for(const key in state.notifySettings) {
           assumeType<MyNotifyPeer>(key);
+          const settings = state.notifySettings[key];
+          if(!settings) continue;
           this.savePeerSettings({
             key,
-            settings: state.notifySettings[key]
+            settings
           });
         }
       }
@@ -101,9 +104,9 @@ export class AppNotificationsManager extends AppManager {
     let key: any = convertInputKeyToKey(peer._);
     let obj: any = this.peerSettings[key as MyNotifyPeer];
 
-    let peerId: PeerId;
-    let threadId: number;
-    let communityId: ChatId;
+    let peerId: PeerId | undefined;
+    let threadId: number | undefined;
+    let communityId: ChatId | undefined;
     if(peer._ === 'inputNotifyPeer' || peer._ === 'inputNotifyForumTopic') {
       peerId = this.appPeersManager.getPeerId(peer.peer);
       if(peer._ === 'inputNotifyForumTopic') {
@@ -244,7 +247,8 @@ export class AppNotificationsManager extends AppManager {
   }
 
   private isChangedSince(clockKey: string, askedAt: number) {
-    return this.settingsResetAt > askedAt || this.settingsChangedAt.get(clockKey) > askedAt;
+    const changedAt = this.settingsChangedAt.get(clockKey);
+    return this.settingsResetAt > askedAt || (changedAt !== undefined && changedAt > askedAt);
   }
 
   private async performResetNotifySettings() {
@@ -305,9 +309,9 @@ export class AppNotificationsManager extends AppManager {
         }
 
         const key = convertInputKeyToKey<GlobalNotifySettingsKey>(inputKey);
-        this.exceptions ??= {};
+        const exceptionsMap = this.exceptions ??= {};
         // Applying the response updates would otherwise mutate the exception list while it is being replaced.
-        delete this.exceptions[key];
+        delete exceptionsMap[key];
 
         const exceptions = new Map<PeerId, boolean>();
         const add = (peerId: PeerId, settings: PeerNotifySettings) => {
@@ -342,11 +346,11 @@ export class AppNotificationsManager extends AppManager {
           }
         }
 
-        this.exceptions[key] = exceptions;
+        exceptionsMap[key] = exceptions;
         return this.getExceptionsList(key);
       }
     })).then(({result, stale}) => {
-      return stale ? this.getNotifyExceptions(inputKey) : result;
+      return stale || result === undefined ? this.getNotifyExceptions(inputKey) : result;
     });
   }
 
@@ -360,7 +364,8 @@ export class AppNotificationsManager extends AppManager {
   }
 
   private getExceptionsList(key: GlobalNotifySettingsKey): NotifyException[] {
-    return [...this.exceptions[key]].map(([peerId, muted]) => ({peerId, muted}));
+    const exceptions = this.exceptions?.[key];
+    return exceptions ? [...exceptions].map(([peerId, muted]) => ({peerId, muted})) : [];
   }
 
   private dispatchExceptions(key: GlobalNotifySettingsKey) {
@@ -411,35 +416,57 @@ export class AppNotificationsManager extends AppManager {
   }
 
   /** This client's sound is the `other` one, as in tdesktop. */
-  public isPeerLocalSoundOff(options: {peerId: PeerId, threadId?: number}) {
-    if(!(options = this.validatePeerSettings(options))) return false;
+  public isPeerLocalSoundOff(options: PeerNotifyTarget) {
+    const validated = this.validatePeerSettings(options);
+    if(!validated) return false;
 
-    let sound: NotificationSound;
-    if(options.threadId) {
-      sound = this.getPeerLocalSettings({...options, respectType: false}).other_sound;
+    let sound: NotificationSound | undefined;
+    if(validated.threadId) {
+      sound = this.getPeerLocalSettings({...validated, respectType: false}).other_sound;
     }
 
-    sound ??= this.getPeerLocalSettings({peerId: options.peerId}).other_sound;
+    sound ??= this.getPeerLocalSettings({peerId: validated.peerId}).other_sound;
     return sound?._ === 'notificationSoundNone';
   }
 
-  public async isPeerSoundOff(options: {peerId: PeerId, threadId?: number}) {
-    if(!(options = this.validatePeerSettings({...options}))) return false;
+  public async ensurePeerNotifySettings(options: PeerNotifyTarget) {
+    const validated = this.validatePeerSettings({...options});
+    if(!validated) {
+      await this.getNotifyPeerTypeSettings();
+      return;
+    }
 
-    const {peerId, threadId} = options;
+    const {peerId, threadId} = validated;
+    const communityId = this.getLinkedCommunityId(peerId);
+    let communityPromise = communityId ? this.peerSettings.notifyCommunity[communityId] : undefined;
+    if(communityId && !communityPromise) {
+      const community = this.appChatsManager.getChannelInput(communityId);
+      if(community && community._ !== 'inputChannelEmpty') {
+        communityPromise = this.getNotifySettings({_: 'inputNotifyCommunity', community});
+      }
+    }
+
     await Promise.all([
       this.getNotifyPeerTypeSettings(),
       this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId})),
-      threadId && this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId, threadId}))
+      threadId && this.getNotifySettings(this.appPeersManager.getInputNotifyPeerById({peerId, threadId})),
+      communityPromise && Promise.resolve(communityPromise).catch(noop)
     ]);
-
-    return this.isPeerLocalSoundOff({peerId, threadId});
   }
 
-  public setPeerSoundOff(options: {peerId: PeerId, threadId?: number}, off: boolean) {
-    if(!(options = this.validatePeerSettings({...options}))) return;
+  public async isPeerSoundOff(options: PeerNotifyTarget) {
+    const validated = this.validatePeerSettings({...options});
+    if(!validated) return false;
 
-    return this.editNotifySettings(this.appPeersManager.getInputNotifyPeerById(options), {
+    await this.ensurePeerNotifySettings(validated);
+    return this.isPeerLocalSoundOff(validated);
+  }
+
+  public setPeerSoundOff(options: PeerNotifyTarget, off: boolean) {
+    const validated = this.validatePeerSettings({...options});
+    if(!validated) return;
+
+    return this.editNotifySettings(this.appPeersManager.getInputNotifyPeerById(validated), {
       sound: {_: off ? 'notificationSoundNone' : 'notificationSoundDefault'}
     });
   }
@@ -486,21 +513,35 @@ export class AppNotificationsManager extends AppManager {
     return forgetFailedRequest(promise, () => this.reactionsNotifySettings, () => this.reactionsNotifySettings = undefined, floodWaitMs);
   }
 
-  public async getStoryReactionNotifySettings(fromPeerId: PeerId) {
-    const settings = await this.getReactionsNotifySettings();
-    const from = settings?.stories_notify_from;
+  private isReactionFromAllowed(from: ReactionNotificationsFrom | undefined, fromPeerId: PeerId) {
     if(!from) {
-      return;
+      return false;
     }
 
-    if(
-      from._ === 'reactionNotificationsFromContacts' &&
-      !(fromPeerId.isUser() && this.appUsersManager.isContact(fromPeerId.toUserId()))
-    ) {
+    return from._ !== 'reactionNotificationsFromContacts' || this.appPeersManager.isContact(fromPeerId);
+  }
+
+  public async getStoryReactionNotifySettings(fromPeerId: PeerId) {
+    const settings = await this.getReactionsNotifySettings();
+    if(!this.isReactionFromAllowed(settings?.stories_notify_from, fromPeerId)) {
       return;
     }
 
     return {showPreview: settings.show_previews};
+  }
+
+  public async getMessageReactionNotifySettings(fromPeerIds: PeerId[]) {
+    const settings = await this.getReactionsNotifySettings();
+    const from = settings?.messages_notify_from;
+    const fromPeerId = fromPeerIds.find((peerId) => this.isReactionFromAllowed(from, peerId));
+    if(!fromPeerId) {
+      return;
+    }
+
+    return {
+      fromPeerId,
+      soundOff: settings.sound?._ === 'notificationSoundNone'
+    };
   }
 
   public setReactionsNotifySettings(settings: ReactionsNotifySettings) {
@@ -604,20 +645,28 @@ export class AppNotificationsManager extends AppManager {
     changed?: boolean
   }): PeerNotifySettings {
     let obj: any;
+    let storageKey: string | number;
     let kind: Parameters<typeof getSettingsClockKey>[0] = 'type';
+    let typeKey: MyNotifyPeer | undefined;
     if(peerId) {
-      key = this.getPeerKey(peerId, threadId) as any;
+      storageKey = this.getPeerKey(peerId, threadId);
       kind = threadId ? 'notifyForumTopic' : 'notifyPeer';
       obj = this.peerSettings[kind];
     } else if(communityId) {
-      key = communityId as any;
+      storageKey = communityId;
       kind = 'notifyCommunity';
       obj = this.peerSettings.notifyCommunity;
+    } else if(key) {
+      storageKey = key;
+      typeKey = key;
+      obj = this.peerSettings;
+    } else {
+      return settings;
     }
 
-    const clockKey = getSettingsClockKey(kind, key);
+    const clockKey = getSettingsClockKey(kind, storageKey);
     if(askedAt !== undefined && this.isChangedSince(clockKey, askedAt)) {
-      const kept = (obj || this.peerSettings)[key];
+      const kept = obj[storageKey];
       return kept && !(kept instanceof Promise) ? kept : {_: 'peerNotifySettings'};
     }
 
@@ -625,13 +674,14 @@ export class AppNotificationsManager extends AppManager {
       this.settingsChangedAt.set(clockKey, ++this.settingsClock);
     }
 
-    (obj || this.peerSettings)[key] = settings;
+    obj[storageKey] = settings;
 
-    if(!peerId && !communityId) {
-      this.rootScope.dispatchEvent('notify_peer_type_settings', {key, settings});
+    if(typeKey) {
+      const globalKey = typeKey;
+      this.rootScope.dispatchEvent('notify_peer_type_settings', {key: globalKey, settings});
       this.appStateManager.getState().then((state) => {
         const notifySettings = state.notifySettings;
-        notifySettings[key] = settings;
+        notifySettings[globalKey] = settings;
         this.appStateManager.pushToState('notifySettings', notifySettings);
       });
     } else {
@@ -655,7 +705,7 @@ export class AppNotificationsManager extends AppManager {
     .then((peerNotifySettings) => this.isMuted(peerNotifySettings));
   }
 
-  private getLinkedCommunityId(peerId: PeerId): ChatId {
+  private getLinkedCommunityId(peerId: PeerId): ChatId | undefined {
     if(peerId.isUser()) {
       return;
     }
@@ -684,7 +734,7 @@ export class AppNotificationsManager extends AppManager {
     }
 
     if(respectType) {
-      const applyFallback = (settings: ImSadAboutIt) => {
+      const applyFallback = (settings: ImSadAboutIt | null | undefined) => {
         if(!settings || settings instanceof Promise) {
           return;
         }
@@ -711,47 +761,82 @@ export class AppNotificationsManager extends AppManager {
     return n;
   }
 
-  public validatePeerSettings<T extends Parameters<AppNotificationsManager['getPeerLocalSettings']>[0]>(options: T): T {
+  public validatePeerSettings<T extends Parameters<AppNotificationsManager['getPeerLocalSettings']>[0]>(options: T): T | undefined {
     if(options.peerId === this.appPeersManager.peerId) return;
     if(options.threadId && !this.appPeersManager.isForum(options.peerId) && !this.appPeersManager.isBotforum(options.peerId)) options.threadId = undefined;
     return options;
   }
 
   public isPeerLocalMuted(options: Parameters<AppNotificationsManager['getPeerLocalSettings']>[0]): boolean {
-    if(!(options = this.validatePeerSettings(options))) return false;
+    const validated = this.validatePeerSettings(options);
+    if(!validated) return false;
 
-    if(options.threadId) {
-      const notifySettings = this.getPeerLocalSettings({...options, respectType: false});
+    if(validated.threadId) {
+      const notifySettings = this.getPeerLocalSettings({...validated, respectType: false});
       if(notifySettings.silent !== undefined || notifySettings.mute_until !== undefined) {
         return this.isMuted(notifySettings);
       } else {
-        return this.isPeerLocalMuted({...options, threadId: undefined});
+        return this.isPeerLocalMuted({...validated, threadId: undefined});
       }
     }
 
-    const notifySettings = this.getPeerLocalSettings(options);
+    const notifySettings = this.getPeerLocalSettings(validated);
     const isMuted = this.isMuted(notifySettings);
     return isMuted;
   }
 
-  /** The peer's own choice, then its Community's, then the private chats one; none set means the server default ("Important Stories"). */
-  public async isPeerStoriesMuted(peerId: PeerId) {
-    const [usersSettings, peerSettings] = await Promise.all([
-      this.getNotifySettings({_: 'inputNotifyUsers'}),
-      this.getNotifySettings({_: 'inputNotifyPeer', peer: this.appPeersManager.getInputPeerById(peerId)})
-    ]);
+  /** The peer's own choice, then its Community's, then the private chats one */
+  private async getPeerStoriesSetting(peerId: PeerId, key: 'stories_muted' | 'stories_hide_sender') {
+    const users: InputNotifyPeer = {_: 'inputNotifyUsers'};
+    const peer: InputNotifyPeer = {_: 'inputNotifyPeer', peer: this.appPeersManager.getInputPeerById(peerId)};
+    await Promise.all([this.getNotifySettings(users), this.getNotifySettings(peer)]);
 
+    // * the Community's are waited for whatever the chat's own say now, as those can be cleared meanwhile. An unset
+    // * entry is asked for: taken as no choice, it would show an author the Community hides
     const communityId = this.getLinkedCommunityId(peerId);
-    const communitySettings = communityId ? this.peerSettings.notifyCommunity[communityId] : undefined;
-    const muted = peerSettings?.stories_muted ??
-      (communitySettings instanceof Promise ? undefined : communitySettings?.stories_muted) ??
-      usersSettings?.stories_muted;
+    let asked = communityId ? this.peerSettings.notifyCommunity[communityId] : undefined;
+    const community = communityId && !asked && this.appChatsManager.getChannelInput(communityId);
+    if(community && community._ !== 'inputChannelEmpty') {
+      asked = this.getNotifySettings({_: 'inputNotifyCommunity', community});
+    }
+
+    await Promise.resolve(asked).catch(noop);
+
+    // * all three are taken anew in one step after the last wait: a choice saved during any of them counts. The
+    // * Community's failure is thrown only where its answer is needed, as the chat's own choice stands without it
+    const kept = (communityId ? this.peerSettings.notifyCommunity[communityId] : undefined) ?? asked;
+    const [own, getCommunitySettings, global] = await Promise.all([
+      this.getNotifySettings(peer),
+      Promise.resolve(kept).then(
+        (settings) => () => settings,
+        (err) => (): PeerNotifySettings => {
+          throw err;
+        }
+      ),
+      this.getNotifySettings(users)
+    ]);
+    const value = own?.[key] ?? getCommunitySettings()?.[key];
+    // * a Community that cannot be asked may hide its authors: without its answer the author is not shown
+    if(value === undefined && key === 'stories_hide_sender' && communityId && !kept) {
+      return true;
+    }
+
+    return value ?? global?.[key];
+  }
+
+  /** None set means the server default ("Important Stories"). */
+  public async isPeerStoriesMuted(peerId: PeerId) {
+    const muted = await this.getPeerStoriesSetting(peerId, 'stories_muted');
     if(muted !== undefined) {
       return muted;
     }
 
     const topPeers = await this.appUsersManager.getTopPeers('correspondents').catch((): MyTopPeer[] => []);
     return !topPeers.slice(0, 5).some((topPeer) => topPeer.id === peerId);
+  }
+
+  public async isPeerStoriesSenderHidden(peerId: PeerId) {
+    return !!(await this.getPeerStoriesSetting(peerId, 'stories_hide_sender'));
   }
 
   public toggleStoriesMute(peerId: PeerId, muted: boolean | undefined, local?: boolean) {
@@ -765,7 +850,7 @@ export class AppNotificationsManager extends AppManager {
     const settings = await commonStateStorage.get('settings', false);
 
     let tabs = appTabsManager.getTabs();
-    if(!settings.notifyAllAccounts)
+    if(!settings?.notifyAllAccounts)
       tabs = tabs.filter((tab) => tab.state.accountNumber === this.getAccountNumber());
 
     tabs.sort((a, b) => a.state.idleStartTime - b.state.idleStartTime);
@@ -820,7 +905,7 @@ export class AppNotificationsManager extends AppManager {
     const isTopic = peer._ === 'notifyForumTopic';
     const isPeerType = peer._ === 'notifyPeer' || isTopic;
     const isCommunity = peer._ === 'notifyCommunity';
-    const peerId = isPeerType && this.appPeersManager.getPeerId(peer.peer);
+    const peerId = isPeerType ? this.appPeersManager.getPeerId(peer.peer) : undefined;
     const communityId = isCommunity ? peer.community_id : undefined;
     const key = !isPeerType && !isCommunity ? peer._ : undefined;
     const threadId = isTopic ? this.getTopicThreadId(peer) : undefined;
@@ -842,6 +927,7 @@ export class AppNotificationsManager extends AppManager {
       dialogs.forEach((dialog) => {
         if(
           dialog._ === 'dialog' &&
+          dialog.peerId &&
           String(this.getLinkedCommunityId(dialog.peerId)) === String(communityId)
         ) {
           this.rootScope.dispatchEvent('dialog_notify_settings', dialog);

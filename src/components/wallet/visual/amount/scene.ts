@@ -75,8 +75,8 @@ export interface AmountSceneLaunch {
 
 export class AmountScene {
   public gem: GemView;
-  public sendStart: number;
-  public swapStart: number;
+  public sendStart: number | null;
+  public swapStart: number | null;
   public held: boolean;
   public grip: number;
   public lineScale: number;
@@ -88,15 +88,13 @@ export class AmountScene {
   private changed: number;
   private launched: boolean;
   private bursts: number;
-  private launchRequest: (launch: AmountSceneLaunch) => void;
+  private launchRequest: ((launch: AmountSceneLaunch) => void) | undefined;
   private nudge: number;
   private pr: number;
   private lensCanvas: HTMLCanvasElement;
   private outline: Vec3[];
-  private screenRect: DOMRect;
-  private slotRect: DOMRect;
-  private lineRect: DOMRect;
-  private opening: number;
+  private rects: {screen: DOMRect, slot: DOMRect, line: DOMRect} | undefined;
+  private opening: number | null;
   private canvasSize: number;
   private listenerSetter: ListenerSetter;
   private destroyed: boolean;
@@ -213,7 +211,7 @@ export class AmountScene {
     return this.sendStart !== null || this.swapStart !== null || this.held || this.grip > 0.002;
   }
 
-  private gemCenter(): Vec2 {
+  private gemCenter(): Vec2 | null {
     const r = this.elements.slot.getBoundingClientRect();
     if(!r.width) return null;
     return [r.left + r.width / 2 + (this.nudge || 0), r.top + r.height / 2];
@@ -222,7 +220,7 @@ export class AmountScene {
   private bindGestures() {
     const line = this.elements.line;
     const listen = this.listenerSetter.add(line);
-    let drag: GemPull = null;
+    let drag: GemPull | null = null;
     const onGem = (e: PointerEvent) => {
       const c = this.gemCenter();
       return c && Math.hypot(e.clientX - c[0], e.clientY - c[1]) <= GEM_HIT * this.lineScale * (1 + HOLD_GROW * this.grip);
@@ -276,23 +274,24 @@ export class AmountScene {
 
   public measure() {
     this.rtl = isDocumentRTL(this.elements.root.ownerDocument);
-    this.screenRect = this.elements.root.getBoundingClientRect();
-    this.slotRect = this.elements.slot.getBoundingClientRect();
-    // * the entrance may start in this very frame, after the measuring: the line is always read
-    this.lineRect = this.elements.line.getBoundingClientRect();
+    return this.rects = {
+      screen: this.elements.root.getBoundingClientRect(),
+      slot: this.elements.slot.getBoundingClientRect(),
+      // * the entrance may start in this very frame, after the measuring: the line is always read
+      line: this.elements.line.getBoundingClientRect()
+    };
   }
 
   public frame(now: number) {
     if(this.destroyed) return;
-    if(!this.screenRect) this.measure();
+    const {screen, slot: slotRect, line: lineRect} = this.rects ?? this.measure();
+    this.rects = undefined;
     const {symbol, gem: gemCanvas, glow, ring, layer} = this.elements;
     const digits = this.options.digits;
     this.arrowsFrame(now);
     this.grip = this.gripAt(now);
     const grip = Math.max(0, this.grip);
 
-    const screen = this.screenRect, slotRect = this.slotRect, lineRect = this.lineRect;
-    this.screenRect = this.slotRect = this.lineRect = undefined;
     const slotX = slotRect.left + slotRect.width / 2, slotY = slotRect.top + slotRect.height / 2;
 
     let gemSide = this.gramMode ? 1 : 0, flip = '';
@@ -325,17 +324,17 @@ export class AmountScene {
     const bounce = this.held ? 0 : pop(now - this.changed);
     if(this.swapStart === null && bounce > 0) symbol.style.transform = `scale(${1 + 0.14 * bounce})`;
 
-    let swell = 1, energy = 0, stage: SendStage = null;
+    let swell = 1, energy = 0, stage: SendStage | null = null, sendElapsed = 0;
     if(this.sendStart !== null) {
-      const t = now - this.sendStart;
-      stage = sendStage(t);
+      sendElapsed = now - this.sendStart;
+      stage = sendStage(sendElapsed);
       energy = stage.energy;
       swell = 1 + 0.35 * stage.hit + 0.03 * energy * stage.breath;
-      if(this.bursts < 1 && t > 0.03) {
+      if(this.bursts < 1 && sendElapsed > 0.03) {
         this.gem.burst();
         this.bursts = 1;
       }
-      if(this.bursts < 2 && t > 0.45) {
+      if(this.bursts < 2 && sendElapsed > 0.45) {
         this.gem.burst();
         this.bursts = 2;
       }
@@ -350,8 +349,7 @@ export class AmountScene {
       const i = this.rtl ? cells - 1 - index : index;
       let k = 1;
       if(stage) {
-        const t = now - this.sendStart;
-        k = 1 + 0.1 * stage.hitAfter(0.055 * i) + 0.04 * energy * gemBreath(t - 0.11 * i);
+        k = 1 + 0.1 * stage.hitAfter(0.055 * i) + 0.04 * energy * gemBreath(sendElapsed - 0.11 * i);
       } else {
         const t = pushT - 0.035 * i;
         if(t > 0 && t < 0.7) k = 1 + 0.06 * Math.sin(2 * Math.PI * 1.6 * t) * Math.exp(-t / 0.18);
@@ -387,7 +385,7 @@ export class AmountScene {
       Object.assign(ring.style, {width: `${size}px`, height: `${size}px`, left: `${-size / 2}px`, top: `${-size / 2}px`,
         borderColor: `rgba(0,136,255,${0.32 * (1 - ringK)})`, borderWidth: `${1 + 2 * (1 - ringK)}px`,
         filter: `blur(${1 + 3 * ringK}px)`, opacity: String(ringK > 0.001 && ringK < 0.999 && !lifted ? 1 : 0)});
-      if(!this.launched && this.launchRequest && now - this.sendStart >= LAUNCH_AT) {
+      if(!this.launched && this.launchRequest && sendElapsed >= LAUNCH_AT) {
         this.launched = true;
         const callback = this.launchRequest;
         this.launchRequest = undefined;
@@ -415,6 +413,7 @@ export class AmountScene {
     const hull = gemHull(this.outline, pose.yaw, pose.pitch, this.gem.style.widthPoints / 2 * 0.96)
     .map((p): Vec2 => [half + p[0], half + p[1]]);
     const g = this.lensCanvas.getContext('2d');
+    if(!g) return;
     const k = this.pr;
     g.setTransform(k, 0, 0, k, 0, 0);
     g.clearRect(0, 0, size, size);

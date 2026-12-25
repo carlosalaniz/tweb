@@ -80,7 +80,7 @@ export function AnimationList(props: {
         // * element added back would stay as it left
         const animations = elements.map((element, idx) => {
           return reversedKeyframes[idx] && element.animate(reversedKeyframes[idx], {...options, fill: 'forwards'});
-        }).filter(Boolean);
+        }).filter((animation): animation is Animation => Boolean(animation));
 
         // * `finished` rejects when an animation is cancelled - without catching it the
         // * exiting elements are never released, so every later replacement stacks on top

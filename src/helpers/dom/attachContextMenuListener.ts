@@ -46,7 +46,7 @@ export function attachContextMenuListener({
     event.preventDefault();
     event.stopPropagation();
     const rect = target.getBoundingClientRect();
-    const win = target.ownerDocument.defaultView;
+    const win = target.ownerDocument.defaultView || window;
     target.dispatchEvent(new win.MouseEvent('contextmenu', {
       bubbles: true,
       cancelable: true,

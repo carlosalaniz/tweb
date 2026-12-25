@@ -55,9 +55,9 @@ export const ChatBlockReorder = Extension.create({
       timer?: number
     };
 
-    let frameHover: HTMLElement;
-    let pointerDrag: PointerDrag;
-    let autoScrollFrame: number;
+    let frameHover: HTMLElement | undefined;
+    let pointerDrag: PointerDrag | undefined;
+    let autoScrollFrame: number | undefined;
 
     const dispatchMeta = (
       view: EditorView,
@@ -77,12 +77,13 @@ export const ChatBlockReorder = Extension.create({
 
     const stopAutoScroll = (view: EditorView) => {
       if(autoScrollFrame === undefined) return;
-      view.dom.ownerDocument.defaultView.cancelAnimationFrame(autoScrollFrame);
+      view.dom.ownerDocument.defaultView?.cancelAnimationFrame(autoScrollFrame);
       autoScrollFrame = undefined;
     };
 
     const scrollableParent = (view: EditorView) => {
       const appWindow = view.dom.ownerDocument.defaultView;
+      if(!appWindow) return view.dom.ownerDocument.scrollingElement as HTMLElement | null;
       let element = view.dom.parentElement;
       while(element && element !== view.dom.ownerDocument.body) {
         const overflowY = appWindow.getComputedStyle(element).overflowY;
@@ -92,15 +93,17 @@ export const ChatBlockReorder = Extension.create({
         ) return element;
         element = element.parentElement;
       }
-      return view.dom.ownerDocument.scrollingElement as HTMLElement;
+      return view.dom.ownerDocument.scrollingElement as HTMLElement | null;
     };
 
     const scheduleAutoScroll = (view: EditorView) => {
       if(autoScrollFrame !== undefined || !pointerDrag?.started) return;
       const appWindow = view.dom.ownerDocument.defaultView;
+      if(!appWindow) return;
       autoScrollFrame = appWindow.requestAnimationFrame(() => {
         autoScrollFrame = undefined;
-        if(!pointerDrag?.started) return;
+        const drag = pointerDrag;
+        if(!drag?.started) return;
         const scroller = scrollableParent(view);
         if(!scroller) return;
         const bounds = scroller === view.dom.ownerDocument.scrollingElement ? {
@@ -108,7 +111,7 @@ export const ChatBlockReorder = Extension.create({
           top: 0
         } : scroller.getBoundingClientRect();
         const threshold = Math.min(48, (bounds.bottom - bounds.top) / 4);
-        const {clientX, clientY} = pointerDrag;
+        const {clientX, clientY} = drag;
         const speed = clientY < bounds.top + threshold ?
           -Math.ceil((bounds.top + threshold - clientY) / 4) :
           clientY > bounds.bottom - threshold ?
@@ -122,7 +125,7 @@ export const ChatBlockReorder = Extension.create({
             view,
             clientX,
             clientY,
-            pointerDrag.captureTarget
+            drag.captureTarget
           );
           scheduleAutoScroll(view);
         }
@@ -201,7 +204,7 @@ export const ChatBlockReorder = Extension.create({
     const clearPointerDrag = (view: EditorView, reset: boolean) => {
       if(!pointerDrag) return;
       if(pointerDrag.timer !== undefined) {
-        view.dom.ownerDocument.defaultView.clearTimeout(pointerDrag.timer);
+        view.dom.ownerDocument.defaultView?.clearTimeout(pointerDrag.timer);
       }
       if(pointerDrag.captureTarget.hasPointerCapture?.(pointerDrag.pointerId)) {
         pointerDrag.captureTarget.releasePointerCapture(pointerDrag.pointerId);
@@ -219,14 +222,16 @@ export const ChatBlockReorder = Extension.create({
       fallbackTarget?: EventTarget | null
     ) => {
       const pluginState = chatBlockReorderPluginKey.getState(view.state);
-      const sourceFrom = pluginState?.sourceFrom;
-      const sourceTo = pluginState?.sourceTo;
-      if(sourceFrom === undefined || sourceTo === undefined) return;
+      if(
+        !pluginState ||
+        pluginState.sourceFrom === undefined ||
+        pluginState.sourceTo === undefined
+      ) return;
       const source = normalizedStructuralRange(
         view.state.doc,
         pluginState.sourceParentPosition,
-        sourceFrom,
-        sourceTo
+        pluginState.sourceFrom,
+        pluginState.sourceTo
       );
       if(!source) return;
       const target = structuralDropTargetAtPoint(
@@ -382,7 +387,11 @@ export const ChatBlockReorder = Extension.create({
             selectedFrom = selected?.from;
             selectedTo = selected?.to;
             selectionAnchor = selected?.from;
-          } else if(transaction.docChanged && selectedFrom !== undefined) {
+          } else if(
+            transaction.docChanged &&
+            selectedFrom !== undefined &&
+            selectedTo !== undefined
+          ) {
             const parentPosition = selectedParentPosition === undefined ?
               undefined :
               transaction.mapping.map(selectedParentPosition, -1);
@@ -506,9 +515,9 @@ export const ChatBlockReorder = Extension.create({
           });
           if(!clicked) return false;
           const pluginState = chatBlockReorderPluginKey.getState(view.state);
-          const sameParent = pluginState?.selectedFrom !== undefined &&
-            pluginState.selectedParentPosition === clicked.parentPosition;
-          const anchor = event.shiftKey && sameParent ?
+          const anchor = event.shiftKey &&
+            pluginState?.selectedFrom !== undefined &&
+            pluginState.selectedParentPosition === clicked.parentPosition ?
             pluginState.selectionAnchor ?? pluginState.selectedFrom :
             clicked.index;
           clearFrameHover();
@@ -547,9 +556,8 @@ export const ChatBlockReorder = Extension.create({
               hitSize
             });
             if(event.shiftKey && clicked) {
-              const sameParent = pluginState?.selectedFrom !== undefined &&
-                pluginState.selectedParentPosition === clicked.parentPosition;
-              const anchor = sameParent ?
+              const anchor = pluginState?.selectedFrom !== undefined &&
+                pluginState.selectedParentPosition === clicked.parentPosition ?
                 pluginState.selectionAnchor ?? pluginState.selectedFrom :
                 clicked.index;
               clearFrameHover();
@@ -586,6 +594,8 @@ export const ChatBlockReorder = Extension.create({
             const sourceFrom = pluginState?.selectedFrom;
             const sourceTo = pluginState?.selectedTo;
             if(
+              sourceFrom === undefined ||
+              sourceTo === undefined ||
               structuralContentCount(
                 view.state.doc,
                 sourceParentPosition
@@ -600,9 +610,6 @@ export const ChatBlockReorder = Extension.create({
               frameTarget.index :
               sourceFrom;
             const block = (
-              sourceFrom === undefined ||
-              sourceTo === undefined ||
-              frameIndex === undefined ||
               frameIndex < sourceFrom ||
               frameIndex >= sourceTo
             ) ?
@@ -630,7 +637,7 @@ export const ChatBlockReorder = Extension.create({
               startY: event.clientY
             };
             pointerDrag = drag;
-            if(event.pointerType !== 'mouse') {
+            if(event.pointerType !== 'mouse' && appWindow) {
               // Hold for as long as the rest of the app asks for a long press —
               // a touch that moves before that is scrolling, not dragging.
               drag.timer = appWindow.setTimeout(() => {

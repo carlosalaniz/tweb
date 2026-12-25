@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 
 function click(target: Element) {

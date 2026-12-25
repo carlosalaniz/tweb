@@ -60,7 +60,8 @@ export default class InputFieldAnimated extends InputField {
       const paddingTop = parseFloat(computedStyle.paddingTop);
       const paddingBottom = parseFloat(computedStyle.paddingBottom);
       const lines = (scrollHeight - paddingTop - paddingBottom) / lineHeight;
-      element.classList.toggle('can-send-collapsed', lines > 3);
+      // * one sent folded keeps its switch however short it is: its author has to see the fold to take it off
+      element.classList.toggle('can-send-collapsed', lines > 3 || element.hasAttribute('data-collapsed'));
     });
   }
 

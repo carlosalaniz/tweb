@@ -15,10 +15,10 @@ test('sends the voice and drops the noise', async({page}) => {
 
   const {status} = await page.evaluate(() => window.callNoiseSuppression.state());
   expect(status).toMatchObject({engine: 'rnnoise'});
-  expect(status.bypassed).toBeUndefined();
-  expect(status.reports).toBeGreaterThanOrEqual(4);
-  expect(status.meanLoad).toBeGreaterThan(0);
-  expect(status.meanLoad).toBeLessThan(0.4);
+  expect(status!.bypassed).toBeUndefined();
+  expect(status!.reports).toBeGreaterThanOrEqual(4);
+  expect(status!.meanLoad).toBeGreaterThan(0);
+  expect(status!.meanLoad).toBeLessThan(0.4);
 });
 
 test('mutes through the track it sends', async({page}) => {

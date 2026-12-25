@@ -66,7 +66,7 @@ export function TonConnectText(props: {children: JSX.Element, class?: string}) {
   return <div class={classNames(styles.text, props.class)}>{props.children}</div>;
 }
 
-export function PopupCloser(props: {register: (hide: () => void) => void}) {
+export function PopupCloser(props: {register: (hide?: () => void) => void}) {
   const context = usePopupContext();
   props.register(() => context.hide());
   onCleanup(() => props.register(undefined));

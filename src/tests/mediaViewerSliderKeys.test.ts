@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/helpers/a11yLayer';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import pressKey from '@/tests/helpers/pressKey';

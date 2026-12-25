@@ -18,7 +18,7 @@ export class NetworkerFactory extends AppManager {
   private networkers: MTPNetworker[] = [];
   public language = navigator.language || App.langPackCode;
   private customDeviceModel = '';
-  public updatesProcessor: (obj: any) => void = null;
+  public updatesProcessor: ((obj: any) => void) | null = null;
   public akStopped = false;
 
   constructor() {
@@ -130,7 +130,7 @@ export class NetworkerFactory extends AppManager {
   }
 
   /** Only initConnection carries the device's name in Active Sessions, so re-init the client networkers to push it */
-  public setDeviceModel(deviceModel: string) {
+  public setDeviceModel(deviceModel?: string) {
     deviceModel ||= '';
     if(this.customDeviceModel === deviceModel) {
       return;

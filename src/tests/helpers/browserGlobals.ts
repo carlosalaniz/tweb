@@ -4,17 +4,14 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
+
 /**
  * Stubs the browser APIs jsdom lacks and the message rendering graph touches on import (the
  * animation intersector's observer, the workers, media queries, CSS.supports, the canvas
  * probes). Call it before importing that graph, e.g. wrapRichText.
  */
 export function stubBrowserGlobals() {
-  class IntersectionObserverMock {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  }
   class WorkerMock {
     addEventListener() {}
     removeEventListener() {}

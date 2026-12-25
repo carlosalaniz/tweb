@@ -30,7 +30,7 @@ const Contacts: Component = () => {
     managers: tab.managers,
     getHeader: () => tab.header,
     getSortedList: () => contactsList,
-    getDialogKey: (element) => element.dataset.peerId.toPeerId(),
+    getDialogKey: (element) => element.dataset.peerId!.toPeerId(),
     listContainer: tab.scrollable.container
   });
   onCleanup(() => selection.cleanup());

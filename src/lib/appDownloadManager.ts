@@ -39,6 +39,7 @@ export type Progress = {done: number, fileName: string, total: number, offset: n
 export type ProgressCallback = (details: Progress) => void;
 
 type DownloadType = 'url' | 'blob' | 'void' | 'disc';
+type DownloadSlot = DownloadType | 'upload';
 
 export function getDiscFileName(options: DownloadMediaOptions) {
   if(options.fileName) return options.fileName;
@@ -49,7 +50,7 @@ export function getDiscFileName(options: DownloadMediaOptions) {
   const docFileName = (media as MyDocument).file_name;
   if(docFileName) return docFileName;
   let name = getFileNameByLocation(downloadOptions.location);
-  const ext = MIME_TYPE_EXTENSION_MAP[downloadOptions.mimeType];
+  const ext = downloadOptions.mimeType && MIME_TYPE_EXTENSION_MAP[downloadOptions.mimeType];
   if(ext) name += '.' + ext;
   return name;
 }
@@ -61,7 +62,7 @@ const RESOLVED_DOWNLOAD_LIMIT = 64;
 const RESOLVED_DOWNLOAD_BYTES_LIMIT = 32 * 1024 * 1024;
 
 export class AppDownloadManager {
-  private downloads: {[fileName: string]: {main: Download} & {[type in DownloadType]?: Download}} = {};
+  private downloads: {[fileName: string]: {main: Download} & {[type in DownloadSlot]?: Download}} = {};
   // insertion order is LRU order; re-inserting on read moves an entry to the end
   private resolved: Map<string, {fileName: string, type: DownloadType, size: number}> = new Map();
   private resolvedBytes = 0;
@@ -93,7 +94,8 @@ export class AppDownloadManager {
 
     rootScope.addEventListener('download_progress', (details) => {
       for(const fileName of [details.fileName, this.progressAliases[details.fileName]]) {
-        const download = fileName && this.downloads[fileName];
+        if(!fileName) continue;
+        const download = this.downloads[fileName];
         if(download?.main?.notifyAll) {
           this.progress[fileName] = details;
           download.main.notifyAll(details);
@@ -102,8 +104,9 @@ export class AppDownloadManager {
     });
   }
 
-  private getNewDeferred<T>(fileName: string, type?: DownloadType) {
+  private getNewDeferred<T>(fileName: string, type?: DownloadType): CancellablePromise<T> {
     const deferred = deferredPromise<T>();
+    const slot: DownloadSlot = type ?? 'upload';
 
     let download = this.downloads[fileName];
     // unless the entry has been let go meanwhile (an account switch) and the file asked for anew
@@ -150,7 +153,7 @@ export class AppDownloadManager {
       // save retried at once would be the one that clearing takes away)
       if(type !== 'disc') forgetFailedRequest(
         deferred,
-        () => isOwnEntry() ? download[type] : undefined,
+        () => isOwnEntry() ? download[slot] : undefined,
         () => this.clearDownload(fileName, type)
       );
     }
@@ -162,7 +165,8 @@ export class AppDownloadManager {
       });
     }
 
-    return download[type] = deferred as any;
+    download[slot] = deferred as any;
+    return deferred;
   }
 
   private async confirmBeforeCancelingPollUpload(fileName: string) {
@@ -175,7 +179,7 @@ export class AppDownloadManager {
   }
 
   public getNewDeferredForUpload<T extends Promise<any>>(fileName: string, promise: T) {
-    const deferred: CancellablePromise<Awaited<T>> = this.getNewDeferred<InputFile>(fileName);
+    const deferred: CancellablePromise<Awaited<T>> = this.getNewDeferred<Awaited<T>>(fileName);
     const download = this.downloads[fileName];
     promise.then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
 
@@ -216,7 +220,9 @@ export class AppDownloadManager {
 
       const entry = this.resolved.get(oldest.value);
       this.forgetResolved(oldest.value);
-      this.clearDownload(entry.fileName, entry.type);
+      if(entry) {
+        this.clearDownload(entry.fileName, entry.type);
+      }
     }
   }
 
@@ -240,10 +246,10 @@ export class AppDownloadManager {
       this.forgetResolved(this.resolvedKey(fileName, type));
     }
 
-    delete downloads[type];
+    delete downloads[type ?? 'upload'];
 
     const length = Object.keys(downloads).length;
-    if(!length || (downloads.main && length === 1)) {
+    if(!length || ('main' in downloads && length === 1)) {
       delete this.downloads[fileName];
       // The record goes as a whole (an upload finalizing clears it without a type), so every type still tracked for this
       // file must go with it, or the budget counts ghosts
@@ -253,23 +259,23 @@ export class AppDownloadManager {
     }
   }
 
-  public getUpload(fileName: string): Awaited<ReturnType<AppMessagesManager['sendFile']>>['promise'] {
-    let deferred: CancellablePromise<any> = this.getDownload(fileName);
+  public getUpload(fileName: string): NonNullable<Awaited<ReturnType<AppMessagesManager['sendFile']>>>['promise'] {
+    let deferred: CancellablePromise<any> | undefined = this.getDownload(fileName);
     if(deferred) {
       return deferred;
     }
 
-    deferred = this.getNewDeferred(fileName);
+    deferred = this.getNewDeferred<any>(fileName);
     this.managers.appMessagesManager.getUploadPromise(fileName)
     .then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
     return deferred;
   }
 
-  private d(fileName: string, getPromise: () => Promise<any>, type?: DownloadType) {
-    let deferred = this.getDownload(fileName, type);
-    if(deferred) return deferred;
+  private d(fileName: string, getPromise: () => Promise<any>, type: DownloadType): Download {
+    const existing = this.getDownload(fileName, type);
+    if(existing) return existing;
 
-    deferred = this.getNewDeferred<Blob>(fileName, type);
+    const deferred = this.getNewDeferred<any>(fileName, type);
     getPromise().then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
     deferred.then((value) => this.trackResolved(fileName, type, deferred, value), noop);
     if(type === 'url') {
@@ -294,9 +300,10 @@ export class AppDownloadManager {
     const {fileName} = getDownloadMediaDetails(options);
 
     if(type === 'url') {
-      const cached = this.getDownload(fileName, type) as CachedDownloadUrl;
+      const cached = this.getDownload(fileName, type) as CachedDownloadUrl | undefined;
       const resolvedObjectURL = cached?.resolvedObjectURL;
       if(
+        resolvedObjectURL &&
         isObjectURL(resolvedObjectURL) &&
         apiManagerProxy.getCacheContext(options.media as any, options.thumb?.type).url !== resolvedObjectURL
       ) {
@@ -322,7 +329,7 @@ export class AppDownloadManager {
       if(promiseBefore) {
         const download = this.downloads[fileName][type];
         const checkCancel = () => {
-          if(download.isRejected) {
+          if(download?.isRejected) {
             throw makeError('DOWNLOAD_CANCELED');
           }
         };
@@ -387,8 +394,8 @@ export class AppDownloadManager {
 
   public getDownload(fileName: string, type?: DownloadType) {
     const d = this.downloads[fileName];
-    const download = d && d[type];
-    if(download) {
+    const download = d && d[type ?? 'upload'];
+    if(download && type) {
       const key = this.resolvedKey(fileName, type);
       const entry = this.resolved.get(key);
       if(entry) {
@@ -414,7 +421,7 @@ export class AppDownloadManager {
   public attachToDownloadToDisc(doc: MyDocument): DownloadBlob {
     const downloadIds = this.canSaveViaServiceWorker() ? ['1', undefined] : [undefined];
     const fileNames = downloadIds.map((downloadId) => getDownloadMediaDetails({media: doc, downloadId}).fileName);
-    const started = this.getDownload(fileNames[0], 'disc') as DownloadBlob;
+    const started = this.getDownload(fileNames[0], 'disc') as DownloadBlob | undefined;
     if(started) {
       return started;
     }
@@ -459,7 +466,7 @@ export class AppDownloadManager {
 
     const USE_SW = this.canSaveViaServiceWorker();
 
-    let url: string, pingPromise: Promise<any>, iframe: HTMLIFrameElement;
+    let url: string, pingPromise: Promise<any> | undefined, iframe: HTMLIFrameElement | undefined;
     if(USE_SW) {
       const id = '' + (Math.random() * 0x7FFFFFFF | 0);
       url = `d/${id}`;
@@ -509,7 +516,7 @@ export class AppDownloadManager {
       return promise;
     }
 
-    let element: HTMLElement, hadProgress = false;
+    let element: HTMLElement | undefined, hadProgress = false;
     const onProgress = () => {
       if(hadProgress) {
         return;
@@ -518,7 +525,9 @@ export class AppDownloadManager {
       hadProgress = true;
       element = iframe;
 
-      indexOfAndSplice(promise.listeners, onProgress);
+      if(promise.listeners) {
+        indexOfAndSplice(promise.listeners, onProgress);
+      }
     };
 
     promise.addNotifyListener(onProgress);

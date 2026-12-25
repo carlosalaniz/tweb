@@ -1,7 +1,7 @@
 import type lang from '@/lang';
 import type langSign from '@/langSign';
 import langPackLocalVersion from '@/langPackLocalVersion';
-import type {State} from '@config/state';
+import type {StateSettings} from '@config/state';
 import {IS_BETA, MOUNT_CLASS_TO} from '@config/debug';
 import Modes from '@config/modes';
 import {HelpCountry, LangPackDifference, LangPackString} from '@layer';
@@ -15,12 +15,14 @@ import capitalizeFirstLetter from '@helpers/string/capitalizeFirstLetter';
 import matchUrlProtocol from '@lib/richTextProcessor/matchUrlProtocol';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 import {setDirection} from '@helpers/dom/setInnerHTML';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import {createSignal} from 'solid-js';
 import commonStateStorage from '@lib/commonStateStorage';
 import Icon from '@components/icon';
 import currencyStarIcon from '@components/currencyStarIcon';
 import whenIdle from '@helpers/schedulers/whenIdle';
+import {getAppWindow} from '@helpers/appWindow';
 
 export const langPack: {[actionType: string]: LangPackKey} = {
   'messageActionChatCreate': 'ActionCreateGroup',
@@ -86,7 +88,65 @@ export type FormatterArguments = FormatterArgument[];
 export const UNSUPPORTED_LANG_PACK_KEY: LangPackKey = IS_MOBILE ? 'Message.Unsupported.Mobile' : 'Message.Unsupported.Desktop';
 const TEST_LOCAL = IS_BETA && true;
 
-type LocalLangPackString = LangPackString & {local?: true};
+export type LocalLangPackString = LangPackString & {local?: true};
+
+// Chromium's ICU carries date names only for its own interface languages (measured in Chromium 149; Firefox and Safari
+// carry all of these). A formatter of another language either falls back to the browser's language (ky, ps, si, ckb,
+// ku, be, tg…: "May 31, 8:00 PM" inside a Kyrgyz sentence) or claims the language with ICU's root data (pa, kk, uz,
+// az: "M05 31"). Such a language borrows the dates of one its readers also read, of its region or script, with the
+// same hour cycle - tdesktop and Telegram for iOS do not depend on the platform's locale either, they take month
+// names from their packs, which the web pack has none of.
+const FALLBACKS: {[langCode: string]: string} = {
+  az: 'tr',
+  be: 'ru',
+  ckb: 'ar-IQ',
+  kk: 'ru',
+  ku: 'tr',
+  ky: 'ru',
+  pa: 'en-IN',
+  ps: 'fa-AF',
+  si: 'en-GB',
+  tg: 'ru',
+  tk: 'ru',
+  uz: 'ru'
+};
+
+// What a language's dates need beyond its data, in its own locale and in its fallback alike. ps and ckb default to
+// Eastern Arabic digits (ps also to the solar Hijri calendar), while their packs and every count the app writes use
+// 0-9, and the date picker's grid is Gregorian; Telegram's apps print dates in 0-9 and Gregorian too. fa keeps its
+// own digits and calendar, as shipped.
+const LOCALE_OPTIONS: {[langCode: string]: Intl.LocaleOptions} = {
+  ckb: {numberingSystem: 'latn'},
+  ps: {calendar: 'gregory', numberingSystem: 'latn'}
+};
+
+function hasDateNames(locale: string) {
+  try {
+    return !!Intl.DateTimeFormat.supportedLocalesOf(locale).length &&
+      // root data names a month by its number
+      !/^M\d+$/.test(new Intl.DateTimeFormat(locale, {month: 'long'}).format(new Date(2024, 4, 15)));
+  } catch{
+    return false;
+  }
+}
+
+/** The locale to format dates and names in for the language `langCode`: itself where the browser has its data */
+export function resolveIntlLocale(langCode: string) {
+  const baseLangCode = langCode.split('-')[0];
+  const fallback = FALLBACKS[baseLangCode];
+  // * the whole tag: Chromium has uz-Cyrl's names, though not uz's
+  const locale = !fallback || hasDateNames(langCode) || !hasDateNames(fallback) ? langCode : fallback;
+  const options = LOCALE_OPTIONS[baseLangCode];
+  if(!options) {
+    return locale;
+  }
+
+  try {
+    return new Intl.Locale(locale, options).toString();
+  } catch{
+    return locale;
+  }
+}
 
 namespace I18n {
   export const strings: Map<LangPackKey, LangPackString> = new Map();
@@ -95,11 +155,13 @@ namespace I18n {
   export const countriesList: HelpCountry[] = [];
   let pluralRules: Intl.PluralRules;
 
-  let cacheLangPackPromise: Promise<LangPackDifference>;
+  let cacheLangPackPromise: Promise<LangPackDifference> | undefined;
   let lastRequestedLangCode: string;
   let lastRequestedNormalizedLangCode: string;
+  // * dates go in this locale, not the language's code: plurals stay the pack's
+  let intlLocale: string;
   let lastAppliedLangCode: string;
-  let timeFormat: State['settings']['timeFormat'];
+  let timeFormat: StateSettings['timeFormat'];
   // a signal so what JS lays out (icons, menus, transitions) follows a language switched on the fly; outside a reactive scope read it untracked through `getIsRTL()`
   export const [isRTL, setIsRTL] = createSignal(false);
 
@@ -119,8 +181,9 @@ namespace I18n {
     return Promise.all([localStrings.lang ?? import('../lang'), localStrings.langSign ?? import('../langSign')]);
   }
 
-  let forcedRTL: boolean = Modes.rtl || undefined;
+  let forcedRTL: boolean | undefined = Modes.rtl || undefined;
   let languageRTL: boolean;
+  const isEffectiveRTL = () => forcedRTL ?? languageRTL ?? false;
 
   export function forceRTL(rtl: boolean | undefined) {
     forcedRTL = rtl;
@@ -129,7 +192,7 @@ namespace I18n {
 
   export function applyDirection(langCode: string, rtl = isRTLLangCode(langCode)) {
     languageRTL = rtl;
-    rtl = forcedRTL ?? rtl;
+    rtl = isEffectiveRTL();
     setIsRTL(rtl);
 
     if(typeof(document) === 'undefined') {
@@ -145,14 +208,29 @@ namespace I18n {
   function setLangCode(langCode: string) {
     lastRequestedLangCode = langCode;
     lastRequestedNormalizedLangCode = langCode.split('-')[0];
+    intlLocale = resolveIntlLocale(lastRequestedNormalizedLangCode);
     setLangCodeNormalized(lastRequestedNormalizedLangCode.split('-')[0] as any);
   }
 
-  export function getCacheLangPack(dontLoadLocal?: boolean) {
+  export function getCacheLangPack(dontLoadLocal: true): Promise<LangPackDifference | undefined>;
+  export function getCacheLangPack(dontLoadLocal?: false): Promise<LangPackDifference>;
+  export function getCacheLangPack(dontLoadLocal?: boolean): Promise<LangPackDifference | undefined>;
+  export function getCacheLangPack(dontLoadLocal?: boolean): Promise<LangPackDifference | undefined> {
     return Promise.all([
       commonStateStorage.get('langPack').then((langPack) => langPack || (dontLoadLocal ? undefined : loadLocalLangPack())),
       polyfillPromise
-    ]).then(([langPack]) => langPack);
+    ]).then(async([langPack]) => {
+      // A preview's saved pack gets only the server's differences, which cannot add a string this build introduced:
+      // the build's own go under it every time (a build made without the dev server keeps the local version).
+      if(import.meta.env.VITE_PREVIEW && !IS_BETA && langPack) {
+        const local = await importLocalStrings();
+        const translated = langPack.strings.filter((string) => !(string as LocalLangPackString).local);
+        langPack.strings = localFallbacks(local).concat(translated);
+        langPack.localVersion = localVersion;
+      }
+
+      return langPack;
+    });
   }
 
   export function getCacheLangPackAndApply() {
@@ -171,7 +249,7 @@ namespace I18n {
   }
 
   export function setTimeFormat(
-    format: State['settings']['timeFormat'],
+    format: StateSettings['timeFormat'],
     haveToUpdate = !!timeFormat && timeFormat !== format
   ) {
     if(timeFormat !== format) {
@@ -198,16 +276,12 @@ namespace I18n {
     return Promise.all([
       importLocalStrings(),
       import('../countries')
-    ]).then(([[lang, langSign], countries]) => {
-      const strings: LangPackString[] = [];
-      formatLocalStrings(lang.default, strings);
-      formatLocalStrings(langSign.default, strings);
-
+    ]).then(([modules, countries]) => {
       const langPack: LangPackDifference = {
         _: 'langPackDifference',
         from_version: 0,
         lang_code: defaultCode,
-        strings,
+        strings: localFallbacks(modules),
         version: App.langPackVersion,
         countries: countries.default,
         localVersion
@@ -220,7 +294,7 @@ namespace I18n {
     web = true;
     return Promise.all([
       rootScope.managers.appLangPackManager.getLangPack(langCode, web ? 'web' : App.langPack, ignoreCache),
-      !web && rootScope.managers.appLangPackManager.getLangPack(langCode, 'android', ignoreCache),
+      !web ? rootScope.managers.appLangPackManager.getLangPack(langCode, 'android', ignoreCache) : undefined,
       importLocalStrings(),
       rootScope.managers.appLangPackManager.getCountriesList(langCode, ignoreCache),
       polyfillPromise,
@@ -254,6 +328,13 @@ namespace I18n {
     return pushTo;
   }
 
+  function localFallbacks(modules: Awaited<ReturnType<typeof importLocalStrings>>) {
+    const strings: LocalLangPackString[] = [];
+    for(const module of modules) formatLocalStrings(module.default, strings);
+    for(const string of strings) string.local = true;
+    return strings;
+  }
+
   export function getLangPackAndApply(langCode: string, web?: boolean, ignoreCache?: boolean) {
     setLangCode(langCode);
     return loadLangPack(langCode, web, ignoreCache).catch((err) => {
@@ -264,21 +345,10 @@ namespace I18n {
       }
 
       throw err;
-    }).then(([langPack1, langPack2, [localLangPack1, localLangPack2], countries, _, language]) => {
-      let strings: LangPackString[] = [];
-
-      const pushLocal = () => [localLangPack1, localLangPack2].forEach((l) => {
-        for(const string of formatLocalStrings(l.default as any)) {
-          (string as LocalLangPackString).local = true;
-          strings.push(string);
-        }
-      });
-
-      if(!TEST_LOCAL) pushLocal();
-      strings = strings.concat(...[langPack1.strings, langPack2.strings].filter(Boolean));
-      if(TEST_LOCAL) pushLocal();
-
-      langPack1.strings = strings;
+    }).then(([langPack1, langPack2, modules, countries, _, language]) => {
+      const local = localFallbacks(modules);
+      const translated = langPack1.strings.concat(langPack2?.strings || []);
+      langPack1.strings = TEST_LOCAL ? translated.concat(local) : local.concat(translated);
       langPack1.countries = countries;
       langPack1.localVersion = localVersion;
       if(language) langPack1.rtl = !!language.pFlags.rtl;
@@ -375,15 +445,27 @@ namespace I18n {
     updateElements();
   }
 
-  function updateElements() {
-    const elements = Array.from(document.querySelectorAll(`.i18n`)) as HTMLElement[];
-    elements.forEach((element) => {
-      const instance = weakMap.get(element);
+  function updateDocumentElements(doc: Document) {
+    doc.querySelectorAll<HTMLElement>(`.i18n`).forEach((element) => {
+      weakMap.get(element)?.update();
+    });
 
-      if(instance) {
-        instance.update();
+    doc.querySelectorAll<HTMLElement>(`[data-i18n-attr]`).forEach((element) => {
+      const instances = attributeWeakMap.get(element);
+      if(instances) {
+        for(const property in instances) {
+          instances[property as IntlAttribute]?.update();
+        }
       }
     });
+  }
+
+  function updateElements() {
+    updateDocumentElements(document);
+    const appDoc = getAppWindow()?.document;
+    if(appDoc && appDoc !== document) {
+      updateDocumentElements(appDoc);
+    }
 
     rootScope.dispatchEventSingle('language_apply');
   }
@@ -413,13 +495,10 @@ namespace I18n {
       strings.delete(key as LangPackKey);
       untranslatedKeys.delete(key as LangPackKey);
     }));
-    (await importLocalStrings()).forEach((module) => {
-      formatLocalStrings(module.default).forEach((string) => {
-        (string as LocalLangPackString).local = true;
-        strings.set(string.key as LangPackKey, string);
-        if(languageRTL) untranslatedKeys.add(string.key as LangPackKey);
-      });
-    });
+    for(const string of localFallbacks(await importLocalStrings())) {
+      strings.set(string.key as LangPackKey, string);
+      if(languageRTL) untranslatedKeys.add(string.key as LangPackKey);
+    }
     updateElements();
   }
 
@@ -432,6 +511,73 @@ namespace I18n {
     }
   }
 
+  function pushPlaceholder(
+    out: ReturnType<typeof superFormatter>,
+    placeholder: string,
+    args: FormatterArguments,
+    indexHolder: {i: number}
+  ) {
+    const index = replaceNonNumber(placeholder);
+    pushNextArgument(
+      out,
+      args,
+      indexHolder,
+      !index || Number.isNaN(+index) ? undefined : Math.min(args.length - 1, +index - 1)
+    );
+  }
+
+  function pushLtrPlaceholder(
+    out: ReturnType<typeof superFormatter>,
+    args: FormatterArguments | undefined,
+    indexHolder: {i: number},
+    placeholder: string,
+    prefix?: string,
+    suffix?: string
+  ) {
+    if(!args) {
+      if(prefix) out.push(prefix);
+      if(suffix) out.push(suffix);
+      return;
+    }
+
+    const parts: ReturnType<typeof superFormatter> = [];
+    if(prefix) parts.push(prefix);
+    pushPlaceholder(parts, placeholder, args, indexHolder);
+    if(suffix) parts.push(suffix);
+    const span = wrapLeftToRight('');
+    for(let i = 0; i < parts.length; ++i) {
+      if(parts[i] !== undefined) span.append(parts[i] as any);
+    }
+    out.push(span);
+  }
+
+  function handleRtlMatch(
+    out: ReturnType<typeof superFormatter>,
+    args: FormatterArguments | undefined,
+    indexHolder: {i: number},
+    match: string,
+    rest: any[]
+  ) {
+    const [arrow, at, atPlaceholder, sign, signedPlaceholder, signedPercent, percentPlaceholder, percent] = rest;
+    if(arrow) {
+      const span = document.createElement('span');
+      span.classList.add('icon-mirror');
+      span.textContent = arrow;
+      out.push(span);
+    } else if(at) {
+      if(atPlaceholder) pushLtrPlaceholder(out, args, indexHolder, atPlaceholder, '@');
+      else out.push(wrapLeftToRight(match));
+    } else if(sign) {
+      pushLtrPlaceholder(out, args, indexHolder, signedPlaceholder, sign, signedPercent);
+    } else if(percentPlaceholder) {
+      pushLtrPlaceholder(out, args, indexHolder, percentPlaceholder, undefined, percent);
+    } else {
+      return false;
+    }
+
+    return true;
+  }
+
   const IconMap: Record<string, Icon | (() => HTMLElement)> = {
     '>': 'next',
     '<': 'previous'
@@ -439,40 +585,44 @@ namespace I18n {
 
   const iconsNoWhitespace = '><';
   const iconsKeys = Object.keys(IconMap);
+  const COMMON_PATTERN = `(\\*\\*|__)(.+?)\\1|(\\n)|(\\[.+?\\]\\(.*?\\))|(?:^|\\s)(${iconsKeys.join('|')})(?:$|\\s)`;
+  const PLACEHOLDER_PATTERN = 'un\\d|%\\d\\$.|%\\S';
+  const RTL_PLACEHOLDER_PATTERN = 'un\\d|%\\d\\$.|%[ds@]';
+  const BASE_FORMATTER_REGEXP = new RegExp(`${COMMON_PATTERN}|${PLACEHOLDER_PATTERN}`, 'g');
+  // `→` is not Unicode Bidi_Mirrored (unlike `›`), so wrap only `→`; `%(?!\S)` is the exact complement of `%\S`.
+  const RTL_FORMATTER_REGEXP = new RegExp(
+    `${COMMON_PATTERN}|(→)|(?<![\\w%$])(@)(?:(${RTL_PLACEHOLDER_PATTERN})|[A-Za-z0-9_]+)|(?<=^|[\\s(\\[«"'])([+\\-])(${RTL_PLACEHOLDER_PATTERN})(%(?!\\S))?|(${RTL_PLACEHOLDER_PATTERN})(%(?!\\S))|${PLACEHOLDER_PATTERN}`,
+    'g'
+  );
 
-  export function superFormatter(input: string, args?: FormatterArguments, indexHolder?: {i: number}): Exclude<FormatterArgument, FormatterArgument[]>[] {
+  export function superFormatter(
+    input: string,
+    args?: FormatterArguments,
+    indexHolder?: {i: number},
+    plain?: boolean
+  ): Exclude<FormatterArgument, FormatterArgument[]>[] {
     if(!indexHolder) {
       indexHolder = {i: 0};
       const indexes = input.match(/(%|un)\d+/g);
       if(indexes?.length) {
-        indexHolder.i = Math.max(...indexes.map((str) => +str.replace(/\D/g, '')));
+        indexHolder.i = Math.max(...indexes.map((str) => +replaceNonNumber(str)));
       }
     }
 
     const out: ReturnType<typeof superFormatter> = [];
-    const regExp = new RegExp(`(\\*\\*|__)(.+?)\\1|(\\n)|(\\[.+?\\]\\(.*?\\))|(?:^|\\s)(${iconsKeys.join('|')})(?:$|\\s)|un\\d|%\\d\\$.|%\\S`, 'g');
+    const useRTL = !plain && isEffectiveRTL();
+    const regExp = useRTL ? RTL_FORMATTER_REGEXP : BASE_FORMATTER_REGEXP;
 
     let lastIndex = 0;
-    input.replace(regExp, (match, p1: any, p2: any, p3: any, p4: string, p5: string, offset: number, string: string) => {
+    input.replace(regExp, (match, p1: any, p2: any, p3: any, p4: string, p5: string, ...rest: any[]) => {
+      const offset: number = rest[rest.length - 2];
       if(offset > lastIndex) {
-        out.push(string.slice(lastIndex, offset));
+        out.push(input.slice(lastIndex, offset));
       }
 
       if(p1) {
-        let element: HTMLElement;
-        switch(p1) {
-          case '**': {
-            element = document.createElement('b');
-            break;
-          }
-
-          case '__': {
-            element = document.createElement('i');
-            break;
-          }
-        }
-
-        element.append(...superFormatter(p2, args, indexHolder) as any);
+        const element = document.createElement(p1 === '**' ? 'b' : 'i');
+        element.append(...superFormatter(p2, args, indexHolder, plain) as any);
         out.push(element);
       } else if(p3) {
         out.push(document.createElement('br'));
@@ -481,7 +631,7 @@ namespace I18n {
         const text = p4.slice(1, idx);
 
         const url = p4.slice(idx + 2, p4.length - 1);
-        let a: HTMLAnchorElement;
+        let a: HTMLAnchorElement | undefined;
         if(url && matchUrlProtocol(url)) {
           a = document.createElement('a');
           const wrappedUrl = wrapUrl(url);
@@ -503,7 +653,7 @@ namespace I18n {
           }
         }
 
-        const formatted = superFormatter(text, args, indexHolder) as any;
+        const formatted = superFormatter(text, args, indexHolder, plain) as any;
         if(!a) {
           out.push(...formatted);
         } else {
@@ -523,14 +673,8 @@ namespace I18n {
           out.push(Icon(i, className));
         }
         if(!noWhitespace && match.startsWith(p5)) out.push(match[match.length - 1]);
-      } else if(args) {
-        const index = match.replace(/\D/g, '');
-        pushNextArgument(
-          out,
-          args,
-          indexHolder,
-          !index || Number.isNaN(+index) ? undefined : Math.min(args.length - 1, +index - 1)
-        );
+      } else if(!(useRTL && handleRtlMatch(out, args, indexHolder, match, rest)) && args) {
+        pushPlaceholder(out, match, args, indexHolder);
       }
 
       lastIndex = offset + match.length;
@@ -582,7 +726,7 @@ namespace I18n {
       input = key;
     }
 
-    const result = superFormatter(input, args);
+    const result = superFormatter(input, args, undefined, plain);
     if(plain) {
       return result.map((item) => item instanceof HTMLBRElement ? '\n' : (item instanceof Node ? item.textContent : item)).join('') as any;
     } else {
@@ -590,24 +734,33 @@ namespace I18n {
     }
   }
 
-  export const weakMap: WeakMap<HTMLElement, IntlElementBase<IntlElementBaseOptions>> = new WeakMap();
+  export type IntlAttribute = 'aria-label' | 'title';
+  type IntlTextProperty = 'innerText' | 'innerHTML' | 'placeholder' | 'textContent';
+  type IntlAnyElementBaseOptions = IntlElementBaseOptions<IntlTextProperty | IntlAttribute>;
+  export const weakMap: WeakMap<HTMLElement, IntlElementBase<IntlAnyElementBaseOptions>> = new WeakMap();
+  const attributeWeakMap: WeakMap<HTMLElement, Partial<Record<IntlAttribute, IntlElement>>> = new WeakMap();
 
-  export type IntlElementBaseOptions = {
+  function isIntlAttribute(property: IntlElementOptions['property']): property is IntlAttribute {
+    return property === 'aria-label' || property === 'title';
+  }
+
+  export type IntlElementBaseOptions<P extends string = IntlTextProperty> = {
     element?: HTMLElement,
-    property?: 'innerText' | 'innerHTML' | 'placeholder' | 'textContent',
+    property?: P,
   };
 
-  abstract class IntlElementBase<Options extends IntlElementBaseOptions> {
-    public element: IntlElementBaseOptions['element'];
-    public property: IntlElementBaseOptions['property'];
+  abstract class IntlElementBase<Options extends IntlAnyElementBaseOptions> {
+    public element: HTMLElement;
+    public property: Options['property'];
 
     constructor(options?: Options) {
       this.element = options?.element || document.createElement('span');
-      this.element.classList.add('i18n');
-
       this.property = options?.property;
 
-      weakMap.set(this.element, this);
+      if(!isIntlAttribute(this.property)) {
+        this.element.classList.add('i18n');
+        weakMap.set(this.element, this);
+      }
     }
 
     abstract update(options?: Options): void;
@@ -618,7 +771,7 @@ namespace I18n {
     isolate.dir = 'ltr';
     isolate.append(...Array.from(element.childNodes));
 
-    const edge = (node: ChildNode, pattern: RegExp) => {
+    const edge = (node: ChildNode | null, pattern: RegExp) => {
       if(node?.nodeType !== Node.TEXT_NODE) return;
       const text = node as Text;
       const match = pattern.exec(text.data);
@@ -630,16 +783,17 @@ namespace I18n {
     // Keep joining whitespace outside the LTR isolate so the surrounding line controls its direction.
     const leading = edge(isolate.firstChild, /^\s+/);
     const trailing = edge(isolate.lastChild, /\s+$/);
-    element.append(...[leading, isolate, trailing].filter(Boolean));
+    element.append(...[leading, isolate, trailing].filter((part): part is string | HTMLSpanElement => Boolean(part)));
   }
 
-  export type IntlElementOptions = IntlElementBaseOptions & {
+  export type IntlElementOptions = IntlAnyElementBaseOptions & {
     key?: LangPackKey,
     args?: FormatterArguments
   };
   export class IntlElement extends IntlElementBase<IntlElementOptions> {
     public key: IntlElementOptions['key'];
     public args: IntlElementOptions['args'];
+    private lastAttributeValue: string | undefined;
 
     constructor(options: IntlElementOptions = {}) {
       super({...options, property: options.property ?? 'innerHTML'});
@@ -649,15 +803,67 @@ namespace I18n {
       }
     }
 
+    private registerAttribute() {
+      const property = this.property as IntlAttribute;
+      // Marker lives in a data attribute (not `.i18n` or any class) so callers assigning `className` keep it, and attribute labels never collide with `.i18n` CSS/lookup rules or a text IntlElement on the same node.
+      this.element.dataset.i18nAttr = '';
+      let map = attributeWeakMap.get(this.element);
+      if(!map) attributeWeakMap.set(this.element, map = {});
+      map[property] = this;
+    }
+
+    private unregisterAttribute() {
+      const property = this.property as IntlAttribute;
+      const map = attributeWeakMap.get(this.element);
+      if(map?.[property] === this) {
+        delete map[property];
+        if(!Object.keys(map).length) {
+          attributeWeakMap.delete(this.element);
+          delete this.element.dataset.i18nAttr;
+        }
+      }
+    }
+
     public update(options?: IntlElementOptions) {
       safeAssign(this, options);
+      if(options && 'key' in options && !options.key) {
+        this.key = undefined;
+      }
+
+      if(isIntlAttribute(this.property)) {
+        // Leave the attribute alone on refresh if a caller replaced or removed it directly.
+        if(!options && this.lastAttributeValue !== undefined && this.element.getAttribute(this.property) !== this.lastAttributeValue) {
+          this.unregisterAttribute();
+          return;
+        }
+
+        if(!this.key) {
+          if(this.lastAttributeValue !== undefined) {
+            if(this.element.getAttribute(this.property) === this.lastAttributeValue) {
+              this.element.removeAttribute(this.property);
+            }
+            this.lastAttributeValue = undefined;
+          }
+          this.unregisterAttribute();
+          return;
+        }
+
+        if(options) {
+          this.registerAttribute();
+        }
+        const formatted = format(this.key, true, this.args);
+        this.lastAttributeValue = formatted;
+        this.element.setAttribute(this.property, formatted);
+        return;
+      }
 
       if(!this.key) {
         this.element.replaceChildren();
         return;
       }
 
-      if(this.property === 'innerHTML') {
+      const property = this.property ?? 'innerHTML';
+      if(property === 'innerHTML') {
         this.element.replaceChildren(...format(this.key, false, this.args) as any);
         if(this.args?.length) {
           this.element.normalize();
@@ -668,17 +874,17 @@ namespace I18n {
         }
       } else {
         // @ts-ignore
-        const v = this.element[this.property];
+        const v = this.element[property];
         const formatted = format(this.key, true, this.args);
 
         // * hasOwnProperty won't work here
-        if(v === undefined) this.element.dataset[this.property] = formatted;
-        else (this.element as HTMLInputElement)[this.property] = formatted;
+        if(v === undefined) this.element.dataset[property] = formatted;
+        else (this.element as HTMLInputElement)[property] = formatted;
       }
     }
 
     public compareAndUpdateBool(options?: IntlElementOptions): boolean {
-      if(this.key === options.key && deepEqual(this.args, options.args)) {
+      if(this.key === options?.key && deepEqual(this.args, options?.args)) {
         return false;
       }
 
@@ -687,7 +893,7 @@ namespace I18n {
     }
 
     public compareAndUpdate(options?: IntlElementOptions) {
-      if(this.key === options.key && deepEqual(this.args, options.args)) {
+      if(this.key === options?.key && deepEqual(this.args, options?.args)) {
         return;
       }
 
@@ -700,7 +906,7 @@ namespace I18n {
     const json = JSON.stringify(options);
     let dateTimeFormat = cachedDateTimeFormats.get(json);
     if(!dateTimeFormat) {
-      dateTimeFormat = new Intl.DateTimeFormat(lastRequestedNormalizedLangCode + (timeFormat ? '-u-hc-' + timeFormat : ''), options);
+      dateTimeFormat = new Intl.DateTimeFormat(timeFormat ? new Intl.Locale(intlLocale, {hourCycle: timeFormat}) : intlLocale, options);
       cachedDateTimeFormats.set(json, dateTimeFormat);
     }
 
@@ -781,7 +987,7 @@ namespace I18n {
       safeAssign(this, options);
 
       let text: string;
-      if(this.options.hour && this.options.minute && Object.keys(this.options).length === 2) {
+      if(this.date && this.options.hour && this.options.minute && Object.keys(this.options).length === 2) {
         // * no capitalizeFirstLetter here — hu renders 'de. 12:05' and must not become 'De. 12:05'
         text = formatTimeString(this.date);
       } else {
@@ -789,7 +995,7 @@ namespace I18n {
         text = capitalizeFirstLetter(dateTimeFormat.format(this.date));
       }
 
-      (this.element as any)[this.property] = text;
+      (this.element as any)[this.property ?? 'textContent'] = text;
     }
   }
 

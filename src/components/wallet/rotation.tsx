@@ -55,7 +55,7 @@ function rotationFeeLang(store: WalletFiat, fee: string, required?: boolean): [L
   return [required ? 'Wallet.Backup.RequiredBalance' : 'Wallet.Backup.UpdateFee', [amount, fiat]];
 }
 
-export function isLowWalletBalance(balance: string | number) {
+export function isLowWalletBalance(balance?: string | number) {
   return bigInt(String(balance ?? 0)).lesser(ROTATION_MIN_BALANCE);
 }
 
@@ -78,7 +78,7 @@ export type WalletBackupFlow = {
 export function createWalletBackupFlow(wallet: WalletContextValue): WalletBackupFlow {
   const store = wallet.store;
   let identity = walletIdentity(store.status());
-  let dispose: () => void;
+  let dispose: (() => void) | undefined;
   const check = (status: WalletStatus) => {
     const presence = status.presence;
     if(presence === 'unknown' || presence === 'error' || presence === 'provisioning') return true;
@@ -89,7 +89,7 @@ export function createWalletBackupFlow(wallet: WalletContextValue): WalletBackup
 
     const current = walletIdentity(status);
     if(current === identity || (flow.rotatedIdentity && current === flow.rotatedIdentity)) {
-      if(!status.state.pFlags.backup_enabled) leaveWalletBackupFlow(wallet, flow);
+      if(!status.state?.pFlags.backup_enabled) leaveWalletBackupFlow(wallet, flow);
       return !flow.ended;
     }
 
@@ -188,7 +188,7 @@ export function confirmWalletBackupDisable(options: WalletBackupDisableOptions) 
     const [errorText, setErrorText] = createSignal<WalletMessage>();
     const lowBalance = () => isLowWalletBalance(options.balance());
     const topUp = () => update() && lowBalance();
-    let quoting: Promise<WalletRotationQuote>;
+    let quoting: Promise<WalletRotationQuote> | undefined;
 
     const quote = () => {
       setQuoteError(undefined);
@@ -217,7 +217,7 @@ export function confirmWalletBackupDisable(options: WalletBackupDisableOptions) 
       });
     });
 
-    let choice: WalletBackupDisableChoice;
+    let choice!: WalletBackupDisableChoice;
     const disable = async() => {
       if(topUp()) {
         choice = {topUp: true};
@@ -226,14 +226,14 @@ export function confirmWalletBackupDisable(options: WalletBackupDisableOptions) 
 
       setError(undefined);
       try {
-        let price: WalletRotationQuote;
+        let price: WalletRotationQuote | undefined;
         if(update()) {
           price = quoted();
           if(!price) {
-            const fresh = !!quoteError() || !quoting;
-            price = await (fresh ? quote() : quoting);
+            const currentQuote = !quoteError() ? quoting : undefined;
+            price = await (currentQuote || quote());
             // Show a newly requested fee first so the next press accepts the displayed price.
-            if(fresh) return false;
+            if(!currentQuote) return false;
           }
 
           if(!isRotationFeeCovered(price.fee, options.balance())) {
@@ -286,11 +286,13 @@ export function confirmWalletBackupDisable(options: WalletBackupDisableOptions) 
                       <p class={`${styles.plate} ${styles.plateCenter}`}>{i18n('Wallet.Backup.UpdateTopUpText')}</p>
                     </Match>
                     <Match when={quoted()}>
-                      <p class={`${styles.plate} ${styles.plateCenter}`}>
-                        {i18n('WalletUpdateSecretPhraseInfo')}
-                        {'\n\n'}
-                        {i18n(...rotationFeeLang(fiat, quoted().fee))}
-                      </p>
+                      {(value) => (
+                        <p class={`${styles.plate} ${styles.plateCenter}`}>
+                          {i18n('WalletUpdateSecretPhraseInfo')}
+                          {'\n\n'}
+                          {i18n(...rotationFeeLang(fiat, value().fee))}
+                        </p>
+                      )}
                     </Match>
                     <Match when={!quoteError()}>
                       <div class={styles.loading} role="status" aria-label={I18n.format('Loading', true)}>
@@ -303,11 +305,13 @@ export function confirmWalletBackupDisable(options: WalletBackupDisableOptions) 
             </HeightTransition>
             <HeightTransition>
               <Show when={errorText()}>
-                <div>
-                  <p class={styles.error} role="alert">
-                    {i18n('Wallet.Backup.RetryText', [I18n.format(errorText().text, true, errorText().textArgs)])}
-                  </p>
-                </div>
+                {(message) => (
+                  <div>
+                    <p class={styles.error} role="alert">
+                      {i18n('Wallet.Backup.RetryText', [I18n.format(message().text, true, message().textArgs)])}
+                    </p>
+                  </div>
+                )}
               </Show>
             </HeightTransition>
           </div>
@@ -326,8 +330,8 @@ export function confirmWalletBackupDisable(options: WalletBackupDisableOptions) 
 export async function startWalletBackupDisable(wallet: WalletContextValue) {
   const store = wallet.store;
   const session = store.session;
-  let quoting: Promise<WalletRotationQuote>;
-  let flow: WalletBackupFlow;
+  let quoting: Promise<WalletRotationQuote> | undefined;
+  let flow: WalletBackupFlow | undefined;
   try {
     await ensureWalletKey(store, 'Wallet.Phrase.PasswordText');
     const offered = await session.isRotationOffered(store.status());

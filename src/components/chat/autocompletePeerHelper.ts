@@ -7,7 +7,7 @@ import Scrollable from '@components/scrollable';
 import AutocompleteHelper from '@components/chat/autocompleteHelper';
 import AutocompleteHelperController from '@components/chat/autocompleteHelperController';
 import Icon from '@components/icon';
-import I18n, {LangPackKey} from '@lib/langPack';
+import I18n, {_i18n, LangPackKey} from '@lib/langPack';
 
 export default class AutocompletePeerHelper extends AutocompleteHelper {
   protected static BASE_CLASS = 'autocomplete-peer-helper';
@@ -16,7 +16,7 @@ export default class AutocompletePeerHelper extends AutocompleteHelper {
 
   constructor(
     appendTo: HTMLElement,
-    controller: AutocompleteHelperController,
+    controller: AutocompleteHelperController | undefined,
     protected className: string,
     onSelect: (target: Element) => boolean | void,
     ariaLabel: LangPackKey
@@ -30,10 +30,10 @@ export default class AutocompletePeerHelper extends AutocompleteHelper {
 
     this.container.classList.add(AutocompletePeerHelper.BASE_CLASS, className);
     this.container.setAttribute('role', 'listbox');
-    this.container.setAttribute('aria-label', I18n.format(ariaLabel, true));
+    _i18n(this.container, ariaLabel, undefined, 'aria-label');
   }
 
-  public init() {
+  public init?() {
     this.list = this.container.ownerDocument.createElement('div');
     this.list.classList.add(AutocompletePeerHelper.BASE_CLASS + '-list', this.className + '-list');
 
@@ -59,7 +59,7 @@ export default class AutocompletePeerHelper extends AutocompleteHelper {
       }
 
       this.init();
-      this.init = null;
+      this.init = undefined;
     }
 
     if(data.length) {

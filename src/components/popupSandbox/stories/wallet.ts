@@ -148,18 +148,19 @@ async function openWalletProfileCard(peerId: PeerId, card?: WalletProfileCardOpt
     import('@components/wallet/profileCardPopup'),
     import('@components/wallet/format')
   ]);
-  card ??= (await managers.appWalletManager.getStatus()).state;
+  const resolvedCard = card ?? (await managers.appWalletManager.getStatus()).state;
+  if(!resolvedCard) return;
   const source = Button('btn-primary btn-color-primary', {asDiv: !Modes.a11y});
   source.dataset.walletProfileCardSource = '';
   const label = document.createElement('span');
   label.dataset.walletProfileCardLabel = '';
   label.style.display = 'inline-block';
-  label.textContent = formatGramsBalance(card.balance);
+  label.textContent = formatGramsBalance(resolvedCard.balance);
   source.append(label);
   Object.assign(source.style, {position: 'fixed', right: '16px', top: '160px', width: '120px', overflow: 'hidden'});
   document.body.append(source);
   let popup: ReturnType<typeof showWalletProfileCard>;
-  const open = () => popup = showWalletProfileCard({source, peerId, card, managers, label, canSend});
+  const open = () => popup = showWalletProfileCard({source, peerId, card: resolvedCard, managers, label, canSend});
   source.addEventListener('click', open);
   if(Modes.a11y) source.focus();
   open();
@@ -544,7 +545,7 @@ defineStories('Wallet', [
           nfts: {items: walletSandboxNfts, nextOffset: '', ended: true},
           pending
         };
-        return reload ? readStoredWalletHistory(toStoredWalletHistory(value, []), Date.now()).cache : value;
+        return reload ? readStoredWalletHistory(toStoredWalletHistory(value, []), Date.now())?.cache ?? value : value;
       };
 
       return {...managers, appWalletManager: {
@@ -889,7 +890,7 @@ defineStories('Wallet', [
         amount: '0',
         fee: '4200000',
         date: Math.floor(Date.now() / 1000) - 7200,
-        peer: {_: 'walletTransactionPeerAddress', pFlags: {}, address: status.state.address} as any,
+        peer: {_: 'walletTransactionPeerAddress', pFlags: {}, address: status?.state?.address ?? walletSandboxAddress} as any,
         tx_hash: 'k1nYRmyLRn4PvAckJe7Zqta5rEu9phCURNxpD2KYRdw='
       }});
     }
@@ -912,7 +913,7 @@ defineStories('Wallet', [
         amount: '-3000000000',
         fee: '2749650',
         date: Math.floor(Date.now() / 1000) - 600,
-        peer: {_: 'walletTransactionPeerAddress', pFlags: {}, address: status.state.address} as any,
+        peer: {_: 'walletTransactionPeerAddress', pFlags: {}, address: status?.state?.address ?? walletSandboxAddress} as any,
         tx_hash: 'k1nYRmyLRn4PvAckJe7Zqta5rEu9phCURNxpD2KYRdw='
       }});
     }
@@ -1283,6 +1284,7 @@ defineStories('Wallet', [
       appGiftsManager: {
         getGiftBySlug: (slug: string) => {
           const gift = walletSandboxGiftBySlug(slug);
+          if(!gift.collectibleAttributes) return gift;
           const {model, backdrop, pattern} = gift.collectibleAttributes;
           return {...gift, collectibleAttributes: {
             model: {...model, rarity: {_: 'starGiftAttributeRarityEpic'}},
@@ -1526,7 +1528,7 @@ function openBackupDisable(options: {
       fiat: SANDBOX_FIAT,
       balance: () => options.balance ?? '1720580000000',
       offered: true,
-      quote: () => quote === 'never' ? new Promise(() => {}) :
+      quote: () => !quote || quote === 'never' ? new Promise(() => {}) :
         quote === 'fail' ? Promise.reject({type: 'ROTATION_QUOTE_FAILED'}) :
         Promise.resolve(quote),
       prepare: () => new Promise(() => {})
@@ -1542,7 +1544,9 @@ function openBackupDisable(options: {
 async function answerQuiz(words: string[], wrong?: boolean) {
   await waitForElement('.popup [data-screen="quiz"] input');
   document.querySelectorAll<HTMLInputElement>('.popup [data-screen="quiz"] input').forEach((input) => {
-    const number = +input.getAttribute('aria-label').match(/\d+/)[0];
+    const match = input.getAttribute('aria-label')?.match(/\d+/);
+    if(!match) return;
+    const number = +match[0];
     input.value = wrong ? 'abandon' : words[number - 1];
     input.dispatchEvent(new Event('input', {bubbles: true}));
   });
@@ -1565,6 +1569,7 @@ function openRestoreTyped(text: string) {
     await waitForElement('.popup [data-screen="restore"] input');
     await pause(600);
     const input = document.querySelector<HTMLInputElement>('.popup [data-screen="restore"] input');
+    if(!input) return;
     input.focus();
     input.value = text;
     input.dispatchEvent(new Event('input', {bubbles: true}));

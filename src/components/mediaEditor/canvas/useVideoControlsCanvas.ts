@@ -7,7 +7,7 @@ import createVideoForDrawing from '@components/mediaEditor/canvas/createVideoFor
 import styles from '@components/mediaEditor/canvas/videoControls.module.scss';
 
 type Args = {
-  getCanvas: () => HTMLCanvasElement;
+  getCanvas: () => HTMLCanvasElement | undefined;
   size: {
     width: number;
     height: number;
@@ -15,7 +15,7 @@ type Args = {
 };
 
 export default function useVideoControlsCanvas({getCanvas, size}: Args) {
-  const {editorState, mediaSrc} = useMediaEditorContext();
+  const {editorState, mediaSrc} = useMediaEditorContext()!;
 
   createEffect(() => {
     const media = editorState.renderingPayload?.media;
@@ -25,6 +25,7 @@ export default function useVideoControlsCanvas({getCanvas, size}: Args) {
     const ratio = media.width / media.height;
 
     const ctx = canvas.getContext('2d');
+    if(!ctx) return;
 
     let
       deferred = deferredPromise<void>(),

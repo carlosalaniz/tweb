@@ -70,7 +70,7 @@ function TrendingStickerSet(props: {set: StickerSet.stickerSet}) {
 
   const [cover] = createResource(async() => {
     const set = await rootScope.managers.appStickersManager.getStickerSet(input());
-    return set.documents.find((doc) => doc._ !== 'documentEmpty');
+    return set?.documents.find((doc) => doc._ !== 'documentEmpty');
   });
 
   return (

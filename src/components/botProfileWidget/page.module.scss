@@ -1,0 +1,117 @@
+@use "../../scss/shared" as *;
+
+// * the frame lies under everything; the two lines of no height keep the header at the top of what is in sight and the
+// * action at its bottom while the page scrolls, over the widget, moving nothing
+.page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.frame {
+  position: absolute;
+  top: 0;
+  inset-inline: 0;
+}
+
+.topLine,
+.actionLine {
+  position: sticky;
+  z-index: 2;
+  height: 0;
+}
+
+.topLine {
+  top: 0;
+}
+
+// * holds the header's margins, so that its height is the band the widget is told is covered
+.chrome {
+  display: flow-root;
+}
+
+.actionLine {
+  bottom: 0;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  // * in the row of the column's own close and menu buttons, between them
+  margin-block: .375rem;
+  margin-inline: 3.25rem;
+  padding-block: .25rem;
+  padding-inline: 1rem .25rem;
+  min-height: 2.75rem;
+  border-radius: 1.5rem;
+  background-color: var(--surface-color);
+}
+
+// * what lies over the widget stands apart from it
+.header,
+.actionButton,
+.hasPage > :global(.sidebar-header) :global(.btn-icon) {
+  box-shadow: 0 .125rem .5rem rgba(0, 0, 0, .12);
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: var(--font-weight-bold);
+
+  @include text-overflow();
+}
+
+.status {
+  font-weight: normal;
+  font-size: var(--font-size-14);
+  color: var(--secondary-text-color);
+
+  @include text-overflow();
+}
+
+.profileButton {
+  flex: 0 0 auto;
+}
+
+.actionBar {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  padding: .75rem;
+}
+
+.actionButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 1.5rem;
+}
+
+.failed {
+  position: absolute;
+  top: 50%;
+  inset-inline: 1rem;
+  text-align: center;
+  color: var(--secondary-text-color);
+}
+
+.hasPage > :global(.sidebar-header) :global(.btn-icon) {
+  background-color: var(--surface-color);
+}
+
+// * the bot's name stands in the column's title instead: the title the profile shows on scrolling would lie over it
+.hasPage > :global(.sidebar-header) :global(.sidebar-header__title) {
+  visibility: hidden;
+}
+
+// * the shared media's menu goes with the media, which the page does not show, and leaves its place to Edit
+.hasPage > :global(.sidebar-header) > :global(.btn-menu-toggle) {
+  display: none;
+}

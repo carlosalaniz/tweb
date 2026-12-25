@@ -60,11 +60,11 @@ const EditFolder: Component = () => {
   let animation: LottiePlayer;
   let filter: MyDialogFilter;
   let originalFilter: MyDialogFilter;
-  let type: 'edit' | 'create';
+  let type: 'edit' | 'create' | undefined;
   let loadAnimationPromise: ReturnType<LottieLoader['waitForFirstFrame']>;
   let tempId = 0;
   let showMoreClicked: {[key in 'includePeerIds' | 'excludePeerIds']?: boolean} = {};
-  const [tagTitle, setTagTitle] = createSignal<TextWithEntities>();
+  const [tagTitle, setTagTitle] = createSignal<TextWithEntities>({_: 'textWithEntities', text: '', entities: []});
   const [tagColor, setTagColor] = createSignal<number>();
 
   const editCheckForChange = () => {
@@ -159,7 +159,7 @@ const EditFolder: Component = () => {
           });
           (dialogElement.container as any).dialogElement = dialogElement;
           const {dom} = dialogElement;
-          dom.lastMessageSpan.parentElement.remove();
+          dom.lastMessageSpan.parentElement?.remove();
           return dom.containerEl;
         });
 
@@ -169,7 +169,7 @@ const EditFolder: Component = () => {
 
         if(showMore) {
           if(peers.length) {
-            showMore.lastElementChild.replaceWith(i18n('FilterShowMoreChats', [peers.length]));
+            showMore.lastElementChild?.replaceWith(i18n('FilterShowMoreChats', [peers.length]));
             showMore.classList.remove('hide');
           } else {
             showMore.remove();
@@ -208,7 +208,7 @@ const EditFolder: Component = () => {
       toggleExcludedPeers();
 
       if(tab.container) {
-        Array.from(tab.container.querySelectorAll('.chatlist, .load-more')).forEach((el) => el.parentElement.remove());
+        Array.from(tab.container.querySelectorAll('.chatlist, .load-more')).forEach((el) => el.parentElement?.remove());
       }
 
       callbacks.forEach((callback) => callback?.());
@@ -439,8 +439,8 @@ const EditFolder: Component = () => {
   );
 
   toggleExcludedPeers();
-  const includedFlagsContainer = includePeerIds.querySelector('.folder-categories');
-  const excludedFlagsContainer = excludePeerIds.querySelector('.folder-categories');
+  const includedFlagsContainer = includePeerIds.querySelector('.folder-categories')!;
+  const excludedFlagsContainer = excludePeerIds.querySelector('.folder-categories')!;
   const inviteLinksCreate = inviteLinks.querySelector('.btn') as HTMLElement;
 
   attachClickEvent(includedFlagsContainer.querySelector('.btn') as HTMLElement, () => {
@@ -511,7 +511,7 @@ const EditFolder: Component = () => {
     confirmEditing(true);
   }, {listenerSetter: tab.listenerSetter});
 
-  let postponedFilterUpdate: DialogFilter.dialogFilterChatlist | DialogFilter.dialogFilter;
+  let postponedFilterUpdate: DialogFilter.dialogFilterChatlist | DialogFilter.dialogFilter | undefined;
   let postponeFilterUpdate = false;
 
   tab.listenerSetter.add(rootScope)('filter_update', (updatedFilter) => {
@@ -524,10 +524,10 @@ const EditFolder: Component = () => {
     }
   });
 
-  const reloadMissingPromises: Promise<any>[] = type === 'edit' ? [
-    tab.managers.filtersStorage.reloadMissingPeerIds(filter.id, 'pinned_peers'),
-    tab.managers.filtersStorage.reloadMissingPeerIds(filter.id, 'include_peers'),
-    tab.managers.filtersStorage.reloadMissingPeerIds(filter.id, 'exclude_peers')
+  const reloadMissingPromises: Promise<any>[] = p.initFilter !== undefined ? [
+    tab.managers.filtersStorage.reloadMissingPeerIds(p.initFilter.id, 'pinned_peers'),
+    tab.managers.filtersStorage.reloadMissingPeerIds(p.initFilter.id, 'include_peers'),
+    tab.managers.filtersStorage.reloadMissingPeerIds(p.initFilter.id, 'exclude_peers')
   ] : [];
 
   promiseCollector.collect(Promise.all([
@@ -602,8 +602,8 @@ const EditFolder: Component = () => {
       };
 
       const wrapLink = (chatlistInvite: ExportedChatlistInvite) => {
-        let title: HTMLDivElement;
-        let subtitle: HTMLDivElement;
+        let title!: HTMLDivElement;
+        let subtitle!: HTMLDivElement;
         const mounted = mountSolidComponent(() => (
           <RowTsx clickable class={`${CLASS_NAME}-username active`}>
             <RowTsx.Title ref={title} />
@@ -628,13 +628,17 @@ const EditFolder: Component = () => {
         buttons: [{
           icon: 'copy',
           text: 'CopyLink',
-          onClick: () => copyTextToClipboard(map.get(target).url)
+          onClick: () => {
+            const chatlistInvite = map.get(target);
+            if(chatlistInvite) copyTextToClipboard(chatlistInvite.url);
+          }
         }, {
           icon: 'delete',
           className: 'danger',
           text: 'Delete',
           onClick: () => {
             const chatlistInvite = map.get(target);
+            if(!chatlistInvite) return;
             tab.managers.filtersStorage.deleteExportedInvite(
               filter.id,
               chatlistInvite.url
@@ -663,7 +667,7 @@ const EditFolder: Component = () => {
         const pFlags = (filter as DialogFilter.dialogFilter).pFlags;
         if(pFlags) {
           const found = [includePeerIdsButtons, excludePeerIdsButtons].some((buttons) => {
-            return buttons.some((button) => !!pFlags[button.name]);
+            return buttons.some((button) => !!(button.name && pFlags[button.name]));
           });
 
           if(found) {
@@ -719,7 +723,7 @@ const EditFolder: Component = () => {
       const openChatlistInvite = (chatlistInvite?: ExportedChatlistInvite) => {
         const sharedTab = tab.slider.createTab(hotReloadGuard.tabs.AppSharedFolderTab);
         sharedTab.eventListener.addEventListener('delete', () => {
-          onLinkDeletion(chatlistInvite);
+          if(chatlistInvite) onLinkDeletion(chatlistInvite);
         });
         sharedTab.eventListener.addEventListener('edit', (chatlistInvite) => {
           const row = invitesMap.get(chatlistInvite.url);

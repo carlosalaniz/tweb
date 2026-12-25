@@ -18,8 +18,8 @@ export default function createHistoryStorage(options: Parameters<typeof getHisto
         return maxId;
       }
 
-      const first = historyStorage.history.first;
-      if(first.isEnd(SliceEnd.Bottom)) {
+      const first = historyStorage.history?.first;
+      if(first?.isEnd(SliceEnd.Bottom)) {
         return first[0];
       }
     }

@@ -33,7 +33,8 @@ export type AiEditorPopupProps = {
   canSendWhenOnline?: () => boolean | Promise<boolean>;
   isScheduled?: boolean;
   savedSendStyle?: AiSendStyle;
-  onSaveSendStyle?: (style: AiSendStyle | undefined) => boolean;
+  /** Whether the chat keeps it: the server may refuse */
+  onSaveSendStyle?: (style: AiSendStyle | undefined) => MaybePromise<boolean>;
   onClose?: () => void;
 };
 

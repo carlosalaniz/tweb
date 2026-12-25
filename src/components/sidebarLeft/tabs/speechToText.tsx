@@ -4,17 +4,23 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {createMemo, createSignal, For, Match, onCleanup, onMount, Show, Switch} from 'solid-js';
+import {createMemo, createResource, createSignal, For, Match, onCleanup, onMount, Show, Switch} from 'solid-js';
 import Modes from '@config/modes';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import formatBytes from '@helpers/formatBytes';
+import {formatPhoneNumber} from '@helpers/formatPhoneNumber';
 import clamp from '@helpers/number/clamp';
 import liteMode from '@helpers/liteMode';
 import noop from '@helpers/noop';
 import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
+import {GrowHeightReveal, SimpleAnimation} from '@helpers/solid/animations';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
-import I18n, {i18n} from '@lib/langPack';
+import I18n, {i18n, type LangPackKey} from '@lib/langPack';
+import apiManagerProxy from '@lib/apiManagerProxy';
+import rootScope from '@lib/rootScope';
+import wrapSingleEmoji from '@lib/richTextProcessor/wrapSingleEmoji';
+import {getDictationCandidates} from '@lib/dictation/dictationLanguages';
 import {
   deleteAllTinyAsrModels,
   getTinyAsrBases,
@@ -29,6 +35,8 @@ import {
   type TinyAsrModelStatus
 } from '@lib/dictation/tinyasr';
 import {servesBase} from '@lib/dictation/tinyasr/catalog';
+import {ACCURACY_LEVELS, getRecognitionAccuracy, type AccuracyLevel} from '@lib/dictation/tinyasr/accuracy';
+import {getAutomaticAccuracy} from '@lib/dictation/tinyasr/engineClient';
 import {isTinyAsrDownloading} from '@lib/dictation/tinyasr/transfers';
 import {hasTinyAsrCatalog, isSpeechToTextAllowed, onSpeechToTextAvailabilityChange} from '@lib/dictation/speechAvailability';
 import {
@@ -43,6 +51,7 @@ import {
   setDictationLanguageEnabled,
   setDictationVariant,
   setLiveTextEnabled,
+  setRecognitionAccuracy,
   setVoiceTranscriptionMode,
   type VoiceTranscriptionMode
 } from '@lib/dictation/dictationPreferences';
@@ -53,6 +62,7 @@ import {
   onDictationDownloadsChange,
   onDictationDownloadsProgress
 } from '@lib/dictation/modelDownloads';
+import {useAppConfig} from '@stores/appState';
 import usePremium from '@stores/premium';
 import {getLanguageName, getVariantFullName, getVariantName} from '@components/chat/dictation/languageNames';
 import {toastModelDownloadFailed} from '@components/chat/dictation/modelDownloadToast';
@@ -66,6 +76,7 @@ import Icon from '@components/icon';
 import {IconTsx} from '@components/iconTsx';
 import {ProgressCircleSVG} from '@components/progressCircleSVG';
 import RadioFieldTsx from '@components/radioFieldTsx';
+import RangeSettingSelector from '@components/rangeSettingSelector';
 import Row from '@components/rowTsx';
 import Section from '@components/section';
 import {toast} from '@components/toast';
@@ -73,7 +84,28 @@ import {createTranscriptionPremiumLink} from '@components/transcriptionPremium';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {orderSpeechLanguages, speechKeyboardLanguage, speechLanguageFlag} from '@components/sidebarLeft/tabs/speechLanguages';
 import styles from '@components/sidebarLeft/tabs/speechToText.module.scss';
+
+const ACCURACY_LABELS: Record<AccuracyLevel, LangPackKey> = {
+  fast: 'SpeechToText.Accuracy.Fast',
+  balanced: 'SpeechToText.Accuracy.Balanced',
+  thorough: 'SpeechToText.Accuracy.Thorough'
+};
+
+function VariantFlag(props: {emoji: string}) {
+  const [flag] = createResource<HTMLElement, string>(() => props.emoji, (emoji, {value}) => {
+    const next = wrapSingleEmoji(emoji).firstElementChild as HTMLElement;
+    // Keep the previous flag until the replacement PNG can be painted.
+    if(value && next instanceof HTMLImageElement) return next.decode().then(() => next, () => value);
+    return next;
+  });
+  return (
+    <SimpleAnimation mode="replacement" noItemClass keyframes={[{opacity: 0, transform: 'scale(0)'}, {opacity: 1, transform: 'scale(1)'}]}>
+      {flag.latest}
+    </SimpleAnimation>
+  );
+}
 
 const SpeechToText = () => {
   const [tab] = useSuperTab();
@@ -89,9 +121,19 @@ const SpeechToText = () => {
 
   const models = createMemo(() => (catalog(), getTinyAsrModels()));
   const bases = createMemo(() => (catalog(), getTinyAsrBases()));
+  const [keyboard, setKeyboard] = createSignal<string>();
+  promiseCollector.collect(speechKeyboardLanguage().then(setKeyboard));
+  const locales = getDictationCandidates();
+  const phoneCountry = createMemo(() => {
+    const country = useAppConfig()?.phone_country_iso2;
+    if(country || !rootScope.myId) return country;
+    const phone = apiManagerProxy.getUser(rootScope.myId.toUserId())?.phone;
+    return phone && formatPhoneNumber(phone).country?.iso2;
+  });
+  const orderedBases = createMemo(() => orderSpeechLanguages(bases(), phoneCountry(), locales, keyboard()));
   // A row reads its pack and variants at creation, so a change to either must recreate it even when its base language stays the same.
   const ROW_KEY_SEPARATOR = '\n';
-  const rowKeys = createMemo(() => bases().map((base) => {
+  const rowKeys = createMemo(() => orderedBases().map((base) => {
     return [base, getTinyAsrModel(base)?.id, ...getTinyAsrVariants(base)].join(ROW_KEY_SEPARATOR);
   }));
   const hasCatalog = createMemo(() => (catalog(), hasTinyAsrCatalog()));
@@ -141,11 +183,18 @@ const SpeechToText = () => {
   const autoDetect = createMemo(() => (version(), isDictationAutoDetect()));
   const enabled = createMemo(() => (version(), getEnabledDictationLanguages(installedBases())));
   const liveText = createMemo(() => (version(), isLiveTextEnabled()));
+  const accuracy = createMemo(() => (version(), getRecognitionAccuracy()));
+  const automatic = () => accuracy() === 'auto';
+  const accuracyLevel = (): AccuracyLevel => {
+    const level = accuracy();
+    return level === 'auto' ? (getAutomaticAccuracy() ?? 'balanced') : level;
+  };
   const transcriptionMode = createMemo(() => (version(), getVoiceTranscriptionMode(isPremium())));
 
   const download = async(base: string) => {
     if(!isSpeechToTextAllowed()) return;
     const model = getTinyAsrModel(base);
+    if(!model) return;
     const name = getLanguageName(base);
     try {
       await downloadDictationModel(model.id, {manual: true});
@@ -156,7 +205,7 @@ const SpeechToText = () => {
     }
   };
 
-  let autoDetectRow: HTMLElement;
+  let autoDetectRow: HTMLElement | undefined;
   const deleteAll = wrapAsyncClickHandler(async() => {
     try {
       await confirmationPopup({
@@ -217,29 +266,35 @@ const SpeechToText = () => {
     const variants = getTinyAsrVariants(base);
     const hasVariants = variants.length > 1;
     const variant = createMemo(() => (version(), getDictationVariant(base)));
+    const flag = createMemo(() => speechLanguageFlag(variant()));
     const name = getLanguageName(base);
     const fullName = () => hasVariants ? getVariantFullName(variant()) : name;
 
     const downloaded = () => isDownloaded(base);
-    const progress = createMemo(() => (version(), getDictationModelDownload(model.id)));
-    const updatable = () => downloaded() && !progress() && statuses().get(model.id) === 'update';
+    const progress = createMemo(() => (version(), model ? getDictationModelDownload(model.id) : undefined));
+    const updatable = () => downloaded() && !progress() && !!model && statuses().get(model.id) === 'update';
     const on = () => downloaded() && !autoDetect() && enabled().includes(base);
-    const percent = () => {
-      const {loaded, total} = progress();
+    const percent = createMemo(() => {
+      const current = progress();
+      if(!current) return;
+      const {loaded, total} = current;
       return total ? Math.min(100, Math.floor(loaded / total * 100)) : 0;
-    };
+    });
+    const sizeBytes = () => downloaded() || !model ? undefined : sizes().get(model.id);
     const size = () => {
-      if(downloaded()) return;
-      const bytes = sizes().get(model.id);
+      const bytes = sizeBytes();
       return bytes ? formatBytes(bytes).textContent : undefined;
     };
-    const subtitle = () => progress() ? I18n.format('SpeechToText.LangDownloading', true, [percent()]) :
-      downloaded() ? I18n.format('SpeechToText.LangDownloaded', true) :
-      undefined;
+    const subtitle = createMemo(() => {
+      const value = percent();
+      return value !== undefined ? i18n('SpeechToText.LangDownloading', [value]) :
+        downloaded() ? i18n('SpeechToText.LangDownloaded') :
+        undefined;
+    });
     const label = () => [
       fullName(),
       size(),
-      progress() ? I18n.format('SpeechToText.AccDownloading', true, [percent()]) :
+      progress() ? I18n.format('SpeechToText.AccDownloading', true, [percent() ?? 0]) :
         !downloaded() ? I18n.format('SpeechToText.AccNotDownloaded', true) :
         updatable() ? I18n.format('SpeechToText.AccUpdateAvailable', true) :
         undefined
@@ -255,9 +310,9 @@ const SpeechToText = () => {
       }
     };
 
-    let anchor: HTMLElement, nameControl: HTMLElement;
+    let anchor!: HTMLElement, nameControl!: HTMLSpanElement;
     const [menuOpen, setMenuOpen] = createSignal(false);
-    const variantsMenu = hasVariants && createButtonMenuSelect<string>({
+    const variantsMenu = hasVariants ? createButtonMenuSelect<string>({
       direction: 'bottom-left',
       floatingDirection: 'bottom-start',
       floatingOptions: {constrainHeight: true},
@@ -275,12 +330,21 @@ const SpeechToText = () => {
           {option.chosen && <IconTsx icon="check" class="btn-menu-item-icon-right" />}
         </>
       )
-    });
+    }) : undefined;
 
     return (
       <Row as="div" clickable={onClick}>
         <Row.Title>
           <span class={styles.title}>
+            <Show when={flag()}>
+              {(emoji) => (
+                <span class={styles.flag} aria-hidden="true">
+                  <Show when={hasVariants} fallback={wrapSingleEmoji(emoji())}>
+                    <VariantFlag emoji={emoji()} />
+                  </Show>
+                </span>
+              )}
+            </Show>
             <span
               ref={nameControl}
               class={styles.name}
@@ -302,19 +366,21 @@ const SpeechToText = () => {
                 aria-label={`${I18n.format('SpeechToText.AccVariants', true)}: ${getVariantName(variant())}`}
                 onClick={(e) => {
                   cancelEvent(e);
-                  void variantsMenu.open(anchor);
+                  void variantsMenu?.open(anchor);
                 }}
               >
-                <span class={styles.variantName} dir="auto">{getVariantName(variant())}</span>
+                <Show when={variant() !== base}>
+                  <span class={styles.variantName} dir="auto">{getVariantName(variant())}</span>
+                </Show>
                 <IconTsx icon="down" class={styles.variantArrow} />
               </A11yButton>
             </Show>
           </span>
         </Row.Title>
-        <Show when={subtitle() || size()}>
+        <Show when={subtitle() || sizeBytes()}>
           <Row.Subtitle>
             {/* * the name above says all of it */}
-            <span aria-hidden="true" dir={subtitle() ? 'auto' : 'ltr'}>{subtitle() || size()}</span>
+            <span aria-hidden="true">{subtitle() || formatBytes(sizeBytes()!)}</span>
           </Row.Subtitle>
         </Show>
         <Row.RightContent>
@@ -322,7 +388,7 @@ const SpeechToText = () => {
             <Match when={progress()}>
               <span class={styles.spinner} aria-hidden="true">
                 <ProgressCircleSVG
-                  progress={clamp(percent() / 100, .1, .9)}
+                  progress={clamp((percent() ?? 0) / 100, .1, .9)}
                   stroke="var(--primary-color)"
                   strokeThickness={1 / 6}
                   animate={liteMode.isAvailable('animations')}
@@ -383,38 +449,6 @@ const SpeechToText = () => {
           <Row.Title>{i18n('SpeechToText.LiveText')}</Row.Title>
         </Row>
       </Section>
-      <Show when={hasCatalog() || anyInstalled() || anyDownloading()}>
-        <Section name="SpeechToText.Languages">
-          <Show when={hasCatalog()}>
-            <Row
-              ref={autoDetectRow}
-              clickable={() => setDictationAutoDetect(!autoDetect())}
-              role="checkbox"
-              aria-checked={autoDetect()}
-              tabIndex={Modes.a11y ? 0 : undefined}
-            >
-              <Row.Title>{i18n('SpeechToText.AutoDetect')}</Row.Title>
-              <Row.RightContent>
-                <Show when={autoDetect()}>
-                  <IconTsx icon="check" class={styles.check} />
-                </Show>
-              </Row.RightContent>
-            </Row>
-            <For each={rowKeys()}>
-              {(key) => <LanguageRow base={key.split(ROW_KEY_SEPARATOR)[0]} />}
-            </For>
-          </Show>
-          <Show when={anyInstalled() || anyDownloading()}>
-            <Button
-              as={Modes.a11y ? 'button' : 'div'}
-              class="btn-primary btn-transparent danger"
-              icon="delete"
-              text="SpeechToText.DeleteAllModels"
-              onClick={() => void deleteAll()}
-            />
-          </Show>
-        </Section>
-      </Show>
       <Section name="SpeechToText.TranscriptionHeader" caption="SpeechToText.TranscriptionInfo">
         <form>
           <Row>
@@ -448,6 +482,67 @@ const SpeechToText = () => {
           </Row>
         </form>
       </Section>
+      <Show when={hasCatalog()}>
+        <Section caption="SpeechToText.AccuracyInfo">
+          <Row>
+            <Row.CheckboxFieldToggle>
+              <CheckboxFieldTsx
+                checked={automatic()}
+                toggle
+                onChange={(checked) => setRecognitionAccuracy(checked ? 'auto' : accuracyLevel())}
+              />
+            </Row.CheckboxFieldToggle>
+            <Row.Title>{i18n('SpeechToText.Accuracy.Auto')}</Row.Title>
+          </Row>
+          <GrowHeightReveal when={!automatic()} appear={false}>
+            <RangeSettingSelector
+              textLeft={i18n('SpeechToText.Accuracy')}
+              textRight={(index) => i18n(ACCURACY_LABELS[ACCURACY_LEVELS[index]])}
+              ariaValueText={I18n.format(ACCURACY_LABELS[accuracyLevel()], true)}
+              minValue={0}
+              maxValue={ACCURACY_LEVELS.length - 1}
+              step={1}
+              value={ACCURACY_LEVELS.indexOf(accuracyLevel())}
+              onChange={(index) => {
+                const level = ACCURACY_LEVELS[index];
+                if(level !== accuracy()) setRecognitionAccuracy(level);
+              }}
+            />
+          </GrowHeightReveal>
+        </Section>
+      </Show>
+      <Show when={hasCatalog() || anyInstalled() || anyDownloading()}>
+        <Section name="SpeechToText.Languages">
+          <Show when={hasCatalog()}>
+            <Row
+              ref={autoDetectRow}
+              clickable={() => setDictationAutoDetect(!autoDetect())}
+              role="checkbox"
+              aria-checked={autoDetect()}
+              tabIndex={Modes.a11y ? 0 : undefined}
+            >
+              <Row.Title>{i18n('SpeechToText.AutoDetect')}</Row.Title>
+              <Row.RightContent>
+                <Show when={autoDetect()}>
+                  <IconTsx icon="check" class={styles.check} />
+                </Show>
+              </Row.RightContent>
+            </Row>
+            <For each={rowKeys()}>
+              {(key) => <LanguageRow base={key.split(ROW_KEY_SEPARATOR)[0]} />}
+            </For>
+          </Show>
+          <Show when={anyInstalled() || anyDownloading()}>
+            <Button
+              as={Modes.a11y ? 'button' : 'div'}
+              class="btn-primary btn-transparent danger"
+              icon="delete"
+              text="SpeechToText.DeleteAllModels"
+              onClick={() => void deleteAll()}
+            />
+          </Show>
+        </Section>
+      </Show>
       <div class="sr-only" aria-live="polite">{announcement()}</div>
     </>
   );

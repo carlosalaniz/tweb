@@ -2,6 +2,10 @@ import {InputSavedStarGift} from '@layer';
 import {MyStarGift} from '@appManagers/appGiftsManager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 
+export function getSavedStarGiftInput(gift: Pick<MyStarGift, 'input' | 'raw'>): InputSavedStarGift | undefined {
+  return gift.input ?? (gift.raw._ === 'starGiftUnique' ? {_: 'inputSavedStarGiftSlug', slug: gift.raw.slug} : undefined);
+}
+
 export function inputStarGiftEquals(gift: InputSavedStarGift | MyStarGift, b: InputSavedStarGift) {
   // * a gift wrapped from a notice that names no place of it has no address: only its slug can match
   const a = 'type' in gift ? gift.input : gift;

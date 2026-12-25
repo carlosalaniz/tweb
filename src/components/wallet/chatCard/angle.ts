@@ -24,11 +24,11 @@ const PROPERTY = '--wallet-card-angle';
 
 const centers: Map<HTMLElement, number> = new Map();
 let observer: AppWindowIntersectionObserver;
-let cursorX: number;
+let cursorX: number | undefined;
 let angle = 0;
-let cancelFrame: () => void;
+let cancelFrame: (() => void) | undefined;
 let measuredAt = 0;
-let unlisten: () => void;
+let unlisten: (() => void) | undefined;
 
 function cursorAngle(dx: number) {
   const squared = dx * dx;
@@ -75,7 +75,7 @@ function listen(value: boolean) {
   if(value) {
     unlisten = bindActiveWindowListener((win) => win, 'pointermove', onPointerMove, {passive: true});
   } else {
-    unlisten();
+    unlisten?.();
     unlisten = undefined;
     cancelFrame?.();
     cancelFrame = undefined;

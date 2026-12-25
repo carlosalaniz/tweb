@@ -45,7 +45,7 @@ export default function updateChatThreadSeparators(items: SeparatorItem[], chat:
     return;
   }
 
-  let prevKey: number | string;
+  let prevKey: number | string | undefined;
 
   forEachReverse(items, (item, i) => {
     const message = item.message;
@@ -55,11 +55,11 @@ export default function updateChatThreadSeparators(items: SeparatorItem[], chat:
     }
 
     let peerId: PeerId;
-    let threadId: number;
+    let threadId: number | undefined;
     let targetPeerId: PeerId;
-    let targetThreadId: number;
-    let targetMonoforumThreadId: PeerId;
-    let key: number | string;
+    let targetThreadId: number | undefined;
+    let targetMonoforumThreadId: PeerId | undefined;
+    let key: number | string | undefined;
 
     if(isMyMessagesSearch) {
       if(message._ !== 'message' || !chat.isOutMessage(message)) {
@@ -67,11 +67,11 @@ export default function updateChatThreadSeparators(items: SeparatorItem[], chat:
         return;
       }
 
-      peerId = message.peerId;
+      peerId = message.peerId ?? getPeerId(message.peer_id);
       const isResultForum = apiManagerProxy.isForum(peerId);
       const isResultBotforum = apiManagerProxy.isBotforum(peerId);
       const isResultMonoforum = apiManagerProxy.isMonoforum(peerId);
-      const savedPeerId = getPeerId(message.saved_peer_id);
+      const savedPeerId = message.saved_peer_id ? getPeerId(message.saved_peer_id) : undefined;
 
       threadId = savedPeerId || (isResultForum || isResultBotforum || isResultMonoforum ? getMessageThreadId(message, {
         isForum: isResultForum,
@@ -79,13 +79,13 @@ export default function updateChatThreadSeparators(items: SeparatorItem[], chat:
       }) : undefined);
       targetPeerId = peerId;
       if(isResultMonoforum) {
-        targetMonoforumThreadId = threadId as PeerId;
+        targetMonoforumThreadId = threadId;
       } else {
         targetThreadId = threadId;
       }
       key = `${peerId}_${threadId || ''}`;
     } else {
-      const savedPeerId = isMonoforum ? getPeerId(message.saved_peer_id) : undefined;
+      const savedPeerId = isMonoforum && message.saved_peer_id ? getPeerId(message.saved_peer_id) : undefined;
       threadId = isBotforum ?
         getMessageThreadId(message, {isBotforum: true}) :
         isForum ? getMessageThreadId(message, {isForum: true}) : undefined;

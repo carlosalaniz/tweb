@@ -44,7 +44,7 @@ function makeManagers() {
 async function setup() {
   const server = makeManagers();
   const [decided, setDecided] = createSignal(false);
-  let fee: ReturnType<typeof createFeeCode>, dispose: () => void;
+  let fee!: ReturnType<typeof createFeeCode>, dispose!: () => void;
   createRoot((d) => {
     dispose = d;
     fee = createFeeCode({managers: server.managers, enabled: true, temporaryOnly: () => false, decided});

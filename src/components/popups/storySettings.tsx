@@ -92,7 +92,6 @@ export default function showStorySettingsPopup(props: {
       if(saving()) return;
       showPickUserPopup({
         titleLangKey: title,
-        placeholder: 'PrivacyModal.Search.Placeholder',
         peerType: ['contacts'],
         filterPeerTypeBy: (peer) => peer._ === 'user' && !peer.pFlags.bot && !peer.pFlags.deleted,
         exceptSelf: true,

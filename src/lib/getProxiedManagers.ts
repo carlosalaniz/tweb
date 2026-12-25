@@ -46,7 +46,7 @@ hotListen(import.meta.hot, window, 'unhandledrejection', (e: PromiseRejectionEve
 });
 
 type ProxyOwner = {
-  account: ActiveAccountNumber | (() => ActiveAccountNumber),
+  account?: ActiveAccountNumber | (() => ActiveAccountNumber),
   isAlive?: () => boolean,
   refuseWhenGone?: boolean
 };
@@ -66,7 +66,7 @@ function createProxy(
         const {account, isAlive} = owner;
         const session = typeof(account) === 'function' && getAccountSession();
         const isGone = session ? () => session.ended : isAlive && (() => !isAlive());
-        if(owner.refuseWhenGone && isGone()) {
+        if(owner.refuseWhenGone && isGone?.()) {
           console.debug('[managers] not sent: its account session is over', `${name}.${p as string}`);
           return Promise.reject(makeDroppedError());
         }
@@ -120,20 +120,20 @@ type AllManager<T> = {
 
 type T = Managers;
 export type ProxiedManagers = {
-  [name in keyof T]?: ModifyFunctionsToAsync<T[name]>;
+  [name in keyof T]: ModifyFunctionsToAsync<T[name]>;
 };
 
 export type AcknowledgedManagers = {
-  [name in keyof T]?: AcknowledgedManager<T[name]>;
+  [name in keyof T]: AcknowledgedManager<T[name]>;
 };
 
 export type AllManagers = {
-  [name in keyof T]?: AllManager<T[name]>;
+  [name in keyof T]: AllManager<T[name]>;
 };
 
 type CombinedManagers = ProxiedManagers & {
-  acknowledged?: AcknowledgedManagers,
-  all?: AllManagers
+  acknowledged: AcknowledgedManagers,
+  all: AllManagers
 };
 
 declare const boundToAccount: unique symbol;

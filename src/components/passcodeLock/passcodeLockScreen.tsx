@@ -52,9 +52,9 @@ const PasscodeLockScreen: Component<{
   fromLockIcon?: HTMLElement;
   onAnimationEnd?: () => void;
 }> = (props) => {
-  let container: HTMLDivElement;
-  let passwordInputField: PasswordInputField;
-  let passwordMonkeyContainer: HTMLDivElement;
+  let container!: HTMLDivElement;
+  let passwordInputField!: PasswordInputField;
+  let passwordMonkeyContainer!: HTMLDivElement;
 
   let attempts = 0;
 
@@ -173,7 +173,9 @@ const PasscodeLockScreen: Component<{
         if(attempts > MAX_ATTEMPTS) {
           store.tooManyAttempts = true;
           const settings = structuredClone(await commonStateStorage.get('settings', false));
-          await saveCanAttemptAgainOn(settings, Date.now() + MAX_ATTEMPTS_TIMEOUT_SEC * 1000);
+          if(settings) {
+            await saveCanAttemptAgainOn(settings, Date.now() + MAX_ATTEMPTS_TIMEOUT_SEC * 1000);
+          }
         }
       }
     } catch{
@@ -232,7 +234,7 @@ const PasscodeLockScreen: Component<{
         <div class={styles.Description}>
           {
             i18n(
-              totalAccounts() > 1 ?
+              (totalAccounts() ?? 0) > 1 ?
                 'PasscodeLock.ForgotPasscode.MultipleAccounts' :
                 'PasscodeLock.ForgotPasscode.OneAccount',
               [

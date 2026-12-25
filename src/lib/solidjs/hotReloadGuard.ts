@@ -199,8 +199,8 @@ export type LockScreenHotReloadGuardContextValue = Pick<
   | 'PasswordMonkey'
 >;
 
-export const SolidJSHotReloadGuardContext = createContext<SolidJSHotReloadGuardContextValue>(null);
-export const LockScreenHotReloadGuardContext = createContext<LockScreenHotReloadGuardContextValue>(null);
+export const SolidJSHotReloadGuardContext = createContext<SolidJSHotReloadGuardContextValue>();
+export const LockScreenHotReloadGuardContext = createContext<LockScreenHotReloadGuardContextValue>();
 
 export function useHotReloadGuard() {
   const contextValue = useContext(SolidJSHotReloadGuardContext);

@@ -46,7 +46,7 @@ describe('an existing file sent as it is (sendOther)', () => {
     expect(params.media.id.file_reference).toBe(kept.file_reference);
     expect(options.renewFileReference).toBeTypeOf('function');
 
-    expect(await options.renewFileReference()).toBe(true);
+    expect(await options.renewFileReference!()).toBe(true);
     expect(refreshReference).toHaveBeenCalledOnce();
     expect([...params.media.id.file_reference]).toEqual([4, 5, 6]);
   });
@@ -60,7 +60,7 @@ describe('an existing file sent as it is (sendOther)', () => {
     await manager.sendOther({peerId, inputMedia});
 
     const {params, options} = sent();
-    expect(await options.renewFileReference()).toBe(true);
+    expect(await options.renewFileReference!()).toBe(true);
     expect([...params.media.id.file_reference]).toEqual([4, 5, 6]);
   });
 
@@ -72,7 +72,7 @@ describe('an existing file sent as it is (sendOther)', () => {
 
     const {renewFileReference} = sent().options;
     expect(renewFileReference).toBeTypeOf('function');
-    expect(await renewFileReference()).toBe(false);
+    expect(await renewFileReference!()).toBe(false);
   });
 
   it('carries nothing to renew for media of no file the server has', async() => {

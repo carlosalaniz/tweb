@@ -23,7 +23,7 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
   const justSetPasssword = tab.payload.justSetPasssword ?? false;
 
   let errorLabel!: HTMLDivElement;
-  let btnChange: HTMLElement;
+  let btnChange: HTMLElement | undefined;
   let btnResend!: HTMLElement;
 
   const stickerContainer = document.createElement('div');
@@ -48,7 +48,7 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
   };
 
   const freeze = (disable: boolean) => {
-    toggleDisability([btnChange, btnResend].filter(Boolean), disable);
+    toggleDisability([btnChange, btnResend].filter((el): el is HTMLElement => !!el), disable);
     codeInputField.disabled = disable;
   };
 
@@ -155,7 +155,7 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
         {codeInputField.container}
         <div ref={errorLabel} class="error-label hidden" />
         <Show when={!forPasswordReset}>
-          <Button ref={btnChange} class="btn-primary btn-primary-transparent primary" text="TwoStepAuth.EmailCodeChangeEmail" onClick={onChangeClick} />
+          <Button ref={(el) => btnChange = el} class="btn-primary btn-primary-transparent primary" text="TwoStepAuth.EmailCodeChangeEmail" onClick={onChangeClick} />
         </Show>
         <Button ref={btnResend} class="btn-primary btn-secondary btn-primary-transparent primary" text="ResendCode" onClick={onResendClick} />
         {resetLink?.container}

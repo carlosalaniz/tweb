@@ -1,6 +1,6 @@
 ### Unreleased
-<!-- animated emoji: 💬 5465300082628763143, 📣 5469903029144657419, 📞 5467539229468793355, 🚀 5445284980978621387, 📖 5226512880362332956, 🔄 5264727218734524899, 👥 5372926953978341366, 🔐 5472308992514464048, 🧰 5449428597922079323 -->
-You can now dictate messages and read posts from your channels in one place. Web K opens faster, and calls work in Firefox too.
+<!-- animated emoji: 💬 5465300082628763143, 📣 5469903029144657419, 📞 5467539229468793355, 🚀 5445284980978621387, 📖 5226512880362332956, 🎬 5375464961822695044, 👥 5372926953978341366, 🔐 5472308992514464048, 🧰 5449428597922079323 -->
+You can now dictate messages, watch videos with subtitles and read posts from your channels in one place. Web K opens faster, and calls work in Firefox too.
 
 #### 💬 Dictation
 Speak and watch your words appear in the message field, ready to edit, translate or send.
@@ -12,6 +12,11 @@ Read posts from your channels under **Added** and discover new ones under **For 
 
 You can follow a channel in **News** without adding it to your chat list.
 
+#### 🎬 Subtitles for videos
+Can't turn the sound on? Press **CC** in the video player and read what is being said.
+
+Subtitles are made right on your device. Choose their size, font and colors, and drag them wherever you like.
+
 #### 📞 Calls in Firefox
 Voice and video calls, voice chats and video chats now work in Firefox too.
 
@@ -20,22 +25,19 @@ Turn a call into a group call with **Add People**, and check the call's encrypti
 #### 🚀 Opens sooner
 After a reload your chat list shows up sooner, and so does the QR code on the sign-in page.
 
-A tab also takes less memory, and a very long message with a spoiler no longer slows the whole computer down.
+A tab also takes less memory and less of your computer's power, and a very long message with a spoiler no longer slows everything down.
 
 #### 📖 PDFs in the app
 A PDF opens right in Telegram: read it, search it and zoom in without downloading it.
 
 It opens beside the chat, so the conversation stays in sight, and its menu can open it in a browser tab of its own.
 
-#### 🔄 Arrange before sending
-Drag the photos, videos and files you are about to send to put them in the order you want.
-
-Move a photo within its album or into another one. On a touch screen, hold it for a moment first.
-
 #### More new things
 
 <details><summary>👥 Messages and chats</summary>
 
+- Drag the photos, videos and files you are about to send to put them in the order you want, or move a photo to another album.
+- Paste text written in Markdown, and Telegram formats it for you or offers to.
 - Download a language in **Settings → Transcription** to turn voice and video messages into text right on your device.
 - You can see a song's title, artist and cover even before you send it.
 - In **Reactions**, channel admins can allow any emoji, limit the number of different reactions on a post and turn on paid reactions.
@@ -45,7 +47,11 @@ Move a photo within its album or into another one. On a touch screen, hold it fo
 - Copy part of an article and paste it into the message field: headings, lists, quotes and tables stay as they were.
 - An animated WebP picture is sent as a file and keeps moving, instead of turning into a still photo.
 - Search in a chat on a phone keeps its results bar at the bottom, within reach of your thumb.
+- The chat list has a title now, and it tells you when Telegram is connecting or updating.
+- While a chat loads, you see the outlines of its messages instead of a spinner.
+- On a computer, a video in an opened **News** post plays right in the post.
 - The top of a chat with a bot shows when the bot is typing.
+- Bots can have a profile page of their own design, and mini apps can use your camera and microphone once you allow it.
 - The star at the top of the Telegram Premium and Telegram Stars screens is now a 3D star: give it a spin.
 
 </details>
@@ -66,12 +72,17 @@ Move a photo within its album or into another one. On a touch screen, hold it fo
 - opening a chat could crash the tab in Samsung Internet and Opera on Android, or turn the screen grey in Ferdium;
 - switching chats quickly could save one chat's text as another chat's draft, or clear a draft;
 - if you switched chats while the browser was asking for microphone access, recording could start in the wrong chat;
-- opening the same settings screen twice could leave you with two copies of it;
 - after a laptop woke from sleep, the chat background could turn black and stickers go blank;
 - a photo in an album could hide under another one or shrink to a thin strip;
 - saving a bot's profile in Edit Bot could rename your own account;
 - a transparent picture or GIF could be sent on a black background;
-- closing a Telegram Web tab could stop videos playing in the others;
+- closing a Telegram Web tab could stop videos playing in the others, or leave them on "Updating..." until a reload;
+- a click on a notification could open the wrong account, or the chat instead of its topic;
+- reactions to your messages sent notifications even from muted chats;
+- in group calls, some versions of Safari showed nobody's video;
+- selecting part of a message with the mouse did not always work;
+- a photo could flash or twitch as it opened;
+- long button names were cut off, and in Arabic, Hebrew and Persian usernames and prices could read in the wrong order;
 - an emoji status set for a while stayed after its time was up;
 - the message about an update could fail to arrive while another Web K tab was open;
 - some chats could be missing from the chat list;

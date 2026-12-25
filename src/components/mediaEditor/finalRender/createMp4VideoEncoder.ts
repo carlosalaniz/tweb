@@ -42,7 +42,9 @@ export default async function createMp4VideoEncoder({width, height, frameRate, o
     finalize: async() => {
       await addChain;
       await output.finalize();
-      return new Blob([output.target.buffer], {type: 'video/mp4'});
+      const {buffer} = output.target;
+      if(!buffer) throw new Error('Failed to finalize video buffer');
+      return new Blob([buffer], {type: 'video/mp4'});
     }
   };
 }

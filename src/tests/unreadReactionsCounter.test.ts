@@ -1,14 +1,22 @@
-import {Message, MessageReactions, Update} from '@layer';
+import {Message, MessagePeerReaction, MessageReactions, PeerNotifySettings, Reaction, ReactionsNotifySettings, Update} from '@layer';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
+import {AppNotificationsManager} from '@appManagers/appNotificationsManager';
+import {AppPeersManager} from '@appManagers/appPeersManager';
 import {AppReactionsManager} from '@appManagers/appReactionsManager';
+import {MUTE_UNTIL} from '@appManagers/constants';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
+import deferred from '@/tests/helpers/deferred';
+import flushTimers from '@/tests/helpers/flushTimers';
+import outputPeer from '@/tests/helpers/outputPeer';
+import {fire, like, reactionsFromAll} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
 
 const selfId = 1 as PeerId;
 const peerId = 2 as PeerId;
 const mid = 10;
 
-function makeReactions(unread: boolean): MessageReactions {
+function makeReactions(unread: boolean): MessageReactions & {recent_reactions: MessagePeerReaction[]} {
   return {
     _: 'messageReactions',
     pFlags: {can_see_list: true},
@@ -85,7 +93,11 @@ function makeHarness(unreadReactionsCount: number) {
     },
     rootScope: {dispatchEvent: (name: string, payload: any) => events.push([name, payload])},
     apiManager: {invokeApi},
-    apiUpdatesManager: {processLocalUpdate: vi.fn()},
+    apiUpdatesManager: {
+      processLocalUpdate: vi.fn(),
+      shouldWaitForSync: () => false,
+      isInitialSync: () => false
+    },
     appReactionsManager: new AppReactionsManager()
   });
 
@@ -109,7 +121,7 @@ describe('unread reactions counter', () => {
   test('a reaction taken off while another one stays unread leaves one on the badge', () => {
     const {manager, dialog, message, update} = makeHarness(2);
     const reactions = makeReactions(true);
-    message.reactions.recent_reactions.push({...reactions.recent_reactions[0], date: 2});
+    message.reactions!.recent_reactions!.push({...reactions.recent_reactions[0], date: 2});
     manager.onUpdateMessageReactions(update(reactions));
     expect(dialog.unread_reactions_count).toBe(2);
   });
@@ -190,7 +202,7 @@ describe('reading the messages seen', () => {
     message.reactions = undefined;
     dialog.unread_mentions_count = unreadMentionsCount;
 
-    const readContents = invokeApi.getMockImplementation();
+    const readContents = invokeApi.getMockImplementation()!;
     invokeApi.mockImplementation((method: string, params?: any) => {
       if(method === 'messages.getUnreadMentions') {
         return Promise.resolve({_: 'messages.messages', messages: serverUnreadIds.map((id) => ({...message, id, mid: id})), chats: [], users: []});
@@ -307,6 +319,458 @@ describe('reading the messages seen', () => {
     expect(methods(invokeApi)).toEqual(['channels.readMessageContents', 'channels.readMessageContents', 'messages.getUnreadMentions', 'messages.readMentions']);
     expect(invokeApi).toHaveBeenLastCalledWith('messages.readMentions', expect.objectContaining({top_msg_id: topicId}));
     expect([topic.unread_mentions_count, parent.unread_mentions_count]).toEqual([0, 0]);
+  });
+});
+
+describe('reaction notifications', () => {
+  const forumPeerId = (10 as ChatId).toPeerId(true);
+  const forumTopicServerId = 55;
+  const reactorPeerId = (42 as UserId).toPeerId(false);
+  const contactPeerId = (43 as UserId).toPeerId(false);
+
+  function makePeerReaction(
+    unread: boolean,
+    reactorId: PeerId = reactorPeerId,
+    reaction: Reaction = like,
+    extraFlags?: MessagePeerReaction['pFlags']
+  ): MessagePeerReaction {
+    return {
+      _: 'messagePeerReaction',
+      pFlags: {...(unread ? {unread: true} : {}), ...extraFlags},
+      peer_id: {_: 'peerUser', user_id: reactorId.toUserId()},
+      date: 1,
+      reaction
+    };
+  }
+
+  function makePeerReactions(
+    unread: boolean,
+    reactorId: PeerId = reactorPeerId,
+    reaction: Reaction = like
+  ): MessageReactions {
+    return {
+      _: 'messageReactions',
+      pFlags: {can_see_list: true},
+      results: [{_: 'reactionCount', count: 1, reaction}],
+      recent_reactions: [makePeerReaction(unread, reactorId, reaction)]
+    };
+  }
+
+  function makeNotifyHarness(options: {
+    peerId?: PeerId,
+    isForum?: boolean,
+    topicServerId?: number,
+    contactPeerIds?: Set<PeerId>,
+    linkedCommunityId?: ChatId,
+    withDialog?: boolean,
+    syncDeferred?: ReturnType<typeof deferred<void>>,
+    peerSettingsDeferred?: ReturnType<typeof deferred<PeerNotifySettings>>,
+    reactionsSettingsDeferred?: ReturnType<typeof deferred<ReactionsNotifySettings>>,
+    failPeerLookup?: boolean,
+    failCommunityLookup?: boolean,
+    isInitialSync?: boolean | (() => boolean),
+    peerNotifySettings?: Record<string, PeerNotifySettings>,
+    reactionsNotifySettings?: ReactionsNotifySettings
+  } = {}) {
+    let syncDone = !options.syncDeferred;
+    options.syncDeferred?.promise.then(() => {
+      syncDone = true;
+    });
+
+    const targetPeerId = options.peerId ?? peerId;
+    const channelId = targetPeerId.isAnyChat() ? targetPeerId.toChatId() : undefined;
+    const appMessagesIdsManager = new AppMessagesIdsManager();
+    const messageMid = appMessagesIdsManager.generateMessageId(mid, channelId);
+    const localTopicId = options.topicServerId ?
+      appMessagesIdsManager.generateMessageId(options.topicServerId, channelId) :
+      undefined;
+    const message = {
+      _: 'message',
+      pFlags: {out: true},
+      id: mid,
+      mid: messageMid,
+      peerId: targetPeerId,
+      peer_id: channelId ?
+        {_: 'peerChannel', channel_id: channelId} :
+        {_: 'peerUser', user_id: targetPeerId.toUserId()},
+      reply_to: localTopicId ?
+        {_: 'messageReplyHeader', pFlags: {forum_topic: true}, reply_to_msg_id: localTopicId} :
+        undefined,
+      date: 1,
+      message: 'hello'
+    } as any as Message.message;
+    const dialog = options.withDialog ? {
+      _: 'dialog',
+      pFlags: {},
+      peer: message.peer_id,
+      peerId: targetPeerId,
+      top_message: messageMid,
+      unread_count: 0,
+      unread_mentions_count: 0,
+      unread_reactions_count: 0
+    } as any : undefined;
+
+    const routeNotification = vi.fn();
+    const invokeApi = vi.fn((method: string, params?: any): Promise<any> => {
+      if(method === 'account.getNotifySettings') {
+        const peer = params.peer;
+        if(peer._ === 'inputNotifyUsers' || peer._ === 'inputNotifyChats' || peer._ === 'inputNotifyBroadcasts') {
+          return Promise.resolve(options.peerNotifySettings?.[peer._] ?? {_: 'peerNotifySettings', show_previews: true});
+        }
+
+        if(peer._ === 'inputNotifyForumTopic') {
+          return Promise.resolve(options.peerNotifySettings?.[`topic_${peer.top_msg_id}`] ?? {_: 'peerNotifySettings'});
+        }
+
+        if(peer._ === 'inputNotifyCommunity') {
+          if(options.failCommunityLookup) {
+            return Promise.reject(new Error('COMMUNITY_LOOKUP_FAILED'));
+          }
+
+          return Promise.resolve(options.peerNotifySettings?.community ?? {_: 'peerNotifySettings'});
+        }
+
+        if(peer._ === 'inputNotifyPeer') {
+          if(options.failPeerLookup) {
+            return Promise.reject(new Error('PEER_LOOKUP_FAILED'));
+          }
+
+          return options.peerSettingsDeferred ?
+            options.peerSettingsDeferred.promise :
+            Promise.resolve(options.peerNotifySettings?.peer ?? {_: 'peerNotifySettings'});
+        }
+      }
+
+      if(method === 'account.getReactionsNotifySettings') {
+        return options.reactionsSettingsDeferred ?
+          options.reactionsSettingsDeferred.promise :
+          Promise.resolve(options.reactionsNotifySettings ?? reactionsFromAll);
+      }
+
+      return Promise.reject(new Error('unexpected ' + method));
+    });
+
+    const appPeersManager = {
+      peerId: selfId,
+      getPeerId: (peer: any) => {
+        if(peer?.user_id) return (peer.user_id as UserId).toPeerId(false);
+        if(peer?.channel_id) return (peer.channel_id as ChatId).toPeerId(true);
+        return targetPeerId;
+      },
+      getInputPeerById: (id: PeerId) => id.isUser() ?
+        {_: 'inputPeerUser', user_id: id.toUserId(), access_hash: '0'} :
+        {_: 'inputPeerChannel', channel_id: id.toChatId(), access_hash: '0'},
+      getOutputPeer: outputPeer,
+      getInputNotifyPeerById: AppPeersManager.prototype.getInputNotifyPeerById,
+      isContact: (id: PeerId) => id.isUser() && !!options.contactPeerIds?.has(id),
+      isBroadcast: () => false,
+      isForum: () => !!options.isForum,
+      isBotforum: () => false,
+      isChannel: () => !!channelId,
+      isCommunity: () => false
+    };
+
+    const appNotificationsManager = new AppNotificationsManager();
+    Object.assign(appNotificationsManager as any, {
+      rootScope: {dispatchEvent: vi.fn()},
+      apiManager: {invokeApi},
+      apiUpdatesManager: {saveUpdate: vi.fn()},
+      appStateManager: {getState: () => Promise.resolve({notifySettings: {}}), pushToState: vi.fn()},
+      appPeersManager,
+      appChatsManager: {
+        getChat: () => ({
+          _: 'channel',
+          id: channelId,
+          linked_community_id: options.linkedCommunityId,
+          pFlags: {}
+        }),
+        getChannelInput: (id: ChatId) => ({_: 'inputChannel', channel_id: id, access_hash: '0'})
+      },
+      appMessagesIdsManager,
+      checkMuteUntilThrottled: vi.fn(),
+      routeNotification
+    });
+
+    const manager = new AppMessagesManager() as any;
+    Object.assign(manager, {
+      unreadMentions: {},
+      appMessagesIdsManager,
+      appPeersManager,
+      appNotificationsManager,
+      getMonoforumThreadId: (): undefined => undefined,
+      getMessageByPeer: () => message,
+      getMessagePeer: (msg: any) => msg.peerId,
+      pushBatchUpdate: vi.fn(),
+      modifyMessage: (msg: any, callback: (msg: any) => void) => {
+        callback(msg);
+        return msg;
+      },
+      dialogsStorage: {
+        getAnyDialog: () => dialog,
+        prepareDialogUnreadCountModifying: () => () => {},
+        setDialogToState: vi.fn()
+      },
+      rootScope: {dispatchEvent: vi.fn()},
+      apiManager: {invokeApi},
+      apiUpdatesManager: {
+        processLocalUpdate: vi.fn(),
+        shouldWaitForSync: () => !syncDone,
+        waitForSync: () => options.syncDeferred?.promise ?? Promise.resolve(),
+        isInitialSync: () => typeof(options.isInitialSync) === 'function' ? options.isInitialSync() : !!options.isInitialSync
+      },
+      appReactionsManager: new AppReactionsManager()
+    });
+
+    const sendReactionUpdate = (
+      reactions: MessageReactions = makePeerReactions(true, reactorPeerId),
+      topMsgId?: number
+    ) => {
+      manager.onUpdateMessageReactions({
+        _: 'updateMessageReactions',
+        peer: message.peer_id,
+        msg_id: mid,
+        top_msg_id: topMsgId,
+        reactions
+      });
+    };
+
+    return {manager, message, appNotificationsManager, routeNotification, invokeApi, sendReactionUpdate};
+  }
+
+  test('does not notify in a muted chat, including an unloaded archived dialog', async() => {
+    const loaded = makeNotifyHarness({withDialog: true});
+    loaded.appNotificationsManager.savePeerSettings({
+      peerId,
+      settings: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
+    });
+    loaded.sendReactionUpdate();
+    await flushTimers();
+    expect(loaded.routeNotification).not.toHaveBeenCalled();
+
+    const archived = makeNotifyHarness({
+      withDialog: false,
+      peerNotifySettings: {peer: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}}
+    });
+    archived.sendReactionUpdate();
+    await flushTimers();
+    expect(archived.invokeApi).toHaveBeenCalledWith('account.getNotifySettings', {
+      peer: {_: 'inputNotifyPeer', peer: {_: 'inputPeerUser', user_id: peerId.toUserId(), access_hash: '0'}}
+    });
+    expect(archived.routeNotification).not.toHaveBeenCalled();
+  });
+
+  test('does not notify when the chat\'s global peer-type notifications are muted', async() => {
+    const h = makeNotifyHarness({
+      peerNotifySettings: {
+        inputNotifyUsers: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL, show_previews: true}
+      }
+    });
+    h.sendReactionUpdate();
+    await flushTimers();
+    expect(h.routeNotification).not.toHaveBeenCalled();
+  });
+
+  test('respects forum topic mute overrides with or without top_msg_id in the update', async() => {
+    const mutedTopic = makeNotifyHarness({
+      peerId: forumPeerId,
+      isForum: true,
+      topicServerId: forumTopicServerId,
+      peerNotifySettings: {
+        peer: {_: 'peerNotifySettings', mute_until: 0},
+        [`topic_${forumTopicServerId}`]: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
+      }
+    });
+    mutedTopic.sendReactionUpdate(makePeerReactions(true, reactorPeerId), forumTopicServerId);
+    await flushTimers();
+    expect(mutedTopic.invokeApi).toHaveBeenCalledWith('account.getNotifySettings', expect.objectContaining({
+      peer: expect.objectContaining({_: 'inputNotifyForumTopic', top_msg_id: forumTopicServerId})
+    }));
+    expect(mutedTopic.routeNotification).not.toHaveBeenCalled();
+
+    const mutedTopicNoTopId = makeNotifyHarness({
+      peerId: forumPeerId,
+      isForum: true,
+      topicServerId: forumTopicServerId,
+      peerNotifySettings: {
+        peer: {_: 'peerNotifySettings', mute_until: 0},
+        [`topic_${forumTopicServerId}`]: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
+      }
+    });
+    mutedTopicNoTopId.sendReactionUpdate();
+    await flushTimers();
+    expect(mutedTopicNoTopId.routeNotification).not.toHaveBeenCalled();
+
+    const unmutedTopic = makeNotifyHarness({
+      peerId: forumPeerId,
+      isForum: true,
+      topicServerId: forumTopicServerId,
+      peerNotifySettings: {
+        peer: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL},
+        [`topic_${forumTopicServerId}`]: {_: 'peerNotifySettings', mute_until: 0}
+      }
+    });
+    unmutedTopic.sendReactionUpdate(makePeerReactions(true, reactorPeerId), forumTopicServerId);
+    await flushTimers();
+    expect(unmutedTopic.routeNotification).toHaveBeenCalledTimes(1);
+  });
+
+  test('inherits mute from a linked community', async() => {
+    const h = makeNotifyHarness({
+      peerId: forumPeerId,
+      linkedCommunityId: 200 as ChatId,
+      peerNotifySettings: {
+        community: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
+      }
+    });
+    h.sendReactionUpdate();
+    await flushTimers();
+    expect(h.routeNotification).not.toHaveBeenCalled();
+  });
+
+  test('respects ReactionsNotifySettings (off, contacts, all, silent sound) and ignores own reactions', async() => {
+    const off = makeNotifyHarness({
+      reactionsNotifySettings: {_: 'reactionsNotifySettings', sound: {_: 'notificationSoundDefault'}, show_previews: true}
+    });
+    off.sendReactionUpdate();
+    await flushTimers();
+    expect(off.routeNotification).not.toHaveBeenCalled();
+
+    const contactsOnly = makeNotifyHarness({
+      contactPeerIds: new Set([contactPeerId]),
+      reactionsNotifySettings: {
+        _: 'reactionsNotifySettings',
+        messages_notify_from: {_: 'reactionNotificationsFromContacts'},
+        sound: {_: 'notificationSoundDefault'},
+        show_previews: true
+      }
+    });
+    contactsOnly.sendReactionUpdate(makePeerReactions(true, reactorPeerId));
+    await flushTimers();
+    expect(contactsOnly.routeNotification).not.toHaveBeenCalled();
+
+    const mixedContacts = makeNotifyHarness({
+      contactPeerIds: new Set([contactPeerId]),
+      reactionsNotifySettings: {
+        _: 'reactionsNotifySettings',
+        messages_notify_from: {_: 'reactionNotificationsFromContacts'},
+        sound: {_: 'notificationSoundNone'},
+        show_previews: true
+      }
+    });
+    mixedContacts.sendReactionUpdate({
+      _: 'messageReactions',
+      pFlags: {can_see_list: true},
+      results: [
+        {_: 'reactionCount', count: 1, reaction: like},
+        {_: 'reactionCount', count: 1, reaction: fire}
+      ],
+      recent_reactions: [
+        makePeerReaction(true, reactorPeerId, like),
+        makePeerReaction(true, contactPeerId, fire)
+      ]
+    });
+    await flushTimers();
+    expect(mixedContacts.routeNotification).toHaveBeenCalledTimes(1);
+    expect(mixedContacts.routeNotification.mock.calls[0][1].peerReaction.peer_id).toEqual({
+      _: 'peerUser',
+      user_id: contactPeerId.toUserId()
+    });
+    expect(mixedContacts.routeNotification.mock.calls[0][1].noSound).toBe(true);
+
+    const ownSendAs = makeNotifyHarness();
+    ownSendAs.sendReactionUpdate({
+      _: 'messageReactions',
+      pFlags: {can_see_list: true},
+      results: [{_: 'reactionCount', count: 1, reaction: like}],
+      recent_reactions: [makePeerReaction(true, reactorPeerId, like, {my: true})]
+    });
+    await flushTimers();
+    expect(ownSendAs.routeNotification).not.toHaveBeenCalled();
+  });
+
+  test('waits for sync and drops notifications muted or read before dispatch', async() => {
+    const syncDeferred = deferred<void>();
+    const mutedDuringSync = makeNotifyHarness({syncDeferred});
+    mutedDuringSync.sendReactionUpdate();
+    await flushTimers();
+    expect(mutedDuringSync.routeNotification).not.toHaveBeenCalled();
+    mutedDuringSync.appNotificationsManager.savePeerSettings({
+      peerId,
+      settings: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
+    });
+    syncDeferred.resolve();
+    await flushTimers();
+    expect(mutedDuringSync.routeNotification).not.toHaveBeenCalled();
+
+    const reactionsDeferred = deferred<ReactionsNotifySettings>();
+    const readDuringLoad = makeNotifyHarness({reactionsSettingsDeferred: reactionsDeferred});
+    readDuringLoad.sendReactionUpdate();
+    await flushTimers();
+    readDuringLoad.sendReactionUpdate(makePeerReactions(false, reactorPeerId));
+    reactionsDeferred.resolve(reactionsFromAll);
+    await flushTimers();
+    expect(readDuringLoad.routeNotification).not.toHaveBeenCalled();
+
+    const reactionsForMute = deferred<ReactionsNotifySettings>();
+    const mutedWhileLoading = makeNotifyHarness({reactionsSettingsDeferred: reactionsForMute});
+    mutedWhileLoading.sendReactionUpdate();
+    await flushTimers();
+    mutedWhileLoading.appNotificationsManager.savePeerSettings({
+      peerId,
+      settings: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
+    });
+    reactionsForMute.resolve(reactionsFromAll);
+    await flushTimers();
+    expect(mutedWhileLoading.routeNotification).not.toHaveBeenCalled();
+  });
+
+  test('propagates isInitialSync captured when the reaction update arrived', async() => {
+    let initialSync = true;
+    const peerSettingsDeferred = deferred<PeerNotifySettings>();
+    const h = makeNotifyHarness({
+      peerSettingsDeferred,
+      isInitialSync: () => initialSync
+    });
+    h.sendReactionUpdate();
+    initialSync = false;
+    peerSettingsDeferred.resolve({_: 'peerNotifySettings', mute_until: 0});
+    await flushTimers();
+    expect(h.routeNotification).toHaveBeenCalledTimes(1);
+    expect(h.routeNotification.mock.calls[0][2]).toBe(true);
+  });
+
+  test('keeps mention notifications when peer notify settings lookup fails', async() => {
+    const mention = makeNotifyHarness({
+      peerId: forumPeerId,
+      failPeerLookup: true,
+      failCommunityLookup: true,
+      linkedCommunityId: 200 as ChatId
+    });
+    const mentionMessage = {
+      ...mention.message,
+      pFlags: {unread: true, mentioned: true}
+    };
+    mention.manager.notificationsToHandle = {
+      [`${forumPeerId}`]: {topMessage: mentionMessage, isInitialSync: false}
+    };
+    mention.manager.handleNotifications();
+    await flushTimers();
+    expect(mention.routeNotification).toHaveBeenCalledTimes(1);
+
+    const ordinary = makeNotifyHarness({
+      peerId: forumPeerId,
+      failPeerLookup: true
+    });
+    const ordinaryMessage = {
+      ...ordinary.message,
+      pFlags: {unread: true}
+    };
+    ordinary.manager.notificationsToHandle = {
+      [`${forumPeerId}`]: {topMessage: ordinaryMessage, isInitialSync: false}
+    };
+    ordinary.manager.handleNotifications();
+    await flushTimers();
+    expect(ordinary.routeNotification).not.toHaveBeenCalled();
   });
 });
 

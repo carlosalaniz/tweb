@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import GroupCallInstance, {e2eSourcesOf} from '@lib/calls/groupCallInstance';
@@ -162,7 +163,7 @@ describe('registerE2eUserSsrc', () => {
     instance.registerE2eUserSsrc(BOB, signedSource);
 
     expect(setEntryPeerId).toHaveBeenCalledTimes(1);
-    expect(entries.get(signedSource).peerId).toBe(Number(BOB));
+    expect(entries.get(signedSource)!.peerId).toBe(Number(BOB));
     expect((instance as any).e2eUserBySsrc.get(signedSource >>> 0)).toBe(BOB);
   });
 
@@ -187,7 +188,7 @@ describe('registerE2eUserSsrc', () => {
     instance.registerE2eUserSsrc(BOB, 777);
 
     expect(setEntryPeerId).toHaveBeenCalledTimes(1);
-    expect(entries.get(777).peerId).toBe(Number(BOB));
+    expect(entries.get(777)!.peerId).toBe(Number(BOB));
     expect(map.get(777)).toBe(BOB);
   });
 
@@ -365,7 +366,7 @@ describe('registerE2eUserSsrc', () => {
         }
       }));
       instance.onParticipantUpdate(aliceRow);
-      return {instance, description, entry: description.getEntryBySource(reused)};
+      return {instance, description, entry: description.getEntryBySource(reused)!};
     }
 
     it('keeps the stream with the member whose key it verifies with', () => {
@@ -383,7 +384,7 @@ describe('registerE2eUserSsrc', () => {
       expect(entry.peerId).toBe(Number(BOB));
       expect(entry.direction).toBe('recvonly');
       expect(instance.e2eUserBySsrc.get(reused)).toBe(BOB);
-      expect(description.getEntryBySource(aliceMic).direction).toBe('inactive');
+      expect(description.getEntryBySource(aliceMic)!.direction).toBe('inactive');
     });
 
     it('plays the stream as its new owner is to be heard', () => {
@@ -398,7 +399,7 @@ describe('registerE2eUserSsrc', () => {
       expect(entry.peerId).toBe(Number(BOB));
       expect(element.muted).toBe(true);
 
-      const micEntry = description.getEntryBySource(aliceMic);
+      const micEntry = description.getEntryBySource(aliceMic)!;
       const micElement = document.createElement('audio');
       (instance as any).elements.set(getOutputAudioElementKey(aliceMic), micElement);
       instance.onParticipantUpdate(row(ALICE, aliceMic, {pFlags: {left: true}}));

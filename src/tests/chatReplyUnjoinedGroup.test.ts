@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import Chat from '@components/chat/chat';

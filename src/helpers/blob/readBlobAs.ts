@@ -5,7 +5,7 @@ export default function readBlobAs(blob: Blob, method: 'readAsArrayBuffer' | 're
   return new Promise<any>((resolve) => {
     const reader = new FileReader();
     reader.addEventListener('loadend', (e) => {
-      resolve(e.target.result);
+      resolve((e.target ?? reader).result);
     });
     reader[method](blob);
   });

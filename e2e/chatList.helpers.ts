@@ -20,12 +20,17 @@ export async function openChatList(page: ChatListPage, {query = '', minRows = 1}
   await page.waitForTimeout(3000);
 }
 
-export const CHAT_LIST_SEARCH_FIELD = '#column-left .sidebar-header .input-search-input';
+export const CHAT_LIST_SEARCH_FIELD = '#column-left .main-search-row .input-search-input';
 
+/** From the menu button through the header's buttons (the lock, the news - those the account has) to the field under them */
 export async function tabOntoChatListSearch(page: Page) {
   await page.locator('#column-left .sidebar-tools-button').first().focus();
-  await page.keyboard.press('Tab');
-  await expect(page.locator(CHAT_LIST_SEARCH_FIELD).first(), 'Tab from the menu button goes to the search field').toBeFocused();
+  const field = page.locator(CHAT_LIST_SEARCH_FIELD).first();
+  for(let i = 0; i < 4 && !(await field.evaluate((element) => element === document.activeElement)); ++i) {
+    await page.keyboard.press('Tab');
+  }
+
+  await expect(field, 'Tab from the menu button, past the header\'s buttons, goes to the search field').toBeFocused();
 }
 
 export async function openChat(page: Page, peerId: number) {

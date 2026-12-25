@@ -100,12 +100,12 @@ export default async function wrapStickerSetThumb({set, lazyLoadQueue, container
     return;
   }
 
-  let getDocPromise: Promise<Document.document>;
+  let getDocPromise: Promise<Document.document | undefined>;
 
   if(set.thumb_document_id) {
     getDocPromise = managers.appEmojiManager.getCustomEmojiDocument(set.thumb_document_id);
   } else {
-    getDocPromise = managers.appStickersManager.getStickerSet(getStickerSetInputById(set)).then((stickerSet) => stickerSet.documents[0] as Document.document);
+    getDocPromise = managers.appStickersManager.getStickerSet(getStickerSetInputById(set)).then((stickerSet) => stickerSet?.documents[0] as Document.document | undefined);
   }
 
   const doc = await getDocPromise;

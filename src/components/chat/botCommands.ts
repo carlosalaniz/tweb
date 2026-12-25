@@ -15,7 +15,8 @@ export default class ChatBotCommands extends AutocompletePeerHelper {
     private managers: AppManagers
   ) {
     super(appendTo, undefined, CLASS_NAME, (target) => {
-      const text = target.querySelector(`.${AutocompletePeerHelper.BASE_CLASS_LIST_ELEMENT}-name`).textContent;
+      const text = target.querySelector(`.${AutocompletePeerHelper.BASE_CLASS_LIST_ELEMENT}-name`)?.textContent;
+      if(!text) return;
       return chatInput.sendBotCommand(text, undefined, () => this.toggle(true));
     }, 'Chat.BotCommands');
   }

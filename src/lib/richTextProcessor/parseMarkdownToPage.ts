@@ -5,20 +5,26 @@
  */
 
 import {Page, PageBlock, PageListItem, PageListOrderedItem, PageTableCell, PageTableRow, RichText} from '@layer';
+import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
 import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
 import anchorHref from '@lib/richTextProcessor/anchorHref';
+import {hasItemBlocks} from '@appManagers/utils/richMessage/toggleChecklist';
 
-const FENCED_OPEN_RE = /^(`{3,}|~{3,})\s*(\S*).*$/;
+const FENCED_OPEN_RE = /^([ \t]*)(`{3,}|~{3,})(.*)$/;
+const FENCED_CLOSE_RE = /^([ \t]*)(`{3,}|~{3,})[ \t]*$/;
+const MAX_FENCE_INDENT = 3;
+
+type FencedCodeOpen = {indent: number, marker: string, language: string};
 const DIVIDER_RE = /^([-*_])\1{2,}\s*$/;
 const ATX_RE = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
 const BLOCKQUOTE_RE = /^>\s?(.*)$/;
 const UNORDERED_RE = /^(\s*)([*\-+•])\s+(.+)$/;
-const ORDERED_RE = /^(\s*)(\d+)[.)]\s+(.+)$/;
+const ORDERED_RE = /^(\s*)(\d+)([.)])\s+(.+)$/;
 const INDENTED_CODE_RE = /^( {4}|\t)(.*)$/;
 const REF_LINK_DEF_RE = /^ {0,3}\[([^\]\n^][^\]\n]*)\]:\s+(\S+)(?:\s+["'][^"']*["'])?\s*$/;
 const FOOTNOTE_DEF_RE = /^ {0,3}\[\^([^\]\n]+)\]:\s+(.*)$/;
 const TABLE_LINE_RE = /^\s*\|.*\|\s*$/;
-const TABLE_CELL_SEP_RE = /^\s*:?-{3,}:?\s*$/;
+const TABLE_SEPARATOR_CHARS_RE = /^[\s|:-]*$/;
 const TASK_RE = /^\[([ xX])\]\s+(.*)$/;
 const MATH_BLOCK_RE = /^\$\$\s*$/;
 const DEFLIST_DEF_RE = /^:\s+(.+)$/;
@@ -29,7 +35,7 @@ const BLOCKQUOTE_ATTRIBUTION_RE = /^(?:—|–|--)\s+(.+)$/;
 
 type Refs = Map<string, string>;
 
-function plainOrEmpty(text: string): RichText {
+export function plainOrEmpty(text: string): RichText {
   return text ? {_: 'textPlain', text} : {_: 'textEmpty'};
 }
 
@@ -63,13 +69,100 @@ function makeListItem(content: string, num: string, isOrdered: boolean, refs: Re
     {_: 'pageListItemText', pFlags, text};
 }
 
+function isListItemLine(line: string): boolean {
+  return UNORDERED_RE.test(line) || ORDERED_RE.test(line);
+}
+
+function nextContentLine(lines: string[], from: number, skipLines: Set<number>): number {
+  let i = from;
+  while(i < lines.length && (skipLines.has(i) || lines[i].trim() === '')) ++i;
+  return i;
+}
+
+function columnWidth(prefix: string): number {
+  let n = 0;
+  for(const ch of prefix) n += ch === '\t' ? 4 - (n % 4) : 1;
+  return n;
+}
+
+function matchFencedCodeOpen(line: string, maxIndent = MAX_FENCE_INDENT): FencedCodeOpen | null {
+  const m = FENCED_OPEN_RE.exec(line);
+  if(!m) return null;
+  const indent = lineIndent(m[1]);
+  if(indent > maxIndent) return null;
+  const marker = m[2];
+  const rest = m[3];
+  // CommonMark §4.5: backtick fence info strings cannot contain backticks (keeps single-line ```x``` inline code).
+  if(marker[0] === '`' && rest.includes('`')) return null;
+  const language = rest.trim().split(/\s+/, 1)[0] || '';
+  return {indent, marker, language};
+}
+
+function isFencedCodeClose(line: string, openMarker: string, maxIndent = MAX_FENCE_INDENT): boolean {
+  const m = FENCED_CLOSE_RE.exec(line);
+  if(!m || lineIndent(m[1]) > maxIndent) return false;
+  return m[2][0] === openMarker[0] && m[2].length >= openMarker.length;
+}
+
+function stripLeadingIndent(line: string, count: number): string {
+  if(count <= 0) return line;
+  let i = 0;
+  let col = 0;
+  while(i < line.length && col < count) {
+    if(line[i] === ' ') {
+      ++col;
+      ++i;
+    } else if(line[i] === '\t') {
+      const next = col + (4 - (col % 4));
+      if(next > count) {
+        return ' '.repeat(next - count) + line.slice(i + 1);
+      }
+      col = next;
+      ++i;
+    } else {
+      break;
+    }
+  }
+  return line.slice(i);
+}
+
+function parseFencedCodeBlock(
+  lines: string[],
+  startIdx: number,
+  fence: FencedCodeOpen,
+  containerIndent = 0
+): {endIdx: number, block: PageBlock.pageBlockPreformatted} {
+  const codeLines: string[] = [];
+  const closeMaxIndent = containerIndent + MAX_FENCE_INDENT;
+  let j = startIdx + 1;
+  while(j < lines.length) {
+    const line = lines[j];
+    if(containerIndent > 0 && line.trim() !== '' && lineIndent(line) < containerIndent) {
+      break;
+    }
+    if(isFencedCodeClose(line, fence.marker, closeMaxIndent)) {
+      ++j;
+      break;
+    }
+    codeLines.push(stripLeadingIndent(line, fence.indent));
+    ++j;
+  }
+  return {
+    endIdx: j,
+    block: {
+      _: 'pageBlockPreformatted',
+      text: plainOrEmpty(codeLines.join('\n')),
+      language: fence.language
+    }
+  };
+}
+
 function isBlockStart(line: string): boolean {
-  return FENCED_OPEN_RE.test(line) ||
+  return !!matchFencedCodeOpen(line) ||
     DIVIDER_RE.test(line) ||
     ATX_RE.test(line) ||
     BLOCKQUOTE_RE.test(line) ||
-    UNORDERED_RE.test(line) ||
-    ORDERED_RE.test(line) ||
+    isListItemLine(line) ||
     INDENTED_CODE_RE.test(line) ||
     TABLE_LINE_RE.test(line) ||
     MATH_BLOCK_RE.test(line) ||
@@ -78,27 +171,37 @@ function isBlockStart(line: string): boolean {
     FOOTNOTE_DEF_RE.test(line);
 }
 
-function isFenceClose(line: string, openMarker: string): boolean {
-  const m = line.match(/^(`{3,}|~{3,})\s*$/);
-  if(!m) return false;
-  return m[1][0] === openMarker[0] && m[1].length >= openMarker.length;
-}
-
-function splitTableCells(line: string): string[] {
+export function splitTableCells(line: string): string[] {
   let s = line.trim();
   if(s.startsWith('|')) s = s.slice(1);
-  if(s.endsWith('|')) s = s.slice(0, -1);
+  if(s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
   s = s.replace(/\\\|/g, '\x05');
   return s.split('|').map((c) => c.trim().replace(/\x05/g, '|'));
 }
 
-function isTableSeparatorLine(line: string): boolean {
-  if(!TABLE_LINE_RE.test(line)) return false;
-  const cells = splitTableCells(line);
-  return cells.length > 0 && cells.every((c) => TABLE_CELL_SEP_RE.test(c));
+// the dash looked for apart: one pattern for both backtracks over a long row of dashes, quadratically
+export function isTableSeparatorLine(line: string): boolean {
+  return line.includes('|') && line.includes('-') && TABLE_SEPARATOR_CHARS_RE.test(line);
 }
 
-function parseAlignments(separatorCells: string[]): Array<'left' | 'center' | 'right'> {
+// GFM's rules, as tdesktop reads them: the pipes at a row's edges may be left out and a column's separator is a dash
+// or more, but the separator row has as many cells as the header
+export function tableHeaderAt(lines: string[], index: number) {
+  const line = lines[index];
+  if(!line.includes('|') || !isTableSeparatorLine(lines[index + 1] ?? '')) return;
+  const cells = splitTableCells(line);
+  const separators = splitTableCells(lines[index + 1]);
+  return cells.length === separators.length ? {cells, separators} : undefined;
+}
+
+// another block ends a table, as GFM has it, a pipe in it or not; a row of dashes (`- | -`) is a row, not a list
+function endsTable(line: string) {
+  return !TABLE_LINE_RE.test(line) && !isTableSeparatorLine(line) && isBlockStart(line);
+}
+
+type TableAlign = 'left' | 'center' | 'right';
+
+export function parseAlignments(separatorCells: string[]): TableAlign[] {
   return separatorCells.map((c) => {
     const trimmed = c.trim();
     const left = trimmed.startsWith(':');
@@ -109,21 +212,47 @@ function parseAlignments(separatorCells: string[]): Array<'left' | 'center' | 'r
   });
 }
 
-function makeTableCell(text: string, header: boolean, align: 'left' | 'center' | 'right', refs: Refs): PageTableCell {
-  const pFlags: PageTableCell.pageTableCell['pFlags'] = {};
-  if(header) pFlags.header = true;
-  if(align === 'center') pFlags.align_center = true;
-  else if(align === 'right') pFlags.align_right = true;
-  const cell: PageTableCell = {_: 'pageTableCell', pFlags};
-  if(text) cell.text = inlineToRichText(text, refs);
-  return cell;
+/** A table's row: each cell its text, in its column's alignment */
+export function markdownTableRow(
+  cells: string[],
+  header: boolean,
+  aligns: TableAlign[],
+  toRichText: (text: string) => RichText
+): PageTableRow {
+  return {
+    _: 'pageTableRow',
+    cells: cells.map((text, column) => {
+      const pFlags: PageTableCell.pageTableCell['pFlags'] = {};
+      if(header) pFlags.header = true;
+      if(aligns[column] === 'center') pFlags.align_center = true;
+      else if(aligns[column] === 'right') pFlags.align_right = true;
+      const cell: PageTableCell = {_: 'pageTableCell', pFlags};
+      if(text) cell.text = toRichText(text);
+      return cell;
+    })
+  };
 }
 
-function lineIndent(line: string): number {
+export function markdownTableBlock(rows: PageTableRow[]): PageBlock.pageBlockTable {
+  return {_: 'pageBlockTable', pFlags: {bordered: true}, title: {_: 'textEmpty'}, rows};
+}
+
+/** A quote of blocks: of its text alone where it is one paragraph; folded or not, either can say so (layer 234) */
+export function blockquoteOf(
+  blocks: PageBlock[],
+  caption: RichText,
+  pFlags: PageBlock.pageBlockBlockquoteBlocks['pFlags'] = {}
+): PageBlock {
+  return blocks.length === 1 && blocks[0]._ === 'pageBlockParagraph' ?
+    {_: 'pageBlockBlockquote', pFlags, text: blocks[0].text, caption} :
+    {_: 'pageBlockBlockquoteBlocks', pFlags, blocks, caption};
+}
+
+export function lineIndent(line: string): number {
   let n = 0;
   for(const ch of line) {
     if(ch === ' ') ++n;
-    else if(ch === '\t') n += 4;
+    else if(ch === '\t') n += 4 - (n % 4);
     else break;
   }
   return n;
@@ -135,9 +264,8 @@ function parseListBlock(
   baseIndent: number,
   refs: Refs,
   skipLines: Set<number>
-): {endIdx: number, block: PageBlock | null} {
-  let scan = startIdx;
-  while(scan < lines.length && (skipLines.has(scan) || lines[scan].trim() === '')) ++scan;
+): {endIdx: number, block: PageBlock | null, hasFence?: boolean} {
+  const scan = nextContentLine(lines, startIdx, skipLines);
   if(scan >= lines.length) return {endIdx: startIdx, block: null};
 
   const firstLine = lines[scan];
@@ -146,35 +274,118 @@ function parseListBlock(
   if(!ordMatch && !unMatch) return {endIdx: startIdx, block: null};
 
   const isOrdered = !!ordMatch;
+  const markerChar = ordMatch ? ordMatch[3] : unMatch![2];
   const itemIndent = lineIndent(firstLine);
   if(itemIndent < baseIndent) return {endIdx: startIdx, block: null};
 
   const items: Array<PageListItem | PageListOrderedItem> = [];
+  let contentIndent = itemIndent + 1;
+  let minNestedIndent = itemIndent + 1;
+  let hasFence = false;
   let i = scan;
 
   while(i < lines.length) {
     if(skipLines.has(i)) { ++i; continue; }
-    if(lines[i].trim() === '') break;
+    if(lines[i].trim() === '') {
+      const next = nextContentLine(lines, i + 1, skipLines);
+      if(next < lines.length && items.length > 0) {
+        const nextLine = lines[next];
+        const nextInd = lineIndent(nextLine);
+        const last = items[items.length - 1];
+        const nestedAfterBlank = nextInd >= contentIndent &&
+          (matchFencedCodeOpen(nextLine, contentIndent + MAX_FENCE_INDENT) || isListItemLine(nextLine));
+        if(
+          nestedAfterBlank ||
+          (nextInd === itemIndent && hasItemBlocks(last) && (isOrdered ? ORDERED_RE.exec(nextLine)?.[3] : UNORDERED_RE.exec(nextLine)?.[2]) === markerChar)
+        ) {
+          if(nestedAfterBlank) minNestedIndent = contentIndent;
+          i = next;
+          continue;
+        }
+      }
+      break;
+    }
     const line = lines[i];
     const ind = lineIndent(line);
     if(ind < itemIndent) break;
 
     if(ind === itemIndent) {
       const m = isOrdered ? ORDERED_RE.exec(line) : UNORDERED_RE.exec(line);
-      if(!m) break;
-      const content = m[3];
-      const newItem = makeListItem(content, m[2], isOrdered, refs);
-      items.push(newItem);
+      if(!m || (isOrdered ? m[3] : m[2]) !== markerChar) break;
+      const content = isOrdered ? m[4] : m[3];
+      const markerCol = columnWidth(m[1] + m[2] + (isOrdered ? m[3] : ''));
+      const rawContentIndent = columnWidth(line.slice(0, m[0].length - content.length));
+      // CommonMark §5.2: >=5 columns after the marker start an indented code block with contentIndent = markerCol + 1.
+      if(rawContentIndent - markerCol > MAX_FENCE_INDENT + 1) {
+        contentIndent = markerCol + 1;
+        const codeIndent = contentIndent + 4;
+        const codeLines = [' '.repeat(rawContentIndent - codeIndent) + content];
+        let j = i + 1;
+        while(j < lines.length) {
+          if(lines[j].trim() === '') {
+            const next = nextContentLine(lines, j + 1, skipLines);
+            if(next < lines.length && lineIndent(lines[next]) >= codeIndent) {
+              while(j < next) {
+                codeLines.push('');
+                ++j;
+              }
+              continue;
+            }
+            break;
+          }
+          if(skipLines.has(j) || lineIndent(lines[j]) < codeIndent) break;
+          codeLines.push(stripLeadingIndent(lines[j], codeIndent));
+          ++j;
+        }
+        const codeBlock: PageBlock.pageBlockPreformatted = {
+          _: 'pageBlockPreformatted',
+          text: plainOrEmpty(codeLines.join('\n')),
+          language: ''
+        };
+        items.push(isOrdered ?
+          {_: 'pageListOrderedItemBlocks', pFlags: {}, num: m[2], blocks: [codeBlock]} :
+          {_: 'pageListItemBlocks', pFlags: {}, blocks: [codeBlock]});
+        minNestedIndent = contentIndent;
+        hasFence = true;
+        i = j;
+        continue;
+      }
+      contentIndent = rawContentIndent;
+      const inlineFence = matchFencedCodeOpen(content, 0);
+      if(inlineFence) {
+        const {endIdx, block: fenceBlock} = parseFencedCodeBlock(
+          lines,
+          i,
+          {indent: contentIndent, marker: inlineFence.marker, language: inlineFence.language},
+          contentIndent
+        );
+        items.push(isOrdered ?
+          {_: 'pageListOrderedItemBlocks', pFlags: {}, num: m[2], blocks: [fenceBlock]} :
+          {_: 'pageListItemBlocks', pFlags: {}, blocks: [fenceBlock]});
+        minNestedIndent = contentIndent;
+        hasFence = true;
+        i = endIdx;
+        continue;
+      }
+      items.push(makeListItem(content, m[2], isOrdered, refs));
+      minNestedIndent = itemIndent + 1;
       ++i;
     } else {
-      const nestedOrd = ORDERED_RE.exec(line);
-      const nestedUn = nestedOrd ? null : UNORDERED_RE.exec(line);
-      if((nestedOrd || nestedUn) && items.length > 0) {
-        const {endIdx, block: nestedBlock} = parseListBlock(lines, i, itemIndent + 1, refs, skipLines);
-        if(nestedBlock) {
-          const last = items[items.length - 1];
-          attachNestedBlock(items, items.length - 1, last, nestedBlock);
-          i = endIdx;
+      if(items.length > 0) {
+        const last = items[items.length - 1];
+        const nestedFence = ind >= contentIndent ? matchFencedCodeOpen(line, contentIndent + MAX_FENCE_INDENT) : null;
+        const nested = nestedFence ?
+          parseFencedCodeBlock(lines, i, nestedFence, contentIndent) :
+          ind >= minNestedIndent && isListItemLine(line) ?
+            parseListBlock(lines, i, minNestedIndent, refs, skipLines) :
+            undefined;
+        if(nested?.block) {
+          attachNestedBlock(items, items.length - 1, last, nested.block);
+          if(nestedFence || ('hasFence' in nested && nested.hasFence)) {
+            minNestedIndent = Math.max(minNestedIndent, nestedFence ? contentIndent : Math.min(contentIndent, ind));
+            hasFence = true;
+          }
+          i = nested.endIdx;
           continue;
         }
       }
@@ -186,7 +397,7 @@ function parseListBlock(
   const block: PageBlock = isOrdered ?
     {_: 'pageBlockOrderedList', pFlags: {}, items: items as PageListOrderedItem[]} :
     {_: 'pageBlockList', items: items as PageListItem[]};
-  return {endIdx: i, block};
+  return {endIdx: i, block, hasFence};
 }
 
 function attachNestedBlock(
@@ -195,7 +406,7 @@ function attachNestedBlock(
   item: PageListItem | PageListOrderedItem,
   nested: PageBlock
 ): void {
-  if(item._ === 'pageListItemBlocks' || item._ === 'pageListOrderedItemBlocks') {
+  if(hasItemBlocks(item)) {
     item.blocks.push(nested);
     return;
   }
@@ -236,11 +447,7 @@ function makeBlockquote(quoteLines: string[], refs: Refs): PageBlock {
     return {_: 'pageBlockBlockquote', pFlags: {}, text: {_: 'textEmpty'}, caption};
   }
 
-  if(innerBlocks.length === 1 && innerBlocks[0]._ === 'pageBlockParagraph') {
-    return {_: 'pageBlockBlockquote', pFlags: {}, text: innerBlocks[0].text, caption};
-  }
-
-  return {_: 'pageBlockBlockquoteBlocks', pFlags: {}, blocks: innerBlocks, caption};
+  return blockquoteOf(innerBlocks, caption);
 }
 
 function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, content: string}>, skipLines: Set<number>} {
@@ -281,7 +488,7 @@ function preScan(lines: string[]): {refs: Refs, footnotes: Array<{id: string, co
 
 export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
   raw = raw.replace(/<!--[\s\S]*?-->/g, '');
-  const lines = raw.replace(/\r\n?/g, '\n').split('\n');
+  const lines = normalizeLineBreaks(raw).split('\n');
   const blocks: PageBlock[] = [];
   let firstHash = true;
 
@@ -305,22 +512,11 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
       continue;
     }
 
-    const fence = line.match(FENCED_OPEN_RE);
+    const fence = matchFencedCodeOpen(line);
     if(fence) {
-      const openMarker = fence[1];
-      const language = fence[2] || '';
-      const codeLines: string[] = [];
-      let j = i + 1;
-      while(j < lines.length && !isFenceClose(lines[j], openMarker)) {
-        codeLines.push(lines[j]);
-        ++j;
-      }
-      blocks.push({
-        _: 'pageBlockPreformatted',
-        text: plainOrEmpty(codeLines.join('\n')),
-        language
-      });
-      i = j < lines.length ? j + 1 : j;
+      const {endIdx, block} = parseFencedCodeBlock(lines, i, fence);
+      blocks.push(block);
+      i = endIdx;
       continue;
     }
 
@@ -380,8 +576,8 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
       continue;
     }
 
-    if(DETAILS_OPEN_RE.test(line)) {
-      const openMatch = line.match(DETAILS_OPEN_RE);
+    const openMatch = line.match(DETAILS_OPEN_RE);
+    if(openMatch) {
       const firstRemainder = line.slice(openMatch[0].length);
       const innerLines: string[] = [];
       let next: number;
@@ -430,34 +626,26 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
       continue;
     }
 
-    if(TABLE_LINE_RE.test(line) && i + 1 < lines.length && isTableSeparatorLine(lines[i + 1])) {
-      const headerCells = splitTableCells(line);
-      const aligns = parseAlignments(splitTableCells(lines[i + 1]));
-      const rows: PageTableRow[] = [];
-      rows.push({
-        _: 'pageTableRow',
-        cells: headerCells.map((c, idx) => makeTableCell(c, true, aligns[idx] || 'left', refs))
-      });
+    // an indented example of a table is code, as CommonMark has it
+    const header = !INDENTED_CODE_RE.test(line) && tableHeaderAt(lines, i);
+    if(header) {
+      const aligns = parseAlignments(header.separators);
+      const toRichText = (text: string) => inlineToRichText(text, refs);
+      const rows = [markdownTableRow(header.cells, true, aligns, toRichText)];
       let j = i + 2;
-      while(j < lines.length && TABLE_LINE_RE.test(lines[j]) && !isTableSeparatorLine(lines[j])) {
-        const dataCells = splitTableCells(lines[j]);
-        rows.push({
-          _: 'pageTableRow',
-          cells: dataCells.map((c, idx) => makeTableCell(c, false, aligns[idx] || 'left', refs))
-        });
+      // a row of dashes below the separator is a row, of missing values
+      while(j < lines.length && lines[j].includes('|') && !endsTable(lines[j]) && !skipLines.has(j)) {
+        // no wider than the header, as GFM has it; a shorter row is not filled up here, where a received file's
+        // short rows under a wide header would make cells out of nothing
+        rows.push(markdownTableRow(splitTableCells(lines[j]).slice(0, header.cells.length), false, aligns, toRichText));
         ++j;
       }
-      blocks.push({
-        _: 'pageBlockTable',
-        pFlags: {bordered: true},
-        title: {_: 'textEmpty'},
-        rows
-      });
+      blocks.push(markdownTableBlock(rows));
       i = j;
       continue;
     }
 
-    if(UNORDERED_RE.test(line) || ORDERED_RE.test(line)) {
+    if(isListItemLine(line)) {
       const {endIdx, block: listBlock} = parseListBlock(lines, i, 0, refs, skipLines);
       if(listBlock) {
         blocks.push(listBlock);
@@ -509,7 +697,13 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
     }
 
     const paragraphLines: string[] = [];
-    while(i < lines.length && lines[i].trim() !== '' && !isBlockStart(lines[i]) && !skipLines.has(i)) {
+    while(
+      i < lines.length &&
+      lines[i].trim() !== '' &&
+      !isBlockStart(lines[i]) &&
+      !skipLines.has(i) &&
+      !(paragraphLines.length && tableHeaderAt(lines, i))
+    ) {
       paragraphLines.push(lines[i]);
       ++i;
     }

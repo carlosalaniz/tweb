@@ -1,15 +1,65 @@
+// @vitest-environment ./src/tests/domEnv.ts
 /*
  * https://github.com/morethanwords/tweb
  * Copyright (C) 2019-2021 Eduard Kuzmenko
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, test, vi} from 'vitest';
 import {resetDocumentVisibility, setDocumentVisibility} from '@/tests/helpers/documentVisibility';
 import createTimerWindow from '@/tests/helpers/timerWindow';
 
 const engine = vi.hoisted(() => ({initializeWalletEngine: vi.fn(async() => {})}));
+const logoutFake = vi.hoisted(() => ({
+  slots: {} as Record<number, {userId?: number}>,
+  wiped: [] as number[]
+}));
+
 vi.mock('@ton/wallet-engine', () => engine);
+vi.mock('@lib/accounts/accountController', async(importOriginal) => {
+  const {default: real} = await importOriginal<typeof import('@lib/accounts/accountController')>();
+  return {
+    default: {
+      shifting: false,
+      get: async(accountNumber: number) => logoutFake.slots[accountNumber] || {},
+      getAccounts: async() => Object.entries(logoutFake.slots).map(([accountNumber, data]) => [+accountNumber, data]),
+      getTotalAccounts: async() => Object.keys(logoutFake.slots).length,
+      findOtherSlotOf: real.findOtherSlotOf,
+      removeIf: async(accountNumber: number, isIt: (data: {userId?: number}) => boolean) => {
+        const data = logoutFake.slots[accountNumber];
+        if(!data || !isIt(data)) return false;
+        delete logoutFake.slots[accountNumber];
+        return true;
+      },
+      whenUpdated: async() => {},
+      shiftAccounts: async() => {},
+      update: async() => {}
+    }
+  };
+});
+vi.mock('@appManagers/appStoragesManager', () => ({
+  AppStoragesManager: {
+    shiftStorages: async() => {},
+    clearAllStoresForAccount: async() => {},
+    clearSessionStores: async() => {}
+  }
+}));
+vi.mock('@lib/files/idb', async(importOriginal) => ({
+  ...await importOriginal<typeof import('@lib/files/idb')>(),
+  IDB: {closeDatabases: () => {}}
+}));
+vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false, resolveDeferred: () => {}}}));
+vi.mock('@lib/wallet/vault', async(importOriginal) => ({
+  ...await importOriginal<typeof import('@lib/wallet/vault')>(),
+  default: class {
+    constructor(private userId: number) {}
+    public async wipe() {
+      logoutFake.wiped.push(this.userId);
+    }
+  }
+}));
+
+import makeAccountApiManager from '@/tests/helpers/accountApiManager';
 
 const DELAY = 600;
 
@@ -180,5 +230,31 @@ describe('warmWalletEngine', () => {
     vi.advanceTimersByTime(DELAY);
     await vi.dynamicImportSettled();
     expect(engine.initializeWalletEngine).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('signing a slot out', () => {
+  async function signOut(accountNumber: number) {
+    const {apiManager} = await makeAccountApiManager(accountNumber, {
+      rootScope: {myId: logoutFake.slots[accountNumber]?.userId, dispatchEvent: () => {}},
+      invokeApi: async() => true
+    });
+    await apiManager.logOut(1);
+  }
+
+  beforeEach(() => {
+    logoutFake.wiped.length = 0;
+  });
+
+  it('wipes the wallet keys of the account leaving the device', async() => {
+    logoutFake.slots = {1: {userId: 1001}, 2: {userId: 2002}};
+    await signOut(2);
+    expect(logoutFake.wiped).toEqual([2002]);
+  });
+
+  it('keeps them when another slot still holds the same account', async() => {
+    logoutFake.slots = {1: {userId: 1001}, 2: {userId: 1001}};
+    await signOut(2);
+    expect(logoutFake.wiped).toEqual([]);
   });
 });

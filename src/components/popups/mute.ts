@@ -47,12 +47,12 @@ export default function showMutePopup(
     createCommunityAvatarElement(communityId, 32) :
     undefined;
 
-  let time = times.find((option) => option.checked).value;
+  let time = times.find((option) => option.checked)?.value ?? FOREVER;
 
   const mute = (muteUntil: number) => {
     if(communityId) {
       managers.appCommunitiesManager.muteCommunity(communityId, muteUntil);
-    } else {
+    } else if(peerId !== undefined) {
       managers.appMessagesManager.mutePeer({peerId, muteUntil, threadId});
     }
   };
@@ -81,10 +81,10 @@ export default function showMutePopup(
     }
   }];
 
-  const soundTarget = communityId ? undefined : {peerId, threadId};
-  let soundOff: boolean;
+  const soundTarget = !communityId && peerId !== undefined ? {peerId, threadId} : undefined;
+  let soundOff = false;
   const soundLabel = soundTarget && new I18n.IntlElement();
-  if(soundTarget) {
+  if(soundTarget && soundLabel) {
     buttons.push({
       text: soundLabel.element,
       callback: () => {
@@ -108,7 +108,7 @@ export default function showMutePopup(
     onCloseAfterTimeout: communityAvatar?.dispose
   });
 
-  if(soundTarget) {
+  if(soundTarget && soundLabel) {
     managers.appNotificationsManager.isPeerSoundOff(soundTarget)
     .catch(() => false)
     .then((off) => {

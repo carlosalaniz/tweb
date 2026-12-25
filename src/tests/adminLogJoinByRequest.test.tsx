@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {render} from 'solid-js/web';
 import {ChannelAdminLogEvent, ExportedChatInvite} from '@layer';
@@ -43,8 +44,11 @@ afterEach(() => {
 });
 
 const message = (invite: ExportedChatInvite) => {
-  const {Message} = resolveLogEntry({channelId: 100 as ChatId, event: joinByRequest(invite), isBroadcast: false, isForum: false});
-  return (Message({}) as HTMLElement).textContent;
+  const resolved = resolveLogEntry({channelId: 100 as ChatId, event: joinByRequest(invite), isBroadcast: false, isForum: false});
+  if(!resolved) {
+    throw new Error('resolveLogEntry returned null');
+  }
+  return (resolved.Message({}) as HTMLElement).textContent;
 };
 
 test('a member let in from public join requests is said to have come that way, one let in by a link by request', () => {

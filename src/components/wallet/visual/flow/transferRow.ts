@@ -29,12 +29,12 @@ export interface TransferRowElements {
   shell: HTMLElement,
   row: HTMLElement,
   plate: HTMLElement,
-  amountText: HTMLElement,
+  amountText?: HTMLElement | null,
   overlay: HTMLCanvasElement,
   gemCanvas: HTMLCanvasElement,
-  badge?: Element,
-  status?: HTMLElement,
-  date?: HTMLElement
+  badge?: Element | null,
+  status?: HTMLElement | null,
+  date?: HTMLElement | null
 }
 
 export interface TransferRowOptions {
@@ -53,26 +53,26 @@ export class TransferRow {
   public shell: HTMLElement;
   public row: HTMLElement;
   public plate: HTMLElement;
-  public amountText?: HTMLElement;
+  public amountText?: HTMLElement | null;
   public overlay: HTMLCanvasElement;
   public gemCanvas: HTMLCanvasElement;
-  public badge: Element;
+  public badge?: Element | null;
   public gem: GemView;
   public width: number;
   public height: number;
   public liftStart: number;
   public landStart: number;
-  public landed: number;
-  public settleStart: number;
-  public doneStart: number;
+  public landed: number | null;
+  public settleStart: number | null;
+  public doneStart: number | null;
   public finished: boolean;
-  private overlayCtx: CanvasRenderingContext2D;
+  private overlayCtx: CanvasRenderingContext2D | null;
   private callbacks: TransferRowCallbacks;
   private completeOnLand: boolean;
   private gemless: boolean;
   private reduced: boolean;
-  private status: HTMLElement;
-  private date: HTMLElement;
+  private status?: HTMLElement | null;
+  private date?: HTMLElement | null;
   private timers: (() => void)[];
   private rtl: boolean;
 
@@ -196,20 +196,24 @@ export class TransferRow {
       Object.assign(this.overlay.style, {width: `${w + 2 * OX}px`, height: `${H + 2 * OY}px`, left: `${-OX}px`, top: `${-OY}px`});
     }
     const g = this.overlayCtx;
-    g.setTransform(scale, 0, 0, scale, 0, 0);
-    g.clearRect(0, 0, w + 2 * OX, H + 2 * OY);
-    g.translate(OX - mx, OY - my);
-    const pw = w + 2 * mx, ph = H + 2 * my;
-    // * right to left the sheen runs from the right and the stars fly out of the gem at the left end: the same
-    // * drawing, mirrored — so it is drawn with the left-to-right geometry
-    if(this.rtl) {
-      g.translate(pw, 0);
-      g.scale(-1, 1);
+    if(g) {
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      g.clearRect(0, 0, w + 2 * OX, H + 2 * OY);
+      g.translate(OX - mx, OY - my);
+      const pw = w + 2 * mx, ph = H + 2 * my;
+      // * right to left the sheen runs from the right and the stars fly out of the gem at the left end: the same
+      // * drawing, mirrored — so it is drawn with the left-to-right geometry
+      if(this.rtl) {
+        g.translate(pw, 0);
+        g.scale(-1, 1);
+      }
+      if(this.doneStart === null && !this.reduced) sheen(g, pw, ph, now - this.liftStart);
+      if(!this.gemless && this.doneStart !== null) {
+        const [sx, sy] = gemSlot(w, 1, H);
+        starBurst(g, pw, ph, now - this.doneStart, [sx + mx, sy + my]);
+      }
     }
-    if(this.doneStart === null && !this.reduced) sheen(g, pw, ph, now - this.liftStart);
     if(this.gemless) return;
-    const [sx, sy] = gemSlot(w, 1, H);
-    if(this.doneStart !== null) starBurst(g, pw, ph, now - this.doneStart, [sx + mx, sy + my]);
 
     if(this.landed === null) {
       const [x, y] = gemSlot(w, big, H, this.rtl);

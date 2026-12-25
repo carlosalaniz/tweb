@@ -35,13 +35,14 @@ export default async function showDeleteDialogPopup(
     peerType = await managers.appPeersManager.getDialogType(monoforumParentPeerId || peerId, monoforumParentPeerId ? peerId : threadId);
   }
 
-  const callbackLeave = (e: MouseEvent, checked: PopupPeerButtonCallbackCheckboxes, flush = checkboxes && !!checked.size) => {
+  const callbackLeave = (e: MouseEvent, checked?: PopupPeerButtonCallbackCheckboxes, _flush?: boolean) => {
+    const flush = _flush ?? (checkboxes ? !!checked?.size : undefined);
     // * leaves whether or not anyone wants the request: `onSelect?.(leaveChat())` skipped it without one
     const promise = leaveChat(peerId, flush);
     onSelect?.(promise);
   };
 
-  const callbackDelete = (e: MouseEvent, checked: PopupPeerButtonCallbackCheckboxes) => {
+  const callbackDelete = (e: MouseEvent, checked?: PopupPeerButtonCallbackCheckboxes) => {
     let promise: Promise<any>;
 
     if(monoforumParentPeerId) {
@@ -51,9 +52,9 @@ export default async function showDeleteDialogPopup(
     } else if(threadId) {
       promise = managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: true, threadOrSavedId: threadId});
     } else if(peerId.isUser()) {
-      promise = managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: checkboxes ? !!checked.size : undefined});
+      promise = managers.appMessagesManager.flushHistory({peerId, justClear: false, revoke: checkboxes ? !!checked?.size : undefined});
     } else {
-      if(checked.size) {
+      if(checked?.size) {
         promise = managers.appChatsManager.delete(peerId.toChatId());
       } else {
         return callbackLeave(e, checked);
@@ -63,10 +64,10 @@ export default async function showDeleteDialogPopup(
     onSelect?.(promise);
   };
 
-  let title: LangPackKey,
-    titleArgs: FormatterArguments,
-    description: LangPackKey,
-    descriptionArgs: FormatterArguments,
+  let title: LangPackKey | undefined,
+    titleArgs: FormatterArguments | undefined,
+    description: LangPackKey | undefined,
+    descriptionArgs: FormatterArguments | undefined,
     buttons: PopupPeerOptions['buttons'],
     checkboxes: PopupPeerOptions['checkboxes'];
   switch(peerType) {

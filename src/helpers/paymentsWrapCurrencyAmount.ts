@@ -4,6 +4,7 @@ import I18n from '@lib/langPack';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {formatNanoton, GRAM_CURRENCY_SYMBOL} from '@helpers/nanoton';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import {MOUNT_CLASS_TO} from '@config/debug';
 
 function number_format(number: any, decimals: any, dec_point: any, thousands_sep: any): string {
@@ -43,6 +44,7 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
     if(plain) return `${str} ${GRAM_CURRENCY_SYMBOL}`;
     const out = document.createElement('span');
     out.classList.add('ton-amount');
+    out.dir = 'ltr';
     out.append(Icon('gram_filled', 'ton-amount-icon'), ' ', str);
     return out as any;
   }
@@ -56,6 +58,7 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
 
     const out = document.createElement('span');
     out.classList.add('xtr');
+    out.dir = 'ltr';
     out.append(Icon('star', 'xtr-icon'), ' ', numberThousandSplitterForStars(amount));
     return out as any;
   }
@@ -92,7 +95,7 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
   } else {
     out = formatted + splitter + symbol;
   }
-  return out;
+  return (plain ? out : wrapLeftToRight(out)) as any;
 }
 
 MOUNT_CLASS_TO.p = paymentsWrapCurrencyAmount;

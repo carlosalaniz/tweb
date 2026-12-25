@@ -43,7 +43,7 @@ async function deleteUnservedKey(manifest: Manifest, cache: Cache, key: string) 
   if(!isKeyServing(manifest, key)) await cache.delete(key);
 }
 
-let prunePromise: Promise<void>;
+let prunePromise: Promise<void> | undefined;
 
 function prune() {
   return prunePromise ??= forgetFailedRequest((async() => {
@@ -64,8 +64,8 @@ async function openModelCache() {
   return caches.open(TINYASR_CACHE_NAME);
 }
 
-function getStoredLength(response: Response) {
-  return response ? +response.headers.get(HTTPHeaderNames.contentLength) || 0 : 0;
+function getStoredLength(response: Response | undefined) {
+  return response ? +(response.headers.get(HTTPHeaderNames.contentLength) ?? 0) || 0 : 0;
 }
 
 async function readManifest(cache: Cache): Promise<Manifest> {
@@ -121,7 +121,7 @@ export async function readInstalledFile(lineId: string, retry = true): Promise<{
   const file = (await readManifest(cache)).lines[lineId];
   if(!file) return;
   const response = await cache.match(file.key);
-  if(getStoredLength(response) !== file.bytes) {
+  if(!response || getStoredLength(response) !== file.bytes) {
     // An update can replace the manifest and remove the old bytes between these reads.
     return retry ? readInstalledFile(lineId, false) : undefined;
   }
@@ -166,7 +166,7 @@ export const onTinyAsrStoreChange = storeChanges.subscribe;
 
 const storeChannel = typeof(BroadcastChannel) !== 'undefined' ? new BroadcastChannel(CLEARED_CACHE_NAME) : undefined;
 if(storeChannel) storeChannel.onmessage = (event: MessageEvent<{clearedAt?: number, changed?: true}>) => {
-  const at = +event.data?.clearedAt;
+  const at = Number(event.data?.clearedAt);
   if(at > clearedAt) {
     clearedAt = at;
     abortTinyAsrTransfers();
@@ -268,6 +268,8 @@ async function stage(file: TinyAsrFile, blob: Blob, gzip: boolean, signal: Abort
   }
 }
 
+const DEFAULT_OWNER = {};
+
 export function downloadFile(file: TinyAsrFile, fetcher: TinyAsrDocumentFetcher, options: {
   signal?: AbortSignal,
   onProgress?: ModelDownloadProgressCallback,
@@ -275,7 +277,7 @@ export function downloadFile(file: TinyAsrFile, fetcher: TinyAsrDocumentFetcher,
   isCurrent?: () => boolean
 } = {}): Promise<void> {
   if(options.since !== undefined && options.since <= clearedAt) return Promise.reject(makeAbortError());
-  return shareTinyAsrTransfer({kind: 'file', documentId: file.documentId, owner: fetcher.owner}, async(transfer) => {
+  return shareTinyAsrTransfer({kind: 'file', documentId: file.documentId, owner: fetcher.owner ?? DEFAULT_OWNER}, async(transfer) => {
     const since = options.since ?? stamp();
     const {signal} = transfer.controller;
     const blob = await fetcher(file.documentId, {

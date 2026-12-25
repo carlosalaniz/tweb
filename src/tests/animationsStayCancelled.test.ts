@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
 vi.mock('@components/icon', () => ({default: () => document.createElement('span')}));
 
@@ -12,7 +13,7 @@ function fakeAnimation(target: Element, iterations = 1): FakeAnimation {
     target,
     iterations,
     playState: 'running' as AnimationPlayState,
-    startTime: null as CSSNumberish,
+    startTime: null as CSSNumberish | null,
     timeline: {currentTime: 1000},
     playbackRate: 1,
     finished: Promise.resolve(),

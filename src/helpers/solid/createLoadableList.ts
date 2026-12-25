@@ -14,7 +14,7 @@ function singleFlight(loadMore: LoadableList['loadMore']) {
     return loadMore;
   }
 
-  let pending: Promise<void>;
+  let pending: Promise<void> | undefined;
   const guarded = () => pending ??= Promise.resolve(loadMore()).finally(() => {
     pending = undefined;
   });

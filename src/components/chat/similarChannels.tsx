@@ -24,7 +24,7 @@ import Modes from '@config/modes';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 
-let canvas: HTMLCanvasElement, context: CanvasRenderingContext2D;
+let canvas: HTMLCanvasElement, context: CanvasRenderingContext2D | null;
 export function SimilarPeer(props: {
   peerId: PeerId,
   promises?: Promise<any>[],
@@ -46,7 +46,7 @@ export function SimilarPeer(props: {
   const [color, setColor] = createSignal<string>();
   const [badgeBackgroundUrl, setBadgeBackgroundUrl] = createSignal<string>();
   const onImageLoad = (image: HTMLImageElement) => {
-    if(image.naturalWidth < 100) {
+    if(image.naturalWidth < 100 || !context) {
       return;
     }
 
@@ -101,7 +101,7 @@ export function SimilarPeer(props: {
     >
       {props.isLast ? (
         <>
-          {`+${props.count - props.defaultLimit}`}
+          {`+${(props.count ?? 0) - (props.defaultLimit ?? 0)}`}
           {!untrack(() => props.premium) && icon}
         </>
       ) : (
@@ -203,11 +203,11 @@ export default function SimilarChannels(props: {
     const [messagesChats, defaultLimit, premiumLimit, isPremiumFeaturesHidden] = d;
     const count = (messagesChats as MessagesChats.messagesChatsSlice).count ?? messagesChats.chats.length;
     const hasMore = count > defaultLimit && !isPremiumFeaturesHidden;
-    const rendered: Map<HTMLElement, Chat.channel> = new Map();
+    const rendered: Map<HTMLElement, Chat.channel | undefined> = new Map();
 
     const middleware = createMiddleware().get();
     const promises: Promise<any>[] = [];
-    let ref: HTMLDivElement;
+    let ref!: HTMLDivElement;
     const list = (
       <div ref={ref} class="similar-channels-list" role="group" aria-label={I18n.format('SimilarChannels', true)}>
         <For each={(messagesChats.chats as Chat.channel[]).slice(0, defaultLimit)}>
@@ -267,8 +267,13 @@ export default function SimilarChannels(props: {
       });
       anchor.classList.add('primary');
 
+      const anchorElement = target.querySelector<HTMLElement>('.similar-channels-channel-avatar-stack, .similar-channels-channel-avatar');
+      if(!anchorElement) {
+        return;
+      }
+
       const {close} = showTooltip({
-        element: target.querySelector('.similar-channels-channel-avatar-stack, .similar-channels-channel-avatar'),
+        element: anchorElement,
         container: target.parentElement,
         vertical: 'top',
         textElement: i18n(

@@ -22,6 +22,9 @@ const canPollThrough = (carrier: WidgetCarrier) => carrier.active && Number.isIn
 
 const getDelay = (poll: Poll) => Math.max(0, poll.nextAt - Date.now());
 
+// the first ask a period after a widget starts watching, and the next one after a failed ask
+const getDefaultNextAt = () => Date.now() + WIDGET_POLL_DEFAULT_PERIOD * 1000;
+
 function schedule(key: string, poll: Poll) {
   clearTimeout(poll.timer);
   poll.timer = undefined;
@@ -33,7 +36,7 @@ function schedule(key: string, poll: Poll) {
 
   const carrier = [...poll.carriers].find(canPollThrough);
   if(!carrier || poll.inFlight) return;
-  poll.nextAt ||= Date.now() + WIDGET_POLL_DEFAULT_PERIOD * 1000;
+  poll.nextAt ||= getDefaultNextAt();
   poll.timer = window.setTimeout(() => run(key, poll), getDelay(poll));
 }
 
@@ -47,7 +50,7 @@ function run(key: string, poll: Poll) {
     poll.nextAt = nextAt;
   }, () => {
     // the worker did not answer (its session over): it is asked again the default period later
-    poll.nextAt = Date.now() + WIDGET_POLL_DEFAULT_PERIOD * 1000;
+    poll.nextAt = getDefaultNextAt();
   }).finally(() => {
     poll.inFlight = false;
     if(polls.get(key) === poll) schedule(key, poll);
@@ -72,5 +75,22 @@ export function trackWidgetCarrier(widgetId: string, carrier: Omit<WidgetCarrier
       poll.carriers.delete(tracked);
       schedule(key, poll);
     }
+  };
+}
+
+/**
+ * A bot's profile page watching its shared state: `ask` resolves with when to ask again, the worker keeping the deadline
+ * through pauses (asked before it, it asks the server nothing). Returns what stops it
+ */
+export function pollProfileWidget(ask: () => Promise<number>) {
+  let timer: number, stopped = false;
+  const schedule = (at: number) => {
+    if(!stopped) timer = window.setTimeout(run, Math.max(0, at - Date.now()));
+  };
+  const run = () => ask().then(schedule, () => schedule(getDefaultNextAt()));
+  run();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
   };
 }

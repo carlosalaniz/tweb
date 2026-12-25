@@ -124,7 +124,7 @@ function recordFromPending(pending: WalletPendingTransfer): TransferRecord {
 function recordFromMessage(message: Message.messageService): TransferRecord {
   const transfer = message.action as MessageAction.messageActionGramTransfer;
   const out = !!message.pFlags.out;
-  const userId = message.peerId === SERVICE_PEER_ID ? undefined : (out ? message.peerId : message.fromId).toUserId();
+  const userId = message.peerId === SERVICE_PEER_ID ? undefined : (out ? message.peerId : message.fromId)?.toUserId();
   const nanos = absNanos(transfer.amount);
   return {
     transaction: {
@@ -178,7 +178,7 @@ type SendingHandlers = Parameters<typeof watchSendingTransfer>[1];
  * up is kept and handed to it (`attach`), or the popup would say "Processing" for good
  */
 function watchSendingEarly(message: Message.messageService) {
-  let handlers: SendingHandlers, early: (handlers: SendingHandlers) => void;
+  let handlers: SendingHandlers | undefined, early: ((handlers: SendingHandlers) => void) | undefined;
   const stop = watchSendingTransfer(message, {
     onSent: (sent) => handlers ? handlers.onSent(sent) : early = (h) => h.onSent(sent),
     onError: (error) => handlers ? handlers.onError(error) : early = (h) => h.onError(error)
@@ -204,9 +204,11 @@ function showGaslessInfo(feeFiat: string, daily: number) {
 }
 
 export default async function showWalletTransactionPopup(options: WalletTransactionPopupOptions) {
-  const initial: TransferRecord = options.message ? recordFromMessage(options.message) :
+  const initial: TransferRecord | undefined = options.message ? recordFromMessage(options.message) :
     options.pending ? recordFromPending(options.pending) :
-    recordFromTransaction(options.transaction);
+    options.transaction ? recordFromTransaction(options.transaction) :
+    undefined;
+  if(!initial) return;
   const nft = initial.transaction.nft;
   // * before anything is awaited: the transfer may settle while the popup gets ready
   const sending = options.message?.pFlags.is_outgoing ? watchSendingEarly(options.message) : undefined;
@@ -228,7 +230,7 @@ export default async function showWalletTransactionPopup(options: WalletTransact
     const [fiatPerGram, setFiatPerGram] = createSignal(0);
     const currency = readWalletCurrency();
     const close = () => setShow(false);
-    let left = false, letEngineGo: () => void;
+    let left = false, letEngineGo: (() => void) | undefined;
     const leave = () => {
       left = true;
       letEngineGo?.();
@@ -297,7 +299,7 @@ export default async function showWalletTransactionPopup(options: WalletTransact
       const peer = shownPeer();
       return 'address' in peer ? peer.address : undefined;
     };
-    const selfTransfer = createMemo(() => isSelfTransfer(transaction(), walletStatus?.state?.address));
+    const selfTransfer = createMemo(() => isSelfTransfer(transaction(), walletStatus?.state?.address || ''));
     const incoming = () => !!transaction().pFlags.incoming || selfTransfer();
     const nanos = () => absNanos(transaction().amount);
     const amount = createMemo(() => splitAmount(nanos()));
@@ -307,7 +309,8 @@ export default async function showWalletTransactionPopup(options: WalletTransact
     };
 
     const explorerUrl = () => {
-      const hex = transaction().tx_hash && transactionHashHex(transaction().tx_hash);
+      const txHash = transaction().tx_hash;
+      const hex = txHash && transactionHashHex(txHash);
       const base = appConfig.ton_blockchain_explorer_url || 'https://tonviewer.com';
       return hex && `${base.replace(/\/$/, '')}/transaction/${hex}`;
     };
@@ -330,12 +333,14 @@ export default async function showWalletTransactionPopup(options: WalletTransact
       close();
     };
 
-    const sendTarget = (): WalletSendTarget => {
+    const sendTarget = (): WalletSendTarget | undefined => {
       const peer = shownPeer();
       if(keyChange()) return;
       if(peer._ === 'walletTransactionPeerUser') return {userId: peer.user_id.toUserId()};
       if(peer._ === 'walletTransactionPeerAddress') return {address: peer.address, domain: peer.domain};
     };
+
+    const decryptComment = options.decryptComment;
 
     const warmEngine = () => import('@lib/wallet/walletSession').then(({warmWalletEngine}) => {
       if(!left) letEngineGo = warmWalletEngine();
@@ -500,7 +505,10 @@ export default async function showWalletTransactionPopup(options: WalletTransact
             buttons={[{
               icon: 'search',
               text: 'WalletViewInExplorer',
-              onClick: () => safeWindowOpen(explorerUrl()),
+              onClick: () => {
+                const url = explorerUrl();
+                if(url) safeWindowOpen(url);
+              },
               verify: () => !!explorerUrl()
             }, {
               icon: 'help',
@@ -514,13 +522,17 @@ export default async function showWalletTransactionPopup(options: WalletTransact
           <PopupElement.Body class={styles.body}>
             <MediaHeader marginTop marginBottom>
               <Switch>
-                <Match when={nft}>
-                  <MediaHeader.Sticker
-                    size={WALLET_COLLECTIBLE_MEDIA_SIZE}
-                    element={() => <WalletCollectibleMedia item={nft} />}
-                  />
-                  <WalletCollectibleTitle item={nft} />
-                  <WalletCollectibleCollection item={nft} fallback={walletNftKindText(nft)} />
+                <Match when={nft} keyed>
+                  {(item) => (
+                    <>
+                      <MediaHeader.Sticker
+                        size={WALLET_COLLECTIBLE_MEDIA_SIZE}
+                        element={() => <WalletCollectibleMedia item={item} />}
+                      />
+                      <WalletCollectibleTitle item={item} />
+                      <WalletCollectibleCollection item={item} fallback={walletNftKindText(item)} />
+                    </>
+                  )}
                 </Match>
                 <Match when={keyChange()}>
                   <MediaHeader.Sticker
@@ -570,9 +582,9 @@ export default async function showWalletTransactionPopup(options: WalletTransact
               <Show when={transaction().comment?.trim()}>
                 <MediaHeader.Subtitle>
                   <TransferComment
-                    comment={transaction().comment}
+                    comment={transaction().comment ?? ''}
                     encrypted={!!transaction().pFlags.comment_encrypted}
-                    decrypt={options.decryptComment && (() => options.decryptComment(transaction()))}
+                    decrypt={decryptComment && (() => decryptComment(transaction()))}
                     prepare={options.prepareComment}
                     decryptOnOpen={options.decryptCommentOnOpen}
                     onElsewhere={close}
@@ -617,10 +629,10 @@ function TransferComment(props: {
 }) {
   const [busy, setBusy] = createSignal(false);
   const [easing, setEasing] = createSignal(false);
-  let container: HTMLDivElement, disposed = false;
+  let container!: HTMLDivElement, disposed = false;
   const reveal = createCommentReveal(() => container);
   const show = (text: string, point: CommentRevealFrom) => {
-    reveal.cover()?.parentElement.getAnimations().forEach((animation) => animation.pause());
+    reveal.cover()?.parentElement?.getAnimations().forEach((animation) => animation.pause());
     const from = container.offsetHeight;
     reveal.open(text, point);
     if(!liteMode.isAvailable('animations')) return;
@@ -682,7 +694,7 @@ function TransferComment(props: {
     >
       <Show when={text() !== undefined}>
         <CommentText
-          text={text()}
+          text={text() ?? ''}
           from={reveal.from()}
           cover={reveal.cover}
           onUncovered={reveal.uncover}
@@ -708,9 +720,9 @@ function CommentText(props: Omit<ComponentProps<typeof WalletCommentText>, 'clas
   settled: () => boolean
 }) {
   const [own, rest] = splitProps(props, ['settled']);
-  let scrollable: HTMLDivElement, context: ScrollableContextValue, checked = false;
+  let scrollable!: HTMLDivElement, context!: ScrollableContextValue, checked = false;
   createEffect(on(own.settled, (settled) => settled && context.onSizeChange(), {defer: true}));
-  let cancelCheck: () => void;
+  let cancelCheck: (() => void) | undefined;
   const check = () => {
     cancelCheck = undefined;
     if(checked || !own.settled()) return;

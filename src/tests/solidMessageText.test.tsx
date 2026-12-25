@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {TextWithEntities} from '@layer';
 import {
   createMessageTextRevealCoordinator,
@@ -6,6 +7,7 @@ import {
   MessageTextStreamingTail,
   sliceTextWithEntitiesAtGrapheme,
   SolidInlineText,
+  SolidMessageTextBody,
   splitGraphemes,
   splitGraphemesFallback,
   TextRevealFrameScheduler,
@@ -37,18 +39,22 @@ vi.mock('@lib/richTextProcessor/wrapRichText', () => ({
       let offset = from;
       while(offset < to) {
         let selectedIndex = -1;
+        let selectedOffset = 0;
+        let selectedLength = 0;
         for(let index = 0; index < entities.length; ++index) {
           if(ignored.has(index)) continue;
           const candidate = entities[index];
+          if(candidate.offset === undefined || !candidate.length) continue;
           const candidateEnd = candidate.offset + candidate.length;
-          if(candidate.offset < offset || candidateEnd > to || !candidate.length) continue;
-          const selected = entities[selectedIndex];
+          if(candidate.offset < offset || candidateEnd > to) continue;
           if(
             selectedIndex === -1 ||
-            candidate.offset < selected.offset ||
-            candidate.offset === selected.offset && candidate.length > selected.length
+            candidate.offset < selectedOffset ||
+            candidate.offset === selectedOffset && candidate.length > selectedLength
           ) {
             selectedIndex = index;
+            selectedOffset = candidate.offset;
+            selectedLength = candidate.length;
           }
         }
         if(selectedIndex === -1) {
@@ -57,9 +63,9 @@ vi.mock('@lib/richTextProcessor/wrapRichText', () => ({
         }
 
         const entity = entities[selectedIndex];
-        if(entity.offset > offset) parent.append(text.slice(offset, entity.offset));
-        const end = entity.offset + entity.length;
-        const content = text.slice(entity.offset, end);
+        if(selectedOffset > offset) parent.append(text.slice(offset, selectedOffset));
+        const end = selectedOffset + selectedLength;
+        const content = text.slice(selectedOffset, end);
         let wrapper: HTMLElement;
       if(entity._ === 'messageEntityTextUrl') {
           wrapper = document.createElement('a');
@@ -299,6 +305,69 @@ describe('TextRevealModel', () => {
   });
 });
 
+describe('a plain and a rich reply fed the same chunks', () => {
+  const mount = () => {
+    const scheduler = new ManualFrameScheduler();
+    const host = document.createElement('div');
+    const [source, setSource] = createSignal(textWithEntities('Hi'));
+    const sourceRevision = () => source().text.length;
+    const dispose = render(() => {
+      const coordinator = createMessageTextRevealCoordinator({
+        sourceRevision, phase: () => 'streaming', frameScheduler: scheduler
+      });
+      return (
+        <>
+          <SolidMessageTextBody
+            snapshot={() => ({sourceRevision: sourceRevision(), source: source(), phase: 'streaming'})}
+            frameScheduler={scheduler}
+          />
+          <SolidInlineText value={source} sourceRevision={sourceRevision} revealCoordinator={coordinator} />
+        </>
+      );
+    }, host);
+    const shown = () => [...host.children].map(element => element.textContent.replace(' ...', ''));
+    return {scheduler, setSource, shown, dispose};
+  };
+
+  test('do not spend the wait for the next chunk on revealing it', async() => {
+    const {scheduler, setSource, shown, dispose} = mount();
+    try {
+      await Promise.resolve();
+      scheduler.step(0);
+      scheduler.step(50);
+      expect(scheduler.size).toBe(0);
+      setSource(textWithEntities('Hi there'));
+      await Promise.resolve();
+      scheduler.step(600);
+      scheduler.step(650);
+      expect(shown()).toEqual(['Hi th', 'Hi th']);
+      scheduler.step(700);
+      expect(shown()).toEqual(['Hi there', 'Hi there']);
+    } finally {
+      dispose();
+    }
+  });
+
+  test('do not reveal a chunk that comes right after they caught up sooner than the cap on reveals allows', async() => {
+    const {scheduler, setSource, shown, dispose} = mount();
+    try {
+      await Promise.resolve();
+      scheduler.step(0);
+      scheduler.step(50);
+      expect(shown()).toEqual(['Hi', 'Hi']);
+      setSource(textWithEntities('Hi there'));
+      await Promise.resolve();
+      scheduler.step(60);
+      scheduler.step(90);
+      expect(shown()).toEqual(['Hi', 'Hi']);
+      scheduler.step(100);
+      expect(shown()).not.toEqual(['Hi', 'Hi']);
+    } finally {
+      dispose();
+    }
+  });
+});
+
 describe('rich message reveal coordinator', () => {
   test('waits for the coordinator clamp before processing a changed atomic leaf', async() => {
     type Snapshot = {revision: number, value: TextWithEntities};
@@ -308,7 +377,7 @@ describe('rich message reveal coordinator', () => {
       if(marker) fragment.replaceChildren(decodeInlineMath(marker[1]));
     });
     const host = document.createElement('div');
-    let update: (snapshot: Snapshot) => void;
+    let update!: (snapshot: Snapshot) => void;
     const dispose = render(() => {
       const [snapshot, setSnapshot] = createSignal<Snapshot>({
         revision: 1,
@@ -361,8 +430,8 @@ describe('rich message reveal coordinator', () => {
   test('acknowledges new revisions while inactive and renders their full text', async() => {
     const host = document.createElement('div');
     const scheduler = new ManualFrameScheduler();
-    let update: (snapshot: {revision: number, value: TextWithEntities}) => void;
-    let setActive: (active: boolean) => void;
+    let update!: (snapshot: {revision: number, value: TextWithEntities}) => void;
+    let setActive!: (active: boolean) => void;
     const dispose = render(() => {
       const [snapshot, setSnapshot] = createSignal({
         revision: 1,
@@ -424,10 +493,10 @@ describe('rich message reveal coordinator', () => {
 
   test('registers a mounted leaf element without opening another content generation', async() => {
     const host = document.createElement('div');
-    let appliedGeneration: () => number;
-    let element: HTMLElement;
+    let appliedGeneration!: () => number;
+    let element!: HTMLElement;
     let initialGeneration = 0;
-    let revealElement: HTMLElement;
+    let revealElement: HTMLElement | undefined;
     const dispose = render(() => {
       const coordinator = createMessageTextRevealCoordinator({
         sourceRevision: () => 1,
@@ -453,7 +522,7 @@ describe('rich message reveal coordinator', () => {
     const first = {key: 'first', value: textWithEntities('AA')};
     const second = {key: 'second', value: textWithEntities('BB')};
     const scheduler = new ManualFrameScheduler();
-    const revealElements: HTMLElement[] = [];
+    const revealElements: (HTMLElement | undefined)[] = [];
     const host = document.createElement('div');
     let setRevision: (revision: number) => void;
     let setOrder: (order: (typeof first)[]) => void;
@@ -484,8 +553,8 @@ describe('rich message reveal coordinator', () => {
     }, host);
 
     await Promise.resolve();
-    const firstElement = host.querySelector<HTMLElement>('.first');
-    const secondElement = host.querySelector<HTMLElement>('.second');
+    const firstElement = host.querySelector<HTMLElement>('.first')!;
+    const secondElement = host.querySelector<HTMLElement>('.second')!;
     expect(revealElements[revealElements.length - 1]).toBe(secondElement);
     scheduler.step(0);
     scheduler.step(2);
@@ -518,7 +587,7 @@ describe('rich message reveal coordinator', () => {
     let setTail: (value: TextWithEntities) => void;
     let prefixStateReads = 0;
     let prefixPhaseReads = 0;
-    let coordinator: ReturnType<typeof createMessageTextRevealCoordinator>;
+    let coordinator!: ReturnType<typeof createMessageTextRevealCoordinator>;
     const dispose = render(() => {
       const [revision, updateRevision] = createSignal(1);
       const [tail, updateTail] = createSignal(textWithEntities(''));
@@ -566,7 +635,7 @@ describe('rich message reveal coordinator', () => {
     scheduler.step(0);
     scheduler.step(2);
     await Promise.resolve();
-    expect(host.querySelector('.prefix').textContent).toBe('A');
+    expect(host.querySelector('.prefix')?.textContent).toBe('A');
     prefixStateReads = 0;
     prefixPhaseReads = 0;
 
@@ -580,8 +649,8 @@ describe('rich message reveal coordinator', () => {
     scheduler.step(4);
     await Promise.resolve();
     expect(coordinator.state()).toMatchObject({visibleGraphemes: 2, totalGraphemes: 4});
-    expect(host.querySelector('.prefix').textContent).toBe('A');
-    expect(host.querySelector('.tail').textContent).toBe('B');
+    expect(host.querySelector('.prefix')?.textContent).toBe('A');
+    expect(host.querySelector('.tail')?.textContent).toBe('B');
     expect(prefixStateReads).toBe(0);
     expect(prefixPhaseReads).toBe(0);
     dispose();
@@ -706,7 +775,7 @@ describe('rich message reveal coordinator', () => {
     const scheduler = new ManualFrameScheduler();
     const finalized: string[] = [];
     const revealed: string[] = [];
-    let update: (value: RichRevealSnapshot) => void;
+    let update!: (value: RichRevealSnapshot) => void;
 
     const dispose = render(() => {
       const [snapshot, setSnapshot] = createSignal<RichRevealSnapshot>({
@@ -752,7 +821,7 @@ describe('rich message reveal coordinator', () => {
     }, host);
 
     await Promise.resolve();
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const leaves = root.querySelectorAll<HTMLElement>('[data-source-revision]');
     const firstLeaf = leaves[0];
     const secondLeaf = leaves[1];
@@ -767,7 +836,7 @@ describe('rich message reveal coordinator', () => {
     scheduler.step(4);
     expect(firstLeaf.textContent).toBe('ab');
     expect(secondLeaf.textContent).toBe('cd');
-    expect(root.lastElementChild.getAttribute('aria-hidden')).toBe('true');
+    expect(root.lastElementChild!.getAttribute('aria-hidden')).toBe('true');
 
     update({
       revision: 2,
@@ -776,11 +845,11 @@ describe('rich message reveal coordinator', () => {
       second: textWithEntities('cdef')
     });
     await Promise.resolve();
-    expect(root.lastElementChild.getAttribute('aria-hidden')).not.toBe('true');
+    expect(root.lastElementChild!.getAttribute('aria-hidden')).not.toBe('true');
     scheduler.step(10);
     scheduler.step(12);
     expect(secondLeaf.textContent).toBe('cdef');
-    expect(root.lastElementChild.getAttribute('aria-hidden')).toBe('true');
+    expect(root.lastElementChild!.getAttribute('aria-hidden')).toBe('true');
 
     update({
       revision: 3,
@@ -811,8 +880,8 @@ describe('createSolidMessageText', () => {
     const host = document.createElement('div');
     let setValue: (value: TextWithEntities) => void;
     let setRevision: (revision: number) => void;
-    let setVisible: (visible: number) => void;
-    let setPhase: (phase: 'streaming' | 'final') => void;
+    let setVisible!: (visible: number) => void;
+    let setPhase!: (phase: 'streaming' | 'final') => void;
     const makePre = (text: string) => textWithEntities(text, [{
       _: 'messageEntityPre',
       offset: 0,
@@ -839,7 +908,7 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     expect(root.querySelector('pre')?.textContent).toBe('a');
     const initialWrapCalls = vi.mocked(wrapRichText).mock.calls;
     expect(initialWrapCalls[initialWrapCalls.length - 1][1]).toMatchObject({noCodeHighlight: true});
@@ -866,7 +935,7 @@ describe('createSolidMessageText', () => {
 
     setPhase('final');
     expect(vi.mocked(wrapRichText)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(wrapRichText).mock.calls[0][1].noCodeHighlight).not.toBe(true);
+    expect(vi.mocked(wrapRichText).mock.calls[0][1]!.noCodeHighlight).not.toBe(true);
     expect(root.querySelectorAll('pre')).toHaveLength(1);
     dispose();
   });
@@ -878,7 +947,7 @@ describe('createSolidMessageText', () => {
       offset: 0,
       length: 6
     }]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(2);
@@ -893,9 +962,9 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     expect(root.querySelectorAll('.spoiler')).toHaveLength(1);
-    const spoiler = root.querySelector('.spoiler');
+    const spoiler = root.querySelector('.spoiler')!;
     spoiler.classList.add('is-revealed');
     setVisible(4);
     expect(root.querySelectorAll('.spoiler')).toHaveLength(1);
@@ -915,7 +984,7 @@ describe('createSolidMessageText', () => {
       {_: 'messageEntitySpoiler', offset: 0, length: 6},
       {_: 'messageEntityBold', offset: 2, length: 4}
     ]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(2);
@@ -930,8 +999,8 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
-    const spoiler = root.querySelector('.spoiler');
+    const root = host.firstElementChild!;
+    const spoiler = root.querySelector('.spoiler')!;
     spoiler.classList.add('is-revealed');
     setVisible(4);
     setVisible(6);
@@ -948,7 +1017,7 @@ describe('createSolidMessageText', () => {
       {_: 'messageEntitySpoiler', offset: 0, length: 10},
       {_: 'messageEntityTextUrl', offset: 6, length: 4, url: 'https://example.com'}
     ]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(8);
@@ -963,8 +1032,8 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
-    const spoiler = root.querySelector('.spoiler');
+    const root = host.firstElementChild!;
+    const spoiler = root.querySelector('.spoiler')!;
     spoiler.classList.add('is-revealed');
     expect(root.querySelector('a')).toBeNull();
     setVisible(10);
@@ -983,7 +1052,7 @@ describe('createSolidMessageText', () => {
       length: 5,
       pFlags: {collapsed: true}
     } as TextWithEntities['entities'][number]]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(2);
@@ -998,8 +1067,8 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
-    const quote = root.querySelector('blockquote');
+    const root = host.firstElementChild!;
+    const quote = root.querySelector('blockquote')!;
     quote.classList.add('is-expanded');
     setVisible(5);
     expect(root.querySelector('blockquote')).toBe(quote);
@@ -1016,7 +1085,7 @@ describe('createSolidMessageText', () => {
       length: 5,
       pFlags: {collapsed: true}
     } as TextWithEntities['entities'][number]]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(2);
@@ -1031,8 +1100,8 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
-    const quote = root.querySelector('blockquote');
+    const root = host.firstElementChild!;
+    const quote = root.querySelector('blockquote')!;
     quote.classList.add('is-expanded');
     expect(quote.parentElement).toBe(root);
     setVisible(5);
@@ -1040,8 +1109,8 @@ describe('createSolidMessageText', () => {
     setVisible(10);
     expect(root.querySelector('blockquote')).toBe(quote);
     expect(quote.classList.contains('is-expanded')).toBe(true);
-    expect(quote.parentElement.tagName).toBe('DIV');
-    expect(quote.parentElement.parentElement).toBe(root);
+    expect(quote.parentElement!.tagName).toBe('DIV');
+    expect(quote.parentElement!.parentElement).toBe(root);
     expect(root.textContent).toBe('quote tail');
     dispose();
   });
@@ -1054,7 +1123,7 @@ describe('createSolidMessageText', () => {
       length: 4,
       language: 'ts'
     }]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(6);
@@ -1069,9 +1138,9 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const prose = root.firstChild;
-    const pre = root.querySelector('pre');
+    const pre = root.querySelector('pre')!;
     vi.mocked(wrapRichText).mockClear();
     setVisible(8);
     expect(root.firstChild).toBe(prose);
@@ -1090,7 +1159,7 @@ describe('createSolidMessageText', () => {
       {_: 'messageEntityPre', offset: 1, length: 3, language: ''},
       {_: 'messageEntityPre', offset: 5, length: 3, language: ''}
     ]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(2);
@@ -1105,7 +1174,7 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const firstPre = root.querySelector('pre');
     setVisible(8);
     expect(root.querySelector('pre')).toBe(firstPre);
@@ -1121,7 +1190,7 @@ describe('createSolidMessageText', () => {
       {_: 'messageEntitySpoiler', offset: 5, length: 6},
       {_: 'messageEntityPre', offset: 12, length: 4, language: 'ts'}
     ]);
-    let setPhase: (phase: 'streaming' | 'final') => void;
+    let setPhase!: (phase: 'streaming' | 'final') => void;
 
     const dispose = render(() => {
       const [phase, updatePhase] = createSignal<'streaming' | 'final'>('streaming');
@@ -1135,9 +1204,9 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const anchor = root.querySelector('a');
-    const spoiler = root.querySelector('.spoiler');
+    const spoiler = root.querySelector('.spoiler')!;
     const pre = root.querySelector('pre');
     spoiler.classList.add('is-revealed');
     vi.mocked(wrapRichText).mockClear();
@@ -1175,7 +1244,7 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const stableStrong = root.firstElementChild;
     batch(() => {
       setValue(textWithEntities('abcXYZ', [{_: 'messageEntityBold', offset: 0, length: 6}]));
@@ -1205,7 +1274,7 @@ describe('createSolidMessageText', () => {
       return <SolidInlineText value={value} sourceRevision={revision} phase={() => 'streaming'} />;
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const plain = root.firstChild;
     const strong = root.querySelector('strong');
     const anchor = root.querySelector('a');
@@ -1240,7 +1309,7 @@ describe('createSolidMessageText', () => {
       return <SolidInlineText value={value} sourceRevision={revision} phase={() => 'streaming'} />;
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const node = root.firstChild;
     vi.mocked(wrapRichText).mockClear();
     batch(() => {
@@ -1260,7 +1329,7 @@ describe('createSolidMessageText', () => {
       length: 4,
       url: 'https://example.com'
     }]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
     const processFragment = vi.fn((fragment: DocumentFragment) => {
       fragment.querySelectorAll('a').forEach((anchor) => anchor.classList.add('processed'));
     });
@@ -1280,8 +1349,8 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
-    const anchor = root.querySelector('a');
+    const root = host.firstElementChild!;
+    const anchor = root.querySelector('a')!;
     expect(anchor.classList.contains('processed')).toBe(true);
     vi.mocked(wrapRichText).mockClear();
     processFragment.mockClear();
@@ -1296,7 +1365,7 @@ describe('createSolidMessageText', () => {
     const host = document.createElement('div');
     const marker = '\x02YQ==\x02';
     const source = textWithEntities(`A${marker}BC`);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
     const processFragment = vi.fn((fragment: DocumentFragment) => {
       const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
       let node: Text;
@@ -1326,7 +1395,7 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     expect(root.textContent).toBe('A');
     setVisible(2);
     const math = root.querySelector('.inline-math');
@@ -1357,7 +1426,7 @@ describe('createSolidMessageText', () => {
       return <SolidInlineText value={value} sourceRevision={revision} phase={() => 'streaming'} />;
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const stableStrong = root.firstElementChild;
     for(let length = 2; length <= 100; ++length) {
       batch(() => {
@@ -1392,8 +1461,8 @@ describe('createSolidMessageText', () => {
     }]);
     let setValue: (value: TextWithEntities) => void;
     let setRevision: (revision: number) => void;
-    let setPhase: (phase: 'streaming' | 'final') => void;
-    let setVisible: (visible?: number) => void;
+    let setPhase!: (phase: 'streaming' | 'final') => void;
+    let setVisible!: (visible?: number) => void;
 
     const dispose = render(() => {
       const [value, updateValue] = createSignal(source);
@@ -1414,7 +1483,7 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const stableStrong = root.firstElementChild;
     expect(stableStrong?.textContent).toBe('abc');
     vi.mocked(wrapRichText).mockClear();
@@ -1450,7 +1519,7 @@ describe('createSolidMessageText', () => {
       length: 4,
       url: 'https://example.com'
     }]);
-    let setVisible: (visible: number) => void;
+    let setVisible!: (visible: number) => void;
 
     const dispose = render(() => {
       const [visible, updateVisible] = createSignal(2);
@@ -1465,7 +1534,7 @@ describe('createSolidMessageText', () => {
       );
     }, host);
 
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
     const partialText = root.firstChild;
     expect(root.textContent).toBe('li');
     expect(root.querySelector('a')).toBeNull();
@@ -1504,7 +1573,7 @@ describe('createSolidMessageText', () => {
       onLayout: ({reason}) => layouts.push(reason),
       onFinalized: ({phase}) => finalizedPhases.push(phase)
     });
-    const root = host.firstElementChild;
+    const root = host.firstElementChild!;
 
     expect(root).toBeTruthy();
     expect(scheduler.size).toBe(1);
@@ -1580,7 +1649,7 @@ describe('createSolidMessageText', () => {
     scheduler.step(150);
     scheduler.step(200);
 
-    expect(host.firstElementChild.textContent).toBe(`${'a'.repeat(200)} ...`);
+    expect(host.firstElementChild!.textContent).toBe(`${'a'.repeat(200)} ...`);
     expect(renderModes.filter((mode) => mode === 'replace')).toHaveLength(1);
     expect(renderModes.filter((mode) => mode === 'append').length).toBeLessThanOrEqual(4);
     controller.dispose();
@@ -1597,7 +1666,7 @@ test('keeps linebreak spans when slicing the message at reveal boundaries', () =
   for(const visible of [6, 7, 13, 14, 20]) {
     const sliced = sliceTextWithEntitiesAtGrapheme(value, visible);
     expect(sliced.entities.filter(entity => entity._ === 'messageEntityLinebreak')).toEqual(
-      value.entities.filter(entity => entity._ === 'messageEntityLinebreak' && entity.offset < visible)
+      value.entities.filter(entity => entity._ === 'messageEntityLinebreak' && entity.offset !== undefined && entity.offset < visible)
     );
     expect(sliceTextWithEntitiesAtGrapheme(sliced, visible)).toEqual(sliced);
   }

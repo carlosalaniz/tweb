@@ -51,13 +51,13 @@ export function createAiTranslateFallback(deps: FallbackDeps = defaultDeps) {
   };
 
   return async function withAiTranslateFallback(
-    telegram: MaybePromise<TextWithEntities>,
+    telegram: MaybePromise<TextWithEntities | undefined>,
     originalText: string,
     lang: string
-  ): Promise<TextWithEntities> {
+  ): Promise<TextWithEntities | undefined> {
     const canFallback = deps.canTranslate() && !!originalText?.trim() && !!lang;
 
-    let result: TextWithEntities, error: any;
+    let result: TextWithEntities | undefined, error: any;
     try {
       result = await telegram;
     } catch(err) {

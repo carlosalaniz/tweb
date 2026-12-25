@@ -70,7 +70,7 @@ export default function SectionIndex(props: {
   scrollable: HTMLElement,
   approachElement: HTMLElement
 }) {
-  let root: HTMLDivElement;
+  let root!: HTMLDivElement;
   const letterElements: HTMLElement[] = [];
 
   const layout = createMemo(() => layoutSectionIndexSlots(props.letters, props.height));
@@ -79,7 +79,7 @@ export default function SectionIndex(props: {
   let cursorX = -1, cursorY = -1;
   let current = -1;
   let scrubbing = false;
-  let frame: number;
+  let frame: number | undefined;
 
   const isRTL = () => I18n.getIsRTL();
 

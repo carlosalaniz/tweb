@@ -4,13 +4,12 @@ import {createRoot} from 'solid-js';
 
 export function createSelectorForTab(options: ConstructorParameters<typeof AppSelectPeers>[0]) {
   const deferred = deferredPromise<void>();
-  let selector: AppSelectPeers;
-  createRoot((dispose) => {
+  const selector = createRoot((dispose) => {
     options.middleware.onClean(() => {
       dispose();
       deferred.resolve();
     });
-    selector = new AppSelectPeers({
+    return new AppSelectPeers({
       ...options,
       multiSelect: false,
       headerSearch: true,

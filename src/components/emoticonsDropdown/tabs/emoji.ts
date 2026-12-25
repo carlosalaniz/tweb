@@ -4,6 +4,7 @@ import cancelEvent from '@helpers/dom/cancelEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import {fastRaf} from '@helpers/schedulers';
 import pause from '@helpers/schedulers/pause';
+import whenIdle from '@helpers/schedulers/whenIdle';
 import {i18n, LangPackKey} from '@lib/langPack';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import {emojiFromCodePoints} from '@vendor/emoji';
@@ -40,7 +41,6 @@ import {onCleanup} from 'solid-js';
 import StickersTabCategory, {EmoticonsTabStyles, StickersTabStyles} from '@components/emoticonsDropdown/category';
 import Tabs from '@components/tabs';
 import EmoticonsTabC from '@components/emoticonsDropdown/tab';
-import flatten from '@helpers/array/flatten';
 import SuperStickerRenderer from '@components/emoticonsDropdown/tabs/SuperStickerRenderer';
 import StickersTab from '@components/emoticonsDropdown/tabs/stickers';
 import GroupSetController, {GROUP_SET_CATEGORY_ID, GroupSetState} from '@components/emoticonsDropdown/groupSet';
@@ -99,7 +99,7 @@ export function appendEmoji(_emoji: AppEmoji, unify = false) {
 
   if(spanEmoji.children.length > 1) {
     const first = spanEmoji.firstElementChild;
-    spanEmoji.replaceChildren(first);
+    if(first) spanEmoji.replaceChildren(first);
   }
 
   if(spanEmoji.firstElementChild?.tagName === 'IMG') {
@@ -150,15 +150,15 @@ export function appendEmoji(_emoji: AppEmoji, unify = false) {
   return spanEmoji;
 }
 
-export function getEmojiFromElement(element: HTMLElement): {docId?: DocId, emoji: string} {
+export function getEmojiFromElement(element: HTMLElement): AppEmoji | undefined {
   const superEmoji = findUpClassName(element, 'super-emoji');
   if(!superEmoji) return;
 
   const firstElementChild = superEmoji.firstElementChild as HTMLElement;
   if(firstElementChild && firstElementChild.classList.contains('custom-emoji')) {
-    return {emoji: firstElementChild.dataset.stickerEmoji, docId: firstElementChild.dataset.docId} as const;
+    return {emoji: firstElementChild.dataset.stickerEmoji || '', docId: firstElementChild.dataset.docId} as const;
   } else {
-    if(element.nodeType === element.TEXT_NODE) return {emoji: element.nodeValue};
+    if(element.nodeType === element.TEXT_NODE) return {emoji: element.nodeValue || ''};
     if(element.tagName === 'SPAN' && !element.classList.contains('emoji') && element.firstElementChild) {
       element = element.firstElementChild as HTMLElement;
     }
@@ -167,66 +167,60 @@ export function getEmojiFromElement(element: HTMLElement): {docId?: DocId, emoji
   }
 }
 
-const EMOJI_RECENT_ID: (typeof EMOJI_CATEGORIES)[0][0] = 'Emoji.Recent';
-const EMOJI_RECENT_CATEGORY: (typeof EMOJI_CATEGORIES)[0] = [EMOJI_RECENT_ID, 'recent'];
-const CUSTOM_EMOJI_RECENT_ID: (typeof EMOJI_CATEGORIES)[0][0] = '';
-const CUSTOM_EMOJI_RECENT_CATEGORY: (typeof EMOJI_CATEGORIES)[0] = [CUSTOM_EMOJI_RECENT_ID, ''];
-const EMOJI_CATEGORIES: [LangPackKey | '', string][] = [
+const EMOJI_RECENT_ID = 'Emoji.Recent';
+const CUSTOM_EMOJI_RECENT_ID = '';
+type EmojiCategory = [LangPackKey | '', Icon | ''];
+const EMOJI_CATEGORIES: EmojiCategory[] = [
   ['Emoji.SmilesAndPeople', 'smile'],
   ['Emoji.AnimalsAndNature', 'animals'],
   ['Emoji.FoodAndDrink', 'eats'],
   ['Emoji.TravelAndPlaces', 'car'],
   ['Emoji.ActivityAndSport', 'sport'],
   ['Emoji.Objects', 'lamp'],
-  // ['Emoji.Symbols', 'info'],
-  ['Emoji.Flags', 'flag'],
-  ['Skin Tones' as any, '']
+  ['Emoji.Flags', 'flag']
 ];
 
-let sorted: Map<(typeof EMOJI_CATEGORIES)[0], string[]>;
-function prepare() {
-  if(sorted) {
-    return sorted;
+let sorted: Map<EmojiCategory, string[]>;
+let preparing: Generator<void>;
+function* prepare(): Generator<void> {
+  const groups = EMOJI_CATEGORIES.map((): string[] => []);
+  let count = 0;
+  for(const unified in Emoji) {
+    const position = '' + Emoji[unified];
+    const group = groups[+position[0] - 1];
+    if(group) group[+position.slice(1)] = emojiFromCodePoints(unified);
+    if(++count % 32 === 0) yield;
   }
 
-  const a: Array<[(typeof EMOJI_CATEGORIES)[0], string[]]> = [
-    [CUSTOM_EMOJI_RECENT_CATEGORY, []],
-    [EMOJI_RECENT_CATEGORY, []]
-  ];
+  sorted = new Map<EmojiCategory, string[]>([
+    [[CUSTOM_EMOJI_RECENT_ID, ''], []],
+    [[EMOJI_RECENT_ID, 'recent'], []]
+  ]);
+  // The positions in the config have gaps; the grid needs the actual count before it has any tiles.
+  EMOJI_CATEGORIES.forEach((category, i) => sorted.set(category, groups[i].filter(Boolean)));
+}
 
-  sorted = new Map(a);
-  for(const emoji in Emoji) {
-    const details = Emoji[emoji];
-    const i = '' + details;
-    const category = EMOJI_CATEGORIES[+i[0] - 1];
-    if(!category) continue; // maybe it's skin tones
-
-    let s = sorted.get(category);
-    if(!s) {
-      s = [];
-      sorted.set(category, s);
-    }
-
-    s[+i.slice(1) || 0] = emoji;
-  }
-
-  sorted.delete(EMOJI_CATEGORIES.pop());
-  EMOJI_CATEGORIES.unshift(CUSTOM_EMOJI_RECENT_CATEGORY, EMOJI_RECENT_CATEGORY);
-  const order = EMOJI_CATEGORIES.map(([id]) => id);
-  const entries = [...sorted.entries()].sort((a, b) => order.indexOf(a[0][0]) - order.indexOf(b[0][0]));
-  sorted = new Map(entries);
-
-  return sorted;
+export function warmEmojiPicker() {
+  // An open during idle preparation finishes the same cursor, even if the idle caller stopped early.
+  return preparing ??= prepare();
 }
 
 export const EMOJI_ELEMENT_SIZE = makeMediaSize(42, 42);
 const RECENT_MAX_LENGTH = 32;
 
-type EmojiTabItem = {
+type EmojiTabClickItem = {
   element: HTMLElement,
   baseEmoji?: string
-} & ReturnType<typeof getEmojiFromElement>;
-export type EmojiTabCategory = StickersTabCategory<EmojiTabItem, {renderer: CustomEmojiRendererElement}>;
+} & AppEmoji;
+type EmojiTabItem = {
+  element: HTMLElement,
+  baseEmoji?: string,
+  docId?: DocId,
+  emoji?: string
+};
+export type EmojiTabCategory = StickersTabCategory<EmojiTabItem, {renderer: CustomEmojiRendererElement}> & {
+  regularEmojis?: string[]
+};
 export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: AppEmoji[], localStickerSet?: {title: LangPackKey, stickers: MyDocument[]}}> {
   private closeScrollTop: number;
   private menuInnerScroll: ScrollableX;
@@ -243,8 +237,8 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
   };
   private additionalSets: () => Promise<StickerSet.stickerSet[]>;
   private additionalLocalStickerSet: () => Promise<{title: LangPackKey, stickers: MyDocument[]}>;
-  private onClick: (emoji: EmojiTabItem) => void;
-  private activeEmoji: ReturnType<typeof getEmojiFromElement>;
+  private onClick: (emoji: EmojiTabClickItem) => void;
+  private activeEmoji?: Partial<AppEmoji>;
   private activeElements: EmojiTabItem[];
   // the picks of a picker that holds a few, each with its place among them (from 1): their cells show it, `data-pick`
   private activeDocIds?: Map<DocId, number>;
@@ -327,7 +321,8 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
         return {emojis};
       },
       processSearchResult: async({data, searching, grouping}) => {
-        const {emojis, localStickerSet} = data || {};
+        const emojis = data?.emojis;
+        const localStickerSet = data?.localStickerSet;
         if(!emojis || (!searching && !grouping)) {
           return;
         }
@@ -377,12 +372,23 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     });
 
     safeAssign(this, options);
-    this.styles ??= EmoticonsTabStyles.Emoji;
+    this.styles ??= EmoticonsTabStyles.Emoji!;
     this.container.classList.add('emoji-padding');
     this.content.id = 'content-emoji';
     this.activeElements = [];
     this.freeCustomEmoji ??= new Set();
     this.emojiVariants = {};
+  }
+
+  private fillRegular(category: EmojiTabCategory, deadline?: IdleDeadline) {
+    const emojis = category.regularEmojis;
+    if(!emojis) return;
+    const end = deadline ? performance.now() + 3 : 0;
+    while(category.items.length < emojis.length) {
+      if(deadline && (deadline.timeRemaining() < 1 || performance.now() >= end)) return;
+      this.addEmojiToCategory({category, emoji: {emoji: emojis[category.items.length]}, batch: true});
+    }
+    category.regularEmojis = undefined;
   }
 
   public _onCategoryVisibility(category: EmojiTabCategory, visible: boolean) {
@@ -422,6 +428,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
         renderer.middlewareHelper.clean();
       }
     } else if(visible) {
+      if(category.regularEmojis) this.fillRegular(category);
       newChildren.push(...category.items.map(({element}) => element));
     }
 
@@ -510,9 +517,13 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
   }
 
   public init() {
+    if(this.inited) {
+      return this.initPromise;
+    }
+
+    this.inited = true;
     const managers = bindManagersToSession(this.managers);
     super.init();
-    this.init = undefined;
 
     const intersectionOptions: IntersectionObserverInit = {
       root: this.isStandalone ? this.content : this.emoticonsDropdown.getElement()
@@ -531,25 +542,25 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
 
     const preloader = putPreloader(this.content, true);
 
-    let innerScrollWrapper: HTMLElement;
+    let innerScrollWrapper: HTMLElement | undefined;
 
     if(!this.isStandalone && this.menu) {
       const x = this.menuInnerScroll = new ScrollableX(undefined);
       innerScrollWrapper = Tabs.MenuInner({scroll: x.container}) as HTMLElement;
     }
 
-    let preparedMap: ReturnType<typeof prepare>;
-    prepare();
+    let preparedMap: typeof sorted;
     if(!this.noRegularEmoji) {
-      preparedMap = prepare();
+      const warmup = warmEmojiPicker();
+      while(!warmup.next().done) {}
+      preparedMap = sorted;
     } else {
       preparedMap = new Map([
-        [[CUSTOM_EMOJI_RECENT_CATEGORY[0], 'recent'], []]
-        // [EMOJI_RECENT_CATEGORY, []]
+        [[CUSTOM_EMOJI_RECENT_ID, 'recent'], []]
       ]);
 
       if(this.menu) {
-        preparedMap.set([EMOJI_RECENT_CATEGORY[0], ''], []);
+        preparedMap.set([EMOJI_RECENT_ID, ''], []);
       }
     }
 
@@ -557,50 +568,20 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       const category = this.createLocalCategory({
         id: titleLangPackKey,
         title: titleLangPackKey,
-        icon: icon as Icon,
+        icon: icon || undefined,
         noMenuTab: !icon,
         styles: this.styles
       });
       category.elements.container.classList.remove('hide');
 
-      emojis.forEach((unified) => {
-        /* if(emojiUnicode(emoji) === '1f481-200d-2642') {
-          console.log('append emoji', emoji, emojiUnicode(emoji));
-        } */
-
-        const emoji = emojiFromCodePoints(unified);
-        // if(emoji.includes('🕵')) {
-        // console.log('toCodePoints', toCodePoints(emoji));
-        // emoji = emoji.replace(/(\u200d[\u2640\u2642\u2695])(?!\ufe0f)/, '\ufe0f$1');
-        // const zwjIndex = emoji.indexOf('\u200d');
-        // if(zwjIndex !== -1 && !emoji.includes('\ufe0f')) {
-        //   /* if(zwjIndex !== (emoji.length - 1)) {
-        //     emoji = emoji.replace(/(\u200d)/g, '\ufe0f$1');
-        //   } */
-
-        //   emoji += '\ufe0f';
-        //   //emoji += '\ufe0f';
-        // }
-
-        // debugger;
-        // }
-
-        this.addEmojiToCategory({
-          category,
-          emoji: {emoji},
-          batch: true
-        });
-
-        /* if(category === 'Smileys & Emotion') {
-          console.log('appended emoji', emoji, itemsDiv.children[itemsDiv.childElementCount - 1].innerHTML, emojiUnicode(emoji));
-        } */
-      });
+      if(emojis.length) category.regularEmojis = emojis;
     });
 
     const mainSetsResult = this.mainSets?.();
     const packsPromise = !this.noPacks && Promise.resolve(!this.packsWithoutPremium && apiManagerProxy.isPremiumFeaturesHidden()).then((isPremiumPurchaseHidden) => {
       return isPremiumPurchaseHidden ? undefined : managers.appEmojiManager.getCustomEmojis();
     });
+    let cancelFill: VoidFunction | undefined;
     const promise = Promise.all([
       !this.preloaderDelay ? undefined : pause(this.preloaderDelay),
       !this.noRegularEmoji && managers.appEmojiManager.getRecentEmojis('native'),
@@ -609,10 +590,21 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       mainSetsResult && Promise.all(Array.isArray(mainSetsResult) ? mainSetsResult : [mainSetsResult]),
       this.additionalSets?.(),
       this.additionalLocalStickerSet?.(),
-      !this.noRegularEmoji && managers.appEmojiManager.getEmojiVariants()
-    ]).then(([_, recent, recentCustom, sets, mainSets, additionalSets, additionalLocalStickerSet, emojiVariants]) => {
-      this.emojiVariants = emojiVariants || {};
-      this.applySavedEmojiVariants();
+      !this.noRegularEmoji && managers.appEmojiManager.getEmojiVariants().then((variants) => {
+        this.emojiVariants = variants || {};
+        const first = this.categories[EMOJI_CATEGORIES[0][0]];
+        if(!this.preloaderDelay || !first?.regularEmojis) return;
+        const win = this.content.ownerDocument.defaultView;
+        if(!win) return;
+        const fill = (deadline?: IdleDeadline) => {
+          if(!deadline || !first.regularEmojis || win.document.hidden || !this.content.isConnected) return;
+          this.fillRegular(first, deadline);
+          if(first.regularEmojis) cancelFill = whenIdle(fill, {win});
+        };
+        if(typeof(win.requestIdleCallback) === 'function') cancelFill = whenIdle(fill, {win});
+      })
+    ]).then(([_, recent, recentCustom, sets, mainSets, additionalSets, additionalLocalStickerSet]) => {
+      cancelFill?.();
       preloader.remove();
 
       // Native emojis (IS_EMOJI_SUPPORTED === true) have no load event, so without
@@ -629,13 +621,13 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
         }
       }
 
-      const docIdsToCustomEmoji = (docIds: DocId[]): ReturnType<typeof getEmojiFromElement>[] => {
+      const docIdsToCustomEmoji = (docIds: DocId[]): AppEmoji[] => {
         return docIds.map((docId) => {
           return {emoji: '', docId};
         });
       };
 
-      let recentEmojis: ReturnType<typeof getEmojiFromElement>[], recentCustomEmojis: typeof recentEmojis;
+      let recentEmojis: AppEmoji[] | undefined, recentCustomEmojis: AppEmoji[] | undefined;
       if(mainSets) {
         recentCustomEmojis = docIdsToCustomEmoji(mainSets[0]);
         if(mainSets[1]) recentEmojis = docIdsToCustomEmoji(mainSets[1]);
@@ -653,15 +645,14 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       const recentCustomCategory = this.categories[CUSTOM_EMOJI_RECENT_ID];
 
       if(!this.noRegularEmoji) {
-        const a = [
-          recentCategory && [recentCategory, recent] as const,
-          recentCustomCategory && [recentCustomCategory, recentCustom] as const
-        ];
-
-        a.filter(Boolean).forEach(([category, recent]) => {
-          category.limit = RECENT_MAX_LENGTH;
-          recent.splice(RECENT_MAX_LENGTH, recent.length - RECENT_MAX_LENGTH);
-        });
+        if(recentCategory) {
+          recentCategory.limit = RECENT_MAX_LENGTH;
+          if(recent) recent.splice(RECENT_MAX_LENGTH, recent.length - RECENT_MAX_LENGTH);
+        }
+        if(recentCustomCategory) {
+          recentCustomCategory.limit = RECENT_MAX_LENGTH;
+          if(recentCustom) recentCustom.splice(RECENT_MAX_LENGTH, recentCustom.length - RECENT_MAX_LENGTH);
+        }
       }
 
       if(recentCategory) {
@@ -701,13 +692,16 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
         }
       }
 
-      EMOJI_CATEGORIES.forEach(([id]) => {
-        const category = this.categories[id];
-        if(!category) {
-          return;
-        }
+      const reserveHeight = (emojis: string[], category: EmojiTabCategory, width: number) => {
+        const count = emojis.length || category.items.length;
+        category.setCategoryItemsHeight(count, width);
+        return count;
+      };
 
-        this.toggleLocalCategory(category, !!category.items.length);
+      const {width} = recentCustomCategory.getContainerSize();
+      preparedMap.forEach((emojis, [id]) => {
+        const category = this.categories[id];
+        this.toggleLocalCategory(category, !!reserveHeight(emojis, category, width));
 
         if(id !== EMOJI_RECENT_ID && id !== CUSTOM_EMOJI_RECENT_ID) {
           category.menuScroll = this.menuInnerScroll;
@@ -715,13 +709,24 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
         }
       });
 
-      this.resizeCategories();
+      // Set up before the panel was ever in the page (an emoji suggestion asks what can be used): without the
+      // heights, every category comes into view at once on the first open and fills all its tiles.
+      if(width <= 0 && !this.isStandalone) {
+        this.listenerSetter.add(this.emoticonsDropdown)('openAfterLayout', () => {
+          const {width} = recentCustomCategory.getContainerSize();
+          preparedMap.forEach((emojis, [id]) => reserveHeight(emojis, this.categories[id], width));
+        }, {once: true});
+      }
 
       if(recentCategory && innerScrollWrapper && recentCategory.elements.menuTab) {
         recentCategory.elements.menuTab.after(innerScrollWrapper);
       }
 
-      flatten([sets?.sets, additionalSets].filter(Boolean)).forEach((set) => {
+      const allSets: StickerSet.stickerSet[] = [
+        ...(sets ? sets.sets : []),
+        ...(additionalSets || [])
+      ];
+      allSets.forEach((set) => {
         this.renderEmojiSet(set);
       });
 
@@ -759,7 +764,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
   private keepCategoryEmojis(category: EmojiTabCategory, docIds: DocId[]) {
     const keep = new Set(docIds);
     forEachReverse(category.items, (item, idx) => {
-      if(!keep.has(item.docId)) {
+      if(!item.docId || !keep.has(item.docId)) {
         category.items.splice(idx, 1);
         item.element.remove();
       }
@@ -777,7 +782,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     this.stickerRenderer ??= this.createStickerRenderer();
     const category = this.createLocalCategory({
       title: localStickerSet.title,
-      styles: EmoticonsTabStyles.Stickers,
+      styles: EmoticonsTabStyles.Stickers!,
       noMenuTab: true
     });
 
@@ -791,7 +796,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       StickersTab._onCategoryVisibility(category, true);
     });
 
-    category.elements.container.style.paddingBottom = (EmoticonsTabStyles.Stickers.padding / 2) + 'px';
+    category.elements.container.style.paddingBottom = (EmoticonsTabStyles.Stickers!.padding / 2) + 'px';
     return category;
   }
 
@@ -965,7 +970,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       managers: this.managers,
       listenerSetter: this.listenerSetter,
       isEmoji: true,
-      getPeerId: () => this.emoticonsDropdown ? this.emoticonsDropdown.chatInput?.chat?.peerId : undefined,
+      getPeerId: () => this.peerId,
       isHidden: (chatId, set) => isGroupSetHidden(chatId, set, true),
       isInstalled: (set) => !!this.categories[set.id],
       render: (state) => this.renderGroupSet(state),
@@ -1042,8 +1047,16 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       hidden,
       isEmoji: true,
       onClick: () => {
+        if(!chatId) {
+          return;
+        }
+
         if(canEdit) {
           openGroupSetTab(chatId, true);
+          return;
+        }
+
+        if(!set) {
           return;
         }
 
@@ -1082,7 +1095,12 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     container.classList.remove('hide');
 
     const promise = this.managers.appStickersManager.getStickerSet(getStickerSetInputById(set));
-    promise.then(({documents}) => {
+    promise.then((stickerSet) => {
+      if(!stickerSet) {
+        return;
+      }
+
+      const {documents} = stickerSet;
       if(isGroupSet) {
         // must be marked free before the items render, or they'd come out locked
         documents.forEach((document) => this.freeCustomEmoji.add(document.id));
@@ -1091,7 +1109,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       documents.forEach((document) => {
         this.addEmojiToCategory({
           category,
-          emoji: {docId: document.id, emoji: (document as MyDocument).stickerEmojiRaw},
+          emoji: {docId: document.id, emoji: (document as MyDocument).stickerEmojiRaw || ''},
           batch: true
         });
       });
@@ -1138,19 +1156,10 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     }
 
     item.emoji = emoji;
+    item.element.dataset.emoji = emoji;
+    item.element.setAttribute('aria-label', emoji);
     const renderedEmoji = appendEmoji({emoji});
     item.element.replaceChildren(...Array.from(renderedEmoji.childNodes));
-  }
-
-  private applySavedEmojiVariants() {
-    this.categoriesMap.forEach((category) => {
-      category.items.forEach((item) => {
-        const tone = item.baseEmoji && this.emojiVariants[item.baseEmoji];
-        if(tone !== undefined) {
-          this.updateEmojiItemTone(item, tone);
-        }
-      });
-    });
   }
 
   private applyEmojiVariant(baseEmoji: string, tone: EmojiSkinTone) {
@@ -1199,7 +1208,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
 
   public addEmojiToCategory(options: {
     category: EmojiTabCategory,
-    emoji?: ReturnType<typeof getEmojiFromElement>,
+    emoji?: AppEmoji,
     element?: HTMLElement,
     batch?: boolean,
     prepend?: boolean,
@@ -1208,7 +1217,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     const {category, batch, prepend} = options;
     let {emoji} = options;
     let element = options.element;
-    let baseEmoji: string;
+    let baseEmoji: string | undefined;
     if(emoji && !emoji.docId) {
       const toneVariants = getEmojiSkinToneVariants(emoji.emoji);
       if(toneVariants) {
@@ -1226,12 +1235,14 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
       spanEmoji.classList.add('super-emoji');
       spanEmoji.append(element);
       element = spanEmoji;
-    } else {
+    } else if(emoji) {
       element = appendEmoji(emoji/* .replace(/[\ufe0f\u2640\u2642\u2695]/g, '') *//* , false */);
 
       if(this.showLocks && !this.canUseEmoji(emoji, category)) {
         element.append(Icon('premium_lock', 'premium-sticker-lock'));
       }
+    } else {
+      return;
     }
 
     const item: typeof category['items'][0] = {
@@ -1269,7 +1280,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
   //   this.onLocalCategoryUpdate(category);
   // }
 
-  public canUseEmoji(emoji: ReturnType<typeof getEmojiFromElement>, category?: EmojiTabCategory, showToast?: boolean) {
+  public canUseEmoji(emoji: AppEmoji, category?: EmojiTabCategory, showToast?: boolean) {
     if(emoji.docId === PAID_REACTION_EMOJI_DOCID) return true
     if(
       emoji.docId &&
@@ -1317,7 +1328,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     }
 
     if(findUpClassName(target, 'category-title')) {
-      if(category.local) {
+      if(!category || category.local || !category.set) {
         return;
       }
 
@@ -1348,7 +1359,7 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
     }
   };
 
-  public setActive(emoji: ReturnType<typeof getEmojiFromElement>) {
+  public setActive(emoji: Partial<AppEmoji>) {
     if(
       emoji === this.activeEmoji ||
       emoji?.docId ? emoji.docId === this.activeEmoji?.docId : emoji?.emoji === this.activeEmoji?.emoji
@@ -1365,10 +1376,12 @@ export default class EmojiTab extends EmoticonsTabC<EmojiTabCategory, {emojis: A
    * place (`data-pick`). The single `setActive` is left alone.
    */
   public setActiveDocIds(docIds: Iterable<DocId>) {
-    this.activeDocIds = new Map([...docIds].map((docId, index) => [docId, index + 1]));
+    const activeDocIds = this.activeDocIds = new Map([...docIds].map((docId, index) => [docId, index + 1]));
     this.markActive(
-      (item) => !!item.docId && this.activeDocIds.has(item.docId),
-      (item) => item.element.dataset.pick = '' + this.activeDocIds.get(item.docId)
+      (item) => !!item.docId && activeDocIds.has(item.docId),
+      (item) => {
+        if(item.docId) item.element.dataset.pick = '' + activeDocIds.get(item.docId);
+      }
     );
   }
 

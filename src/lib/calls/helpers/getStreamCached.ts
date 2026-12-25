@@ -31,14 +31,14 @@ export default function getStreamCached() {
   }) => {
     const {isScreen, constraints} = options;
     const cache = _cache[isScreen ? 'screen' : 'main'];
-    let promise: Promise<MediaStream> = cache[constraints.audio ? 'audio' : 'video'];
+    let promise = cache[constraints.audio ? 'audio' : 'video'];
 
     if(!promise) {
-      promise = (isScreen ? getScreenStream : getCallStream)(constraints, (options as any).muted);
+      const created = promise = (isScreen ? getScreenStream : getCallStream)(constraints, (options as any).muted);
       // * what is kept for a second ask fails as the ask does (no access to the device): the one who asked hears of it,
       // * so nobody waiting on the kept copy is no unhandled rejection
       const keep = (onSettled: () => void) => {
-        const kept = promise.finally(onSettled);
+        const kept = created.finally(onSettled);
         kept.catch(noop);
         return kept;
       };

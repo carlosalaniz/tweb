@@ -5,7 +5,7 @@ import {PremiumPromoFeature} from '@components/premium/featuresConfig';
 import {AppManagers} from '@lib/managers';
 import classNames from '@helpers/string/classNames';
 
-type Limit = PremiumPromoFeature['content'][number];
+type Limit = NonNullable<PremiumPromoFeature['content']>[number];
 
 export default function LimitsList(props: {
   limits: Limit[],
@@ -15,7 +15,7 @@ export default function LimitsList(props: {
     const [free, premium] = limit.limitType ? await Promise.all([
       props.managers.apiManager.getLimit(limit.limitType, false),
       props.managers.apiManager.getLimit(limit.limitType, true)
-    ]) : [];
+    ]) : [undefined, undefined];
 
     return {limit, free: free ?? limit.free, premium: premium ?? limit.premium};
   })));
@@ -26,8 +26,8 @@ export default function LimitsList(props: {
         <For each={limits()}>{({limit, free, premium}, index) => (
           <div class="limit">
             <div class={classNames('limit-text-container', !index() && 'no-margin')}>
-              <div class="limit-title">{i18n(limit.titleLangKey, limit.titleLangArgs)}</div>
-              <div class="limit-subtitle">{i18n(limit.subtitleLangKey, limit.subtitleLangArgs)}</div>
+              <div class="limit-title">{limit.titleLangKey && i18n(limit.titleLangKey, limit.titleLangArgs)}</div>
+              <div class="limit-subtitle">{limit.subtitleLangKey && i18n(limit.subtitleLangKey, limit.subtitleLangArgs)}</div>
             </div>
             {new LimitLine({
               limitFree: free,

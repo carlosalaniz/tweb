@@ -17,9 +17,9 @@ export default class AutocompleteHelper extends EventListenerBase<{
   protected hidden = true;
   public container: HTMLElement;
   protected list: HTMLElement;
-  protected resetTarget: () => void;
-  protected attach: () => void;
-  protected detach: () => void;
+  protected resetTarget?: () => void;
+  protected attach?: () => void;
+  protected detach?: () => void;
   protected init?(): void;
 
   protected controller: AutocompleteHelperController;
@@ -28,7 +28,7 @@ export default class AutocompleteHelper extends EventListenerBase<{
   protected getNavigationList?: () => HTMLElement;
   protected waitForKey?: string[];
 
-  protected navigationItem: NavigationItem;
+  protected navigationItem?: NavigationItem;
 
   public siblings: Set<AutocompleteHelper> = new Set();
   // Each helper owns its request middleware so sibling helpers can load at the same time.

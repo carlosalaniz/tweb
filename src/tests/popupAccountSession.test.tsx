@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import {getAccountSession, setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';

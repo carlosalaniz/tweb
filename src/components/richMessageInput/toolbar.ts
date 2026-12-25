@@ -7,7 +7,7 @@ import ButtonMenuToggle from '@components/buttonMenuToggle';
 import createSubmenuTrigger from '@components/createSubmenuTrigger';
 import confirmationPopup from '@components/confirmationPopup';
 import ListenerSetter from '@helpers/listenerSetter';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {i18n, _i18n, LangPackKey} from '@lib/langPack';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import InputField from '@components/inputField';
 import Icon from '@components/icon';
@@ -60,7 +60,7 @@ export default class EditorToolbar {
   private listButton: HTMLButtonElement;
   private codeButton: HTMLButtonElement;
   private mathButton: HTMLButtonElement;
-  private languageElement: HTMLElement;
+  private languageElement?: HTMLElement;
   private languageMenu: {close: () => void, open: (element: HTMLElement) => Promise<void>};
   private listenerSetter = new ListenerSetter();
   private middlewareHelper = getMiddleware();
@@ -109,14 +109,12 @@ export default class EditorToolbar {
   }
 
   private createButton(icon: Icon | undefined, labelKey: LangPackKey, className = '') {
-    const button = ButtonIcon(icon, {noRipple: true});
+    const button = ButtonIcon(icon, {noRipple: true, ariaLabel: labelKey});
     button.tabIndex = -1;
     button.classList.add('message-input-editor-toolbar-button');
     if(className) button.classList.add(...className.split(' '));
     preserveEditorSelectionOnToolbarButton(button);
-    const label = I18n.format(labelKey, true);
-    button.setAttribute('aria-label', label);
-    button.title = label;
+    _i18n(button, labelKey, undefined, 'title');
     return button;
   }
 

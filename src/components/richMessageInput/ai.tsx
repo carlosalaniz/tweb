@@ -1,5 +1,4 @@
 import Button from '@components/buttonTsx';
-import I18n from '@lib/langPack';
 import createAiEditorIcon from '@components/chat/createAiEditorIcon';
 import type InputField from '@components/inputField';
 import {observeResize} from '@components/resizeObserver';
@@ -86,7 +85,7 @@ type CreateAiEditorButtonArgs = {
   context: AiEditorContext;
   appendTo: HTMLDivElement;
   inputField: InputField;
-  onApply: (text: LocalTextWithEntities) => void;
+  onApply?: (text: LocalTextWithEntities) => void;
   canSend: boolean;
   class?: string;
 };
@@ -110,7 +109,7 @@ const createAiEditorButton = ({
 
   const button = Button({
     class: classNames('chat-input-ai-editor-button', className, 'btn-icon'),
-    'aria-label': I18n.format('Chat.Input.Editor.Toolbar.AI', true),
+    ariaLabel: 'Chat.Input.Editor.Toolbar.AI',
     children: icon,
     onClick: async() => {
       const editor = getChatInputEditor(inputField.input);
@@ -139,7 +138,7 @@ const createAiEditorButton = ({
         return editor ? editor.asSeparateHistoryStep(run) : run();
       };
 
-      if(shouldCreateRichMessage) {
+      if(shouldCreateRichMessage && editor && editorSelection) {
         const {openCreateWithAiPopup} = await import(
           '@components/popups/aiEditorPopup/createWithAiPopup'
         );
@@ -189,7 +188,7 @@ const createAiEditorButton = ({
         richMessage?: ReturnType<typeof tiptapToRichMessage>
       ) => {
         if(!canApplyResult()) return false;
-        if(!await session.send(text, options, richMessage)) return false;
+        if(!await session.send?.(text, options, richMessage)) return false;
         if(isCurrent()) session.clear();
         return true;
       };
@@ -200,7 +199,7 @@ const createAiEditorButton = ({
         richMessage: editorRichMessage?.input,
         onApply: (text) => {
           return applyAsSeparateHistoryEvent(() => {
-            if(hasEditorSelection) {
+            if(editor && editorSelection && hasEditorSelection) {
               return editor.replaceDocumentRange(
                 editorSelection.from,
                 editorSelection.to,
@@ -214,7 +213,7 @@ const createAiEditorButton = ({
         },
         onApplyRichMessage: (richMessage) => {
           return applyAsSeparateHistoryEvent(() => {
-            if(hasEditorSelection) {
+            if(editor && editorSelection && hasEditorSelection) {
               return editor.replaceDocumentRangeWithRichMessage(
                 editorSelection.from,
                 editorSelection.to,

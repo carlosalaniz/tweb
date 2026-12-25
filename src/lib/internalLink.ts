@@ -31,7 +31,8 @@ export enum INTERNAL_LINK_TYPE {
   ADD_AI_STYLE,
   CONTACT_TOKEN,
   WALLET_SEND,
-  TON_CONNECT
+  TON_CONNECT,
+  BOT_INVITE
 };
 
 export type InternalLink =
@@ -65,7 +66,8 @@ export type InternalLink =
   InternalLink.InternalLinkAddAiStyle |
   InternalLink.InternalLinkContactToken |
   InternalLink.InternalLinkWalletSend |
-  InternalLink.InternalLinkTonConnect;
+  InternalLink.InternalLinkTonConnect |
+  InternalLink.InternalLinkBotInvite;
 
 export namespace InternalLink {
   export interface InternalLinkMessage {
@@ -267,6 +269,11 @@ export namespace InternalLink {
     slug: string
   }
 
+  export interface InternalLinkBotInvite {
+    _: INTERNAL_LINK_TYPE.BOT_INVITE,
+    username: string
+  }
+
   export interface InternalLinkContactToken {
     _: INTERNAL_LINK_TYPE.CONTACT_TOKEN,
     token: string,
@@ -306,4 +313,5 @@ export type InternalLinkTypeMap = {
   [INTERNAL_LINK_TYPE.CONTACT_TOKEN]: InternalLink.InternalLinkContactToken,
   [INTERNAL_LINK_TYPE.WALLET_SEND]: InternalLink.InternalLinkWalletSend,
   [INTERNAL_LINK_TYPE.TON_CONNECT]: InternalLink.InternalLinkTonConnect,
+  [INTERNAL_LINK_TYPE.BOT_INVITE]: InternalLink.InternalLinkBotInvite
 };

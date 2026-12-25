@@ -316,7 +316,7 @@ describe('AppBusinessManager chat automation', () => {
       request: any,
       resolve: (result: AccountConnectedBots.accountConnectedBots) => void
     }> = [];
-    let resolveDisable: (value: boolean) => void;
+    let resolveDisable!: (value: boolean) => void;
     const invokeApiSingleProcess = vi.fn((request: any) => {
       return new Promise<AccountConnectedBots.accountConnectedBots>((resolve) => {
         pendingGets.push({request, resolve});

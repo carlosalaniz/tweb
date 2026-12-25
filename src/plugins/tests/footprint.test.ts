@@ -33,7 +33,7 @@ const REF = upstreamRef();
 describe.runIf(!!REF)('footprint vs upstream', () => {
   test('only src/plugins/, harbor/ and the plugins workflows differ from upstream', () => {
     // the working tree, so an uncommitted edit to a core file fails too
-    const changed = git('diff', '--name-only', REF).split('\n').filter(Boolean);
+    const changed = git('diff', '--name-only', REF!).split('\n').filter(Boolean);
     const untracked = git('ls-files', '--others', '--exclude-standard').split('\n').filter(Boolean);
     const outside = [...changed, ...untracked].filter((file) => !ALLOWED.some((re) => re.test(file)));
     expect(outside).toEqual([]);

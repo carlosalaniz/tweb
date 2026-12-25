@@ -29,14 +29,14 @@ async function openUser(page: Page) {
   return page.evaluate(async() => {
     const w = window as any;
     const row = Array.from(document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]')).find((row) => {
-      const peerId = +row.dataset.peerId;
+      const peerId = +row.dataset.peerId!;
       const user = peerId > 0 && w.apiManagerProxy.getUser(peerId);
       return user && !user.pFlags.bot && !user.pFlags.self && !user.pFlags.support;
     });
     if(!row) return;
 
     row.scrollIntoView({block: 'center'});
-    const peerId = +row.dataset.peerId;
+    const peerId = +row.dataset.peerId!;
     await w.appImManager.setInnerPeer({peerId});
     return peerId;
   });
@@ -56,9 +56,9 @@ function observe(page: Page, peerId: number, update: Record<string, any>) {
   return page.evaluate(async({peerId, update}) => {
     const w = window as any;
     const lines = (): Record<Place, HTMLElement> => ({
-      row: document.querySelector(`#column-left .chatlist-chat[data-peer-id="${peerId}"] .row-subtitle`),
+      row: document.querySelector<HTMLElement>(`#column-left .chatlist-chat[data-peer-id="${peerId}"] .row-subtitle`)!,
       topbar: w.appImManager.chat.topbar.subtitle,
-      profile: document.querySelector('.profile-subtitle-status')
+      profile: document.querySelector<HTMLElement>('.profile-subtitle-status')!
     });
 
     const frames: Frame[] = [];
@@ -121,8 +121,9 @@ test.describe('the line under a peer\'s name', () => {
       'animations are off in this client'
     );
 
-    peerId = await openUser(page);
-    test.skip(!peerId, 'no user in the chat list of this account');
+    const foundPeerId = await openUser(page);
+    test.skip(!foundPeerId, 'no user in the chat list of this account');
+    peerId = foundPeerId!;
     await openProfile(page, peerId);
     await observe(page, peerId, typingUpdate(peerId, 'sendMessageCancelAction'));
   });

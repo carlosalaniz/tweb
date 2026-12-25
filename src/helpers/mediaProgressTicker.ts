@@ -9,12 +9,12 @@ const FRAME_DELAY = 34;
  * width comes from a ResizeObserver, so a bar not yet in the document, or one that grows, is followed.
  */
 export default function createMediaProgressTicker(media: HTMLMediaElement, bar: HTMLElement, update: () => void) {
-  let timeout: number, frame: number, scheduledIn: Window, width = 0, resizeObserver: ResizeObserver;
+  let timeout: number | undefined, frame: number | undefined, scheduledIn: Window | undefined, width = 0, resizeObserver: ResizeObserver | undefined;
   let unfollow: (() => void)[] = [];
 
   const cancel = () => {
-    scheduledIn?.clearTimeout(timeout);
-    scheduledIn?.cancelAnimationFrame(frame);
+    if(timeout !== undefined) scheduledIn?.clearTimeout(timeout);
+    if(frame !== undefined) scheduledIn?.cancelAnimationFrame(frame);
     timeout = frame = scheduledIn = undefined;
   };
 

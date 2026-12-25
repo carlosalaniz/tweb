@@ -21,7 +21,7 @@ const PrivacyLastSeen: Component = () => {
   let privacySection: PrivacySection;
 
   const canHideReadTime = () => {
-    return privacySection.type !== PrivacyType.Everybody || !!privacySection.peerIds.disallow.length;
+    return privacySection.type !== PrivacyType.Everybody || !!privacySection.peerIds.disallow?.length;
   };
 
   onMount(() => {

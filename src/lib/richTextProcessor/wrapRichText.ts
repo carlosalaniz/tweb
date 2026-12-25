@@ -19,8 +19,9 @@ import {CustomEmojiRendererElementOptions, CustomEmojiRendererElement} from '@li
 import {setDirection} from '@helpers/dom/setInnerHTML';
 import I18n, {i18n} from '@lib/langPack';
 import {createCodeHeaderButton} from '@helpers/dom/codeBlockClick';
-import {CodeLanguageAliases, highlightCode, highlightCodeAuto} from '@/codeLanguages';
+import {highlightCode, resolveCodeLanguage} from '@/codeLanguages';
 import callbackify from '@helpers/callbackify';
+import sequentialDom from '@helpers/sequentialDom';
 import findIndexFrom from '@helpers/array/findIndexFrom';
 import {observeResize} from '@components/resizeObserver';
 import DotRenderer from '@components/dotRenderer';
@@ -106,8 +107,11 @@ function isFormattedDateDrawn(entity: MessageEntity.messageEntityFormattedDate) 
 }
 
 function hasUndrawnText(entities: MessageEntity[], index: number, end: number) {
-  for(let i = index + 1; i < entities.length && entities[i].offset < end; ++i) {
+  for(let i = index + 1; i < entities.length; ++i) {
     const entity = entities[i];
+    if(entity.offset === undefined || entity.offset >= end) {
+      break;
+    }
     if(UNDRAWN_TEXT_ENTITY_TYPES.has(entity._) || (entity._ === 'messageEntityFormattedDate' && isFormattedDateDrawn(entity))) {
       return true;
     }
@@ -128,8 +132,10 @@ function createMarkupFormatting(formatting: string, element = document.createEle
   return element;
 }
 
-function onQuoteResize(entry: ResizeObserverEntry) {
-  const target = entry.target as HTMLElement;
+type QuoteFold = {scrollHeight: number, isExpanded: boolean};
+
+/** `box`: the quote's content box, as its resize observer last saw it */
+function readQuoteFold(target: HTMLElement, box: DOMRectReadOnly): QuoteFold | undefined {
   if((target as any).ignoreQuoteResize) {
     if(Date.now() < (target as any).ignoreQuoteResize) {
       return;
@@ -143,16 +149,24 @@ function onQuoteResize(entry: ResizeObserverEntry) {
     return;
   }
 
-  const padding = entry.contentRect.bottom - entry.contentRect.height + entry.contentRect.top;
+  const padding = box.bottom - box.height + box.top;
   const margin = 0;
-  const diff = scrollHeight - padding - margin - Math.floor(entry.contentRect.height);
-  const isExpanded = diff <= 1;
-
-  target.style.setProperty('--quote-max-height', scrollHeight + 'px');
-  target.classList.toggle('is-truncated', !isExpanded);
+  const diff = scrollHeight - padding - margin - Math.floor(box.height);
+  return {scrollHeight, isExpanded: diff <= 1};
 }
 
-export function makeQuoteCollapsable(element: HTMLElement) {
+function writeQuoteFold(target: HTMLElement, fold: QuoteFold) {
+  target.style.setProperty('--quote-max-height', fold.scrollHeight + 'px');
+  target.classList.toggle('is-truncated', !fold.isExpanded);
+}
+
+function measureQuoteFold(target: HTMLElement, box: DOMRectReadOnly) {
+  const fold = readQuoteFold(target, box);
+  if(fold) writeQuoteFold(target, fold);
+}
+
+/** `content`: what the quote holds, when it can grow by itself (a rich quote's details opening) */
+export function makeQuoteCollapsable(element: HTMLElement, content?: HTMLElement) {
   element.classList.add('quote-like-collapsable');
 
   // it only has to take the press: the host's click on the quote (`onQuoteClick`) folds and unfolds it
@@ -163,7 +177,31 @@ export function makeQuoteCollapsable(element: HTMLElement) {
   collapseButton.setAttribute('aria-expanded', 'false');
   element.append(collapseButton);
 
-  return observeResize(element, onQuoteResize);
+  let box: DOMRectReadOnly | undefined;
+  const unobserve = observeResize(element, (entry) => {
+    box = entry.contentRect;
+    measureQuoteFold(element, box);
+  });
+  // * content that grows (a photo loading, details opening, a streamed block) does not resize a quote held to a
+  // * height, folded or unfolded: it is measured again as the content changes — in the next frame, reads before
+  // * writes: the quote's height written while the content's resize is delivered would be its parent's change the
+  // * browser cannot deliver in that pass ("ResizeObserver loop completed with undelivered notifications")
+  let measuringLater = false;
+  const measureLater = () => {
+    if(measuringLater) return;
+    measuringLater = true;
+    let fold: QuoteFold | undefined;
+    void sequentialDom.measure(() => {
+      measuringLater = false;
+      fold = box && readQuoteFold(element, box);
+    });
+    void sequentialDom.mutate(() => fold && writeQuoteFold(element, fold));
+  };
+  const unobserveContent = content && observeResize(content, measureLater);
+  return () => {
+    unobserve();
+    unobserveContent?.();
+  };
 }
 
 /** A text spoiler that never opens in place (`noTextFormat`): dust over the lines `content` takes, `content` itself hidden by the caller. */
@@ -235,10 +273,10 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
   const skipEmojiInside = (endOffset: number) => {
     let nextEntity = entities[nasty.i + 1];
-    while(nextEntity?._ === 'messageEntityEmoji' && nextEntity.offset < endOffset) {
+    while(nextEntity?._ === 'messageEntityEmoji' && nextEntity.offset !== undefined && nextEntity.offset < endOffset) {
       ++nasty.i;
       nasty.lastEntity = nextEntity;
-      nasty.usedLength += nextEntity.length;
+      nasty.usedLength += nextEntity.length ?? 0;
       nextEntity = entities[nasty.i + 1];
     }
 
@@ -249,25 +287,26 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
   const length = entities.length;
   for(; nasty.i < length; ++nasty.i) {
     let entity = entities[nasty.i];
+    const startOffset = entity.offset ?? 0;
+    let entityLength = entity.length ?? 0;
 
     // TODO: consider about moving it to other function
-    if(entity.offset >= textLength) {
+    if(startOffset >= textLength) {
       if(entity._ !== 'messageEntityCaret') {
         continue;
       }
-    } else if((entity.offset + entity.length) > textLength) {
+    } else if((startOffset + entityLength) > textLength) {
       entity = copy(entity);
-      entity.length = textLength - entity.offset;
+      entityLength = entity.length = textLength - startOffset;
     }
 
-    if(entity.length) {
+    if(entityLength) {
       nasty.lastEntity = entity;
     }
 
-    let nextEntity = entities[nasty.i + 1];
+    let nextEntity: MessageEntity | undefined = entities[nasty.i + 1];
 
-    const startOffset = entity.offset;
-    const endOffset = startOffset + entity.length;
+    const endOffset = startOffset + entityLength;
     const endPartOffset = Math.min(endOffset, nextEntity?.offset ?? endOffset);
     const fullEntityText = nasty.text.slice(startOffset, endOffset);
     const sliced = nasty.text.slice(startOffset, endPartOffset);
@@ -279,12 +318,12 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
     nasty.usedLength = endPartOffset;
 
-    let element: HTMLElement,
-      property: 'alt',
+    let element: HTMLElement | undefined,
+      property: 'alt' | undefined,
       usedText = false,
       processingBlockElement = false,
       direction = ENTITY_DIRECTIONS[entity._],
-      directedAfterContent: HTMLElement;
+      directedAfterContent: HTMLElement | undefined;
     switch(entity._) {
       case 'messageEntityBold': {
         if(!options.noTextFormat) {
@@ -344,47 +383,43 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           content.classList.add('code-content');
           // code reads left to right in any language; the header and the stripe follow the UI
           content.dir = 'ltr';
-          element = document.createElement('code');
-          element.classList.add('code-code');
+          const codeElement = element = document.createElement('code');
+          codeElement.classList.add('code-code');
           fragment.append(container);
-          content.append(element);
+          content.append(codeElement);
 
           container.classList.add('quote-like', 'quote-like-border', 'code');
 
-          const languageName = CodeLanguageAliases[entityLanguage.toLowerCase()];
+          const language = resolveCodeLanguage(entityLanguage);
 
           const header = document.createElement('div');
           header.classList.add('code-header');
           const headerName = document.createElement('span');
           headerName.classList.add('code-header-name');
-          headerName.append(languageName || i18n('CopyCode'));
-          const headerWrapButton = createCodeHeaderButton(
-            'menu',
-            'code-header-toggle-wrap'
-          );
+          headerName.append(language?.name || i18n('CopyCode'));
           header.append(
             headerName,
-            headerWrapButton,
-            createCodeHeaderButton('copy_alt', 'code-header-copy')
+            createCodeHeaderButton('menu', 'code-header-toggle-wrap', 'Chat.Code.ToggleWrap'),
+            createCodeHeaderButton('copy_alt', 'code-header-copy', 'Copy')
           );
 
           container.append(header, content);
 
-          const result = !options.noCodeHighlight && (languageName ?
-            highlightCode(fullEntityText, languageName) :
-            !entityLanguage ? highlightCodeAuto(fullEntityText).then((highlight) => highlight?.html) : undefined);
-          result && callbackify(result, (html) => {
-            if(html && (!options.middleware || options.middleware())) {
-              element.innerHTML = html;
+          // * a language nobody knows is no Auto: such code is left as it is
+          const result = !options.noCodeHighlight && (language || !entityLanguage) &&
+            highlightCode(fullEntityText, language);
+          result && callbackify(result, (highlight) => {
+            if(highlight && (!options.middleware || options.middleware())) {
+              codeElement.innerHTML = highlight.html;
             }
           });
 
           usedText = true;
           if(!result || result instanceof Promise) {
-            element.textContent = fullEntityText;
+            codeElement.textContent = fullEntityText;
           }
 
-          let lastInnerEntityIndex = findIndexFrom(entities, (n) => n.offset >= endOffset, nasty.i + 1);
+          let lastInnerEntityIndex = findIndexFrom(entities, (n) => n.offset !== undefined && n.offset >= endOffset, nasty.i + 1);
           if(lastInnerEntityIndex === -1) lastInnerEntityIndex = entities.length - 1;
           else lastInnerEntityIndex -= 1;
           nasty.i = lastInnerEntityIndex;
@@ -417,6 +452,9 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       case 'messageEntityRichButton': {
+        if(!entity.button) {
+          break;
+        }
         element = document.createElement('span');
         if(entity.button.type._ !== 'inlineButtonTypeUrl') {
           element.setAttribute('role', 'button');
@@ -426,6 +464,9 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       case 'messageEntityIcon': {
+        if(!entity.icon) {
+          break;
+        }
         nextEntity = skipEmojiInside(endOffset);
         element = document.createElement('span');
         const text = document.createElement('span');
@@ -438,7 +479,9 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
       case 'messageEntityAnchor': {
         element = document.createElement('span');
-        element.id = entity.name;
+        if(entity.name) {
+          element.id = entity.name;
+        }
         if((entity as MessageEntity & {richTextReference?: boolean}).richTextReference) {
           element.classList.add('tg-reference');
         }
@@ -488,7 +531,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         // a press sends the command in the user's name: never one that is not the text it shows
         if(!options.noLinks && passEntities[entity._] && isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText)) {
           let command = fullEntityText.slice(1);
-          let bot: string | boolean;
+          let bot: string | boolean | undefined;
           let atPos: number;
           if((atPos = command.indexOf('@')) !== -1) {
             bot = command.slice(atPos + 1);
@@ -550,6 +593,9 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       case 'messageEntityEmoji': {
+        if(!entity.unicode) {
+          break;
+        }
         const isSupported = isEmojiNative(entity.unicode);
 
         if(!isSupported) {
@@ -594,7 +640,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         if(!(options.noLinks && !passEntities[entity._])) {
           let url: string = (entity as MessageEntity.messageEntityTextUrl).url || fullEntityText;
           let masked = false;
-          let onclick: string;
+          let onclick: string | undefined;
 
           const wrapped = wrapUrl(url, (entity as MessageEntity.messageEntityTextUrl).safe);
           url = wrapped.url;
@@ -727,7 +773,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
             nasty.usedLength += endOffset - endPartOffset;
           }
           let n: MessageEntity;
-          for(; n = entities[nasty.i + 1], n && n.offset < endOffset;) {
+          for(; n = entities[nasty.i + 1], n && n.offset !== undefined && n.offset < endOffset;) {
             ++nasty.i;
             nasty.lastEntity = n;
             nextEntity = entities[nasty.i + 1];
@@ -763,7 +809,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       case 'messageEntityTimestamp': {
-        if(!options.maxMediaTimestamp || entity.time > options.maxMediaTimestamp) {
+        if(!options.maxMediaTimestamp || entity.time === undefined || entity.time > options.maxMediaTimestamp) {
           break;
         }
 
@@ -785,26 +831,26 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           break;
         }
 
-        element = document.createElement('span');
+        const dateElement = element = document.createElement('span');
         if(options.wrappingDraft) {
-          createMarkupFormatting('date', element);
-          element.dataset.date = '' + entity.date;
+          createMarkupFormatting('date', dateElement);
+          dateElement.dataset.date = '' + entity.date;
         } else {
-          element.classList.add('formatted-date');
-          element.setAttribute('onclick', 'onFormattedDateClick(this, event)');
-          element.setAttribute(TEXT_LINK_ATTRIBUTE, '');
+          dateElement.classList.add('formatted-date');
+          dateElement.setAttribute('onclick', 'onFormattedDateClick(this, event)');
+          dateElement.setAttribute(TEXT_LINK_ATTRIBUTE, '');
         }
 
-        ENTITY_ELEMENT_MAP.set(element, entity);
+        ENTITY_ELEMENT_MAP.set(dateElement, entity);
 
         if(isFormattedDateDrawn(entity) && !options.wrappingDraft) {
           usedText = true;
-          element.dataset.originalText = fullEntityText;
+          dateElement.dataset.originalText = fullEntityText;
           // a text node of its own, set anew: the plate in it (helpers/dom/linkPress.ts) must stay
           const textNode = document.createTextNode('');
-          element.append(textNode);
+          dateElement.append(textNode);
           const updateText = (text: string) => {
-            element.dataset.fakeText = text;
+            dateElement.dataset.fakeText = text;
             textNode.data = text;
           };
           if(entity.pFlags.relative) {
@@ -917,7 +963,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       let foundNextLinebreakIndex = -1;
       for(let i = nasty.i; i < length; ++i) {
         const n = entities[i];
-        if(n._ === 'messageEntityLinebreak' && n.offset >= endOffset) {
+        if(n._ === 'messageEntityLinebreak' && n.offset !== undefined && n.offset >= endOffset) {
           foundNextLinebreakIndex = i;
           break;
         }
@@ -928,7 +974,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       if(!options.wrappingDraft && endOffset < nasty.text.length) {
-        if(!element.parentElement) {
+        if(element && !element.parentElement) {
           const container = document.createElement('div');
           container.append(element);
           fragment.append(container);
@@ -938,7 +984,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           let lastInnerLinebreakIndex = -1;
           for(let i = nasty.i; i < length; ++i) {
             const n = entities[i];
-            if(n.offset >= endOffset) {
+            if(n.offset !== undefined && n.offset >= endOffset) {
               break;
             }
 
@@ -969,7 +1015,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           element.append(partText);
         }
       } else {
-        (element || fragment).append(partText);
+        fragment.append(partText);
       }
     }
 
@@ -977,7 +1023,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       fragment.append(element);
     }
 
-    while(nextEntity && nextEntity.offset < endOffset) {
+    while(nextEntity && nextEntity.offset !== undefined && nextEntity.offset < endOffset) {
       ++nasty.i;
 
       (element || fragment).append(wrapRichText(nasty.text, {
@@ -1007,7 +1053,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
   }
 
   if(nasty.lastEntity) {
-    nasty.usedLength = nasty.lastEntity.offset + nasty.lastEntity.length;
+    nasty.usedLength = (nasty.lastEntity.offset ?? 0) + (nasty.lastEntity.length ?? 0);
   }
 
   if(nasty.usedLength < textLength) {
@@ -1035,7 +1081,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       lazyLoadQueue: options.lazyLoadQueue,
       onlyThumb: options.wrappingDraft
     });
-    options.loadPromises?.push(loadPromise);
+    loadPromise && options.loadPromises?.push(loadPromise);
   }
 
   if(customWraps.size) {
@@ -1078,10 +1124,14 @@ function takeRichButtonCustomEmojis(
   customEmojis: Map<DocId, CustomEmojiElements>,
   options: WrapRichTextOptions
 ) {
+  const getRenderer = options.richButtonCustomEmojiRenderer;
+  const middleware = options.middleware;
+  if(!getRenderer || !middleware) return;
+
   fragment.querySelectorAll<HTMLElement>(RICH_TEXT_BUTTON_SELECTOR).forEach((button) => {
     const elements = button.querySelectorAll<CustomEmojiElement>('custom-emoji-element');
     if(!elements.length) return;
-    const renderer = options.richButtonCustomEmojiRenderer(button, options.middleware);
+    const renderer = getRenderer(button, middleware);
     if(!renderer) return;
 
     const own = new Map<DocId, CustomEmojiElements>();
@@ -1099,7 +1149,7 @@ function takeRichButtonCustomEmojis(
       addCustomEmojis: own,
       lazyLoadQueue: options.lazyLoadQueue
     });
-    options.loadPromises?.push(loadPromise);
+    loadPromise && options.loadPromises?.push(loadPromise);
   });
 }
 
@@ -1110,7 +1160,7 @@ export const createCustomFiller = (notFiller?: boolean) => {
   return x;
 };
 
-export function isCustomFillerNeededBySiblingNode(node: ChildNode) {
+export function isCustomFillerNeededBySiblingNode(node: ChildNode | null | undefined) {
   if(
     node?.textContent !== BOM ||
     (node as HTMLElement)?.getAttribute?.('contenteditable') === 'false'
@@ -1128,11 +1178,11 @@ export function isCustomFillerNeededBySiblingNode(node: ChildNode) {
 }
 
 export function insertCustomFillers(elements: Iterable<HTMLElement>) {
-  const check = (element: HTMLElement, node: ChildNode, method: 'before' | 'after') => {
+  const check = (element: HTMLElement, node: ChildNode | null, method: 'before' | 'after') => {
     const needed = isCustomFillerNeededBySiblingNode(node);
     if(needed === 2) {
       element[method](createCustomFiller());
-    } else if(needed === 1) {
+    } else if(needed === 1 && node) {
       node.appendChild(document.createTextNode(BOM));
     }
   };

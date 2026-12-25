@@ -15,8 +15,8 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export default class StickersHelper extends AutocompleteHelper {
   private scrollable: Scrollable;
-  private onChangeScreen: () => void;
-  private listenerSetter: ListenerSetter;
+  private onChangeScreen: (() => void) | undefined;
+  private listenerSetter: ListenerSetter | undefined;
 
   constructor(
     appendTo: HTMLElement,
@@ -49,7 +49,7 @@ export default class StickersHelper extends AutocompleteHelper {
         mediaSizes.removeEventListener('changeScreen', this.onChangeScreen);
         this.onChangeScreen = undefined;
 
-        this.listenerSetter.removeAll();
+        this.listenerSetter?.removeAll();
         this.listenerSetter = undefined;
       }
 
@@ -73,7 +73,7 @@ export default class StickersHelper extends AutocompleteHelper {
 
       if(this.init) {
         this.init();
-        this.init = null;
+        this.init = undefined;
       }
 
       const container = this.list.cloneNode() as HTMLElement;
@@ -128,7 +128,7 @@ export default class StickersHelper extends AutocompleteHelper {
     });
   }
 
-  public init() {
+  public init?() {
     this.list = document.createElement('div');
     this.list.classList.add('stickers-helper-stickers', 'super-stickers');
 

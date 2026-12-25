@@ -15,7 +15,7 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
   private static container: HTMLElement;
   private audio: HTMLAudioElement;
   private tempId: number;
-  private assetName: keyof AssetMap;
+  private assetName: keyof AssetMap | undefined;
   private lastOptions: PlayOptions<AssetMap>;
   private nextAt: number;
 

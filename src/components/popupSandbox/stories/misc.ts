@@ -45,14 +45,17 @@ async function makeGradientPng(width: number, height: number, [x1, y1]: [number,
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  paintBackdrop(canvas.getContext('2d'), {
-    kind: 'linear',
-    x0: 0,
-    y0: 0,
-    x1,
-    y1,
-    stops: [{offset: 0, color: from}, {offset: 1, color: to}]
-  }, width, height);
+  const ctx = canvas.getContext('2d');
+  if(ctx) {
+    paintBackdrop(ctx, {
+      kind: 'linear',
+      x0: 0,
+      y0: 0,
+      x1,
+      y1,
+      stops: [{offset: 0, color: from}, {offset: 1, color: to}]
+    }, width, height);
+  }
   return canvasToBlob(canvas, 'image/png');
 }
 
@@ -551,8 +554,8 @@ defineStories('Boosts & invites', [
     title: 'Choose a story for an album',
     managers: {
       appStoriesManager: {
-        getStoriesArchive: () => ({count: 1, stories: [storyItem], pinnedToTop: undefined as any[]}),
-        getPinnedStories: () => ({count: 1, stories: [storyItem], pinnedToTop: undefined as any[]}),
+        getStoriesArchive: () => ({count: 1, stories: [storyItem], pinnedToTop: undefined as any[] | undefined}),
+        getPinnedStories: () => ({count: 1, stories: [storyItem], pinnedToTop: undefined as any[] | undefined}),
         cantPinDeleteStories: () => ({cantPin: false, cantDelete: false}),
         getAlbums: () => [] as any[],
         hasRights: () => true,

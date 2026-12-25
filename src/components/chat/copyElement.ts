@@ -23,11 +23,11 @@ export default function copyElement<T extends HTMLElement>(source: T, pairs: Cop
       hidden.push(element);
       pairs.delete(original);
     } else if(original instanceof HTMLCanvasElement) {
-      const player = original.dataset.offscreen ? lottieLoader.getAnimation(original.parentElement) : undefined;
+      const player = original.dataset.offscreen && original.parentElement ? lottieLoader.getAnimation(original.parentElement) : undefined;
       if(player?.offscreen) {
         paintPlayerFrame(player, element as HTMLCanvasElement, player.curFrame);
       } else if(original.width && original.height) try {
-        (element as HTMLCanvasElement).getContext('2d').drawImage(original, 0, 0);
+        (element as HTMLCanvasElement).getContext('2d')?.drawImage(original, 0, 0);
       } catch{}
     } else if(
       original instanceof HTMLVideoElement ||
@@ -113,7 +113,7 @@ export function paintPlayerFrame(player: LottiePlayer, canvas: HTMLCanvasElement
   player.exportFrame(frameNo).then(({frame}) => {
     canvas.width = frame.width;
     canvas.height = frame.height;
-    canvas.getContext('2d').drawImage(frame, 0, 0);
+    canvas.getContext('2d')?.drawImage(frame, 0, 0);
     frame.close?.();
   }).catch(noop);
 }

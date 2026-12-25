@@ -5,7 +5,7 @@ import makeError from '@helpers/makeError';
 
 export default class DownloadWriter implements StreamWriter {
   constructor(
-    private serviceMessagePort: ServiceMessagePort<true>,
+    private serviceMessagePort: ServiceMessagePort<true> | undefined,
     private downloadId: string,
     private serviceWorkerPort?: MessagePort
   ) {
@@ -18,7 +18,7 @@ export default class DownloadWriter implements StreamWriter {
   }
 
   public async write(part: Uint8Array, offset?: number) {
-    if(this.isServiceWorkerGone()) throw makeError('PORT_DISCONNECTED');
+    if(this.isServiceWorkerGone() || !this.serviceMessagePort) throw makeError('PORT_DISCONNECTED');
     return this.serviceMessagePort.invoke('downloadChunk', {
       id: this.downloadId,
       chunk: part
@@ -26,7 +26,7 @@ export default class DownloadWriter implements StreamWriter {
   }
 
   public finalize(saveToStorage?: boolean): Promise<Blob> {
-    if(this.isServiceWorkerGone()) return Promise.reject(makeError('PORT_DISCONNECTED'));
-    return this.serviceMessagePort.invoke('downloadFinalize', this.downloadId, undefined, this.serviceWorkerPort).then(() => undefined as Blob);
+    if(this.isServiceWorkerGone() || !this.serviceMessagePort) return Promise.reject(makeError('PORT_DISCONNECTED'));
+    return this.serviceMessagePort.invoke('downloadFinalize', this.downloadId, undefined, this.serviceWorkerPort).then(() => undefined as unknown as Blob);
   }
 }

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {JSX, Show} from 'solid-js';
@@ -105,8 +106,8 @@ describe('Business Hours tab', () => {
   };
 
   const dayToggle = (name: string) => {
-    const row = Array.from(document.querySelectorAll('.row')).find((element) => element.textContent.startsWith(name));
-    return row.querySelector<HTMLInputElement>('input');
+    const row = Array.from(document.querySelectorAll('.row')).find((element) => element.textContent.startsWith(name))!;
+    return row.querySelector<HTMLInputElement>('input')!;
   };
 
   it('can be saved once a day is switched on from its row, and sends that day', async() => {
@@ -118,7 +119,7 @@ describe('Business Hours tab', () => {
 
     const save = header.querySelector<HTMLButtonElement>('.save-button');
     expect(save).not.toBeNull();
-    save.click();
+    save!.click();
     await flush();
 
     expect(updateBusinessWorkHours).toHaveBeenCalledOnce();

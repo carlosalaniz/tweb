@@ -50,7 +50,8 @@ export default function simpleConfirmation(options: {
     };
 
     const buttons = addCancelButton([options.button]);
-    buttons.find((button) => button.isCancel).callback = () => settle(false);
+    const cancelButton = buttons.find((button) => button.isCancel);
+    if(cancelButton) cancelButton.callback = () => settle(false);
     options.button.callback = () => settle(true);
 
     showSimpleConfirmationPopup({

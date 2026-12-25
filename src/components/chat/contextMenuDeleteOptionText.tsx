@@ -21,17 +21,21 @@ export const ContextMenuDeleteOptionText = defineSolidElement({
 
     return (
       <Show when={props.ttlPeriod} fallback={<I18nTsx key='Delete' />}>
-        <div>
-          <I18nTsx key='Delete' />
-        </div>
-        <div class={styles.Subtitle}>
-          <IconTsx class={styles.Icon} icon='fire' />
-          <RemainingTime finishTimestamp={props.dateTimestamp + props.ttlPeriod}>
-            {(time) => {
-              return <I18nTsx key='AutoDeletesIn' args={[time()]} />
-            }}
-          </RemainingTime>
-        </div>
+        {(ttlPeriod) => (
+          <>
+            <div>
+              <I18nTsx key='Delete' />
+            </div>
+            <div class={styles.Subtitle}>
+              <IconTsx class={styles.Icon} icon='fire' />
+              <RemainingTime finishTimestamp={props.dateTimestamp + ttlPeriod()}>
+                {(time) => {
+                  return <I18nTsx key='AutoDeletesIn' args={[time()]} />
+                }}
+              </RemainingTime>
+            </div>
+          </>
+        )}
       </Show>
     );
   }

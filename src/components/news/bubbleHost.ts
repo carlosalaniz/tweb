@@ -1,10 +1,12 @@
 import type {Message, MessageEntity, MessageMedia} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import type Chat from '@components/chat/chat';
+import type {ChatFeedSink} from '@components/chat/feedActions';
 import type LazyLoadQueue from '@components/lazyLoadQueue';
 import type {AnimationItemGroup} from '@components/animationIntersector';
 import ListenerSetter from '@helpers/listenerSetter';
 import type {MyDocument} from '@appManagers/appDocsManager';
+import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {ChatType} from '@components/chat/chatType';
 import createBubblesScaffold from '@components/chat/bubblesScaffold';
 import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
@@ -25,7 +27,7 @@ export type NewsBubblePart = 'whole' | 'cut' | 'rest';
 
 export type NewsBubbleText = NewsPostText;
 
-export function isNewsGalleryMedia(media: MessageMedia) {
+export function isNewsGalleryMedia(media: MessageMedia | undefined) {
   if(media?._ === 'messageMediaPhoto') return !!media.photo;
   const document = media?._ === 'messageMediaDocument' && media.document as MyDocument;
   return !!document && (document.type === 'video' || document.type === 'gif');
@@ -68,6 +70,7 @@ export function cutNewsText(text: NewsBubbleText): NewsBubbleText {
   while(end > 0 && /\s/.test(value[end - 1])) --end;
   const cut = sliceTextWithEntities(value, [], 0, end).to;
   const entities = (text.entities ?? []).flatMap((entity): MessageEntity[] => {
+    if(entity.offset === undefined || entity.length === undefined) return [entity];
     const entityEnd = entity.offset + entity.length;
     if(entity.offset >= cut || entityEnd <= cut) return [entity];
     if(entity._ === 'messageEntityUrl') {
@@ -79,14 +82,17 @@ export function cutNewsText(text: NewsBubbleText): NewsBubbleText {
   const sliced = sliceTextWithEntitiesAtGraphemeBoundaries(value, entities, 0, cut, {keepCut: true});
   return {
     message: sliced.text + '…',
-    entities: sliced.entities.map((entity) => entity.offset + entity.length === sliced.text.length && !OWN_TEXT_ENTITIES.has(entity._) ?
-      {...entity, length: entity.length + 1} :
-      entity)
+    entities: sliced.entities.map((entity) => (
+      entity.offset !== undefined &&
+      entity.length !== undefined &&
+      entity.offset + entity.length === sliced.text.length &&
+      !OWN_TEXT_ENTITIES.has(entity._)
+    ) ? {...entity, length: entity.length + 1} : entity)
   };
 }
 
 function hasPreviewUnderText(message: Message.message) {
-  return hasNewsBubbleMedia(message) && message.media._ === 'messageMediaWebPage' && !message.pFlags.invert_media;
+  return hasNewsBubbleMedia(message) && message.media?._ === 'messageMediaWebPage' && !message.pFlags.invert_media;
 }
 
 export function getNewsBubbleMessage(post: NewsPost, text: NewsBubbleText, part: NewsBubblePart): Message.message {
@@ -121,19 +127,7 @@ export function getNewsBubbleParts(post: NewsPost, text: NewsBubbleText, showAll
 }
 
 export function getNewsGallery(post: NewsPost) {
-  return post.parts.filter((part) => isNewsGalleryMedia(part.media)).sort((a, b) => a.mid - b.mid);
-}
-
-export function getBubbleOpenTarget(target: HTMLElement): PeerId | undefined {
-  const bubble = target.closest<HTMLElement>('.bubble');
-  if(!bubble) return;
-  if(target.closest('.reply')) {
-    const peerId = bubble.dataset.replyToPeerId;
-    return peerId ? peerId.toPeerId() : undefined;
-  }
-
-  const named = target.closest<HTMLElement>('.peer-title[data-peer-id], .name[data-peer-id]');
-  return named ? named.dataset.peerId.toPeerId() : undefined;
+  return post.parts.filter((part) => isNewsGalleryMedia(part.media)).sort((a, b) => (a.mid ?? 0) - (b.mid ?? 0));
 }
 
 export type NewsBubble = {
@@ -209,8 +203,9 @@ export class NewsBubbles {
     drawn.expiry = window.setTimeout(() => this.drawn.get(post.key) === drawn && this.drop(post.key), DRAWN_AHEAD_KEPT);
     let promise = drawn.byText.get(key);
     if(!promise) {
-      drawn.byText.set(key, promise = this.host.render(post, text, part));
-      promise.then((bubble) => bubble && this.ready.set(promise, bubble), noop);
+      const next = this.host.render(post, text, part);
+      drawn.byText.set(key, promise = next);
+      next.then((bubble) => bubble && this.ready.set(next, bubble), noop);
     }
 
     return promise.then(noop, noop);
@@ -236,7 +231,7 @@ export class NewsBubbles {
       throw err;
     });
 
-    if(!promise) {
+    if(!drawn || !promise) {
       return hold(this.host.render(post, text, part));
     }
 
@@ -269,8 +264,8 @@ export class NewsBubbles {
 }
 
 export default class NewsBubbleHost {
-  private chat: Chat;
-  private ready: Promise<Chat>;
+  private chat: Chat | undefined;
+  private ready: Promise<Chat> | undefined;
   private destroyed = false;
   private clickTargets: {element: HTMLElement, listenerSetter: ListenerSetter}[] = [];
 
@@ -279,26 +274,30 @@ export default class NewsBubbleHost {
     private options: {
       animationGroup: AnimationItemGroup,
       lazyLoadQueue: LazyLoadQueue,
-      scrollTo: (element: HTMLElement) => void
+      scrollTo: (element: HTMLElement) => void,
+      feedSink?: ChatFeedSink
     }
   ) {}
 
   private getChat(peerId: PeerId) {
     const {managers} = this;
     // The first channel may not be cached yet. Keeping a rejected promise would break every subsequent post.
-    const ready = this.ready ??= (async() => {
+    return this.ready ??= (async() => {
       const {default: ChatClass} = await import('@components/chat/chat');
       const chat = this.chat = new ChatClass(hotReloadGuard.appImManager, managers, false, {sharedMedia: true});
       chat.isStandalone = true;
       chat.setType(ChatType.News);
       chat.animationGroup = this.options.animationGroup;
       chat.scrollHostTo = this.options.scrollTo;
+      chat.feedSink = this.options.feedSink;
       let result: Awaited<ReturnType<typeof chat.setPeer>>;
       try {
         result = await chat.setPeer({peerId, type: ChatType.News});
       } catch(err) {
-        if(this.ready === ready) this.ready = undefined;
-        if(this.chat === chat) this.chat = undefined;
+        if(this.chat === chat) {
+          this.ready = undefined;
+          this.chat = undefined;
+        }
         chat.destroy();
         throw err;
       }
@@ -313,15 +312,14 @@ export default class NewsBubbleHost {
       this.clickTargets.forEach(({element, listenerSetter}) => chat.bubbles.attachBubbleClicks(element, listenerSetter));
       return chat;
     })();
-    return ready;
   }
 
-  public async render(post: NewsPost, text: NewsBubbleText, part: NewsBubblePart): Promise<NewsBubble> {
+  public async render(post: NewsPost, text: NewsBubbleText, part: NewsBubblePart): Promise<NewsBubble | undefined> {
     // Prefetch replies because `updateMessageReply` only patches bubbles in chat history.
     const replied = post.message.reply_to && part !== 'rest' ?
       withTimeout(Promise.resolve(this.managers.appMessagesManager.fetchMessageReplyTo(post.message)).catch(noop), REPLY_WAIT) :
       undefined;
-    const chat = await this.getChat(post.message.peerId);
+    const chat = await this.getChat(post.message.peerId ?? getPeerId(post.message.peer_id));
     await replied;
     if(this.destroyed) return;
 
@@ -343,10 +341,12 @@ export default class NewsBubbleHost {
 
     // Preserve the chat preview's aspect ratio when stretching it to the wider card.
     const preview = bubble.querySelector<HTMLElement>('.webpage:not(.has-square-photo) .webpage-preview');
-    const previewWidth = parseFloat(preview?.style.width), previewHeight = parseFloat(preview?.style.height);
-    if(previewWidth && previewHeight) {
-      preview.style.setProperty('--ratio', '' + previewWidth / previewHeight);
-      preview.classList.add(styles.widePreview);
+    if(preview) {
+      const previewWidth = parseFloat(preview.style.width), previewHeight = parseFloat(preview.style.height);
+      if(previewWidth && previewHeight) {
+        preview.style.setProperty('--ratio', '' + previewWidth / previewHeight);
+        preview.classList.add(styles.widePreview);
+      }
     }
 
     const {column, group} = createBubblesScaffold('bubbles-inner news-bubbles is-bubbleless-standalone');

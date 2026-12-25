@@ -16,8 +16,8 @@ export type GroupSetState = {
 
 /** Resolving reads the chat's full info, so it stays off the chat-open path: `update` runs when the dropdown opens and when that chat's full info changes. */
 export default class GroupSetController {
-  private chatId: ChatId;
-  private state: GroupSetState;
+  private chatId?: ChatId;
+  private state?: GroupSetState;
   private requestId = 0;
 
   constructor(private options: {
@@ -63,7 +63,7 @@ export default class GroupSetController {
     this.setState(state);
   }
 
-  private async resolve(chatId: ChatId): Promise<GroupSetState> {
+  private async resolve(chatId: ChatId): Promise<GroupSetState | undefined> {
     const [chatFull, chat] = await Promise.all([
       this.options.managers.appProfileManager.getChatFull(chatId),
       this.options.managers.appChatsManager.getChat(chatId)

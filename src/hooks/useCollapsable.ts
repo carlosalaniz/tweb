@@ -1,7 +1,6 @@
 import SwipeHandler from '@components/swipeHandler';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {animateSingle, cancelAnimationByKey} from '@helpers/animation';
-import {CancellablePromise} from '@helpers/cancellablePromise';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import WheelClassifier from '@helpers/dom/wheelClassifier';
@@ -59,7 +58,7 @@ export function useCollapsable(props: {
     cancelAnimationByKey(props.container());
   };
 
-  let animation: CancellablePromise<void>, animationOpening: boolean;
+  let animation: Promise<void> | undefined, animationOpening = false;
   const onScrolled = () => {
     return;
 
@@ -107,7 +106,9 @@ export function useCollapsable(props: {
     }
 
     const wasProgress = progress();
-    props.container().classList.add(props.skipAnimationClassName);
+    if(props.skipAnimationClassName) {
+      props.container().classList.add(props.skipAnimationClassName!);
+    }
 
     if(delta > 0 && animation && animationOpening) {
       debounced.clearTimeout();

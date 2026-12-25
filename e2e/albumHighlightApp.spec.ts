@@ -16,7 +16,7 @@ test.describe('the highlight of a jump into an album', () => {
 
   test.use({viewport: {width: 1280, height: 800}});
 
-  let found: Album | null;
+  let found: Album | null | undefined;
 
   test.beforeEach(async({page}) => {
     test.setTimeout(4 * 60_000);
@@ -27,49 +27,52 @@ test.describe('the highlight of a jump into an album', () => {
   });
 
   test('a jump to an item of an album lights up that item only', async({page}) => {
+    const album = found!;
     // Use a later item because the bubble itself is keyed by the album's first message.
-    const mid = found.mids[found.mids.length - 1];
+    const mid = album.mids[album.mids.length - 1];
     const lit = await jump(page, async({peerId, mid}) => {
       await (window as any).appImManager.setInnerPeer({peerId, lastMsgId: mid});
-    }, {peerId: found.peerId, mid});
+    }, {peerId: album.peerId, mid});
     expect(lit).toEqual([`album-item:${mid}`]);
 
     const tinted = await page.evaluate((mid) => {
-      const item = document.querySelector(`#column-center .album-item[data-mid="${mid}"]`);
+      const item = document.querySelector(`#column-center .album-item[data-mid="${mid}"]`)!;
       return getComputedStyle(item, '::after').backgroundColor;
     }, mid);
     expect(tinted).not.toBe('rgba(0, 0, 0, 0)');
   });
 
   test('a jump to the album as a whole lights up the bubble', async({page}) => {
-    const mid = found.mids[found.mids.length - 1];
+    const album = found!;
+    const mid = album.mids[album.mids.length - 1];
     const lit = await jump(page, async({peerId, mid}) => {
       await (window as any).appImManager.setInnerPeer({peerId, lastMsgId: mid, wholeAlbum: true});
-    }, {peerId: found.peerId, mid});
-    expect(lit).toEqual([`bubble:${found.mids.join(',')}`]);
+    }, {peerId: album.peerId, mid});
+    expect(lit).toEqual([`bubble:${album.mids.join(',')}`]);
   });
 
   test('a message link lights up the album, and with `?single` only its item', async({page}) => {
-    test.skip(!found.channelId, 'the album is not in a channel or a supergroup, so it has no message link');
+    const album = found!;
+    test.skip(!album.channelId, 'the album is not in a channel or a supergroup, so it has no message link');
 
-    const mid = found.mids[found.mids.length - 1];
+    const mid = album.mids[album.mids.length - 1];
     const postId = mid % 4294967296;
     const open = async(url: string) => jump(page, async({url}) => {
       (window as any).appImManager.openUrl(url);
-    }, {url, peerId: found.peerId, mid});
+    }, {url, peerId: album.peerId, mid});
 
-    expect(await open(`https://t.me/c/${found.channelId}/${postId}?single`)).toEqual([`album-item:${mid}`]);
-    expect(await open(`https://t.me/c/${found.channelId}/${postId}`)).toEqual([`bubble:${found.mids.join(',')}`]);
-    expect(await open(`tg://privatepost?channel=${found.channelId}&post=${postId}&single`)).toEqual([`album-item:${mid}`]);
+    expect(await open(`https://t.me/c/${album.channelId}/${postId}?single`)).toEqual([`album-item:${mid}`]);
+    expect(await open(`https://t.me/c/${album.channelId}/${postId}`)).toEqual([`bubble:${album.mids.join(',')}`]);
+    expect(await open(`tg://privatepost?channel=${album.channelId}&post=${postId}&single`)).toEqual([`album-item:${mid}`]);
   });
 });
 
 // an album of two or more photos or videos, in a channel or supergroup (their messages have links)
-async function findAlbum(page: Page): Promise<Album> {
-  return page.evaluate(async({limit}) => {
+async function findAlbum(page: Page): Promise<Album | undefined> {
+  return page.evaluate(async({limit}): Promise<Album | undefined> => {
     const managers = (window as any).appImManager.managers;
     const {dialogs} = await managers.dialogsStorage.getDialogs({filterId: 0, limit});
-    let fallback: Album;
+    let fallback: Album | undefined;
     for(const {peerId} of dialogs) {
       const isChannel = peerId < 0 && await managers.appPeersManager.isChannel(peerId);
       if(fallback && !isChannel) {
@@ -138,7 +141,7 @@ async function jump(page: Page, go: (args: JumpArgs) => Promise<void>, args: Jum
     w.__lit.disconnect();
     return (w.__litElements as HTMLElement[]).map((element) => {
       if(element.classList.contains('bubble')) {
-        const mids = Array.from(element.querySelectorAll<HTMLElement>('.grouped-item')).map((item) => +item.dataset.mid);
+        const mids = Array.from(element.querySelectorAll<HTMLElement>('.grouped-item')).map((item) => +item.dataset.mid!);
         return `bubble:${mids.sort((a, b) => a - b).join(',')}`;
       }
 

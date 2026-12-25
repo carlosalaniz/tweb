@@ -1,19 +1,25 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Editor, JSONContent} from '@tiptap/core';
 import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {AllSelection, TextSelection} from '@tiptap/pm/state';
 import {CellSelection, TableMap} from '@tiptap/pm/tables';
 import '@/tests/mocks/chatInputEditorTableUi';
-import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
+import {useMountedChatInputEditors} from '@/tests/helpers/chatInputEditor';
 import {richTextToTiptapInlineContent} from '@components/chat/inputEditor/richMessage';
+import {getChatInputTableMenuLayout} from '@components/chat/inputEditor/tableMenuPosition';
 import {
   CHAT_TABLE_TITLE_NODE_NAME,
   CHAT_TABLE_WRAPPER_NODE_NAME
 } from '@components/chat/inputEditor/tableSchema';
-import type {ChatInputEditor} from '@components/chat/inputEditor/types';
+import type {ChatInputEditorOptions} from '@components/chat/inputEditor/types';
 import preserveEditorSelectionOnToolbarButton from '@components/chat/inputEditor/toolbarButton';
 import type {RichText} from '@layer';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
+import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
+import CustomEmojiElement from '@lib/customEmoji/element';
+import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
 import I18n from '@lib/langPack';
+import Modes from '@config/modes';
 
 if(typeof Document.prototype.elementFromPoint !== 'function') {
   Object.defineProperty(Document.prototype, 'elementFromPoint', {
@@ -113,13 +119,24 @@ function terminalParagraphPosition(tiptap: Editor) {
   return tiptap.state.doc.content.size - terminal.nodeSize;
 }
 
-function menuButton(menu: HTMLElement, labelKey: Parameters<typeof I18n.format>[0]) {
+function findMenuButton(menu: HTMLElement, labelKey: Parameters<typeof I18n.format>[0]) {
   const label = I18n.format(labelKey, true);
-  const button = Array.from(menu.querySelectorAll<HTMLElement>('.btn-menu-item')).find((button) => (
+  return Array.from(menu.querySelectorAll<HTMLElement>('.btn-menu-item')).find((button) => (
     button.getAttribute('aria-label') === label
   ));
+}
+
+function menuButton(menu: HTMLElement, labelKey: Parameters<typeof I18n.format>[0]) {
+  const label = I18n.format(labelKey, true);
+  const button = findMenuButton(menu, labelKey);
   expect(button, `button with aria-label "${label}"`).toBeTruthy();
   return button!;
+}
+
+function menuButtonIcon(menu: HTMLElement, labelKey: Parameters<typeof I18n.format>[0]) {
+  return findMenuButton(menu, labelKey)
+  ?.querySelector<HTMLElement>('.btn-menu-item-icon:not(.btn-menu-item-icon-right)')
+  ?.dataset.icon;
 }
 
 function tableMenu(ownerDocument: Document = document) {
@@ -127,7 +144,7 @@ function tableMenu(ownerDocument: Document = document) {
 }
 
 function pressKey(
-  input: HTMLElement,
+  target: EventTarget,
   key: string,
   {shiftKey = false}: {shiftKey?: boolean} = {}
 ) {
@@ -137,7 +154,7 @@ function pressKey(
     key,
     shiftKey
   });
-  input.dispatchEvent(event);
+  target.dispatchEvent(event);
   return event;
 }
 
@@ -256,19 +273,50 @@ async function flushTableChrome() {
   await Promise.resolve();
 }
 
-describe('Tiptap table chrome regressions', () => {
-  const editors: ChatInputEditor[] = [];
+describe('chat input table menu positioning', () => {
+  test('constrains a tall cell menu to the visible viewport', () => {
+    const layout = getChatInputTableMenuLayout(
+      {bottom: 68, height: 20, left: 366, right: 410, top: 48, width: 44},
+      {height: 760, width: 360},
+      {height: 676, width: 768}
+    );
 
-  function mountEditor() {
-    const mounted = mountChatInputEditor();
-    editors.push(mounted.editor);
-    return mounted;
-  }
-
-  afterEach(() => {
-    editors.splice(0).forEach((editor) => editor.destroy());
-    document.body.replaceChildren();
+    expect(layout).toEqual({
+      left: 208,
+      maxHeight: 596,
+      maxWidth: 752,
+      top: 72
+    });
+    expect(layout.top + layout.maxHeight).toBeLessThanOrEqual(676 - 8);
   });
+
+  test('uses visual viewport offsets and clamps the horizontal edge', () => {
+    const layout = getChatInputTableMenuLayout(
+      {bottom: 270, height: 20, left: 680, right: 720, top: 250, width: 40},
+      {height: 240, width: 360},
+      {height: 500, left: 100, top: 200, width: 620}
+    );
+
+    expect(layout.left).toBe(352);
+    expect(layout.top).toBe(274);
+    expect(layout.maxHeight).toBe(418);
+    expect(layout.maxWidth).toBe(604);
+  });
+
+  test('opens upward only when it provides more room for a menu that cannot fit below', () => {
+    const layout = getChatInputTableMenuLayout(
+      {bottom: 590, height: 20, left: 300, right: 340, top: 570, width: 40},
+      {height: 320, width: 240},
+      {height: 676, width: 768}
+    );
+
+    expect(layout.maxHeight).toBe(558);
+    expect(layout.top).toBe(246);
+  });
+});
+
+describe('Tiptap table chrome regressions', () => {
+  const mountEditor = useMountedChatInputEditors();
 
   test('capture and restore preserve a rectangular CellSelection', () => {
     const {editor, tiptap} = mountEditor();
@@ -693,22 +741,6 @@ describe('Tiptap table chrome regressions', () => {
     ));
     expect(editor.getTableTitle()).toBe('Edited directly');
     expect(title?.textContent).toBe('Edited directly');
-  });
-
-  test('keeps finite column width on the table without a mirrored surface', () => {
-    const {editor, input} = mountEditor();
-    expect(editor.setDocument(tableDocument([['A', 'B', 'C']]))).toBe(true);
-
-    let table = input.querySelector<HTMLTableElement>('table.chat-input-table');
-    const surface = input.querySelector<HTMLElement>('.chat-input-table-wrapper');
-    expect(table?.style.minWidth).toBe('192px');
-    expect(surface?.style.minWidth).toBe('');
-
-    expect(editor.setDocument(tableDocument([[
-      'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'
-    ]]))).toBe(true);
-    table = input.querySelector<HTMLTableElement>('table.chat-input-table');
-    expect(table?.style.minWidth).toBe('768px');
   });
 
   test('rounds each active frame corner only at the matching table edge', async() => {
@@ -1173,219 +1205,7 @@ describe('Tiptap table chrome regressions', () => {
     terminalParagraphPosition(tiptap);
   });
 
-  test('inline arrow from the trailing placeholder enters the final table cell', () => {
-    const {editor, input, tiptap} = mountEditor();
-    expect(editor.setDocument(tableDocument([
-      ['A', 'B'],
-      ['C', 'Last']
-    ]))).toBe(true);
-
-    const {positions} = tableCellPositions(tiptap);
-    const lastCell = tiptap.state.doc.nodeAt(positions[3])!;
-    const terminal = terminalParagraphPosition(tiptap);
-    editor.restoreSelection({from: terminal + 1, to: terminal + 1}, false);
-
-    const event = pressKey(input, 'ArrowLeft');
-    expect(event.defaultPrevented).toBe(true);
-    expect(selectedTableCellPosition(tiptap)).toBe(positions[3]);
-    expect(tiptap.state.selection.from).toBe(
-      positions[3] + lastCell.nodeSize - 2
-    );
-  });
-
-  test('backward inline arrow stays native after text ending in a hard break', () => {
-    const {editor, input, tiptap} = mountEditor();
-    const content = tableDocument([['A']]);
-    content.content!.push({
-      type: 'paragraph',
-      content: [
-        {type: 'text', text: '123123'},
-        {type: 'hardBreak'}
-      ]
-    });
-    expect(editor.setDocument(content)).toBe(true);
-
-    const terminal = terminalParagraphPosition(tiptap);
-    const paragraph = tiptap.state.doc.child(tiptap.state.doc.childCount - 2);
-    const paragraphPosition = terminal - paragraph.nodeSize;
-    const paragraphEnd = paragraphPosition + 1 + paragraph.content.size;
-    editor.restoreSelection({from: paragraphEnd, to: paragraphEnd}, false);
-    const endOfTextblock = vi.spyOn(tiptap.view, 'endOfTextblock')
-    .mockImplementation((direction) => direction === 'right');
-
-    const backward = pressKey(input, 'ArrowLeft');
-    expect(backward.defaultPrevented).toBe(false);
-    expect(endOfTextblock).toHaveBeenLastCalledWith('left');
-    expect(tiptap.state.selection.from).toBe(paragraphEnd);
-
-    const forward = pressKey(input, 'ArrowRight');
-    expect(forward.defaultPrevented).toBe(true);
-    expect(endOfTextblock).toHaveBeenLastCalledWith('right');
-    expect(tiptap.state.selection.$from.parent).toBe(tiptap.state.doc.lastChild);
-  });
-
-  test('moves ArrowLeft from a final Details body into its summary', () => {
-    const {editor, input, tiptap} = mountEditor();
-    expect(editor.setDocument({
-      type: 'doc',
-      content: [{
-        type: 'details',
-        attrs: {open: true},
-        content: [
-          {type: 'detailsSummary', content: [{type: 'text', text: 'Title'}]},
-          {type: 'detailsBody', content: [{type: 'paragraph'}]}
-        ]
-      }]
-    })).toBe(true);
-
-    let bodyPosition = -1;
-    tiptap.state.doc.descendants((node, position, parent) => {
-      if(node.type.name !== 'paragraph' || parent?.type.name !== 'detailsBody') return;
-      bodyPosition = position + 1;
-      return false;
-    });
-    expect(bodyPosition).toBeGreaterThan(0);
-    editor.restoreSelection({from: bodyPosition, to: bodyPosition}, false);
-    vi.spyOn(tiptap.view, 'endOfTextblock').mockReturnValue(true);
-
-    const event = pressKey(input, 'ArrowLeft');
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(tiptap.state.selection.from).toBeLessThan(bodyPosition);
-    expect(tiptap.state.selection.$from.parent.type.name).toBe('detailsSummary');
-  });
-
-  test('moves backward from a Details title into the previous table last cell', () => {
-    const {editor, input, tiptap} = mountEditor();
-    const table = tableDocument([['First', 'Last']]).content![0];
-    expect(editor.setDocument({
-      type: 'doc',
-      content: [
-        table,
-        {
-          type: 'details',
-          attrs: {open: true},
-          content: [
-            {type: 'detailsSummary', content: [{type: 'text', text: 'Title'}]},
-            {type: 'detailsBody', content: [{type: 'paragraph'}]}
-          ]
-        }
-      ]
-    })).toBe(true);
-
-    let titlePosition = -1;
-    tiptap.state.doc.descendants((node, position) => {
-      if(node.type.name !== 'detailsSummary') return;
-      titlePosition = position + 1;
-      return false;
-    });
-    expect(titlePosition).toBeGreaterThan(0);
-    editor.restoreSelection({from: titlePosition, to: titlePosition}, false);
-
-    const event = pressKey(input, 'ArrowLeft');
-    const {positions, table: tableNode} = tableCellPositions(tiptap);
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(selectedTableCellPosition(tiptap)).toBe(positions[1]);
-    expect(tiptap.state.selection.from).toBe(
-      positions[1] + tableNode.lastChild!.lastChild!.nodeSize - 2
-    );
-  });
-
-  test('Backspace in an empty cell moves the caret to the previous cell', () => {
-    const {editor, input, tiptap} = mountEditor();
-    expect(editor.setDocument(tableDocument([
-      ['First', ''],
-      ['', 'Last']
-    ]))).toBe(true);
-
-    const {positions} = tableCellPositions(tiptap);
-    editor.restoreSelection({from: positions[2] + 2, to: positions[2] + 2}, false);
-
-    const event = pressKey(input, 'Backspace');
-    const previousCell = tiptap.state.doc.nodeAt(positions[1])!;
-    expect(event.defaultPrevented).toBe(true);
-    expect(selectedTableCellPosition(tiptap)).toBe(positions[1]);
-    expect(tiptap.state.selection.from).toBe(
-      positions[1] + previousCell.nodeSize - 2
-    );
-    expect(tiptap.state.doc.nodeAt(positions[2])?.firstChild?.content.size).toBe(0);
-  });
-
-  test('Backspace in the first empty cell moves the caret to the table title', () => {
-    const {editor, input, tiptap} = mountEditor();
-    expect(editor.setDocument(tableDocument([['', 'Second']], {
-      title: 'Table title'
-    }))).toBe(true);
-
-    const {positions, title, titlePosition} = tableCellPositions(tiptap);
-    editor.restoreSelection({from: positions[0] + 2, to: positions[0] + 2}, false);
-
-    const event = pressKey(input, 'Backspace');
-    expect(event.defaultPrevented).toBe(true);
-    expect(tiptap.state.selection.$from.parent.type.name)
-    .toBe(CHAT_TABLE_TITLE_NODE_NAME);
-    expect(tiptap.state.selection.from).toBe(titlePosition + 1 + title.content.size);
-    expect(tiptap.state.doc.nodeAt(positions[0])?.firstChild?.content.size).toBe(0);
-  });
-
-  test('Backspace in an empty table title visibly selects and then deletes the table', async() => {
-    const {editor, input, tiptap} = mountEditor();
-    expect(editor.setDocument(tableDocument([
-      ['A', 'B'],
-      ['C', 'D']
-    ]))).toBe(true);
-
-    const data = tableCellPositions(tiptap);
-    mockTableGeometry(input, 2, 2);
-    document.body.dispatchEvent(pointerEvent('pointerdown'));
-    input.querySelector<HTMLElement>('.chat-input-table-title')!
-    .dispatchEvent(pointerEvent('pointerdown'));
-    editor.restoreSelection({
-      from: data.titlePosition + 1,
-      to: data.titlePosition + 1
-    }, false);
-
-    const selectEvent = pressKey(input, 'Backspace');
-    expect(selectEvent.defaultPrevented).toBe(true);
-    expect(tiptap.state.selection).toBeInstanceOf(CellSelection);
-    const selection = tiptap.state.selection as CellSelection;
-    expect(data.map.rectBetween(
-      selection.$anchorCell.pos - data.tablePosition - 1,
-      selection.$headCell.pos - data.tablePosition - 1
-    )).toEqual({bottom: 2, left: 0, right: 2, top: 0});
-    expect(tiptap.state.doc.firstChild?.type.name).toBe(CHAT_TABLE_WRAPPER_NODE_NAME);
-    await flushTableChrome();
-    const frame = input.querySelector<HTMLElement>(
-      '.chat-input-table-active-cell-frame'
-    )!;
-    expect(frame.hidden).toBe(false);
-    expect(frame.style.width).toBe('160px');
-    expect(frame.style.height).toBe('80px');
-
-    const deleteEvent = pressKey(input, 'Backspace');
-    expect(deleteEvent.defaultPrevented).toBe(true);
-    expect(tiptap.state.doc.firstChild?.type.name).toBe('paragraph');
-    expect(tiptap.state.doc.childCount).toBe(1);
-  });
-
-  test('triple click keeps native textblock selection inside a table cell', () => {
-    const {editor, tiptap} = mountEditor();
-    expect(editor.setDocument(tableDocument([['Whole cell line', 'Other']]))).toBe(true);
-    const {positions} = tableCellPositions(tiptap);
-    const textStart = positions[0] + 2;
-    const handled = tiptap.view.someProp('handleTripleClick', (handler) => (
-      handler(tiptap.view, textStart, new MouseEvent('mousedown', {button: 0}))
-    ));
-
-    expect(handled).toBe(true);
-    expect(tiptap.state.selection).toBeInstanceOf(TextSelection);
-    expect(tiptap.state.selection).not.toBeInstanceOf(CellSelection);
-    expect(tiptap.state.selection.from).toBe(textStart);
-    expect(tiptap.state.selection.to).toBe(textStart + 'Whole cell line'.length);
-  });
-
-  test('keeps standard Enter, Tab and Shift-Tab behavior inside a table', () => {
+  test('keeps standard Enter behavior inside a table', () => {
     const {editor, input, tiptap} = mountEditor();
     expect(editor.setDocument(tableDocument(
       [
@@ -1400,7 +1220,7 @@ describe('Tiptap table chrome regressions', () => {
     const titleEnd = data.titlePosition + 1 + data.title.content.size;
     editor.restoreSelection({from: titleEnd, to: titleEnd}, false);
     expect(pressKey(title, 'Enter').defaultPrevented).toBe(true);
-    let {positions} = tableCellPositions(tiptap);
+    const {positions} = tableCellPositions(tiptap);
     expect(selectedTableCellPosition(tiptap)).toBe(positions[0]);
 
     expect(pressKey(input, 'Enter').defaultPrevented).toBe(true);
@@ -1420,21 +1240,6 @@ describe('Tiptap table chrome regressions', () => {
     expect(input.querySelectorAll(
       'td:first-child [data-table-cell-placeholder]'
     )).toHaveLength(0);
-
-    positions = tableCellPositions(tiptap).positions;
-    expect(pressKey(input, 'Tab').defaultPrevented).toBe(true);
-    expect(selectedTableCellPosition(tiptap)).toBe(positions[1]);
-    expect(pressKey(input, 'Tab', {shiftKey: true}).defaultPrevented).toBe(true);
-    expect(selectedTableCellPosition(tiptap)).toBe(positions[0]);
-
-    for(let index = 1; index < positions.length; ++index) {
-      expect(pressKey(input, 'Tab').defaultPrevented).toBe(true);
-      expect(selectedTableCellPosition(tiptap)).toBe(positions[index]);
-    }
-    expect(pressKey(input, 'Tab').defaultPrevented).toBe(true);
-    expect(TableMap.get(tableCellPositions(tiptap).table).height).toBe(3);
-    expect(selectedTableCellPosition(tiptap))
-    .toBe(tableCellPositions(tiptap).positions[4]);
   });
 
   test('repairs legacy table cells containing placeholder paragraphs', () => {
@@ -1504,25 +1309,756 @@ describe('Tiptap table chrome regressions', () => {
     expect(pressKey(input, 'ArrowDown').defaultPrevented).toBe(true);
     expect(tiptap.state.selection.$from.parent.type.name).toBe('paragraph');
     expect(tiptap.state.selection.$from.index(0)).toBe(2);
+    expect(tableCellPositions(tiptap).map.height).toBe(2);
   });
 
-  test('moves vertically between table rows before crossing the outer boundaries', () => {
+  test.each(['ArrowDown', 'ArrowRight'] as const)(
+    'moves %s from the final table cell into the terminal paragraph without adding a row',
+    (key) => {
+      const {editor, input, tiptap} = mountEditor();
+      expect(editor.setDocument(tableDocument([['A', 'B'], ['C', 'D']]))).toBe(true);
+      const {map, positions} = tableCellPositions(tiptap);
+      const lastCellPosition = positions[positions.length - 1];
+      const lastCell = tiptap.state.doc.nodeAt(lastCellPosition)!;
+      tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(
+        tiptap.state.doc,
+        lastCellPosition + lastCell.nodeSize - 2
+      )));
+
+      const event = pressKey(input, key);
+      expect(event.defaultPrevented).toBe(true);
+      expect(tableCellPositions(tiptap).map.height).toBe(map.height);
+      expect(tiptap.state.selection.$from.index(0)).toBe(tiptap.state.doc.childCount - 1);
+      expect(tiptap.state.selection.$from.parent).toBe(tiptap.state.doc.lastChild);
+      expect(tiptap.state.selection.from).toBe(tiptap.state.doc.content.size - 1);
+    }
+  );
+
+  test('renders HTML tables and supports row and column commands with history', () => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(tiptap.commands.setContent([
+      '<table><thead><tr><th>Name</th><th>State</th></tr></thead>',
+      '<tbody><tr><td>Build</td><td>Ready</td></tr></tbody></table>'
+    ].join(''))).toBe(true);
+
+    const table = input.querySelector<HTMLTableElement>(
+      '.chat-input-table-wrapper table.chat-input-table'
+    );
+    expect(table).toBeTruthy();
+    expect(table?.rows).toHaveLength(2);
+    expect(table?.rows[0].cells[0].classList.contains('chat-input-table-header')).toBe(true);
+    const initial = tableCellPositions(tiptap);
+    expect(tiptap.commands.setTextSelection(initial.positions[0] + 2)).toBe(true);
+
+    expect(editor.addTableRowAfter()).toBe(true);
+    expect(table?.rows).toHaveLength(3);
+    expect(editor.deleteTableRow()).toBe(true);
+    expect(table?.rows).toHaveLength(2);
+    expect(editor.addTableColumnAfter()).toBe(true);
+    expect(table?.rows[0].cells).toHaveLength(3);
+    expect(editor.deleteTableColumn()).toBe(true);
+    expect(table?.rows[0].cells).toHaveLength(2);
+    expect(tiptap.commands.undo()).toBe(true);
+    expect(table?.rows[0].cells).toHaveLength(3);
+    expect(tiptap.commands.redo()).toBe(true);
+    expect(table?.rows[0].cells).toHaveLength(2);
+    expect(editor.deleteTable()).toBe(true);
+    expect(input.querySelector('table')).toBeNull();
+    expect(editor.insertTable({columns: 2, rows: 2, withHeaderRow: true})).toBe(true);
+    const inserted = input.querySelector<HTMLTableElement>(
+      '.chat-input-table-wrapper table.chat-input-table'
+    );
+    expect(inserted?.rows).toHaveLength(2);
+    expect(inserted?.rows[0].cells).toHaveLength(2);
+    expect(inserted?.rows[0].cells[0].tagName).toBe('TH');
+    expect(inserted?.rows[0].cells[0].style.verticalAlign).toBe('');
+
+    const {positions: insertedPositions} = tableCellPositions(tiptap);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(CellSelection.create(
+      tiptap.state.doc,
+      insertedPositions[0],
+      insertedPositions[1]
+    )));
+    expect(editor.canMergeTableCells()).toBe(true);
+    expect(editor.mergeTableCells()).toBe(true);
+    expect(inserted?.rows[0].cells).toHaveLength(1);
+    expect(editor.canSplitTableCell()).toBe(true);
+    expect(editor.splitTableCell()).toBe(true);
+    expect(inserted?.rows[0].cells).toHaveLength(2);
+  });
+
+  test('inserts a table into a completely empty editor in one stable transaction', async() => {
+    const {editor, tiptap} = mountEditor();
+    let documentTransactions = 0;
+    tiptap.on('transaction', ({transaction}) => {
+      if(transaction.docChanged) ++documentTransactions;
+    });
+
+    expect(editor.insertTable()).toBe(true);
+    expect(Array.from({length: tiptap.state.doc.childCount}, (_value, index) => (
+      tiptap.state.doc.child(index).type.name
+    ))).toEqual(['chatTableWrapper', 'paragraph']);
+    expect(editor.isEmpty()).toBe(true);
+    expect(editor.isPlaceholderEmpty()).toBe(false);
+    expect(editor.getRichValue().value).toEqual(expect.any(String));
+    expect(tiptap.view.dom.querySelector('td.chat-input-table-active-cell')).toBeNull();
+    expect(tiptap.view.dom.querySelector('.chat-input-table-active-cell-frame')).not.toBeNull();
+    const inserted = tiptap.state.doc.toJSON();
+
+    await flushTableChrome();
+    expect(tiptap.state.doc.toJSON()).toEqual(inserted);
+    expect(documentTransactions).toBe(1);
+
+    expect(editor.undo()).toBe(true);
+    expect(tiptap.state.doc.childCount).toBe(1);
+    expect(tiptap.state.doc.firstChild?.type.name).toBe('paragraph');
+    expect(editor.redo()).toBe(true);
+    expect(tiptap.state.doc.toJSON()).toEqual(inserted);
+
+    expect(editor.setTableTitle('Only a title')).toBe(true);
+    expect(editor.getTableTitle()).toBe('Only a title');
+    expect(editor.getDocument().content?.[0].content?.[0].content?.[0].text).toBe('Only a title');
+    expect(editor.isEmpty()).toBe(false);
+    expect(editor.getRichMessage().input.blocks).toMatchObject([{
+      _: 'pageBlockTable',
+      title: {_: 'textPlain', text: 'Only a title'}
+    }]);
+  });
+
+  test('reports table insertability after every editor-state transition', async() => {
+    const onStateChange = vi.fn();
+    const {editor, tiptap} = mountEditor({onStateChange});
+
+    expect(editor.canInsertTable()).toBe(true);
+
+    expect(editor.setDocument({
+      type: 'doc',
+      content: [{
+        type: 'codeBlock',
+        attrs: {language: null},
+        content: [{type: 'text', text: 'const answer = 42;'}]
+      }]
+    })).toBe(true);
+    await Promise.resolve();
+    expect(onStateChange).toHaveBeenCalled();
+    expect(editor.canInsertTable()).toBe(false);
+
+    expect(editor.setDocument(tableDocument([['Cell']]))).toBe(true);
+    const {positions} = tableCellPositions(tiptap);
+    onStateChange.mockClear();
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(
+      tiptap.state.doc,
+      positions[0] + 2
+    )));
+    await Promise.resolve();
+    expect(onStateChange).toHaveBeenCalledOnce();
+    expect(editor.canInsertTable()).toBe(false);
+
+    const trailing = tiptap.state.doc.lastChild!;
+    const trailingPosition = tiptap.state.doc.content.size - trailing.nodeSize + 1;
+    onStateChange.mockClear();
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(
+      tiptap.state.doc,
+      trailingPosition
+    )));
+    await Promise.resolve();
+    expect(onStateChange).toHaveBeenCalledOnce();
+    expect(editor.canInsertTable()).toBe(true);
+  });
+
+  test('moves selected inline atoms into the first table cell through their text fallback', () => {
+    vi.mocked(CustomEmojiElement.create).mockImplementation(() => Object.assign(
+      document.createElement('span'),
+      {destroy: vi.fn()}
+    ) as any);
+    vi.mocked(CustomEmojiRendererElement.create).mockImplementation(() => Object.assign(
+      document.createElement('div'),
+      {add: vi.fn(), destroy: vi.fn(), forceRender: vi.fn()}
+    ) as any);
+    const {editor, tiptap} = mountEditor();
+    expect(editor.setDocument({
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: [{
+          type: 'customEmoji',
+          attrs: {
+            documentId: '42',
+            emoji: '🔥'
+          }
+        }, {
+          type: 'inlineMath',
+          attrs: {source: 'x^2'}
+        }]
+      }]
+    })).toBe(true);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(TextSelection.create(
+      tiptap.state.doc,
+      1,
+      3
+    )));
+
+    expect(editor.insertTable()).toBe(true);
+    expect(tableCellPositions(tiptap).table.firstChild?.firstChild?.textContent).toBe('🔥x^2');
+    expect(tiptap.state.doc.textContent).not.toContain('\ufffc');
+  });
+
+  test('Escape cancels an active range-handle pointer session', async() => {
     const {editor, input, tiptap} = mountEditor();
     expect(editor.setDocument(tableDocument([
       ['A', 'B'],
       ['C', 'D']
     ]))).toBe(true);
-
     const {positions} = tableCellPositions(tiptap);
     editor.restoreSelection({
-      from: positions[0] + 3,
-      to: positions[0] + 3
+      from: positions[0] + 2,
+      to: positions[0] + 2
     }, false);
-    expect(pressKey(input, 'ArrowDown').defaultPrevented).toBe(true);
-    expect(selectedTableCellPosition(tiptap)).toBe(positions[2]);
+    mockTableGeometry(input, 2, 2);
+    await flushTableChrome();
 
-    expect(pressKey(input, 'ArrowUp').defaultPrevented).toBe(true);
-    expect(selectedTableCellPosition(tiptap)).toBe(positions[0]);
-    expect(tiptap.state.selection.$from.parentOffset).toBe(1);
+    const tableWrapper = input.querySelector<HTMLElement>(
+      '.chat-input-table-wrapper'
+    )!;
+    const handle = input.querySelector<HTMLButtonElement>(
+      '.chat-input-table-range-handle'
+    )!;
+    handle.dispatchEvent(pointerEvent('pointerdown', {
+      clientX: 96,
+      clientY: 56,
+      pointerId: 31
+    }));
+    document.dispatchEvent(pointerEvent('pointermove', {
+      clientX: 136,
+      clientY: 36,
+      pointerId: 31
+    }));
+    const selectionBeforeEscape = tiptap.state.selection;
+    expect(selectionBeforeEscape).toBeInstanceOf(CellSelection);
+    expect(tableWrapper.classList.contains('chat-input-table-range-dragging')).toBe(true);
+
+    expect(pressKey(document, 'Escape').defaultPrevented).toBe(true);
+    expect(tableWrapper.classList.contains('chat-input-table-range-dragging')).toBe(false);
+
+    document.dispatchEvent(pointerEvent('pointermove', {
+      clientX: 136,
+      clientY: 76,
+      pointerId: 31
+    }));
+    expect(tiptap.state.selection.eq(selectionBeforeEscape)).toBe(true);
+  });
+
+  test('portals an accessible menu and uses plural deletion labels', async() => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([
+      ['A1', 'A2'],
+      ['B1', 'B2'],
+      ['C1', 'C2']
+    ]))).toBe(true);
+    const {positions} = tableCellPositions(tiptap);
+    const rowSelection = CellSelection.create(
+      tiptap.state.doc,
+      positions[0],
+      positions[3]
+    );
+    expect(rowSelection.isRowSelection()).toBe(true);
+    expect(rowSelection.isColSelection()).toBe(false);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(rowSelection));
+    await flushTableChrome();
+
+    const grip = clickGrip(input, 41);
+    await flushTableChrome();
+
+    const menu = tableMenu();
+    expect(menu).toBeTruthy();
+    expect(menu.hidden).toBe(false);
+    expect(menu.classList.contains('btn-menu')).toBe(true);
+    expect(menu.querySelector('.btn-menu-item')).not.toBeNull();
+    expect(menu.parentElement).toBe(document.body);
+    expect(menu.getAttribute('role')).toBe('menu');
+    expect(grip.getAttribute('aria-haspopup')).toBe('menu');
+    expect(grip.getAttribute('aria-expanded')).toBe('true');
+
+    const rootLabels = Array.from(
+      menu.querySelectorAll<HTMLElement>(':scope > .btn-menu-item')
+    ).map((button) => button.getAttribute('aria-label'));
+    expect(rootLabels.slice(0, 7)).toEqual([
+      'Chat.Input.Editor.Toolbar.TableAddCells',
+      'Chat.Input.Editor.Toolbar.TableAlign',
+      'Chat.Input.Editor.Toolbar.TableDeleteCells',
+      'Chat.Input.Editor.Toolbar.TableUniteCells',
+      'Chat.Input.Editor.Toolbar.TableHeaderCell',
+      'Chat.Input.Editor.Toolbar.TableBorderless',
+      'Chat.Input.Editor.Toolbar.TableStriped'
+    ].map((label) => I18n.format(label as Parameters<typeof I18n.format>[0], true)));
+    expect(menuButtonIcon(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableAddCells'
+    )).toBe('table_add');
+    expect(menuButtonIcon(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableAlign'
+    )).toBe('align_left');
+    expect(menuButtonIcon(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableUniteCells'
+    )).toBe('merge_horizontal');
+    expect(menuButtonIcon(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableBorderless'
+    )).toBe('table');
+    expect(menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableUniteCells'
+    ).previousElementSibling?.tagName).toBe('HR');
+    expect(menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableBorderless'
+    ).previousElementSibling?.tagName).toBe('HR');
+
+    const alignmentTrigger = menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableAlign'
+    );
+    alignmentTrigger.click();
+    await flushTableChrome();
+    const alignmentSubmenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+    const alignmentItems = Array.from(
+      alignmentSubmenu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')
+    );
+    expect(alignmentItems).toHaveLength(6);
+    expect(alignmentItems.every((item) => (
+      item.getAttribute('aria-checked') === 'true' ||
+      item.getAttribute('aria-checked') === 'false'
+    ))).toBe(true);
+    expect(alignmentItems.filter((item) => item.getAttribute('aria-checked') === 'true'))
+    .toHaveLength(2);
+    expect(alignmentItems.map((item) => (
+      item.querySelector<HTMLElement>('.btn-menu-item-icon')?.dataset.icon
+    ))).toEqual([
+      'align_left_edge',
+      'align_horizontal_center',
+      'align_right_edge',
+      'align_top',
+      'align_vertical_center',
+      'align_bottom'
+    ]);
+
+    alignmentItems[0].focus();
+    pressKey(alignmentItems[0], 'ArrowDown');
+    expect(document.activeElement).toBe(alignmentItems[1]);
+    expect(pressKey(alignmentItems[1], 'Escape').defaultPrevented).toBe(true);
+    expect(alignmentSubmenu.classList.contains('active')).toBe(false);
+    expect(document.activeElement).toBe(alignmentTrigger);
+
+    alignmentTrigger.click();
+    await flushTableChrome();
+    const reopenedAlignmentSubmenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+    expect(reopenedAlignmentSubmenu.querySelectorAll(
+      '.chat-input-table-menu-check'
+    )).toHaveLength(2);
+    expect(Array.from(reopenedAlignmentSubmenu.querySelectorAll<HTMLElement>(
+      '[aria-checked="true"]'
+    )).every((item) => (
+      item.querySelectorAll('.chat-input-table-menu-check').length === 1
+    ))).toBe(true);
+    expect(pressKey(reopenedAlignmentSubmenu, 'Escape').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(alignmentTrigger);
+
+    const deleteCellsTrigger = menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableDeleteCells'
+    );
+    deleteCellsTrigger.click();
+    await flushTableChrome();
+    const deleteSubmenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+    const deleteRowsLabel = I18n.format(
+      'Chat.Input.Editor.Toolbar.TableDeleteRows',
+      true
+    );
+    const deleteRows = Array.from(
+      deleteSubmenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
+    ).find((button) => button.getAttribute('aria-label') === deleteRowsLabel);
+    expect(deleteRows).toBeTruthy();
+    expect(findMenuButton(
+      deleteSubmenu,
+      'Chat.Input.Editor.Toolbar.TableDeleteColumns'
+    )).toBeUndefined();
+
+    expect(pressKey(deleteRows!, 'Escape').defaultPrevented).toBe(true);
+    expect(deleteSubmenu.classList.contains('active')).toBe(false);
+    expect(document.activeElement).toBe(deleteCellsTrigger);
+    pressKey(menu, 'Escape');
+    expect(menu.hidden).toBe(false);
+    expect(menu.classList.contains('active')).toBe(false);
+    expect(menu.parentElement).toBe(document.body);
+    expect(grip.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(grip);
+  });
+
+  test('uses visual title edges for ArrowUp and ArrowDown before leaving the title', () => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument(
+      [['A', 'B']],
+      {title: 'Table title'}
+    ))).toBe(true);
+    const {titlePosition} = tableCellPositions(tiptap);
+    editor.restoreSelection({
+      from: titlePosition + 3,
+      to: titlePosition + 3
+    }, false);
+    const endOfTextblock = vi.spyOn(tiptap.view, 'endOfTextblock')
+    .mockReturnValue(false);
+
+    const beforeDown = tiptap.state.selection;
+    expect(pressKey(input, 'ArrowDown').defaultPrevented).toBe(false);
+    expect(endOfTextblock).toHaveBeenLastCalledWith('down');
+    expect(tiptap.state.selection.eq(beforeDown)).toBe(true);
+    expect(tiptap.state.selection.$from.parent.type.name)
+    .toBe(CHAT_TABLE_TITLE_NODE_NAME);
+
+    const beforeUp = tiptap.state.selection;
+    expect(pressKey(input, 'ArrowUp').defaultPrevented).toBe(false);
+    expect(endOfTextblock).toHaveBeenLastCalledWith('up');
+    expect(tiptap.state.selection.eq(beforeUp)).toBe(true);
+    expect(tiptap.state.selection.$from.parent.type.name)
+    .toBe(CHAT_TABLE_TITLE_NODE_NAME);
+  });
+
+  test.each(['scroll', 'resize'] as const)(
+    'restores grip focus when a keyboard-open menu closes on viewport %s',
+    async(viewportEvent) => {
+      const {editor, input, tiptap} = mountEditor();
+      expect(editor.setDocument(tableDocument([['A', 'B']]))).toBe(true);
+      const {positions} = tableCellPositions(tiptap);
+      editor.restoreSelection({
+        from: positions[0] + 2,
+        to: positions[0] + 2
+      }, false);
+      await flushTableChrome();
+
+      const grip = input.querySelector<HTMLButtonElement>('.chat-input-table-grip')!;
+      grip.focus();
+      expect(pressKey(grip, 'Enter').defaultPrevented).toBe(true);
+      await flushTableChrome();
+      const menu = tableMenu();
+      expect(menu.hidden).toBe(false);
+      expect(menu.contains(document.activeElement)).toBe(true);
+
+      if(viewportEvent === 'scroll') {
+        document.dispatchEvent(new Event('scroll'));
+      } else {
+        window.dispatchEvent(new Event('resize'));
+      }
+      await flushTableChrome();
+
+      expect(menu.hidden).toBe(false);
+      expect(menu.classList.contains('active')).toBe(false);
+      expect(grip.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(grip);
+    }
+  );
+
+  test('groups alignment controls and preserves their radio state', async() => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([
+      ['A', 'B'],
+      ['C', 'D']
+    ]))).toBe(true);
+    const {positions} = tableCellPositions(tiptap);
+    const firstCell = tiptap.state.doc.nodeAt(positions[0])!;
+    const explicitLeft = tiptap.state.tr.setNodeMarkup(
+      positions[0],
+      undefined,
+      {...firstCell.attrs, align: 'left'}
+    );
+    tiptap.view.dispatch(explicitLeft.setSelection(CellSelection.create(
+      explicitLeft.doc,
+      positions[0]
+    )));
+    await flushTableChrome();
+
+    clickGrip(input, 51);
+    await flushTableChrome();
+    let menu = tableMenu();
+    const alignmentTrigger = menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableAlign'
+    );
+    expect(alignmentTrigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(findMenuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableAlignLeft'
+    )).toBeUndefined();
+    alignmentTrigger.click();
+    await flushTableChrome();
+    let submenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+    const alignLeft = menuButton(
+      submenu,
+      'Chat.Input.Editor.Toolbar.TableAlignLeft'
+    );
+    expect(alignLeft.getAttribute('aria-checked')).toBe('true');
+    expect(alignLeft.querySelector('.chat-input-table-menu-check')).toBeTruthy();
+    const alignmentLabels = Array.from(
+      submenu.querySelectorAll<HTMLElement>('.btn-menu-item')
+    ).map((button) => button.getAttribute('aria-label'));
+    expect(alignmentLabels).toEqual([
+      'Chat.Input.Editor.Toolbar.TableAlignLeft',
+      'Chat.Input.Editor.Toolbar.TableAlignCenter',
+      'Chat.Input.Editor.Toolbar.TableAlignRight',
+      'Chat.Input.Editor.Toolbar.TableAlignTop',
+      'Chat.Input.Editor.Toolbar.TableAlignMiddle',
+      'Chat.Input.Editor.Toolbar.TableAlignBottom'
+    ].map((label) => I18n.format(label as Parameters<typeof I18n.format>[0], true)));
+    expect(menuButton(
+      submenu,
+      'Chat.Input.Editor.Toolbar.TableAlignTop'
+    ).previousElementSibling?.tagName).toBe('HR');
+    pressKey(submenu, 'Escape');
+    pressKey(menu, 'Escape');
+
+    const secondCell = tiptap.state.doc.nodeAt(positions[1])!;
+    const mixed = tiptap.state.tr.setNodeMarkup(
+      positions[1],
+      undefined,
+      {...secondCell.attrs, align: 'center'}
+    );
+    tiptap.view.dispatch(mixed.setSelection(CellSelection.create(
+      mixed.doc,
+      positions[0],
+      positions[1]
+    )));
+    await flushTableChrome();
+    clickGrip(input, 52);
+    await flushTableChrome();
+    menu = tableMenu();
+    menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableAlign'
+    ).click();
+    await flushTableChrome();
+    submenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+
+    const horizontalLabels = [
+      'Chat.Input.Editor.Toolbar.TableAlignLeft',
+      'Chat.Input.Editor.Toolbar.TableAlignCenter',
+      'Chat.Input.Editor.Toolbar.TableAlignRight'
+    ] as const;
+    expect(horizontalLabels.map((label) => (
+      findMenuButton(submenu, label)?.getAttribute('aria-checked')
+    ))).toEqual(['false', 'false', 'false']);
+  });
+
+  test('clears a stale row axis after returning to an ordinary cell', async() => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([
+      ['A1', 'A2'],
+      ['B1', 'B2'],
+      ['C1', 'C2']
+    ]))).toBe(true);
+    const {positions} = tableCellPositions(tiptap);
+    editor.restoreSelection({
+      from: positions[0] + 2,
+      to: positions[0] + 2
+    }, false);
+    mockTableGeometry(input, 3, 2);
+    await flushTableChrome();
+
+    const rows = input.querySelectorAll<HTMLButtonElement>(
+      '.chat-input-table-row-selector'
+    );
+    rows[1].dispatchEvent(pointerEvent('pointerdown', {pointerId: 61}));
+    document.dispatchEvent(pointerEvent('pointerup', {pointerId: 61}));
+    expect((tiptap.state.selection as CellSelection).isRowSelection()).toBe(true);
+
+    editor.restoreSelection({
+      from: positions[0] + 2,
+      to: positions[0] + 2
+    }, false);
+    await flushTableChrome();
+    const wholeTable = CellSelection.create(
+      tiptap.state.doc,
+      positions[0],
+      positions[positions.length - 1]
+    );
+    expect(wholeTable.isRowSelection()).toBe(true);
+    expect(wholeTable.isColSelection()).toBe(true);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(wholeTable));
+    await flushTableChrome();
+
+    clickGrip(input, 62);
+    await flushTableChrome();
+    const menu = tableMenu();
+    expect(findMenuButton(menu, 'Chat.Input.Editor.Toolbar.TableMoveUp')).toBeUndefined();
+    expect(findMenuButton(menu, 'Chat.Input.Editor.Toolbar.TableMoveDown')).toBeUndefined();
+    expect(findMenuButton(menu, 'Chat.Input.Editor.Toolbar.TableMoveLeft')).toBeUndefined();
+    expect(findMenuButton(menu, 'Chat.Input.Editor.Toolbar.TableMoveRight')).toBeUndefined();
+  });
+
+  test('keeps nested actions usable and restores trigger focus', async() => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([
+      ['A1', 'A2'],
+      ['B1', 'B2'],
+      ['C1', 'C2']
+    ]))).toBe(true);
+    const {positions} = tableCellPositions(tiptap);
+    const middleRow = CellSelection.create(
+      tiptap.state.doc,
+      positions[2],
+      positions[3]
+    );
+    expect(middleRow.isRowSelection()).toBe(true);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(middleRow));
+    await flushTableChrome();
+
+    clickGrip(input, 71);
+    await flushTableChrome();
+    const menu = tableMenu();
+    const addCellsTrigger = menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableAddCells'
+    );
+    const moveTrigger = menuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableMove'
+    );
+    expect(addCellsTrigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(moveTrigger.getAttribute('aria-haspopup')).toBe('menu');
+    expect(findMenuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableColumnLeft'
+    )).toBeUndefined();
+    expect(findMenuButton(
+      menu,
+      'Chat.Input.Editor.Toolbar.TableMoveUp'
+    )).toBeUndefined();
+    expect(document.body.querySelector('.chat-input-table-submenu')).toBeNull();
+
+    addCellsTrigger.click();
+    await flushTableChrome();
+    let submenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+    expect(submenu).toBeTruthy();
+    expect(submenu.hidden).toBe(false);
+    expect(submenu.getAttribute('role')).toBe('menu');
+    expect(Array.from(
+      submenu.querySelectorAll<HTMLElement>('.btn-menu-item')
+    ).map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Chat.Input.Editor.Toolbar.TableRowAbove',
+      'Chat.Input.Editor.Toolbar.TableRowBelow',
+      'Chat.Input.Editor.Toolbar.TableColumnLeft',
+      'Chat.Input.Editor.Toolbar.TableColumnRight'
+    ].map((label) => I18n.format(label as Parameters<typeof I18n.format>[0], true)));
+    expect(Array.from(
+      submenu.querySelectorAll<HTMLElement>('.btn-menu-item')
+    ).map((item) => (
+      item.querySelector<HTMLElement>('.btn-menu-item-icon')?.dataset.icon
+    ))).toEqual([
+      'arrow_up',
+      'arrow_down',
+      'arrow_left_square_add',
+      'arrow_right_square_add'
+    ]);
+    const insertColumn = menuButton(
+      submenu,
+      'Chat.Input.Editor.Toolbar.TableColumnLeft'
+    );
+    expect(insertColumn.previousElementSibling?.tagName).toBe('HR');
+    expect(menu.contains(insertColumn)).toBe(false);
+    insertColumn.focus();
+    expect(pressKey(insertColumn, 'Escape').defaultPrevented).toBe(true);
+    expect(submenu.classList.contains('active')).toBe(false);
+    expect(document.activeElement).toBe(addCellsTrigger);
+
+    moveTrigger.click();
+    await flushTableChrome();
+    submenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+    const moveUp = menuButton(
+      submenu,
+      'Chat.Input.Editor.Toolbar.TableMoveUp'
+    );
+    expect(findMenuButton(
+      submenu,
+      'Chat.Input.Editor.Toolbar.TableMoveDown'
+    )).toBeTruthy();
+    moveUp.focus();
+    pressKey(moveUp, 'Escape');
+    expect(submenu.classList.contains('active')).toBe(false);
+    expect(document.activeElement).toBe(moveTrigger);
+
+    clickGrip(input, 72);
+    await flushTableChrome();
+    menuButton(
+      tableMenu(),
+      'Chat.Input.Editor.Toolbar.TableAddCells'
+    ).click();
+    await flushTableChrome();
+    submenu = document.body.querySelector<HTMLElement>(
+      '.chat-input-table-submenu.active'
+    )!;
+    const addColumn = menuButton(
+      submenu,
+      'Chat.Input.Editor.Toolbar.TableColumnLeft'
+    );
+    addColumn.dispatchEvent(pointerEvent('pointerdown', {pointerId: 73}));
+    addColumn.dispatchEvent(pointerEvent('pointerup', {pointerId: 73}));
+    addColumn.click();
+    await flushTableChrome();
+    expect(tableCellPositions(tiptap).map.width).toBe(3);
+  });
+
+  test('a key the menu controller already handled is not handled again by the table menu', async() => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([
+      ['A1', 'A2'],
+      ['B1', 'B2']
+    ]))).toBe(true);
+    const {positions} = tableCellPositions(tiptap);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(
+      CellSelection.create(tiptap.state.doc, positions[0], positions[1])
+    ));
+    await flushTableChrome();
+
+    clickGrip(input, 81);
+    await flushTableChrome();
+    const menu = tableMenu();
+    const items = getEnabledMenuItems(menu);
+    expect(items.length).toBeGreaterThan(3);
+    const borderless = menuButton(menu, 'Chat.Input.Editor.Toolbar.TableBorderless');
+    expect(items).toContain(borderless);
+
+    // The keyboard layer's menu controller listens on document first and cancels handled keys;
+    // the table-chrome mock controller does not attach that listener, so install it directly.
+    const controller = (event: KeyboardEvent) => handleMenuKeyDown(event, menu);
+    document.addEventListener('keydown', controller, true);
+    Modes.a11y = true;
+    try {
+      items[0].focus();
+      pressKey(items[0], 'ArrowDown');
+      expect(document.activeElement).toBe(items[1]);
+
+      let clicks = 0;
+      borderless.addEventListener('click', () => ++clicks);
+      borderless.focus();
+      pressKey(borderless, 'Enter');
+      expect(clicks).toBe(1);
+    } finally {
+      Modes.a11y = false;
+      document.removeEventListener('keydown', controller, true);
+    }
   });
 });

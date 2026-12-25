@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {paintQrCode} from '@helpers/qrCode/paintQrCode';
 
 describe('paintQrCode', () => {

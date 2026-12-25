@@ -35,7 +35,7 @@ export function getMicrophoneControlAccessibility(
 ): MicrophoneControlAccessibility {
   const state = getGroupCallMicrophoneButtonState(participant, muted);
   if(state === GROUP_CALL_MICROPHONE_BUTTON_STATE.HAND) {
-    const handRaised = participant.raise_hand_rating !== undefined;
+    const handRaised = participant?.raise_hand_rating !== undefined;
     return {
       disabled: handRaised,
       label: handRaised ? 'ConferenceCall.Controls.HandRaised' : 'ConferenceCall.Controls.RaiseHand'

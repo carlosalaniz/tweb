@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createComponent, render} from 'solid-js/web';
 import I18n, {LangPackKey} from '@lib/langPack';
 import commonStateStorage from '@lib/commonStateStorage';
@@ -5,7 +6,8 @@ import rootScope from '@lib/rootScope';
 import deferredPromise from '@helpers/cancellablePromise';
 import {PromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import type {HelpCountriesList, LangPackDifference} from '@layer';
+import {stubLangPackManagers} from '@/tests/helpers/langPackManagers';
+import type {LangPackDifference} from '@layer';
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [{header: document.createElement('div'), container: document.createElement('div')}]
@@ -30,23 +32,12 @@ function serverPack(langCode: string, value: string): LangPackDifference {
 const KEY = 'Test.LanguageSwitch' as LangPackKey;
 
 const previousManagers = rootScope.managers;
-let stored: LangPackDifference;
+let stored: LangPackDifference | undefined;
 const packs: {[langCode: string]: Promise<LangPackDifference>} = {};
 
 beforeEach(() => {
-  vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
   stored = undefined;
-  vi.spyOn(commonStateStorage, 'set').mockImplementation(async(obj: any) => {
-    stored = obj.langPack;
-  });
-  rootScope.managers = {
-    appLangPackManager: {
-      getLangPack: (langCode: string) => packs[langCode],
-      getCountriesList: async(): Promise<HelpCountriesList.helpCountriesList> => ({_: 'help.countriesList', countries: [], hash: 0}),
-      getLanguage: async(): Promise<undefined> => undefined,
-      getLanguages: async() => ['en', 'ar'].map((lang_code) => ({_: 'langPackLanguage', lang_code, name: lang_code, native_name: lang_code}))
-    }
-  } as any;
+  stubLangPackManagers((langCode) => packs[langCode], (langPack) => stored = langPack);
 });
 
 afterEach(() => {
@@ -74,7 +65,7 @@ describe('picking a language', () => {
 
     expect(I18n.getLastAppliedLangCode()).toBe('de');
     expect(I18n.format(KEY, true)).toBe('Abbrechen');
-    expect(stored.lang_code).toBe('de');
+    expect(stored!.lang_code).toBe('de');
   });
 
   test('keeps a language picked again after another', async() => {
@@ -85,7 +76,7 @@ describe('picking a language', () => {
     await Promise.all([first, third]);
 
     expect(I18n.format(KEY, true)).toBe('Отмена');
-    expect(stored.lang_code).toBe('ru');
+    expect(stored!.lang_code).toBe('ru');
   });
 
   test('stays in the language shown when the one picked last fails, the one picked before it dropped', async() => {
@@ -105,7 +96,7 @@ describe('picking a language', () => {
 
     expect(I18n.getLastAppliedLangCode()).toBe('en');
     expect(I18n.getLastRequestedLangCode()).toBe('en');
-    expect(stored.lang_code).toBe('en');
+    expect(stored!.lang_code).toBe('en');
   });
 
   test('keeps a language picked in Settings when the list is opened again before its pack comes', async() => {
@@ -126,7 +117,7 @@ describe('picking a language', () => {
         }
       }), container);
       await collector.await();
-      const radio = (langCode: string) => container.querySelector<HTMLInputElement>(`input[value="${langCode}"]`);
+      const radio = (langCode: string) => container.querySelector<HTMLInputElement>(`input[value="${langCode}"]`)!;
       return {radio, close: () => (dispose(), container.remove())};
     };
 
@@ -141,7 +132,7 @@ describe('picking a language', () => {
     ar.resolve(serverPack('ar', 'إلغاء'));
     await vi.waitFor(() => expect(I18n.getLastAppliedLangCode()).toBe('ar'));
     expect(I18n.format(KEY, true)).toBe('إلغاء');
-    expect(stored.lang_code).toBe('ar');
+    expect(stored!.lang_code).toBe('ar');
     again.close();
   }, 60_000); // * the tab's module graph takes long to load
 });

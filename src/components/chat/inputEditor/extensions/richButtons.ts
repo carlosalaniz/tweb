@@ -87,7 +87,7 @@ function renderRichButton(element: HTMLElement, attrs: RichButtonAttributes, inl
     'chat-input-rich-button',
     'rp',
     'rp-overflow',
-    ...getPageButtonClasses(color, inlineContentToRichText(attrs.label)),
+    ...getPageButtonClasses(color || undefined, inlineContentToRichText(attrs.label)),
     inline && instantViewStyles.PageButtonInline,
     icon && icon.buttonClass,
     action === 'disabled' && 'chat-input-rich-button-disabled'
@@ -164,7 +164,8 @@ function createButtonRowView({editor, getPos, node: initialNode}: NodeViewRender
   // without buttons goes away
   const updateRow = (update: (attrs: ButtonRowAttributes) => void) => {
     const position = getPos();
-    const row = typeof(position) === 'number' ? editor.state.doc.nodeAt(position) : undefined;
+    if(typeof(position) !== 'number') return;
+    const row = editor.state.doc.nodeAt(position);
     if(row?.type.name !== BUTTON_ROW_NODE_NAME) return;
     const attrs: ButtonRowAttributes = {align: row.attrs.align, buttons: [...row.attrs.buttons]};
     update(attrs);

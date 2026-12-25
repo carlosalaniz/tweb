@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {AppStickersManager} from '@appManagers/appStickersManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
@@ -195,7 +196,7 @@ describe('AppStickersManager.getGreetingSticker', () => {
 
     const first = await manager.getGreetingSticker();
     const second = await manager.getGreetingSticker();
-    expect(new Set([first.id, second.id])).toEqual(new Set(['1', '2']));
+    expect(new Set([first!.id, second!.id])).toEqual(new Set(['1', '2']));
     expect(invokeApiHashable).toHaveBeenCalledTimes(1);
   });
 });
@@ -206,7 +207,7 @@ describe('AppStickersManager.searchStickersOnServer', () => {
   });
 
   afterEach(() => {
-    setEnvironment(undefined);
+    setEnvironment(undefined as any);
   });
 
   it('asks messages.searchStickers in the interface language and English, a page of 50', async() => {
@@ -352,10 +353,10 @@ describe('createStickersSearch', () => {
     await vi.advanceTimersByTimeAsync(399);
     expect(searchStickersOnServer).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect((await first).map((doc) => doc.id)).toEqual(['3', '4']);
+    expect((await first)!.map((doc) => doc.id)).toEqual(['3', '4']);
     expect(searchStickersOnServer).toHaveBeenLastCalledWith('cat', 0);
 
-    expect((await search.more()).map((doc) => doc.id)).toEqual(['5']);
+    expect((await search.more())!.map((doc) => doc.id)).toEqual(['5']);
     expect(searchStickersOnServer).toHaveBeenLastCalledWith('cat', 3);
 
     expect(search.more()).toBeUndefined();
@@ -383,7 +384,7 @@ describe('createStickersSearch', () => {
     const first = search.more();
     await vi.advanceTimersByTimeAsync(400);
 
-    expect((await first).map((doc) => doc.id)).toEqual(['2']);
+    expect((await first)!.map((doc) => doc.id)).toEqual(['2']);
   });
 
   it('never asks the server for a search left before typing paused', async() => {
@@ -443,7 +444,7 @@ describe('createStickersSearch', () => {
     vi.stubGlobal('IntersectionObserver', NearEndObserver);
 
     const {managers, searchStickersOnServer} = createManagers([], {0: {ids: ['1'], nextOffset: 1}, 1: {ids: ['2']}});
-    const answer = searchStickersOnServer.getMockImplementation();
+    const answer = searchStickersOnServer.getMockImplementation()!;
     let down = true;
     searchStickersOnServer.mockImplementation((query, offset) => offset && down ? Promise.reject(new Error('NETWORK')) : answer(query, offset));
 
@@ -515,7 +516,7 @@ describe('createStickersSearch', () => {
 
     const retried = search.more();
     await vi.advanceTimersByTimeAsync(400);
-    expect((await retried).map((doc) => doc.id)).toEqual(['1']);
+    expect((await retried)!.map((doc) => doc.id)).toEqual(['1']);
     expect(searchStickersOnServer).toHaveBeenCalledTimes(2);
   });
 });

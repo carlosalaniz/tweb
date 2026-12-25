@@ -30,6 +30,7 @@ import I18n, {FormatterArguments, i18n, LangPackKey, _i18n} from '@lib/langPack'
 import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpTag from '@helpers/dom/findUpTag';
 import lottieLoader from '@lib/lottie/lottieLoader';
+import warmFirstInteractions from '@lib/warmFirstInteractions';
 import wrapPhoto from '@components/wrappers/photo';
 import {AppEditFolderTab} from '@components/solidJsTabs/tabs';
 import appSidebarLeft from '@components/sidebarLeft';
@@ -191,14 +192,14 @@ export class AppDialogsManager {
     getHeader: () => {
       const tab = findUpClassName(this.xd?.sortedList?.list, 'sidebar-slider-item') ||
         appSidebarLeft.sidebarEl.querySelector('.item-main');
-      return tab?.querySelector('.sidebar-header');
+      return tab?.querySelector('.sidebar-header')!;
     },
     getFilterId: () => this.filterId,
     getSortedList: () => this.xd?.sortedList,
     getDialogKey: (element) => this.xd?.getDialogKeyFromElement(element),
     isListNarrow: () => this.isChatListNarrow(),
     // the archive is a tab of its own beside the main one, so the drag is listened for over both
-    listContainer: this.chatsContainer?.closest<HTMLElement>('.sidebar-slider')
+    listContainer: this.chatsContainer?.closest<HTMLElement>('.sidebar-slider')!
   });
 
   private log = logger('DIALOGS', LogTypes.Log | LogTypes.Error | LogTypes.Warn | LogTypes.Debug);
@@ -207,39 +208,39 @@ export class AppDialogsManager {
 
   public filterId: number;
   public folders: {[k in 'menu' | 'container' | 'menuScrollContainer' | 'menuGradient']: HTMLElement} = {
-    menu: undefined,
-    menuScrollContainer: undefined,
-    menuGradient: undefined,
-    container: document.getElementById('folders-container')
+    menu: undefined!,
+    menuScrollContainer: undefined!,
+    menuGradient: undefined!,
+    container: document.getElementById('folders-container')!
   };
   private filtersRendered: {
     [filterId: string]: FilterRendered
   } = {};
-  private showFiltersPromise: Promise<void>;
+  private showFiltersPromise: Promise<void> | undefined;
 
   private lastActiveElements: Set<HTMLElement> = new Set();
 
-  private contactsPlaceholder: ChatlistContacts;
+  private contactsPlaceholder: ChatlistContacts | undefined;
 
   private initedListeners = false;
 
-  public onListLengthChange: () => Promise<void>;
+  public onListLengthChange: () => void;
   private allChatsIntlElement: I18n.IntlElement;
 
   private emptyDialogsPlaceholderSubtitle: I18n.IntlElement;
-  private updateContactsLengthPromise: Promise<number>;
+  private updateContactsLengthPromise: Promise<number> | undefined;
 
-  private filtersNavigationItem: NavigationItem;
+  private filtersNavigationItem: NavigationItem | undefined;
 
   private managers: TabManagers;
 
   /** handed to `pickFolder` through the tabs' slider, which calls it at once: the start it is of, and whether it only marks the tab of the list on screen */
-  private startPick: {start: AppDialogsManager['startAttempt'], marking?: boolean};
+  private startPick: {start: AppDialogsManager['startAttempt'], marking?: boolean} | undefined;
   /** the folder whose list the start shows before its tab is there (`onStateLoaded`); the first folder is always within the limit of folders, so nothing is asked for it */
-  private startFolderId: number;
+  private startFolderId: number | undefined;
   private filterIdBeforeStart: number;
   /** holds the chat list unseen until the folders' tabs are over it or, when the first folder is not known yet, until its list is open (`onStateLoaded`, `onTabChange`); `shown` settles as it is lifted, the held skeleton stays up until then (`placeholderUntilShown`) */
-  private listGate: {folderId?: number, shown: CancellablePromise<void>};
+  private listGate: {folderId?: number, shown: CancellablePromise<void>} | undefined;
   private foldersSlider: ReturnType<typeof horizontalMenuObjArgs>;
   public isFirstDialogsLoad: boolean;
 
@@ -251,13 +252,13 @@ export class AppDialogsManager {
    * list (`clear`), which calls off a page on its way. A folder removed while a start waits is gone from the tabs (the
    * store listens before it reads them, `hydrateFilters`) and from the lists: the pick takes the folder at its place then
    */
-  private startAttempt: {middleware: ReturnType<MiddlewareHelper['get']>, managers: AppManagers};
+  private startAttempt: {middleware: ReturnType<MiddlewareHelper['get']>, managers: AppManagers} | undefined;
 
   private forumsTabs: Map<PeerId, ForumTab>;
   private forumsSlider: HTMLElement;
   private forumTabByPeerIdPromises = new Map<PeerId, Promise<void>>();
-  private openForumTab: ForumTab;
-  private forumNavigationItem: NavigationItem;
+  private openForumTab: ForumTab | undefined;
+  private forumNavigationItem: NavigationItem | undefined;
 
   public xd: AutonomousDialogList;
   public xds: {[filterId: number]: AutonomousDialogList} = {};
@@ -267,13 +268,13 @@ export class AppDialogsManager {
   private unreadOnlyBarContainer: HTMLElement;
   private listCover: HTMLElement;
 
-  public cancelChatlistUpdatesFetching: () => void;
-  public fetchChatlistUpdates: () => void;
+  public cancelChatlistUpdatesFetching: (() => void) | undefined;
+  public fetchChatlistUpdates: (() => void) | undefined;
 
   private storiesListContainer: HTMLDivElement;
   private bottomPart: HTMLDivElement;
-  private disposeStories: () => void;
-  public resizeStoriesList: () => void;
+  private disposeStories: (() => void) | undefined;
+  public resizeStoriesList: (() => void) | undefined;
 
   private suggestionContainer: HTMLElement;
   private authorizationContainer: HTMLElement;
@@ -320,7 +321,7 @@ export class AppDialogsManager {
     this.forumsSlider = document.createElement('div');
     this.forumsSlider.classList.add('topics-slider');
 
-    this.chatsContainer.parentElement.parentElement.append(this.forumsSlider);
+    this.chatsContainer.parentElement?.parentElement?.append(this.forumsSlider);
 
     if(IS_TOUCH_SUPPORTED) {
       handleTabSwipe({
@@ -333,7 +334,7 @@ export class AppDialogsManager {
             0,
             folders.folderItems.length - 1
           );
-          folders.onClick()(newIndex);
+          folders.onClick()?.(newIndex);
         },
         verifyTouchTarget: () => {
           return !this.forumTab;
@@ -431,7 +432,7 @@ export class AppDialogsManager {
     conferenceInvitesController.construct(managers);
     appImManager.construct(managers);
     if(IS_LIVE_STREAM_SUPPORTED) rtmpCallsController.construct(managers);
-    new ConnectionStatusComponent().construct(managers, this.chatsContainer, appSidebarLeft.inputSearch);
+    new ConnectionStatusComponent().construct(managers, this.chatsContainer, appSidebarLeft.title);
 
     this.xd = this.xds[this.filterId];
 
@@ -542,7 +543,7 @@ export class AppDialogsManager {
       },
       scrollableX: scrollableContext,
       onChange: ({element, active}) => {
-        const renderer: CustomEmojiRendererElement = element?.querySelector('custom-emoji-renderer-element');
+        const renderer = element?.querySelector<CustomEmojiRendererElement>('custom-emoji-renderer-element');
         renderer?.setTextColor(getFolderTitleTextColor(active));
       }
     });
@@ -567,7 +568,7 @@ export class AppDialogsManager {
     // the folder at that place: its tab, or, before the tabs come, for the start's own pick its first folder, if it is
     // still there (any other pick then is of All: the open folder removed, the folder limit lowered)
     const folderAt = () => folderItems[index]?.filter.id ?? (
-      !index && this.filterId === -1 && this.filtersRendered[this.startFolderId] ? this.startFolderId : FOLDER_ID_ALL
+      !index && this.filterId === -1 && this.startFolderId !== undefined && this.filtersRendered[this.startFolderId] ? this.startFolderId : FOLDER_ID_ALL
     );
     let id = folderAt();
     const wasFilterId = this.filterId;
@@ -615,7 +616,7 @@ export class AppDialogsManager {
           this.filtersNavigationItem = {
             type: 'filters',
             onPop: () => {
-              onClick()(0);
+              onClick()?.(0);
               this.filtersNavigationItem = undefined;
             }
           };
@@ -664,12 +665,12 @@ export class AppDialogsManager {
       untrack(() => folderItems[index]?.id) === this.filterId &&
       !this.folders.menu?.children[index]?.classList.contains('active')
     ) {
-      this.foldersSlider.setFrom(undefined);
+      this.foldersSlider.setFrom(undefined!);
     }
 
     this.startPick = {start, marking};
     try {
-      untrack(onClick)(index, false);
+      untrack(onClick)?.(index, false);
     } finally {
       this.startPick = undefined;
     }
@@ -724,7 +725,7 @@ export class AppDialogsManager {
       const leaving = this.xd.scrollable.container;
       leaving.style.paddingTop = getComputedStyle(leaving).paddingTop;
       const {getFolderIndex, onClick} = useFolders();
-      onClick()(getFolderIndex(filterId));
+      onClick()?.(getFolderIndex(filterId));
     }
 
     const [isBarShown, setBarShown] = this.unreadOnlyBarShown;
@@ -740,7 +741,7 @@ export class AppDialogsManager {
   private canOpenFolder(filterId: number, withinLimit?: boolean) {
     return canOpenFolder({
       withinLimit: withinLimit || this.filterId === -1 || REAL_FOLDERS.has(filterId),
-      isFilterIdAvailable: () => rootScope.managers.filtersStorage.isFilterIdAvailable(filterId),
+      isFilterIdAvailable: () => rootScope.managers.filtersStorage.isFilterIdAvailable(filterId).then((available) => available ?? true),
       onOverLimit: () => showLimitPopup('folders'),
       closeOthers: () => appSidebarLeft.closeEverythingInsideNaturally()
     });
@@ -809,7 +810,11 @@ export class AppDialogsManager {
 
   private rebuildList(xd: AutonomousDialogList, generation: number) {
     const loading = xd.fullReset();
-    return loading && xd.placeholderWhenLate({
+    if(loading == null) {
+      return;
+    }
+
+    return xd.placeholderWhenLate({
       loading,
       isValid: () => generation === this.listRefillGeneration,
       prepare: () => xd.loadedDialogsAtLeastOnce = false
@@ -844,13 +849,14 @@ export class AppDialogsManager {
   }
 
   private _renderStories() {
-    this.chatsContainer.parentElement.parentElement.firstElementChild.after(this.storiesListContainer);
+    this.chatsContainer.parentElement?.before(this.storiesListContainer);
     return StoriesList({
-      foldInto: document.querySelector('.item-main .input-search input'),
+      foldInto: document.querySelector<HTMLElement>('.item-main .input-search input')!,
       setScrolledOn: this.chatsContainer,
       getScrollable: () => this.xd.scrollable.container,
       listenWheelOn: this.bottomPart,
-      offsetX: -1,
+      // * reckoned from where the field starts in its row (list.tsx)
+      offsetX: -57,
       resizeCallback: (callback) => {
         this.resizeStoriesList = callback;
       },
@@ -874,7 +880,7 @@ export class AppDialogsManager {
     return this.openForumTab;
   }
 
-  public set forumTab(forumTab: ForumTab) {
+  public set forumTab(forumTab: ForumTab | undefined) {
     this.openForumTab = forumTab;
     setChatListForumOpen(!!forumTab);
   }
@@ -1051,13 +1057,13 @@ export class AppDialogsManager {
       order.forEach((filterId, idx) => {
         const {indexKey, filter} = r[idx];
         const renderedFilter = this.filtersRendered[filterId];
-        if(!renderedFilter || !filter) {
+        if(!renderedFilter || !filter || !indexKey) {
           return;
         }
 
         this.xds[filterId].setIndexKey(indexKey);
 
-        positionElementByIndex(renderedFilter.container, this.folders.container, filter.localId);
+        positionElementByIndex(renderedFilter.container, this.folders.container, filter.localId ?? 0);
       });
     });
   }
@@ -1091,9 +1097,12 @@ export class AppDialogsManager {
 
   public setDialogActive(listEl: HTMLElement, active: boolean) {
     this.setDialogActiveStatus(listEl, active);
+    const rawPeerId = listEl.dataset.peerId;
     listEl.classList.toggle(
       'is-forum-open',
-      this.forumTab?.peerId === listEl.dataset.peerId.toPeerId() &&
+      !!this.forumTab &&
+        !!rawPeerId &&
+        this.forumTab.peerId === rawPeerId.toPeerId() &&
         !listEl.dataset.threadId &&
         !listEl.dataset.isAllChats);
     if(active) {
@@ -1108,7 +1117,7 @@ export class AppDialogsManager {
     this.stateMiddlewareHelper.clean();
     const middleware = this.stateMiddlewareHelper.get();
     const start: AppDialogsManager['startAttempt'] = this.startAttempt = {middleware, managers};
-    const filtersArr = state.filtersArr;
+    const filtersArr = state.filtersArr ?? [];
     const haveFilters = filtersArr.length > REAL_FOLDERS.size;
 
     this.disposeStories?.();
@@ -1143,12 +1152,12 @@ export class AppDialogsManager {
     // server (`filtersStorage.markServerListKnown`) or when it has folders of its own, kept in the server's order
     const foldersUnknown = !haveFilters && !isFolderListKnown(filtersArr);
     this.listGate && this.liftListGate(this.listGate);
-    const gate: AppDialogsManager['listGate'] = (haveFilters || foldersUnknown) && (this.listGate = {shown: deferredPromise()});
+    const gate: AppDialogsManager['listGate'] = (haveFilters || foldersUnknown) ? (this.listGate = {shown: deferredPromise()}) : undefined;
     if(gate) {
       this.folders.container.classList.add(LIST_HELD_CLASS);
     }
 
-    if(haveFilters) {
+    if(haveFilters && gate) {
       filtersPromise.catch(noop).then(() => this.liftListGate(gate));
     }
 
@@ -1162,7 +1171,7 @@ export class AppDialogsManager {
     // the first folder's list - All's, or that of a folder put before it - is the one shown, at once: its tab is not
     // there to be picked yet, so the list goes on screen by itself, and the tab is marked once it comes
     const firstFolder = haveFilters ? getFolderTabsOrder(filtersArr)[0] : undefined;
-    const startFolderId = this.startFolderId = this.filtersRendered[firstFolder?.id] ? firstFolder.id : FOLDER_ID_ALL;
+    const startFolderId = this.startFolderId = firstFolder && this.filtersRendered[firstFolder.id] ? firstFolder.id : FOLDER_ID_ALL;
     gate && this.xds[startFolderId].placeholderUntilShown(gate.shown, () => this.listGate === gate);
     this.filterIdBeforeStart = this.filterId;
     this.filterId = -1;
@@ -1187,7 +1196,7 @@ export class AppDialogsManager {
     const {selectedFolderId, folderItems, getFolderIndex} = useFolders();
     const openedFolderId = this.filtersRendered[startFolderId] ? startFolderId : FOLDER_ID_ALL;
     this.startFolderId = undefined;
-    if(foldersUnknown) {
+    if(foldersUnknown && gate) {
       gate.folderId = untrack(() => folderItems[0]?.id) ?? FOLDER_ID_ALL;
       if(this.filterId === gate.folderId) {
         this.liftListGate(gate);
@@ -1201,7 +1210,7 @@ export class AppDialogsManager {
       // (`deleteFolder`), and the list went with the folder: All is opened, by its tab (a place with no tab, if All has
       // none, opens it as well: `pickFolder`). Nothing to slide from: the list shown is gone
       const allIndex = untrack(() => getFolderIndex(FOLDER_ID_ALL));
-      this.foldersSlider.setFrom(undefined);
+      this.foldersSlider.setFrom(undefined!);
       this.pickForStart(start, allIndex === -1 ? untrack(() => folderItems.length) : allIndex);
     }
 
@@ -1229,7 +1238,7 @@ export class AppDialogsManager {
     }
   }
 
-  private liftListGate(gate: AppDialogsManager['listGate']) {
+  private liftListGate(gate: NonNullable<AppDialogsManager['listGate']>) {
     if(this.listGate === gate) {
       this.listGate = undefined;
       this.folders.container.classList.remove(LIST_HELD_CLASS);
@@ -1238,7 +1247,7 @@ export class AppDialogsManager {
   }
 
   private liftFolderGate() {
-    if(this.listGate?.folderId !== undefined) {
+    if(this.listGate && this.listGate.folderId !== undefined) {
       this.liftListGate(this.listGate);
     }
   }
@@ -1274,7 +1283,7 @@ export class AppDialogsManager {
           0;
         let fetching = false;
 
-        this.fetchChatlistUpdates = () => {
+        const fetchChatlistUpdates = this.fetchChatlistUpdates = () => {
           updatedTime = Date.now();
 
           if(fetching) {
@@ -1285,21 +1294,19 @@ export class AppDialogsManager {
           const promise = TEST_TOP_NOTIFICATION ?
             Promise.resolve(TEST_TOP_NOTIFICATION()) :
             this.managers.filtersStorage.getChatlistUpdates(filterId);
-          promise.catch(() => undefined as ChatlistsChatlistUpdates)
+          promise.catch(() => undefined)
           .then((chatlistUpdates) => {
             if(this.filterId !== filterId || this.filtersRendered[filterId] !== filterRendered) {
               return;
             }
 
             const length = chatlistUpdates ? chatlistUpdates.missing_peers.length : 0;
-            if(length) {
-              this.createTopNotification(filterRendered);
+            if(chatlistUpdates && length) {
+              const topNotification = this.createTopNotification(filterRendered);
               filterRendered.topNotificationData = {
                 _: 'chatlistUpdates',
                 chatlistUpdates
               };
-
-              const topNotification = filterRendered.topNotification;
 
               const tt = i18n('ChatsNew', [length]);
               tt.classList.add('primary');
@@ -1314,7 +1321,7 @@ export class AppDialogsManager {
           });
         };
 
-        this.cancelChatlistUpdatesFetching = eachTimeout(this.fetchChatlistUpdates, () => {
+        this.cancelChatlistUpdatesFetching = eachTimeout(fetchChatlistUpdates, () => {
           const elapsedTime = Date.now() - updatedTime;
           return updatePeriod - elapsedTime;
         }, false);
@@ -1333,14 +1340,14 @@ export class AppDialogsManager {
   }
 
   private createTopNotification(filterRendered: FilterRendered) {
-    if(filterRendered.topNotification) return;
+    if(filterRendered.topNotification) return filterRendered.topNotification;
 
     const topNotificationContainer = filterRendered.topNotificationContainer = document.createElement('div');
     topNotificationContainer.classList.add('chatlist-top-notification-container');
-    filterRendered.topNotification = renderChatlistTopNotification(topNotificationContainer, {
+    return filterRendered.topNotification = renderChatlistTopNotification(topNotificationContainer, {
       onClick: async() => {
         const data = filterRendered.topNotificationData;
-        if(data._ === 'chatlistUpdates') {
+        if(data?._ === 'chatlistUpdates') {
           showSharedFolderInvitePopup({
             chatlistInvite: {
               ...data.chatlistUpdates,
@@ -1370,27 +1377,28 @@ export class AppDialogsManager {
   }
 
   private toggleTopNotification(filterRendered: FilterRendered, forwards: boolean) {
-    if(!forwards && !filterRendered.topNotification) {
+    const topNotificationContainer = filterRendered.topNotificationContainer;
+    if((!forwards && !filterRendered.topNotification) || !topNotificationContainer) {
       return;
     }
 
     let isMounted = true;
     if(forwards) {
-      isMounted = !!filterRendered.topNotificationContainer.parentElement;
+      isMounted = !!topNotificationContainer.parentElement;
       if(!isMounted) {
-        filterRendered.scrollable.prepend(filterRendered.topNotificationContainer);
+        filterRendered.scrollable.prepend(topNotificationContainer);
       }
     }
 
     SetTransition({
-      element: filterRendered.topNotificationContainer,
+      element: topNotificationContainer,
       className: 'is-visible',
       duration: 250,
       forwards,
       useRafs: isMounted ? 0 : 2,
       onTransitionEnd: forwards ? undefined : () => {
-        filterRendered.topNotification.dispose();
-        filterRendered.topNotificationContainer.remove();
+        filterRendered.topNotification?.dispose();
+        filterRendered.topNotificationContainer?.remove();
         filterRendered.topNotification =
           filterRendered.topNotificationContainer =
           filterRendered.topNotificationData = undefined;
@@ -1406,7 +1414,7 @@ export class AppDialogsManager {
 
     const renderedFilter = this.filtersRendered[id];
     if(renderedFilter) {
-      positionElementByIndex(renderedFilter.container, this.folders.container, filter.localId);
+      positionElementByIndex(renderedFilter.container, this.folders.container, filter.localId ?? 0);
       return;
     }
 
@@ -1424,7 +1432,7 @@ export class AppDialogsManager {
     scrollable.append(top, bottom);
 
     const div = scrollable.container;
-    positionElementByIndex(scrollable.container, this.folders.container, filter.localId);
+    positionElementByIndex(scrollable.container, this.folders.container, filter.localId ?? 0);
 
     this.filtersRendered[id] = {
       id,
@@ -1437,6 +1445,7 @@ export class AppDialogsManager {
 
   private changeFiltersAllChatsKey() {
     const scrollable = this.folders.menuScrollContainer.firstElementChild;
+    if(!scrollable) return;
     const key: LangPackKey = scrollable.scrollWidth > scrollable.clientWidth ? 'FilterAllChatsShort' : 'FilterAllChats';
     this.allChatsIntlElement.compareAndUpdate({key});
   }
@@ -1522,7 +1531,7 @@ export class AppDialogsManager {
         classNameType: type
       });
 
-      placeholderContainer = placeholder.container;
+      const container = placeholderContainer = placeholder.container;
 
       const img = document.createElement('img');
       img.classList.add('empty-placeholder-dialogs-icon');
@@ -1536,11 +1545,11 @@ export class AppDialogsManager {
         renderImageFromUrlPromise(img, 'assets/img/EmptyChats.svg'),
         fastRafPromise()
       ]).then(([usersLength]) => {
-        placeholderContainer.classList.add('visible');
+        container.classList.add('visible');
         part.classList.toggle('has-contacts', !!usersLength);
       });
 
-      placeholderContainer.prepend(img);
+      container.prepend(img);
     } else {
       // no unread chats looks exactly like an empty folder: only what it says and its button differ
       const isUnread = type === 'unread';
@@ -1616,11 +1625,18 @@ export class AppDialogsManager {
     });
   }
 
+  public warmAfterListShown: (() => Promise<void>) | undefined = async() => {
+    this.warmAfterListShown = undefined;
+    if(this.listGate) await this.listGate.shown;
+    await doubleRaf();
+    warmFirstInteractions();
+  };
+
   private removeContactsPlaceholder() {
-    const parts = this.chatList.parentElement.parentElement;
-    parts.classList.remove('with-contacts');
-    this.contactsPlaceholder.element.remove();
-    this.contactsPlaceholder.destroy();
+    const parts = this.chatList.parentElement?.parentElement;
+    parts?.classList.remove('with-contacts');
+    this.contactsPlaceholder?.element.remove();
+    this.contactsPlaceholder?.destroy();
     this.contactsPlaceholder = undefined;
   }
 
@@ -1652,8 +1668,12 @@ export class AppDialogsManager {
     }
 
     const chatList = this.chatList;
-    const parts = chatList.parentElement.parentElement;
-    const bottom = chatList.parentElement.nextElementSibling as HTMLElement;
+    const top = chatList.parentElement;
+    const parts = top?.parentElement;
+    const bottom = top?.nextElementSibling as HTMLElement | null;
+    if(!parts || !bottom) {
+      return;
+    }
     parts.classList.add('with-contacts');
 
     this.contactsPlaceholder = createChatlistContacts({
@@ -1702,6 +1722,7 @@ export class AppDialogsManager {
 
     if(promise) {
       await promise;
+      if(this.forumTab !== newTab) return;
     }
 
     if(newTab && !this.forumNavigationItem) {
@@ -1721,7 +1742,7 @@ export class AppDialogsManager {
 
     const forwards = !!newTab;
     const useRafs = promise ? 2 : undefined;
-    this.xd.toggleAvatarUnreadBadges(forwards, useRafs);
+    this.xd.toggleAvatarUnreadBadges(forwards, useRafs ?? 0);
 
     this.transitionDrawersParent(forwards, useRafs);
   }
@@ -1800,7 +1821,7 @@ export class AppDialogsManager {
     const chat = !peerId.isUser() ?
       apiManagerProxy.getChat(peerId.toChatId()) :
       undefined;
-    const community = isCommunityChat(chat) ? chat : undefined;
+    const community = chat && isCommunityChat(chat) ? chat : undefined;
     const isCommunity = !!community;
     const canOpenCommunity = community?._ === 'communityForbidden' ||
       (
@@ -1832,7 +1853,7 @@ export class AppDialogsManager {
 
     const history = appSidebarLeft.getHistory();
     const lastTab = history[history.length - 1];
-    let forumTab: ForumTab;
+    let forumTab: ForumTab | undefined;
     const asNavigationTab = shouldOpenForumAsNavigationTab({
       hasNavigationHistory: !!lastTab,
       isCommunity,
@@ -1880,7 +1901,7 @@ export class AppDialogsManager {
     const isSameTab = this.forumTab && this.forumTab === forumTab;
     show ??= !isSameTab;
     if(show === isSameTab) {
-      if(show) {
+      if(show && forumTab) {
         appSidebarLeft.closeSearch();
         shake(forumTab.container);
       }
@@ -1889,7 +1910,7 @@ export class AppDialogsManager {
     }
 
     if(show && !forumTab) {
-      forumTab = new ForumTabConstructor(undefined);
+      forumTab = new ForumTabConstructor(undefined!);
       forumTab.init({peerId, managers});
 
       this.forumsTabs.set(peerId, forumTab);
@@ -1905,13 +1926,15 @@ export class AppDialogsManager {
   }
 
   public openDialogInNewTab(element: HTMLElement) {
-    const peerId = element.dataset.peerId.toPeerId();
-    const lastMsgId = +element.dataset.mid || undefined;
-    const threadId = +element.dataset.threadId || undefined;
+    const rawPeerId = element.dataset.peerId;
+    if(!rawPeerId) return;
+    const peerId = rawPeerId.toPeerId();
+    const lastMsgId = Number(element.dataset.mid) || undefined;
+    const threadId = Number(element.dataset.threadId) || undefined;
 
     const params = new URLSearchParams();
     params.set('p', '' + peerId);
-    const communityId = +element.dataset.communityId || undefined;
+    const communityId = Number(element.dataset.communityId) || undefined;
     if(communityId && peerId === communityId.toChatId().toPeerId(true)) {
       params.set('community', '1');
     }
@@ -1931,7 +1954,7 @@ export class AppDialogsManager {
     selection = this.selection
   }: {
     list: HTMLElement,
-    onFound?: (target: HTMLElement) => void | boolean,
+    onFound?: ((target: HTMLElement) => void | boolean) | null,
     withContext?: boolean,
     withArchiveContext?: boolean,
     autonomous?: boolean,
@@ -1940,36 +1963,36 @@ export class AppDialogsManager {
   }) {
     SELECTION_BY_LIST.set(list, selection);
 
-    let lastActiveListElement: HTMLElement;
+    let lastActiveListElement: HTMLElement | undefined;
 
     const setPeerFunc = (openInner ? appImManager.setInnerPeer : appImManager.setPeer).bind(appImManager);
 
-    const findAvatarWithStories = (target: EventTarget) => {
-      return (target as HTMLElement).closest('.avatar.has-stories') as HTMLElement;
+    const findAvatarWithStories = (target: EventTarget | null) => {
+      return (target as HTMLElement | null)?.closest?.<HTMLElement>('.avatar.has-stories');
     };
 
-    const getOpenStoryCallback = (target: EventTarget) => {
+    const getOpenStoryCallback = (target: EventTarget | null) => {
       const avatar = findAvatarWithStories(target);
 
       if(avatar) return () => {
         appImManager.openStoriesFromAvatar(avatar);
       };
 
-      const archiveAvatar = (target as HTMLElement).closest('.archive-dialog-with-stories') as HTMLElement;
-      const archiveDialog = (target as HTMLElement).closest(archiveDialogTagName);
+      const archiveAvatar = (target as HTMLElement | null)?.closest?.<HTMLElement>('.archive-dialog-with-stories');
+      const archiveDialog = (target as HTMLElement | null)?.closest?.(archiveDialogTagName);
 
       if(archiveAvatar && archiveDialog instanceof ArchiveDialog) return () => {
         archiveDialog.controls?.openStory?.();
       };
-    }
+    };
 
     const isOpeningStoriesDisabled = () => appSidebarLeft.isCollapsed() && !appSidebarLeft.hasSomethingOpenInside();
 
     let willOpenStory = false;
 
     const setWillOpenStory = (e: Event) => willOpenStory = !isOpeningStoriesDisabled() && !!getOpenStoryCallback(e.target);
-    const isDialogListAction = (target: EventTarget) => {
-      return !!(target as HTMLElement).closest?.('[data-dialog-list-action]');
+    const isDialogListAction = (target: EventTarget | null) => {
+      return !!(target as HTMLElement | null)?.closest?.('[data-dialog-list-action]');
     };
 
     list.dataset.autonomous = '' + +autonomous;
@@ -1978,7 +2001,7 @@ export class AppDialogsManager {
     // (attachPinnedDialogsReorder), and a drag must not toggle the row it moves: so in that mode, and only there, the press
     // is acted upon when it ends. The click that ends a real drag is swallowed by `Sortable`, which keeps the selection
     // as it was.
-    let pendingPress: () => void;
+    let pendingPress: (() => void) | undefined;
     const onPress = (e: MouseEvent) => {
       this.log('dialogs click list');
       const target = e.target as HTMLElement;
@@ -1990,13 +2013,14 @@ export class AppDialogsManager {
       }
 
       const elem = findDialogListElement(target);
+      const rawPeerId = elem?.dataset.peerId;
 
-      if(!elem) {
+      if(!elem || !rawPeerId) {
         return;
       }
 
-      const peerId = elem.dataset.peerId.toPeerId();
-      const lastMsgId = +elem.dataset.mid || undefined;
+      const peerId = rawPeerId.toPeerId();
+      const lastMsgId = Number(elem.dataset.mid) || undefined;
       const chat = getDialogElementChat(elem);
       const {threadId} = chat;
       const searchQuery = lastMsgId ? elem.dataset.searchQuery : undefined;
@@ -2014,13 +2038,15 @@ export class AppDialogsManager {
 
       const isSponsored = elem.dataset.sponsored === 'true';
       if(isSponsored) {
-        const chip = elem.querySelector('.sponsored-peer-chip');
-        const rect = chip.getBoundingClientRect();
-        if(e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-          if(!IS_TOUCH_SUPPORTED) {
-            simulateClickEvent(chip as HTMLElement);
+        const chip = elem.querySelector<HTMLElement>('.sponsored-peer-chip');
+        if(chip) {
+          const rect = chip.getBoundingClientRect();
+          if(e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            if(!IS_TOUCH_SUPPORTED) {
+              simulateClickEvent(chip);
+            }
+            return;
           }
-          return;
         }
       }
 
@@ -2131,7 +2157,7 @@ export class AppDialogsManager {
 
       // `AppSelection` listens for the press itself (it turns a drag from here into a selection of the rows it crosses), so
       // this only holds the row's own toggle back until the press ends, or the drag would toggle the row it started on
-      const selectable = selection.isSelecting && findDialogListElement(e.target);
+      const selectable = selection.isSelecting && e.target && findDialogListElement(e.target);
       if(selectable && selection.canSelect(selectable)) {
         pendingPress = () => onPress(e);
         return;
@@ -2223,11 +2249,13 @@ export class AppDialogsManager {
       undefined;
   }
 
-  private getLastMessageForDialog(dialog: PossibleDialog, lastMessage?: Message.message | Message.messageService) {
-    let draftMessage: MyDraftMessage;
-    const {peerId, draft} = dialog as Dialog;
+  private getLastMessageForDialog(dialog: PossibleDialog, _lastMessage?: Message.message | Message.messageService | null) {
+    let draftMessage: MyDraftMessage | undefined;
+    const {draft} = dialog as Dialog;
+    const peerId = dialog.peerId!;
     const peer = apiManagerProxy.getPeer(peerId);
     const isMonoforumParent = peer?._ === 'channel' && peer.pFlags?.monoforum;
+    let lastMessage: Message.message | Message.messageService | undefined = _lastMessage || undefined;
 
     if(!lastMessage) {
       if(
@@ -2246,6 +2274,16 @@ export class AppDialogsManager {
         if(trueLastMessage && (trueLastMessage as Message.messageService).action?._ !== 'messageActionChannelJoined') {
           lastMessage = trueLastMessage;
         }
+      }
+
+      const hintMid = (dialog as Dialog).topMessageHint;
+      const hintMessage = hintMid !== undefined && hintMid > dialog.top_message && (
+        apiManagerProxy.getMessageFromStorage(apiManagerProxy.getHistoryMessagesStorage(peerId), hintMid) ||
+        apiManagerProxy.getMessageFromStorage(`${peerId}_hint`, hintMid)
+      );
+      // * newer by id, but a message being sent has a temporary id under the hint's: that one goes by date
+      if(hintMessage && (!lastMessage?.pending || hintMessage.date > lastMessage.date)) {
+        lastMessage = hintMessage;
       }
     }
 
@@ -2289,6 +2327,8 @@ export class AppDialogsManager {
       lastMessage?.peerId,
       lastMessage?.mid,
       lastMessage?.date,
+      // * a hint's preview is the post without its album
+      message?.grouped_id,
       message?.edit_date,
       message?.fromId,
       message?.fwdFromId,
@@ -2313,11 +2353,11 @@ export class AppDialogsManager {
     subtitlePeerId
   }: {
     dialog: PossibleDialog,
-    lastMessage?: Message.message | Message.messageService,
+    lastMessage?: Message.message | Message.messageService | null,
     dialogElement?: DialogElement,
     highlightWord?: string,
     isBatch?: boolean,
-    setUnread?: boolean,
+    setUnread?: boolean | null,
     noForwardIcon?: boolean,
     setMessageId?: boolean,
     subtitlePeerId?: PeerId
@@ -2331,7 +2371,7 @@ export class AppDialogsManager {
     }
 
     const {dom} = dialogElement;
-    const {peerId} = dialog;
+    const peerId = dialog.peerId!;
     const isSaved = isSavedDialog(dialog);
 
     const {deferred: promise, middleware} = setPromiseMiddleware(dom, 'setLastMessagePromise');
@@ -2409,7 +2449,7 @@ export class AppDialogsManager {
       // only by leaving the document, so one that never got there (a render a newer one replaced, a row dropped before it
       // was shown) kept its emoji in the global lazy-load queue for good
       const subtitleMiddlewareHelper = dialogElement.middlewareHelper?.get().create();
-      let mediaContainer: HTMLElement;
+      let mediaContainer: HTMLElement | undefined;
       const mediaParts: (Promise<HTMLElement> | HTMLElement)[] = [];
 
       if(lastMessage && !draftMessage && !isRestricted) {
@@ -2420,17 +2460,17 @@ export class AppDialogsManager {
           const size = choosePhotoSize(media, 20, 20);
 
           if(size._ !== 'photoSizeEmpty') {
-            mediaContainer = document.createElement('div');
-            mediaContainer.classList.add('dialog-subtitle-media');
+            const container = mediaContainer = document.createElement('div');
+            container.classList.add('dialog-subtitle-media');
 
             if((media as MyDocument).type === 'round') {
-              mediaContainer.classList.add('is-round');
+              container.classList.add('is-round');
             }
 
             mediaParts.push(wrapPhoto({
               photo: media,
               message: lastMessage,
-              container: mediaContainer,
+              container,
               withoutPreloader: true,
               size
             }).then(() => {
@@ -2443,17 +2483,17 @@ export class AppDialogsManager {
                   middleware: subtitleMiddlewareHelper?.get() ?? this.stateMiddlewareHelper.get(),
                   animationGroup: 'none'
                 }).then((el) => {
-                  mediaContainer.append(el);
-                  return mediaContainer;
+                  if(el) container.append(el);
+                  return container;
                 });
               }
 
-              return mediaContainer
+              return container;
             }));
 
             if(videoTypes.has((media as MyDocument).type)) {
               const playIcon = Icon('play_filled', 'dialog-subtitle-media-play');
-              mediaContainer.append(playIcon);
+              container.append(playIcon);
             }
           }
         }
@@ -2499,8 +2539,8 @@ export class AppDialogsManager {
     }
 
     // the label is relative to the current day, so it is refreshed even when the subtitle itself was left alone
-    if(lastMessage || draftMessage) {
-      const date = draftMessage ? Math.max(draftMessage.date, lastMessage?.date || 0) : lastMessage.date;
+    const date = draftMessage ? Math.max(draftMessage.date, lastMessage?.date || 0) : lastMessage?.date;
+    if(date !== undefined) {
       replaceContent(dom.lastTimeSpan, formatDateAccordingToTodayNew(new Date(date * 1000)));
     } else dom.lastTimeSpan.textContent = '';
 
@@ -2541,7 +2581,7 @@ export class AppDialogsManager {
     const isAllChats = !!dialogElement?.dom?.listEl?.dataset?.isAllChats;
     const {deferred, middleware} = setPromiseMiddleware(dom, 'setUnreadMessagePromise');
 
-    const {peerId} = dialog;
+    const peerId = dialog.peerId!;
     const promises = Promise.all([
       this.managers.appNotificationsManager.isPeerLocalMuted({peerId: peerId, respectType: true, threadId: isTopic ? dialog.id : undefined}),
       !isSaved ? this.getLastMessageForDialog(dialog) : undefined,
@@ -2558,14 +2598,15 @@ export class AppDialogsManager {
 
           return {count: 0, hasUnmuted: false};
         }
-      }).catch(() => undefined as {count: number, hasUnmuted: boolean}) : undefined
+      }).catch(() => undefined) : undefined
     ]);
 
     let [isMuted, m, isPinned, isDialogUnread, forumUnreadCount] = await middleware(promises);
-    const {count: unreadTopicsCount, hasUnmuted: hasUnmutedTopic} = forumUnreadCount || {};
+    const unreadTopicsCount = forumUnreadCount?.count;
+    const hasUnmutedTopic = forumUnreadCount?.hasUnmuted;
 
     const {draftMessage, lastMessage} = m || {};
-    let setStatusMessage: MyMessage;
+    let setStatusMessage: MyMessage | undefined;
     if(!draftMessage && lastMessage && lastMessage.pFlags.out && lastMessage.peerId !== rootScope.myId) {
       setStatusMessage = lastMessage;
     }
@@ -2623,6 +2664,7 @@ export class AppDialogsManager {
       lastMessage?._ === 'messageService' &&
       lastMessage.action._ === 'messageActionGramTransfer' &&
       !lastMessage.pFlags.out &&
+      lastMessage.mid !== undefined &&
       lastMessage.mid > (dialog as Dialog).read_inbox_max_id;
     const hasOnlyGram = hasGramBadge && unreadCount === 1;
     dialogElement.hasBotMainApp = peerId.isUser() && !!apiManagerProxy.getUser(peerId.toUserId())?.pFlags?.bot_has_main_app;
@@ -2633,11 +2675,12 @@ export class AppDialogsManager {
       !hasReactionsBadge &&
       !hasPollVotesBadge &&
       !hasGramBadge;
-    let unreadBadgeText: string;
+    let unreadBadgeText: string | undefined;
     if(hasUnreadBadge) {
       unreadBadgeText = isMention ? '@' : '' + (unreadCount ? formatNumber(unreadCount, 1) : ' ');
     }
 
+    dialogElement.setSpamMarked(isDialog(dialog) && !!dialog.pFlags.spam);
     dialogElement.setBadgeState({
       muted: isMuted,
       pinned: showsPinned,
@@ -2666,7 +2709,7 @@ export class AppDialogsManager {
   private async getDialog(dialog: AnyDialog | PeerId, {threadOrSavedId, monoforumParentPeerId}: GetDialogOptions = {}) {
     const managers = bindManagersToSession(this.managers);
     if(typeof(dialog) !== 'object') {
-      let originalDialog: AnyDialog | MonoforumDialog;
+      let originalDialog: AnyDialog | MonoforumDialog | undefined;
       if(monoforumParentPeerId) {
         originalDialog = await managers.monoforumDialogsStorage.getDialogByParent(monoforumParentPeerId, dialog);
 
@@ -2736,11 +2779,12 @@ export class AppDialogsManager {
             return;
           }
 
+          const historyLimit = 50;
           const getHistoryOptions: RequestHistoryOptions = {
             peerId: options.monoforumParentPeerId || options.peerId,
             threadId: options.threadId,
             monoforumThreadId: options.monoforumParentPeerId ? options.peerId : undefined,
-            limit: 50
+            limit: historyLimit
           };
 
           const readMaxId = await managers.appMessagesManager.getReadMaxIdIfUnread(
@@ -2749,7 +2793,7 @@ export class AppDialogsManager {
           );
 
           if(readMaxId) {
-            const limit = Math.floor(getHistoryOptions.limit / 2);
+            const limit = Math.floor(historyLimit / 2);
             await managers.appMessagesManager.getHistory({
               ...getHistoryOptions,
               offsetId: readMaxId || undefined,
@@ -2763,7 +2807,7 @@ export class AppDialogsManager {
       };
 
       this.lazyLoadQueue.push(lazyLoadElement);
-      ret.middlewareHelper.onDestroy(() => {
+      ret.middlewareHelper?.onDestroy(() => {
         this.lazyLoadQueue.delete(lazyLoadElement);
       });
     }
@@ -2788,7 +2832,7 @@ export class AppDialogsManager {
 
       if(peerId !== rootScope.myId && isUser) {
         promises.push(this.xd.isUserOnline(managers, peerId.toUserId()).then((online) => {
-          if(online) {
+          if(online && dialogElement.dom.avatarEl) {
             this.xd.setOnlineStatus(dialogElement.dom.avatarEl.node, true);
           }
         }));
@@ -2863,7 +2907,7 @@ export class AppDialogsManager {
   private showPollCancelConfirmation(randomId: string) {
     const managers = bindManagersToSession(this.managers);
     const listenerSetter = new ListenerSetter;
-    let popup: PopupPeerHandle;
+    let popup: PopupPeerHandle | undefined;
 
     const onSent = () => {
       toastNew({

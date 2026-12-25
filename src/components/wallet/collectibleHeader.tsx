@@ -70,7 +70,7 @@ async function loadWalletNftLottie(document: WebDocument, container: HTMLElement
 export function WalletCollectibleMedia(props: {item: WalletNftItem, size?: number, class?: string}) {
   const size = props.size ?? WALLET_COLLECTIBLE_MEDIA_SIZE;
   const lottie = getWalletNftLottie(props.item);
-  let lottieContainer: HTMLElement;
+  let lottieContainer!: HTMLElement;
   const [player, setPlayer] = createSignal<LottiePlayer>();
 
   onMount(() => {
@@ -85,7 +85,7 @@ export function WalletCollectibleMedia(props: {item: WalletNftItem, size?: numbe
   const playable = () => !!player() && liteMode.isAvailable('animations');
   const replay = () => {
     if(playable()) {
-      player().playOrRestart();
+      player()?.playOrRestart();
     }
   };
 
@@ -124,20 +124,22 @@ export function WalletCollectibleCollection(props: {item: WalletNftItem, fallbac
     <Show when={collection.name} fallback={props.fallback && <MediaHeader.Subtitle color="secondary">{props.fallback}</MediaHeader.Subtitle>}>
       <MediaHeader.Subtitle color="secondary" class={styles.collection}>
         <Show when={collection.url} fallback={<span dir="auto">{collection.name}</span>}>
-          <a
-            class={styles.collectionLink}
-            href={collection.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            tabIndex={Modes.a11y ? undefined : -1}
-            onClick={(e) => {
-              e.preventDefault();
-              safeWindowOpen(collection.url);
-            }}
-          >
-            <span class={styles.collectionName} dir="auto">{collection.name}</span>
-            <IconTsx icon="next" class={styles.chevron} aria-hidden="true" />
-          </a>
+          {(url) => (
+            <a
+              class={styles.collectionLink}
+              href={url()}
+              target="_blank"
+              rel="noopener noreferrer"
+              tabIndex={Modes.a11y ? undefined : -1}
+              onClick={(e) => {
+                e.preventDefault();
+                safeWindowOpen(url());
+              }}
+            >
+              <span class={styles.collectionName} dir="auto">{collection.name}</span>
+              <IconTsx icon="next" class={styles.chevron} aria-hidden="true" />
+            </a>
+          )}
         </Show>
       </MediaHeader.Subtitle>
     </Show>

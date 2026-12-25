@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 vi.mock('@lib/accounts/accountController', () => ({default: {}}));
 vi.mock('@components/appNavigationController', () => ({default: {}}));

@@ -87,11 +87,16 @@ export function ChecklistBubble(props: {
       return;
     }
 
+    const mid = props.message.mid;
+    if(mid === undefined) {
+      return;
+    }
+
     const wasCompleted = completionsById()[id];
 
     managers.appMessagesManager.updateTodo({
       peerId: props.chat.peerId,
-      mid: props.message.mid,
+      mid,
       taskId: id,
       action: wasCompleted ? 'uncomplete' : 'complete'
     })
@@ -100,7 +105,7 @@ export function ChecklistBubble(props: {
   return (
     <div class={styles.wrap}>
       <ConfettiContainer ref={confetti} class={styles.confetti} />
-      <div class={styles.title}>
+      <div class={styles.title} dir="auto">
         {wrapEmojiTextWithEntities(checklist.todo.title)}
       </div>
       <I18nTsx
@@ -177,7 +182,7 @@ export function ChecklistBubble(props: {
                   </div>
                 )}
                 <div class={styles.itemTitle}>
-                  <span class={styles.itemTitleText}>{wrapEmojiTextWithEntities(item.title)}</span>
+                  <span class={styles.itemTitleText} dir="auto">{wrapEmojiTextWithEntities(item.title)}</span>
                   <Show when={isGroupChecklist && completionsById()[item.id]} keyed>
                     {(it) => (
                       <PeerTitleTsx

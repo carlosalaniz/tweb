@@ -47,7 +47,7 @@ export default function openBankCardMenu(link: HTMLElement, event: MouseEvent) {
       return;
     }
 
-    loading.element.remove();
+    loading.element?.remove();
     if(!items.length) {
       (loading.separator as HTMLElement).remove();
     }

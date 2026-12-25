@@ -38,7 +38,7 @@ export function mountAuthFlow(authState: MountAuthFlowState, options: AuthFlowOp
   root.style.display = 'contents';
   document.body.appendChild(root);
 
-  let host: AuthFlowHost;
+  let host!: AuthFlowHost;
   const dispose = render(() => <AuthCardsHost {...options} ref={(value) => host = value}/>, root);
 
   let disposed = false;

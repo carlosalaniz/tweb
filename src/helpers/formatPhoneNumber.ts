@@ -71,8 +71,8 @@ export function formatPhoneNumber(originalStr: string, options?: {
   defaultCountryCode?: string
 }): {
   formatted: string,
-  country: HelpCountry,
-  code: HelpCountryCode,
+  country: HelpCountry | undefined,
+  code: HelpCountryCode | undefined,
   leftPattern: string
 } {
   originalStr = originalStr || '';
@@ -106,7 +106,7 @@ export function formatPhoneNumber(originalStr: string, options?: {
 
   const phoneCode = str.slice(0, maxPrefixLength);
 
-  let prefixCountry: PrefixCountry;
+  let prefixCountry: PrefixCountry | undefined;
   for(let i = phoneCode.length - 1; i >= 0; --i) {
     prefixCountry = prefixes.get(phoneCode.slice(0, i + 1));
     if(prefixCountry) {

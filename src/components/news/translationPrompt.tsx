@@ -39,7 +39,7 @@ export default function NewsTranslationPrompt(props: {
   const [appSettings, setAppSettings] = useAppSettings();
   const picked = () => getDoNotTranslateLanguages(appSettings.translations.doNotTranslate);
 
-  let section: HTMLElement, fromHeight: number;
+  let section: HTMLElement | undefined, fromHeight: number | undefined;
   // Freeze the offer while the user picks languages so new detections don't reorder the chips.
   const offer = () => getOfferedLanguages(untrack(picked), untrack(props.feedLanguages));
   const [offered, setOffered] = createSignal(offer());

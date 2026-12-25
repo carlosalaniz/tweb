@@ -101,7 +101,7 @@ export const CopyResultButton = () => {
 const MAX_CACHED_COMPOSED_MESSAGES = 50;
 export const cachedComposedMessages: Map<string, ComposeMessageWithAiOkResultData> = new Map();
 
-const getCachedComposedMessageKey = (args: ComposeMessageWithAiArgs): string => {
+const getCachedComposedMessageKey = (args: ComposeMessageWithAiArgs): string | undefined => {
   if(args.customPrompt) return undefined;
   try {
     return JSON.stringify(args);
@@ -118,7 +118,8 @@ const getCachedComposedMessage = (args: ComposeMessageWithAiArgs): ComposeMessag
 const setCachedComposedMessage = (key: string, data: ComposeMessageWithAiOkResultData) => {
   cachedComposedMessages.set(key, data);
   if(cachedComposedMessages.size > MAX_CACHED_COMPOSED_MESSAGES) {
-    cachedComposedMessages.delete(cachedComposedMessages.keys().next().value);
+    const oldestKey = cachedComposedMessages.keys().next().value;
+    if(oldestKey !== undefined) cachedComposedMessages.delete(oldestKey);
   }
 };
 
@@ -136,7 +137,7 @@ export const Result = (props: {
   isAppearing?: boolean;
   useDiffText?: boolean;
   onPendingChange?: (pending: boolean) => void;
-  composeMessageWithAiArgs?: ComposeMessageWithAiArgs;
+  composeMessageWithAiArgs: ComposeMessageWithAiArgs;
 }) => {
   const {rootScope, toastNew, wrapRichText, showPremiumPopup} = useHotReloadGuard();
   const {
@@ -183,7 +184,7 @@ export const Result = (props: {
   });
   onCleanup(() => props.onPendingChange?.(false));
 
-  let scrollableRef: HTMLDivElement, scrollableContextRef: ScrollableContextValue;
+  let scrollableRef: HTMLDivElement | undefined, scrollableContextRef: ScrollableContextValue | undefined;
   const [skeletonHeight, setSkeletonHeight] = createSignal<number>();
 
   const isPremiumFloodError = createMemo(() => composedMessage.error instanceof ComposeError && composedMessage.error.isPremiumFlood);
@@ -230,7 +231,7 @@ export const Result = (props: {
           </Show>
         </div>
         <Show when={props.onEmojify}>
-          <EmojifyCheckbox checked={props.emojify} onClick={props.onEmojify} />
+          <EmojifyCheckbox checked={!!props.emojify} onClick={() => props.onEmojify?.()} />
         </Show>
       </div>
       <div class={previewStyles.resultContent}>
@@ -264,6 +265,7 @@ export const Result = (props: {
                     )}
                     paddings={0}
                     displayTextDiff={props.useDiffText}
+                    unfoldQuotes
                     style={{'--padding-horizontal': '0px'}}
                   />
                 </Scrollable>
@@ -279,7 +281,7 @@ export const Result = (props: {
                   class={previewStyles.richTextScrollable}
                   withBorders='manual'
                 >
-                  <div class={classNames(previewStyles.richTextScrollableContent, previewStyles.nonInteractive)}>
+                  <div class={classNames(previewStyles.richTextScrollableContent, previewStyles.nonInteractive)} dir='auto'>
                     {wrapRichText(text.text, {entities: processEntities(text.entities), middleware: createMiddleware().get()})}
                   </div>
                 </Scrollable>
@@ -330,7 +332,7 @@ type ToneProps = {
     onEdit?: () => void;
   };
   onClick: JSX.EventHandlerUnion<HTMLButtonElement, MouseEvent>;
-} & ({docId: DocId, icon?: never} | {docId?: never, icon: Icon});
+} & ({docId: DocId | undefined, icon?: never} | {docId?: never, icon: Icon});
 
 const TONE_ICON_SIZE = 30;
 
@@ -338,7 +340,7 @@ export const Tone = (props: ToneProps) => {
   const {rootScope} = useHotReloadGuard();
   const labelId = createUniqueId();
 
-  let button: HTMLButtonElement;
+  let button!: HTMLButtonElement;
 
   createEffect(() => {
     if(!props.withContextMenu) return;
@@ -385,7 +387,7 @@ export const Tone = (props: ToneProps) => {
     >
       <Show
         when={props.docId}
-        fallback={<IconTsx class={styles.toneIcon} icon={props.icon!} />}
+        fallback={props.icon && <IconTsx class={styles.toneIcon} icon={props.icon} />}
         keyed
       >
         {(docId) => (
@@ -405,6 +407,29 @@ export const Tone = (props: ToneProps) => {
     </button>
   );
 };
+
+export type ToneChoiceProps<T extends AiComposeTone | undefined = AiComposeTone> = {
+  tones: AiComposeTone[],
+  chosen: AiComposeTone | undefined,
+  onChoose: (tone: T) => void
+};
+
+/** The tones to choose one of: a title is its author's, in a direction of its own */
+export const ToneButtons = (props: ToneChoiceProps & {
+  contextMenu?: (tone: AiComposeTone) => ToneProps['withContextMenu']
+}) => (
+  <For each={props.tones}>
+    {(tone) => (
+      <Tone
+        docId={tone.emoji_id}
+        name={<span dir='auto'>{tone.title}</span>}
+        selected={tone === props.chosen}
+        onClick={() => props.onChoose(tone)}
+        withContextMenu={props.contextMenu?.(tone)}
+      />
+    )}
+  </For>
+);
 
 type CreateToneProps = {
   onCreate: (tone: AiComposeTone) => void;

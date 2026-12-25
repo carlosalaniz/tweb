@@ -65,18 +65,18 @@ export type WalletAddressRingLayout = {
 
 export class WalletAddressRing {
   private glyphs: {char: string, center: number}[] = [];
-  private perimeter: Perimeter;
+  private perimeter: Perimeter | undefined;
   private scale = 1;
   private tracking = 0;
   private baseline = 0;
-  private font: string;
+  private font = '';
   private offset = 0;
-  private last: number = null;
+  private last: number | null = null;
   private pixelRatio = 1;
 
   constructor(private canvas: HTMLCanvasElement) {}
 
-  public setup(address: string, layout: WalletAddressRingLayout, pixelRatio: number) {
+  public setup(address: string | undefined, layout: WalletAddressRingLayout, pixelRatio: number) {
     this.pixelRatio = pixelRatio;
     const {width, height} = layout;
     this.canvas.width = Math.round(width * pixelRatio);
@@ -91,6 +91,7 @@ export class WalletAddressRing {
     const fontSize = Math.max(8, Math.min(11, width / 31)) * 1.2;
     this.font = `500 ${fontSize}px ${FONT_FAMILY}`;
     const ctx = this.canvas.getContext('2d');
+    if(!ctx) return;
     ctx.font = this.font;
     const metrics = ctx.measureText('A');
     const ascent = metrics.fontBoundingBoxAscent ?? fontSize * 0.93;
@@ -128,6 +129,7 @@ export class WalletAddressRing {
 
   public draw() {
     const ctx = this.canvas.getContext('2d');
+    if(!ctx) return;
     const pr = this.pixelRatio;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);

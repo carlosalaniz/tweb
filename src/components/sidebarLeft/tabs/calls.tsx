@@ -264,7 +264,7 @@ const Calls = () => {
     }).then((result) => {
       const found = result.messages || [];
       const last = found[found.length - 1];
-      if(last) {
+      if(last?.mid !== undefined) {
         // Advanced past every message of the page, call or not, so a service
         // message we do not render cannot stall the cursor.
         offsetId = last.mid;
@@ -373,7 +373,7 @@ const Calls = () => {
       <Show when={IS_CONFERENCE_CALL_SUPPORTED && IS_GROUP_CALL_SUPPORTED}>
         <Section
           caption={appConfig.conference_call_size_limit ? 'ConferenceCall.Create.Description' : undefined}
-          captionArgs={[appConfig.conference_call_size_limit]}
+          captionArgs={appConfig.conference_call_size_limit ? [appConfig.conference_call_size_limit] : undefined}
         >
           <Row clickable={() => tab.slider.createTab(hotReloadGuard.tabs.AppNewCallTab).open()} role="button" tabIndex={0}>
             <Row.Icon icon="phone_filled" />

@@ -39,7 +39,7 @@ export default async function getPeerTitleText(options: GetPeerTitleOptions): Pr
     accountNumber
   } = options;
   let {managers = rootScope.managers, useManagers} = options;
-  const otherAccountManagers = getOtherAccountManagers(accountNumber);
+  const otherAccountManagers = accountNumber ? getOtherAccountManagers(accountNumber) : undefined;
   if(otherAccountManagers) {
     managers = otherAccountManagers;
     useManagers = true;

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {DICTATION_WORD, getRevealLength, MAX_REVEAL_LETTERS, QUICK_WORD, revealFieldText, revealPiece, textRevealStyles} from '@components/chat/textReveal';
 
 describe('revealFieldText: the letter work of a long text is bounded', () => {
@@ -85,6 +86,6 @@ describe('revealPiece: the quick reveal has two frames', () => {
 
     const live = document.createElement('div');
     revealPiece(live, piece(), 0, 2, DICTATION_WORD);
-    expect(live.querySelector(`.${textRevealStyles.window} > .${textRevealStyles.picture}`).children).toHaveLength(4);
+    expect(live.querySelector(`.${textRevealStyles.window} > .${textRevealStyles.picture}`)!.children).toHaveLength(4);
   });
 });

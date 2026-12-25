@@ -43,7 +43,7 @@ describe('the name a document is saved under', () => {
   });
 
   afterEach(() => {
-    setEnvironment(undefined);
+    setEnvironment(undefined as any);
   });
 
   it.each([

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
@@ -9,7 +10,7 @@ import type {InputFile} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
-  onAvatarChange: undefined as (payload: AvatarEditPayload) => void
+  onAvatarChange: undefined as ((payload: AvatarEditPayload) => void) | undefined
 }));
 
 vi.mock('@components/avatarEdit', () => ({
@@ -55,7 +56,7 @@ test('a new channel takes a video avatar whole: its picture, its clip and its co
   const dispose = render(() => <NewChannel />, mocks.tab.content);
 
   const cover = inputFile('cover.jpg'), clip = inputFile('avatar.mp4');
-  mocks.onAvatarChange({
+  mocks.onAvatarChange!({
     file: () => Promise.resolve(cover) as any,
     video: () => Promise.resolve(clip) as any,
     videoStartTs: 1.5

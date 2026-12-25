@@ -17,6 +17,7 @@ export interface RangeSelectorProps {
   offsetAxisValue?: number;
   keepLTR?: boolean;
   value?: number;
+  ariaValueText?: string;
   disabled?: boolean;
   onMouseDown?: (event: GrabEvent) => void;
   onMouseUp?: (event: GrabEvent) => void;
@@ -29,10 +30,10 @@ export default function RangeSelector(props: RangeSelectorProps) {
   const [mousedown, setMousedown] = createSignal(false);
   const [rect, setRect] = createSignal<DOMRect>();
   const [value, setValue] = createSignal(props.value || 0);
-  let containerRef: HTMLDivElement;
-  let filledRef: HTMLDivElement;
-  let seekRef: HTMLInputElement;
-  let removeListeners: () => void;
+  let containerRef!: HTMLDivElement;
+  let filledRef!: HTMLDivElement;
+  let seekRef!: HTMLInputElement;
+  let removeListeners: (() => void) | undefined;
 
   const min = props.min ?? 0;
   const max = props.max ?? 0;
@@ -166,7 +167,7 @@ export default function RangeSelector(props: RangeSelectorProps) {
         withTransition && 'with-transition'
       )}
     >
-      <div ref={filledRef!} class="progress-line__filled" />
+      <div ref={filledRef} class="progress-line__filled" />
       <input
         ref={(el) => {
           seekRef = el;
@@ -178,6 +179,7 @@ export default function RangeSelector(props: RangeSelectorProps) {
         min={min}
         max={max}
         value={value()}
+        aria-valuetext={props.ariaValueText}
         disabled={props.disabled}
         onInput={onInput}
         onKeyDown={vertical ? undefined : onRangeInlineArrowKey}

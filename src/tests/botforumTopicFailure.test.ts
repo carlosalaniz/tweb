@@ -88,7 +88,7 @@ describe('a topic of a bot\'s forum', () => {
     vi.spyOn(manager, 'canEditMessage').mockImplementation(async(message) => !message.pending);
     vi.spyOn(manager as any, 'deleteMessageFromStorage').mockImplementation(() => {});
     const edit = manager.getFirstMessageToEdit({peerId, threadId: 2, up: true});
-    manager.finalizePendingMessageCallbacks(storage, queued.mid, {...queued, mid: 3, pending: false, pFlags: {out: true}});
+    manager.finalizePendingMessageCallbacks(storage, queued.mid!, {...queued, mid: 3, pending: false, pFlags: {out: true}});
     expect((await edit)?.mid).toBe(3);
   });
 
@@ -155,7 +155,7 @@ describe('a topic of a bot\'s forum', () => {
 
   test('a text sent hands the temporary topic it took as its reply on to the check above', async() => {
     const {manager} = makeMessagesManager();
-    const checkSendOptions = vi.mocked(manager.checkSendOptions).getMockImplementation();
+    const checkSendOptions = vi.mocked(manager.checkSendOptions).getMockImplementation()!;
     vi.mocked(manager.checkSendOptions).mockImplementation(async(options) => {
       options.replyToMsgId = 1.0001;
       return checkSendOptions(options);

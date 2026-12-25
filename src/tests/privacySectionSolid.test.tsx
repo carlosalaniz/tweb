@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, Mock, vi} from 'vitest';
 
 vi.mock('@components/popups/premium', () => ({default: {show: vi.fn()}}));
@@ -86,7 +87,7 @@ afterEach(() => {
 });
 
 const chooseRadio = (container: HTMLElement, type: PrivacyType) => {
-  const input = [...container.querySelectorAll('input')].find((input) => +input.value === type);
+  const input = [...container.querySelectorAll('input')].find((input) => +input.value === type)!;
   input.checked = true;
   input.dispatchEvent(new Event('change'));
 };
@@ -149,7 +150,7 @@ describe('PrivacySection saving', () => {
     options: {allowMiniApps?: boolean, allowPremium?: boolean, noExceptions?: boolean} = {}
   ) => {
     const tab = fakeTab();
-    let picked: [PeerId[], Set<string>?];
+    let picked: [PeerId[], Set<string>?] | undefined;
     let picker: Picker;
     const section = new PrivacySection({
       tab: {
@@ -182,7 +183,7 @@ describe('PrivacySection saving', () => {
           titles: [picker.extraCategoriesSectionLangKey, picker.peersSectionLangKey].filter(Boolean)
         };
       },
-      subtitle: (key: 'allow' | 'disallow') => row(key).lastElementChild.textContent,
+      subtitle: (key: 'allow' | 'disallow') => row(key).lastElementChild!.textContent,
       choose: (type: PrivacyType) => chooseRadio(section.radioSection.content, type),
       pick: async(key: 'allow' | 'disallow', peerIds: PeerId[], extras?: string[]) => {
         picked = [peerIds, extras && new Set(extras)];

@@ -27,11 +27,11 @@ export function measureFolderTag(title: TextWithEntities | string) {
   const {text, entities} = wrapTextWithEntities({_: 'textWithEntities', text: raw.text, entities: raw.entities || []});
   const emojis = entities
   .filter((entity) => entity._ === 'messageEntityCustomEmoji' || entity._ === 'messageEntityEmoji')
-  .sort((a, b) => a.offset - b.offset);
+  .sort((a, b) => (a.offset ?? 0) - (b.offset ?? 0));
 
   let plain = '', offset = 0, emojiCount = 0;
   for(const entity of emojis) {
-    if(entity.offset < offset) {
+    if(entity.offset === undefined || entity.length === undefined || entity.offset < offset) {
       continue;
     }
 

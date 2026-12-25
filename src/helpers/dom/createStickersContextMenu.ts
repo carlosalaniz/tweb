@@ -10,7 +10,7 @@ import {copyTextToClipboard} from '@helpers/clipboard';
 import {getEmojiFromElement} from '@components/emoticonsDropdown/tabs/emoji';
 import {getServerTime} from '@stores/serverTime';
 import {toastNew} from '@components/toast';
-import {DocumentAttribute, EmojiStatus, InputStickerSet} from '@layer';
+import {DocumentAttribute, EmojiStatus} from '@layer';
 
 export default function createStickersContextMenu({
   listenTo,
@@ -46,18 +46,23 @@ export default function createStickersContextMenu({
   onClose?: () => any,
   onSend?: () => any
 }) {
-  let target: HTMLElement, doc: MyDocument, chatInput: ChatInput;
+  let target: HTMLElement, doc: MyDocument | undefined, chatInput: ChatInput | undefined;
   let contextMenuAddon: {
     cleanup: () => void,
     onMenuOpen?: (menu: HTMLElement) => void
-  };
+  } | undefined;
   const verifyFavoriteSticker = async(toAdd: boolean) => {
+    const _doc = doc;
+    if(!_doc) {
+      return false;
+    }
+
     const favedStickers = await (isGif ? rootScope.managers.acknowledged.appGifsManager.getGifs() : rootScope.managers.acknowledged.appStickersManager.getFavedStickersStickers());
     if(!favedStickers.cached) {
       return false;
     }
 
-    const found = (await favedStickers.result).some((_doc) => _doc.id === doc.id);
+    const found = (await favedStickers.result).some((item) => item.id === _doc.id);
     return toAdd ? !found : found;
   };
 
@@ -68,6 +73,7 @@ export default function createStickersContextMenu({
   };
 
   const updateEmojiStatusUntil = async(duration: number) => {
+    if(!doc) return;
     updateEmojiStatus({
       _: 'emojiStatus',
       document_id: doc.id,
@@ -76,29 +82,40 @@ export default function createStickersContextMenu({
     });
   };
 
+  const getCustomEmojiStickerSet = () => {
+    const attribute = doc?.attributes.find(
+      (attr): attr is DocumentAttribute.documentAttributeCustomEmoji => attr._ === 'documentAttributeCustomEmoji'
+    );
+    const stickerset = attribute?.stickerset;
+    return stickerset && stickerset._ !== 'inputStickerSetEmpty' ? stickerset : undefined;
+  };
+
   let buttons: ButtonMenuItemOptionsVerifiable[] = isEmojis ? [{
     icon: 'copy',
     text: 'Copy',
     onClick: () => {
       if(doc) {
-        copyTextToClipboard(doc.stickerEmojiRaw, target.outerHTML);
+        copyTextToClipboard(doc.stickerEmojiRaw ?? '', target.outerHTML);
       } else {
-        copyTextToClipboard(getEmojiFromElement(target).emoji);
+        const emoji = getEmojiFromElement(target);
+        if(emoji?.emoji) copyTextToClipboard(emoji.emoji);
       }
     }
   }, {
     icon: 'stickers_face',
     text: 'ViewPackPreview',
     onClick: () => {
-      const attribute = doc.attributes.find((attr) => attr._ === 'documentAttributeCustomEmoji') as DocumentAttribute.documentAttributeCustomEmoji;
-      const inputStickerSet = attribute.stickerset as InputStickerSet.inputStickerSetID;
-      showStickersPopup(inputStickerSet, true, chatInput);
+      const inputStickerSet = getCustomEmojiStickerSet();
+      if(inputStickerSet) {
+        showStickersPopup(inputStickerSet, true, chatInput);
+      }
     },
-    verify: () => !!(canViewPack && doc)
+    verify: () => !!(canViewPack && getCustomEmojiStickerSet())
   }, {
     icon: 'smile',
     text: 'SetAsEmojiStatus',
     onClick: () => {
+      if(!doc) return;
       updateEmojiStatus({
         _: 'emojiStatus',
         document_id: doc.id
@@ -108,32 +125,46 @@ export default function createStickersContextMenu({
   }, {
     icon: 'delete',
     text: 'DeleteFromRecent',
-    onClick: () => rootScope.managers.appEmojiManager.deleteRecentEmoji(getEmojiFromElement(target)),
+    onClick: () => {
+      const emoji = getEmojiFromElement(target);
+      if(emoji) return rootScope.managers.appEmojiManager.deleteRecentEmoji(emoji);
+    },
     verify: () => verifyRecent?.(target) ?? false
   }] : [{
     icon: 'stickers',
     text: 'Context.ViewStickerSet',
-    onClick: () => showStickersPopup(doc.stickerSetInput, false, chatInput),
-    verify: () => !isPack && !isGif
+    onClick: () => {
+      if(doc?.stickerSetInput) {
+        showStickersPopup(doc.stickerSetInput, false, chatInput);
+      }
+    },
+    verify: () => !isPack && !isGif && !!doc?.stickerSetInput
   }, {
     icon: isGif ? 'gifs' : 'favourites',
     text: isGif ? 'SaveToGIFs' : 'AddToFavorites',
-    onClick: () => isGif ? rootScope.managers.appGifsManager.saveGif(doc.id, false) : rootScope.managers.appStickersManager.faveSticker(doc.id, false),
+    onClick: () => {
+      if(!doc) return;
+      return isGif ? rootScope.managers.appGifsManager.saveGif(doc.id, false) : rootScope.managers.appStickersManager.faveSticker(doc.id, false);
+    },
     verify: () => verifyFavoriteSticker(true)
   }, {
     icon: isGif ? 'crossgif' : 'crossstar',
     text: isGif ? 'Message.Context.RemoveGif' : 'DeleteFromFavorites',
-    onClick: () => isGif ? rootScope.managers.appGifsManager.saveGif(doc.id, true) : rootScope.managers.appStickersManager.faveSticker(doc.id, true),
+    onClick: () => {
+      if(!doc) return;
+      return isGif ? rootScope.managers.appGifsManager.saveGif(doc.id, true) : rootScope.managers.appStickersManager.faveSticker(doc.id, true);
+    },
     verify: () => verifyFavoriteSticker(false)
   }, {
     icon: 'delete',
     text: 'DeleteFromRecent',
-    onClick: () => rootScope.managers.appStickersManager.saveRecentSticker(doc.id, true),
+    onClick: () => doc && rootScope.managers.appStickersManager.saveRecentSticker(doc.id, true),
     verify: () => verifyRecent?.(target) ?? false
   }, {
     icon: 'edit',
     text: 'Chat.Send.WithCaption',
     onClick: () => {
+      if(!chatInput || !doc) return;
       onSend?.();
       showNewMediaPopup(chatInput.chat, [], 'media', false, doc);
     },
@@ -142,6 +173,7 @@ export default function createStickersContextMenu({
     icon: 'mute',
     text: 'Chat.Send.WithoutSound',
     onClick: () => {
+      if(!chatInput || !doc) return;
       onSend?.();
       return chatInput.emoticonsDropdown.sendDocId({
         document: doc.id,
@@ -155,17 +187,19 @@ export default function createStickersContextMenu({
     icon: 'schedule',
     text: 'Chat.Send.ScheduledMessage',
     onClick: () => {
-      if(!chatInput.handOffForQuickSend()) return;
+      const _chatInput = chatInput;
+      const _doc = doc;
+      if(!_chatInput || !_doc || !_chatInput.handOffForQuickSend()) return;
       // Capture the turn after hand-off advances it so the scheduled send leaves any newer dictation alone.
-      const dictationTurn = chatInput.getDictationTurn();
-      chatInput.scheduleSending(
-        () => chatInput.sendMessageWithDocument({document: doc, target, dictationTurn}),
+      const dictationTurn = _chatInput.getDictationTurn();
+      _chatInput.scheduleSending(
+        () => _chatInput.sendMessageWithDocument({document: _doc, target, dictationTurn}),
         undefined,
         undefined,
         dictationTurn
       );
     },
-    verify: () => chatInput && !!chatInput.chat.peerId && !chatInput.chat.starsAmount
+    verify: () => !!(chatInput && chatInput.chat.peerId && !chatInput.chat.starsAmount)
   }];
 
   if(canHaveEmojiTimer) buttons = [{
@@ -210,7 +244,8 @@ export default function createStickersContextMenu({
     },
     onOpen: async() => {
       chatInput = getChatInput?.();
-      doc = await rootScope.managers.appDocsManager.getDoc(target.dataset.docId);
+      const docId = target.dataset.docId;
+      doc = docId ? await rootScope.managers.appDocsManager.getDoc(docId) : undefined;
       return onOpen?.();
     },
     onClose: () => {

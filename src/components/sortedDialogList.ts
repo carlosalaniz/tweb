@@ -151,6 +151,7 @@ export default class SortedDialogList {
     this.list.classList.add('chatlist', 'virtual-chatlist');
 
     if(options.folderTagsFilterId !== undefined) {
+      const folderTagsFilterId = options.folderTagsFilterId;
       createRoot((dispose) => {
         this.disposeFolderTags = dispose;
         const listSize = useElementSize(() => this.list);
@@ -165,7 +166,7 @@ export default class SortedDialogList {
         });
 
         this.folderTags = {
-          filterId: options.folderTagsFilterId,
+          filterId: folderTagsFilterId,
           width: rowWidth
         };
       });
@@ -173,7 +174,7 @@ export default class SortedDialogList {
   }
 
 
-  public async getIndexForKey(key: any, dialog?: PossibleDialog) {
+  public async getIndexForKey(key: any, dialog?: PossibleDialog): Promise<number> {
     const managers = bindManagersToSession(this.managers);
     if(key instanceof CustomPinnedDialog) return 0;
     if(key instanceof CustomSortedDialog) {
@@ -186,19 +187,19 @@ export default class SortedDialogList {
     if(key === this.virtualFilterId && key !== rootScope.myId) return 0;
 
     if(dialog) {
-      return getDialogIndex(dialog, this.indexKey);
+      return getDialogIndex(dialog, this.indexKey) ?? 0;
     }
 
     if(this.monoforumParentPeerId) {
       const dialog = await managers.monoforumDialogsStorage.getDialogByParent(this.monoforumParentPeerId, key);
-      return getDialogIndex(dialog);
+      return (dialog ? getDialogIndex(dialog) : undefined) ?? 0;
     }
 
-    return managers.dialogsStorage.getDialogIndex(
+    return (await managers.dialogsStorage.getDialogIndex(
       this.virtualFilterId ?? key,
       this.indexKey,
       this.virtualFilterId ? key : undefined
-    )
+    )) ?? 0;
   }
 
   public async createItemForKey(key: any, dialog?: PossibleDialog) {
@@ -228,7 +229,7 @@ export default class SortedDialogList {
       monoforumParentPeerId: key !== this.monoforumParentPeerId ? this.monoforumParentPeerId : undefined,
       asAllChats: this.getAsAllChats(key),
       meAsSaved: !this.monoforumParentPeerId,
-      wrapOptions: undefined,
+      wrapOptions: {},
       folderTags: this.folderTags
     };
 
@@ -379,7 +380,7 @@ export default class SortedDialogList {
 
     const filteredEntries = Array.from(map.entries())
     .map(([key, value]) => value?.type === 'dialog' ? [key, value.value] as [any, DialogElement] : null)
-    .filter(Boolean);
+    .filter((entry): entry is [any, DialogElement] => entry !== null);
 
     return new Map(filteredEntries);
   }

@@ -24,7 +24,7 @@ function harness(limit: number, results: ReactionCount[]) {
   const kept: ReturnType<typeof shown>[] = [];
   const keep = () => kept.push(shown());
   const modify = stubModifyMessage(messages);
-  const modifyInPlace = modify.getMockImplementation();
+  const modifyInPlace = modify.getMockImplementation()!;
   modify.mockImplementation((target: any, callback: any, storage: any, local?: boolean) => {
     const modified = modifyInPlace(target, callback, storage, local);
     if(!local) keep();
@@ -103,7 +103,7 @@ describe('the user\'s reaction on its way', () => {
     const h = harness(1, []);
     await h.tap(like);
     await h.tap(like);
-    expect(chosenOf(h.message.reactions)).toEqual([]);
+    expect(chosenOf(h.message.reactions!)).toEqual([]);
 
     h.answer(0, [chosenCount(like, 1, 0)]);
     await h.settled();
@@ -111,7 +111,7 @@ describe('the user\'s reaction on its way', () => {
 
     h.answer(1, []);
     await h.settled();
-    expect(chosenOf(h.message.reactions)).toEqual([]);
+    expect(chosenOf(h.message.reactions!)).toEqual([]);
   });
 
   test('chosen last, keeps its place when the answer to an earlier tap comes after its own', async() => {
@@ -121,7 +121,7 @@ describe('the user\'s reaction on its way', () => {
 
     h.answer(1, [chosenCount(heart, 1, 0)]);
     await h.settled();
-    expect(chosenOf(h.message.reactions)).toEqual([['❤', 1]]);
+    expect(chosenOf(h.message.reactions!)).toEqual([['❤', 1]]);
     h.answer(0, [chosenCount(like, 1, 0)]);
     await h.settled();
 
@@ -172,7 +172,7 @@ describe('the user\'s reaction on its way', () => {
 
   test('read, leaves the stars on their way as shown, and the server\'s word read too', async() => {
     const h = harness(1, [count(fire, 1)]);
-    h.message.reactions.recent_reactions = [{
+    h.message.reactions!.recent_reactions = [{
       _: 'messagePeerReaction',
       reaction: fire,
       peer_id: {_: 'peerUser', user_id: 2},
@@ -186,10 +186,10 @@ describe('the user\'s reaction on its way', () => {
     h.take({...h.update(reactions), local});
 
     expect(h.shown()).toEqual([['reactionPaid', 5, true], ['🔥', 1, false], ['👍', 1, true]]);
-    expect(h.message.reactions.recent_reactions.some((reaction) => reaction.pFlags.unread)).toBe(false);
+    expect(h.message.reactions!.recent_reactions!.some((reaction) => reaction.pFlags.unread)).toBe(false);
     h.refuse(0);
     await h.settled();
-    expect(h.message.reactions.recent_reactions.some((reaction) => reaction.pFlags.unread)).toBe(false);
+    expect(h.message.reactions!.recent_reactions!.some((reaction) => reaction.pFlags.unread)).toBe(false);
   });
 
   test('answered first, is not kept with stars on their way when an earlier one settles', async() => {

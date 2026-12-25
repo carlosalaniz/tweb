@@ -27,37 +27,38 @@ export class GroupForumTab extends ForumTab {
 
     this.container.classList.add('topic-dialogs-override');
 
-    this.xd = new AutonomousForumTopicList({peerId: this.peerId, appDialogsManager: hotReloadGuard.appDialogsManager});
-    this.xd.scrollable = this.scrollable;
-    this.xd.sortedList = new SortedDialogList({
+    const autonomousList = new AutonomousForumTopicList({peerId: this.peerId, appDialogsManager: hotReloadGuard.appDialogsManager});
+    autonomousList.scrollable = this.scrollable;
+    autonomousList.sortedList = new SortedDialogList({
       itemSize: 64,
       noAvatar: true,
       appDialogsManager: hotReloadGuard.appDialogsManager,
       scrollable: this.scrollable,
       managers: this.managers,
       log: this.log,
-      requestItemForIdx: this.xd.requestItemForIdx,
-      onListShrinked: this.xd.onListShrinked,
+      requestItemForIdx: autonomousList.requestItemForIdx,
+      onListShrinked: autonomousList.onListShrinked,
       indexKey: 'index_0',
       virtualFilterId: this.peerId
     });
 
-    const list = this.xd.sortedList.list;
+    const list = autonomousList.sortedList.list;
+    this.xd = autonomousList;
 
     this.selection = new ForumTopicsSelection({
       managers: this.managers,
       getHeader: () => this.header,
       getFilterId: () => this.peerId,
-      getSortedList: () => this.xd.sortedList,
-      getDialogKey: (element) => this.xd.getDialogKeyFromElement(element),
+      getSortedList: () => autonomousList.sortedList,
+      getDialogKey: (element) => autonomousList.getDialogKeyFromElement(element),
       listContainer: this.scrollable.container
     });
 
     hotReloadGuard.appDialogsManager.setListClickListener({list, onFound: null, withContext: true, selection: this.selection});
     this.scrollable.append(list);
-    this.xd.bindScrollable();
+    autonomousList.bindScrollable();
 
-    this.xd.attachPinnedReorder();
+    autonomousList.attachPinnedReorder();
 
     const getMembershipAction = () => {
       return getGroupForumMembershipAction(
@@ -147,7 +148,7 @@ export class GroupForumTab extends ForumTab {
         return;
       }
 
-      this.xd.fullReset();
+      autonomousList.fullReset();
     });
 
     this.listenerSetter.add(rootScope)('chat_update', (chatId) => {

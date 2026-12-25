@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import themeController from '@helpers/themeController';
 import rootScope from '@lib/rootScope';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';

@@ -10,7 +10,7 @@ export type MediaPeekPress = {
 
 export const PEEK_HOLD_DELAY = 125;
 
-let press: MediaPeekPress;
+let press: MediaPeekPress | undefined;
 
 export function setMediaPeekPress(value: MediaPeekPress) {
   press = value;

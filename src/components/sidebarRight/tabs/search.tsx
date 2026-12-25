@@ -15,10 +15,10 @@ const PrivateSearch: Component = () => {
   const {appSidebarRight} = useHotReloadGuard();
   const {peerId, threadId, onDatePick, query} = tab.payload;
 
-  let _peerId: PeerId;
-  let _threadId = 0;
-  let _query = '';
-  let _onDatePick: (timestamp: number) => void;
+  let _peerId: PeerId | undefined;
+  let _threadId: number | undefined = 0;
+  let _query: string | undefined = '';
+  let _onDatePick: ((timestamp: number) => void) | undefined;
 
   tab.container.id = 'search-private-container';
   tab.container.classList.add('chatlist-container');
@@ -51,8 +51,9 @@ const PrivateSearch: Component = () => {
 
     btnPickDate.classList.toggle('hide', !_onDatePick);
     if(_onDatePick) {
+      const onPick = _onDatePick;
       attachClickEvent(btnPickDate, () => {
-        showDatePickerPopup({initDate: new Date(), onPick: _onDatePick});
+        showDatePickerPopup({initDate: new Date(), onPick});
       }, {listenerSetter: tab.listenerSetter});
     }
 

@@ -58,7 +58,7 @@ export type PopupOptions = Partial<{
   isConfirmationNeededOnClose: () => void | boolean | Promise<any>,
   confirmShortcutIsSendShortcut: boolean,
   withoutOverlay: boolean,
-  btnConfirmOnEnter?: Accessor<HTMLElement>,
+  btnConfirmOnEnter?: Accessor<HTMLElement | undefined>,
   /**
    * Where the focus goes on open instead of the first control (the close button). A text field
    * takes the caret at its end, after whatever is already in it - without the a11y layer too, where
@@ -104,7 +104,7 @@ export type PopupContextValue = {
   night: boolean,
   confirmShortcutIsSendShortcut: boolean,
   btnConfirmOnEnter: HTMLElement | undefined,
-  setBtnConfirmOnEnter: Setter<HTMLElement>,
+  setBtnConfirmOnEnter: Setter<HTMLElement | undefined>,
   isConfirmationNeededOnClose: PopupOptions['isConfirmationNeededOnClose'],
   closable: boolean,
   element: HTMLElement | undefined,
@@ -120,14 +120,28 @@ type PopupControllerContextValue = {
 };
 
 export const PopupContext = createContext<PopupContextValue>();
-export const usePopupContext = () => useContext(PopupContext);
+export const usePopupContext = (): PopupContextValue => {
+  const context = useContext(PopupContext);
+  if(!context) {
+    throw new Error('PopupContext is not provided');
+  }
+
+  return context;
+};
 const PopupControllerContext = createContext<PopupControllerContextValue>();
-export const usePopupController = () => useContext(PopupControllerContext);
+export const usePopupController = (): PopupControllerContextValue => {
+  const context = useContext(PopupControllerContext);
+  if(!context) {
+    throw new Error('PopupControllerContext is not provided');
+  }
+
+  return context;
+};
 
 const DEFAULT_APPEND_TO = document.body;
 // A fullscreen element wins, unless it is the popup's own part; otherwise each popup uses the realm
 // it captured at creation (see the Portal mount below). Only the fullscreen state is reactive here.
-const [fullScreenElement, setFullScreenElement] = createSignal<HTMLElement>(null);
+const [fullScreenElement, setFullScreenElement] = createSignal<HTMLElement | null>(null);
 
 const onFullScreenChange = () => {
   const focused = Modes.a11y ? document.activeElement as HTMLElement : undefined;
@@ -167,7 +181,7 @@ hotEffect(import.meta.hot, () => {
 });
 
 export const useSnitchedPopupContext = () => {
-  let context: PopupContextValue;
+  let context: PopupContextValue | undefined;
 
   return {
     SnitchPopupContext: () => {
@@ -326,7 +340,8 @@ const PopupElement = (props: {
         // * only a popup on screen is answered: not one where nothing of it is drawn, nor one covered by what is
         // * in full screen (leaving it takes the browser a moment). Asked of the key that confirms alone: it lays the
         // * page out, and a key typed into the popup's field would pay for it
-        if(!isRendered(popupElement()) || isCoveredByFullScreen(popupElement())) {
+        const popupEl = popupElement();
+        if(!popupEl || !isRendered(popupEl) || isCoveredByFullScreen(popupEl)) {
           return;
         }
 
@@ -364,7 +379,7 @@ const PopupElement = (props: {
     setTimeout(() => {
       setHiding(false);
       middlewareHelper.destroy();
-      controllerContext.dispose();
+      controllerContext?.dispose();
       tooltipController.closeAll();
 
       if(overlaid) {
@@ -410,7 +425,7 @@ const PopupElement = (props: {
 
   if(props.btnConfirmOnEnter) {
     createEffect(() => {
-      setBtnConfirmOnEnter(props.btnConfirmOnEnter());
+      setBtnConfirmOnEnter(props.btnConfirmOnEnter?.());
     });
   }
 
@@ -493,7 +508,7 @@ const PopupElement = (props: {
     popupFrames().then(() => !destroyed() && scrollable.onSizeChange());
   });
 
-  let mouseDownTarget: Element;
+  let mouseDownTarget: Element | undefined;
 
   const {ref: containerRef, ...containerPropsWithoutRef} = props.containerProps || {};
 
@@ -566,7 +581,7 @@ PopupElement.Header = (props: {
   floating?: boolean,
   ref?: (element: HTMLDivElement) => void
 }) => {
-  const context = useContext(PopupContext);
+  const context = usePopupContext();
 
   createRenderEffect(() => context.setHasFloatingHeader(!!props.floating));
   onCleanup(() => context.setHasFloatingHeader(false));
@@ -593,7 +608,7 @@ PopupElement.Title = (props: {
   title?: boolean | LangPackKey | DocumentFragment | HTMLElement,
   class?: string
 }) => {
-  const context = useContext(PopupContext);
+  const context = usePopupContext();
   const titleContent = () => {
     if(props.title) {
       if(typeof(props.title) === 'string') {
@@ -619,7 +634,7 @@ PopupElement.CloseButton = (props: {
   onBackClick?: () => void | false
   class?: string
 }) => {
-  const context = useContext(PopupContext);
+  const context = usePopupContext();
 
   const handleClick = () => {
     if(props.canGoBack && props.onBackClick) {
@@ -647,7 +662,7 @@ PopupElement.Body = (props: {
   class?: string,
   ref?: (element: HTMLDivElement) => void
 }) => {
-  return useContext(PopupContext).register('body', (
+  return usePopupContext().register('body', (
     <div ref={props.ref} class={classNames('popup-body', props.class)}>
       {props.children}
     </div>
@@ -660,7 +675,7 @@ PopupElement.Body = (props: {
  * its shadow there — see `$popup-scroll-bleed`.
  */
 PopupElement.Scrollable = (props: Parameters<typeof Scrollable>[0]) => {
-  const context = useContext(PopupContext);
+  const context = usePopupContext();
 
   // The borders belong to the junctions the scroll has to draw itself. Above: a header that
   // stays in place — a floating one fades in its own background instead. Below: a row of
@@ -682,7 +697,7 @@ PopupElement.Scrollable = (props: Parameters<typeof Scrollable>[0]) => {
     if(props.tabIndex !== undefined) return;
     updateScrollRegionFocusable(
       scrollElement,
-      context.store.title instanceof HTMLElement ? context.store.title.textContent : undefined
+      context.store.title instanceof HTMLElement ? context.store.title.textContent || undefined : undefined
     );
   };
 
@@ -722,7 +737,7 @@ PopupElement.Footer = (props: {
   floating?: boolean,
   sticky?: boolean
 }) => {
-  const context = useContext(PopupContext);
+  const context = usePopupContext();
 
   const inFlow = () => !props.floating && !props.sticky;
   createRenderEffect(() => context.setHasFlowFooter(inFlow()));
@@ -798,7 +813,7 @@ PopupElement.Button = (props: {
   pending?: boolean,
   pendingLangKey?: LangPackKey
 }) => {
-  const context = useContext(PopupContext);
+  const context = usePopupContext();
 
   const [disabled, setDisabled] = createSignal(false);
   const [pending, setPending] = createSignal(false);
@@ -886,7 +901,7 @@ PopupElement.Buttons = (props: {
   class?: string
   children?: JSX.Element
 }) => {
-  const context = useContext(PopupContext);
+  const context = usePopupContext();
 
   createRenderEffect(() => context.setHasFlowButtons(true));
   onCleanup(() => context.setHasFlowButtons(false));
@@ -905,7 +920,7 @@ PopupElement.Buttons = (props: {
  * not act on it. A popup on its way out, whose fade outlasts it, holds nothing.
  */
 export function isUnderModalPopup(element: Element) {
-  let top: PopupContextValue;
+  let top: PopupContextValue | undefined;
   for(let index = PopupElement.POPUPS.length - 1; index >= 0 && !top; --index) {
     if(!PopupElement.POPUPS[index].destroyed) top = PopupElement.POPUPS[index];
   }

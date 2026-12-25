@@ -49,8 +49,8 @@ export function joinHistoryStep(transaction: Transaction, step: ChatInputHistory
 }
 
 function historyStepPlugin() {
-  let view: EditorView;
-  let open: ChatInputHistoryStep;
+  let view: EditorView | undefined;
+  let open: ChatInputHistoryStep | undefined;
   return new Plugin({
     key: new PluginKey(HISTORY_STEP_META),
     view: (editorView) => {
@@ -58,7 +58,7 @@ function historyStepPlugin() {
       return {};
     },
     filterTransaction: (transaction, state) => {
-      const step: ChatInputHistoryStep = transaction.getMeta(HISTORY_STEP_META);
+      const step: ChatInputHistoryStep | undefined = transaction.getMeta(HISTORY_STEP_META);
       if(step) {
         // ProseMirror history uses the composition id to keep an Undo step together across separate edits and delays.
         transaction.setMeta('composition', step.id);

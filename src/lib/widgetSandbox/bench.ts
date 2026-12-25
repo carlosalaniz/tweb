@@ -80,15 +80,15 @@ const GRID_STYLE = 'position:absolute;inset:0;display:grid;grid-template-columns
 const CELL_STYLE = 'min-width:0;min-height:0;overflow:hidden';
 
 
-function median(values: number[]) {
-  const sorted = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+function median(values: (number | null | undefined)[]) {
+  const sorted = values.filter((v): v is number => Number.isFinite(v)).sort((a, b) => a - b);
   if(!sorted.length) return null;
   const mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function percentile(values: number[], p: number) {
-  const sorted = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+function percentile(values: (number | null | undefined)[], p: number) {
+  const sorted = values.filter((v): v is number => Number.isFinite(v)).sort((a, b) => a - b);
   return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : null;
 }
 
@@ -171,7 +171,7 @@ function probeBusy(ms: number) {
  * Long tasks (50 ms and over) where the browser reports them: their count and time. A window is told of the tasks of its
  * own document, so with the widgets in another one (Document PiP) both are watched, a task told to both counted once.
  */
-function longTasks(views: Window[]) {
+function longTasks(views: Window[]): () => {count: number, ms: number} | null {
   const starts: number[] = [];
   let count = 0, ms = 0;
   const watched = [...new Set(views)].filter((view) => (view as typeof window).PerformanceObserver?.supportedEntryTypes?.includes('longtask')).map((view) => {
@@ -189,7 +189,7 @@ function longTasks(views: Window[]) {
     observer.observe({type: 'longtask'});
     return {observer, add};
   });
-  if(!watched.length) return () => null as {count: number, ms: number};
+  if(!watched.length) return () => null;
   return () => {
     for(const {observer, add} of watched) {
       add(observer.takeRecords());
@@ -249,13 +249,13 @@ async function loadBenchFixtures() {
 class Bench {
   private runtime: WidgetRuntime;
   private live: Mounted[] = [];
-  private grid: HTMLElement;
+  private grid: HTMLElement | undefined;
 
   constructor(private box: HTMLElement, private mode: BenchMode, private htmls = new Map<string, string>()) {}
 
   async init() {
     this.runtime = await loadWidgetRuntime();
-    await startWidgetEnginesCold(this.mode.transport === 'worker' ? {suspend: this.mode.suspend, engines: this.mode.engines} : {suspend: 'auto', engines: 'auto'});
+    await startWidgetEnginesCold(this.mode.transport === 'worker' ? {suspend: this.mode.suspend ?? 'auto', engines: this.mode.engines ?? 'auto'} : {suspend: 'auto', engines: 'auto'});
   }
 
   private async html(name: string) {
@@ -278,11 +278,11 @@ class Bench {
     this.grid.append(container);
     const mounted: Mounted = {name, container};
     this.live.push(mounted);
-    let html: string, engine: Awaited<ReturnType<WidgetRuntime['prepare']>>, deadline: number, t0: number, preparedHeld = 0;
+    let html: string, engine: Awaited<ReturnType<WidgetRuntime['prepare']>>, deadline: number | undefined, t0: number, preparedHeld = 0;
     try {
       html = await this.html(name);
       t0 = performance.now();
-      const stopBeat = heartbeat(doc.defaultView);
+      const stopBeat = heartbeat(doc.defaultView ?? window);
       try {
         engine = await Promise.race([
           this.runtime.prepare(this.mode.transport),
@@ -386,12 +386,13 @@ export async function keepBenchWidgets(modeId: string, container: HTMLElement) {
 
 export async function runWidgetBench(options: BenchOptions): Promise<BenchResult> {
   const all = listBenchModes();
-  const modes = options.modes ? all.filter((mode) => options.modes.includes(mode.id)) : all;
+  const modeIds = options.modes;
+  const modes = modeIds ? all.filter((mode) => modeIds.includes(mode.id)) : all;
   const scenarios = new Set<BenchScenario>(options.scenarios ?? BENCH_SCENARIOS.map(({id}) => id));
   const progress = options.onProgress ?? (() => {});
   const rows = new Map<string, BenchRow>();
   const deaths: Record<string, string[]> = {};
-  const put = (scenario: BenchScenario, metric: string, unit: string, better: BenchRow['better'], mode: BenchMode, value: number | null, note?: string) => {
+  const put = (scenario: BenchScenario, metric: string, unit: string, better: BenchRow['better'], mode: BenchMode, value: number | null | undefined, note?: string) => {
     const key = scenario + '\n' + metric;
     let row = rows.get(key);
     if(!row && (value === null || value === undefined || !Number.isFinite(value))) return;
@@ -406,7 +407,7 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
 
   // the window the widgets are shown in, whose frames and timers are measured: the Document PiP one with the app there,
   // while the tab behind it may be out of sight, with no frames and its timers held
-  const view = options.container.ownerDocument.defaultView;
+  const view = options.container.ownerDocument.defaultView ?? window;
 
   progress('Loading the widgets…');
   const htmls = await loadBenchFixtures();
@@ -463,12 +464,13 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
       put('single', 'drawn, median', 'ms', 'lower', mode, median(good.map((m) => m.drawnMs)));
       put('single', 'drawn, 90th percentile', 'ms', 'lower', mode, percentile(good.map((m) => m.drawnMs), .9));
       put('single', 'loaded, median', 'ms', 'lower', mode, median(good.map((m) => m.loadedMs)));
-      put('single', 'page held by a start, median', 'ms', 'lower', mode, median(good.map((m) => m.syncMs)));
-      put('single', 'page held by a start, max', 'ms', 'lower', mode, Math.max(...good.map((m) => m.syncMs)));
+      const syncMs = good.map((m) => m.syncMs).filter((v): v is number => Number.isFinite(v));
+      put('single', 'page held by a start, median', 'ms', 'lower', mode, median(syncMs));
+      put('single', 'page held by a start, max', 'ms', 'lower', mode, syncMs.length ? Math.max(...syncMs) : null);
     }
 
     if(scenarios.has('batch') && !options.signal?.aborted) {
-      const rounds: {all: number, maxGap: number, blocked: number, long: {count: number, ms: number}}[] = [];
+      const rounds: {all: number, maxGap: number, blocked: number, long: {count: number, ms: number} | null}[] = [];
       for(let round = 0; round < BATCH_ROUNDS && !options.signal?.aborted; ++round) {
         step(`eight at once, round ${round + 1}`);
         await pause(800);
@@ -487,7 +489,7 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
       put('batch', 'all drawn', 'ms', 'lower', mode, median(rounds.map((r) => r.all)));
       put('batch', 'longest the page was held', 'ms', 'lower', mode, median(rounds.map((r) => r.maxGap)));
       put('batch', 'page held, in all', 'ms', 'lower', mode, median(rounds.map((r) => r.blocked)));
-      put('batch', 'long tasks (Chromium)', 'ms', 'lower', mode, rounds[0]?.long ? median(rounds.map((r) => r.long.ms)) : null);
+      put('batch', 'long tasks (Chromium)', 'ms', 'lower', mode, rounds[0]?.long ? median(rounds.map((r) => r.long?.ms)) : null);
     }
 
     if(scenarios.has('anim') && !options.signal?.aborted) {
@@ -521,7 +523,7 @@ export async function runWidgetBench(options: BenchOptions): Promise<BenchResult
         const gap = stopBeat().maxGap;
         died(mode, [mounted]);
         if(mounted.report) reports.push(mounted.report);
-        if(!mounted.dead) {
+        if(!mounted.dead && mounted.loadedMs !== undefined) {
           loaded.push(mounted.loadedMs);
           gaps.push(gap);
         }

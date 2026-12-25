@@ -3,10 +3,11 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import fastSmoothScroll, {fastSmoothScrollToStart} from '@helpers/fastSmoothScroll';
+import {ignoreCancelled} from '@helpers/middleware';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {EmojiGroup} from '@layer';
 import {AppEmojiManager} from '@appManagers/appEmojiManager';
-import I18n, {LangPackKey} from '@lib/langPack';
+import {_i18n, LangPackKey} from '@lib/langPack';
 import Modes from '@config/modes';
 import rootScope from '@lib/rootScope';
 import InputSearch from '@components/inputSearch';
@@ -20,7 +21,7 @@ function addSearchCategories(props: {
   type: Parameters<typeof EmoticonsSearch>[0]['type'],
   searching: Accessor<boolean>,
   inputSearch: InputSearch,
-  onGroup: (group: EmojiGroup) => void,
+  onGroup: (group: EmojiGroup | undefined) => void,
   animatedItemGroup?: AnimationItemGroup,
   color?: WrapSomethingOptions['textColor']
 }) {
@@ -44,7 +45,7 @@ function addSearchCategories(props: {
       return;
     }
 
-    let element: HTMLDivElement, stickerContainer: HTMLDivElement;
+    let element!: HTMLDivElement, stickerContainer!: HTMLDivElement;
     const ret = (
       <div
         ref={element}
@@ -62,21 +63,23 @@ function addSearchCategories(props: {
       </div>
     );
 
-    wrapSticker({
-      doc: document,
-      div: stickerContainer,
-      width: 24,
-      height: 24,
-      group: props.animatedItemGroup,
-      play: true,
-      middleware: createMiddleware().get(),
-      textColor: props.color
-    });
+    if(document) {
+      wrapSticker({
+        doc: document,
+        div: stickerContainer,
+        width: 24,
+        height: 24,
+        group: props.animatedItemGroup,
+        play: true,
+        middleware: createMiddleware().get(),
+        textColor: props.color
+      }).then(({render}) => render).catch(ignoreCancelled);
+    }
 
     return ret;
   };
 
-  let scrollableContainer: HTMLDivElement;
+  let scrollableContainer!: HTMLDivElement;
   const scrollable = (
     <Scrollable
       axis="x"
@@ -106,7 +109,7 @@ function addSearchCategories(props: {
   inputSearch.currentPlaceholder.classList.remove('will-animate');
 
   const arrowButton = inputSearch.createButtonIcon('arrow_prev', 'will-animate', 'emoticons-search-input-arrow');
-  arrowButton.setAttribute('aria-label', I18n.format('StarsRating.Back', true));
+  _i18n(arrowButton, 'StarsRating.Back', undefined, 'aria-label');
   inputSearch.searchIcon.classList.add('will-animate');
   inputSearch.searchIcon.after(arrowButton);
 
@@ -144,11 +147,11 @@ export default function EmoticonsSearch(props: {
   // * server-backed ones must not or the API floods the client out
   debounceTime?: number,
   // * return false to answer a value right away, e.g. one the tab already has results for
-  verifyDebounce?: ConstructorParameters<typeof InputSearch>[0]['verifyDebounce'],
+  verifyDebounce?: NonNullable<ConstructorParameters<typeof InputSearch>[0]>['verifyDebounce'],
   loading?: Accessor<boolean>,
   onValue: (value: string) => void,
-  onFocusChange?: ConstructorParameters<typeof InputSearch>[0]['onFocusChange'],
-  onGroup?: (group: EmojiGroup) => void,
+  onFocusChange?: NonNullable<ConstructorParameters<typeof InputSearch>[0]>['onFocusChange'],
+  onGroup?: (group: EmojiGroup | undefined) => void,
   animatedItemGroup?: AnimationItemGroup,
   categoryColor?: WrapSomethingOptions['textColor']
 }) {
@@ -177,7 +180,7 @@ export default function EmoticonsSearch(props: {
 
   if(props.loading) {
     createEffect(() => {
-      inputSearch.toggleLoading(debounced() || props.loading());
+      inputSearch.toggleLoading(debounced() || !!props.loading?.());
     });
   }
 

@@ -6,10 +6,13 @@ import {
   getLidMinConfidence,
   getLidVerdict,
   LanguageDecider,
+  LID_PERIOD,
   trimToSpeech
 } from '@lib/dictation/tinyasr/languageId';
 import type {TinyAsrModel} from '@lib/dictation/tinyasr/catalog';
 import Resampler16k from '@lib/dictation/tinyasr/resampler';
+import {startSampleCapture} from '@lib/dictation/tinyasr/capture';
+import type {WorkletToWorker} from '@lib/dictation/tinyasr/protocol';
 
 const w = (text: string, join?: boolean): TinyAsrWord => ({text, start: 0, end: 0, ...(join ? {join} : {})});
 
@@ -196,10 +199,10 @@ describe('language identification', () => {
 
   test('"other" and "nospeech" are never sure, nor a language no model takes', () => {
     expect(getLidVerdict(new Map([['other', 0.9], ['en', 0.1]]), 0.5)).toEqual({lang: 'other', p: 0.9, sure: false});
-    expect(getLidVerdict(new Map([['nospeech', 0.95]]), 0.5).sure).toBe(false);
-    expect(getLidVerdict(new Map([['ru', 0.8]]), 0.75).sure).toBe(true);
-    expect(getLidVerdict(new Map([['ru', 0.7]]), 0.75).sure).toBe(false);
-    expect(getLidVerdict(new Map([['ar', 0.99]]), 0.5, (lang) => lang !== 'ar').sure).toBe(false);
+    expect(getLidVerdict(new Map([['nospeech', 0.95]]), 0.5)!.sure).toBe(false);
+    expect(getLidVerdict(new Map([['ru', 0.8]]), 0.75)!.sure).toBe(true);
+    expect(getLidVerdict(new Map([['ru', 0.7]]), 0.75)!.sure).toBe(false);
+    expect(getLidVerdict(new Map([['ar', 0.99]]), 0.5, (lang) => lang !== 'ar')!.sure).toBe(false);
   });
 
   test('pauses are trimmed from what tinylid hears', () => {
@@ -217,7 +220,7 @@ describe('language identification', () => {
       return new Map([['ru', 0.9], ['en', 0.1]]);
     });
     const pieces = chunks(Float32Array.from([...silence(2), ...speech(2)]));
-    let verdict: string, at = -1;
+    let verdict: string | undefined, at = -1;
     pieces.forEach((piece, i) => {
       if(verdict) return;
       verdict = decider.push(piece);
@@ -294,7 +297,7 @@ describe('language identification', () => {
       const p = answers[asked.length - 1] ?? 0.5;
       return new Map([['ru', p], ['en', 1 - p]]);
     });
-    let verdict: string, at = -1;
+    let verdict: string | undefined, at = -1;
     chunks(Float32Array.from([...silence(2), ...speech(1.3), ...silence(3), ...speech(4)])).forEach((piece, i) => {
       if(verdict) return;
       verdict = decider.push(piece);
@@ -353,16 +356,17 @@ describe('language identification', () => {
     expect(verdicts).toEqual(['ru', 'uk', 'ru']);
   });
 
-  test('stopped before it was sure: half a second of speech and .60 decide; else no verdict, the language stays', () => {
+  test('on stop only a sure answer is remembered; a likely language can still be used once', () => {
     const sure = new LanguageDecider('en', () => new Map([['ru', 0.6], ['en', 0.4]]));
     chunks(Float32Array.from([...silence(1), ...speech(0.8)])).forEach((piece) => sure.push(piece));
     expect(sure.finish()).toBe('ru');
     expect(sure.language).toBe('ru');
+    expect(sure.confirmed).toBe(true);
 
     const unsure = new LanguageDecider('en', () => new Map([['ru', 0.59], ['en', 0.41]]));
     chunks(Float32Array.from([...silence(1), ...speech(0.8)])).forEach((piece) => unsure.push(piece));
-    expect(unsure.finish()).toBeUndefined();
-    expect(unsure.language).toBe('en');
+    expect(unsure.finish()).toBe('ru');
+    expect(unsure.confirmed).toBe(false);
 
     const other = new LanguageDecider('en', () => new Map([['other', 0.9], ['ru', 0.1]]));
     chunks(Float32Array.from([...silence(1), ...speech(0.8)])).forEach((piece) => other.push(piece));
@@ -378,12 +382,42 @@ describe('language identification', () => {
     expect(asked).toBe(0);
   });
 
-  test('stopped after a long unsure stretch: the end still needs .60', () => {
-    const decider = new LanguageDecider('en', () => new Map([['ru', 0.55], ['en', 0.45]]));
+  test('an unsure stop uses the likeliest allowed language, never other or a language outside the selection', () => {
+    const decider = new LanguageDecider('en', () => new Map([['other', 0.45], ['uk', 0.3], ['ru', 0.25]]), (lang) => lang !== 'uk');
     chunks(Float32Array.from([...silence(1), ...speech(8)])).forEach((piece) => decider.push(piece));
     expect(decider.confirmed).toBe(false);
-    expect(decider.finish()).toBeUndefined();
-    expect(decider.language).toBe('en');
+    expect(decider.finish()).toBe('ru');
+    expect(decider.confirmed).toBe(false);
+  });
+
+  test('when the early language loses support, a majority on the original clip can correct it without being remembered', () => {
+    const audio = Float32Array.from([...silence(1), ...speech(6.1)]);
+    const decider = new LanguageDecider('en', (pcm) => {
+      if(pcm.length === audio.length) {
+        expect(pcm).toEqual(audio);
+        return new Map([['ru', 0.58], ['other', 0.42]]);
+      }
+      return new Map([['uk', pcm.length < 5 * 16000 ? 0.94 : 0.57]]);
+    });
+    chunks(audio).forEach((piece) => decider.push(piece));
+    expect(decider.language).toBe('uk');
+    expect(decider.finish()).toBe('ru');
+    expect(decider.confirmed).toBe(false);
+  });
+
+  test('a padded syllable left by the filter warrants a check of the original recording; silence does not', () => {
+    const predict = vi.fn(() => new Map([['en', 0.81]]));
+    const audio = silence(4);
+    const quiet = new LanguageDecider('ru', predict);
+    quiet.push(audio);
+    expect(quiet.finish()).toBeUndefined();
+    expect(predict).not.toHaveBeenCalled();
+    audio.set(speech(0.03), 480 * 30);
+    const clipped = new LanguageDecider('ru', predict);
+    clipped.push(audio);
+    expect(clipped.finish()).toBe('en');
+    expect(predict).toHaveBeenCalledWith(audio);
+    expect(clipped.confirmed).toBe(true);
   });
 
   test('past the 10 s mark it keeps checking at every pause for as long as it listens, moving only at .80', () => {
@@ -454,7 +488,7 @@ describe('language identification', () => {
   });
 
   test('the speech it hears as audio comes in is what trimming all of it gives', () => {
-    let last: Float32Array;
+    let last: Float32Array | undefined;
     const decider = new LanguageDecider('en', (pcm) => {
       last = pcm.slice();
       return null;
@@ -480,6 +514,8 @@ describe('the language of a recorded message', () => {
     expect(decideFileLanguage(p([['fr', 0.5], ['uk', 0.3], ['other', 0.2]]), 5, routes)).toEqual({route: 'language', lang: 'uk'});
     expect(decideFileLanguage(p([['other', 0.55], ['ru', 0.45]]), 5, routes)).toEqual({route: 'language', lang: 'ru'});
     expect(decideFileLanguage(p([['fr', 0.5], ['de', 0.5]]), 5, routes)).toEqual({route: 'none', lang: 'fr'});
+    expect(decideFileLanguage(p([['other', 0.55], ['fr', 0.4], ['ru', 0.05], ['en', 0]]), 5, routes)).toEqual({route: 'none', lang: 'other'});
+    expect(decideFileLanguage(p([['ru', 0.09], ['en', 0.08], ['fr', 0.07]]), 5, routes)).toEqual({route: 'default'});
   });
 
   test('under half a second of speech, no answer, or "nospeech" on top: the default route', () => {
@@ -500,7 +536,7 @@ describe('the language of a recorded message', () => {
 
 describe('capture worklet', () => {
   type Processor = {
-    port: {postMessage: ReturnType<typeof vi.fn>, onmessage?: (event: {data: unknown}) => void},
+    port: {postMessage: ReturnType<typeof vi.fn>, onmessage: (event: {data: unknown}) => void},
     process: (inputs: Float32Array[][]) => boolean
   };
   let Processor: new () => Processor;
@@ -520,7 +556,7 @@ describe('capture worklet', () => {
 
   test('an engine minutes behind loses nothing: every piece goes to it, and the page is told once to stop', () => {
     const processor = new Processor();
-    const worker = {postMessage: vi.fn(), onmessage: undefined as (event: {data: unknown}) => void};
+    const worker = {postMessage: vi.fn(), onmessage: undefined as ((event: {data: unknown}) => void) | undefined};
     processor.port.onmessage({data: {type: 'port', port: worker}});
     const pieces = 3500;
     for(let i = 0; i < pieces * 640 / 128; ++i) processor.process([[new Float32Array(128).fill(0.1)]]);
@@ -537,7 +573,7 @@ describe('capture worklet', () => {
 
   test('audio waiting for a model on its way counts toward the backlog: past 2 minutes of it, the page hears', () => {
     const processor = new Processor();
-    const worker = {postMessage: vi.fn(), onmessage: undefined as (event: {data: unknown}) => void};
+    const worker = {postMessage: vi.fn(), onmessage: undefined as ((event: {data: unknown}) => void) | undefined};
     processor.port.onmessage({data: {type: 'port', port: worker}});
     const quanta = (pieces: number) => {
       for(let i = 0; i < pieces * 640 / 128; ++i) processor.process([[new Float32Array(128).fill(0.1)]]);
@@ -550,7 +586,7 @@ describe('capture worklet', () => {
 
   test('a pause sends what is left and says so, then nothing is heard until the resume', () => {
     const processor = new Processor();
-    const worker = {postMessage: vi.fn(), onmessage: undefined as (event: {data: unknown}) => void};
+    const worker = {postMessage: vi.fn(), onmessage: undefined as ((event: {data: unknown}) => void) | undefined};
     processor.port.onmessage({data: {type: 'port', port: worker}});
     for(let i = 0; i < 1600 / 128; ++i) processor.process([[new Float32Array(128).fill(0.1)]]);
     processor.port.onmessage({data: {type: 'pause'}});
@@ -570,7 +606,7 @@ describe('capture worklet', () => {
 
   test('paused as it is tapped (before anything was heard): nothing reaches the worker until the resume, not even a pause', () => {
     const processor = new Processor();
-    const worker = {postMessage: vi.fn(), onmessage: undefined as (event: {data: unknown}) => void};
+    const worker = {postMessage: vi.fn(), onmessage: undefined as ((event: {data: unknown}) => void) | undefined};
     processor.port.onmessage({data: {type: 'port', port: worker}});
     processor.port.onmessage({data: {type: 'pause'}});
     for(let i = 0; i < 100; ++i) processor.process([[new Float32Array(128).fill(0.1)]]);
@@ -584,13 +620,137 @@ describe('capture worklet', () => {
 
   test('an engine that keeps up hears no backlog', () => {
     const processor = new Processor();
-    const worker = {postMessage: vi.fn(), onmessage: undefined as (event: {data: unknown}) => void};
+    const worker = {postMessage: vi.fn(), onmessage: undefined as ((event: {data: unknown}) => void) | undefined};
     processor.port.onmessage({data: {type: 'port', port: worker}});
     for(let i = 0; i < 3500 * 5; ++i) {
       processor.process([[new Float32Array(128)]]);
-      worker.onmessage({data: {type: 'taken', count: worker.postMessage.mock.calls.length}});
+      worker.onmessage!({data: {type: 'taken', count: worker.postMessage.mock.calls.length}});
     }
 
     expect(processor.port.postMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe('LanguageDecider cadence', () => {
+  const RATE = 16000;
+  const PIECE = 640;
+
+  function pieces(quiet: number, loud: number, after = 0) {
+    const out: Float32Array[] = [];
+    for(let i = 0; i < quiet + loud + after; ++i) {
+      const pcm = new Float32Array(PIECE);
+      if(i >= quiet && i < quiet + loud) for(let j = 0; j < PIECE; ++j) pcm[j] = 0.3 * Math.sin((i * PIECE + j) / 5);
+      out.push(pcm);
+    }
+
+    return out;
+  }
+
+  function listen(audio: Float32Array[], answer: [string, number] = ['other', 1], language = 'en') {
+    const looks: {speech: number, heard: number}[] = [];
+    let heard = 0;
+    const decider = new LanguageDecider(language, (speech) => {
+      looks.push({speech: speech.length / RATE, heard});
+      return new Map([answer]);
+    });
+    const verdicts: [number, string][] = [];
+    for(const pcm of audio) {
+      heard += pcm.length / RATE;
+      const lang = decider.push(pcm);
+      if(lang) verdicts.push([heard, lang]);
+    }
+
+    return {looks, verdicts, decider};
+  }
+
+  test('the first look comes as soon as there is a second of speech', () => {
+    const {looks} = listen(pieces(50, 100));
+    expect(looks[0].speech).toBeGreaterThanOrEqual(1);
+    expect(looks[0].speech).toBeLessThan(1.1);
+    const second = looks.find((look) => look.speech >= 2)!;
+    expect(second.speech).toBeLessThan(2.1);
+  });
+
+  test('a sure first verdict comes with the first second of speech', () => {
+    const {verdicts} = listen(pieces(50, 100), ['uk', 0.9]);
+    expect(verdicts[0][1]).toBe('uk');
+    expect(verdicts[0][0]).toBeLessThan(3.5);
+  });
+
+  test('until a verdict is sure, a look every 0.7 s of audio asks while the speech grows, and none once it stops', () => {
+    const {looks} = listen(pieces(50, 38, 200));
+    expect(looks.length).toBeGreaterThan(1);
+    for(let i = 1; i < looks.length; ++i) {
+      expect(looks[i].heard - looks[i - 1].heard).toBeGreaterThanOrEqual(LID_PERIOD - 0.05);
+      expect(looks[i].heard - looks[i - 1].heard).toBeLessThanOrEqual(LID_PERIOD + 0.05);
+      expect(looks[i].speech - looks[i - 1].speech).toBeGreaterThanOrEqual(0.1);
+    }
+
+    const speechEnd = (50 + 38) * 640 / RATE + 0.2;
+    expect(looks[looks.length - 1].heard).toBeLessThanOrEqual(speechEnd + LID_PERIOD + 0.05);
+  });
+
+  test('once sure, a pause is looked at within the period of the speech stopping', () => {
+    const {looks} = listen(pieces(50, 38, 50), ['en', 0.9]);
+    expect(looks).toHaveLength(2);
+    const speechEnd = (50 + 38) * PIECE / RATE;
+    expect(looks[1].heard - speechEnd).toBeLessThanOrEqual(0.2 + 2 * LID_PERIOD + 0.05);
+    expect(looks[1].speech).toBeGreaterThan(1.5);
+  });
+
+  test('no look without new speech: silence after a pause is not asked about again', () => {
+    const {looks} = listen(pieces(50, 38, 200), ['en', 0.9]);
+    expect(looks).toHaveLength(2);
+  });
+});
+
+describe('startSampleCapture', () => {
+  const block = (value: number) => new Float32Array(1920).fill(value);
+  const describeMessage = (message: WorkletToWorker) => message.type === 'audio' ?
+    `audio ${message.pcm.length} ${message.pcm[100]}` :
+    message.type;
+
+  function capture(kept: Float32Array[], isPaused = false) {
+    const channel = new MessageChannel();
+    const received: string[] = [];
+    channel.port2.onmessage = (event: MessageEvent<WorkletToWorker>) => received.push(describeMessage(event.data));
+    let onSamples: (samples: Float32Array) => void;
+    const unlisten = vi.fn();
+    const started = startSampleCapture({
+      sampleRate: 48000,
+      listen: (listener) => {
+        onSamples = listener;
+        kept.forEach(listener);
+        return unlisten;
+      }
+    }, channel.port1, () => {}, () => isPaused);
+    return {started, received, push: (samples: Float32Array) => onSamples(samples), unlisten, channel};
+  }
+
+  test('what the recorder kept comes first, then what it records, then the end', async() => {
+    const {started, received, push, unlisten, channel} = capture([block(0.1), block(0.2)]);
+    push(block(0.3));
+    started.flush();
+    await vi.waitFor(() => expect(received).toHaveLength(4));
+    expect(received[0]).toMatch(/^audio 640 0\.1/);
+    expect(received[1]).toMatch(/^audio 640 0\.2/);
+    expect(received[2]).toMatch(/^audio 640 0\.3/);
+    expect(received[3]).toBe('end');
+    started.close();
+    expect(unlisten).toHaveBeenCalledOnce();
+    channel.port2.close();
+  });
+
+  test('paused while the text was getting ready: what was recorded before is heard, then the pause', async() => {
+    const {started, received, push, channel} = capture([block(0.1)], true);
+    push(block(0.5));
+    started.resume();
+    push(block(0.3));
+    await vi.waitFor(() => expect(received).toHaveLength(3));
+    expect(received[0]).toMatch(/^audio 640 0\.1/);
+    expect(received[1]).toBe('pause');
+    expect(received[2]).toMatch(/^audio 640 0\.3/);
+    started.close();
+    channel.port2.close();
   });
 });

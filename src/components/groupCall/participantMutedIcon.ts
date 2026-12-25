@@ -26,7 +26,7 @@ export default class GroupCallParticipantMutedIcon extends SuperLottieIcon<{
             break;
         }
 
-        return this.getItem().getPart(index);
+        return this.getItem().getPart(index)!;
       },
       getColor: colored ? (state, prevState) => {
         return getColorByMutedState(state);

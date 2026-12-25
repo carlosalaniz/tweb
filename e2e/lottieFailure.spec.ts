@@ -100,7 +100,7 @@ test('keeps worker preloading silent when WebAssembly SIMD is unavailable', asyn
     container.style.cssText = 'width:64px;height:64px;';
     document.body.append(container);
 
-    let loadError: string;
+    let loadError: string | undefined;
     try {
       await loader.loadAnimationWorker({
         container,

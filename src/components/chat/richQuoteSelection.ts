@@ -93,7 +93,7 @@ function getDrawnText({text: richText, flat: read, code}: RichQuoteNode) {
   return {text, toFlat};
 }
 
-export function getRichQuoteSelection(range: Range): RichQuoteSelection {
+export function getRichQuoteSelection(range: Range): RichQuoteSelection | undefined {
   const [startPage, endPage] = [range.startContainer, range.endContainer].map(getRichQuotePageElement);
   const page = startPage || endPage;
   const blocks = page && (!startPage || !endPage || startPage === endPage) && getRichQuotePage(page);
@@ -105,7 +105,11 @@ export function getRichQuoteSelection(range: Range): RichQuoteSelection {
   const indices: Map<string, number> = new Map(nodes.map((node, index) => [node.id, index]));
   const runs: {index: number, from: number, to: number}[] = [];
   page.querySelectorAll<HTMLElement>(`[${RICH_QUOTE_SOURCE_ATTRIBUTE}]`).forEach((element) => {
-    const index = range.intersectsNode(element) ? indices.get(getRichQuoteSource(element)) : undefined;
+    const source = range.intersectsNode(element) ? getRichQuoteSource(element) : undefined;
+    const index = source !== undefined ? indices.get(source) : undefined;
+    if(index === undefined) {
+      return;
+    }
     const node = nodes[index];
     const drawn = node && getDrawnText(node);
     // Only quote text that still aligns with the message source, since quote offsets refer to that source.
@@ -155,7 +159,7 @@ export function getRichQuoteTextOffset(container: HTMLElement, offset: number, s
   .find((element) => getRichQuoteSource(element) === node.id);
   const drawn = element && getDrawnText(node);
   const pieces = drawn && alignDrawnText(element, drawn.text);
-  if(!pieces?.length) {
+  if(!drawn || !pieces?.length) {
     return offset - index;
   }
 

@@ -19,7 +19,7 @@ export default function showPinLimitReached(err: ApiError, {filterId, isSaved, i
     rootScope.managers.apiManager.getLimit('topicPin').then((limit) => {
       toastNew({langPackKey: 'LimitReachedPinnedTopics', langPackArguments: [limit]});
     });
-  } else if(!REAL_FOLDERS.has(filterId)) {
+  } else if(filterId === undefined || !REAL_FOLDERS.has(filterId)) {
     toastNew({langPackKey: 'PinFolderLimitReached'});
   } else {
     showLimitPopup(getFolderPinLimitType(filterId));

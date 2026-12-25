@@ -6,6 +6,7 @@
 
 import {createComponent, createSignal} from 'solid-js';
 import {i18n} from '@lib/langPack';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import showFeatureDetailsPopup from '@components/popups/featureDetails';
@@ -77,7 +78,7 @@ export async function showWalletGramInfoPopup() {
     title: i18n('Wallet.Gram.Title'),
     get subtitle() {
       const value = rate();
-      return value ? i18n('Wallet.Gram.RateText', [value]) : i18n('Wallet.Gram.Text');
+      return value ? i18n('Wallet.Gram.RateText', [wrapLeftToRight(value)]) : i18n('Wallet.Gram.Text');
     },
     rows: [{
       icon: 'premium_speed_filled',

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {NewAuthorization} from '@components/sidebarLeft/newAuthorization';
@@ -94,7 +95,7 @@ const authorization = {
   location: 'Dubai, UAE'
 };
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   vi.useRealTimers();
@@ -114,17 +115,17 @@ describe('new authorization notice', () => {
 
     const notice = container.querySelector<HTMLElement>('[role="alert"]');
     expect(notice).toBeTruthy();
-    expect(notice.getAttribute('aria-live')).toBe('assertive');
-    expect(notice.textContent).toContain('1/2 Someone just got access');
+    expect(notice!.getAttribute('aria-live')).toBe('assertive');
+    expect(notice!.textContent).toContain('1/2 Someone just got access');
 
     const confirm = Array.from(container.querySelectorAll('button')).find((button) => {
       return button.textContent === 'Yes, it’s me';
-    });
+    })!;
     expect(confirm.classList.contains('hover-primary-effect')).toBe(true);
     expect(confirm.classList.contains('rp-overflow')).toBe(true);
     const deny = Array.from(container.querySelectorAll('button')).find((button) => {
       return button.textContent === 'No, it’s not me!';
-    });
+    })!;
     expect(deny.classList.contains('rp-overflow')).toBe(true);
     confirm.click();
     await Promise.resolve();
@@ -143,9 +144,9 @@ describe('new authorization notice', () => {
 
     const button = container.querySelector<HTMLButtonElement>('button[aria-label]');
     expect(button).toBeTruthy();
-    expect(button.type).toBe('button');
-    expect(button.getAttribute('aria-label')).toContain('Safari on iPhone, Dubai, UAE');
-    button.click();
+    expect(button!.type).toBe('button');
+    expect(button!.getAttribute('aria-label')).toContain('Safari on iPhone, Dubai, UAE');
+    button!.click();
     expect(mocks.createPopupTsx).toHaveBeenCalledOnce();
   });
 
@@ -158,7 +159,7 @@ describe('new authorization notice', () => {
 
     const deny = Array.from(container.querySelectorAll('button')).find((button) => {
       return button.textContent === 'No, it’s not me!';
-    });
+    })!;
     deny.click();
     await Promise.resolve();
     await Promise.resolve();
@@ -176,7 +177,7 @@ describe('new authorization notice', () => {
 
     const deny = Array.from(container.querySelectorAll('button')).find((button) => {
       return button.textContent === 'No, it’s not me!';
-    });
+    })!;
     deny.click();
     await Promise.resolve();
     await Promise.resolve();

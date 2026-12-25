@@ -10,7 +10,7 @@ export default function processPeerFullForCommands(
   const botInfos: BotInfo.botInfo[] = botInfo ?
     (Array.isArray(botInfo) ? botInfo : [botInfo]) :
     [];
-  let index: SearchIndex<number>;
+  let index: SearchIndex<number> | undefined;
 
   if(query !== undefined) {
     index = new SearchIndex<number>({
@@ -51,7 +51,7 @@ export default function processPeerFullForCommands(
   });
 
   let out: T[];
-  if(!index) {
+  if(!index || query === undefined) {
     out = commands;
   } else {
     const found = index.search(query);

@@ -910,11 +910,11 @@ class ChatTableView extends TableView {
       clientPosition > (segment.clientStart + segment.clientEnd) / 2 :
       clientPosition < (segment.clientStart + segment.clientEnd) / 2;
     const insertionIndex = before ? segment.index : segment.index + 1;
-    let closest: number;
-    drag.legalTargets.forEach((target) => {
+    let closest: number | undefined;
+    for(const target of drag.legalTargets) {
       if(closest === undefined) {
         closest = target;
-        return;
+        continue;
       }
       const insertion = target <= drag.fromIndex ?
         target :
@@ -926,7 +926,7 @@ class ChatTableView extends TableView {
         Math.abs(insertion - insertionIndex) <
         Math.abs(closestInsertion - insertionIndex)
       ) closest = target;
-    });
+    }
     if(closest === undefined || closest === drag.fromIndex) return;
 
     const targetInsertion = closest <= drag.fromIndex ?
@@ -1660,10 +1660,15 @@ class ChatTableView extends TableView {
     const ownerWindow = ownerDocument.defaultView;
     const triggerRect = this.cellHandle.getBoundingClientRect();
     const menuRect = this.menu.getBoundingClientRect();
+    // * before openBtnMenu adds .active, .btn-menu is scaled to 0.8 under animation-level-2; measure layout size so right-edge clamping is exact
+    const menuSize = {
+      height: this.menu.offsetHeight || menuRect.height,
+      width: this.menu.offsetWidth || menuRect.width
+    };
     const visualViewport = ownerWindow?.visualViewport;
     const {left, maxHeight, maxWidth, top} = getChatInputTableMenuLayout(
       triggerRect,
-      menuRect,
+      menuSize,
       {
         height: visualViewport?.height ||
           ownerDocument.documentElement.clientHeight ||

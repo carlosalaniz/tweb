@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import {render} from 'solid-js/web';
 import {addFilter, applyFilter, hasFilters, registerSlot, resetHooks} from '@/plugins/sdk/hooks';
 import PluginSlot from '@/plugins/sdk/pluginSlot';

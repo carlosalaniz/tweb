@@ -80,7 +80,7 @@
 
 .chevronIcon {
   font-size: calc(var(--enhance-height) * .5);
-  transform: rotate(-90deg);
+  transform: rotate(calc(-90deg * var(--reflect)));
 }
 
 .enhance .revert:global(.btn-icon) {

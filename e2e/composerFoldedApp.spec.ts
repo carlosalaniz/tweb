@@ -38,8 +38,7 @@ test.describe('the folded composer without Premium', () => {
   test('types `1. ` as text, and is plain in the next chat after one with a rich draft', async({page}) => {
     const [first, second] = await page.evaluate(async() => {
       const {managers} = (window as any).appImManager;
-      const path = '/src/lib/rootScope.ts';
-      const myId = (await import(/* @vite-ignore */ path)).default.myId;
+      const myId = (window as any).rootScope.myId;
       const {dialogs} = await managers.dialogsStorage.getDialogs({filterId: 0, limit: 30});
       const peerIds: number[] = [];
       // Use chats with empty drafts because the test clears those drafts when it finishes.

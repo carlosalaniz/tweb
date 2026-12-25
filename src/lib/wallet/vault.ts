@@ -12,16 +12,23 @@ import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 
 export type WalletVaultKind = 'passcode' | 'device';
 
-type VaultHeader = {
-  version: 1,
-  kind: WalletVaultKind,
-  salt?: Uint8Array,
-  iterations?: number,
-  wrapped?: Uint8Array,
-  key?: CryptoKey,
-  /** which D: it changes only when D is replaced (a passcode added later); a tab that holds another one is locked */
-  keyId?: string
-};
+type VaultHeader =
+  | {
+    version: 1,
+    kind: 'device',
+    key: CryptoKey,
+    /** which D: it changes only when D is replaced (a passcode added later); a tab that holds another one is locked */
+    keyId?: string
+  }
+  | {
+    version: 1,
+    kind: 'passcode',
+    salt: Uint8Array,
+    iterations: number,
+    wrapped: Uint8Array,
+    /** which D: it changes only when D is replaced (a passcode added later); a tab that holds another one is locked */
+    keyId?: string
+  };
 
 type SealedSecret = {
   version: 1,
@@ -122,7 +129,7 @@ async function open(key: CryptoKey, sealed: Uint8Array, aad: string) {
   return new Uint8Array(decrypted);
 }
 
-async function openEither(key: CryptoKey, sealed: Uint8Array, next: Uint8Array, aad: string) {
+async function openEither(key: CryptoKey, sealed: Uint8Array, next: Uint8Array | undefined, aad: string) {
   try {
     return await open(key, sealed, aad);
   } catch(err) {
@@ -169,7 +176,7 @@ function withStorageLock<T>(task: () => Promise<T>) {
 
 const canSeal = () => typeof(navigator) !== 'undefined' && !!navigator.locks;
 
-function openStorageKey(entry: StorageKeyEntry, passcodeKey: CryptoKey) {
+function openStorageKey(entry: StorageKeyEntry, passcodeKey: CryptoKey | null | undefined) {
   if('raw' in entry) {
     return entry.raw;
   }
@@ -302,7 +309,7 @@ export function sealWalletStorage(passcodeKey: CryptoKey, isPasscodeOn: () => Pr
  * The records stay sealed under it, readable without a passcode - none of them is left behind under a key that is about
  * to go. The rest of turning it off runs under the same lock, so that no sealing puts W under that key meanwhile
  */
-export function unsealWalletStorageKey<T>(passcodeKey: CryptoKey, turnOff: () => Promise<T>) {
+export function unsealWalletStorageKey<T>(passcodeKey: CryptoKey | null | undefined, turnOff: () => Promise<T>) {
   const storage = new IDBStorage(WALLET_DATABASE, 'vault');
   return withStorageLock(async() => {
     const entry = await storage.get<StorageKeyEntry>(STORAGE_KEY_ENTRY, 'vault');
@@ -324,7 +331,7 @@ export function rewrapWalletStorageKey<T>(getCurrentKey: () => Promise<CryptoKey
   return withStorageLock(async() => {
     const currentKey = await getCurrentKey();
     const entry = await storage.get<StorageKeyEntry>(STORAGE_KEY_ENTRY, 'vault');
-    let raw: Uint8Array;
+    let raw: Uint8Array | undefined;
     if(entry) {
       raw = await openStorageKey(entry, currentKey);
     } else if(canSeal()) {
@@ -385,9 +392,9 @@ export class WalletVaultExistsError extends Error {
 
 export default class WalletVault {
   private storage: IDBStorage<typeof WALLET_DATABASE>;
-  private deviceKey: CryptoKey;
-  private deviceKeyId: string;
-  private retentionTimeout: number;
+  private deviceKey: CryptoKey | undefined;
+  private deviceKeyId: string | undefined;
+  private retentionTimeout: number | undefined;
   /** bumped on every lock: work that started before it must not store what it unwrapped */
   private epoch = 0;
 
@@ -523,7 +530,7 @@ export default class WalletVault {
         updated = {version: 1, kind: 'passcode', salt, iterations: PBKDF2_ITERATIONS, wrapped: await seal(nextWrapKey, raw, 'wrap/' + this.vaultKey), keyId: header.keyId};
       }
 
-      const deviceKey = updated.key || await importAesKey(raw);
+      const deviceKey = updated.kind === 'device' ? updated.key : await importAesKey(raw);
       await this.storage.save(this.vaultKey, updated, 'vault');
       this.setDeviceKey(deviceKey, updated.keyId);
       return true;
@@ -617,7 +624,7 @@ export default class WalletVault {
     return kind === 'device' ? this.unlock() : false;
   }
 
-  private setDeviceKey(key: CryptoKey, keyId: string) {
+  private setDeviceKey(key: CryptoKey, keyId: string | undefined) {
     this.deviceKey = key;
     this.deviceKeyId = keyId;
     clearTimeout(this.retentionTimeout);
@@ -771,8 +778,8 @@ export default class WalletVault {
     const custodyKeys = await this.storage.getAllKeys('custody').catch((): IDBValidKey[] => []);
     const ownCustody = custodyKeys.filter((key) => key === this.vaultKey || (typeof(key) === 'string' && key.startsWith(this.vaultKey + ':parked:'))) as string[];
     // * the journal of this account's wallets: by their records, which go next
-    const records = [await this.getCustody().catch((): WalletCustodyRecord => undefined), ...await this.getParkedCustody().catch((): WalletCustodyRecord[] => [])];
-    const recordIds = records.flatMap((record) => record ? [record.recordId, record.pendingRotation?.recordId].filter(Boolean) : []);
+    const records = [await this.getCustody().catch((): WalletCustodyRecord | undefined => undefined), ...await this.getParkedCustody().catch((): WalletCustodyRecord[] => [])];
+    const recordIds = records.flatMap((record) => record ? [record.recordId, record.pendingRotation?.recordId].filter((id): id is string => !!id) : []);
     const journal = new IDBStorage(WALLET_JOURNAL_DATABASE, 'journal');
     const journalNames = (await journal.getAllKeys().catch((): IDBValidKey[] => [])).filter((name) => {
       return typeof(name) === 'string' && recordIds.some((recordId) => name.startsWith(journalEntryName({recordId, slot: ''})));

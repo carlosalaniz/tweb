@@ -1,8 +1,9 @@
-import '@/tests/mocks/chatInputEditorEngineUi';
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/chatInputEditorNodes';
 import getMarkupInSelection from '@helpers/dom/getMarkupInSelection';
 
 afterEach(() => {
-  document.getSelection().removeAllRanges();
+  document.getSelection()?.removeAllRanges();
   document.body.replaceChildren();
 });
 
@@ -16,15 +17,15 @@ test('ignores formatting and theme variables outside the editable field', () => 
   document.body.append(wrapper);
   const range = document.createRange();
   range.selectNodeContents(input);
-  document.getSelection().addRange(range);
+  document.getSelection()!.addRange(range);
   const state = getMarkupInSelection(['bold', 'highlight']);
   expect(state.bold.partly).toBe(false);
   expect(state.highlight.partly).toBe(false);
 
   input.innerHTML = '<mark><b>Caption</b></mark>';
   range.selectNodeContents(input);
-  document.getSelection().removeAllRanges();
-  document.getSelection().addRange(range);
+  document.getSelection()!.removeAllRanges();
+  document.getSelection()!.addRange(range);
   const marked = getMarkupInSelection(['bold', 'highlight']);
   expect(marked.bold.fully).toBe(true);
   expect(marked.highlight.fully).toBe(true);
@@ -37,6 +38,6 @@ test('still detects a formatted date selected in a readonly message', () => {
   document.body.append(date);
   const range = document.createRange();
   range.selectNodeContents(date);
-  document.getSelection().addRange(range);
+  document.getSelection()!.addRange(range);
   expect(getMarkupInSelection(['date'], true).date.fully).toBe(true);
 });

@@ -1,12 +1,13 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {SETTINGS_INIT} from '@config/state';
 import {getCloudThemeWallpaper} from '@config/themePresets';
 import themeController from '@helpers/themeController';
 import type {Theme} from '@layer';
 
-const factory = SETTINGS_INIT.themes.find((theme) => theme.name === 'light');
-const factoryWallpaper = factory.settings.find((settings) => settings.base_theme._ === 'baseThemeDay').wallpaper;
+const factory = SETTINGS_INIT.themes.find((theme) => theme.name === 'light')!;
+const factoryWallpaper = factory.settings!.find((settings) => settings.base_theme._ === 'baseThemeDay')!.wallpaper!;
 
-const makeTheme = (wallpaper?: Theme['settings'][number]['wallpaper']) => ({
+const makeTheme = (wallpaper?: NonNullable<Theme['settings']>[number]['wallpaper']) => ({
   _: 'theme',
   id: '1',
   access_hash: '',
@@ -21,7 +22,7 @@ describe('the plain white the server gives the Day base of a cloud theme', () =>
   const classic = {...factoryWallpaper, slug: 'classic'};
   const make = (base: 'baseThemeDay' | 'baseThemeNight', wallpaper: any) => {
     const entry = {_: 'themeSettings', pFlags: {}, base_theme: {_: base}, accent_color: 0, wallpaper} as any;
-    return {...makeTheme(), settings: [entry, {...entry, base_theme: {_: 'baseThemeClassic'}, wallpaper: classic}]} as Theme;
+    return {...makeTheme(), settings: [entry, {...entry, base_theme: {_: 'baseThemeClassic'}, wallpaper: classic}]} as Theme & {settings: NonNullable<Theme['settings']>};
   };
 
   test('gives way to the wallpaper of the theme\'s Classic base', () => {

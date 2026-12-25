@@ -3,7 +3,9 @@
  * (a private window, blocked site data, a full quota): a read gives the fallback then, and a write is skipped.
  */
 
-export function readStoredChoice<T extends string>(key: string, values: readonly T[], fallback?: T): T {
+export function readStoredChoice<T extends string>(key: string, values: readonly T[], fallback: T): T;
+export function readStoredChoice<T extends string>(key: string, values: readonly T[], fallback?: T): T | undefined;
+export function readStoredChoice<T extends string>(key: string, values: readonly T[], fallback?: T): T | undefined {
   try {
     const value = localStorage.getItem(key) as T;
     return values.includes(value) ? value : fallback;
@@ -12,7 +14,9 @@ export function readStoredChoice<T extends string>(key: string, values: readonly
   }
 }
 
-export function readStoredText(key: string, fallback = '') {
+export function readStoredText(key: string, fallback?: string): string;
+export function readStoredText<F extends string | null>(key: string, fallback: F): string | F;
+export function readStoredText(key: string, fallback: string | null = ''): string | null {
   try {
     return localStorage.getItem(key) ?? fallback;
   } catch{
@@ -35,12 +39,15 @@ export function removeStored(key: string) {
   } catch{}
 }
 
-export function parseStoredJSON<T = any>(value: string): T {
+export function parseStoredJSON<T = any>(value: string | null | undefined): T | undefined {
+  if(!value) return undefined;
   try {
     return JSON.parse(value);
-  } catch{}
+  } catch{
+    return undefined;
+  }
 }
 
-export function readStoredJSON<T = any>(key: string): T {
-  return parseStoredJSON(readStoredText(key, null));
+export function readStoredJSON<T = any>(key: string): T | undefined {
+  return parseStoredJSON<T>(readStoredText(key, null));
 }

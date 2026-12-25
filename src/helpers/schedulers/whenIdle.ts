@@ -3,7 +3,7 @@
  * default; `false` runs it at once) where there are no idle callbacks (Safari). `win` is the window to wait on
  * (the page's own by default). Returns what cancels it.
  */
-export default function whenIdle(callback: () => void, {timeout, fallback = 100, win = globalThis as any}: {timeout?: number, fallback?: number | false, win?: Window} = {}) {
+export default function whenIdle(callback: (deadline?: IdleDeadline) => void, {timeout, fallback = 100, win = globalThis as any}: {timeout?: number, fallback?: number | false, win?: Window} = {}) {
   if(win.requestIdleCallback) {
     const id = win.requestIdleCallback(callback, timeout ? {timeout} : undefined);
     return () => win.cancelIdleCallback?.(id);

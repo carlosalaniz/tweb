@@ -203,9 +203,9 @@
 
   &-buttons {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     position: absolute;
-    bottom: 1.75rem;
+    bottom: 1.0625rem;
     align-self: center;
     z-index: 1;
     pointer-events: none;
@@ -269,11 +269,6 @@
   &.has-add-people {
     .call-buttons.is-second {
       --second-row-steps: 2.5;
-    }
-
-    .call-button-text {
-      max-width: calc(var(--call-button-size) + var(--call-button-margin));
-      @include text-overflow();
     }
 
     &:not(.no-screen) {

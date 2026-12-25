@@ -65,10 +65,11 @@ export async function mediaEditorResultToAvatarPayload(
   const upload = (blob: Blob, fileName: string) => uploadBlob(blob, fileName, managers);
 
   if(editorResult.isVideo) {
-    if(!resultPayload.thumb) return undefined;
+    const thumb = resultPayload.thumb;
+    if(!thumb) return undefined;
     const videoStartTs = computeVideoStartTs(editorResult);
     return {
-      file: () => upload(resultPayload.thumb.blob, namePrefix + '-cover.jpg'),
+      file: () => upload(thumb.blob, namePrefix + '-cover.jpg'),
       video: () => upload(resultPayload.blob, namePrefix + '.mp4'),
       videoStartTs
     };
@@ -111,7 +112,7 @@ async function handleAvatarEditorResult(opts: {
   };
   opts.onUploadStart?.(progressSource);
 
-  let file: InputFile, video: InputFile;
+  let file: InputFile, video: InputFile | undefined;
   try {
     [file, video] = await Promise.all([filePromise, videoPromise]);
   } catch{
@@ -274,7 +275,7 @@ export default class AvatarEdit {
 
   public clear() {
     const ctx = this.canvas.getContext('2d');
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx?.clearRect(0, 0, this.canvas.width, this.canvas.height);
   }
 }
 
@@ -312,10 +313,12 @@ async function finishFromResult({result: editorResult, canvas, onChange, manager
   [canvas.width, canvas.height] = [width, height];
 
   const ctx = canvas.getContext('2d');
-  ctx.drawImage(img, 0, 0, width, height);
+  if(ctx) {
+    ctx.drawImage(img, 0, 0, width, height);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.fillRect(0, 0, width, height);
+  }
   revokeObjectURL(imgResult.url);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-  ctx.fillRect(0, 0, width, height);
 
   // Doing this now prevents the avatar blinking to the old one
   onChange({
@@ -361,22 +364,25 @@ async function finishFromVideoResult({
     return;
   }
 
+  const {thumb, blob} = resultPayload;
   const videoStartTs = computeVideoStartTs(editorResult);
 
-  const thumbImg = await createImageAndURLFromBlob(resultPayload.thumb.blob);
+  const thumbImg = await createImageAndURLFromBlob(thumb.blob);
   if(thumbImg.ok) {
     const [width, height] = snapToViewport(1, editorResult.width, editorResult.height);
     [canvas.width, canvas.height] = [width, height];
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(thumbImg.img, 0, 0, width, height);
+    if(ctx) {
+      ctx.drawImage(thumbImg.img, 0, 0, width, height);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.fillRect(0, 0, width, height);
+    }
     revokeObjectURL(thumbImg.url);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-    ctx.fillRect(0, 0, width, height);
   }
 
   onChange({
-    file: () => uploadBlob(resultPayload.thumb.blob, 'cover.jpg', managers),
-    video: () => uploadBlob(resultPayload.blob, 'avatar.mp4', managers),
+    file: () => uploadBlob(thumb.blob, 'cover.jpg', managers),
+    video: () => uploadBlob(blob, 'avatar.mp4', managers),
     videoStartTs
   });
 

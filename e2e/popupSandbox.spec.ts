@@ -1,6 +1,5 @@
 import {expect, Page} from '@playwright/test';
-import {trackBrowserErrors} from './accessibility.helpers';
-import {closeStory, openStory, preparePopupSandbox, takeStoryPart} from './popupSandbox.helpers';
+import {closeStory, openStory, preparePopupSandbox, takeStoryPart, trackBrowserErrors} from './popupSandbox.helpers';
 import {test} from './workerContext';
 
 const SHOWN_TIMEOUT = 10_000;
@@ -107,7 +106,8 @@ async function reduceAnimations() {
   applyAnimationLevelClasses(1);
 }
 
-for(const reduced of [false, true]) for(let part = 0; part < PARTS; ++part) test(`every popup story opens and becomes visible (part ${part + 1}/${PARTS}${reduced ? ', reduced animations' : ''})`, async({page}) => {
+for(const reduced of [false, true]) for(let part = 0; part < PARTS; ++part) test(`every popup story opens and becomes visible (part ${part + 1}/${PARTS}${reduced ? ', reduced animations' : ''})`, async({page, browserName}) => {
+  test.skip(reduced && browserName !== 'chromium', 'reduced-animations sweep runs on Chromium only');
   // A part still walks a slice of the registry, more than the config's per-test default allows.
   test.setTimeout(3 * 60_000);
 

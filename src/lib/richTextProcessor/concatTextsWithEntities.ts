@@ -1,6 +1,6 @@
-import {TextWithEntities} from '@layer';
+import {MessageEntity, TextWithEntities} from '@layer';
 
-export function concatTextsWithEntities(items: TextWithEntities.textWithEntities[]) {
+export function concatTextsWithEntities<T extends {text: string, entities?: MessageEntity[]}>(items: T[]) {
   const result: TextWithEntities.textWithEntities = {
     _: 'textWithEntities',
     text: '',
@@ -9,7 +9,7 @@ export function concatTextsWithEntities(items: TextWithEntities.textWithEntities
 
   for(const item of items) {
     const entities = item.entities?.map(entity => ({
-      ...entity, offset: entity.offset + result.text.length
+      ...entity, offset: (entity.offset ?? 0) + result.text.length
     })) ?? [];
 
     result.entities.push(...entities);

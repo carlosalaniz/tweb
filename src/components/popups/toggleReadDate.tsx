@@ -89,7 +89,7 @@ export default async function showToggleReadDatePopup(peerId: PeerId, type: 'las
     onClick: () => any,
     isPremium?: boolean
   }) => {
-    let button: HTMLButtonElement;
+    let button!: HTMLButtonElement;
     return (
       <>
         <MediaHeader>

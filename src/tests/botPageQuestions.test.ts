@@ -1,4 +1,5 @@
-import '@/tests/mocks/chatInputIntegrationUi';
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/appImManagerUi';
 
 const mocks = vi.hoisted(() => ({
   confirmationPopup: vi.fn(),

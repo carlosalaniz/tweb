@@ -12,7 +12,7 @@ import rootScope from '@lib/rootScope';
 
 import {useAppConfig} from '@stores/appState';
 import {I18nTsx} from '@helpers/solid/i18n';
-import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
+import {NULL_PEER_ID, STARGIFT_RESALE_DEFAULT_STARS_MAX, STARGIFT_RESALE_DEFAULT_TON_MAX, STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
 import {StarGift} from '@layer';
 import bigInt from 'big-integer';
@@ -39,7 +39,8 @@ export async function showCreateStarGiftOfferPopup(options: {
 }) {
   const managers = bindManagersToSession(rootScope.managers);
   const gift = options.gift.raw as StarGift.starGiftUnique;
-  const peerTitle = await wrapPeerTitle({peerId: getPeerId(gift.owner_id), onlyFirstName: true})
+  const ownerPeerId = gift.owner_id ? getPeerId(gift.owner_id) : NULL_PEER_ID;
+  const peerTitle = await wrapPeerTitle({peerId: ownerPeerId, onlyFirstName: true});
   const [show, setShow] = createSignal(true);
 
   return createPopup(() => {
@@ -84,7 +85,7 @@ export async function showCreateStarGiftOfferPopup(options: {
       }
     };
 
-    let topup: ReturnType<typeof hotReloadGuard.showStarsPopup>;
+    let topup: ReturnType<typeof hotReloadGuard.showStarsPopup> | undefined;
     const dropTopup = () => {
       topup?.hide();
       topup = undefined;
@@ -96,9 +97,9 @@ export async function showCreateStarGiftOfferPopup(options: {
       if(sending() || isCreated) return false;
       setSending(true);
 
-      let error: ApiError;
+      let error: ApiError | undefined;
       try {
-        await managers.appGiftsManager.createGiftOffer({peerId: getPeerId(gift.owner_id), slug: gift.slug, ...terms});
+        await managers.appGiftsManager.createGiftOffer({peerId: ownerPeerId, slug: gift.slug, ...terms});
       } catch(err) {
         error = err as ApiError;
       } finally {
@@ -140,15 +141,22 @@ export async function showCreateStarGiftOfferPopup(options: {
 
     const limits = createMemo(() => {
       const minStars = gift.offer_min_stars;
-      const maxStars = Math.max(minStars * 2, appConfig.stars_stargift_resale_amount_max);
+      const maxStarsConfig = appConfig.stars_stargift_resale_amount_max ?? STARGIFT_RESALE_DEFAULT_STARS_MAX;
+      const maxStars = Math.max((minStars ?? 0) * 2, maxStarsConfig);
 
-      const minStarsUsd = appConfig.stars_usd_sell_rate_x1000 / 1000 * minStars / 100;
-      const minTonFromStars = parseNanotonFromDecimal(String(minStarsUsd / appConfig.ton_usd_rate));
-      const minTonFromConfig = bigInt(appConfig.ton_stargift_resale_amount_min);
-      const minTon = bigInt.max(minTonFromStars, minTonFromConfig);
-      const maxTon = bigInt.max(minTon.multiply(2), appConfig.ton_stargift_resale_amount_max);
+      const minTonFromStars = minStars !== undefined && appConfig.stars_usd_sell_rate_x1000 !== undefined && appConfig.ton_usd_rate ?
+        parseNanotonFromDecimal(String(appConfig.stars_usd_sell_rate_x1000 / 1000 * minStars / 100 / appConfig.ton_usd_rate)) :
+        undefined;
+      const minTonFromConfig = appConfig.ton_stargift_resale_amount_min !== undefined ?
+        bigInt(appConfig.ton_stargift_resale_amount_min) :
+        undefined;
+      const minTon = minTonFromStars && minTonFromConfig ?
+        bigInt.max(minTonFromStars, minTonFromConfig) :
+        (minTonFromStars ?? minTonFromConfig);
+      const maxTonConfig = appConfig.ton_stargift_resale_amount_max ?? STARGIFT_RESALE_DEFAULT_TON_MAX;
+      const maxTon = minTon ? bigInt.max(minTon.multiply(2), maxTonConfig) : bigInt(maxTonConfig);
       return {minStars, maxStars, minTon, maxTon};
-    })
+    });
 
     const inputError = createMemo<[LangPackKey, any[]] | undefined>(() => {
       const offerAmount$ = offerAmount();
@@ -158,7 +166,7 @@ export async function showCreateStarGiftOfferPopup(options: {
 
       if(ton()) {
         const nanoton = parseNanotonFromDecimal(offerAmount$);
-        if(nanoton.lt(minTon)) {
+        if(minTon !== undefined && nanoton.lt(minTon)) {
           return ['StarGiftMinSellAmountTon', [formatGrams(minTon.toString())]];
         }
 
@@ -171,7 +179,7 @@ export async function showCreateStarGiftOfferPopup(options: {
 
       const value = +offerAmount$;
 
-      if(value < minStars) {
+      if(minStars !== undefined && value < minStars) {
         return ['StarGiftMinSellAmountStars', [minStars]];
       }
 

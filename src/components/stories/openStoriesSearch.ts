@@ -20,8 +20,7 @@ const isSamePlace = (a: MediaArea, b: MediaArea) => {
 const isSameSearch = (a: StoriesSearch, b: StoriesSearch) => {
   return a.hashtag === b.hashtag &&
     a.peerId === b.peerId &&
-    !a.area === !b.area &&
-    (!a.area || isSamePlace(a.area, b.area));
+    (a.area && b.area ? isSamePlace(a.area, b.area) : !a.area && !b.area);
 };
 
 export default async function openStoriesSearch(search: StoriesSearch, session: AccountSession = getAccountSession()) {
@@ -50,7 +49,7 @@ export async function openStoriesSearchByHashtag(anchor: HTMLAnchorElement, sess
 
   const managers = bindManagersToSession(rootScope.managers);
   const {query, username} = parseChatSpecificTag(parseUriParams(anchor.href).hashtag);
-  let peerId: PeerId;
+  let peerId: PeerId | undefined;
   if(username) {
     const peer = await hotReloadGuard.internalLinkProcessor.resolveLinkUsername(username, managers);
     if(!peer) {

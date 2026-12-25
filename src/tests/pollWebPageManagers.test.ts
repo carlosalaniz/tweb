@@ -74,7 +74,7 @@ function makePollsManager(messages: Message.message[] = []) {
         payload: {message}
       })
     },
-    appWebPagesManager: {getCachedWebPage: (): WebPage => undefined},
+    appWebPagesManager: {getCachedWebPage: (): WebPage | undefined => undefined},
     rootScope: {
       addEventListener: (event: string, callback: (payload: any) => void) => listeners.set(event, callback),
       dispatchEvent: (event: string, payload: any) => dispatched.push({event, payload})
@@ -128,7 +128,7 @@ describe('AppPollsManager webpage index', () => {
       id: 10,
       url: 'https://example.com/10'
     });
-    listeners.get('webpage_updated')({id: 10});
+    listeners.get('webpage_updated')!({id: 10});
 
     const media = (poll.answers[0] as PollAnswer.pollAnswer).media as MessageMedia.messageMediaWebPage;
     expect(media.webpage).toMatchObject({_: 'webPageEmpty', id: 10, url: 'https://example.com/10'});
@@ -380,8 +380,8 @@ describe('AppPollsManager webpage index', () => {
     expect([...pollIdsByWebPageId.keys()]).toEqual([10, 20, 30]);
 
     (manager as any).appWebPagesManager.getCachedWebPage = (id: number) => makeWebPage(id, `https://updated.example/${id}`);
-    listeners.get('webpage_updated')({id: 20});
-    listeners.get('webpage_updated')({id: 30});
+    listeners.get('webpage_updated')!({id: 20});
+    listeners.get('webpage_updated')!({id: 30});
 
     expect((results.solution_media as MessageMedia.messageMediaWebPage).webpage).toMatchObject({url: 'https://updated.example/20'});
     expect(attachedMedia.webpage).toMatchObject({url: 'https://updated.example/30'});
@@ -407,7 +407,7 @@ describe('AppPollsManager webpage index', () => {
     expect((manager as any).pollIdsByWebPageId.get(30)).toEqual(new Set([poll.id]));
 
     (manager as any).appWebPagesManager.getCachedWebPage = () => makeWebPage(30, 'https://updated.example/30');
-    listeners.get('webpage_updated')({id: 30});
+    listeners.get('webpage_updated')!({id: 30});
 
     expect(attachedMedia.webpage).toMatchObject({url: 'https://updated.example/30'});
     expect(dispatched.filter(({event}) => event === 'message_edit')).toHaveLength(1);
@@ -426,7 +426,7 @@ describe('AppPollsManager webpage index', () => {
     manager.savePoll(poll, makeResults(), message);
 
     (manager as any).appWebPagesManager.getCachedWebPage = () => makeWebPage(30, 'https://updated.example/30');
-    listeners.get('webpage_updated')({id: 30});
+    listeners.get('webpage_updated')!({id: 30});
 
     expect(dispatched.filter(({event}) => event === 'ephemeral_history_edit')).toHaveLength(1);
     expect(dispatched.filter(({event}) => event === 'message_edit')).toHaveLength(0);
@@ -528,9 +528,11 @@ describe('AppWebPagesManager preview cache', () => {
     manager.saveWebPage(updatedPage);
     const cached = await manager.getWebPagePreview(previewPage.url);
 
-    expect(first.webpage).toBe(canonicalPage);
-    expect(cached.webpage).toBe(canonicalPage);
-    expect((cached.webpage as WebPage.webPage).title).toBe('Updated');
+    expect(first).toBeDefined();
+    expect(cached).toBeDefined();
+    expect(first!.webpage).toBe(canonicalPage);
+    expect(cached!.webpage).toBe(canonicalPage);
+    expect((cached!.webpage as WebPage.webPage).title).toBe('Updated');
   });
 
   test('resolves pending webpages to empty and preserves their URL', () => {

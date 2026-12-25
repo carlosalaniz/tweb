@@ -14,8 +14,8 @@ export function getRtmpStreamUrl(call: InputGroupCall, accountNumber = getCurren
 export function getRtmpShareUrl(chat: Chat) {
   if(chat?._ !== 'channel') throw new Error('Not a channel');
 
-  if(chat.username || chat.usernames?.length) {
-    const username = chat.username || chat.usernames[0];
+  const username = chat.username || chat.usernames?.[0];
+  if(username) {
     return `https://t.me/${username}?livestream`;
   }
 

@@ -22,9 +22,10 @@ export async function onHlsStreamFetch(event: FetchEvent, inParams: string, sear
 
   try {
     const {docId, dcId, size, mimeType}: HlsStreamUrlParams = JSON.parse(decodeURIComponent(inParams));
-    const range = parseRange(event.request.headers.get('Range'));
+    const range = parseRange(event.request.headers.get('Range') ?? '');
 
     const client = await ctx.clients.get(event.clientId);
+    if(!client) throw new Error('Client not found');
     const accountNumber = await getClientAccount(client);
 
 

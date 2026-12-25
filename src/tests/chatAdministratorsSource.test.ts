@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {ChannelParticipant} from '@layer';
 import deferredPromise from '@helpers/cancellablePromise';
@@ -169,7 +170,7 @@ describe('chat administrators source', () => {
       true
     );
 
-    source.attachSelectorBehavior(selector);
+    source.attachSelectorBehavior!(selector);
     expect(mocks.contextMenu).toHaveBeenCalledWith(expect.objectContaining({
       chatId,
       participants: selector.participants,
@@ -201,7 +202,7 @@ describe('chat administrators source', () => {
       disabled: false
     });
 
-    await source.antiSpam.toggle(false);
+    await source.antiSpam!.toggle(false);
     expect(mocks.handleChannelsTooMuch).toHaveBeenCalledOnce();
     expect(tab.managers.appChatsManager.toggleAntiSpam)
     .toHaveBeenCalledWith(chatId, false);

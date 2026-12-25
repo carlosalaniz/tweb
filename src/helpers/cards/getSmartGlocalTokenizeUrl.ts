@@ -6,7 +6,7 @@ const PATH = '/cds/v1/tokenize/card';
  * there. Anything else falls back to Smart Glocal's own one, its playground for a test invoice.
  */
 export default function getSmartGlocalTokenizeUrl(tokenizeUrl: unknown, isTest?: boolean) {
-  let url: URL;
+  let url: URL | undefined;
   try {
     url = new URL(tokenizeUrl as string);
   } catch(err) {}

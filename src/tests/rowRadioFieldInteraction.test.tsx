@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 
@@ -21,7 +22,7 @@ import Row from '@components/rowTsx';
 import '@/tests/helpers/a11yLayer';
 
 describe('Row.RadioField interaction', () => {
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   afterEach(() => {
     dispose?.();
@@ -39,8 +40,8 @@ describe('Row.RadioField interaction', () => {
         </Row.RightContent>
       </Row>
     ), document.body);
-    const row = document.querySelector('.row');
-    const title = row.querySelector<HTMLElement>('.row-title');
+    const row = document.querySelector('.row')!;
+    const title = row.querySelector<HTMLElement>('.row-title')!;
     expect(row.getAttribute('role')).toBeNull();
     expect(title.getAttribute('role')).toBe('button');
     title.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
@@ -61,9 +62,9 @@ describe('Row.RadioField interaction', () => {
         </Row.RightContent>
       </Row>
     ), document.body);
-    const row = document.querySelector('.row');
-    const title = row.querySelector<HTMLElement>('.row-title');
-    const input = row.querySelector('input');
+    const row = document.querySelector('.row')!;
+    const title = row.querySelector<HTMLElement>('.row-title')!;
+    const input = row.querySelector('input')!;
     expect(row.tagName).toBe('DIV');
     expect(title.getAttribute('role')).toBe('button');
     title.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
@@ -93,7 +94,7 @@ describe('Row.RadioField interaction', () => {
     ), document.body);
 
     const row = document.querySelector('.row') as HTMLLabelElement;
-    const radioField = document.querySelector('.radio-field');
+    const radioField = document.querySelector('.radio-field')!;
     const input = document.querySelector('input') as HTMLInputElement;
     const title = document.querySelector('.row-title') as HTMLElement;
 
@@ -103,7 +104,7 @@ describe('Row.RadioField interaction', () => {
     expect(row.htmlFor).toBe('');
     expect(input.id).toBe('');
     expect(input.labels).toHaveLength(1);
-    expect(input.labels.item(0)).toBe(row);
+    expect(input.labels!.item(0)).toBe(row);
     expect(row.control).toBe(input);
     expect(input.checked).toBe(false);
 
@@ -156,7 +157,7 @@ describe('Row.RadioField interaction', () => {
     ), document.body);
 
     const row = document.querySelector('.row') as HTMLLabelElement;
-    const field = document.querySelector('.checkbox-field');
+    const field = document.querySelector('.checkbox-field')!;
     const input = document.querySelector('input') as HTMLInputElement;
     const title = document.querySelector('.row-title') as HTMLElement;
 
@@ -186,7 +187,7 @@ describe('Row.RadioField interaction', () => {
     expect(external.classList.contains('row-right')).toBe(true);
     expect(external.classList.contains('temporary-row-class')).toBe(true);
 
-    dispose();
+    dispose!();
     dispose = undefined;
 
     expect(external.classList.contains('row-right')).toBe(true);
@@ -194,8 +195,8 @@ describe('Row.RadioField interaction', () => {
   });
 
   it('mounts empty row parts for explicit refs without sentinel content', () => {
-    let title: HTMLDivElement;
-    let subtitle: HTMLDivElement;
+    let title!: HTMLDivElement;
+    let subtitle!: HTMLDivElement;
 
     dispose = render(() => (
       <Row noRipple>

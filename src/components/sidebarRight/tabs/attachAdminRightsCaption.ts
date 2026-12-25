@@ -9,13 +9,13 @@ export default function attachAdminRightsCaption(options: {
   canEdit: boolean,
   listenerSetter: ListenerSetter
 }) {
-  const field = options.permissions.fields.find(
+  const checkboxField = options.permissions.fields.find(
     (field) => field.flags[0] === 'add_admins'
-  );
+  )?.checkboxField;
   const update = () => {
     options.caption.replaceChildren(i18n(
       options.canEdit ?
-        (field.checkboxField.checked ?
+        (checkboxField?.checked ?
           'Channel.Admin.AdminAccess' :
           'Channel.Admin.AdminRestricted') :
         'EditAdminCantEdit'
@@ -23,5 +23,7 @@ export default function attachAdminRightsCaption(options: {
   };
 
   update();
-  options.listenerSetter.add(field.checkboxField.input)('change', update);
+  if(checkboxField) {
+    options.listenerSetter.add(checkboxField.input)('change', update);
+  }
 }

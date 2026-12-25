@@ -3,7 +3,7 @@ import ServiceMessagePort from '@lib/serviceWorker/serviceMessagePort';
 import withTimeout from '@helpers/schedulers/withTimeout';
 
 const serviceMessagePort = new ServiceMessagePort<false>();
-let mtprotoPort: MessagePort;
+let mtprotoPort: MessagePort | undefined;
 
 vi.mock('@lib/serviceWorker/index.service', async() => ({
   serviceMessagePort,
@@ -35,8 +35,10 @@ function connect() {
 }
 
 function disconnect() {
-  serviceMessagePort.detachPort(mtprotoPort);
-  mtprotoPort = undefined;
+  if(mtprotoPort) {
+    serviceMessagePort.detachPort(mtprotoPort);
+    mtprotoPort = undefined;
+  }
 }
 
 describe('a stream request to the MTProto worker of a tab that went', () => {
@@ -65,7 +67,7 @@ describe('a stream request to the MTProto worker of a tab that went', () => {
     (self as any).clients = {get: async() => ({id: 'tab', type: 'window'})};
 
     connect();
-    let response: Promise<Response>;
+    let response!: Promise<Response>;
     void onHlsQualityFileFetch({
       clientId: 'tab',
       respondWith: (promise: Promise<Response>) => response = promise

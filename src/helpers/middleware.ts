@@ -31,7 +31,7 @@ export function ignoreCancelled(err: ApiError) {
 export class MiddlewareHelper {
   private details = createDetails();
   private onDestroyCallbacks: VoidFunction[] = [];
-  private parent: MiddlewareHelper;
+  private parent: MiddlewareHelper | undefined;
   private destroyed: boolean;
 
   public clean() {

@@ -25,9 +25,9 @@ import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import {serverNowMs} from '@helpers/tsNow';
 
 export default class AppPaymentsManager extends AppManager {
-  private premiumPromo: MaybePromise<HelpPremiumPromo>;
-  private starsStatus: MaybePromise<PaymentsStarsStatus>;
-  private starsStatusTon: MaybePromise<PaymentsStarsStatus>;
+  private premiumPromo?: MaybePromise<HelpPremiumPromo>;
+  private starsStatus?: MaybePromise<PaymentsStarsStatus>;
+  private starsStatusTon?: MaybePromise<PaymentsStarsStatus>;
   private starsStatusAsks = {starsStatus: 0, starsStatusTon: 0};
 
   protected after() {
@@ -55,7 +55,7 @@ export default class AppPaymentsManager extends AppManager {
     return {
       _: 'inputInvoiceMessage',
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid)
+      msg_id: getServerMessageId(mid)!
     };
   }
 
@@ -70,7 +70,9 @@ export default class AppPaymentsManager extends AppManager {
     }).then((paymentForm) => {
       if(paymentForm._ !== 'payments.paymentFormStarGift') {
         this.appPeersManager.saveApiPeers(paymentForm);
-        paymentForm.photo = this.appWebDocsManager.saveWebDocument(paymentForm.photo);
+        if(paymentForm.photo) {
+          paymentForm.photo = this.appWebDocsManager.saveWebDocument(paymentForm.photo);
+        }
       }
 
       return paymentForm;
@@ -84,10 +86,12 @@ export default class AppPaymentsManager extends AppManager {
 
     return this.apiManager.invokeApi('payments.getPaymentReceipt', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid)
+      msg_id: getServerMessageId(mid)!
     }).then((paymentForm) => {
       this.appPeersManager.saveApiPeers(paymentForm);
-      paymentForm.photo = this.appWebDocsManager.saveWebDocument(paymentForm.photo);
+      if(paymentForm.photo) {
+        paymentForm.photo = this.appWebDocsManager.saveWebDocument(paymentForm.photo);
+      }
 
       return paymentForm;
     });
@@ -104,8 +108,8 @@ export default class AppPaymentsManager extends AppManager {
   public sendPaymentForm(
     invoice: InputInvoice,
     formId: PaymentsPaymentForm['form_id'],
-    requestedInfoId: string,
-    shippingOptionId: string,
+    requestedInfoId: string | undefined,
+    shippingOptionId: string | undefined,
     credentials: InputPaymentCredentials,
     tipAmount?: number
   ) {
@@ -143,7 +147,7 @@ export default class AppPaymentsManager extends AppManager {
       processResult: (helpPremiumPromo) => {
         this.appPeersManager.saveApiPeers(helpPremiumPromo);
         helpPremiumPromo.videos = helpPremiumPromo.videos.map((doc) => {
-          return this.appDocsManager.saveDoc(doc, {type: 'premiumPromo'});
+          return this.appDocsManager.saveDoc(doc, {type: 'premiumPromo'}) ?? doc;
         });
 
         return this.premiumPromo = helpPremiumPromo;
@@ -216,7 +220,7 @@ export default class AppPaymentsManager extends AppManager {
       method: 'payments.getGiveawayInfo',
       params: {
         peer: this.appPeersManager.getInputPeerById(peerId),
-        msg_id: getServerMessageId(mid)
+        msg_id: getServerMessageId(mid)!
       }
     });
   }
@@ -323,8 +327,9 @@ export default class AppPaymentsManager extends AppManager {
       this[key] = undefined;
     }
 
-    if(this[key]) {
-      return this[key];
+    const cached = this[key];
+    if(cached) {
+      return cached;
     }
 
     const ask = ++this.starsStatusAsks[key];
@@ -337,8 +342,9 @@ export default class AppPaymentsManager extends AppManager {
       processResult: (starsStatus) => {
         // * an answer to an ask made before a later one is older than it: the later one stands, answered or
         // * still on its way (the helper does not always see that one)
-        if(ask !== this.starsStatusAsks[key] && this[key]) {
-          return this[key];
+        const current = this[key];
+        if(ask !== this.starsStatusAsks[key] && current) {
+          return current;
         }
 
         return this[key] = this.saveStarsStatus(starsStatus);
@@ -373,7 +379,7 @@ export default class AppPaymentsManager extends AppManager {
     });
   }
 
-  public getStarsSubscriptions(offset?: string, missingBalance?: boolean) {
+  public getStarsSubscriptions(offset: string = '', missingBalance?: boolean) {
     return this.apiManager.invokeApiSingleProcess({
       method: 'payments.getStarsSubscriptions',
       params: {
@@ -449,7 +455,9 @@ export default class AppPaymentsManager extends AppManager {
     const ton = balance._ === 'starsTonAmount';
     const starsStatus = balance._ === 'starsTonAmount' ? this.starsStatusTon : this.starsStatus;
 
-    (starsStatus as PaymentsStarsStatus).balance = balance;
+    if(starsStatus && !(starsStatus instanceof Promise)) {
+      starsStatus.balance = balance;
+    }
     this.rootScope.dispatchEvent('stars_balance', {
       // * the tab keeps a TON balance in nanotons, as the server gives it (stores/stars.ts)
       balance: ton ? balance.amount : formatStarsAmount(balance),

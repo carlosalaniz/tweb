@@ -1,4 +1,5 @@
 import {ProfileTab} from '@layer';
+import moveArrayItem from '@helpers/array/moveArrayItem';
 
 export type ProfileTabMediaType = 'stories' | 'gifts' | 'media' | 'files' |
   'music' | 'voice' | 'links' | 'gifs';
@@ -45,6 +46,19 @@ export function canSetMainProfileTabForMediaType(type: string, options: {
   return options.isEditableBroadcast ||
     options.isSavedMessages ||
     (options.isSelf && (type === 'stories' || type === 'gifts'));
+}
+
+/** A broadcast channel's profile lists Gifts after Files: Posts → Media → Saved → Files → Gifts → Links → … */
+export function orderMediaTabsForPeer<T extends {type: string}>(tabs: readonly T[], isBroadcast: boolean): readonly T[] {
+  const giftsIndex = tabs.findIndex((tab) => tab.type === 'gifts');
+  const filesIndex = tabs.findIndex((tab) => tab.type === 'files');
+  if(!isBroadcast || giftsIndex === -1 || filesIndex === -1) {
+    return tabs;
+  }
+
+  const ordered = [...tabs];
+  moveArrayItem(ordered, giftsIndex, giftsIndex < filesIndex ? filesIndex : filesIndex + 1);
+  return ordered;
 }
 
 export function orderMediaTabsByMain<T extends {type: string}>(

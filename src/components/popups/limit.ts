@@ -21,7 +21,7 @@ const PIN_LIMIT: LimitStrings = {
   icon: 'limit_pin_filled'
 };
 
-const a: {[type in ApiLimitType]?: LimitStrings} = {
+const a = {
   pin: PIN_LIMIT,
   folderPin: PIN_LIMIT,
   folders: {
@@ -53,7 +53,7 @@ const a: {[type in ApiLimitType]?: LimitStrings} = {
     descriptionLocked: 'LimitReachedCommunitiesLocked',
     icon: 'limit_chat_filled'
   }
-};
+} satisfies Partial<Record<ApiLimitType, LimitStrings>>;
 
 export type LimitPopupContext = {
   body: HTMLElement,
@@ -125,11 +125,13 @@ export default async function showLimitPopup(
 
   limitLine._setHintActive();
 
-  popupRef?.({
-    body,
-    buttons,
-    show: handle.show,
-    hide: handle.hide,
-    onCloseAfterTimeout: (callback) => onCloseAfterTimeout = callback
-  });
+  if(popupRef && body) {
+    popupRef({
+      body,
+      buttons,
+      show: handle.show,
+      hide: handle.hide,
+      onCloseAfterTimeout: (callback) => onCloseAfterTimeout = callback
+    });
+  }
 }

@@ -94,6 +94,7 @@ export default function createQrIntro(code: HTMLCanvasElement, modules: QrModule
   prepare();
 
   const draw = (progress: number) => {
+    if(!ctx) return true;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const fade = Math.min(1, Math.max(0, progress) / INTRO_FADE);
     const dots = new Map<number, Path2D>();
@@ -175,7 +176,7 @@ export default function createQrIntro(code: HTMLCanvasElement, modules: QrModule
       draw(progress);
     },
     play(onDone: () => void) {
-      let cancel: () => void, start: number;
+      let cancel: (() => void) | undefined, start: number | undefined;
       const step = (now: number) => {
         start ??= now;
         progress = introProgress(now - start);

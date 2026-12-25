@@ -22,7 +22,7 @@ export default class DashedCircle {
 
   constructor() {
     this.canvas = document.createElement('canvas');
-    this.context = this.canvas.getContext('2d');
+    this.context = this.canvas.getContext('2d')!;
     this.dpr = window.devicePixelRatio;
     // * drawn on demand: a lost GPU (a laptop put to sleep) empties it, and it is drawn again as it was
     onCanvasRestored([this.canvas], () => {

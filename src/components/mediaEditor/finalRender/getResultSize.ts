@@ -6,7 +6,7 @@ const SIDE_MIN = 240;
 
 
 type Args = {
-  videoType: 'video' | 'gif';
+  videoType?: 'video' | 'gif';
   imageWidth: number;
   imageRatio: number;
   cropOffset: {width: number; height: number;};

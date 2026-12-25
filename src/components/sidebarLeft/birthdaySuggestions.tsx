@@ -45,7 +45,7 @@ function BirthdaySetupSuggestion() {
         const managers = bindManagersToSession(rootScope.managers);
         if(await saveMyBirthday(date)) {
           managers.appPromoManager.dismissSuggestion(BIRTHDAY_SETUP_SUGGESTION_KEY);
-          return;
+          return true;
         }
         return false;
       }

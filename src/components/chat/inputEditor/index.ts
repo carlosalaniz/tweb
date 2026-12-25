@@ -1,9 +1,10 @@
 import '@components/chat/inputEditor/style.scss';
 import {Editor, getMarkRange, JSONContent, selectionToInsertionEnd, type ChainedCommands, type CommandProps} from '@tiptap/core';
+import normalizeLineBreaks from '@helpers/string/normalizeLineBreaks';
 import {detectCodeLanguage} from '@/codeLanguages';
-import {closeHistory, redoNoScroll, undoNoScroll} from '@tiptap/pm/history';
+import {closeHistory, redoNoScroll, undoDepth, undoNoScroll} from '@tiptap/pm/history';
 import {Fragment, Slice} from '@tiptap/pm/model';
-import type {Node as ProseMirrorNode, ResolvedPos} from '@tiptap/pm/model';
+import type {Mark as ProseMirrorMark, Node as ProseMirrorNode, ResolvedPos} from '@tiptap/pm/model';
 import {
   AllSelection,
   EditorState,
@@ -37,6 +38,7 @@ import {moveSelectionToDetailsSummaryOnClose} from '@components/chat/inputEditor
 import {moveSelectedTopLevelBlock, selectedStructuralTopLevelRange} from '@components/chat/inputEditor/extensions/blockStructure';
 import {wrapBareChatInputTables} from '@components/chat/inputEditor/extensions/tableNodes';
 import {markProseMirrorPaste} from '@components/chat/inputEditor/paste';
+import {blocksAt, joiningSlice, pastedMarkdownSlice, takeTextPaste, withMarks} from '@components/chat/inputEditor/richClipboard';
 import {startBlockMarkerLine} from '@components/chat/inputEditor/blockMarkers';
 import {
   getChatInputEditor,
@@ -141,7 +143,6 @@ import {
 import keepChatInputSelectionVisible from '@components/chat/inputEditor/selectionVisibility';
 import {getReferencedRichMediaUploadIds, RichMediaPreviewHistoryLease} from '@components/chat/inputEditor/mediaPreviewUrl';
 import {canonicalOrderedListType} from '@lib/richTextProcessor/orderedList';
-import {isCollapsibleQuote} from '@components/chat/inputEditor/extensions/quotes';
 import {createRichButtonNode} from '@components/chat/inputEditor/extensions/richButtons';
 import {BUTTON_ROW_NODE_NAME, RICH_BUTTON_NODE_NAME} from '@components/chat/inputEditor/richButtonModel';
 
@@ -211,7 +212,7 @@ function fillChatInputEditorTestDataFromQuery(
   }, 10_000);
 }
 
-if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
+if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) {
   exposeChatInputEditorTestDataHelper(window);
 }
 
@@ -412,11 +413,11 @@ function pasteClosedSingleParagraphInline(
 ) {
   const {schema, selection} = view.state;
   const paragraph = slice.content.firstChild;
-  const clipboardText = (
+  const clipboardText = normalizeLineBreaks(
     event.clipboardData?.getData('text/plain') ||
     event.clipboardData?.getData('Text') ||
     ''
-  ).replace(/\r\n?/g, '\n');
+  );
   if(
     !(selection instanceof TextSelection) ||
     !clipboardText ||
@@ -465,7 +466,7 @@ function normalizeEditableRichBlocks(node: JSONContent): JSONContent {
   let content = node.content?.map(normalizeEditableRichBlocks);
   if(
     (node.type === 'tableCell' || node.type === 'tableHeader') &&
-    content?.length > 1 &&
+    content && content.length > 1 &&
     content.every((child) => child.type === 'paragraph')
   ) {
     const inlineContent: JSONContent[] = [];
@@ -504,7 +505,7 @@ function normalizeEditableRichBlocks(node: JSONContent): JSONContent {
 }
 
 function captionContent(
-  text: string,
+  text = '',
   entities: MessageEntity[] = []
 ): JSONContent[] | undefined {
   if(!text) return;
@@ -622,6 +623,7 @@ function addedRichMediaNodeAttrs(
   const currentItems = visualRichMediaItems(block);
   const entries = media.map(visualRichMediaEntry);
   if(
+    !block ||
     !currentItems ||
     !Number.isInteger(activeIndex) ||
     activeIndex < 0 ||
@@ -686,6 +688,7 @@ function replacedRichMediaNodeAttrs(
   const block = node.attrs.block as PageBlock | undefined;
   const currentItems = visualRichMediaItems(block);
   if(
+    !block ||
     !currentItems ||
     !Number.isInteger(activeIndex) ||
     activeIndex < 0 ||
@@ -935,7 +938,7 @@ function selectedChatTable({
 }
 
 function richMediaUploadNode(editor: Editor, uploadId: string) {
-  let found: {node: ProseMirrorNode, position: number};
+  let found: {node: ProseMirrorNode, position: number} | undefined;
   editor.state.doc.descendants((node, position) => {
     if(node.type.name !== 'richMedia' || node.attrs.uploadId !== uploadId) return;
     found = {node, position};
@@ -990,13 +993,16 @@ function lastGraphemeLength(value: string) {
 const HORIZONTAL_SPACES_REGEXP = /^[\t \u00a0\u1680\u2000-\u200a\u202f\u205f\u3000]+$/;
 function documentRequiresRichMode(
   document: ProseMirrorNode,
-  ignoreEmptyRichBlockquotes = false
+  ignoreEmptyRichBlockquotes = false,
+  nestedQuotes = true
 ) {
   let found = false;
-  document.descendants((node) => {
+  document.descendants((node, _, parent) => {
     if(found) return false;
     const name = node.type.name;
-    if(!PLAIN_MESSAGE_NODE_NAMES.has(name)) {
+    // a plain message's quotes do not nest: their entities would overlap, the inner one lost — a field that can be no
+    // rich one keeps them as it always did
+    if(!PLAIN_MESSAGE_NODE_NAMES.has(name) || (nestedQuotes && name === 'blockquote' && parent?.type.name === 'blockquote')) {
       found = true;
       return false;
     }
@@ -1098,7 +1104,7 @@ function customEmojiPointerPosition(
   nodePosition: number,
   nodeSize: number
 ) {
-  const selection = view.dom.ownerDocument.defaultView.getSelection();
+  const selection = view.dom.ownerDocument.defaultView?.getSelection();
   if(selection && !selection.isCollapsed && selection.focusNode && view.dom.contains(selection.focusNode)) {
     try {
       const position = view.posAtDOM(selection.focusNode, selection.focusOffset);
@@ -1346,7 +1352,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
   public readonly input: HTMLElement;
   public readonly plainOnly: boolean;
   // * the field's own `dir` while the draft's direction stands in for it (see `syncDirection`)
-  private inputDir: string | null;
+  private inputDir: string | null | undefined;
   public isComposing = false;
 
   private editor: Editor;
@@ -1360,13 +1366,16 @@ class TiptapChatInputEditor implements ChatInputEditor {
   private richMediaPreviewHistoryLease = new RichMediaPreviewHistoryLease();
   private richMessageOptions: NonNullable<ChatInputEditorSnapshot['richMessageOptions']>;
   private mode: ChatInputEditorMode = 'plain';
-  private pendingScrollTargetPosition: number;
-  private customEmojiPointer: CustomEmojiPointerState;
-  private structuralDoubleClickSelection: StructuralDoubleClickSelection;
+  private pendingScrollTargetPosition: number | undefined;
+  private customEmojiPointer: CustomEmojiPointerState | undefined;
+  private structuralDoubleClickSelection: StructuralDoubleClickSelection | undefined;
   private moving = false;
   private unregister: () => void;
   private destroyed = false;
   private caretPlaced = false;
+  // the paste the toast's actions replace: which it is, the depth of Undo it left, and the marks it went in with
+  private lastPaste: {id: number, depth: number, marks: readonly ProseMirrorMark[]} | undefined;
+  private pastes = 0;
   private trailingPlaceholder: boolean;
 
   private openSelectedMathTooltip() {
@@ -1398,8 +1407,8 @@ class TiptapChatInputEditor implements ChatInputEditor {
   private removeCustomEmojiPointerListeners(pointer = this.customEmojiPointer) {
     if(!pointer) return;
     const appWindow = pointer.view.dom.ownerDocument.defaultView;
-    appWindow.removeEventListener('mousemove', this.onCustomEmojiMouseMove, true);
-    appWindow.removeEventListener('mouseup', this.onCustomEmojiMouseUp, true);
+    appWindow?.removeEventListener('mousemove', this.onCustomEmojiMouseMove, true);
+    appWindow?.removeEventListener('mouseup', this.onCustomEmojiMouseUp, true);
   }
 
   /**
@@ -1769,8 +1778,8 @@ class TiptapChatInputEditor implements ChatInputEditor {
               y: event.clientY
             };
             const appWindow = view.dom.ownerDocument.defaultView;
-            appWindow.addEventListener('mousemove', this.onCustomEmojiMouseMove, true);
-            appWindow.addEventListener('mouseup', this.onCustomEmojiMouseUp, true);
+            appWindow?.addEventListener('mousemove', this.onCustomEmojiMouseMove, true);
+            appWindow?.addEventListener('mouseup', this.onCustomEmojiMouseUp, true);
             return false;
           },
           click: (view, event) => {
@@ -1892,6 +1901,28 @@ class TiptapChatInputEditor implements ChatInputEditor {
             view.dispatch(view.state.tr.replaceSelection(flattenSliceToInline(slice)).scrollIntoView());
             return true;
           }
+          const {onTextPaste, takesTextPaste, richMessageLimits} = this.options;
+          const paste = onTextPaste && takesTextPaste?.() !== false && takeTextPaste(view, event, slice, richMessageLimits?.());
+          if(paste) {
+            // a step of Undo of its own, which is what the toast's actions take back (`replaceLastPaste`)
+            this.separateHistory();
+            const marks = view.state.storedMarks ?? view.state.selection.$from.marks();
+            const id = ++this.pastes;
+            const keep = () => this.lastPaste = {id, depth: undoDepth(view.state), marks};
+            const markdown = pastedMarkdownSlice(paste, view);
+            if(markdown) {
+              // no `uiEvent`: the paste rules would read the Markdown again, what its escapes left literal included
+              view.dispatch(view.state.tr.replaceSelection(markdown).scrollIntoView().setMeta('paste', true));
+              keep();
+              onTextPaste({...paste, id, markdown: true});
+              return true;
+            }
+            // ProseMirror puts this one in once asked
+            queueMicrotask(() => {
+              keep();
+              onTextPaste({...paste, id, markdown: false});
+            });
+          }
           return pasteClosedSingleParagraphInline(view, event, slice);
         }
       },
@@ -1913,7 +1944,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
 
     this.syncMode(false);
     this.unregister = registerChatInputEditor(input, this);
-    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
+    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) {
       const appWindow = input.ownerDocument.defaultView;
       if(appWindow) {
         exposeChatInputEditorTestDataHelper(appWindow);
@@ -2084,7 +2115,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
   }
 
   private getLegacyValueForDocument(document: ProseMirrorNode) {
-    if(documentRequiresRichMode(document)) return;
+    if(documentRequiresRichMode(document, false, !this.plainOnly)) return;
     const serialized = tiptapToTelegram(document);
     return {value: serialized.text, entities: serialized.entities};
   }
@@ -2096,7 +2127,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
       hasBlockquote = true;
       return false;
     });
-    return documentRequiresRichMode(this.withoutTrailingPlaceholder(document), true) ||
+    return documentRequiresRichMode(this.withoutTrailingPlaceholder(document), true, !this.plainOnly) ||
       this.expanded && hasBlockquote ? 'rich' : 'plain';
   }
 
@@ -2123,17 +2154,14 @@ class TiptapChatInputEditor implements ChatInputEditor {
       const mappedPosition = transaction.mapping.map(position);
       const node = transaction.doc.nodeAt(mappedPosition);
       if(node?.type.name !== 'blockquote') return;
-      const collapsed = !!node.attrs.collapsed && isCollapsibleQuote(node, rich);
       if(
         node.attrs.rich !== rich ||
-        node.attrs.collapsed !== collapsed ||
         node.attrs.caption ||
         node.attrs.captionRichText
       ) {
         const attributes: Record<string, unknown> = {
           caption: '',
           captionRichText: null,
-          collapsed,
           rich
         };
         Object.entries(attributes).forEach(([name, value]) => {
@@ -3107,13 +3135,13 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const accuracyChanged = Object.prototype.hasOwnProperty.call(options, 'accuracyRadius');
     const currentCaptionValue = captionChanged ? this.serializeInlineContent(selected.node) : undefined;
     const currentCreditValue = creditChanged ? this.serializeRichText(current.caption.credit) : undefined;
-    const caption = captionChanged ?
+    const caption = currentCaptionValue ?
       captionRichText(
         options.caption ?? currentCaptionValue.text,
         options.captionEntities ?? []
       ) :
       currentCaption;
-    const credit = creditChanged ?
+    const credit = currentCreditValue ?
       captionRichText(
         options.credit ?? currentCreditValue.text,
         options.creditEntities ?? []
@@ -3139,7 +3167,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
       }
     });
     if(next?._ !== 'inputPageBlockMap') return false;
-    const content = captionChanged ? captionContent(
+    const content = currentCaptionValue ? captionContent(
       options.caption ?? currentCaptionValue.text,
       options.captionEntities ?? []
     ) : selected.node.toJSON().content;
@@ -3211,6 +3239,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
       const visualItems = visualRichMediaItems(block);
       if(
         !visualItems ||
+        activeIndex === undefined ||
         !Number.isInteger(activeIndex) ||
         activeIndex < 0 ||
         activeIndex >= visualItems.length ||
@@ -3742,15 +3771,15 @@ class TiptapChatInputEditor implements ChatInputEditor {
       const captionType = this.editor.schema.nodes.blockquoteCaption;
       const content = caption ? this.editor.schema.text(caption) : undefined;
       const replacement = captionType.create(null, content);
-      let captionPosition: number;
-      let captionNode: ProseMirrorNode;
+      let captionPosition: number | undefined;
+      let captionNode: ProseMirrorNode | undefined;
       quote.forEach((child, offset) => {
         if(child.type !== captionType) return;
         captionPosition = quotePosition + 1 + offset;
         captionNode = child;
       });
       const transaction = this.editor.state.tr;
-      if(captionNode) {
+      if(captionNode && captionPosition !== undefined) {
         transaction.replaceWith(
           captionPosition,
           captionPosition + captionNode.nodeSize,
@@ -3935,7 +3964,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const segments: {pos: number, start: number, end: number}[] = [];
     let text = '', first = true;
     doc.nodesBetween(from, to, (node, pos) => {
-      const value = node.isText ? node.text.slice(Math.max(from, pos) - pos, to - pos) :
+      const value = node.isText ? (node.text || '').slice(Math.max(from, pos) - pos, to - pos) :
         node.isLeaf ? (node.type.spec.leafText?.(node) ?? '') : '';
       if(node.isBlock && ((node.isLeaf && value) || node.isTextblock)) {
         if(first) first = false;
@@ -4002,6 +4031,30 @@ class TiptapChatInputEditor implements ChatInputEditor {
 
   public replaceAllText(text: string, entities: MessageEntity[] = []) {
     return this.replaceAllContent(this.textToDocument(text, entities));
+  }
+
+  public replaceLastPaste(id: number, text: string, entities: MessageEntity[] = []) {
+    const {view} = this.editor;
+    // the paste must still be the last, and the last step: a later one leaves the document as it was at times (a word
+    // pasted over itself), never the depth of Undo
+    const paste = this.lastPaste;
+    if(!paste || paste.id !== id || undoDepth(view.state) !== paste.depth) return false;
+    this.lastPaste = undefined;
+    let doc: ProseMirrorNode;
+    try {
+      // the trailing placeholder is the field's own, not the text's: a last paragraph of it would take the line after
+      doc = this.withoutTrailingPlaceholder(this.parseDocument(this.textToDocument(text, entities)));
+    } catch{
+      return false;
+    }
+    // history's own Undo, which selects what the paste replaced again, wherever the caret went since; the marks it
+    // went in with, which Undo does not bring back as the ones to type with
+    if(!undoNoScroll(view.state, view.dispatch)) return false;
+    const {schema, selection: {$from}} = view.state;
+    const content = withMarks(blocksAt(doc, $from, schema), paste.marks);
+    view.dispatch(view.state.tr.replaceSelection(joiningSlice(content, schema)).scrollIntoView());
+    view.focus();
+    return true;
   }
 
   public replaceAllRichMessage(message: RichMessage) {
@@ -4161,7 +4214,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const beforeBlocks: ProseMirrorNode[] = [];
     const selectedBlocks: ProseMirrorNode[] = [];
     const afterBlocks: ProseMirrorNode[] = [];
-    let caption: ProseMirrorNode;
+    let caption: ProseMirrorNode | undefined;
     quote.forEach((child, offset) => {
       if(child.type.name === 'blockquoteCaption') {
         caption = child;
@@ -4193,7 +4246,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
     );
     replacements.push(...selectedBlocks);
     makeQuote(afterBlocks, true);
-    if(!beforeBlocks.length && !afterBlocks.length && caption?.content.size) {
+    if(!beforeBlocks.length && !afterBlocks.length && caption && caption.content.size) {
       replacements.push(this.editor.schema.nodes.paragraph.create(null, caption.content));
     }
 
@@ -4383,7 +4436,7 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const from = Math.max(0, Math.min(max, selection.from));
     const rawTo = Math.max(0, Math.min(max, selection.to));
     const to = selection.type === 'cell' ? rawTo : Math.max(from, rawTo);
-    let restoredSelection: Selection;
+    let restoredSelection: Selection | undefined;
     if(selection.type === 'all') {
       restoredSelection = new AllSelection(this.editor.state.doc);
     } else if(selection.type === 'cell') {
@@ -4412,15 +4465,17 @@ class TiptapChatInputEditor implements ChatInputEditor {
 
   public focusAtEnd(focus = true, afterBlock = false) {
     const {doc} = this.editor.state;
-    const trailing = doc.lastChild;
-    const hasTrailing = this.trailingPlaceholder && isTrailingPlaceholderNode(trailing);
-    let boundary = hasTrailing ?
+    const lastChild = doc.lastChild;
+    const trailing = this.trailingPlaceholder && lastChild && isTrailingPlaceholderNode(lastChild) ?
+      lastChild :
+      undefined;
+    let boundary = trailing ?
       doc.content.size - trailing.nodeSize :
       doc.content.size;
-    const logicalLast = hasTrailing && doc.childCount > 1 ?
+    const logicalLast = trailing && doc.childCount > 1 ?
       doc.child(doc.childCount - 2) :
-      doc.lastChild;
-    if(afterBlock && hasTrailing && doc.childCount > 1 && isBlockTextGoesAfter(logicalLast)) {
+      lastChild;
+    if(afterBlock && trailing && doc.childCount > 1 && logicalLast && isBlockTextGoesAfter(logicalLast)) {
       this.editor.view.dispatch(this.editor.state.tr.setSelection(TextSelection.create(doc, boundary + 1)));
       if(focus) this.editor.view.focus();
       return;
@@ -4504,7 +4559,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     for(let depth = resolved.depth; depth > 0; --depth) {
       const node = resolved.node(depth);
       if(node.type.name !== 'blockquote') continue;
-      if(!isCollapsibleQuote(node, node.attrs.rich || this.mode === 'rich')) return false;
       const nodePosition = resolved.before(depth);
       const transaction = this.editor.state.tr.setNodeMarkup(nodePosition, undefined, {
         ...node.attrs,

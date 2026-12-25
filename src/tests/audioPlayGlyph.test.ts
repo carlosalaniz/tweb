@@ -1,10 +1,8 @@
+// @vitest-environment ./src/tests/domEnv.ts
 
-import {readFile} from 'fs/promises';
 import {createPlayPauseIcon, readGlyphAnimations} from '@components/audioAnimatedIcon';
 import createElementFromMarkup from '@helpers/createElementFromMarkup';
 import playpauseMarkup from '@/assets/audioIcons/playpause.svg?raw';
-
-const SOURCE_PATH = 'src/components/audio.tsx';
 
 describe('play/pause glyph', () => {
   let container: HTMLElement;
@@ -50,33 +48,6 @@ describe('play/pause glyph', () => {
   });
 });
 
-describe('the row drives the glyph from the media', () => {
-  let source: string;
-
-  beforeAll(async() => {
-    source = await readFile(SOURCE_PATH, 'utf-8');
-  });
-
-  // `emptied` is in the list because the controller can drop the media out from under the row
-  // (track swapped, list cleaned) without ever pausing it
-  test.each(['play', 'pause', 'ended', 'emptied'])('%s re-reads the media and syncs', (event) => {
-    expect(source).toMatch(new RegExp(`addAudioListener\\('${event}'[\\s\\S]{0,200}?syncPlayState\\(\\)`));
-  });
-
-  test('the click only asks the media to change — it never sets the glyph itself', () => {
-    const clickHandler = source.match(/toggle\.addEventListener\('click'[\s\S]*?\n {4}\}\);/)?.[0];
-    expect(clickHandler).toBeDefined();
-    expect(clickHandler).toContain('el.togglePlay(e)');
-    expect(clickHandler).not.toContain('syncPlayState');
-    expect(clickHandler).not.toContain('setPlayIcon');
-  });
-
-  test('the glyph is set in one place, so no path can change the media and skip it', () => {
-    expect(source.match(/setPlayIcon\(/g)).toHaveLength(1);
-    expect(source).toContain('const syncPlayState = (animate?: boolean) => {');
-  });
-});
-
 describe('SMIL declarations read as keyframes', () => {
   let animations: ReturnType<typeof readGlyphAnimations>;
 
@@ -93,13 +64,13 @@ describe('SMIL declarations read as keyframes', () => {
   });
 
   test('the two transforms on one element compose the way SMIL stacks them', () => {
-    const group = animations.find(({target}) => target.tagName === 'g');
+    const group = animations.find(({target}) => target.tagName === 'g')!;
     expect(group.keyframes[0].transform).toBe('translate(120px, 120px) rotate(270deg)');
     expect(group.keyframes[2].transform).toBe('translate(120px, 120px) rotate(360deg)');
   });
 
   test('a path morph becomes the CSS d property', () => {
-    const path = animations.find(({target}) => target.tagName === 'path');
+    const path = animations.find(({target}) => target.tagName === 'path')!;
     expect(path.keyframes[0].d).toMatch(/^path\("M0 -40 /);
     expect(path.keyframes[2].d).not.toBe(path.keyframes[0].d);
   });

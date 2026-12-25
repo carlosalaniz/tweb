@@ -1,11 +1,14 @@
 import Scrollable from '@components/scrollable';
 import animateSomethingWithScroll from '@helpers/animateSomethingWithScroll';
+import {requestAppWindowFrame} from '@helpers/appWindow';
 import applyWithoutTransition from '@helpers/dom/applyWithoutTransition';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 import findUpAnchorWithin from '@helpers/dom/findUpAnchorWithin';
+import {TEXT_LINK_ATTRIBUTE, isUnderHiddenSpoiler} from '@helpers/dom/linkPress';
+import {getCodeBlockClickTarget} from '@helpers/dom/codeBlockClick';
 import liteMode from '@helpers/liteMode';
-import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import ScrollSaver from '@helpers/scrollSaver';
 
 function isCutByFold(anchor: Element, quoteDiv: HTMLElement) {
@@ -13,11 +16,22 @@ function isCutByFold(anchor: Element, quoteDiv: HTMLElement) {
   return Array.from(anchor.getClientRects()).some((rect) => rect.top < box.top - 1 || rect.bottom > box.bottom + 1);
 }
 
+/**
+ * What acts on a press by itself as a whole — a rich page's media: a photo, a video, a file, a map, an embed, a
+ * slideshow — rather than by the controls in it (tdesktop's media activation)
+ */
+export const OWN_PRESS_CLASS = 'has-own-press';
+
+const QUOTE_CONTROL_SELECTOR = 'button:not(.quote-like-collapse), summary, input, label, select, textarea, ' +
+  `[role="button"], [role="checkbox"], [role="switch"], [role="link"], [${TEXT_LINK_ATTRIBUTE}], .peer-title`;
+
 const FOLDED_QUOTE_SELECTOR = '.quote-like-collapsable.is-truncated:not(.is-expanded)';
+// * one that is long enough to fold: a quote marked collapsed that fits has neither class
+export const FOLDABLE_QUOTE_SELECTOR = '.quote-like-collapsable.is-truncated, .quote-like-collapsable.is-expanded';
 
 function* quotesAround(element: Element, selector: string) {
   let quote = element.closest<HTMLElement>(selector);
-  for(; quote; quote = quote.parentElement?.closest<HTMLElement>(selector)) {
+  for(; quote; quote = quote.parentElement?.closest<HTMLElement>(selector) ?? null) {
     yield quote;
   }
 }
@@ -28,6 +42,50 @@ export function isCutByFoldedQuote(anchor: Element) {
   }
 
   return false;
+}
+
+const FOLDABLE_CONTROLS = 'a, button, input, select, summary, textarea, iframe, [role="button"], [role="checkbox"]';
+
+// * the controls made inert for a fold, whichever quote's keeper did it: a quote in a quote has one of its own, and the
+// * outer one unfolding is seen by the outer one's
+const madeInertByFold = new WeakSet<HTMLElement>();
+
+/**
+ * Keeps the controls in `element` that a folded quote cuts inert, out of the tab order and the accessibility tree, until
+ * it unfolds, and unfolds the quotes around anything else focus reaches that a fold cuts (a scrollable block); for the
+ * a11y layer. Only the controls made inert here are restored
+ */
+export function keepFoldCutControlsInert(element: HTMLElement) {
+  const update = () => {
+    const controls = Array.from(element.querySelectorAll<HTMLElement>(FOLDABLE_CONTROLS));
+    const cuts = controls.map((control) => isCutByFoldedQuote(control));
+    controls.forEach((control, idx) => {
+      if(cuts[idx] && !control.inert) {
+        control.inert = true;
+        madeInertByFold.add(control);
+      } else if(!cuts[idx] && madeInertByFold.delete(control)) {
+        control.inert = false;
+      }
+    });
+  };
+  update();
+  const cancelFrame = requestAppWindowFrame(update);
+  const observer = new MutationObserver(update);
+  observer.observe(element, {attributes: true, attributeFilter: ['class'], subtree: true});
+  // * the fold class changes as the transition starts, the clipping is final only at its end
+  const onFolded = (e: TransitionEvent) => (e.target as Element).classList?.contains('quote-like-collapsable') && update();
+  element.addEventListener('transitionend', onFolded);
+  const onFocus = (e: FocusEvent) => {
+    const target = e.target as Element;
+    if(isCutByFoldedQuote(target)) expandFoldedQuotesAround(target);
+  };
+  element.addEventListener('focusin', onFocus);
+  return () => {
+    cancelFrame();
+    observer.disconnect();
+    element.removeEventListener('transitionend', onFolded);
+    element.removeEventListener('focusin', onFocus);
+  };
 }
 
 function setQuoteExpanded(quoteDiv: HTMLElement, expanded: boolean) {
@@ -54,12 +112,20 @@ export default function onQuoteClick(
   scrollable?: Scrollable,
   createScrollSaver?: () => ScrollSaver
 ) {
+  // * media act as themselves, cut by a fold or not (a map is a link, which the fold would otherwise take); a press on
+  // * a hidden spoiler reveals it (a touch screen presses the quote on mousedown, the spoiler on the click after it)
+  const target = e.target as HTMLElement;
+  const own = target?.closest?.(`.${OWN_PRESS_CLASS}`);
+  if((own && quoteDiv.contains(own)) || (target?.closest?.('.spoiler') && isUnderHiddenSpoiler(target))) {
+    return false;
+  }
+
   // * a link in the quote opens, folded or not, as on Android: the quote folds and unfolds by a press
   // * anywhere else in it. But one the fold cuts goes where it does not read: a press on it unfolds the quote,
   // * and the next one, on the whole link, opens it
   const isTruncated = quoteDiv.classList.contains('is-truncated');
   const isExpanded = quoteDiv.classList.contains('is-expanded');
-  const anchor = findUpAnchorWithin(e.target, quoteDiv);
+  const anchor = e.target ? findUpAnchorWithin(e.target, quoteDiv) : undefined;
   // * only the primary button presses a link here: another one's `mousedown` (a touch screen's press) is followed by no
   // * click to cancel
   const isPrimary = !(e as MouseEvent).button;
@@ -68,13 +134,20 @@ export default function onQuoteClick(
     return false;
   }
 
+  // * any other control in it acts as itself (a rich quote holds buttons, details, code blocks, media): as in tdesktop,
+  // * the quote takes only a press nothing in it takes
+  const control = !anchor && target?.closest?.(QUOTE_CONTROL_SELECTOR);
+  if((control && quoteDiv.contains(control)) || (!anchor && target && getCodeBlockClickTarget(target))) {
+    return false;
+  }
+
   const isGood = isTruncated || isExpanded;
-  if(isGood && quoteDiv.ownerDocument.defaultView.getSelection().isCollapsed) {
+  if(isGood && quoteDiv.ownerDocument.defaultView?.getSelection()?.isCollapsed) {
     // * a touch presses on `mousedown`: the link's own click after it is not to open it either
     if(anchor) cancelClickOrNextIfNotClick(e);
     else cancelEvent(e);
 
-    if(createScrollSaver) {
+    if(scrollable && createScrollSaver) {
       const hasAnimations = liteMode.isAvailable('animations');
       if(hasAnimations) {
         (quoteDiv as any).ignoreQuoteResize = Infinity;
@@ -85,21 +158,14 @@ export default function onQuoteClick(
 
       let onTransitionEnd: (e: TransitionEvent) => void;
 
-      const animationPromise = hasAnimations ? Promise.race([
-        pause(1000).then(() => {
-          quoteDiv.removeEventListener('transitionend', onTransitionEnd);
-        }),
-        new Promise<void>((resolve) => {
-          onTransitionEnd = (e: TransitionEvent) => {
-            if(e.target === quoteDiv) {
-              resolve();
-              delete (quoteDiv as any).ignoreQuoteResize;
-            }
-          };
-
-          quoteDiv.addEventListener('transitionend', onTransitionEnd, {once: true});
-        })
-      ]) : Promise.resolve();
+      // * the quote's own transition: one of something in it (a details' arrow) may end first
+      const animationPromise = hasAnimations ? withTimeout(new Promise<void>((resolve) => {
+        onTransitionEnd = (e: TransitionEvent) => e.target === quoteDiv && resolve();
+        quoteDiv.addEventListener('transitionend', onTransitionEnd);
+      }), 1000).then(() => {
+        quoteDiv.removeEventListener('transitionend', onTransitionEnd);
+        delete (quoteDiv as any).ignoreQuoteResize;
+      }) : Promise.resolve();
 
       animateSomethingWithScroll(animationPromise, scrollable, scrollSaver);
     }

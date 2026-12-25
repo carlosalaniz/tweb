@@ -67,7 +67,7 @@ export class WalletCard {
   public pressedGem: boolean;
   public width: number;
   public height: number;
-  public lastTime: number;
+  public lastTime: number | null;
 
   private runs: HTMLElement[];
   private amountRun: HTMLElement;
@@ -78,7 +78,7 @@ export class WalletCard {
   private pan: Vec2;
   private hover: Vec2;
   private gemRoll: number;
-  private lastGemYaw: number;
+  private lastGemYaw: number | null;
   private gemRate: number;
   private panTilt: number;
   private isPanning: boolean;
@@ -98,19 +98,19 @@ export class WalletCard {
   private balanceFormatter: WalletCardBalanceFormatter;
   private shownBalance: BigInteger;
   private balance: BigInteger;
-  private count: BalanceCount;
+  private count: BalanceCount | null;
   private collapse: number;
   private scrollPitch: number;
   private chip: Vec2;
-  private gemMirror: CanvasRenderingContext2D;
-  private baseAttitude: Vec2;
+  private gemMirror: CanvasRenderingContext2D | null;
+  private baseAttitude: Vec2 | null;
   private onOrientation: (e: DeviceOrientationEvent) => void;
   private gyroAsked: boolean;
   private listenerSetter: ListenerSetter;
   private destroyed = false;
   private mirrored = false;
   private tiltHeld = false;
-  private stillFrame: string;
+  private stillFrame: string | undefined;
 
   constructor(elements: WalletCardElements) {
     const root = this.root = elements.root;
@@ -232,21 +232,23 @@ export class WalletCard {
     c.width = Math.round(size * scale);
     c.height = Math.round(size * scale);
     const g = c.getContext('2d');
+    if(!g) return;
     g.setTransform(scale, 0, 0, scale, 0, 0);
     g.clearRect(0, 0, size, size);
     const [gx, gy] = this.gemCenter(), ox = gx - size / 2, oy = gy - size / 2;
     // All runs share one baseline — the integer part's: an inline element's
     // offsetTop is the top of its text, not of the line.
-    let baseline: number = null;
+    let baseline: number | null = null;
     for(const span of this.runs) {
       const style = getComputedStyle(span);
+      const text = span.textContent ?? '';
       g.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
       g.fillStyle = style.color;
       g.textBaseline = 'alphabetic';
-      const m = g.measureText(span.textContent);
+      const m = g.measureText(text);
       const {x, y} = offsetIn(span, this.design);
       if(baseline === null) baseline = y + m.fontBoundingBoxAscent;
-      g.fillText(span.textContent, x - ox, baseline - oy);
+      g.fillText(text, x - ox, baseline - oy);
     }
     this.gem.setText(c);
   }
@@ -333,7 +335,7 @@ export class WalletCard {
   private bindGestures() {
     const el = this.root;
     const listen = this.listenerSetter.add(el);
-    let mode: 'gem' | 'card' = null, start: Vec2 = null, pull: GemPull = null;
+    let mode: 'gem' | 'card' | null = null, start: Vec2 | null = null, pull: GemPull | null = null;
     listen('pointermove', (e) => {
       if(mode) return;
       el.style.cursor = liteMode.isAvailable('motion') && this.gemHit(this.designPoint(e)) ? 'grab' : '';
@@ -368,9 +370,10 @@ export class WalletCard {
       if(!mode) return;
       const now = clock.now();
       if(mode === 'gem') {
+        if(!pull) return;
         const [dx, dy] = pull.move(e, now);
         this.gem.drag(dx, dy, now);
-      } else {
+      } else if(start) {
         const travel = 240 * Math.max(this.width / 361, 0.01);
         this.pan[1] = clamp((e.clientX - start[0]) / travel * MAX_YAW, MAX_YAW);
         this.pan[0] = clamp(-(e.clientY - start[1]) / travel * MAX_PITCH, MAX_PITCH);
@@ -380,10 +383,12 @@ export class WalletCard {
       if(!mode) return;
       const now = clock.now();
       if(mode === 'gem') {
-        const gemX = this.gemCenter()[0] + this.nudge();
-        const tapDirection = pull.isTap(e, now) && liteMode.isAvailable('motion') ? (this.designPoint(e)[0] < gemX ? -1 : 1) : undefined;
-        this.gem.endDrag(pull.velocity(e, now), now, e.type === 'pointercancel', tapDirection);
-        el.style.cursor = 'grab';
+        if(pull) {
+          const gemX = this.gemCenter()[0] + this.nudge();
+          const tapDirection = pull.isTap(e, now) && liteMode.isAvailable('motion') ? (this.designPoint(e)[0] < gemX ? -1 : 1) : undefined;
+          this.gem.endDrag(pull.velocity(e, now), now, e.type === 'pointercancel', tapDirection);
+          el.style.cursor = 'grab';
+        }
       } else {
         this.isPanning = false;
         this.targetScale = 1;
@@ -581,8 +586,8 @@ export class WalletCard {
     this.chip = [alpha, blur];
   }
 
-  public setGemMirror(canvas: HTMLCanvasElement) {
-    this.gemMirror = canvas?.getContext('2d');
+  public setGemMirror(canvas: HTMLCanvasElement | null | undefined) {
+    this.gemMirror = canvas?.getContext('2d') ?? null;
     if(canvas) {
       canvas.width = this.gemCanvas.width;
       canvas.height = this.gemCanvas.height;
@@ -659,7 +664,7 @@ export class WalletCard {
     }
   }
 
-  private lens(nudge: number): {card: CardLens, gem: GemLens} {
+  private lens(nudge: number): {card: CardLens, gem: GemLens} | null {
     const pose = this.gem.pose;
     const strength = (pose.grow - 1) / (this.gem.style.dragGrow - 1);
     if(strength <= 0.002) return null;

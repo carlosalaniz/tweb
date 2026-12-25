@@ -8,6 +8,7 @@ import copy from '@helpers/object/copy';
 import partition from '@helpers/array/partition';
 import applyFolderChatsChoice from '@components/sidebarLeft/tabs/includedChatsChoice';
 import {REAL_FOLDERS} from '@appManagers/constants';
+import LIMIT_DEFAULTS from '@config/limitDefaults';
 import rootScope from '@lib/rootScope';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import Section from '@components/section';
@@ -29,7 +30,7 @@ const IncludedChats: Component = () => {
   const filter = copy(originalFilter);
 
   let confirmBtn: HTMLElement;
-  let selector: AppSelectPeers;
+  let selector: AppSelectPeers | null = null;
   let limit: number;
   let details: {[flag: string]: {ico: Icon, icoFilled?: Icon, text: LangPackKey}};
   const dialogsByFilters: Map<MyDialogFilter, Set<PeerId>> = new Map();
@@ -42,7 +43,7 @@ const IncludedChats: Component = () => {
       return span;
     }));
     const subtitle = document.createDocumentFragment();
-    subtitle.append(...join(titles.filter(Boolean), false));
+    subtitle.append(...join(titles.filter((title): title is HTMLSpanElement => !!title), false));
     return subtitle;
   };
 
@@ -73,7 +74,7 @@ const IncludedChats: Component = () => {
       };
     }
 
-    selector = new AppSelectPeers({
+    const currentSelector = selector = new AppSelectPeers({
       middleware: tab.middlewareHelper.get(),
       appendTo: tab.container,
       onChange: onSelectChange,
@@ -87,7 +88,7 @@ const IncludedChats: Component = () => {
     const categoryButtons = Object.keys(details).map((key) => {
       const button = Button('btn-primary btn-transparent folder-category-button', {icon: details[key].ico, text: details[key].text});
       button.dataset.peerId = key;
-      button.append(selector.checkbox());
+      button.append(currentSelector.checkbox());
       return button;
     });
 
@@ -103,15 +104,15 @@ const IncludedChats: Component = () => {
       </Section>
     ) as HTMLElement;
 
-    const selectedPeers = (type === 'included' ? filter.includePeerIds : (filter as DialogFilter.dialogFilter).excludePeerIds).slice();
+    const selectedPeers = ((type === 'included' ? filter.includePeerIds : (filter as DialogFilter.dialogFilter).excludePeerIds) || []).slice();
 
-    selector.selected = new Set(selectedPeers);
+    currentSelector.selected = new Set(selectedPeers);
 
     let addedInitial = false;
-    const _add = selector.add.bind(selector);
-    selector.add = ({key, title, scroll}) => {
+    const _add = currentSelector.add.bind(currentSelector);
+    currentSelector.add = ({key, title, scroll}) => {
       const d = details[key];
-      const chatsCount = selector.getSelected().filter((key) => key.isPeerId()).length;
+      const chatsCount = currentSelector.getSelected().filter((key) => key.isPeerId()).length;
       if(chatsCount >= limit && addedInitial && !d) {
         showLimitPopup('folderPeers');
         return false;
@@ -126,12 +127,13 @@ const IncludedChats: Component = () => {
       return ret;
     };
 
-    selector.scrollable.append(
+    const lastChild = currentSelector.scrollable.container.lastElementChild;
+    currentSelector.scrollable.append(
       ...(categoryButtons.length ? [categoriesSection] : []),
-      selector.scrollable.container.lastElementChild
+      ...(lastChild ? [lastChild] : [])
     );
 
-    selector.addInitial(selectedPeers);
+    currentSelector.addInitial(selectedPeers);
     addedInitial = true;
 
     const pFlags = (filter as DialogFilter.dialogFilter).pFlags;
@@ -151,6 +153,7 @@ const IncludedChats: Component = () => {
     tab.header.append(confirmBtn);
 
     attachClickEvent(confirmBtn, async() => {
+      if(!selector) return;
       const [peerKeys, flagKeys] = partition(selector.getSelected(), (key) => key.isPeerId());
       const peerIds = peerKeys.map((key) => key.toPeerId());
       applyFolderChatsChoice({
@@ -168,7 +171,9 @@ const IncludedChats: Component = () => {
     }, {listenerSetter: tab.listenerSetter});
 
     const onAppConfig = (appConfig: MTAppConfig) => {
-      limit = rootScope.premium ? appConfig.dialog_filters_chats_limit_premium : appConfig.dialog_filters_chats_limit_default;
+      limit = rootScope.premium ?
+        appConfig.dialog_filters_chats_limit_premium ?? LIMIT_DEFAULTS.dialog_filters_chats_limit_premium :
+        appConfig.dialog_filters_chats_limit_default ?? LIMIT_DEFAULTS.dialog_filters_chats_limit_default;
     };
 
     tab.listenerSetter.add(rootScope)('app_config', onAppConfig);
@@ -179,7 +184,7 @@ const IncludedChats: Component = () => {
         tab.managers.filtersStorage.getDialogFilters().then(async(filters) => {
           await Promise.all(filters.filter((filter) => !REAL_FOLDERS.has(filter.id)).map(async(filter) => {
             const dialogs = await tab.managers.dialogsStorage.getFolderDialogs(filter.id);
-            const peerIds = dialogs.map((d) => d.peerId);
+            const peerIds = dialogs.map((d) => d.peerId).filter((peerId): peerId is PeerId => peerId !== undefined);
             dialogsByFilters.set(filter, new Set(peerIds));
           }));
         }),

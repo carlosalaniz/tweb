@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {isNewLineShortcutPressed, default as isSendShortcutPressed} from '@helpers/dom/isSendShortcutPressed';
 

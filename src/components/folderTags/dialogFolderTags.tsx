@@ -49,7 +49,7 @@ export default function attachDialogFolderTags({
     const shown = useFolderTagsShown();
     const filters = useFolderTagFilters();
     const narrow = useChatListNarrow();
-    const [dialog, setDialog] = createSignal<AnyDialog | MonoforumDialog>(undefined, {equals: false});
+    const [dialog, setDialog] = createSignal<AnyDialog | MonoforumDialog | undefined>(undefined, {equals: false});
 
     const tags = createMemo(() => {
       if(!shown() || narrow()) {
@@ -57,13 +57,13 @@ export default function attachDialogFolderTags({
       }
 
       const _dialog = dialog();
-      return isDialog(_dialog) ? getDialogFolderTags(_dialog, filters(), context.filterId) : [];
+      return _dialog && isDialog(_dialog) ? getDialogFolderTags(_dialog, filters(), context.filterId) : [];
     });
 
     const hasTags = createMemo(() => !!tags().length);
 
     // every row hears of a width change on every frame of a resize: a row with no tags, or whose tags still fit, runs nothing
-    const fitted = createMemo<ReturnType<typeof fitFolderTags>>(() => {
+    const fitted = createMemo(() => {
       const _tags = tags();
       if(!_tags.length) {
         return NOTHING_FITTED;
@@ -85,7 +85,7 @@ export default function attachDialogFolderTags({
       insert(container, () => (
         <>
           <For each={visibleTags()}>
-            {(filter) => <FolderTag color={getFolderTagColor(filter)} title={filter.title} />}
+            {(filter) => <FolderTag color={getFolderTagColor(filter)!} title={filter.title} />}
           </For>
           <Show when={fitted().more}>
             <FolderTag color={FOLDER_TAG_MORE_COLOR} dir="ltr">{getFolderTagMoreText(fitted().more)}</FolderTag>

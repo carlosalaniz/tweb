@@ -8,10 +8,10 @@ export default function removeParticipantReactions({
   participantPeerId,
   knownReaction
 }: {
-  reactions: MessageReactions,
+  reactions?: MessageReactions,
   participantPeerId: PeerId,
   knownReaction?: Reaction
-}): MessageReactions {
+}): MessageReactions | undefined {
   if(!reactions) {
     return reactions;
   }

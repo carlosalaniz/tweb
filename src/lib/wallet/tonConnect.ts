@@ -151,7 +151,7 @@ export type TonConnectManifestInfo = {
   name: string,
   domain: string,
   url: string,
-  icon?: TonConnectSession['manifest']['icon']
+  icon?: NonNullable<TonConnectSession['manifest']>['icon']
 };
 
 export function getTonConnectManifestInfo(session: TonConnectSession): TonConnectManifestInfo | undefined {
@@ -167,17 +167,22 @@ export function getTonConnectManifestInfo(session: TonConnectSession): TonConnec
 
 /** The manifest must be the one the link points at (the same host, as tdesktop and Android), and a proof only for a domain that is no wallet-ownership one. */
 export function checkTonConnectManifest(session: TonConnectSession, link: TonConnectLink, ownershipDomain?: string): TonConnectManifestInfo {
+  const request = link.request;
+  if(!request) {
+    fail('invalidLink');
+  }
+
   const info = getTonConnectManifestInfo(session);
   const host = info && getTonConnectHost(info.url);
-  if(!info || !host || host !== getTonConnectHost(link.request.manifestUrl)) {
+  if(!info || !host || host !== getTonConnectHost(request.manifestUrl)) {
     fail('invalidManifest');
   }
 
-  if(link.request.proofPayload !== undefined && !isTonConnectProofDomainAllowed(host, ownershipDomain)) {
+  if(request.proofPayload !== undefined && !isTonConnectProofDomainAllowed(host, ownershipDomain)) {
     fail('invalidManifest');
   }
 
-  if(link.request.network !== undefined && link.request.network !== TON_CONNECT_NETWORK) {
+  if(request.network !== undefined && request.network !== TON_CONNECT_NETWORK) {
     fail('wrongNetwork');
   }
 
@@ -185,6 +190,10 @@ export function checkTonConnectManifest(session: TonConnectSession, link: TonCon
 }
 
 export async function createTonConnectSession(link: TonConnectLink) {
+  if(!link.request) {
+    fail('invalidLink');
+  }
+
   const session = await WalletSession.get().managers.appWalletManager.tonConnectCreateSession(link.clientId, link.request.manifestUrl);
   if(isTonConnectSessionActive(session)) {
     fail('handledElsewhere');
@@ -207,8 +216,8 @@ export async function answerTonConnectConnect(options: {
 }) {
   const {session, link, approve} = options;
   const wallet = WalletSession.get();
-  const proofPayload = approve ? link.request.proofPayload : undefined;
-  let info: TonConnectManifestInfo;
+  const proofPayload = approve ? link.request?.proofPayload : undefined;
+  let info: TonConnectManifestInfo | undefined;
   if(approve) {
     const ownershipDomain = proofPayload !== undefined ? await wallet.managers.appWalletManager.getTonConnectOwnershipDomain() : undefined;
     info = checkTonConnectManifest(session, link, ownershipDomain);
@@ -224,12 +233,12 @@ export async function answerTonConnectConnect(options: {
         if(approve) {
           const account = await signer.account();
           // * the engine's account must be the served wallet on this network: a dApp checks nothing else
-          if(toRawTonAddress(account.address) !== toRawTonAddress(options.status.state.address) || account.network !== TON_CONNECT_NETWORK) {
+          if(!options.status.state || toRawTonAddress(account.address) !== toRawTonAddress(options.status.state.address) || account.network !== TON_CONNECT_NETWORK) {
             fail('keyMismatch');
           }
 
           let proof: Parameters<typeof buildConnectEvent>[0]['proof'];
-          if(proofPayload !== undefined) {
+          if(proofPayload !== undefined && info) {
             const timestamp = await getServerTime(wallet);
             const domain = getTonConnectHost(info.url);
             const signature = await signer.signProof(domain, timestamp, proofPayload);
@@ -318,6 +327,11 @@ export async function openTonConnectRequest(status: WalletStatus, session: TonCo
     fail('expired');
   }
 
+  const state = status.state;
+  if(!state) {
+    throw walletError('WALLET_NOT_READY');
+  }
+
   const request = await wallet.withTonConnectSigner(status, async(signer) => {
     if(!session.client_id) {
       fail('unavailable');
@@ -326,7 +340,7 @@ export async function openTonConnectRequest(status: WalletStatus, session: TonCo
     const keys = await getSessionKeys(signer, session);
     try {
       const plaintext = await openFromPeer(keys.secretKey, keys.peer, envelope.body);
-      return parseAppRequest(textDecoder.decode(plaintext), {address: status.state.address, now});
+      return parseAppRequest(textDecoder.decode(plaintext), {address: state.address, now});
     } finally {
       keys.secretKey.fill(0);
     }
@@ -337,7 +351,7 @@ export async function openTonConnectRequest(status: WalletStatus, session: TonCo
     envelope,
     request,
     info: getTonConnectManifestInfo(session),
-    address: status.state.address,
+    address: state.address,
     operationId: getTonConnectOperationId(session.id, envelope.msg_id)
   };
 }
@@ -354,18 +368,22 @@ export function isTonConnectRequestSilent(loaded: TonConnectLoadedRequest) {
   return loaded.request.kind === 'invalid' || loaded.request.kind === 'disconnect' || !isTonConnectSessionActive(loaded.session);
 }
 
-type StoredReply = {
+type StoredReplyBase = {
   sessionId: string,
   msgId: number,
-  /** `executing`: the transfer is being signed and sent; `prepared`: the encrypted answer, ready to go; `closing`: the answer to a dApp's disconnect went, the session's close has not yet */
-  phase: 'executing' | 'prepared' | 'closing',
-  body?: string,
   traceId?: string,
   close?: boolean,
   approved?: boolean,
   failure?: TonConnectAnswer['failure'],
   expires: number
 };
+
+/** `executing`: the transfer is being signed and sent; `prepared`: the encrypted answer, ready to go; `closing`: the answer to a dApp's disconnect went, the session's close has not yet */
+type StoredReply = StoredReplyBase & (
+  | {phase: 'executing', body?: undefined}
+  | {phase: 'prepared', body: string, approved: boolean}
+  | {phase: 'closing', body?: undefined}
+);
 
 // * one entry per request: tabs answering different requests never write over each other's
 function getRepliesPrefix(wallet: WalletSession) {
@@ -387,7 +405,7 @@ function readReplies(wallet: WalletSession): {[key: string]: StoredReply} {
   return replies;
 }
 
-function readReply(wallet: WalletSession, key: string): StoredReply {
+function readReply(wallet: WalletSession, key: string): StoredReply | undefined {
   return readStoredJSON<StoredReply>(getRepliesPrefix(wallet) + key) || undefined;
 }
 
@@ -515,7 +533,7 @@ export function answerTonConnectRequest(status: WalletStatus, loaded: TonConnect
         let claimed: boolean;
         try {
           claimed = await withFreshChallenge(async() => {
-            let answer: Uint8Array;
+            let answer: Uint8Array | undefined;
             if(!session.pFlags.closed && !session.pFlags.closing) {
               answer = (await proveSessionKey(wallet, session.id, keys)).answer;
             }
@@ -570,6 +588,10 @@ export function answerTonConnectRequest(status: WalletStatus, loaded: TonConnect
             json = buildErrorResponse(request.id, TonConnectErrorCode.UNKNOWN);
           }
         } else {
+          if(!signedAddress || !signedDomain) {
+            fail('invalidManifest');
+          }
+
           // * taken is answered: a failure to sign is the dApp's error, never its timeout
           try {
             const timestamp = await getServerTime(wallet);
@@ -601,7 +623,7 @@ export function answerTonConnectRequest(status: WalletStatus, loaded: TonConnect
         };
         writeReply(wallet, key, reply);
         await submitReply(wallet, key, reply);
-        return {approved: reply.approved, failure};
+        return {approved: !!reply.approved, failure};
       } finally {
         keys.secretKey.fill(0);
       }
@@ -622,8 +644,8 @@ export async function disconnectTonConnectSessions(status: WalletStatus, session
   await wallet.withTonConnectSigner(status, async(signer) => {
     for(const session of open) {
       try {
-        let body: Uint8Array;
-        const keys = await getSessionKeys(signer, session).catch((err): SessionKeys => {
+        let body: Uint8Array | undefined;
+        const keys = await getSessionKeys(signer, session).catch((err): SessionKeys | undefined => {
           if(tonConnectFailure(err) === 'keyMismatch') return;
           throw err;
         });

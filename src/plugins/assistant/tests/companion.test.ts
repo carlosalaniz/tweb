@@ -3,7 +3,7 @@
 import {createRoot} from 'solid-js';
 
 const mocks = vi.hoisted(() => ({
-  setToken: undefined as (token: string) => void,
+  setToken: undefined as unknown as (token: string) => void,
   invokeApi: vi.fn()
 }));
 
@@ -81,7 +81,7 @@ test('connects by approving the login from the open account', async() => {
     ['auth.acceptLoginToken', {token: new Uint8Array([251, 255, 1])}],
     ['auth.acceptLoginToken', {token: new Uint8Array([1, 2, 3])}]
   ]);
-  expect(requests.find(({key}) => key === 'GET /connect').token).toBe('Bearer TICKET');
+  expect(requests.find(({key}) => key === 'GET /connect')!.token).toBe('Bearer TICKET');
   expect(requests[requests.length - 1]).toEqual({key: 'GET /status', token: 'Bearer T', body: undefined});
   expect(companion.connecting()).toBe(undefined);
 });
@@ -91,7 +91,7 @@ test('asks for the password when Telegram does', async() => {
   connectWith({status: 'password', hint: null, wrong: false});
   companion.connect();
   await flush();
-  expect(companion.connecting().status).toBe('password');
+  expect(companion.connecting()!.status).toBe('password');
   await companion.sendPassword('p');
   expect(requests[requests.length - 1]).toEqual({key: 'POST /connect/password', token: 'Bearer TICKET', body: {password: 'p'}});
 });
@@ -152,7 +152,7 @@ test('polls while the companion reconnects and stops once it has', async() => {
 
   answers['GET /status'] = {body: {status: 'connected', account: {id: 1, name: 'Me', username: null}}};
   await vi.advanceTimersByTimeAsync(1500);
-  expect(companion.state().status).toBe('connected');
+  expect(companion.state()!.status).toBe('connected');
   await vi.advanceTimersByTimeAsync(10_000);
   expect(asked('GET /status')).toBe(4);
 });

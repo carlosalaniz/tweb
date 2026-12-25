@@ -49,8 +49,8 @@ export class LottieIconItem implements LottieIconItemOptions {
   public autoplay: boolean;
   public color: LottieColor;
   public loadPromise: Promise<void>;
-  public onLoadForPart: () => void;
-  public onLoadForColor: () => void;
+  public onLoadForPart?: () => void;
+  public onLoadForColor?: () => void;
 
   constructor(public icon: LottieIcon, options: LottieIconItemOptions) {
     this.autoplay = false;
@@ -149,7 +149,7 @@ export default class LottieIcon {
   }
 
   public getItem(name?: LottieAssetName): LottieIconItem {
-    return !name && this.items.size === 1 ? this.items.values().next().value : this.items.get(name);
+    return (!name && this.items.size === 1 ? this.items.values().next().value : name ? this.items.get(name) : undefined)!;
   }
 
   public add(options: Omit<LottieIconItemOptions, 'player'>) {
@@ -169,6 +169,10 @@ export default class LottieIcon {
     }
 
     const part = item.getPart(index);
+    if(!part) {
+      return;
+    }
+
     item.player.playPart({
       from: liteMode.isAvailable('animations') && !this.skipAnimation ? part.startFrame : part.endFrame,
       to: part.endFrame,

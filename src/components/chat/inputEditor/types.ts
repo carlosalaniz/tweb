@@ -7,6 +7,7 @@ import type {
   Photo,
   RichMessage
 } from '@layer';
+import type {RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
 import type {MarkdownType} from '@helpers/dom/getRichElementValue';
 import type {InputFormattingTypes} from '@helpers/dom/getInputFormattingTypes';
 import type {InstantViewHeadingLevel} from '@components/instantViewFormatting';
@@ -67,7 +68,26 @@ export type ChatInputEditorOptions = {
   onCodeBlockLanguagePicker?: (element: HTMLElement) => void,
   onLinkEditor?: (selection: ChatInputEditorSelection) => void,
   onKeyDown?: (event: KeyboardEvent) => boolean,
-  onStateChange?: () => void
+  onStateChange?: () => void,
+  /**
+   * Text pasted (not as plain text, not dropped), once it is in. A field given it takes Markdown in the text as what it
+   * formats where its schema holds that, as tdesktop's editor does — there to offer it back as text.
+   */
+  onTextPaste?: (paste: ChatInputTextPaste) => void,
+  /** False while a paste goes in as it would without `onTextPaste`, which is not told of it. */
+  takesTextPaste?: () => boolean,
+  /** What a message the field sends may hold (the server's), which Markdown pasted into it is held to. */
+  richMessageLimits?: () => RichMessageLimits
+};
+
+export type ChatInputTextPaste = {
+  /** Which paste it is, for `replaceLastPaste`. */
+  id: number,
+  text: string,
+  /** The Markdown in it. */
+  message: RichMessage.richMessage,
+  /** It went in with its Markdown formatting applied, as a step of Undo of its own. */
+  markdown: boolean
 };
 
 export type ChatInputReplaceOptions = {
@@ -334,6 +354,11 @@ export interface ChatInputEditor {
   getCaretCoords(): {top: number, bottom: number} | undefined;
   replaceDocumentRangeWithRichMessage(from: number, to: number, message: RichMessage): boolean;
   replaceAllText(text: string, entities?: MessageEntity[]): boolean;
+  /**
+   * The last step of Undo, a paste, taken back, and text formatted by its entities in place of what it replaced, as a
+   * paste of its lines goes in.
+   */
+  replaceLastPaste(id: number, text: string, entities?: MessageEntity[]): boolean;
   replaceAllRichMessage(message: RichMessage): boolean;
   replaceAllAsHistoryStep(text: {text: string, entities?: MessageEntity[]}, richMessage?: RichMessage): boolean;
   completeRichMediaUpload(uploadId: string, media: ChatInputRichMedia[]): boolean;

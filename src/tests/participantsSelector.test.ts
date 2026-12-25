@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -25,7 +26,7 @@ import {createSelectorForTab} from '@components/sidebarRight/tabs/participantsSe
 describe('participants selector', () => {
   it('owns computations created by the selector', async() => {
     mocks.callFirstRender = true;
-    let cleanup: VoidFunction;
+    let cleanup!: VoidFunction;
     const result = createSelectorForTab({
       appendTo: document.body,
       managers: {},
@@ -43,7 +44,7 @@ describe('participants selector', () => {
 
   it('settles loading when its middleware is cleaned before first render', async() => {
     mocks.callFirstRender = false;
-    let cleanup: VoidFunction;
+    let cleanup!: VoidFunction;
     const result = createSelectorForTab({
       appendTo: document.body,
       managers: {},

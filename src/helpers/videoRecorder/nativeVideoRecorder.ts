@@ -75,7 +75,7 @@ export function isNativeVideoRecorderSupported(): boolean {
 }
 
 export default class NativeVideoRecorder {
-  public stream: MediaStream;
+  public stream: MediaStream | undefined;
   public state: State = 'inactive';
   public mimeType: string;
 
@@ -91,21 +91,21 @@ export default class NativeVideoRecorder {
     facingMode: 'user' | 'environment';
   };
 
-  private mediaRecorder: MediaRecorder;
+  private mediaRecorder: MediaRecorder | undefined;
   private chunks: Blob[] = [];
   // so the blob is sent once: onstop and the stop()-error fallback can both fire
   private finished = false;
 
   // only created when the sent container (mp4) can't produce mid-stream playable data; a streamable webm main recorder is timesliced instead
-  private previewRecorder: MediaRecorder;
+  private previewRecorder: MediaRecorder | undefined;
   private previewChunks: Blob[] = [];
-  private previewMimeType: string;
+  private previewMimeType: string | undefined;
   private snapshotContainer: string;
 
-  private drawVideo: HTMLVideoElement;
-  private canvas: HTMLCanvasElement;
-  private canvasCtx: CanvasRenderingContext2D;
-  private canvasStream: MediaStream;
+  private drawVideo: HTMLVideoElement | undefined;
+  private canvas: HTMLCanvasElement | undefined;
+  private canvasCtx: CanvasRenderingContext2D | undefined;
+  private canvasStream: MediaStream | undefined;
   private drawing = false;
   // The in-flight / active camera+mic acquire. dispose() (from releaseStream()) stops its tracks even if getUserMedia
   // resolves DURING the up-to-1.5s warm-up, after a cancel / ChatRecording.destroy(): getUserMedia can't be cancelled,
@@ -164,10 +164,10 @@ export default class NativeVideoRecorder {
     this.drawVideo.playsInline = true;
     this.drawVideo.srcObject = this.stream;
 
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = this.config.width;
-    this.canvas.height = this.config.height;
-    this.canvasCtx = this.canvas.getContext('2d', {willReadFrequently: true}) as CanvasRenderingContext2D;
+    const canvas = this.canvas = document.createElement('canvas');
+    canvas.width = this.config.width;
+    canvas.height = this.config.height;
+    this.canvasCtx = canvas.getContext('2d', {willReadFrequently: true}) ?? undefined;
 
     await this.drawVideo.play().catch(() => {});
 
@@ -178,29 +178,29 @@ export default class NativeVideoRecorder {
     this.drawCroppedFrame();
     this.startDrawLoop();
 
-    this.mimeType = pickMimeType();
+    const pickedMime = pickMimeType();
     try {
-      this.canvasStream = this.canvas.captureStream(this.config.frameRate);
-      const videoTrack = this.canvasStream.getVideoTracks()[0];
+      const canvasStream = this.canvasStream = canvas.captureStream(this.config.frameRate);
+      const videoTrack = canvasStream.getVideoTracks()[0];
       if(!videoTrack || videoTrack.readyState !== 'live') {
         // e.g. a broken canvas.captureStream — bail rather than record a black/empty clip.
         throw new Error('canvas.captureStream produced no live video track');
       }
       const recordStream = new MediaStream([
         videoTrack,
-        ...this.stream.getAudioTracks()
+        ...stream.getAudioTracks()
       ]);
 
       const options: MediaRecorderOptions = {
         videoBitsPerSecond: this.config.videoBitsPerSecond,
         audioBitsPerSecond: this.config.audioBitsPerSecond
       };
-      if(this.mimeType) options.mimeType = this.mimeType;
+      if(pickedMime) options.mimeType = pickedMime;
 
       this.mediaRecorder = new MediaRecorder(recordStream, options);
       // Prefer the container WE requested (and verified) over the recorder's possibly-empty reported mimeType; drop
       // `;codecs=…` so appMessagesManager's exact-string VIDEO_MIME_TYPES_SUPPORTED lookup matches.
-      const fullMime = this.mimeType || this.mediaRecorder.mimeType || 'video/webm';
+      const fullMime = pickedMime || this.mediaRecorder.mimeType || 'video/webm';
       this.mimeType = fullMime.split(';')[0].trim();
 
       this.mediaRecorder.ondataavailable = (e) => {
@@ -273,7 +273,9 @@ export default class NativeVideoRecorder {
   private waitForVisibleFrame(): Promise<void> {
     return new Promise((resolve) => {
       const v = this.drawVideo;
-      if(!v || !this.canvasCtx) {
+      const canvas = this.canvas;
+      const ctx = this.canvasCtx;
+      if(!v || !canvas || !ctx) {
         resolve();
         return;
       }
@@ -299,8 +301,8 @@ export default class NativeVideoRecorder {
         let bright = false;
         try {
           this.drawCroppedFrame();
-          const sw = Math.min(16, this.canvas.width);
-          const data = this.canvasCtx.getImageData(0, 0, sw, sw).data;
+          const sw = Math.min(16, canvas.width);
+          const data = ctx.getImageData(0, 0, sw, sw).data;
           let sum = 0;
           for(let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
           bright = sum / (sw * sw * 3) > 10;

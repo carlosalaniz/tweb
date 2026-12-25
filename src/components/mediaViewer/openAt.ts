@@ -13,20 +13,27 @@ export default function openMediaViewerAt(options: {
   Viewer?: typeof AppMediaViewer
 }) {
   const {targets, at} = options;
+  const current = targets[at];
+  const message = current?.message;
+  if(!current || !message) {
+    return;
+  }
+
+  const isDefined = (target: AppMediaViewer['target']): target is NonNullable<AppMediaViewer['target']> => !!target;
   const viewer = new (options.Viewer ?? hotReloadGuard.AppMediaViewer)(true);
-  viewer.fromNews = options.fromNews;
+  viewer.fromNews = !!options.fromNews;
   viewer
   .setSearchContext({
     ...(options.searchContext ?? {peerId: NULL_PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}}),
     useSearch: false
   })
   .openMedia({
-    message: targets[at].message,
-    index: targets[at].index,
+    message,
+    index: current.index,
     target: options.target,
     fromRight: 0,
     reverse: false,
-    prevTargets: targets.slice(0, at),
-    nextTargets: targets.slice(at + 1)
+    prevTargets: targets.slice(0, at).filter(isDefined),
+    nextTargets: targets.slice(at + 1).filter(isDefined)
   });
 }

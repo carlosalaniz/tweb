@@ -34,17 +34,17 @@ const ctx = self as any as ServiceWorkerGlobalScope;
 // #if !MTPROTO_SW
 // The site may run several MTProto workers (a SharedWorker is one per URL, the tab's query string included): this port leads to the worker of the tab it went through, which holds a lock for it.
 // It is let go of once that worker goes, or once its tab goes before any worker took it; the next tab to answer gets a new one.
-let _mtprotoMessagePort: MessagePort;
-let mtprotoPortWindowId: string;
+let _mtprotoMessagePort: MessagePort | undefined;
+let mtprotoPortWindowId: string | undefined;
 export const getMtprotoMessagePort = () => _mtprotoMessagePort;
 // the tabs whose workers did not answer through the ports they were handed, in the order they last did not
 const unansweredWindowIds: Set<string> = new Set();
-let waitingWindows: Map<string, WindowClient>;
+let waitingWindows: Map<string, WindowClient> | undefined;
 const UNANSWERED_WINDOW_WAIT = 1e3;
 
 // goes to the crypto worker of the tab it went through and lives as long as that tab: not with the MTProto worker's port, which may move to a tab with no crypto worker
-let _cryptoMessagePort: MessagePort;
-let cryptoPortWindowId: string;
+let _cryptoMessagePort: MessagePort | undefined;
+let cryptoPortWindowId: string | undefined;
 
 export const invokeVoidAll: ServiceMessagePort['invokeVoid'] = (...args) => {
   getWindowClients().then((windowClients) => {
@@ -91,16 +91,16 @@ const sendMessagePortIfNeeded = (source: WindowClient) => {
   if(unansweredWindowIds.has(source.id)) {
     // Give a different tab first chance at the port. Retry the oldest failed tab after the wait because its worker may only be slow.
     if(!waitingWindows) {
-      waitingWindows = new Map();
+      const windows = waitingWindows = new Map();
       setTimeout(() => {
-        const windows = waitingWindows;
         waitingWindows = undefined;
         if(_mtprotoMessagePort) {
           return;
         }
 
         const id = [...unansweredWindowIds].find((id) => windows.has(id) && connectedWindows.has(id));
-        id ? sendMessagePort(windows.get(id)) : checkWindows('unanswered windows gone');
+        const windowClient = id ? windows.get(id) : undefined;
+        windowClient ? sendMessagePort(windowClient) : checkWindows('unanswered windows gone');
       }, UNANSWERED_WINDOW_WAIT);
     }
 
@@ -127,7 +127,7 @@ const letGoOfMessagePorts = () => {
     onDownloadPortGone(mtprotoPort);
   }
 
-  !connectedWindows.has(cryptoPortWindowId) && letGoOfCryptoPort();
+  (!cryptoPortWindowId || !connectedWindows.has(cryptoPortWindowId)) && letGoOfCryptoPort();
 };
 
 const replaceMessagePorts = (reason: string) => {
@@ -173,7 +173,7 @@ serviceMessagePort.addMultipleEventsListeners({
 
   clearLogs: () => clearLogBuffer(),
 
-  notificationsClear: closeAllNotifications,
+  notificationsClear: (accountNumber) => closeAllNotifications(undefined, accountNumber),
 
   toggleStorages: ({enabled, clearWrite}) => {
     CacheStorageController.toggleStorage(enabled, clearWrite);
@@ -239,7 +239,7 @@ const {
 } = handleDownload(serviceMessagePort);
 
 const helloAwaiting: Set<string> = new Set();
-let checkingWindows: Promise<void>;
+let checkingWindows: Promise<void> | undefined;
 
 // a window is connected once it answers: only the app's tabs do, never one with no app in it (the Document PiP window), which would take the MTProto port with nobody to read it
 async function helloWindows(from: string) {
@@ -309,7 +309,7 @@ listenMessagePort(serviceMessagePort, undefined, (source) => {
 
     onDownloadClosedWindows();
   } else {
-    if(source.id === mtprotoPortWindowId && !serviceMessagePort.isLockTold(_mtprotoMessagePort)) {
+    if(source.id === mtprotoPortWindowId && (!_mtprotoMessagePort || !serviceMessagePort.isLockTold(_mtprotoMessagePort))) {
       replaceMessagePorts('mtproto port not taken');
     }
 

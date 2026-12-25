@@ -1,6 +1,7 @@
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import filterUnique from '@helpers/array/filterUnique';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {setDirection} from '@helpers/dom/setInnerHTML';
 import shake from '@helpers/dom/shake';
 import {ChatlistsChatlistInvite, ChatlistsChatlistUpdates, DialogFilter, Peer} from '@layer';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -44,11 +45,12 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
 
   const isAlready = chatlistInvite?._ === 'chatlists.chatlistInviteAlready';
   const isJoining = isAlready && !!chatlistInvite.missing_peers.length;
+  const alreadyPeerIds = isAlready ? chatlistInvite.already_peers.map((peer) => getPeerId(peer)) : undefined;
   const filter = givenFilter ?? (isAlready ? await managers.filtersStorage.getFilter(chatlistInvite.filter_id) as DialogFilter.dialogFilterChatlist : undefined);
   const titleKey = deleting ? 'SharedFolder.Link.TitleRemove' : (isJoining ? 'SharedFolder.Link.TitleAdd' : 'SharedFolder.Link.Title');
 
-  let leaveSuggestionsPeerIds: PeerId[];
-  if(deleting) {
+  let leaveSuggestionsPeerIds: PeerId[] | undefined;
+  if(deleting && filter) {
     const peers = await managers.filtersStorage.getLeaveChatlistSuggestions(filter.id);
     leaveSuggestionsPeerIds = peers.map((peer) => getPeerId(peer));
   }
@@ -71,15 +73,16 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
 
   const description = document.createElement('div');
   description.classList.add(CLASS_NAME + '-description', 'subtitle');
-  let descriptionAddI18n: I18n.IntlElement, descriptionAddTitle: HTMLElement;
-  if(deleting) {
+  let descriptionAddI18n: I18n.IntlElement | undefined, descriptionAddTitle: HTMLElement | undefined;
+  if(deleting && filter) {
     _i18n(description, 'SharedFolder.Link.DescriptionRemove', [await wrapFolderTitle(filter.title, middleware)]);
   } else if(!isJoining) {
     _i18n(description, isAlready ? 'SharedFolder.Link.DescriptionAlready' : 'SharedFolder.Link.Description');
-  } else {
-    descriptionAddI18n = new I18n.IntlElement();
+  } else if(filter) {
+    descriptionAddI18n = new I18n.IntlElement({element: description});
     descriptionAddTitle = document.createElement('span');
     descriptionAddTitle.append(await wrapFolderTitle(filter.title, middleware));
+    setDirection(descriptionAddTitle);
   }
 
   const counterI18n = new I18n.IntlElement();
@@ -98,10 +101,12 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
       key: (shouldDeselect = length === peerIds.length) ? 'DeselectAll' : 'SelectAll'
     });
 
-    descriptionAddI18n?.update({
-      key: 'SharedFolder.Link.DescriptionAdd',
-      args: [i18n('Chats', [length]), descriptionAddTitle]
-    });
+    if(descriptionAddI18n && descriptionAddTitle) {
+      descriptionAddI18n.update({
+        key: 'SharedFolder.Link.DescriptionAdd',
+        args: [i18n('Chats', [length]), descriptionAddTitle]
+      });
+    }
 
     if(selectAllI18n) {
       if(length) addFolderText.dataset.badge = '' + length;
@@ -147,14 +152,14 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
     }
   });
 
-  let selectAllI18n: I18n.IntlElement;
+  let selectAllI18n: I18n.IntlElement | undefined;
   if(!isAlready || isJoining) {
     selectAllI18n = new I18n.IntlElement();
     const selectAll = document.createElement('span');
     selectAll.classList.add('sidebar-left-section-name-right');
     selectAll.setAttribute(TEXT_LINK_ATTRIBUTE, '');
     selectAll.append(selectAllI18n.element);
-    selector.section.title.append(selectAll);
+    selector.section.title?.append(selectAll);
 
     attachClickEvent(selectAll, () => {
       if(shouldDeselect) {
@@ -170,12 +175,7 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
     const peers = isJoining ? chatlistInvite.missing_peers : (isAlready ? chatlistInvite.already_peers : chatlistInvite.peers);
     peerIds = peers.map((peer) => getPeerId(peer));
   } else {
-    peerIds = filter.includePeerIds;
-  }
-
-  let alreadyPeerIds: PeerId[];
-  if(isAlready) {
-    alreadyPeerIds = chatlistInvite.already_peers.map((peer) => getPeerId(peer));
+    peerIds = filter?.includePeerIds ?? [];
   }
 
   if(alreadyPeerIds) {
@@ -184,7 +184,7 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
       const peerId = args[0].toPeerId();
       if(alreadyPeerIds.includes(peerId)) {
         const container = selector.getElementByKey(peerId);
-        shake(container);
+        if(container) shake(container);
         return false;
       }
 
@@ -208,18 +208,20 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
 
     const peerIds = [...selector.selected] as PeerId[];
     if(updating) {
-      await managers.filtersStorage.joinChatlistUpdates(filter.id, peerIds);
+      if(filter) await managers.filtersStorage.joinChatlistUpdates(filter.id, peerIds);
     } else if(chatlistInvite) {
-      try {
-        await managers.filtersStorage.joinChatlistInvite(slug, peerIds);
-      } catch(error) {
-        if((error as ApiError).type !== 'DIALOG_FILTERS_TOO_MUCH') {
-          throw error;
-        }
+      if(slug) {
+        try {
+          await managers.filtersStorage.joinChatlistInvite(slug, peerIds);
+        } catch(error) {
+          if((error as ApiError).type !== 'DIALOG_FILTERS_TOO_MUCH') {
+            throw error;
+          }
 
-        showLimitPopup('folders');
+          showLimitPopup('folders');
+        }
       }
-    } else {
+    } else if(filter) {
       const leaving = managers.filtersStorage.leaveChatlist(filter.id, peerIds);
       options.onLeave?.(leaving);
       await leaving;
@@ -227,9 +229,9 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   };
 
   const totalPeerIds = alreadyPeerIds ? peerIds.concat(alreadyPeerIds) : peerIds;
-  const initial = deleting ? leaveSuggestionsPeerIds : totalPeerIds
+  const initial = leaveSuggestionsPeerIds ?? totalPeerIds;
   selector.addInitial(initial);
-  selector.renderResultsFunc(deleting ? filterUnique(leaveSuggestionsPeerIds.concat(totalPeerIds)) : totalPeerIds);
+  selector.renderResultsFunc(leaveSuggestionsPeerIds ? filterUnique(leaveSuggestionsPeerIds.concat(totalPeerIds)) : totalPeerIds);
 
   if(!initial.length) {
     onSelectionChange(0);

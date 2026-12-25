@@ -43,12 +43,57 @@ const CUSTOM_EMOJI_SIZE = makeMediaSize(20, 20);
 const ESG_CUSTOM_EMOJI_SIZE = makeMediaSize(36, 36);
 const EMOJI_STATUS_SIZE = makeMediaSize(18, 18);
 
-const [store, setStore] = createStore({
+const MEDIA_SIZES: {[k in 'desktop' | 'handhelds']: MediaTypeSizes} = {
+  handhelds: {
+    regular: makeMediaSize(340, 340),
+    webpage: makeMediaSize(340, 200),
+    album: makeMediaSize(340, 0),
+    esgSticker: makeMediaSize(68, 68),
+    animatedSticker: makeMediaSize(180, 180),
+    staticSticker: makeMediaSize(180, 180),
+    emojiSticker: makeMediaSize(112, 112),
+    poll: makeMediaSize(240, 0),
+    round: makeMediaSize(240, 240),
+    documentName: makeMediaSize(200, 0),
+    invoice: makeMediaSize(340, 340),
+    extendedInvoice: makeMediaSize(340, 340),
+    customEmoji: CUSTOM_EMOJI_SIZE,
+    esgCustomEmoji: ESG_CUSTOM_EMOJI_SIZE,
+    emojiStatus: EMOJI_STATUS_SIZE,
+    popupSticker: makeMediaSize(68, 68)
+  },
+  desktop: {
+    regular: makeMediaSize(420, 400),
+    webpage: makeMediaSize(420, 380),
+    album: makeMediaSize(420, 0),
+    esgSticker: makeMediaSize(72, 72),
+    animatedSticker: makeMediaSize(200, 200),
+    staticSticker: makeMediaSize(200, 200),
+    emojiSticker: makeMediaSize(112, 112),
+    poll: makeMediaSize(330, 0),
+    round: makeMediaSize(280, 280),
+    documentName: makeMediaSize(240, 0),
+    invoice: makeMediaSize(320, 320),
+    extendedInvoice: makeMediaSize(420, 400),
+    customEmoji: CUSTOM_EMOJI_SIZE,
+    esgCustomEmoji: ESG_CUSTOM_EMOJI_SIZE,
+    emojiStatus: EMOJI_STATUS_SIZE,
+    popupSticker: makeMediaSize(80, 80)
+  }
+};
+
+const [store, setStore] = createStore<{
+  isMobile: boolean,
+  isFloatingLeftSidebar: boolean,
+  isLessThanFloatingLeftSidebar: boolean,
+  active: MediaTypeSizes,
+  activeScreen: ScreenSize
+}>({
   isMobile: false,
   isFloatingLeftSidebar: false,
   isLessThanFloatingLeftSidebar: false,
-  active: undefined as MediaTypeSizes,
-  activeScreen: undefined as ScreenSize
+  active: MEDIA_SIZES.desktop,
+  activeScreen: ScreenSize.large
 });
 
 class MediaSizes extends EventListenerBase<{
@@ -61,44 +106,7 @@ class MediaSizes extends EventListenerBase<{
     {key: ScreenSize.large, value: LARGE_SIZE}
   ];
 
-  public readonly sizes: {[k in 'desktop' | 'handhelds']: MediaTypeSizes} = {
-    handhelds: {
-      regular: makeMediaSize(340, 340),
-      webpage: makeMediaSize(340, 200),
-      album: makeMediaSize(340, 0),
-      esgSticker: makeMediaSize(68, 68),
-      animatedSticker: makeMediaSize(180, 180),
-      staticSticker: makeMediaSize(180, 180),
-      emojiSticker: makeMediaSize(112, 112),
-      poll: makeMediaSize(240, 0),
-      round: makeMediaSize(240, 240),
-      documentName: makeMediaSize(200, 0),
-      invoice: makeMediaSize(340, 340),
-      extendedInvoice: makeMediaSize(340, 340),
-      customEmoji: CUSTOM_EMOJI_SIZE,
-      esgCustomEmoji: ESG_CUSTOM_EMOJI_SIZE,
-      emojiStatus: EMOJI_STATUS_SIZE,
-      popupSticker: makeMediaSize(68, 68)
-    },
-    desktop: {
-      regular: makeMediaSize(420, 400),
-      webpage: makeMediaSize(420, 380),
-      album: makeMediaSize(420, 0),
-      esgSticker: makeMediaSize(72, 72),
-      animatedSticker: makeMediaSize(200, 200),
-      staticSticker: makeMediaSize(200, 200),
-      emojiSticker: makeMediaSize(112, 112),
-      poll: makeMediaSize(330, 0),
-      round: makeMediaSize(280, 280),
-      documentName: makeMediaSize(240, 0),
-      invoice: makeMediaSize(320, 320),
-      extendedInvoice: makeMediaSize(420, 400),
-      customEmoji: CUSTOM_EMOJI_SIZE,
-      esgCustomEmoji: ESG_CUSTOM_EMOJI_SIZE,
-      emojiStatus: EMOJI_STATUS_SIZE,
-      popupSticker: makeMediaSize(80, 80)
-    }
-  };
+  public readonly sizes: {[k in 'desktop' | 'handhelds']: MediaTypeSizes} = MEDIA_SIZES;
 
   public isMobile = false;
   public isFloatingLeftSidebar = false;

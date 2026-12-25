@@ -47,7 +47,7 @@ export type NoiseSuppressionStatus = {
 
 const log = logger('NOISE-SUPPRESSION');
 const statuses = new WeakMap<MediaStreamTrack, NoiseSuppressionStatus>();
-let assetsPromise: Promise<[wasm: ArrayBuffer, weights: ArrayBuffer]>;
+let assetsPromise: Promise<[wasm: ArrayBuffer, weights: ArrayBuffer]> | undefined;
 let assetsLoaded = false;
 let unavailable: string;
 

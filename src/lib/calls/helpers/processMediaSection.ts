@@ -8,8 +8,9 @@ export default function processMediaSection(sdp: SDP, media: SDP['media'][0]) {
   const sectionInfo = parseMediaSectionInfo(sdp, media);
 
   const mediaType: Exclude<typeof media['mediaType'], 'application'> = media.mediaType as any;
+  const source = sectionInfo.source!;
   const entry: Ssrc = {
-    source: sectionInfo.source,
+    source,
     sourceGroups: sectionInfo.sourceGroups,
     type: mediaType
   };
@@ -20,7 +21,7 @@ export default function processMediaSection(sdp: SDP, media: SDP['media'][0]) {
   const payload: JoinGroupCallJsonPayload = {
     'fingerprints': [sectionInfo.fingerprint],
     'pwd': sectionInfo.pwd,
-    'ssrc': sectionInfo.source,
+    'ssrc': source,
     'ssrc-groups': sectionInfo.sourceGroups || [],
     'ufrag': sectionInfo.ufrag
   };
@@ -33,7 +34,7 @@ export default function processMediaSection(sdp: SDP, media: SDP['media'][0]) {
 
   return {
     params,
-    source: sectionInfo.source,
+    source,
     media,
     sourceGroups: sectionInfo.sourceGroups,
     entry

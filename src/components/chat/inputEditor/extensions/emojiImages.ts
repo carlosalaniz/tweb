@@ -146,7 +146,7 @@ export const ChatEmojiImages = Extension.create({
         decorations: (state) => {
           const decorations = chatEmojiImagesKey.getState(state);
           const {from, to, empty} = state.selection;
-          if(empty) return decorations;
+          if(!decorations || empty) return decorations;
           // the glyph under an image is transparent, and the browser paints the selection
           // only behind a glyph: a selected emoji would be a hole in it without this
           const selected = decorations.find(from, to, (spec) => spec.emojiImage)

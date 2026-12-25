@@ -84,8 +84,9 @@ export default function createObservedState<T extends object>(
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
 
-      if(observe[prop as string]) {
-        return wrapObject(value, observe[prop as string], stateProxy);
+      const observing = observe?.[prop as string];
+      if(observing) {
+        return wrapObject(value, observing, stateProxy);
       }
       return value;
     },
@@ -99,8 +100,8 @@ export default function createObservedState<T extends object>(
         }
       })();
 
-      const nextValue =
-        observe[prop as string] ? wrapObject(value, observe[prop as string], stateProxy) : value;
+      const observing = observe?.[prop as string];
+      const nextValue = observing ? wrapObject(value, observing, stateProxy) : value;
 
       const ok = Reflect.set(target, prop, nextValue, receiver);
 

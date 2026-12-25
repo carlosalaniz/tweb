@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {MessageEntity} from '@layer';
 import {setAppStateSilent} from '@stores/appState';
@@ -21,7 +22,9 @@ beforeEach(() => {
 
 function wrapHiddenLink(url: string, text = 'such') {
   const entities: MessageEntity[] = [{_: 'messageEntityTextUrl', offset: 0, length: text.length, url}];
-  return wrapRichText(text, {entities}).querySelector('a.anchor-url');
+  const anchor = wrapRichText(text, {entities}).querySelector('a.anchor-url');
+  if(!anchor) throw new Error(`Expected hidden link anchor for ${url}`);
+  return anchor;
 }
 
 describe('isWhitelistedUrl', () => {

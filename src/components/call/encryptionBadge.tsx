@@ -75,14 +75,14 @@ export default function EncryptionBadge(props: EncryptionBadgeProps) {
     return list ? `${name}: ${list.join(' ')}` : name;
   };
 
-  let track: HTMLDivElement;
-  let card: HTMLElement;
-  let surface: HTMLElement;
+  let track!: HTMLDivElement;
+  let card!: HTMLElement;
+  let surface!: HTMLElement;
   const pieces = {} as {[piece in SurfacePiece]: HTMLElement};
-  let labelEl: HTMLElement;
-  let room: HTMLElement;
-  let captionMeasure: HTMLElement;
-  let details: HTMLElement;
+  let labelEl!: HTMLElement;
+  let room!: HTMLElement;
+  let captionMeasure!: HTMLElement;
+  let details!: HTMLElement;
   const slots: HTMLElement[] = [];
   const infoId = createUniqueId();
 
@@ -95,7 +95,7 @@ export default function EncryptionBadge(props: EncryptionBadgeProps) {
   };
 
   const running: Animation[] = [];
-  let morphEnd: () => void;
+  let morphEnd: (() => void) | undefined;
   const setMorphing = (morphing: boolean) => {
     card.classList.toggle('is-morphing', morphing);
     track.classList.toggle('is-morphing', morphing);

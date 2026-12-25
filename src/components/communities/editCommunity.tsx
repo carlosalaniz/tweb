@@ -66,11 +66,17 @@ export default function EditCommunity() {
   }
 
   return (
-    <Show when={community() && full()}>
-      <EditCommunityForm
-        initialCommunity={community()}
-        initialFull={full()}
-      />
+    <Show when={community()}>
+      {(currentCommunity) => (
+        <Show when={full()}>
+          {(currentFull) => (
+            <EditCommunityForm
+              initialCommunity={currentCommunity()}
+              initialFull={currentFull()}
+            />
+          )}
+        </Show>
+      )}
     </Show>
   );
 }
@@ -99,7 +105,7 @@ function EditCommunityForm(props: {
   const [hasAvatarPreview, setHasAvatarPreview] = createSignal(false);
   const joiningPeerIds = new Set<PeerId>();
   const modeRadioName = createUniqueId();
-  let uploadAvatar: AvatarEditPayload;
+  let uploadAvatar: AvatarEditPayload | undefined;
 
   const hasRight = (permission: CommunityPermission) => {
     return hasRights(community(), permission);

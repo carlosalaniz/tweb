@@ -39,6 +39,12 @@ const DH_G = 3;
 
 type ClientDh = {b: Uint8Array, gB: Promise<Uint8Array>};
 
+type AuthPublicKey = {
+  modulus: string,
+  exponent: string,
+  fingerprint: string
+};
+
 type AuthOptions = {
   dcId: number,
   nonce?: Uint8Array,
@@ -48,11 +54,7 @@ type AuthOptions = {
   serverNonce?: Uint8Array,
   pq?: Uint8Array,
   fingerprints?: string[],
-  publicKey?: {
-    modulus: string,
-    exponent: string,
-    fingerprint: string
-  },
+  publicKey?: AuthPublicKey,
 
   p?: Uint8Array,
   q?: Uint8Array,
@@ -75,9 +77,39 @@ type AuthOptions = {
   localTime?: number,
   serverTime?: any,
 
-  transport?: MTTransport,
+  transport: MTTransport,
   expiresIn?: number,
   expiresAt?: number
+};
+
+type AuthWithPQ = AuthOptions & {
+  nonce: Uint8Array,
+  serverNonce: Uint8Array,
+  pq: Uint8Array,
+  fingerprints: string[],
+  publicKey: AuthPublicKey,
+  p: Uint8Array,
+  q: Uint8Array
+};
+
+type AuthWithNewNonce = AuthWithPQ & {
+  newNonce: Uint8Array
+};
+
+type AuthWithServerDh = AuthWithNewNonce & {
+  localTime: number,
+  tmpAesKey: Uint8Array,
+  tmpAesIv: Uint8Array,
+  dhPrime: Uint8Array,
+  gA: Uint8Array,
+  serverTime: any,
+  retry: number
+};
+
+type AuthResult = AuthWithServerDh & {
+  b: Uint8Array,
+  authKey: MTAuthKey,
+  serverSalt: Uint8Array
 };
 
 type ResPQ = {
@@ -115,16 +147,16 @@ type req_DH_params = {
 
 export class Authorizer {
   private cached: {
-    [dcId: DcId]: Promise<AuthOptions>
+    [dcId: DcId]: Promise<AuthResult> | undefined
   };
 
   private preparedTemp: {
-    [dcId: string]: Promise<AuthOptions>
+    [dcId: string]: Promise<AuthResult> | undefined
   };
 
-  private transportType: TransportType;
+  private transportType: TransportType | undefined;
 
-  private getTransportTypePromise: Promise<void>;
+  private getTransportTypePromise: Promise<void> | undefined;
 
   private log: ReturnType<typeof logger>;
   private timeManager: TimeManager;
@@ -207,14 +239,14 @@ export class Authorizer {
     });
   }
 
-  private async sendReqPQ(auth: AuthOptions) {
-    auth.nonce = randomBytes(16);
+  private async sendReqPQ(auth: AuthOptions): Promise<AuthResult> {
+    const nonce = auth.nonce = randomBytes(16);
     const request = new TLSerialization({mtproto: true});
 
-    request.storeMethod('req_pq_multi', {nonce: auth.nonce});
+    request.storeMethod('req_pq_multi', {nonce});
 
     if(DEBUG) {
-      this.log('Send req_pq', bytesToHex(auth.nonce));
+      this.log('Send req_pq', bytesToHex(nonce));
     }
 
     let deserializer: Awaited<ReturnType<Authorizer['sendPlainRequest']>>;
@@ -233,59 +265,65 @@ export class Authorizer {
       throw new Error('[MT] resPQ response invalid: ' + response._);
     }
 
-    if(!bytesCmp(auth.nonce, response.nonce)) {
-      this.log.error(auth.nonce, response.nonce);
+    if(!bytesCmp(nonce, response.nonce)) {
+      this.log.error(nonce, response.nonce);
       throw new Error('[MT] resPQ nonce mismatch');
     }
 
-    auth.serverNonce = response.server_nonce;
-    auth.pq = response.pq;
-    auth.fingerprints = response.server_public_key_fingerprints;
+    const serverNonce = response.server_nonce;
+    const pq = response.pq;
+    const fingerprints = response.server_public_key_fingerprints;
 
     // pq is an unauthenticated TL bytes field and fetchBytes caps nothing: unbounded Brent-Pollard factorization on an oversized or degenerate value wedges the crypto worker (which also carries transport obfuscation) for the lifetime of the shared worker. tdlib's handle_res_pq applies the same 8-byte limit
-    if(!auth.pq?.length || auth.pq.length > 8) {
-      throw new Error('[MT] resPQ pq has invalid length: ' + auth.pq?.length);
+    if(!pq?.length || pq.length > 8) {
+      throw new Error('[MT] resPQ pq has invalid length: ' + pq?.length);
     }
 
     // 0 and 1 have no factorization and spin the rho loop forever
-    if(auth.pq.every((byte, i) => i === auth.pq.length - 1 ? byte <= 1 : byte === 0)) {
+    if(pq.every((byte, i) => i === pq.length - 1 ? byte <= 1 : byte === 0)) {
       throw new Error('[MT] resPQ pq is degenerate');
     }
 
     if(DEBUG) {
-      this.log('Got ResPQ', bytesToHex(auth.serverNonce), bytesToHex(auth.pq), auth.fingerprints);
+      this.log('Got ResPQ', bytesToHex(serverNonce), bytesToHex(pq), fingerprints);
     }
 
-    const publicKey = await rsaKeysManager.select(auth.fingerprints);
+    const publicKey = await rsaKeysManager.select(fingerprints);
     if(!publicKey) {
       throw new Error('[MT] No public key found');
     }
 
-    auth.publicKey = publicKey;
-
     if(DEBUG) {
-      this.log('PQ factorization start', auth.pq);
+      this.log('PQ factorization start', pq);
     }
 
+    let pAndQ: [Uint8Array, Uint8Array];
     try {
-      var pAndQ = await CryptoWorker.invokeCrypto('factorize', auth.pq);
+      pAndQ = await CryptoWorker.invokeCrypto('factorize', pq);
     } catch(error) {
       this.log.error('worker error factorize', error);
       throw error;
     }
 
-    auth.p = pAndQ[0];
-    auth.q = pAndQ[1];
+    const [p, q] = pAndQ;
 
     if(DEBUG) {
       this.log('PQ factorization done', pAndQ);
     }
 
-    return this.sendReqDhParams(auth);
+    return this.sendReqDhParams(Object.assign(auth, {
+      nonce,
+      serverNonce,
+      pq,
+      fingerprints,
+      publicKey,
+      p,
+      q
+    }));
   }
 
-  private async sendReqDhParams(auth: AuthOptions): Promise<AuthOptions> {
-    auth.newNonce = randomBytes(32);
+  private async sendReqDhParams(auth: AuthWithPQ): Promise<AuthResult> {
+    const newNonce = randomBytes(32);
 
     const p_q_inner_data_dc: P_Q_inner_data | P_Q_inner_data_temp_dc = {
       _: 'p_q_inner_data_dc',
@@ -294,7 +332,7 @@ export class Authorizer {
       q: auth.q,
       nonce: auth.nonce,
       server_nonce: auth.serverNonce,
-      new_nonce: auth.newNonce,
+      new_nonce: newNonce,
       dc: (auth.dcId + (Modes.test ? 10000 : 0)) * (auth.media ? -1 : 1)
     };
 
@@ -386,7 +424,7 @@ export class Authorizer {
     }
 
     if(response._ === 'server_DH_params_fail') {
-      const newNonceHash = (await CryptoWorker.invokeCrypto('sha1', auth.newNonce)).slice(-16);
+      const newNonceHash = (await CryptoWorker.invokeCrypto('sha1', newNonce)).slice(-16);
       if(!bytesCmp(newNonceHash, response.new_nonce_hash)) {
         throw new Error('[MT] server_DH_params_fail new_nonce_hash mismatch');
       }
@@ -394,27 +432,28 @@ export class Authorizer {
       throw new Error('[MT] server_DH_params_fail');
     }
 
+    let authWithServerDh: AuthWithServerDh;
     try {
-      await this.decryptServerDhDataAnswer(auth, response.encrypted_answer);
+      authWithServerDh = await this.decryptServerDhDataAnswer(Object.assign(auth, {newNonce}), response.encrypted_answer);
     } catch(e) {
       this.log.error('mtpDecryptServerDhDataAnswer FAILED!', e);
       throw e;
     }
 
-    return this.sendSetClientDhParams(auth);
+    return this.sendSetClientDhParams(authWithServerDh);
   }
 
-  private async decryptServerDhDataAnswer(auth: AuthOptions, encryptedAnswer: any) {
-    auth.localTime = Date.now();
+  private async decryptServerDhDataAnswer(auth: AuthWithNewNonce, encryptedAnswer: any): Promise<AuthWithServerDh> {
+    const localTime = Date.now();
 
     // ! can't concat Array with Uint8Array!
-    auth.tmpAesKey = (await CryptoWorker.invokeCrypto('sha1', auth.newNonce.concat(auth.serverNonce)))
+    const tmpAesKey = (await CryptoWorker.invokeCrypto('sha1', auth.newNonce.concat(auth.serverNonce)))
     .concat((await CryptoWorker.invokeCrypto('sha1', auth.serverNonce.concat(auth.newNonce))).slice(0, 12));
 
-    auth.tmpAesIv = (await CryptoWorker.invokeCrypto('sha1', auth.serverNonce.concat(auth.newNonce))).slice(12)
+    const tmpAesIv = (await CryptoWorker.invokeCrypto('sha1', auth.serverNonce.concat(auth.newNonce))).slice(12)
     .concat(await CryptoWorker.invokeCrypto('sha1', auth.newNonce.concat(auth.newNonce)), auth.newNonce.slice(0, 4));
 
-    const answerWithHash = new Uint8Array(await CryptoWorker.invokeCrypto('aes-decrypt', encryptedAnswer, auth.tmpAesKey, auth.tmpAesIv));
+    const answerWithHash = new Uint8Array(await CryptoWorker.invokeCrypto('aes-decrypt', encryptedAnswer, tmpAesKey, tmpAesIv));
 
     const hash = answerWithHash.slice(0, 20);
     const answerWithPadding = answerWithHash.slice(20);
@@ -437,12 +476,12 @@ export class Authorizer {
     if(DEBUG) {
       this.log('Done decrypting answer');
     }
-    auth.dhPrime = response.dh_prime;
-    auth.gA = response.g_a;
-    auth.serverTime = response.server_time;
-    auth.retry = 0;
+    const dhPrime: Uint8Array = response.dh_prime;
+    const gA: Uint8Array = response.g_a;
+    const serverTime = response.server_time;
+    const retry = 0;
 
-    this.verifyDhParams(response.g, auth.dhPrime, auth.gA);
+    this.verifyDhParams(response.g, dhPrime, gA);
 
     const offset = deserializer.getOffset();
 
@@ -450,12 +489,22 @@ export class Authorizer {
       throw new Error('[MT] server_DH_inner_data SHA1 mismatch');
     }
 
-    this.timeManager.applyServerTime(auth.serverTime, auth.localTime);
+    this.timeManager.applyServerTime(serverTime, localTime);
 
     if(auth.temp) {
       // * the server counts the lifetime from its own clock
-      auth.expiresAt = auth.serverTime + auth.expiresIn;
+      auth.expiresAt = serverTime + auth.expiresIn;
     }
+
+    return Object.assign(auth, {
+      localTime,
+      tmpAesKey,
+      tmpAesIv,
+      dhPrime,
+      gA,
+      serverTime,
+      retry
+    });
   }
 
   private verifyDhParams(g: number, dhPrime: Uint8Array, gA: Uint8Array) {
@@ -511,11 +560,11 @@ export class Authorizer {
     return {b, gB};
   }
 
-  private async sendSetClientDhParams(auth: AuthOptions): Promise<AuthOptions> {
+  private async sendSetClientDhParams(auth: AuthWithServerDh): Promise<AuthResult> {
     // verifyDhParams guarantees the group used to precompute this pair. Use the precomputed pair for one attempt only.
     const clientDh = auth.clientDh ?? this.makeClientDh();
     auth.clientDh = undefined;
-    auth.b = clientDh.b;
+    const b = clientDh.b;
     const gB = await clientDh.gB;
 
     const data = new TLSerialization({mtproto: true});
@@ -562,11 +611,7 @@ export class Authorizer {
       throw new Error('[MT] Set_client_DH_params_answer server_nonce mismatch');
     }
 
-    try {
-      var authKey = await CryptoWorker.invokeCrypto('mod-pow', auth.gA, auth.b, auth.dhPrime);
-    } catch(err) {
-      throw authKey;
-    }
+    const authKey = await CryptoWorker.invokeCrypto('mod-pow', auth.gA, b, auth.dhPrime);
 
     const authKeyHash = await CryptoWorker.invokeCrypto('sha1', authKey),
       authKeyAux = authKeyHash.slice(0, 8),
@@ -589,10 +634,11 @@ export class Authorizer {
           this.log('Auth successfull!', authKeyId, authKey, serverSalt);
         }
 
-        auth.authKey = new MTAuthKey(authKey, authKeyId, auth.expiresAt);
-        auth.serverSalt = serverSalt;
-
-        return auth;
+        return Object.assign(auth, {
+          b,
+          authKey: new MTAuthKey(authKey, authKeyId, auth.expiresAt),
+          serverSalt
+        });
       }
 
       case 'dh_gen_retry': {
@@ -612,6 +658,9 @@ export class Authorizer {
 
         throw new Error('[MT] Set_client_DH_params_answer fail');
       }
+
+      default:
+        throw new Error('[MT] Set_client_DH_params_answer response invalid: ' + response._);
     }
   }
 
@@ -629,6 +678,10 @@ export class Authorizer {
 
   private async authOnOwnConnection(auth: Omit<AuthOptions, 'transport'>) {
     const transport = this.dcConfigurator.chooseServer(auth.dcId, 'client', this.transportType, false);
+    if(!transport) {
+      throw new Error('[MT] No transport for DC ' + auth.dcId);
+    }
+
     try {
       const promise = this.sendReqPQ({...auth, transport});
       promise.catch(noop);
@@ -647,7 +700,7 @@ export class Authorizer {
     await this.getTransportType();
 
     const auth = {dcId, temp: false, media: false} as const;
-    let error: ApiError;
+    let error: ApiError | undefined;
     let retries = 0;
     while(++retries <= 3) {
       try {
@@ -656,9 +709,14 @@ export class Authorizer {
           return await this.authOnOwnConnection(auth);
         }
 
+        const transport = this.dcConfigurator.chooseServer(dcId, 'client', this.transportType, true);
+        if(!transport) {
+          throw new Error('[MT] No transport for DC ' + dcId);
+        }
+
         return await this.sendReqPQ({
           ...auth,
-          transport: this.dcConfigurator.chooseServer(dcId, 'client', this.transportType, true)
+          transport
         });
       } catch(err) {
         error = err as ApiError;
@@ -672,8 +730,11 @@ export class Authorizer {
   public auth(dcId: DcId, anew?: boolean) {
     if(anew) {
       delete this.cached[dcId];
-    } else if(this.cached[dcId]) {
-      return this.cached[dcId];
+    } else {
+      const cached = this.cached[dcId];
+      if(cached) {
+        return cached;
+      }
     }
 
     const promise = this.cached[dcId] = this._auth(dcId, anew).catch((err) => {
@@ -717,7 +778,7 @@ export class Authorizer {
 
     delete this.preparedTemp[key];
     const prepared = await withTimeout(promise.catch(noop as () => undefined), PREPARED_TEMP_GRACE);
-    if(!prepared?.authKey || (prepared.expiresAt - this.timeManager.getServerTime()) < expiresIn / 2) {
+    if(!prepared?.authKey || prepared.expiresAt === undefined || (prepared.expiresAt - this.timeManager.getServerTime()) < expiresIn / 2) {
       return;
     }
 

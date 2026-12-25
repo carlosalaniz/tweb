@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {
   useChatInputEditorHarness,
   TiptapEditorInternals,
@@ -184,9 +185,9 @@ describe('Tiptap chat input editor: Clipboard', () => {
 
     const [wrapper] = pasted('<table><tbody><tr><td>Before</td></tr><!--StartFragment-->' +
       '<tr><td>A</td><td>B</td></tr><!--EndFragment--><tr><td>After</td></tr></tbody></table>');
-    const table = wrapper.content.find((node) => node.type === 'table');
+    const table = wrapper.content!.find((node) => node.type === 'table')!;
     expect(table.content).toHaveLength(1);
-    expect(table.content[0].content).toHaveLength(2);
+    expect(table.content![0].content).toHaveLength(2);
     expect(editor.getRichValue().value).toBe('A B');
   });
 
@@ -212,8 +213,8 @@ describe('Tiptap chat input editor: Clipboard', () => {
     const tiptap = (editor as TiptapEditorInternals).editor;
     expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
 
-    const list = (logicalContent(tiptap) as JSONContent[]).find((node) => node.type === 'orderedList');
-    expect(list.attrs.start).toBe(start);
+    const list = (logicalContent(tiptap) as JSONContent[]).find((node) => node.type === 'orderedList')!;
+    expect(list.attrs!.start).toBe(start);
     expect(list.content).toHaveLength(2);
   });
 
@@ -224,7 +225,7 @@ describe('Tiptap chat input editor: Clipboard', () => {
       '<li>one</li><li>two</li></ol><!--EndFragment-->', new Event('paste') as ClipboardEvent)).toBe(true);
 
     const list = () => (logicalContent(tiptap) as JSONContent[])[0];
-    expect(list().attrs.startExplicit).toBe(false);
+    expect(list().attrs!.startExplicit).toBe(false);
     tiptap.commands.setTextSelection(3);
     tiptap.commands.updateAttributes('orderedList', {reversed: !reversed});
     expect(list().attrs).toMatchObject({startExplicit: false, reversed: !reversed});
@@ -242,9 +243,9 @@ describe('Tiptap chat input editor: Clipboard', () => {
 
     const [wrapper] = logicalContent(tiptap) as JSONContent[];
     expect(wrapper.type).toBe('chatTableWrapper');
-    const table = wrapper.content.find((node) => node.type === 'table');
+    const table = wrapper.content!.find((node) => node.type === 'table')!;
     expect(table.content).toHaveLength(1);
-    expect(table.content[0].content).toHaveLength(2);
+    expect(table.content![0].content).toHaveLength(2);
     expect(editor.getRichValue().value).toBe('A B');
   });
 
@@ -319,17 +320,17 @@ describe('Tiptap chat input editor: Clipboard', () => {
       {type: 'table', content: [{type: 'tableRow', content: [{type: 'tableCell', content: [paragraph('x')]}]}]}
     ]};
     const at = (text: string, end?: boolean) => {
-      let position: number;
+      let position: number | undefined;
       tiptap.state.doc.descendants((node, offset) => {
         if(position === undefined && node.text === text) position = offset + (end ? text.length : 0);
       });
-      return position;
+      return position!;
     };
     const copied = (content: JSONContent[], from: [string, boolean?], to: [string, boolean?]) => {
       tiptap.commands.setContent({type: 'doc', content});
       tiptap.commands.setTextSelection({from: at(...from), to: at(...to)});
       const selected = tiptap.state.selection.content();
-      const slice: Slice = tiptap.view.someProp('transformCopied', (transform) => transform(selected, tiptap.view));
+      const slice: Slice = tiptap.view.someProp('transformCopied', (transform) => transform(selected, tiptap.view))!;
       const blocks: string[] = [];
       slice.content.forEach((node) => blocks.push(node.type.name));
       return {blocks, openStart: slice.openStart, openEnd: slice.openEnd, text: tiptap.view.serializeForClipboard(selected).text};
@@ -341,7 +342,7 @@ describe('Tiptap chat input editor: Clipboard', () => {
     expect(copied([list('A'), photo, paragraph('C')], ['A', true], ['C', true])).toMatchObject({blocks: ['richMedia', 'paragraph'], openStart: 0});
     const quotedPhoto: JSONContent = {type: 'blockquote', content: [{...photo, content: [{type: 'text', text: 'caption'}]}]};
     expect(copied([paragraph('A'), quotedPhoto], ['A'], ['caption']).blocks).toEqual(['paragraph', 'blockquote']);
-    const titled: JSONContent = {...table, content: [{type: 'chatTableTitle', content: [{type: 'text', text: 'T'}]}, table.content[1]]};
+    const titled: JSONContent = {...table, content: [{type: 'chatTableTitle', content: [{type: 'text', text: 'T'}]}, table.content![1]]};
     expect(copied([titled, paragraph('C')], ['T', true], ['x', true]).blocks).toEqual(['chatTableWrapper']);
     expect(() => copied([paragraph('A'), titled], ['A'], ['x'])).not.toThrow();
   });
@@ -352,11 +353,11 @@ describe('Tiptap chat input editor: Clipboard', () => {
     const paragraph = (text: string): JSONContent => ({type: 'paragraph', content: [{type: 'text', text}]});
     const item = (text: string, ...rest: JSONContent[]): JSONContent => ({type: 'listItem', content: [paragraph(text), ...rest]});
     const at = (text: string, end?: boolean) => {
-      let position: number;
+      let position: number | undefined;
       tiptap.state.doc.descendants((node, offset) => {
         if(position === undefined && node.text === text) position = offset + (end ? text.length : 0);
       });
-      return position;
+      return position!;
     };
     const cutAndPasteBack = (content: JSONContent[], from: [string, boolean?], to: [string, boolean?]) => {
       tiptap.commands.setContent({type: 'doc', content});
@@ -371,7 +372,7 @@ describe('Tiptap chat input editor: Clipboard', () => {
       }});
       tiptap.view.dom.dispatchEvent(event);
       expect(event.defaultPrevented).toBe(true);
-      expect(tiptap.view.pasteHTML(data.get('text/html'), new Event('paste') as ClipboardEvent)).toBe(true);
+      expect(tiptap.view.pasteHTML(data.get('text/html')!, new Event('paste') as ClipboardEvent)).toBe(true);
       expect(tiptap.state.doc.toJSON()).toEqual(before);
     };
 
@@ -399,7 +400,7 @@ describe('Tiptap chat input editor: Clipboard', () => {
     expect(list.content).toHaveLength(1);
     expect(types('<p>Some text</p><ul><li><br></li></ul>')).toEqual(['paragraph', 'bulletList']);
     const [table] = pasted('<table><tr><td>x</td><td></td></tr></table>');
-    const row = table.content.find((node) => node.type === 'table').content[0];
+    const row = table.content!.find((node) => node.type === 'table')!.content![0];
     expect(row.content).toHaveLength(2);
   });
 
@@ -1019,5 +1020,81 @@ describe('Tiptap chat input editor: Clipboard', () => {
       }],
       caretPos: -1
     });
+  });
+});
+
+describe('pasted HTML is read where it cannot run', () => {
+  const {mountEditor} = useChatInputEditorHarness();
+  const MARKER = 'data-paste-probe';
+  const PICTURE = `<img src="x" ${MARKER} onerror="window.__pasteProbe = 1">`;
+
+  // Pasted markup adopted into the live document fires inline handlers such as <img onerror>;
+  // jsdom loads no images, so watch DOM insertion and innerHTML setters on nodes owned by `document`
+  // (parsing into an inert <template> is safe).
+  function watchLiveDocument() {
+    const reached: string[] = [];
+    const hasMarker = (node: unknown) => node instanceof Node && node.nodeType === Node.ELEMENT_NODE && (
+      (node as Element).hasAttribute(MARKER) || !!(node as Element).querySelector(`[${MARKER}]`)
+    ) || node instanceof Node && node.nodeType === Node.DOCUMENT_FRAGMENT_NODE &&
+      !!(node as DocumentFragment).querySelector(`[${MARKER}]`);
+    const isLive = (node: Node) => node.ownerDocument === document;
+
+    const insertions: Array<[object, string]> = [
+      [Element.prototype, 'append'],
+      [Element.prototype, 'prepend'],
+      [Element.prototype, 'replaceChildren'],
+      [Element.prototype, 'after'],
+      [Element.prototype, 'before'],
+      [Element.prototype, 'replaceWith'],
+      [Node.prototype, 'appendChild'],
+      [Node.prototype, 'insertBefore'],
+      [Node.prototype, 'replaceChild']
+    ];
+    insertions.forEach(([prototype, name]) => {
+      const original = (prototype as any)[name] as (...args: unknown[]) => unknown;
+      vi.spyOn(prototype as any, name).mockImplementation(function(this: Node, ...args: unknown[]) {
+        if(isLive(this) && args.some(hasMarker)) reached.push(`${this.nodeName}.${name}`);
+        return original.apply(this, args);
+      });
+    });
+
+    const innerHTML = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML')!;
+    vi.spyOn(Element.prototype, 'innerHTML', 'set').mockImplementation(function(this: Element, value: string) {
+      if(isLive(this) && this.localName !== 'template' && String(value).includes(MARKER)) {
+        reached.push(`${this.nodeName}.innerHTML`);
+      }
+      innerHTML.set!.call(this, value);
+    });
+
+    return reached;
+  }
+
+  it.each([
+    {
+      name: 'a paragraph holding only a picture',
+      html: `<p>${PICTURE}</p>`,
+      text: '',
+      value: ''
+    },
+    {
+      name: 'paragraphs with a picture among the words, beside their plain text',
+      html: `<p>one</p><p>two ${PICTURE} three</p><p>four</p>`,
+      text: 'one\n\ntwo three\n\nfour',
+      value: 'one\n\ntwo three\n\nfour'
+    },
+    {
+      name: 'a picture at the edge of a paragraph, without a plain text',
+      html: `<p>one${PICTURE}</p><p>${PICTURE}two</p>`,
+      text: '',
+      value: 'one\n\ntwo'
+    }
+  ])('$name', ({html, text, value}) => {
+    const {editor, input} = mountEditor();
+    const reached = watchLiveDocument();
+
+    dispatchPaste(input, html, text);
+
+    expect(reached).toEqual([]);
+    expect(editor.getRichValue().value).toBe(value);
   });
 });

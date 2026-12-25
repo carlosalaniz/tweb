@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 import type {EmojiStatus} from '@layer';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
@@ -42,7 +43,7 @@ describe('a custom emoji whose document is missing', () => {
   });
 
   it('leaves no rejection behind when the status does not wait for the document', async() => {
-    let container: HTMLElement;
+    let container!: HTMLElement;
     const unhandled = await collectUnhandledRejections(async() => {
       container = await wrapStatus(false);
     });

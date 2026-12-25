@@ -5,6 +5,7 @@
  */
 
 import Modes from '@config/modes';
+import {clearWrapperSemantics} from '@helpers/dom/ensureButtonSemantics';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -23,9 +24,7 @@ export default function updateScrollRegionFocusable(container: HTMLElement, labe
   }
 
   if(container.querySelector(FOCUSABLE_SELECTOR)) {
-    container.removeAttribute('tabindex');
-    container.removeAttribute('role');
-    container.removeAttribute('aria-label');
+    clearWrapperSemantics(container);
     return;
   }
 

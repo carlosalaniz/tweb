@@ -27,7 +27,7 @@ export function hasTrailingPlaceholder(state: EditorState) {
 }
 
 function trailingPlaceholderTransaction(state: EditorState, addToHistory = false) {
-  if(isTrailingPlaceholderNode(state.doc.lastChild)) return;
+  if(state.doc.lastChild && isTrailingPlaceholderNode(state.doc.lastChild)) return;
   const paragraph = state.schema.nodes.paragraph?.createAndFill();
   if(!paragraph) return;
   return state.tr
@@ -37,7 +37,7 @@ function trailingPlaceholderTransaction(state: EditorState, addToHistory = false
 
 function trailingPlaceholderPosition(doc: ProseMirrorNode) {
   const trailing = doc.lastChild;
-  return isTrailingPlaceholderNode(trailing) ?
+  return trailing && isTrailingPlaceholderNode(trailing) ?
     doc.content.size - trailing.nodeSize :
     undefined;
 }
@@ -46,9 +46,11 @@ function normalizePromotedTrailingPlaceholder(
   oldState: EditorState,
   state: EditorState
 ) {
+  const trailing = state.doc.lastChild;
   const trailingPosition = trailingPlaceholderPosition(state.doc);
   const pluginState = chatTrailingPlaceholderPluginKey.getState(state);
   if(
+    !trailing ||
     trailingPosition === undefined ||
     state.doc.childCount < 2 ||
     !pluginState?.promotedPositions.length
@@ -68,7 +70,7 @@ function normalizePromotedTrailingPlaceholder(
   // If Undo empties the paragraph that was the placeholder before it became user content, keep that
   // node and remove the newer one, so Redo stays mapped to the original.
   return state.tr
-  .delete(trailingPosition, trailingPosition + state.doc.lastChild.nodeSize)
+  .delete(trailingPosition, trailingPosition + trailing.nodeSize)
   .setMeta('addToHistory', false);
 }
 
@@ -88,7 +90,7 @@ function moveSelectionToTrailingPlaceholder(
   view?: EditorView
 ) {
   const trailing = state.doc.lastChild;
-  if(!isTrailingPlaceholderNode(trailing) || state.doc.childCount < 2) return false;
+  if(!trailing || !isTrailingPlaceholderNode(trailing) || state.doc.childCount < 2) return false;
   const trailingPosition = state.doc.content.size - trailing.nodeSize;
   const {selection} = state;
 

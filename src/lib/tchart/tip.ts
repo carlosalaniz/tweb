@@ -16,7 +16,7 @@ export default class TTip {
   private tooltipOnHover: boolean;
   private points: HTMLElement[];
   private drag: TDrag;
-  private canvasPos: {x: number; y: number;};
+  private canvasPos?: {x: number; y: number;};
   private dx: number;
   private dy: number;
   private tp: string;
@@ -33,10 +33,10 @@ export default class TTip {
   private $tipScrollerWrapper: HTMLElement;
   private $tipScroller: HTMLElement;
   private bodyTimeout: number;
-  private detailCallbacks: any[];
-  private prevXInd: number;
+  private detailCallbacks?: any[];
+  private prevXInd?: number;
   private isDarkMode: boolean;
-  private lastCurPieItemInd: number;
+  private lastCurPieItemInd?: number;
   private lastTipTop: number;
   private lastTipLeft: number;
   private tipH: number;
@@ -242,8 +242,9 @@ export default class TTip {
   }
 
   onTipClick = (e: Event) => {
+    const onClick = this.opts.additional.onClick;
     if(this.prevXInd === undefined) return;
-    if(!this.opts.additional.onClick) return;
+    if(!onClick) return;
     if(!this.opts.data.hasDetail) return;
     if(this.opts.state.zoomMode || this.opts.state.zoomModeSpecial) return;
 
@@ -255,7 +256,7 @@ export default class TTip {
 
     if(!this.opts.data.detailsFunc) {
       this.toggle(false, true);
-      this.opts.additional.onClick(true, x);
+      onClick(true, x);
       return;
     }
 
@@ -264,7 +265,7 @@ export default class TTip {
 
     if(this.cache[x]) {
       this.toggle(false, true);
-      this.opts.additional.onClick(true, x, this.cache[x]);
+      onClick(true, x, this.cache[x]);
       this.$tip.classList.remove('tchart--tip__loading');
       return;
     }
@@ -285,7 +286,7 @@ export default class TTip {
       }
 
       this.toggle(false, true);
-      this.opts.additional.onClick(true, x, val);
+      onClick(true, x, val);
       this.cache[x] = val;
     };
 
@@ -326,7 +327,7 @@ export default class TTip {
     this.updateColors();
   }
 
-  addLabel(item: Partial<Pick<TChartData['ys'][0], 'label' | 'outside'>>) {
+  addLabel(item: {label: string, outside?: boolean}) {
     const $row = document.createElement('div');
     $row.className = 'tchart--tip-row';
     if(item.outside) {
@@ -344,9 +345,9 @@ export default class TTip {
     $labelText.nodeValue = item.label;
     $label.appendChild($labelText);
 
-    let $perText: Text;
+    let $perText: Text | undefined;
 
-    let $per: HTMLParagraphElement;
+    let $per: HTMLParagraphElement | undefined;
     if(this.opts.graphStyle === 'area') {
       $per = document.createElement('p');
       $per.className = 'tchart--tip-row-per';
@@ -431,7 +432,7 @@ export default class TTip {
     if(!enabled && this.shown) {
       delete this.lastCurPieItemInd;
 
-      if(opts.graphStyle === 'area' && state.zoomMode) {
+      if(opts.graphStyle === 'area' && state.zoomMode && state.pieAngles) {
         const animProps: TChartAnimationProperty[] = [];
         for(let i = 0; i < state.pieAngles.length; i++) {
           const pieItem = state.pieAngles[i];
@@ -510,9 +511,12 @@ export default class TTip {
     let ang = Math.atan2(cy - this.dy + dims.t, this.dx - cx);
     ang = ang < 0 ? Math.PI * 2 + ang : ang;
 
-    let curPieItem: TChartAngle;
-    for(let i = 0; i < state.pieAngles.length; i++) {
-      const pieItem = state.pieAngles[i];
+    const pieAngles = state.pieAngles;
+    if(!pieAngles) return;
+
+    let curPieItem: TChartAngle | undefined;
+    for(let i = 0; i < pieAngles.length; i++) {
+      const pieItem = pieAngles[i];
       if(ang <= pieItem.st && ang >= pieItem.ed) {
         curPieItem = pieItem;
       }
@@ -522,10 +526,12 @@ export default class TTip {
       }
     }
 
+    if(!curPieItem) return;
+
     if(this.lastCurPieItemInd !== curPieItem.ind) {
       const animProps: TChartAnimationProperty[] = [];
-      for(let i = 0; i < state.pieAngles.length; i++) {
-        const pieItem = state.pieAngles[i];
+      for(let i = 0; i < pieAngles.length; i++) {
+        const pieItem = pieAngles[i];
         animProps.push({
           prop: `pieInd_${pieItem.ind}`,
           state: opts.state,
@@ -622,10 +628,10 @@ export default class TTip {
       }
     } else {
       if(this.opts.state.zoomMode || this.opts.state.zoomModeSpecial) {
-        if(xInd < opts.state.detailInd1) {
+        if(opts.state.detailInd1 !== undefined && xInd < opts.state.detailInd1) {
           xInd++;
         }
-        if(xInd > opts.state.detailInd2) {
+        if(opts.state.detailInd2 !== undefined && xInd > opts.state.detailInd2) {
           xInd--;
         }
       }
@@ -770,7 +776,7 @@ export default class TTip {
     let pos = this.itemsVisible <= 2 ? 'center' : 'side';
     const tipMarginFromPointer = 20;
 
-    let left: number, top: number;
+    let left = 0, top = 0;
     if(pos === 'center') {
       left = (this.dx - this.tipW / 2);
       top = Math.min(this.dy - tipMarginFromPointer - this.tipH, dims.t + dims.h - this.tipH - pBottom);
@@ -847,8 +853,8 @@ export default class TTip {
         const labelTransform = 'translateX(calc(' + percentageWidth + 'px * var(--reflect)))';
         this.labels[ind].$label.style.transform = labelTransform;
         this.labels[ind].$label.style.webkitTransform = labelTransform;
-        this.labels[ind].$perText.nodeValue = (perInt[ind]) + '%';
-        this.labels[ind].$per.style.width = (percentageWidth - 7) + 'px';
+        this.labels[ind].$perText!.nodeValue = (perInt[ind]) + '%';
+        this.labels[ind].$per!.style.width = (percentageWidth - 7) + 'px';
         if(percentageWidth > this.maxPercentageWidth) {
           this.maxPercentageWidth = percentageWidth;
         }

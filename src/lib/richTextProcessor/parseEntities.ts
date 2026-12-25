@@ -12,13 +12,13 @@ import checkBrackets from '@lib/richTextProcessor/checkBrackets';
 import getEmojiUnified from '@lib/richTextProcessor/getEmojiUnified';
 
 export default function parseEntities(text: string) {
-  let match: RegExpMatchArray;
+  let match: RegExpExecArray | null;
   let raw = text;
   const entities: MessageEntity[] = [];
   let matchIndex;
   let rawOffset = 0;
   FULL_REG_EXP.lastIndex = 0;
-  while(match = raw.match(FULL_REG_EXP)) {
+  while(match = FULL_REG_EXP.exec(raw)) {
     matchIndex = rawOffset + match.index;
 
     if(match[3]) {
@@ -35,7 +35,7 @@ export default function parseEntities(text: string) {
           length: match[4].length
         });
       } else {
-        let url: string;
+        let url: string | undefined;
         let protocol = match[5];
         const tld = match[6];
         if(tld) {

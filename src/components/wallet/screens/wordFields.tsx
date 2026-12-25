@@ -33,7 +33,7 @@ function stripFormatting(token: string) {
 /** The words of a pasted phrase: split at whitespace, commas and semicolons; bullets, quotes and numbering go. A complete numbered list of 12 or 24 is put back in order (a phrase copied from two columns may come row by row). */
 export function parseWalletPastedWords(text: string): string[] {
   const words: {number?: number, word: string}[] = [];
-  let pendingNumber: number;
+  let pendingNumber: number | undefined;
   let hasExtraNumbers = false;
   for(const sourceToken of text.split(/[\s,;]+/)) {
     let token = stripFormatting(sourceToken);
@@ -42,7 +42,7 @@ export function parseWalletPastedWords(text: string): string[] {
     }
 
     let numberToken = token;
-    let closingBracket: string;
+    let closingBracket: string | undefined;
     if(numberToken[0] === '(' || numberToken[0] === '[') {
       closingBracket = numberToken[0] === '(' ? ')' : ']';
       numberToken = numberToken.slice(1);
@@ -51,7 +51,7 @@ export function parseWalletPastedWords(text: string): string[] {
     const digits = numberToken.match(/^\d+/)?.[0];
     if(digits) {
       const suffix = numberToken.slice(digits.length);
-      let wordAfterNumber: string;
+      let wordAfterNumber: string | undefined;
       if(closingBracket) {
         if(suffix[0] === closingBracket) wordAfterNumber = suffix.slice(1);
       } else if(!suffix) {
@@ -84,7 +84,7 @@ export function parseWalletPastedWords(text: string): string[] {
     }
 
     if(complete) {
-      words.sort((a, b) => a.number - b.number);
+      words.sort((a, b) => a.number! - b.number!);
     }
   }
 
@@ -114,7 +114,7 @@ export default function WalletWordFields(props: {
   const [active, setActive] = createSignal<number>();
   const inputs: HTMLInputElement[] = [];
   const fields: HTMLElement[] = [];
-  let grid: HTMLDivElement, bubble: HTMLDivElement, invalidItem: HTMLElement;
+  let grid!: HTMLDivElement, bubble!: HTMLDivElement, invalidItem: HTMLElement | undefined;
   let moving = false;
 
   const isInvalid = (index: number) => {
@@ -123,7 +123,7 @@ export default function WalletWordFields(props: {
     return !!word && !!list.size && !list.has(word);
   };
 
-  const suggestions = createMemo<{words: string[], invalid?: boolean, query: string}>(() => {
+  const suggestions = createMemo<{words: string[], invalid?: boolean, query: string} | undefined>(() => {
     const index = active();
     const word = index === undefined ? '' : props.words()[index] || '';
     const list = props.wordlist();
@@ -161,7 +161,6 @@ export default function WalletWordFields(props: {
     const value = pick();
     return value && value.list === shown() ? value.index : 0;
   };
-  const pickedWord = () => suggestions()?.words[picked()];
   const listboxId = createUniqueId();
   const optionId = (index: number) => `${listboxId}-${index}`;
 
@@ -210,7 +209,7 @@ export default function WalletWordFields(props: {
   const onReturn = (index: number, submit: boolean) => {
     const current = suggestions();
     if(active() === index && current && !current.invalid) {
-      accept(index, pickedWord(), false);
+      accept(index, current.words[picked()], false);
     }
 
     if(submit && index === props.numbers.length - 1 && props.canSubmit()) {
@@ -227,18 +226,23 @@ export default function WalletWordFields(props: {
     if(e.key === ' ' || e.key === 'Enter') {
       e.preventDefault();
       onReturn(index, e.key === 'Enter');
-    } else if(e.key === 'Tab' && !e.shiftKey && suggestions() && !suggestions().invalid) {
-      if(pickedWord() === normalizeWalletWord(inputs[index].value)) {
-        accept(index, pickedWord(), false);
+      return;
+    }
+
+    const current = suggestions();
+    if(e.key === 'Tab' && !e.shiftKey && current && !current.invalid) {
+      const word = current.words[picked()];
+      if(word === normalizeWalletWord(inputs[index].value)) {
+        accept(index, word, false);
         return;
       }
 
       e.preventDefault();
-      accept(index, pickedWord(), true);
-    } else if((e.key === 'ArrowDown' || e.key === 'ArrowUp') && suggestions()?.words.length > 1 && !suggestions().invalid) {
+      accept(index, word, true);
+    } else if((e.key === 'ArrowDown' || e.key === 'ArrowUp') && current && current.words.length > 1 && !current.invalid) {
       e.preventDefault();
-      const count = suggestions().words.length;
-      setPick({list: suggestions(), index: (picked() + (e.key === 'ArrowDown' ? 1 : count - 1)) % count});
+      const count = current.words.length;
+      setPick({list: current, index: (picked() + (e.key === 'ArrowDown' ? 1 : count - 1)) % count});
     } else if(e.key === 'Tab' && isInvalid(index)) {
       e.preventDefault();
       reject(index);
@@ -360,7 +364,7 @@ export default function WalletWordFields(props: {
               type="button"
               class={styles.paste}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => props.paste.onClick()}
+              onClick={() => props.paste?.onClick()}
             >
               {i18n('WalletPaste')}
             </button>
@@ -383,14 +387,14 @@ export default function WalletWordFields(props: {
         >
           <For each={shown()?.words}>{(word, index) => (
             <Show
-              when={!shown().invalid}
-              fallback={<span ref={invalidItem} class={classNames(styles.item, styles.itemInvalid)} role="alert">{word}</span>}
+              when={!shown()?.invalid}
+              fallback={<span ref={(element) => invalidItem = element} class={classNames(styles.item, styles.itemInvalid)} role="alert">{word}</span>}
             >
               <button
                 id={optionId(index())}
                 type="button"
                 class={styles.item}
-                classList={{[styles.itemSelected]: index() === picked() && shown().words.length > 1}}
+                classList={{[styles.itemSelected]: index() === picked() && (shown()?.words.length || 0) > 1}}
                 role="option"
                 aria-selected={index() === picked()}
                 tabIndex={-1}
@@ -400,7 +404,7 @@ export default function WalletWordFields(props: {
                   if(field !== undefined) accept(field, word, true);
                 }}
               >
-                <span class={styles.itemMatch}>{word.slice(0, shown().query.length)}</span>{word.slice(shown().query.length)}
+                <span class={styles.itemMatch}>{word.slice(0, shown()?.query.length || 0)}</span>{word.slice(shown()?.query.length || 0)}
               </button>
             </Show>
           )}</For>

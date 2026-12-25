@@ -22,7 +22,7 @@ export class ForgotPasswordLink {
   private forEmail: boolean;
   private allowReset: boolean;
 
-  private updateTimeout: number;
+  private updateTimeout: number | undefined;
 
   public container: HTMLDivElement;
 

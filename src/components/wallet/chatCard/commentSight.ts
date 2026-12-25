@@ -14,8 +14,8 @@ import type Chat from '@components/chat/chat';
 export const COMMENT_SIGHT = 1000;
 const COMMENT_SIGHT_SHARE = .5;
 
-let commentSight: AppWindowIntersectionObserver, offCommentSightVisibility: () => void, offCommentSightWindow: () => void,
-  offCommentSightOverlay: () => void, offCommentSightChat: () => void;
+let commentSight: AppWindowIntersectionObserver | undefined, offCommentSightVisibility: (() => void) | undefined, offCommentSightWindow: (() => void) | undefined,
+  offCommentSightOverlay: (() => void) | undefined, offCommentSightChat: (() => void) | undefined;
 const commentsWatched: Set<Element> = new Set();
 const commentSightShares: Map<Element, number> = new Map();
 // * each on the window the app was in when it was set: Document PiP has timers of its own

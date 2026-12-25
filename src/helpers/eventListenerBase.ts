@@ -10,7 +10,7 @@ export type EventListenerListeners = Record<string, Function>;
  * Should add listener callback only once
  */
 
-type ListenerObject<T> = {callback: T, options: boolean | AddEventListenerOptions, id: number};
+type ListenerObject<T> = {callback: T, options?: boolean | AddEventListenerOptions, id: number};
 
 let lastListenerId = 0;
 
@@ -22,7 +22,7 @@ export default class EventListenerBase<Listeners extends EventListenerListeners>
     [k in keyof Listeners]: ArgumentTypes<Listeners[k]>
   }>;
 
-  private reuseResults: boolean;
+  private reuseResults?: boolean;
 
   constructor(reuseResults?: boolean) {
     this._constructor(reuseResults);
@@ -36,13 +36,17 @@ export default class EventListenerBase<Listeners extends EventListenerListeners>
 
   public addEventListener<T extends keyof Listeners>(name: T, callback: Listeners[T], options?: boolean | AddEventListenerOptions) {
     const listenerObject: ListenerObject<Listeners[T]> = {callback, options, id: ++lastListenerId};
-    (this.listeners[name] ??= new Set()).add(listenerObject); // ! add before because if you don't, you won't be able to delete it from callback
+    const listeners = this.listeners[name] ??= new Set();
+    listeners.add(listenerObject); // ! add before because if you don't, you won't be able to delete it from callback
 
     if(this.listenerResults.hasOwnProperty(name)) {
-      callback(...this.listenerResults[name]);
+      const result = this.listenerResults[name];
+      if(result) {
+        callback(...result);
+      }
 
       if((options as AddEventListenerOptions)?.once) {
-        this.listeners[name].delete(listenerObject);
+        listeners.delete(listenerObject);
         return;
       }
     }
@@ -52,7 +56,10 @@ export default class EventListenerBase<Listeners extends EventListenerListeners>
     [name in keyof Listeners]?: Listeners[name]
   }) {
     for(const i in obj) {
-      this.addEventListener(i, obj[i]);
+      const callback = obj[i];
+      if(callback) {
+        this.addEventListener(i, callback);
+      }
     }
   }
 
@@ -96,6 +103,16 @@ export default class EventListenerBase<Listeners extends EventListenerListeners>
 
   private _dispatchEvent<T extends keyof Listeners>(
     name: T,
+    collectResults: true,
+    ...args: ArgumentTypes<Listeners[T]>
+  ): Array<SuperReturnType<Listeners[T]>>;
+  private _dispatchEvent<T extends keyof Listeners>(
+    name: T,
+    collectResults: false,
+    ...args: ArgumentTypes<Listeners[T]>
+  ): undefined;
+  private _dispatchEvent<T extends keyof Listeners>(
+    name: T,
     collectResults: boolean,
     ...args: ArgumentTypes<Listeners[T]>
   ) {
@@ -103,7 +120,7 @@ export default class EventListenerBase<Listeners extends EventListenerListeners>
       this.listenerResults[name] = args;
     }
 
-    const results: Array<SuperReturnType<Listeners[typeof name]>> = collectResults && [];
+    const results: Array<SuperReturnType<Listeners[typeof name]>> | undefined = collectResults ? [] : undefined;
 
     const listeners = this.listeners[name];
     // * the set is iterated live, so a listener removed by an earlier one is skipped, but one added

@@ -3,7 +3,7 @@ import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejectio
 import deferred from '@/tests/helpers/deferred';
 
 const mocks = vi.hoisted(() => ({
-  getCallStream: undefined as (...args: any[]) => Promise<MediaStream>
+  getCallStream: undefined as unknown as (...args: any[]) => Promise<MediaStream>
 }));
 
 vi.mock('@lib/calls/helpers/getCallStream', () => ({default: (...args: any[]) => mocks.getCallStream(...args)}));

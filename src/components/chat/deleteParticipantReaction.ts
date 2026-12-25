@@ -21,6 +21,7 @@ export default async function deleteParticipantReaction({
   if(
     isMyReaction ||
     participantPeerId === rootScope.myId ||
+    !message.peerId ||
     !await managers.appReactionsManager.canDeleteParticipantReactions(message.peerId)
   ) {
     return;

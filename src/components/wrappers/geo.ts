@@ -71,7 +71,7 @@ export default function wrapGeo({
   </svg>`;
   setBlankToAnchor(container);
 
-  const svgPlaceholder = container.firstElementChild;
+  const svgPlaceholder = container.firstElementChild!;
 
   attachmentDiv.append(container);
 
@@ -176,7 +176,7 @@ export default function wrapGeo({
   wrapGeo(messageMedia, loadPromises);
 
   let liveExpiration = isLive ? (date + (messageMedia as MessageMedia.messageMediaGeoLive).period) * 1000 : undefined;
-  const isLiveExpired = isLive && Date.now() >= liveExpiration;
+  const isLiveExpired = liveExpiration !== undefined && Date.now() >= liveExpiration;
 
   const ret: WrapGeoResult = {
     canHaveTail: undefined,
@@ -186,15 +186,19 @@ export default function wrapGeo({
     isLiveExpired
   };
 
-  let footer: HTMLElement, title: HTMLElement, address: HTMLElement;
+  if(isLive) {
+    container.classList.add('is-live');
+    container.classList.toggle('is-expired', isLiveExpired);
+  }
+
   if(isVenue || (isLive && !isLiveExpired)) {
-    footer = document.createElement('div');
+    const footer = document.createElement('div');
     footer.classList.add('geo-footer');
 
-    title = document.createElement('div');
+    const title = document.createElement('div');
     title.classList.add('geo-footer-title');
 
-    address = document.createElement('div');
+    const address = document.createElement('div');
     address.classList.add('geo-footer-address');
 
     footer.append(title, address);
@@ -202,121 +206,119 @@ export default function wrapGeo({
     ret.footer = footer;
     ret.title = title;
     ret.address = address;
-  } else {
-    ret.canHaveTail = false;
-  }
 
-  if(isLive) {
-    container.classList.add('is-live');
-    container.classList.toggle('is-expired', isLiveExpired);
-  }
+    if(isVenue) {
+      title.append(wrapEmojiText((messageMedia as MessageMedia.messageMediaVenue).title));
+      address.append(wrapEmojiText((messageMedia as MessageMedia.messageMediaVenue).address));
+    } else {
+      title.classList.add('disable-hover');
+      address.classList.add('disable-hover');
+      footer.classList.add('is-live');
 
-  if(isVenue) {
-    title.append(wrapEmojiText((messageMedia as MessageMedia.messageMediaVenue).title));
-    address.append(wrapEmojiText((messageMedia as MessageMedia.messageMediaVenue).address));
-  } else if(isLive && !isLiveExpired) {
-    title.classList.add('disable-hover');
-    address.classList.add('disable-hover');
-    footer.classList.add('is-live');
+      const updatedI18n = new I18n.IntlElement();
+      title.append(i18n('AttachLiveLocation'));
+      address.append(updatedI18n.element);
 
-    const updatedI18n = new I18n.IntlElement();
-    title.append(i18n('AttachLiveLocation'));
-    address.append(updatedI18n.element);
+      const timer = document.createElement('div');
+      timer.classList.add('geo-footer-timer');
 
-    const timer = document.createElement('div');
-    timer.classList.add('geo-footer-timer');
+      const radius = 13;
+      const size = (radius + 2) * 2;
+      const circumference = radius * 2 * Math.PI;
 
-    const radius = 13;
-    const size = (radius + 2) * 2;
-    const circumference = radius * 2 * Math.PI;
+      const timerTextI18n = new I18n.IntlElement();
+      timer.append(timerTextI18n.element);
+      timer.insertAdjacentHTML('beforeend', `
+        <svg class="geo-footer-timer-svg" width="${size}px" height="${size}px">
+          <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" class="geo-footer-timer-circle" transform="rotate(-90, ${size / 2}, ${size / 2})" stroke-dasharray="${circumference} ${circumference}"></circle>
+        </svg>
+      `);
+      const timerSvg = timer.lastElementChild!;
+      const timerCircle = timerSvg.firstElementChild as SVGCircleElement;
+      const timerShadowCircle = timerCircle.cloneNode(true) as SVGCircleElement;
+      timerShadowCircle.classList.add('geo-footer-timer-circle-shadow');
+      timerSvg.append(timerShadowCircle);
 
-    const timerTextI18n = new I18n.IntlElement();
-    timer.append(timerTextI18n.element);
-    timer.insertAdjacentHTML('beforeend', `
-      <svg class="geo-footer-timer-svg" width="${size}px" height="${size}px">
-        <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" class="geo-footer-timer-circle" transform="rotate(-90, ${size / 2}, ${size / 2})" stroke-dasharray="${circumference} ${circumference}"></circle>
-      </svg>
-    `);
-    const timerCircle = timer.lastElementChild.firstElementChild as SVGCircleElement;
-    const timerShadowCircle = timerCircle.cloneNode(true) as SVGCircleElement;
-    timerShadowCircle.classList.add('geo-footer-timer-circle-shadow');
-    timer.lastElementChild.append(timerShadowCircle);
+      footer.append(timer);
 
-    footer.append(timer);
-
-    let lastData: GeoLiveUpdate = {
-      messageMedia: messageMedia as MessageMedia.messageMediaGeoLive,
-      date,
-      editDate
-    };
-    let cleaned = false;
-    const update = (data: GeoLiveUpdate = lastData, isExpired?: boolean) => {
-      if(cleaned) {
-        return;
-      }
-
-      const {messageMedia: newMedia, date: newDate, editDate: newEditDate} = data;
-      const {period} = newMedia;
-      const newGeo = newMedia.geo as GeoPoint.geoPoint;
-      liveExpiration = isExpired ? 0 : (newDate + period) * 1000;
-
-      if(lastData !== data) {
-        if(geo.lat !== newGeo.lat || geo.long !== newGeo.long) {
-          setAnchorURL(newGeo);
-          wrapGeo(newMedia);
+      let lastData: GeoLiveUpdate = {
+        messageMedia: messageMedia as MessageMedia.messageMediaGeoLive,
+        date,
+        editDate
+      };
+      let cleaned = false;
+      const update = (_data?: GeoLiveUpdate, isExpired?: boolean) => {
+        if(cleaned) {
+          return;
         }
 
-        lastData = data;
-      }
+        const data = _data ?? lastData;
+        const {messageMedia: newMedia, date: newDate, editDate: newEditDate} = data;
+        const {period} = newMedia;
+        const newGeo = newMedia.geo as GeoPoint.geoPoint;
+        liveExpiration = isExpired ? 0 : (newDate + period) * 1000;
 
-      if(Date.now() >= liveExpiration) {
-        container.classList.add('is-expired');
-        onLiveExpire?.(footer);
-        clean();
-        return;
-      }
+        if(lastData !== data) {
+          if(geo.lat !== newGeo.lat || geo.long !== newGeo.long) {
+            setAnchorURL(newGeo);
+            wrapGeo(newMedia);
+          }
 
-      container.style.setProperty('--heading', `${newMedia.heading}deg`);
+          lastData = data;
+        }
 
-      if(newGeo.accuracy_radius !== undefined) {
-        const accuracyRadiusPx = newGeo.accuracy_radius / getMetersPerPixel(newGeo.lat, zoom);
-        container.style.setProperty('--accuracy-size', `${accuracyRadiusPx * 2}px`);
-      }
+        if(Date.now() >= liveExpiration) {
+          container.classList.add('is-expired');
+          onLiveExpire?.(footer);
+          clean();
+          return;
+        }
 
-      let langPackKey: LangPackKey, langPackArgs: FormatterArguments;
-      if((tsNow(true) - (newEditDate ?? newDate)) < 60) {
-        langPackKey = 'LocationUpdatedJustNow';
-      } else {
-        langPackKey = 'UpdatedMinutes';
-        langPackArgs = [Math.floor((tsNow(true) - newEditDate) / 60)];
-      }
+        container.style.setProperty('--heading', `${newMedia.heading}deg`);
 
-      const timeLeft = (liveExpiration - Date.now()) / 1000;
-      const strokeDashOffset = (1 - timeLeft / period) * circumference;
-      timerCircle.setAttribute('stroke-dashoffset', `-${strokeDashOffset}`);
+        if(newGeo.accuracy_radius !== undefined) {
+          const accuracyRadiusPx = newGeo.accuracy_radius / getMetersPerPixel(newGeo.lat, zoom);
+          container.style.setProperty('--accuracy-size', `${accuracyRadiusPx * 2}px`);
+        }
 
-      updatedI18n.compareAndUpdate({
-        key: langPackKey,
-        args: langPackArgs
-      });
+        let langPackKey: LangPackKey, langPackArgs: FormatterArguments | undefined;
+        const updatedDate = newEditDate ?? newDate;
+        if((tsNow(true) - updatedDate) < 60) {
+          langPackKey = 'LocationUpdatedJustNow';
+        } else {
+          langPackKey = 'UpdatedMinutes';
+          langPackArgs = [Math.floor((tsNow(true) - updatedDate) / 60)];
+        }
 
-      timerTextI18n.compareAndUpdate({
-        key: timeLeft < 3600 ? 'JustArgument' : 'MessageTimer.ShortHours',
-        args: [Math.round(timeLeft < 3600 ? timeLeft / 60 : timeLeft / 3600)]
-      });
-    };
+        const timeLeft = (liveExpiration - Date.now()) / 1000;
+        const strokeDashOffset = (1 - timeLeft / period) * circumference;
+        timerCircle.setAttribute('stroke-dashoffset', `-${strokeDashOffset}`);
 
-    const interval = setInterval(update, 1000);
-    update();
+        updatedI18n.compareAndUpdate({
+          key: langPackKey,
+          args: langPackArgs
+        });
 
-    const clean = () => {
-      cleaned = true;
-      clearInterval(interval);
-    };
+        timerTextI18n.compareAndUpdate({
+          key: timeLeft < 3600 ? 'JustArgument' : 'MessageTimer.ShortHours',
+          args: [Math.round(timeLeft < 3600 ? timeLeft / 60 : timeLeft / 3600)]
+        });
+      };
 
-    middleware.onClean(clean);
+      const interval = setInterval(update, 1000);
+      update();
 
-    ret.update = update;
+      const clean = () => {
+        cleaned = true;
+        clearInterval(interval);
+      };
+
+      middleware.onClean(clean);
+
+      ret.update = update;
+    }
+  } else {
+    ret.canHaveTail = false;
   }
 
   return ret;

@@ -65,7 +65,7 @@ function LivePlateBody(props: {
     setWatching(call.participants_count);
   });
 
-  createEffect<PeerId>((wasPeerId) => {
+  createEffect<PeerId | undefined>((wasPeerId) => {
     if(!peerChat() || !(peerChat() as MTChat.channel).pFlags.broadcast) return;
 
     if(wasPeerId !== props.peerId()) setWatching();

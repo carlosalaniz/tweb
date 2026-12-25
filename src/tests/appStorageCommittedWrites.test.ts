@@ -28,7 +28,7 @@ function refuseNextSave(key: string) {
   let refused: (error: Error) => void;
   const refusal = new Promise<Error>((resolve) => refused = resolve);
   vi.spyOn(IDBStorage.prototype, 'save').mockImplementation(function(this: IDBStorage<any>, ...args: any[]) {
-    const keys = [].concat(args[0]);
+    const keys = ([] as unknown[]).concat(args[0]);
     if(keys.includes(key)) {
       vi.mocked(IDBStorage.prototype.save).mockRestore();
       const error = new Error('the disk refused it');

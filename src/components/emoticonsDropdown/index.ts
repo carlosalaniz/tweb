@@ -112,7 +112,7 @@ export class EmoticonsDropdown extends DropdownHover {
 
   private selectTab: ReturnType<typeof horizontalMenu>;
 
-  private savedRange: Range;
+  private savedRange?: Range;
   private tabsToRender: EmoticonsTab[] = [];
   private managers: ReadingManagers;
 
@@ -120,7 +120,7 @@ export class EmoticonsDropdown extends DropdownHover {
 
   private listenerSetter: ListenerSetter;
 
-  private _chatInput: ChatInput;
+  private _chatInput: ChatInput | undefined;
   public textColor: Accessor<string>;
   private _setTextColor: Setter<string>;
 
@@ -138,7 +138,7 @@ export class EmoticonsDropdown extends DropdownHover {
     customParentElement?: HTMLElement | (() => HTMLElement),
     getOpenPosition?: () => DOMRectEditable,
     tabsToRender?: EmoticonsTab[],
-    customOnSelect?: (emoji: {element: HTMLElement} & ReturnType<typeof getEmojiFromElement>) => void,
+    customOnSelect?: (emoji: {element: HTMLElement} & AppEmoji) => void,
     animationGroup?: AnimationItemGroup,
     suppressOutClick?: boolean
   } = {}) {
@@ -236,11 +236,11 @@ export class EmoticonsDropdown extends DropdownHover {
     return this.tabs[this.tabId];
   }
 
-  public get chatInput() {
+  public get chatInput(): ChatInput {
     return this._chatInput || hotReloadGuard.appImManager.chat.input;
   }
 
-  public set chatInput(chatInput: ChatInput) {
+  public set chatInput(chatInput: ChatInput | undefined) {
     const changed = this._chatInput !== chatInput;
     this._chatInput = chatInput;
     if(changed && this.chatInput !== undefined) {
@@ -260,7 +260,7 @@ export class EmoticonsDropdown extends DropdownHover {
     return this.tabsToRender.find((tab) => tab instanceof instance) as T;
   }
 
-  public init() {
+  public init?() {
     this.managers = rootScope.managers;
 
     if(!this.tabsToRender.length) {
@@ -288,7 +288,7 @@ export class EmoticonsDropdown extends DropdownHover {
       animationIntersector.checkAnimations(false, this.animationGroup);
     });
 
-    this.searchButton = this.element.querySelector('.emoji-tabs-search');
+    this.searchButton = this.element.querySelector('.emoji-tabs-search')!;
     this.listenerSetter.add(this.searchButton)('click', () => {
       if(this.tabId === this.getTab(StickersTab)?.tabId) {
         if(!hotReloadGuard.appSidebarRight.isTabExists(hotReloadGuard.tabs.AppStickersTab)) {
@@ -301,7 +301,7 @@ export class EmoticonsDropdown extends DropdownHover {
       }
     });
 
-    this.deleteBtn = this.element.querySelector('.emoji-tabs-delete');
+    this.deleteBtn = this.element.querySelector('.emoji-tabs-delete')!;
     attachClickEvent(this.deleteBtn, (e) => {
       cancelEvent(e);
       const input = this.chatInput.messageInput;
@@ -313,6 +313,9 @@ export class EmoticonsDropdown extends DropdownHover {
 
       let range = RichInputHandler.getInstance().getSavedRange(input);
       if(!range) {
+        if(!input.lastChild) {
+          return;
+        }
         range = input.ownerDocument.createRange();
         range.setStartAfter(input.lastChild);
       }
@@ -320,7 +323,7 @@ export class EmoticonsDropdown extends DropdownHover {
       const newRange = range.cloneRange();
       if(range.collapsed) {
         const {node, offset} = getCaretPosF(input, range.endContainer, range.endOffset);
-        let newStartNode: Node;
+        let newStartNode: Node | null;
         if(offset) {
           newStartNode = node;
         } else {
@@ -333,6 +336,10 @@ export class EmoticonsDropdown extends DropdownHover {
 
           }
 
+          if(!newStartNode) {
+            return;
+          }
+
           if(newStartNode.nodeType === newStartNode.ELEMENT_NODE && !(newStartNode as HTMLElement).isContentEditable) {
             return;
           }
@@ -341,16 +348,17 @@ export class EmoticonsDropdown extends DropdownHover {
         if(newStartNode.nodeType === newStartNode.ELEMENT_NODE && (newStartNode as any).tagName === 'IMG') {
           newRange.selectNode(newStartNode);
         } else {
-          const text = [...newStartNode.textContent];
+          const textContent = newStartNode.textContent || '';
+          const text = [...textContent];
           let t: string;
           if(offset) {
             let length = 0;
-            t = text.find((text) => (length += text.length, length >= offset));
+            t = text.find((text) => (length += text.length, length >= offset)) || '';
           } else {
             t = text.pop() || '';
           }
 
-          const newOffset = offset ? offset - t.length : newStartNode.textContent.length - t.length;
+          const newOffset = offset ? offset - t.length : textContent.length - t.length;
           newRange.setStart(newStartNode, newOffset);
         }
       }
@@ -375,7 +383,7 @@ export class EmoticonsDropdown extends DropdownHover {
     this.tabs[INIT_TAB_ID].init?.();
 
     if(!IS_TOUCH_SUPPORTED) {
-      let lastMouseMoveEvent: MouseEvent, mouseMoveTarget: HTMLElement;
+      let lastMouseMoveEvent: MouseEvent | undefined, mouseMoveTarget: HTMLElement | undefined;
       const onMouseMove = (e: MouseEvent) => {
         lastMouseMoveEvent = e;
       };
@@ -420,7 +428,7 @@ export class EmoticonsDropdown extends DropdownHover {
     this.listenerSetter.add(hotReloadGuard.appImManager)('peer_changed', onPeerChanged);
     onPeerChanged();
 
-    const ret = super.init();
+    const ret = super.init?.();
     this.init = undefined;
     return ret;
   }
@@ -453,7 +461,10 @@ export class EmoticonsDropdown extends DropdownHover {
 
     const action = rights[id];
     if(action && !this.rights[action]) {
-      toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[action]});
+      const langPackKey = POSTING_NOT_ALLOWED_MAP[action];
+      if(langPackKey) {
+        toastNew({langPackKey});
+      }
       return false;
     }
 
@@ -501,7 +512,7 @@ export class EmoticonsDropdown extends DropdownHover {
   ) => {
     let jumpedTo = -1;
 
-    const scrollToTab = (tab: typeof prevTab, f?: boolean) => {
+    const scrollToTab = (tab: StickersTabCategory<any>, f?: boolean) => {
       const m = tab.menuScroll || menuScroll;
       if(m) {
         m.scrollIntoViewNew({
@@ -517,7 +528,7 @@ export class EmoticonsDropdown extends DropdownHover {
     };
 
     const setActive = (tab: typeof prevTab, scroll = true) => {
-      if(tab === prevTab) {
+      if(!tab || tab === prevTab) {
         return false;
       }
 
@@ -526,7 +537,7 @@ export class EmoticonsDropdown extends DropdownHover {
         prevTab.elements.menuTab.classList.remove('active');
         if(prevTab.menuScroll && prevTab.menuScroll !== tab.menuScroll) {
           f = true;
-          prevTab.menuScroll.container.parentElement.classList.remove('active');
+          prevTab.menuScroll.container.parentElement?.classList.remove('active');
           prevTab.menuScroll.scrollIntoViewNew({
             element: prevTab.menuScroll.firstElementChild as HTMLElement,
             forceDirection: scroll ? undefined : FocusDirection.Static,
@@ -540,13 +551,16 @@ export class EmoticonsDropdown extends DropdownHover {
       tab.elements.menuTab.classList.add('active');
 
       if(tab.menuScroll) {
-        tab.menuScroll.container.parentElement.classList.add('active');
-        scroll && menuScroll.scrollIntoViewNew({
-          element: tab.menuScroll.container.parentElement,
-          position: 'center',
-          axis: 'x',
-          ...scrollOptions
-        });
+        const parentElement = tab.menuScroll.container.parentElement;
+        if(parentElement) {
+          parentElement.classList.add('active');
+          scroll && menuScroll?.scrollIntoViewNew({
+            element: parentElement,
+            position: 'center',
+            axis: 'x',
+            ...scrollOptions
+          });
+        }
       }
 
       if(prevTab) {
@@ -559,7 +573,7 @@ export class EmoticonsDropdown extends DropdownHover {
     };
 
     const setActiveStatic = (tab: typeof prevTab) => {
-      if(prevTab?.local) {
+      if(!tab || prevTab?.local) {
         return;
       }
 
@@ -604,12 +618,20 @@ export class EmoticonsDropdown extends DropdownHover {
           return;
         }
 
-        target = target.firstElementChild.firstElementChild as HTMLElement;
+        const firstChild = target.firstElementChild?.firstElementChild as HTMLElement | null | undefined;
+        if(!firstChild) {
+          return;
+        }
+
+        target = firstChild;
       }
 
       const which = whichChild(target);
 
       const tab = emoticons.getCategoryByMenuTab(target);
+      if(!tab) {
+        return;
+      }
 
       if(setActive(tab)) {
       }
@@ -643,19 +665,20 @@ export class EmoticonsDropdown extends DropdownHover {
 
     const a = scrollable.onAdditionalScroll ? scrollable.onAdditionalScroll.bind(scrollable) : noop;
     scrollable.onAdditionalScroll = () => {
-      emoticons.content.parentElement.classList.toggle('no-border-top',
+      emoticons.content.parentElement?.classList.toggle('no-border-top',
         scrollable.scrollPosition <= 0 ||
         emoticons.container.classList.contains('is-searching')
       );
       a();
     };
 
-    emoticons.content.parentElement.classList.add('no-border-top');
+    emoticons.content.parentElement?.classList.add('no-border-top');
 
     return {stickyIntersector, setActive, setActiveStatic};
   };
 
-  public onMediaClick = async(e: {target: EventTarget | Element}, clearDraft = false, silent?: boolean, ignoreNoPremium?: boolean) => {
+  public onMediaClick = async(e: {target: EventTarget | Element | null}, clearDraft = false, silent?: boolean, ignoreNoPremium?: boolean) => {
+    if(!e.target) return false;
     const target = findUpTag(e.target as HTMLElement, 'DIV');
     if(!target) return false;
 
@@ -710,7 +733,7 @@ export class EmoticonsDropdown extends DropdownHover {
 
   private getGoodRange() {
     const sel = getAppWindow().getSelection();
-    if(sel.rangeCount && getAppWindow().document.activeElement === this.chatInput?.messageInput) {
+    if(sel?.rangeCount && getAppWindow().document.activeElement === this.chatInput?.messageInput) {
       return sel.getRangeAt(0);
     }
   }

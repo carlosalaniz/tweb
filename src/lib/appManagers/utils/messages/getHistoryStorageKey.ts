@@ -15,7 +15,7 @@ export function getSearchStorageFilterKey({
   hashtagType,
   communityId
 }: Parameters<typeof getHistoryStorageKey>[0]): SearchStorageFilterKey {
-  let reactionsPart: string;
+  let reactionsPart: string | undefined;
   if(savedReaction) {
     const part = savedReaction.map((reaction) => {
       return (reaction as Reaction.reactionCustomEmoji).document_id || (reaction as Reaction.reactionEmoji).emoticon;
@@ -24,7 +24,7 @@ export function getSearchStorageFilterKey({
     inputFilter ??= {_: 'inputMessagesFilterEmpty'};
   }
 
-  const filter: SearchStorageFilterKey = inputFilter?._;
+  const filter = inputFilter?._;
   const communityPart = communityId ? `community-${communityId}` : undefined;
   return [filter, hashtagType !== 'this' && hashtagType, query, reactionsPart, communityPart].filter(Boolean).join('_');
 }

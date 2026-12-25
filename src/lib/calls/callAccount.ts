@@ -63,7 +63,7 @@ function getCallOwner(callId: string | number) {
   }
 }
 
-function getCallEventCallId(name: string, args: any[]): string | number {
+function getCallEventCallId(name: string, args: any[]): string | number | undefined {
   const [payload] = args;
   switch(name) {
     case 'call_update':

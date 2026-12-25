@@ -48,7 +48,7 @@ const TimezoneTab = () => {
 
   const toggleSystem = (value: boolean) => {
     setUseSystem(value);
-    if(value) select(systemTimezoneId);
+    if(value && systemTimezoneId) select(systemTimezoneId);
   };
 
   const inputSearch = new InputSearch({

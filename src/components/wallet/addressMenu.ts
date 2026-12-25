@@ -58,8 +58,8 @@ function getUsersAtHand(element: HTMLElement) {
   const bubble = element.closest<HTMLElement>('.bubble');
   // * the bubble's own peer: a search through every chat shows messages of others than the chat's
   const chatPeerId = bubble?.dataset.peerId ? bubble.dataset.peerId.toPeerId() : chat?.peerId;
-  const senderPeerId = bubble?.dataset.mid && chat?.getMessage(makeFullMid(chatPeerId, +bubble.dataset.mid))?.fromId;
-  return [senderPeerId, chatPeerId].filter((peerId) => peerId && peerId.isUser()).map((peerId) => peerId.toUserId());
+  const senderPeerId = bubble?.dataset.mid && chatPeerId ? chat?.getMessage(makeFullMid(chatPeerId, +bubble.dataset.mid))?.fromId : undefined;
+  return [senderPeerId, chatPeerId].filter((peerId): peerId is PeerId => !!peerId && peerId.isUser()).map((peerId) => peerId.toUserId());
 }
 
 function createGap() {
@@ -69,7 +69,7 @@ function createGap() {
   return gap;
 }
 
-function getExplorerUrl(base: string, address: string) {
+function getExplorerUrl(base: string | undefined, address: string) {
   return `${(base || 'https://tonviewer.com').replace(/\/$/, '')}/${encodeURIComponent(address)}`;
 }
 
@@ -95,7 +95,7 @@ export default async function openTonAddressMenu(options: {
   }
 
   // * the name is in the owner's row before the menu opens: the row sets the menu's width
-  const ownerTitle = ownerPeerId && await wrapPeerTitle({peerId: ownerPeerId});
+  const ownerTitle = ownerPeerId ? await wrapPeerTitle({peerId: ownerPeerId}) : undefined;
   if(request !== menuRequest || !element.isConnected || options.isWanted?.() === false) {
     return;
   }
@@ -146,7 +146,7 @@ export default async function openTonAddressMenu(options: {
   getOverlayRoot().append(menu);
 
   // * a key press clicks the link without a pointer: the menu opens under the address then, from its inline start
-  const event = options.event as MouseEvent;
+  const event = options.event as MouseEvent | undefined;
   const point: MouseEvent | Touch = event?.clientX || event?.clientY ? event : getMenuPointUnder(element);
 
   positionMenu(point, menu);

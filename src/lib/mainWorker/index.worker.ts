@@ -119,6 +119,7 @@ port.addMultipleEventsListeners({
     const managersByAccount = appManagersManager.getReadyManagersByAccount();
     for(const accountNumber in managersByAccount) {
       const managers = managersByAccount[+accountNumber as ActiveAccountNumber];
+      if(!managers) continue;
       const fileStats = managers.apiFileManager.getMemoryStats();
       for(const key in fileStats) {
         files[key as keyof typeof fileStats] += fileStats[key as keyof typeof fileStats];
@@ -262,7 +263,7 @@ port.addMultipleEventsListeners({
         throw makeError('CANCELED');
       }
 
-      const encryptionKey = payload.isUsingPasscode ? await importEncryptionKey(payload.encryptionKey) : undefined;
+      const encryptionKey = payload.isUsingPasscode && payload.encryptionKey ? await importEncryptionKey(payload.encryptionKey) : undefined;
       // read before anything changes, so a store that cannot be read stops the change here
       if(!payload.isUsingPasscode) {
         await Promise.all([
@@ -295,7 +296,7 @@ port.addMultipleEventsListeners({
       if(!payload.isUsingPasscode) {
         // before the setting says it is off: it goes off with the stores marked (unless marking failed), so a worker stopped before that starts again with it on
         await AppStoragesManager.settleBotStoresOfEverySlot(slots);
-        EncryptionKeyStore.save(null);
+        EncryptionKeyStore.save();
         await setIsUsingPasscode();
       }
     });
@@ -336,8 +337,9 @@ port.addMultipleEventsListeners({
     const isUsingPasscode = await DeferredIsUsingPasscode.isUsingPasscode();
     if(isUsingPasscode) {
       if(!autoLockControls.isLocked()) {
-        const encryptionKey = await exportEncryptionKey(await EncryptionKeyStore.get());
-        if(!autoLockControls.isLocked()) {
+        const key = await EncryptionKeyStore.get();
+        const encryptionKey = key ? await exportEncryptionKey(key) : undefined;
+        if(encryptionKey && !autoLockControls.isLocked()) {
           await port.invoke('saveEncryptionKey', encryptionKey, undefined, source);
         }
       }

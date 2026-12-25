@@ -167,7 +167,7 @@ async function setUpRequestFlow(request: object) {
   walletSession.sendTonConnect = async() => ({result: {operationId: 'ton-connect:sandbox', messageHash: '' as any, signedBoc: 'te6cSandboxSigned', phase: 'submitted'}});
   (window as any).tonConnectSandbox = {
     answers: async() => Promise.all(flow.responses.map(async(response) => {
-      return JSON.parse(new TextDecoder().decode(await crypto.openFromPeer(flow.dappSecret, flow.w, response)));
+      return JSON.parse(new TextDecoder().decode(await crypto.openFromPeer(dapp.secretKey, pair.publicKey, response)));
     })),
     claims: () => flow.claims
   };
@@ -309,7 +309,7 @@ defineStories('Wallet', [
     title: 'Wallet: a dApp\'s connect link, the manifest arriving',
     managers: (ctx: PopupStoryContext) => {
       const base = withTonConnect(walletSandboxManagers()(ctx));
-      const session = {...walletSandboxTonConnectSessions[0], pFlags: {pending: true as const}, client_id: undefined as string, manifest: undefined as any};
+      const session = {...walletSandboxTonConnectSessions[0], pFlags: {pending: true as const}, client_id: undefined as string | undefined, manifest: undefined as any};
       return {
         ...base,
         appWalletManager: {

@@ -29,10 +29,10 @@ export type LoadStateResult = {
   state: State,
   common: StateCommon,
   resetStorages: Map<keyof StoragesResults, (PeerId | UserId | ChatId)[]>,
-  newVersion: string,
-  oldVersion: string,
+  newVersion: string | undefined,
+  oldVersion: string | undefined,
   pushedKeys: Set<keyof State>,
-  userId: UserId
+  userId: UserId | undefined,
   unreadable?: boolean,
   settingsChange?: SettingsChange
 };
@@ -62,7 +62,7 @@ const RESET_WITH_BUILD: Array<keyof State> = [
   'build'
 ];
 
-function AnyStateWriter<S>(log: ReturnType<typeof logger>, keys: string[], init: S) {
+function AnyStateWriter<S extends object>(log: ReturnType<typeof logger>, keys: string[], init: S) {
   const pushedKeys: Set<keyof S> = new Set();
   const pushToState = <T extends keyof S>(key: T, value: S[T]) => {
     state[key] = value;
@@ -166,7 +166,7 @@ const STATE_STEPS = {
       });
     }
   },
-  VALIDATE: <T>(writer: ReturnType<typeof AnyStateWriter<T>>, init: T) => {
+  VALIDATE: <T extends object>(writer: ReturnType<typeof AnyStateWriter<T>>, init: T) => {
     const SKIP_VALIDATING_PATHS: Set<string> = new Set([
       'settings.themes'
     ]);
@@ -199,7 +199,7 @@ const STATE_STEPS = {
     writer.push('pinnedOrders', copy(STATE_INIT.pinnedOrders));
   },
   VERSION: (writer: ReturnType<typeof StateWriter>) => {
-    let newVersion: string, oldVersion: string;
+    let newVersion: string | undefined, oldVersion: string | undefined;
     // * the migrations go with the build, which is written at once; the version stays as it was until its
     // * message has come, and every start until then finds it new
     if(writer.state.build !== BUILD) {
@@ -228,7 +228,7 @@ const STATE_STEPS = {
 
     return {newVersion, oldVersion};
   },
-  CHANGED_USER: (writer: ReturnType<typeof StateWriter>, userId: UserId) => {
+  CHANGED_USER: (writer: ReturnType<typeof StateWriter>, userId: UserId | undefined) => {
     const {state} = writer;
     if(isStateOfAnotherUser(state, userId)) {
       writer.log.warn('the account has changed', state.userId, userId);
@@ -553,7 +553,7 @@ async function loadStateForAllAccounts() {
   const perf = performance.now();
   const hasMultiAccount = await checkIfHasMultiAccount() && !TEST_MULTI_MIGRATION;
 
-  let stateForFirstAccount: LoadStateResult;
+  let stateForFirstAccount: LoadStateResult | undefined;
 
   const restPromise = Promise.all([
     loadStateForAccount(2),

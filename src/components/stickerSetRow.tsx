@@ -41,16 +41,18 @@ export default function StickerSetRow(props: {
       clickable={props.radioName ? undefined : props.onClick}
     >
       <Show when={props.radioName}>
-        <Row.RadioField>
-          <RadioFieldTsx
-            alignRight
-            class="disable-hover"
-            checked={props.radioChecked}
-            name={props.radioName}
-            value={props.radioValue}
-            onChange={props.onRadioChange}
-          />
-        </Row.RadioField>
+        {(radioName) => (
+          <Row.RadioField>
+            <RadioFieldTsx
+              alignRight
+              class="disable-hover"
+              checked={props.radioChecked}
+              name={radioName()}
+              value={props.radioValue}
+              onChange={props.onRadioChange}
+            />
+          </Row.RadioField>
+        )}
       </Show>
       <Row.Media>{thumb}</Row.Media>
       <Row.Title>{wrapEmojiText(props.set.title)}</Row.Title>
@@ -60,7 +62,7 @@ export default function StickerSetRow(props: {
           class={styles.setAction}
           onClick={(event) => event.stopPropagation()}
         >
-          {props.action()}
+          {props.action?.()}
         </Row.RightContent>
       </Show>
     </Row>

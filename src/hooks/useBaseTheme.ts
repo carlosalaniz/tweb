@@ -4,7 +4,7 @@ import themeController from '@helpers/themeController';
 import rootScope from '@lib/rootScope';
 
 export default function useBaseTheme() {
-  const get = () => themeController.getBaseThemeForName(themeController.getTheme().name);
+  const get = () => themeController.getBaseThemeForName(themeController.getTheme()?.name ?? themeController.getResolvedThemeName());
   const [baseTheme, setBaseTheme] = createSignal(get());
   subscribeOn(rootScope)('theme_changed', () => setBaseTheme(get()));
   return baseTheme;

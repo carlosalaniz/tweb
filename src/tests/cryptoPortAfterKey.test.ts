@@ -1,8 +1,9 @@
 import {expect, test, vi} from 'vitest';
 import {CryptoMessagePort} from '@lib/crypto/cryptoMessagePort';
 import deferred from '@/tests/helpers/deferred';
+import portTasks from '@/tests/helpers/portTasks';
 
-const keyBytes = vi.hoisted(() => ({exported: undefined as Promise<Uint8Array>}));
+const keyBytes = vi.hoisted(() => ({exported: undefined as Promise<Uint8Array> | undefined}));
 vi.mock('@lib/crypto/utils/aesLocal', () => ({toLocalDataKeyBytes: () => keyBytes.exported}));
 
 test('a call with the local data key goes to the crypto port there once the key\'s bytes are', async() => {
@@ -28,7 +29,7 @@ test('a call with the local data key goes to the crypto port there once the key\
 test('a call made while no crypto port is there is asked again of the next one, should the one it went to go unanswered', async() => {
   const cryptoPort = new CryptoMessagePort<false>();
   const postMessage = vi.spyOn(cryptoPort as any, 'postMessage');
-  const sentTo = (port: MessagePort) => postMessage.mock.calls.filter(([to]) => to === port || (Array.isArray(to) && to.includes(port)));
+  const sentTo = (port: MessagePort) => portTasks(postMessage, port);
 
   const data = new Uint8Array(16);
   void cryptoPort.invokeCryptoNew({method: 'aes-local-decrypt', args: [{data, key: new Uint8Array(32)}] as any, transfer: [data.buffer]});

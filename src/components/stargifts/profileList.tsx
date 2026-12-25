@@ -24,7 +24,7 @@ import {attachReorder, createReorderMode, REORDERABLE_CLASS_NAME, ReorderBarCont
 
 import styles from '@components/stargifts/profileList.module.scss';
 import {ALL_COLLECTIONS_ID, createProfileGiftsStore, StarGiftsProfileActions, StarGiftsProfileStore} from '@components/stargifts/profileStore';
-import {Chat, StarGiftCollection, User} from '@layer';
+import {Chat, InputSavedStarGift, StarGiftCollection, User} from '@layer';
 import {unwrap} from 'solid-js/store';
 import showChooseGiftPopup from '@components/popups/chooseGiftPopup';
 import {MyStarGift} from '@appManagers/appGiftsManager';
@@ -120,8 +120,8 @@ async function openAddGiftsPopup({actions, collectionId, peerId}: {
   const collection = await managers.appGiftsManager.updateCollection({
     peerId,
     collectionId,
-    add: result.selected.map((it) => it.input),
-    delete: result.deselected.map((it) => it.input)
+    add: result.selected.map((it) => it.input).filter((it): it is InputSavedStarGift => !!it),
+    delete: result.deselected.map((it) => it.input).filter((it): it is InputSavedStarGift => !!it)
   })
 
   actions.updateCollection(collection)
@@ -138,25 +138,25 @@ export function profileStarGiftsButtonMenu(props: {
   const {checkboxFields, toggleFilter} = createButtonMenuCheckboxFilters<ToggleableFilter>({
     filterGroups: FILTER_GROUPS,
     getState: () => props.store,
-    onChange: (changes) => props.actions.setFilters(changes)
+    onChange: (changes) => props.actions?.setFilters(changes)
   });
   return [
     {
       icon: 'sort_date',
       text: 'StarGiftSortByDate',
-      onClick: () => props.actions.setFilters({sort: 'date'}),
+      onClick: () => props.actions?.setFilters({sort: 'date'}),
       verify: () => props.verify() && props.store?.sort === 'value'
     },
     {
       icon: 'sort_price',
       text: 'StarGiftSortByValue',
-      onClick: () => props.actions.setFilters({sort: 'value'}),
+      onClick: () => props.actions?.setFilters({sort: 'value'}),
       verify: () => props.verify() && props.store?.sort === 'date'
     },
     {
       icon: 'folder',
       text: 'StarGiftCollectionsAdd',
-      onClick: () => openCreateCollectionPopup({actions: props.actions, peerId: props.peerId}),
+      onClick: () => props.actions && openCreateCollectionPopup({actions: props.actions, peerId: props.peerId}),
       verify: () => props.verify() && props.store != null && props.store.canManageGifts
     },
     {
@@ -385,7 +385,7 @@ export function StarGiftsProfileTab(props: {
                   icon: 'edit',
                   text: 'StarGiftCollectionsRename',
                   onClick: () => {
-                    const collection = store.collections.find((it) => it.collection_id === id)
+                    const collection = store.collections?.find((it) => it.collection_id === id)
                     if(!collection) return
                     openRenameCollectionPopup({actions, collection, peerId: props.peerId})
                   }
@@ -393,7 +393,7 @@ export function StarGiftsProfileTab(props: {
                 {
                   icon: 'menu',
                   text: 'Gift2Reorder',
-                  verify: () => store.collections.length > 1,
+                  verify: () => (store.collections?.length ?? 0) > 1,
                   onClick: () => reorder.start()
                 },
                 {
@@ -402,7 +402,7 @@ export function StarGiftsProfileTab(props: {
                   danger: true,
                   onClick: async() => {
                     const managers = bindManagersToSession(rootScope.managers);
-                    const collection = store.collections.find((it) => it.collection_id === id)
+                    const collection = store.collections?.find((it) => it.collection_id === id)
                     if(!collection) return
                     await confirmationPopup({
                       titleLangKey: 'StarGiftCollectionsDeleteTitle',

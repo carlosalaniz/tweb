@@ -115,7 +115,7 @@ export function StarGiftOfferReplyMarkup(props: {
   const onAcceptClick = () => {
     transferStarGiftConfirmationPopup({
       gift: props.gift,
-      recipient: props.message.peerId,
+      recipient: props.message.peerId ?? props.chat.peerId,
       fromOffer: props.message.action as MessageAction.messageActionStarGiftPurchaseOffer,
       handleSubmit: async() => {
         await rootScope.managers.appGiftsManager.resolveGiftOffer(props.message.id, 'accept');

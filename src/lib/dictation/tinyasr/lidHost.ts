@@ -5,7 +5,9 @@
  */
 
 import tinylidWasmUrl from '@vendor/tinyasr/tinylid.wasm?url';
+import tinylidMtWasmUrl from '@vendor/tinyasr/tinylid-mt.wasm?url';
 import createSerializedQueue, {type SerializedQueue} from '@helpers/createSerializedQueue';
+import {availableThreads, startThreaded} from '@lib/dictation/tinyasr/builds';
 import {TINYASR_LID} from '@lib/dictation/tinyasr/catalog';
 import {LanguageDecider} from '@lib/dictation/tinyasr/languageId';
 import {concatPcm, TINYASR_SAMPLE_RATE} from '@lib/dictation/tinyasr/resampler';
@@ -25,7 +27,7 @@ export type EngineToLid =
 
 export type LidToEngine =
   {type: 'verdict', run: number, lang: string} |
-  {type: 'final', run: number, lang?: string} |
+  {type: 'final', run: number, lang?: string, confirmedLanguage?: string} |
   {type: 'predicted', run: number, probabilities?: [string, number][]} |
   {type: 'failed', run: number, message: string} |
   {type: 'done', run: number};
@@ -44,12 +46,29 @@ type Run = {
 };
 
 export function createLidHost(post: (message: LidToEngine) => void) {
-  let lid: KeptHelper<TinyLidWasm>;
+  let lid: KeptHelper<TinyLidWasm> | undefined;
   const runs = new Map<number, Run>();
 
-  const getLid = () => getHelper(TINYASR_LID, () => lid, (kept) => lid = kept, async() => {
-    const [module, {file, bytes}] = await Promise.all([compile(tinylidWasmUrl), unpack(TINYASR_LID)]);
-    return asModelError(TINYASR_LID, file, () => TinyLidWasm.instantiate(module, bytes));
+  const getLid = () => getHelper(TINYASR_LID, () => lid, (kept) => {
+    // A run holding the previous model can finish on the calling thread.
+    lid?.promise.then((old) => old.stopThreads(), () => {});
+    lid = kept;
+  }, async() => {
+    const threads = availableThreads();
+    const [module, {file, bytes}] = await Promise.all([
+      threads > 1 ? compile(tinylidMtWasmUrl).catch((): WebAssembly.Module | undefined => undefined) : compile(tinylidWasmUrl),
+      unpack(TINYASR_LID)
+    ]);
+    if(threads > 1 && module) {
+      try {
+        return await startThreaded(module, threads, (instance, pool) => new TinyLidWasm(instance, bytes, pool));
+      } catch(err) {
+        console.warn('tinylid: using one thread', err);
+      }
+    }
+
+    const plain = threads > 1 || !module ? await compile(tinylidWasmUrl) : module;
+    return asModelError(TINYASR_LID, file, () => TinyLidWasm.instantiate(plain, bytes));
   });
 
   const fail = (runId: number, run: Run, err: unknown) => {
@@ -59,16 +78,18 @@ export function createLidHost(post: (message: LidToEngine) => void) {
   };
 
   const hear = (runId: number, run: Run, pcm: Float32Array) => {
-    let lang: string;
+    const {decider} = run;
+    if(!decider) return;
+    let lang: string | undefined;
     try {
-      lang = run.decider.push(pcm);
+      lang = decider.push(pcm);
     } catch(err) {
       fail(runId, run, err);
       return;
     }
 
     if(lang) post({type: 'verdict', run: runId, lang});
-    if(run.decider.done) {
+    if(decider.done) {
       run.over = true;
       post({type: 'done', run: runId});
     }
@@ -116,21 +137,25 @@ export function createLidHost(post: (message: LidToEngine) => void) {
     }
 
     if(message.type === 'predict') {
-      getLid().then((tinylid) => [...tinylid.predict(message.speech, TINYASR_SAMPLE_RATE, message.allowed)])
-      .catch((): [string, number][] => undefined)
+      getLid().then((tinylid) => {
+        const result = tinylid.predict(message.speech, TINYASR_SAMPLE_RATE, message.allowed);
+        return result ? [...result] : undefined;
+      })
+      .catch((): [string, number][] | undefined => undefined)
       .then((probabilities) => post({type: 'predicted', run: message.run, probabilities}));
       return;
     }
 
     const run = runs.get(message.run);
     if(message.type === 'finish') {
-      let timer: ReturnType<typeof setTimeout>;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       let answered = false;
       const answer = (lang?: string) => {
         if(answered) return;
         answered = true;
         clearTimeout(timer);
-        post({type: 'final', run: message.run, lang});
+        const confirmedLanguage = run?.decider?.confirmed ? run.decider.language : undefined;
+        post({type: 'final', run: message.run, lang, confirmedLanguage});
       };
       if(!run || run.arrived) {
         answer();

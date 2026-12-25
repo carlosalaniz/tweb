@@ -1,4 +1,5 @@
 import {DEFAULT_BACKGROUND_SLUG} from '@config/app';
+import toArray from '@helpers/array/toArray';
 import blur from '@helpers/blur';
 import type {Document, WallPaper} from '@layer';
 import type {AppThemeSettings} from '@config/state';
@@ -94,7 +95,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
   private static isWallPaperOfAppTheme(slug: string) {
     // * `unwrap`: not to be tracked by whoever draws the background; legacy state may hold a single settings object
     return !!unwrap(appSettings).themes?.some((theme) => {
-      return [].concat(theme.settings ?? []).some((settings: AppThemeSettings) => {
+      return toArray<AppThemeSettings>(theme.settings ?? []).some((settings) => {
         return (settings?.wallpaper as WallPaper.wallPaper)?.slug === slug;
       });
     });
@@ -113,7 +114,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
   public static deleteWallPapersNotOfAppThemes() {
     return this.cacheStorage.minimalBlockingIterateResponses(async({request, cache}) => {
       const slug = new URL(request.url).pathname.split('/').pop();
-      if(!this.isWallPaperOfAppTheme(slug)) {
+      if(!slug || !this.isWallPaperOfAppTheme(slug)) {
         await cache.delete(request);
       }
     });

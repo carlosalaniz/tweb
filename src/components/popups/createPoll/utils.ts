@@ -154,8 +154,8 @@ export const useSupportsMedia = () => {
   };
 };
 
-export const checkOptionHasValue = (option: StorePollOption) => {
-  return !!option.text || !!option.attachment;
+export const checkOptionHasValue = (option: StorePollOption | undefined) => {
+  return !!option?.text || !!option?.attachment;
 };
 
 export const interactableClass = 'form-field-clickable';

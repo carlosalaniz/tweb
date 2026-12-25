@@ -27,7 +27,7 @@ export type ReorderMode = {
 
 export function createReorderMode(options?: {onStart?: () => void}): ReorderMode {
   const [active, setActive] = createSignal(false);
-  let navigationItem: NavigationItem;
+  let navigationItem: NavigationItem | undefined;
 
   const stop = () => {
     if(navigationItem) {
@@ -64,7 +64,7 @@ export function createReorderMode(options?: {onStart?: () => void}): ReorderMode
 }
 
 export function moveInRun(items: HTMLElement[], from: number, to: number, key: 'mid' | 'value') {
-  const ids = items.map((item) => +item.dataset[key]);
+  const ids = items.map((item) => Number(item.dataset[key]));
   moveArrayItem(ids, from, to);
   return ids;
 }

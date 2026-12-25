@@ -8,7 +8,7 @@ import Icon from '@components/icon';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-const hideQuizHint = (element: HTMLElement, onHide: () => void, timeout: number) => {
+const hideQuizHint = (element: HTMLElement, onHide: (() => void) | undefined, timeout: number | undefined) => {
   element.classList.remove('active');
 
   clearTimeout(timeout);
@@ -17,13 +17,13 @@ const hideQuizHint = (element: HTMLElement, onHide: () => void, timeout: number)
     element.remove();
 
     if(prevQuizHint === element && prevQuizHintOnHide === onHide && prevQuizHintTimeout === timeout) {
-      prevQuizHint = prevQuizHintOnHide = null;
+      prevQuizHint = prevQuizHintOnHide = undefined;
       prevQuizHintTimeout = 0;
     }
   }, 200);
 };
 
-let prevQuizHint: HTMLElement, prevQuizHintOnHide: () => void, prevQuizHintTimeout: number;
+let prevQuizHint: HTMLElement | undefined, prevQuizHintOnHide: (() => void) | undefined, prevQuizHintTimeout: number | undefined;
 let isListenerSet = false;
 export const setQuizHint = (options: {
   textElement: HTMLElement | DocumentFragment,
@@ -48,7 +48,7 @@ export const setQuizHint = (options: {
   const container = document.createElement('div');
   container.classList.add('quiz-hint-container');
 
-  let titleEl: HTMLElement;
+  let titleEl: HTMLElement | undefined;
   if(options.title) {
     titleEl = document.createElement('div');
     titleEl.classList.add('quiz-hint-title');
@@ -59,7 +59,7 @@ export const setQuizHint = (options: {
   const textEl = document.createElement('div');
   textEl.classList.add('quiz-hint-text');
 
-  let textRightEl: HTMLElement;
+  let textRightEl: HTMLElement | undefined;
   if(options.textRight) {
     textRightEl = document.createElement('div');
     textRightEl.classList.add('quiz-hint-text-right');
@@ -68,11 +68,11 @@ export const setQuizHint = (options: {
   }
 
   container.append(...[
-    options.icon && Icon(options.icon, 'quiz-hint-icon'),
+    options.icon ? Icon(options.icon, 'quiz-hint-icon') : undefined,
     titleEl,
     textEl,
     textRightEl
-  ].filter(Boolean));
+  ].filter((el): el is HTMLElement => !!el));
   element.append(container);
 
   setInnerHTML(textEl, options.textElement);

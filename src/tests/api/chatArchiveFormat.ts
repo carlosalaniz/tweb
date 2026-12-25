@@ -1,7 +1,7 @@
 
 import {mkdirSync, rmSync, writeFileSync} from 'fs';
 import {join} from 'path';
-import type {Chat, Message, MessageAction, MessageEntity, MessageMedia, Peer, RichMessage, TextWithEntities, User} from '@layer';
+import type {Chat, Document, DocumentAttribute, Message, MessageAction, MessageEntity, MessageMedia, Peer, RichMessage, TextWithEntities, User} from '@layer';
 
 export type PeerSpec =
   | {kind: 'self'}
@@ -47,6 +47,8 @@ export type ArchivedMessage = {
   reactions?: Record<string, number>,
   pinned?: true,
   deleted?: true,
+  // the message's files as downloaded, relative to the chat's folder
+  files?: string[],
   done?: DoneMark
 };
 
@@ -141,11 +143,8 @@ function formatSize(bytes: number) {
   return `${bytes.toFixed(i ? 1 : 0)} ${units[i]}`;
 }
 
-function describeDocument(media: MessageMedia.messageMediaDocument) {
-  const doc = media.document;
-  if(!doc || doc._ !== 'document') return '[file]';
-
-  let fileName: string, audio: any, video: any, sticker: string, isGif = false;
+export function documentInfo(doc: Document.document) {
+  let fileName: string | undefined, audio: DocumentAttribute.documentAttributeAudio | undefined, video: DocumentAttribute.documentAttributeVideo | undefined, sticker: string | undefined, isGif = false;
   for(const attr of doc.attributes) {
     switch(attr._) {
       case 'documentAttributeFilename': fileName = attr.file_name; break;
@@ -156,20 +155,36 @@ function describeDocument(media: MessageMedia.messageMediaDocument) {
     }
   }
 
-  if(sticker !== undefined) return sticker ? `[sticker ${sticker}]` : '[sticker]';
-  if(audio?.pFlags?.voice) return `[voice ${formatDuration(audio.duration)}]`;
-  if(video?.pFlags?.round_message) return `[video message ${formatDuration(video.duration)}]`;
-  if(isGif) return '[GIF]';
-  if(video) return `[video ${formatDuration(video.duration)}]`;
-  if(audio) {
-    const title = [audio.performer, audio.title].filter(Boolean).join(' – ') || fileName;
-    return `[audio${title ? ' ' + title : ''} ${formatDuration(audio.duration)}]`;
-  }
-
-  return `[file${fileName ? ' ' + fileName : ''}${doc.size ? ', ' + formatSize(+doc.size) : ''}]`;
+  const kind = sticker !== undefined ? 'sticker' :
+    audio?.pFlags?.voice ? 'voice' :
+    video?.pFlags?.round_message ? 'video message' :
+    isGif ? 'GIF' :
+    video ? 'video' :
+    audio ? 'audio' :
+    'file';
+  return {kind, fileName, audio, video, sticker};
 }
 
-export function describeMedia(media: MessageMedia): string {
+function describeDocument(media: MessageMedia.messageMediaDocument) {
+  const doc = media.document;
+  if(!doc || doc._ !== 'document') return '[file]';
+
+  const {kind, fileName, audio, video, sticker} = documentInfo(doc);
+  switch(kind) {
+    case 'sticker': return sticker ? `[sticker ${sticker}]` : '[sticker]';
+    case 'GIF': return '[GIF]';
+    case 'voice': return `[voice ${formatDuration(audio!.duration)}]`;
+    case 'video message':
+    case 'video': return `[${kind} ${formatDuration(video!.duration)}]`;
+    case 'audio': {
+      const title = [audio!.performer, audio!.title].filter(Boolean).join(' – ') || fileName;
+      return `[audio${title ? ' ' + title : ''} ${formatDuration(audio!.duration)}]`;
+    }
+    default: return `[file${fileName ? ' ' + fileName : ''}${doc.size ? ', ' + formatSize(+doc.size) : ''}]`;
+  }
+}
+
+export function describeMedia(media: MessageMedia): string | undefined {
   switch(media._) {
     case 'messageMediaEmpty':
     case 'messageMediaUnsupported':
@@ -183,7 +198,9 @@ export function describeMedia(media: MessageMedia): string {
     case 'messageMediaPoll': {
       const votes = new Map<string, number>();
       for(const result of media.results?.results || []) {
-        votes.set(Buffer.from(result.option).toString('hex'), result.voters);
+        if(result.voters !== undefined) {
+          votes.set(Buffer.from(result.option).toString('hex'), result.voters);
+        }
       }
 
       const answers = media.poll.answers.map((answer) => {
@@ -278,7 +295,9 @@ function sender(message: Message.message | Message.messageService, ctx: ArchiveC
   return message.pFlags.out ? ctx.self : ctx.chat;
 }
 
-export function archiveMessage(message: Message, ctx: ArchiveContext): ArchivedMessage {
+export function archiveMessage(message: Message.message | Message.messageService, ctx: ArchiveContext): ArchivedMessage;
+export function archiveMessage(message: Message, ctx: ArchiveContext): ArchivedMessage | undefined;
+export function archiveMessage(message: Message, ctx: ArchiveContext): ArchivedMessage | undefined {
   if(message._ === 'messageEmpty') return undefined;
 
   const out: ArchivedMessage = {
@@ -346,13 +365,16 @@ export function archiveMessage(message: Message, ctx: ArchiveContext): ArchivedM
 /**
  * A message read again: the stored record stands unless the message was edited since (the edit timestamp decides), so archived content and
  * the done mark survive a re-read; only views, reactions, pinned and the raw edit timestamp come from the fresh copy. An edited message takes the
- * fresh content and keeps its mark, which reads as stale; so does a record stored empty that now reads with content (its mark stays fresh).
+ * fresh content and keeps its mark, which reads as stale; so does a record stored empty that now reads with content, or with a
+ * longer text (a rich message stored cut short), and its mark stays fresh.
  */
-export function mergeArchivedMessage(stored: ArchivedMessage, fresh: ArchivedMessage): ArchivedMessage {
+export function mergeArchivedMessage(stored: ArchivedMessage | undefined, fresh: ArchivedMessage): ArchivedMessage {
   if(!stored) return fresh;
 
   const hasContent = (message: ArchivedMessage) => !!(message.text || message.media || message.service);
-  const keep = editTsOf(stored) === editTsOf(fresh) && (hasContent(stored) || !hasContent(fresh));
+  const keep = editTsOf(stored) === editTsOf(fresh) &&
+    (hasContent(stored) || !hasContent(fresh)) &&
+    (fresh.text?.length ?? 0) <= (stored.text?.length ?? 0);
   const merged: ArchivedMessage = keep ?
     {...stored, views: fresh.views, reactions: fresh.reactions, pinned: fresh.pinned, editTs: fresh.editTs} :
     {...fresh, done: stored.done};
@@ -433,10 +455,10 @@ export function renderLine(message: ArchivedMessage, time: string, topics?: Reco
   }
 
   if(message.service) {
-    return `${head.join(' ')} · ${message.from.name} ${message.service}`;
+    return `${head.join(' ')} · ${message.from?.name ?? ''} ${message.service}`;
   }
 
-  let who = message.from.name;
+  let who = message.from?.name ?? '';
   if(message.postAuthor && message.postAuthor !== who) who += ` (${message.postAuthor})`;
   if(message.viaBot) who += ` via ${message.viaBot}`;
   if(message.replyTo && message.replyTo !== message.topicId) who += ` ↩${message.replyToPeer ? message.replyToPeer + '/' : ''}${message.replyTo}`;
@@ -447,6 +469,7 @@ export function renderLine(message: ArchivedMessage, time: string, topics?: Reco
   const body = [
     message.quote && `«${message.quote.replace(/\n/g, ' ')}»`,
     media,
+    message.files?.length && '📎 ' + message.files.join(', '),
     message.text
   ].filter(Boolean).join(' ').replace(/\n(?=.)/g, '\n    ');
 
@@ -460,7 +483,7 @@ export function renderLine(message: ArchivedMessage, time: string, topics?: Reco
 export function renderTranscripts(messages: ArchivedMessage[], options: TranscriptOptions) {
   const timeZone = options.timeZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const months = new Map<string, string[]>();
-  let lastDay: string;
+  let lastDay: string | undefined;
 
   for(const message of messages) {
     const {month, day, time} = localParts(message.ts, timeZone);

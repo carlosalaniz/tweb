@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
@@ -55,7 +56,7 @@ describe('changes suggested for a post', () => {
       inputState: {set: vi.fn()}
     }) as ChatInput;
     input.initSuggestPostChange(1);
-    return input.suggestedPost.timestamp;
+    return input.suggestedPost!.timestamp;
   }
 
   test('keep its publishing time the server\'s clock has not reached, with the device\'s an hour ahead', () => {
@@ -93,7 +94,7 @@ describe('a suggested post\'s publishing time on its way to the server', () => {
     }) as AppMessagesManager;
 
     const message = manager.generateOutgoingMessage((2 as UserId).toPeerId(false), {suggestedPost: {timestamp: SERVER_NOW + HOUR / 2}} as any);
-    expect(message.suggested_post.schedule_date).toBe(SERVER_NOW + HOUR / 2);
+    expect(message.suggested_post!.schedule_date).toBe(SERVER_NOW + HOUR / 2);
   });
 
   test('is sent with the approval while the server\'s clock has not reached it, with the device\'s an hour ahead', async() => {

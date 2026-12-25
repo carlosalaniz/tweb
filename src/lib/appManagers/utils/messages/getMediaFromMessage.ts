@@ -3,16 +3,16 @@ import {Document, Game, Message, MessageAction, MessageExtendedMedia, MessageMed
 import generatePhotoForExtendedMediaPreview from '@appManagers/utils/photos/generatePhotoForExtendedMediaPreview';
 import getRichMessageMedia from '@appManagers/utils/richMessage/getRichMessageMedia';
 
-export default function getMediaFromMessage(message: Message | StoryItem.storyItem, onlyInner: true, index?: number): Photo.photo | Document.document;
-export default function getMediaFromMessage(message: Message | StoryItem.storyItem, onlyInner?: false, index?: number): Photo.photo | Document.document | Game.game | WebPage.webPage;
-export default function getMediaFromMessage(message: Message | StoryItem.storyItem, onlyInner = false, index?: number): Photo.photo | Document.document | Game.game | WebPage.webPage {
+export default function getMediaFromMessage(message: Message | StoryItem.storyItem | undefined, onlyInner: true, index?: number): Photo.photo | Document.document | undefined;
+export default function getMediaFromMessage(message: Message | StoryItem.storyItem | undefined, onlyInner?: false, index?: number): Photo.photo | Document.document | Game.game | WebPage.webPage | undefined;
+export default function getMediaFromMessage(message: Message | StoryItem.storyItem | undefined, onlyInner = false, index?: number): Photo.photo | Document.document | Game.game | WebPage.webPage | undefined {
   if(!message) return;
 
   let media: any;
   if((message as Message.messageService).action) {
     media = ((message as Message.messageService).action as MessageAction.messageActionChannelEditPhoto).photo;
-  } else if((message as Message.message).media) {
-    let messageMedia = (message as Message.message).media;
+  } else if('media' in message && message.media) {
+    let messageMedia: MessageMedia = message.media;
     const extendedMedia = (messageMedia as MessageMedia.messageMediaInvoice | MessageMedia.messageMediaPaidMedia).extended_media;
     if((messageMedia as MessageMedia.messageMediaWebPage).webpage) {
       messageMedia = (messageMedia as MessageMedia.messageMediaWebPage).webpage as any as MessageMedia;
@@ -32,7 +32,7 @@ export default function getMediaFromMessage(message: Message | StoryItem.storyIt
   return media as any;
 }
 
-export function getMediaFromMessageOrRich(message: Message | StoryItem.storyItem, index?: number): Photo.photo | Document.document {
+export function getMediaFromMessageOrRich(message: Message | StoryItem.storyItem | undefined, index?: number): Photo.photo | Document.document | undefined {
   const media = getMediaFromMessage(message, true, index);
   const richMessage = !media && (message as Message.message)?.rich_message;
   if(!richMessage) {

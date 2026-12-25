@@ -1,3 +1,4 @@
+import '@/tests/mocks/downloadStorage';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {ApiFileManager} from '@appManagers/apiFileManager';

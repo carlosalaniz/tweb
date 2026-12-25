@@ -18,7 +18,9 @@ export default class MentionsHelper extends AutocompletePeerHelper {
       controller,
       'mentions-helper',
       (target) => {
-        const peerId = (target as HTMLElement).dataset.peerId.toPeerId();
+        const peerIdStr = (target as HTMLElement).dataset.peerId;
+        if(!peerIdStr) return;
+        const peerId = peerIdStr.toPeerId();
         chatInput.mentionUser(peerId, true);
       },
       'Mention'

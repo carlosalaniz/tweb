@@ -26,7 +26,7 @@ export function isDrawnOnWhite(context: ResultContext) {
 
 export function getDrawOptions(
   context: ResultContext,
-  payload: RenderingPayload,
+  payload: NonNullable<RenderingPayload>,
   adjustments: EditingMediaState['adjustments']
 ) {
   return {
@@ -99,21 +99,24 @@ export function processHistoryItem(item: HistoryItem, mediaState: any) {
   let obj = mediaState;
 
   while(path.length > 1)
-    obj = obj[path.pop()];
+    obj = obj[path.pop()!];
 
-  let key = path.pop();
+  const key = path.pop()!;
 
   if(obj instanceof Array) {
-    key = key as number;
-    if(item.findBy) key = obj.findIndex((value) => value?.id === item.findBy.id);
-    if(key === -1) key = obj.length;
+    let index = key as number;
+    if(item.findBy) {
+      const {id} = item.findBy;
+      index = obj.findIndex((value) => value?.id === id);
+    }
+    if(index === -1) index = obj.length;
 
     if(item.newValue === HistoryItem.RemoveArrayItem)
-      obj.splice(key, 0, item.oldValue);
+      obj.splice(index, 0, item.oldValue);
     else if(item.oldValue === HistoryItem.RemoveArrayItem)
-      obj.splice(key, 1);
+      obj.splice(index, 1);
     else
-      obj[key] = item.oldValue;
+      obj[index] = item.oldValue;
   } else {
     obj[key] = item.oldValue;
   }

@@ -20,27 +20,34 @@ export default function SelectedEffect(props: {
 
   createEffect(async() => {
     const effect = props.effect();
-    if(!effect || !availableEffects()) {
+    const effects = availableEffects();
+    if(!effect || !effects) {
       setElement();
       return;
     }
 
-    const availableEffect = availableEffects().find((availableEffect) => availableEffect.id === effect);
+    const availableEffect = effects.find((availableEffect) => availableEffect.id === effect);
+    if(!availableEffect) {
+      setElement();
+      return;
+    }
 
-    let ref: HTMLDivElement;
+    let ref!: HTMLDivElement;
     const element = (<div class="btn-send-effect" ref={ref}></div>);
 
     const middlewareHelper = createMiddleware();
     const middleware = middlewareHelper.get();
     const loadPromises: Promise<any>[] = [];
-    wrapSticker({
-      doc: await rootScope.managers.appDocsManager.getDoc(availableEffect.static_icon_id),
-      div: ref,
-      middleware,
-      loadPromises,
-      width: 20,
-      height: 20
-    });
+    if(availableEffect.static_icon_id) {
+      wrapSticker({
+        doc: await rootScope.managers.appDocsManager.getDoc(availableEffect.static_icon_id),
+        div: ref,
+        middleware,
+        loadPromises,
+        width: 20,
+        height: 20
+      });
+    }
 
     await Promise.all(loadPromises);
 
@@ -57,7 +64,7 @@ export default function SelectedEffect(props: {
   });
 
   return (
-    <div class={classNames('btn-send-effect-container', element() && 'is-visible')}>
+    <div class={classNames('btn-send-effect-container', !!element() && 'is-visible')}>
       <Animated type="cross-fade">
         {lastElement()}
       </Animated>

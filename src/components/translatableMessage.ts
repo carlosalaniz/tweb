@@ -36,7 +36,7 @@ export function TranslatableMessageTsx(props: {
   const translation = usePeerTranslation(props.peerId);
   const deferred = deferredPromise<void>();
   onCleanup(() => deferred.resolve());
-  let originalText: TextWithEntities = props.textWithEntities;
+  let originalText: TextWithEntities | undefined = props.textWithEntities;
   let first = true, hadText = false;
 
   const dontShowOriginalFirst = props.enabled;
@@ -44,11 +44,13 @@ export function TranslatableMessageTsx(props: {
   container.classList.add('translatable-message');
 
   if(props.message) {
-    processMessageForTranslation(props.peerId, props.message.mid);
+    if(props.message.mid !== undefined) {
+      processMessageForTranslation(props.peerId, props.message.mid);
+    }
     originalText = {
       _: 'textWithEntities',
       text: props.message.message,
-      entities: props.message.totalEntities
+      entities: props.message.totalEntities ?? props.message.entities ?? []
     };
   }
 
@@ -57,19 +59,28 @@ export function TranslatableMessageTsx(props: {
   }
 
   const translate = (lang: string, onlyCache?: boolean) => {
-    return modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.translateText({
-      ...(props.message ? {
-        peerId: props.message.peerId,
-        mid: props.message.mid
-      } : {
-        text: props.textWithEntities
-      }),
+    const options = props.message && props.message.peerId !== undefined && props.message.mid !== undefined ? {
+      peerId: props.message.peerId,
+      mid: props.message.mid,
       lang,
       onlyCache
-    }));
+    } : props.textWithEntities ? {
+      text: props.textWithEntities,
+      lang,
+      onlyCache
+    } : undefined;
+    if(!options) {
+      return Promise.resolve({cached: true, result: undefined});
+    }
+
+    return modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.translateText(options));
   };
 
   const summarizeText = (lang?: string) => {
+    if(!props.message || props.message.mid === undefined) {
+      return Promise.resolve({cached: true, result: undefined});
+    }
+
     return modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.summarizeText({
       peerId: props.peerId,
       mid: props.message.mid,
@@ -83,13 +94,14 @@ export function TranslatableMessageTsx(props: {
   };
 
   if(props.observer && props.observeElement && useObserver) {
+    const {observer, observeElement} = props;
     const onVisible = (entry: IntersectionObserverEntry) => {
       setVisible(entry.isIntersecting);
     };
 
-    props.observer.observe(props.observeElement, onVisible);
+    observer.observe(observeElement, onVisible);
     onCleanup(() => {
-      props.observer.unobserve(props.observeElement, onVisible);
+      observer.unobserve(observeElement, onVisible);
     });
   }
 
@@ -160,7 +172,7 @@ export function TranslatableMessageTsx(props: {
       r = props.onTextWithEntities(r);
     }
 
-    if(originalText !== r || !props.message) {
+    if(originalText !== r || !props.message || !props.message.totalEntities) {
       r = wrapTextWithEntities(r);
     }
 

@@ -71,7 +71,7 @@ type PartCapture = {
   parent?: PartCapture,
   copy?: HTMLElement,
   copies?: CopyPairs,
-  look: string,
+  look?: string,
   counter?: {text: string, count: number, copy: HTMLElement, offset: Point},
   unseen: boolean
 };
@@ -249,8 +249,10 @@ function getParts(content: HTMLElement) {
   const wrapper = content.parentElement;
   Array.from(content.children).forEach(add);
   content.querySelectorAll('.message reactions-element, .audio-transcribed-text').forEach(add);
-  Array.from(wrapper.children).forEach((element) => element !== content && add(element));
-  wrapper.querySelectorAll('reactions-element > reaction-element').forEach(add);
+  if(wrapper) {
+    Array.from(wrapper.children).forEach((element) => element !== content && add(element));
+    wrapper.querySelectorAll('reactions-element > reaction-element').forEach(add);
+  }
   return elements;
 }
 
@@ -371,13 +373,13 @@ function getTextLayers(host: HTMLElement): HTMLElement[] {
   return layers;
 }
 
-const getTextHost = (message: HTMLElement) => message?.querySelector<HTMLElement>('[data-message-text-source]');
+const getTextHost = (message: HTMLElement | null) => message?.querySelector<HTMLElement>('[data-message-text-source]');
 
 function getTimeText(time: HTMLElement) {
   let text = '';
   const walker = document.createTreeWalker(time, NodeFilter.SHOW_TEXT);
   for(let node = walker.nextNode(); node; node = walker.nextNode()) {
-    if(!node.parentElement.closest('.time-edited')) {
+    if(!node.parentElement?.closest('.time-edited')) {
       text += node.textContent;
     }
   }
@@ -409,16 +411,18 @@ function captureBubble(
     backgrounds: [],
     hadText: false
   };
-  if(replacing) {
+  const wrapper = content.parentElement;
+  if(replacing && wrapper) {
     // laid out as it was: out of its group, the most a message is wide there (`min(100%, 480px)`) is not what it gets
     const pairs: CopyPairs = new Map();
     const copy = makeCopy(bubble, [styles.ghost], pairs);
-    keepStyle(content.parentElement, pairs.get(content.parentElement) as HTMLElement, ['width', 'max-width']);
-    copyCustomEmoji(content.parentElement, pairs);
+    const wrapperCopy = pairs.get(wrapper) as HTMLElement | undefined;
+    if(wrapperCopy) keepStyle(wrapper, wrapperCopy, ['width', 'max-width']);
+    copyCustomEmoji(wrapper, pairs);
     capture.ghost = {
       copy,
       box: toBox(bubble.getBoundingClientRect()),
-      wrapper: toBox(content.parentElement.getBoundingClientRect()),
+      wrapper: toBox(wrapper.getBoundingClientRect()),
       kind: getKind(bubble)
     };
   }
@@ -434,7 +438,7 @@ function captureBubble(
       capture.tail = copyTail(content, rect);
     }
 
-    content.parentElement.querySelectorAll<HTMLElement>(OWN_BACKGROUNDS).forEach((element) => {
+    wrapper?.querySelectorAll<HTMLElement>(OWN_BACKGROUNDS).forEach((element) => {
       if(isVisible(element)) {
         capture.backgrounds.push({
           element,
@@ -457,7 +461,7 @@ function captureBubble(
 
     // * shown first in a group only (`.bubble:not(.is-group-first) .name`): its picture, in the bubble, keeps showing
     // * once the bubble is not
-    if(isName) {
+    if(isName && copy) {
       keepStyle(element, copy, ['display']);
     }
 
@@ -478,13 +482,15 @@ function captureBubble(
 
   const message = content.querySelector<HTMLElement>('.message');
   const host = getTextHost(message);
-  capture.hadText = !!host && isVisible(message);
-  if((textOf || replacing) && capture.hadText) {
+  capture.hadText = !!(message && host && isVisible(message));
+  if((textOf || replacing) && message && host && capture.hadText) {
     const pairs: CopyPairs = new Map();
     const copy = makeCopy(message, [styles.copy, styles.textCopy], pairs);
     copyCustomEmoji(host, pairs);
-    for(let element = pairs.get(host); element && element !== copy; element = element.parentElement) {
-      for(const sibling of Array.from(element.parentElement.children)) {
+    for(let element = pairs.get(host); element && element !== copy; element = element.parentElement ?? undefined) {
+      const parent = element.parentElement;
+      if(!parent) break;
+      for(const sibling of Array.from(parent.children)) {
         if(sibling !== element && !sibling.classList.contains('message-spoiler-overlay')) {
           (sibling as HTMLElement).style.visibility = 'hidden';
         }
@@ -500,7 +506,7 @@ function captureBubble(
   }
 
   const time = content.querySelector<HTMLElement>('.time-inner');
-  if(isVisible(time)) {
+  if(time && isVisible(time) && time.parentElement) {
     const copy = makeCopy(time, [styles.timeCopy]);
     copy.querySelectorAll<HTMLElement>('.time-sending-status').forEach(settleSendingStatusIconCopy);
     capture.time = {
@@ -538,7 +544,7 @@ export class BubbleTransition {
   private clipSize: Point;
   // what is put in the page, once everything the change needs is read from it: a read after a write would have it
   // laid out again, once for every bubble and reaction
-  private writes: VoidFunction[];
+  private writes: VoidFunction[] = [];
   private animations: Animation[];
 
   constructor(
@@ -581,7 +587,7 @@ export class BubbleTransition {
     }
 
     this.writes.forEach((write) => write());
-    this.writes = undefined;
+    this.writes = [];
 
     if(!tracks.length) {
       cleanups.forEach((cleanup) => cleanup());
@@ -640,8 +646,8 @@ export class BubbleTransition {
 
     this.playHighlight(capture, tracks);
 
-    if(capture.ghost && capture.ghost.kind !== getKind(capture.replacement)) {
-      this.playKindChange(capture, content, rect, origin, tracks, cleanups);
+    if(capture.ghost && capture.replacement && capture.ghost.kind !== getKind(capture.replacement)) {
+      this.playKindChange(capture, capture.ghost, content, rect, origin, tracks, cleanups);
       return;
     }
 
@@ -672,17 +678,21 @@ export class BubbleTransition {
 
     const deltas = new Map<HTMLElement, Point>();
     if(this.motion) {
-      now.forEach((element, part) => deltas.set(element, moves.get(part)));
+      now.forEach((element, part) => {
+        const move = moves.get(part);
+        if(move) deltas.set(element, move);
+      });
     }
 
     const time = content.querySelector<HTMLElement>('.time-inner');
-    if(this.motion && capture.time && isVisible(time)) {
+    if(this.motion && capture.time && time && isVisible(time)) {
       const to = pointOf(time.getBoundingClientRect(), getTimeAnchor(time));
       deltas.set(time, subtract(capture.time.from, to));
     }
 
-    const getOwn = (element: HTMLElement) => {
+    const getOwn = (element: HTMLElement): Point | undefined => {
       const delta = deltas.get(element);
+      if(!delta) return;
       for(let parent = element.parentElement; parent && parent !== wrapper; parent = parent.parentElement) {
         const held = deltas.get(parent);
         if(held) {
@@ -695,7 +705,10 @@ export class BubbleTransition {
 
     const shift = (element: HTMLElement, own: Point) => this.shift(ways, element, own, tracks);
 
-    deltas.forEach((_, element) => shift(element, getOwn(element)));
+    deltas.forEach((_, element) => {
+      const own = getOwn(element);
+      if(own) shift(element, own);
+    });
 
     now.forEach((element) => {
       const delta = deltas.get(element);
@@ -757,48 +770,52 @@ export class BubbleTransition {
 
     const text = capture.text;
     const message = content.querySelector<HTMLElement>('.message');
-    const host = isVisible(message) ? getTextHost(message) : undefined;
+    const host = message && isVisible(message) ? getTextHost(message) : undefined;
     const textChanged = !!(text && message && (!host || getTextSignature(host) !== text.signature));
     const messagePart = capture.parts.find((part) => part.element.classList.contains('message'));
     const textCame = !capture.hadText && !!host && !!messagePart && now.get(messagePart) === message;
 
     const fadeAway = (element: HTMLElement) => ways.fade(element, [1, 0], [0, this.duration * .7], [0, this.duration]);
-    const showGoing = (part: PartCapture, way: Point, cut: boolean) => {
+    const showGoing = (part: PartCapture, copy: HTMLElement, way: Point, cut: boolean) => {
       const start = subtract({x: part.box.left, y: part.box.top}, origin);
       const end = subtract(start, way);
-      part.copy.style.width = `${boxWidth(part.box)}px`;
-      part.copy.style.height = `${boxHeight(part.box)}px`;
-      addCopy(part.copy, this.motion ? start : end, end, cut);
+      copy.style.width = `${boxWidth(part.box)}px`;
+      copy.style.height = `${boxHeight(part.box)}px`;
+      addCopy(copy, this.motion ? start : end, end, cut);
     };
 
     capture.parts.forEach((part) => {
-      if(now.has(part) || !part.copy || part.unseen || (part.parent && !now.has(part.parent))) {
+      const copy = part.copy;
+      if(now.has(part) || !copy || part.unseen || (part.parent && !now.has(part.parent))) {
         return;
       }
 
       now.forEach((_, other) => {
         if(other !== part && part.element.contains(other.element)) {
-          (part.copies.get(other.element) as HTMLElement).style.opacity = '0';
+          const otherCopy = part.copies?.get(other.element) as HTMLElement | undefined;
+          if(otherCopy) otherCopy.style.opacity = '0';
         }
       });
 
       const row = isReactions(part.element);
       const anchor: Anchor = row ? {right: part.anchor.right, bottom: true} : part.anchor;
-      const way = part.parent && !row ?
-        moves.get(part.parent) :
+      const way = (part.parent && !row && moves.get(part.parent)) ||
         subtract(pointOf(capture.box, anchor), pointOf(rect, anchor));
       const reactions = row || isReaction(part.element);
-      showGoing(part, way, !reactions && capture.content.contains(part.element));
-      tracks.push(reactions ? fadeAway(part.copy) : fadeOut(part.copy));
-      (row ? Array.from(part.copy.querySelectorAll<HTMLElement>('.reaction')) : reactions ? [part.copy] : [])
+      showGoing(part, copy, way, !reactions && capture.content.contains(part.element));
+      tracks.push(reactions ? fadeAway(copy) : fadeOut(copy));
+      (row ? Array.from(copy.querySelectorAll<HTMLElement>('.reaction')) : reactions ? [copy] : [])
       .forEach((element) => scale(element, 1, REACTION_SCALE));
     });
 
     const crossfaded = new Set<PartCapture>();
     now.forEach((element, part) => {
+      const copy = part.copy;
+      const move = moves.get(part);
       if(
         !madeAnew.has(part) ||
-        !part.copy ||
+        !copy ||
+        !move ||
         part.unseen ||
         element.classList.contains('message') ||
         isReactions(element) ||
@@ -810,8 +827,8 @@ export class BubbleTransition {
       }
 
       crossfaded.add(part);
-      showGoing(part, moves.get(part), false);
-      tracks.push(ways.fade(part.copy, [1, 0], [0, this.duration * .6], [0, this.duration]));
+      showGoing(part, copy, move, false);
+      tracks.push(ways.fade(copy, [1, 0], [0, this.duration * .6], [0, this.duration]));
       // Leave the new part opaque beneath the old copy unless it needs more room. Fading both would let the background show through.
       const {width, height} = element.getBoundingClientRect();
       if(width > boxWidth(part.box) + .5 || height > boxHeight(part.box) + .5) {
@@ -840,14 +857,17 @@ export class BubbleTransition {
     });
 
     now.forEach((element, part) => {
+      const copy = part.copy;
+      const move = moves.get(part);
       if(
         !madeAnew.has(part) &&
-        part.copy &&
+        copy &&
+        move &&
         element.classList.contains('audio-transcribed-text') &&
-        element.textContent !== part.copy.textContent
+        element.textContent !== copy.textContent
       ) {
-        showGoing(part, moves.get(part), true);
-        tracks.push(fadeOut(part.copy), grows ? late(element) : fadeIn(element));
+        showGoing(part, copy, move, true);
+        tracks.push(fadeOut(copy), grows ? late(element) : fadeIn(element));
       }
     });
 
@@ -876,9 +896,10 @@ export class BubbleTransition {
     }
 
     if(this.motion) for(const background of capture.backgrounds) {
-      let element = background.element;
-      if(!wrapper.contains(element)) {
-        element = now.get(capture.parts.find((part) => part.element === element));
+      let element: HTMLElement | undefined = background.element;
+      if(!wrapper?.contains(element)) {
+        const part = capture.parts.find((part) => part.element === element);
+        element = part && now.get(part);
       }
 
       if(element && isVisible(element) && !(textChanged && host?.contains(element))) {
@@ -916,20 +937,21 @@ export class BubbleTransition {
       this.rollCounter(element, next, copy, side, count > counter.count, tracks, cleanups);
     });
 
-    if(capture.time && isVisible(time)) {
+    if(capture.time && time && isVisible(time)) {
       const edited = time.querySelector<HTMLElement>('.time-edited');
-      const looksTheSame = !capture.replacement || time.parentElement.className === capture.time.look;
+      const parent = time.parentElement;
+      const looksTheSame = !capture.replacement || parent?.className === capture.time.look;
       if(getTimeText(time) === capture.time.text && looksTheSame) {
         if(edited && !capture.time.edited) {
           tracks.push(fadeIn(edited));
         }
-      } else {
+      } else if(parent) {
         const {copy} = capture.time;
-        const parent = time.parentElement;
         this.writes.push(() => parent.append(copy));
         cleanups.push(() => copy.remove());
-        if(deltas.has(time)) {
-          shift(copy, getOwn(time));
+        const own = getOwn(time);
+        if(own) {
+          shift(copy, own);
         }
 
         tracks.push(fadeOut(copy), fadeIn(time));
@@ -1036,6 +1058,7 @@ export class BubbleTransition {
 
   private playKindChange(
     capture: BubbleCapture,
+    ghost: NonNullable<BubbleCapture['ghost']>,
     content: HTMLElement,
     rect: DOMRect,
     origin: Point,
@@ -1047,13 +1070,13 @@ export class BubbleTransition {
     const way = this.motion ? subtract(pointOf(capture.box, anchor), pointOf(rect, anchor)) : {x: 0, y: 0};
     const shows = [
       ...Array.from(content.children),
-      ...Array.from(content.parentElement.children).filter((element) => element !== content)
+      ...(content.parentElement ? Array.from(content.parentElement.children).filter((element) => element !== content) : [])
     ].filter((element): element is HTMLElement => element instanceof HTMLElement && isVisible(element) && !isGradient(element));
 
     // the old one is put in the list, not in the new one: a rule through the new one's kind (`.emoji-big ...`) would lay
     // it out as that one is; from the corner of the list's content, where its layer stands — read once more, as a
     // change of kind is rare
-    const {copy, box} = capture.ghost;
+    const {copy, box} = ghost;
     copy.style.width = `${boxWidth(box)}px`;
     copy.style.height = `${boxHeight(box)}px`;
     const holder = createPart();
@@ -1069,7 +1092,7 @@ export class BubbleTransition {
     const layerRect = layer.getBoundingClientRect();
     const wrapperRect = copy.querySelector('.bubble-content-wrapper')?.getBoundingClientRect() ?? layerRect;
     const start = subtract(
-      {x: capture.ghost.wrapper.left, y: capture.ghost.wrapper.top},
+      {x: ghost.wrapper.left, y: ghost.wrapper.top},
       {x: wrapperRect.left, y: wrapperRect.top}
     );
     const end = subtract(start, way);
@@ -1228,7 +1251,7 @@ export class BubbleTransition {
     const endWay = subtract(subtract(pointOf(quote.box, end), oldStart), subtract(pointOf(to, end), newStart));
     element.querySelectorAll<HTMLElement>(':scope > .quote-like-pattern').forEach((pattern) => shift(pattern, endWay));
     if(element.classList.contains('reaction-tag-background')) {
-      element.parentElement.querySelectorAll<HTMLElement>(':scope > .reaction-tag-svg, :scope > .reaction-tag-dot')
+      element.parentElement?.querySelectorAll<HTMLElement>(':scope > .reaction-tag-svg, :scope > .reaction-tag-dot')
       .forEach((end) => shift(end, endWay));
     }
 
@@ -1315,6 +1338,7 @@ export function noteGrowth(
 ) {
   const top = rect.top - containerRect.top - getTranslateY(bubble) + container.scrollTop;
   followed.set(bubble, {top, height: rect.height});
+  return top;
 }
 
 export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow: boolean) {
@@ -1338,10 +1362,9 @@ export function followGrowth(container: HTMLElement, bubble: HTMLElement, follow
   const containerRect = container.getBoundingClientRect();
   const rect = bubble.getBoundingClientRect();
   const last = followed.get(bubble);
-  noteGrowth(container, bubble, containerRect, rect);
-  const top = followed.get(bubble).top;
+  const top = noteGrowth(container, bubble, containerRect, rect);
   const grown = last ? rect.height - last.height : 0;
-  const pushed = grown > 0 ? Math.max(0, Math.min(last.top - top, grown)) : 0;
+  const pushed = last && grown > 0 ? Math.max(0, Math.min(last.top - top, grown)) : 0;
   if(pushed < .5 && (!follow || container.scrollHeight - container.clientHeight - container.scrollTop < .5)) {
     return;
   }
@@ -1428,7 +1451,7 @@ export default function captureBubbleTransition({bubbles, container, busy, repla
     // off the screen: it just changes. What is beside its content counts (a service message's card under its line),
     // looked at only when the content itself is out of sight: what holds the content is in sight wherever it is
     const isOut = (box: DOMRect) => box.bottom <= containerRect.top || box.top >= containerRect.bottom;
-    if(isOut(rect) && isOut(content.parentElement.getBoundingClientRect())) {
+    if(isOut(rect) && (!content.parentElement || isOut(content.parentElement.getBoundingClientRect()))) {
       continue;
     }
 

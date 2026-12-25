@@ -114,6 +114,10 @@ export default function NewsSettings() {
         <Section name="News.Settings.Hidden" caption="News.Settings.Hidden.Caption">
           <For each={appState.newsHiddenChannels}>{(peerId) => {
             const subscribers = () => (usePeer(peerId) as Chat.channel)?.participants_count;
+            const subtitle = () => {
+              const count = subscribers();
+              return count ? i18n('Peer.Status.Subscribers', [numberThousandSplitter(count)]) : '';
+            };
             const titleId = createUniqueId(), unhideId = createUniqueId();
             return (
               <RowTsx>
@@ -124,7 +128,7 @@ export default function NewsSettings() {
                   <span id={titleId}><PeerTitleTsx peerId={peerId} /></span>
                 </RowTsx.Title>
                 <RowTsx.Subtitle>
-                  {subscribers() ? i18n('Peer.Status.Subscribers', [numberThousandSplitter(subscribers())]) : ''}
+                  {subtitle()}
                 </RowTsx.Subtitle>
                 <RowTsx.RightContent>
                   <ButtonTsx

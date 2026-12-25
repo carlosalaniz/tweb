@@ -27,6 +27,7 @@ export async function showAgeVerificationPopup(options: {
     const bot = await rootScope.managers.appUsersManager.resolveUserByUsername(
       appConfig.verify_age_bot_username ?? 'TelegramAge'
     );
+    if(!bot) return false;
     switchedToWebApp = true;
     setShow(false);
     hotReloadGuard.appImManager.openWebApp({

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import {installTinyAsr} from '@lib/dictation/tinyasr';
 import {
@@ -17,8 +18,44 @@ import {
   setVoiceTranscriptionMode,
   toWebSpeechTag
 } from '@lib/dictation/dictationPreferences';
+import {
+  canAutoDownloadSpeechModels,
+  canAutoUpdateSpeechModels,
+  isSpeechToTextAllowed,
+  isWifiLikeConnection,
+  onSpeechToTextAvailabilityChange
+} from '@lib/dictation/speechAvailability';
 import {downloadDictationModel, getDictationModelDownload} from '@lib/dictation/modelDownloads';
 import {getDictationLanguageName, getVariantFullName, getVariantName} from '@components/chat/dictation/languageNames';
+import {orderSpeechLanguages, speechLanguageFlag} from '@components/sidebarLeft/tabs/speechLanguages';
+
+const availabilityState = vi.hoisted(() => ({
+  appConfig: {} as Record<string, unknown> | Promise<unknown>,
+  premium: false,
+  settings: {autoDownloadNew: {pFlags: {} as {disabled?: true}}},
+  listeners: new Map<string, Set<() => void>>()
+}));
+
+vi.mock('@lib/rootScope', () => ({
+  default: {
+    get premium() {
+      return availabilityState.premium;
+    },
+    managers: {},
+    addEventListener: (event: string, listener: () => void) => {
+      let set = availabilityState.listeners.get(event);
+      if(!set) availabilityState.listeners.set(event, set = new Set());
+      set.add(listener);
+    },
+    removeEventListener: (event: string, listener: () => void) => availabilityState.listeners.get(event)?.delete(listener)
+  }
+}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {getAppConfig: () => availabilityState.appConfig}}));
+vi.mock('@stores/appSettings', () => ({appSettings: availabilityState.settings}));
+vi.mock('@lib/dictation/tinyasr/serverCatalog', () => ({
+  refreshTinyAsrCatalog: vi.fn(() => Promise.resolve()),
+  onTinyAsrCatalogChange: vi.fn(() => () => {})
+}));
 
 vi.mock('@lib/dictation/tinyasr', async() => {
   const {makeTinyAsrVariants} = await import('@/tests/helpers/tinyAsrVariants');
@@ -30,6 +67,7 @@ vi.mock('@lib/dictation/tinyasr', async() => {
   return {
     getTinyAsrBases: () => models.flatMap((model) => model.bases),
     getTinyAsrVariants: makeTinyAsrVariants(() => models),
+    isTinyAsrSupported: () => true,
     installTinyAsr: vi.fn()
   };
 });
@@ -117,9 +155,29 @@ describe('dictation: the preferences', () => {
   });
 });
 
-describe('dictation: the names of languages and their variants', () => {
+describe('dictation: the languages and their variants', () => {
   beforeAll(() => {
     installLocalStrings();
+  });
+
+  test('phone, app, browser and keyboard languages come first once, then the remaining languages in catalog order', () => {
+    const bases = ['en', 'ru', 'uk', 'fr', 'de', 'no', 'es', 'it'];
+    expect(orderSpeechLanguages(bases, 'UA', ['de', 'nn-NO', 'de-AT', 'hi', 'uk-UA'], 'fr'))
+    .toEqual(['uk', 'de', 'no', 'fr', 'en', 'ru', 'es', 'it']);
+    expect(orderSpeechLanguages(bases, undefined, ['es-MX', 'es-ES']))
+    .toEqual(['es', 'en', 'ru', 'uk', 'fr', 'de', 'no', 'it']);
+    expect(orderSpeechLanguages(['en', 'kk', 'ru'], 'KZ', ['en', 'ru']))
+    .toEqual(['ru', 'kk', 'en']);
+  });
+
+  test('a regional or dialect flag takes precedence over the language flag, a script alone does not', () => {
+    expect(speechLanguageFlag('ar')).toBe('🇸🇦');
+    expect(speechLanguageFlag('ar-EG')).toBe('🇪🇬');
+    expect(speechLanguageFlag('ar-Gulf')).toBe('🇦🇪');
+    expect(speechLanguageFlag('ar-Levantine')).toBe('🇱🇧');
+    expect(speechLanguageFlag('pt_BR')).toBe('🇧🇷');
+    expect(speechLanguageFlag('uz-Latin-Russian')).toBe('🇺🇿');
+    expect(speechLanguageFlag('zzz')).toBeUndefined();
   });
 
   test('standard subtags by the browser\'s names, tinyasr\'s own by their keys, the rest as written', () => {
@@ -142,11 +200,11 @@ describe('dictation: the names of languages and their variants', () => {
 
 describe('dictation: model downloads', () => {
   test('one download per model however many wait; one waiter giving up does not stop it for another', async() => {
-    let finish: () => void;
-    let signal: AbortSignal;
+    let finish: (() => void) | undefined;
+    let signal: AbortSignal | undefined;
     vi.mocked(installTinyAsr).mockImplementation((_, options) => {
-      signal = options.signal;
-      options.onProgress(5, 10);
+      signal = options!.signal;
+      options!.onProgress!(5, 10);
       return new Promise<void>((resolve) => finish = resolve);
     });
 
@@ -159,8 +217,8 @@ describe('dictation: model downloads', () => {
 
     waiter.abort();
     await expect(first).rejects.toMatchObject({name: 'AbortError'});
-    expect(signal.aborted).toBe(false);
-    finish();
+    expect(signal!.aborted).toBe(false);
+    finish!();
     await kept;
     expect(getDictationModelDownload('uz')).toBeUndefined();
   });
@@ -168,7 +226,7 @@ describe('dictation: model downloads', () => {
   test('a dictation never waits for the whole install the settings run: it has its own, which a failure of the other leaves going', async() => {
     const installs: {missingOnly: boolean, settle: (err?: Error) => void}[] = [];
     vi.mocked(installTinyAsr).mockReset().mockImplementation((_, options) => new Promise<void>((resolve, reject) => {
-      installs.push({missingOnly: !!options.missingOnly, settle: (err) => err ? reject(err) : resolve()});
+      installs.push({missingOnly: !!options?.missingOnly, settle: (err) => err ? reject(err) : resolve()});
     }));
     const settings = downloadDictationModel('uz');
     settings.catch(() => {});
@@ -193,9 +251,9 @@ describe('dictation: model downloads', () => {
   });
 
   test('a whole install waiting for a dictation\'s own goes on in the account session it was asked in, and not once that is over', async() => {
-    const installs: {managers: object, resolve: () => void}[] = [];
+    const installs: {managers: object | undefined, resolve: () => void}[] = [];
     vi.mocked(installTinyAsr).mockReset().mockImplementation((_, options) => new Promise<void>((resolve) => {
-      installs.push({managers: options.managers, resolve});
+      installs.push({managers: options?.managers, resolve});
     }));
     const first = accountSession.current = {};
     const dictation = downloadDictationModel('en-ru-uk', {missingOnly: true});
@@ -223,16 +281,16 @@ describe('dictation: model downloads', () => {
   });
 
   test('the last waiter that may give up giving up stops it', async() => {
-    let signal: AbortSignal;
+    let signal: AbortSignal | undefined;
     vi.mocked(installTinyAsr).mockReset().mockImplementation((_, options) => {
-      signal = options.signal;
-      return new Promise<void>((_, reject) => options.signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))));
+      signal = options!.signal;
+      return new Promise<void>((_, reject) => options!.signal!.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))));
     });
     const waiter = new AbortController();
     const download = downloadDictationModel('ar', {signal: waiter.signal});
     waiter.abort();
     await expect(download).rejects.toMatchObject({name: 'AbortError'});
-    expect(signal.aborted).toBe(true);
+    expect(signal!.aborted).toBe(true);
   });
 });
 
@@ -290,5 +348,92 @@ describe('dictation: Transcription\'s own preferences', () => {
     setVoiceTranscriptionMode(true, 'device');
     expect(listener).toHaveBeenCalledTimes(1);
     unsubscribe();
+  });
+});
+
+describe('speech-to-text availability', () => {
+  const setConnection = (connection?: {type?: string, saveData?: boolean}) => {
+    Object.defineProperty(navigator, 'connection', {value: connection, configurable: true});
+  };
+
+  beforeEach(() => {
+    availabilityState.appConfig = {};
+    availabilityState.premium = false;
+    availabilityState.settings.autoDownloadNew.pFlags = {};
+    setConnection(undefined);
+  });
+
+  test.each<[unknown, boolean, boolean]>([
+    [undefined, false, true],
+    ['enabled', false, true],
+    ['premium', false, false],
+    ['premium', true, true],
+    ['disabled', true, false],
+    ['', true, false],
+    ['ENABLED', true, false]
+  ])('speech_to_text %j, Premium %s: allowed %s', (value, premium, allowed) => {
+    availabilityState.appConfig = value === undefined ? {} : {speech_to_text: value};
+    availabilityState.premium = premium;
+    expect(isSpeechToTextAllowed()).toBe(allowed);
+  });
+
+  test('an app config the tab does not have yet counts as no switch: on', () => {
+    availabilityState.appConfig = new Promise(() => {});
+    expect(isSpeechToTextAllowed()).toBe(true);
+  });
+
+  test('a model downloads by itself only with automatic media download on and no data saver', () => {
+    expect(canAutoDownloadSpeechModels()).toBe(true);
+    setConnection({type: 'cellular', saveData: false});
+    expect(canAutoDownloadSpeechModels()).toBe(true);
+    setConnection({saveData: true});
+    expect(canAutoDownloadSpeechModels()).toBe(false);
+    setConnection(undefined);
+    availabilityState.settings.autoDownloadNew.pFlags = {disabled: true};
+    expect(canAutoDownloadSpeechModels()).toBe(false);
+  });
+
+  test.each<[string | undefined, boolean]>([
+    [undefined, true],
+    ['wifi', true],
+    ['ethernet', true],
+    ['unknown', true],
+    ['cellular', false],
+    ['bluetooth', false],
+    ['wimax', false],
+    ['other', false],
+    ['none', false]
+  ])('a connection of type %s is Wi-Fi-like: %s', (type, wifiLike) => {
+    setConnection({type});
+    expect(isWifiLikeConnection()).toBe(wifiLike);
+  });
+
+  test('no connection information at all (most desktop browsers) is Wi-Fi-like', () => {
+    expect(isWifiLikeConnection()).toBe(true);
+  });
+
+  test('an installed model updates by itself over Wi-Fi-like connections with automatic download allowed', () => {
+    setConnection({type: 'wifi'});
+    expect(canAutoUpdateSpeechModels()).toBe(true);
+    setConnection({type: 'cellular'});
+    expect(canAutoUpdateSpeechModels()).toBe(false);
+    setConnection({type: 'wifi', saveData: true});
+    expect(canAutoUpdateSpeechModels()).toBe(false);
+    setConnection({type: 'ethernet'});
+    availabilityState.settings.autoDownloadNew.pFlags = {disabled: true};
+    expect(canAutoUpdateSpeechModels()).toBe(false);
+  });
+
+  test('the switch, Premium and an account switch are told to the listeners, until the last one goes', () => {
+    const events = ['app_config', 'premium_toggle', 'account_switched'];
+    const listener = vi.fn();
+    const off = onSpeechToTextAvailabilityChange(listener);
+    for(const event of events) {
+      availabilityState.listeners.get(event)!.forEach((fire) => fire());
+    }
+
+    expect(listener).toHaveBeenCalledTimes(3);
+    off();
+    expect(events.every((event) => !availabilityState.listeners.get(event)?.size)).toBe(true);
   });
 });

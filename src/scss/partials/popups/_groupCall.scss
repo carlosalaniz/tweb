@@ -98,10 +98,10 @@
 
   &-buttons {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     position: absolute;
-    bottom: 2rem;
+    bottom: 1.3125rem;
     align-self: center;
     z-index: 1;
   }

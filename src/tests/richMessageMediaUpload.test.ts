@@ -1,8 +1,28 @@
+const mocks = vi.hoisted(() => ({
+  createObjectURL: vi.fn(),
+  registry: undefined as any
+}));
+import '@/tests/mocks/downloadStorage';
+
+vi.mock('@lib/mainWorker/objectUrlRegistry', async(importOriginal) => {
+  const actual: any = await importOriginal();
+  mocks.registry = new actual.ObjectUrlRegistry({createObjectURL: mocks.createObjectURL, revokeObjectURL: vi.fn()}, 0);
+  return {...actual, default: mocks.registry};
+});
+
+vi.mock('@lib/mainWorker/mainMessagePort', () => ({
+  default: {getInstance: () => ({invokeVoid: vi.fn()})}
+}));
+
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {AppDocsManager} from '@appManagers/appDocsManager';
 import {ApiFileManager} from '@appManagers/apiFileManager';
 import deferredPromise from '@helpers/cancellablePromise';
 import {makeDocumentMakingManager} from '@/tests/helpers/messageSending';
 import noop from '@helpers/noop';
+import {resetSharedObjectURLCaches} from '@lib/mainWorker/sharedObjectUrlCache';
+import ThumbsStorage from '@lib/storages/thumbs';
+import {setEnvironment} from '@environment/utils';
 import type {Document, InputMedia, MessageMedia, Photo} from '@layer';
 import '@helpers/peerIdPolyfill';
 
@@ -14,6 +34,17 @@ const inputPeer = {
 };
 
 describe('rich-message media upload', () => {
+  beforeEach(() => {
+    let nextUrl = 0;
+    mocks.createObjectURL.mockImplementation(() => `blob:test/local-${++nextUrl}`);
+    setEnvironment({IMAGE_MIME_TYPES_SUPPORTED: new Set(), VIDEO_MIME_TYPES_SUPPORTED: new Set()} as any);
+  });
+
+  afterEach(() => {
+    resetSharedObjectURLCaches();
+    mocks.registry?.dispose();
+  });
+
   test('keeps the required audio duration when metadata decoding falls back to zero', () => {
     const manager = makeDocumentMakingManager();
     const file = new File(['audio'], 'audio.flac', {type: 'audio/flac'});
@@ -100,12 +131,15 @@ describe('rich-message media upload', () => {
       fileType: file.type,
       apiFileName: file.name,
       attributes: [],
+      document: undefined,
+      photo: undefined,
+      mediaUnread: undefined,
       actionName: type === 'photo' ?
         'sendMessageUploadPhotoAction' :
         type === 'video' ?
           'sendMessageUploadVideoAction' :
           'sendMessageUploadAudioAction'
-    } as ReturnType<AppMessagesManager['makeDocumentAndMetaForSendingFile']>);
+    });
     const uploadMediaFile = vi.spyOn(manager, 'uploadMediaFile').mockResolvedValue(inputMedia);
 
     await expect(manager.uploadRichMessageMedia({
@@ -147,7 +181,7 @@ describe('rich-message media upload', () => {
     });
     const file = new File(['wave'], 'take.wav', {type: 'audio/wav'});
     const {document} = manager.prepareRichMessageMedia({sendFileDetails: {file}, uploadingFileName: 'take', asFile: true});
-    expect(document.attributes.map(({_}) => _)).toEqual(['documentAttributeFilename']);
+    expect(document?.attributes.map(({_}) => _)).toEqual(['documentAttributeFilename']);
 
     const uploadMediaFile = vi.spyOn(manager, 'uploadMediaFile').mockReturnValue(new Promise(() => {}));
     void manager.uploadRichMessageMedia({peerId, sendFileDetails: {file}, uploadingFileName: 'take', asFile: true});
@@ -201,5 +235,44 @@ describe('rich-message media upload', () => {
     await expect(upload).rejects.toMatchObject({type: 'UPLOAD_CANCELED'});
     await expect(shown).rejects.toMatchObject({type: 'UPLOAD_CANCELED'});
     expect(thumbsStorage.moveCacheContext).not.toHaveBeenCalled();
+  });
+
+  test('the uploaded audio is the local file: the server\'s document comes downloaded from it', async() => {
+    const manager = new AppMessagesManager();
+    const thumbsStorage = new ThumbsStorage();
+    (thumbsStorage as any).accountNumber = 1;
+    const docs = new AppDocsManager();
+    Object.assign(docs, {docs: {}, altDocsByMainMediaDocument: {}, thumbsStorage, referencesStorage: {saveContext: vi.fn()}});
+    const file = new File([new Uint8Array(1234)], 'track.mp3', {type: 'audio/mpeg'});
+    const serverDocument = {
+      _: 'document', pFlags: {}, id: '9001', access_hash: '1', file_reference: [1], date: 0, dc_id: 2,
+      size: file.size, mime_type: 'audio/mpeg', attributes: [{_: 'documentAttributeAudio', pFlags: {}, duration: 3}]
+    } as Document.document;
+    const uploaded: MessageMedia = {_: 'messageMediaDocument', pFlags: {}, document: serverDocument};
+    const inputMedia: InputMedia = {
+      _: 'inputMediaUploadedDocument', pFlags: {}, mime_type: file.type, attributes: [],
+      file: {_: 'inputFile', id: 1, parts: 1, name: file.name, md5_checksum: ''}
+    };
+    Object.assign(manager as any, {
+      mediaTempId: 1,
+      uploadFilePromises: {},
+      thumbsStorage,
+      apiManager: {invokeApi: vi.fn().mockResolvedValue(uploaded)},
+      appPeersManager: {getInputPeerById: () => ({_: 'inputPeerSelf'})},
+      appDocsManager: docs
+    });
+    vi.spyOn(manager, 'uploadMediaFile').mockResolvedValue(inputMedia);
+
+    const result = await manager.uploadRichMessageMedia({
+      peerId,
+      sendFileDetails: {file, duration: 3},
+      uploadingFileName: 'rich-upload'
+    });
+
+    expect(result).toMatchObject({type: 'audio', document: {id: '9001'}});
+    expect(thumbsStorage.getCacheContext(serverDocument)).toMatchObject({
+      url: expect.stringMatching(/^blob:test\/local-/),
+      downloaded: file.size
+    });
   });
 });

@@ -99,8 +99,13 @@ export default async function movToVideo(
   conversion.onProgress = onProgress;
   await conversion.execute();
 
+  const {buffer} = output.target;
+  if(!buffer) {
+    throw new Error('mov conversion produced no output');
+  }
+
   return {
-    blob: new Blob([output.target.buffer], {type: 'video/mp4'}),
+    blob: new Blob([buffer], {type: 'video/mp4'}),
     width,
     height,
     duration,

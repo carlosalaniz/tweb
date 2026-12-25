@@ -12,17 +12,15 @@ export function useCurrentGroupCall() {
   const instanceListeners = new ListenerSetter();
   onCleanup(() => instanceListeners.removeAll());
 
-  const track = (newInstance: GroupCallInstance | undefined) => {
+  const track = (newInstance: GroupCallInstance | null | undefined) => {
     instanceListeners.removeAll();
 
-    if(newInstance?.state === GROUP_CALL_STATE.CLOSED) {
-      newInstance = undefined;
-    }
+    const active = newInstance && newInstance.state !== GROUP_CALL_STATE.CLOSED ? newInstance : undefined;
 
-    setInstance(newInstance);
-    if(!newInstance) return;
+    setInstance(active);
+    if(!active) return;
 
-    instanceListeners.add(newInstance)('state', (state) => {
+    instanceListeners.add(active)('state', (state) => {
       if(state === GROUP_CALL_STATE.CLOSED) track(undefined);
     });
   };

@@ -5,7 +5,7 @@ describe('deferredPromise notify listeners', () => {
     const deferred = deferredPromise<void>();
     const progress: number[] = [];
     deferred.addNotifyListener((done: number) => progress.push(done));
-    deferred.notifyAll(1);
+    deferred.notifyAll!(1);
     deferred.resolve();
     expect(progress).toEqual([1]);
     expect(deferred.listeners).toHaveLength(0);

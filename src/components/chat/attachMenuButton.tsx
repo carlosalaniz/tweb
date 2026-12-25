@@ -3,9 +3,9 @@ import {ProgressCircleSVG} from '@components/progressCircleSVG';
 import ripple from '@components/ripple';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {attachHotClassName} from '@helpers/solid/classname';
+import {bindLocalizedAriaLabel} from '@helpers/solid/i18n';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {createEffect, createSignal, onCleanup, Show} from 'solid-js';
-import I18n from '@lib/langPack';
 import Modes from '@config/modes';
 import styles from './attachMenuButton.module.scss';
 
@@ -25,10 +25,11 @@ const AttachMenuButton = defineSolidElement({
     attachHotClassName(props.element, styles.Container, 'btn-menu-toggle', 'btn-icon');
     ripple(props.element, () => true);
 
-    createEffect(() => {
-      const label = props.isLoading ? 'Cancel' : props.isReplacingMedia ? 'Edit' : 'Chat.Input.Attach';
-      props.element.setAttribute('aria-label', I18n.format(label, true));
-    });
+    bindLocalizedAriaLabel(
+      props.element,
+      () => undefined,
+      () => props.isLoading ? 'Cancel' : props.isReplacingMedia ? 'Edit' : 'Chat.Input.Attach'
+    );
 
     createEffect(() => {
       if(!props.isLoading) return;
@@ -39,9 +40,11 @@ const AttachMenuButton = defineSolidElement({
 
     const [loadingContainer, setLoadingContainer] = createSignal<HTMLSpanElement>();
     createEffect(() => {
-      if(Modes.a11y || !props.isLoading || !loadingContainer()) return;
+      if(Modes.a11y || !props.isLoading) return;
+      const container = loadingContainer();
+      if(!container) return;
 
-      const clean = attachClickEvent(loadingContainer(), (e) => {
+      const clean = attachClickEvent(container, (e) => {
         e.stopPropagation();
         props.onCancel?.();
       });
@@ -86,7 +89,7 @@ const AttachMenuButton = defineSolidElement({
             />
             <ProgressCircleSVG
               class={styles.Loader}
-              progress={props.loadingProgress}
+              progress={props.loadingProgress ?? 0}
               strokeThickness={1 / 10}
               stroke='currentColor'
               animate

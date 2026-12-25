@@ -20,7 +20,7 @@ import IS_SHARED_WORKER_OFFSCREEN_CANVAS_SUPPORTED from '@environment/sharedWork
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 export type LottieOptions = {
-  container: HTMLElement | HTMLElement[],
+  container?: HTMLElement | HTMLElement[],
   middleware?: Middleware,
   canvas?: HTMLCanvasElement,
   autoplay?: boolean,
@@ -46,6 +46,8 @@ export type LottieOptions = {
 
 export {applyColorOnContext};
 export type {LottieColor};
+
+type LottieFrame = Uint8ClampedArray | HTMLCanvasElement | ImageBitmap;
 
 export function getLottiePixelRatio(width: number, height: number, needUpscale?: boolean) {
   let pixelRatio = clamp(window.devicePixelRatio, 1, 2);
@@ -85,7 +87,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
   private frameCount: number;
   private fps: number;
   private skipDelta: number;
-  public name: string;
+  public name?: string;
   public cacheName: string;
   // where its frames are kept, shared with the players of its cache name - but not for a player the renderers share (`sync`): letting it go, a renderer closes the last frame it took, which another player would draw again
   private framesCacheName: string;
@@ -109,18 +111,18 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
   public loop: number | boolean = true;
   public _loop: LottiePlayer['loop'];
   public group: AnimationItemGroup = '';
-  public liteModeKey: LiteModeKey;
+  public liteModeKey?: LiteModeKey;
 
   private frInterval: number;
   private frThen: number;
-  private rafId: number;
+  private rafId?: number;
 
   private cache: FramesCacheItem;
   private imageData: ImageData;
   public clamped: Uint8ClampedArray;
   private cachingDelta = 0;
 
-  private initFrame: number;
+  private initFrame?: number;
   private color: LottieOptions['color'];
   private textColor: LottieOptions['textColor'];
 
@@ -131,25 +133,25 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
 
   private currentMethod: LottiePlayer['mainLoopForwards'] | LottiePlayer['mainLoopBackwards'];
   private frameListener: (currentFrame: number) => void;
-  private skipFirstFrameRendering: boolean;
+  private skipFirstFrameRendering?: boolean;
   private playToFrameOnFrameCallback: (frameNo: number) => void;
 
-  public overrideRender: (frame: ImageData | HTMLCanvasElement | ImageBitmap) => void;
+  public overrideRender?: (frame: ImageData | HTMLCanvasElement | ImageBitmap) => void;
   private renderedFirstFrame: boolean;
   private paintedFrameNo: number;
   private paints = 0;
 
   private raw: boolean;
-  private clearCacheOnRafId: number;
+  private clearCacheOnRafId?: number;
 
-  private offscreenCanvases: OffscreenCanvas[];
+  private offscreenCanvases?: OffscreenCanvas[];
   private offscreenViaCompositor: boolean;
   private offscreenLoadFailed: boolean;
   private pixelRatio: number;
 
   private freeRunning: boolean;
   private freeRunBarred: boolean;
-  private freeRunEpoch: {frame: number, time: number};
+  private freeRunEpoch?: {frame: number, time: number};
   private failed = false;
 
   constructor({el, options}: {
@@ -177,7 +179,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     this.textColor = options.textColor;
     this.name = options.name;
     this.skipFirstFrameRendering = options.skipFirstFrameRendering;
-    this.toneIndex = options.toneIndex;
+    this.toneIndex = options.toneIndex ?? 0;
     this.raw = false;
     this.liteModeKey = options.liteModeKey;
 
@@ -203,7 +205,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
       this.workerId = lottieMessagePort.getWorkerIndexForName(this.cacheName);
     }
 
-    let skipRatio: number;
+    let skipRatio: number | undefined;
     if(options.skipRatio !== undefined) skipRatio = options.skipRatio;
     else if(
       (IS_ANDROID || IS_APPLE_MOBILE || (IS_APPLE && !IS_SAFARI && !IS_APPLE_MX)) &&
@@ -254,7 +256,8 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
   }
 
   private createCanvases(pixelRatio: number) {
-    return this.el.map(() => {
+    // Containerless players (no `el`) still allocate one detached canvas so off-DOM rendering (`paintFrame`) works.
+    return Array.from({length: Math.max(1, this.el.length)}, () => {
       const canvas = document.createElement('canvas');
       canvas.classList.add('lottie');
       canvas.width = this.width;
@@ -265,7 +268,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
   }
 
   private initLegacySurfaces() {
-    this.contexts = this.canvas.map((canvas) => canvas.getContext('2d'));
+    this.contexts = this.canvas.map((canvas) => canvas.getContext('2d')!);
     onCanvasRestored(this.canvas, this.repaintAfterLoss);
 
     if(!IS_IMAGE_BITMAP_SUPPORTED || this.raw) {
@@ -427,7 +430,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     }
   }
 
-  private getResolvedColor(): string {
+  private getResolvedColor(): string | undefined {
     if(this.color) {
       return lottieColorToString(this.color);
     }
@@ -461,7 +464,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     }
 
     const compositorDelivery = this.offscreen === 'emoji' || this.offscreenViaCompositor;
-    const offscreen: LottieOffscreenInit = this.offscreen ? {
+    const offscreen: LottieOffscreenInit | undefined = this.offscreen ? {
       canvases: compositorDelivery ? [] : (this.offscreenCanvases || []),
       cacheName: this.cacheName,
       cachingDelta: this.cachingDelta,
@@ -799,7 +802,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     });
   }
 
-  private renderFrame2(frame: Uint8ClampedArray | HTMLCanvasElement | ImageBitmap, frameNo: number) {
+  private renderFrame2(frame: LottieFrame | undefined, frameNo: number) {
     if(this.offscreen === 'emoji' || this.offscreenViaCompositor) {
       this.renderedFirstFrame = true;
       this.dispatchEvent('enterFrame', frameNo);
@@ -825,7 +828,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     }
 
     try {
-      this.paintFrame(frame, frameNo);
+      this.paintFrame(frame!, frameNo);
       this.dispatchEvent('enterFrame', frameNo);
     } catch(err) {
       console.error('LottiePlayer renderFrame error:', err, this);
@@ -835,13 +838,13 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     }
   }
 
-  private paintFrame(frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) {
+  private paintFrame(frame: LottieFrame, frameNo: number) {
     if(frame instanceof Uint8ClampedArray) {
       this.imageData.data.set(frame);
     }
 
     this.contexts.forEach((context, idx) => {
-      let cachedSource: HTMLCanvasElement | ImageBitmap = this.cache.framesNew.get(frameNo);
+      let cachedSource: HTMLCanvasElement | ImageBitmap | undefined = this.cache.framesNew.get(frameNo);
       if(!(frame instanceof Uint8ClampedArray)) {
         cachedSource = frame;
       } else if(idx > 0) {
@@ -852,7 +855,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
         const c = document.createElement('canvas');
         c.width = context.canvas.width;
         c.height = context.canvas.height;
-        c.getContext('2d').putImageData(this.imageData, 0, 0);
+        c.getContext('2d')!.putImageData(this.imageData, 0, 0);
         this.cache.framesNew.set(frameNo, c);
         cachedSource = c;
       }
@@ -879,7 +882,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     ++this.paints;
   }
 
-  public renderFrame(frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) {
+  public renderFrame(frame: LottieFrame | undefined, frameNo: number) {
     const canCacheFrame = this.cachingDelta && (frameNo % this.cachingDelta || !frameNo);
     if(canCacheFrame) {
       if(frame instanceof Uint8ClampedArray && !this.cache.frames.has(frameNo)) {
@@ -910,8 +913,8 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     this.renderFrame2(frame, frameNo);
   }
 
-  public requestFrame(frameNo: number, paint?: (frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) => void) {
-    const render = paint || ((frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) => this.renderFrame(frame, frameNo));
+  public requestFrame(frameNo: number, paint?: (frame: LottieFrame, frameNo: number) => void) {
+    const render = paint || ((frame: LottieFrame, frameNo: number) => this.renderFrame(frame, frameNo));
     if(this.offscreen) {
       this.sendQuery('renderFrame', {frameNo}).then(({frameNo}) => {
         if(this.destroyed) {
@@ -944,7 +947,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
           this.clamped = frame;
         }
 
-        render(frame, frameNo);
+        render(frame!, frameNo);
       }).catch((err) => this.fail(err));
     }
   }

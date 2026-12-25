@@ -6,7 +6,7 @@ import {getFullScreenElement} from '@helpers/dom/fullScreen';
  * It gives the focus back to the opener itself once gone, so letting go restores nothing.
  */
 export default function createViewerFocusTrap(element: HTMLElement) {
-  let trap: FocusTrap, opener: HTMLElement;
+  let trap: FocusTrap | undefined, opener: HTMLElement | undefined;
   // its video in full screen keeps the keyboard, as the browser has it: the trap would send Tab on to controls that take no focus then
   const isActive = () => {
     const fullScreen = getFullScreenElement();
@@ -14,14 +14,14 @@ export default function createViewerFocusTrap(element: HTMLElement) {
   };
 
   return {
-    hold(restoreTo: HTMLElement) {
+    hold(restoreTo?: HTMLElement) {
       opener = restoreTo;
       (trap ??= createFocusTrap(element, isActive)).activate(restoreTo, element);
     },
 
     /** While its video plays in its own window the viewer is hidden; back, it takes the focus again only if nothing else (a popup over the page) took it meanwhile */
     stepAside(aside: boolean) {
-      if(!opener) return;
+      if(!opener || !trap) return;
       if(aside) {
         trap.deactivate(false);
         return;

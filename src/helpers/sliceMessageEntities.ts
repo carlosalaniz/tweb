@@ -1,10 +1,11 @@
 import {MessageEntity} from '@layer';
 
-export default function sliceMessageEntities(entities: MessageEntity[], offset: number, length: number): MessageEntity[] {
+export default function sliceMessageEntities(entities: MessageEntity[] | undefined, offset: number, length: number): MessageEntity[] {
   if(!entities?.length) return [];
   const result: MessageEntity[] = [];
   const end = offset + length;
   for(const entity of entities) {
+    if(entity.offset === undefined || entity.length === undefined) continue;
     const entityEnd = entity.offset + entity.length;
     if(entityEnd <= offset || entity.offset >= end) continue;
     const newOffset = Math.max(entity.offset, offset) - offset;

@@ -82,6 +82,11 @@
         flex: 1 1 0;
         min-width: 150px;
 
+        .input-search-placeholder {
+          inset-inline-end: 0;
+          @include text-overflow();
+        }
+
         @include animation-level(2) {
           transition: transform .15s ease;
         }
@@ -200,6 +205,12 @@
     &-title {
       pointer-events: none;
       @include text-overflow();
+
+      // the name cuts itself: the block around it, laid out right to left, would cut a Latin name's beginning
+      > .peer-title:not(.with-icons) {
+        display: block;
+        @include text-overflow();
+      }
     }
   }
 

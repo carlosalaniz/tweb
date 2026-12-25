@@ -12,9 +12,12 @@ export default function getMediaViewerSnapshotSize(options: {
 }) {
   const displayWidth = Math.max(1, options.width);
   const displayHeight = Math.max(1, options.height);
-  const hasSourceSize = options.sourceWidth > 0 && options.sourceHeight > 0;
-  const sourceWidth = hasSourceSize ? options.sourceWidth : displayWidth;
-  const sourceHeight = hasSourceSize ? options.sourceHeight : displayHeight;
+  let sourceWidth = displayWidth;
+  let sourceHeight = displayHeight;
+  if(options.sourceWidth && options.sourceWidth > 0 && options.sourceHeight && options.sourceHeight > 0) {
+    sourceWidth = options.sourceWidth;
+    sourceHeight = options.sourceHeight;
+  }
   const devicePixelRatio = Math.min(Math.max(options.devicePixelRatio || 1, 1), MAX_DEVICE_PIXEL_RATIO);
 
   const coverScale = getCoverScale(sourceWidth, sourceHeight, displayWidth, displayHeight) * devicePixelRatio;

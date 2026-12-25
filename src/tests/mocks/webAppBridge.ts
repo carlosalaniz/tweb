@@ -4,9 +4,9 @@ import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 // * own record of the answers, among the other steps it keeps: `onDispatch`)
 // * read by the mock below only once the mini app's component is imported (importWebApp), by when it is made
 export const webAppBridge = {
-  listeners: undefined as Record<string, (...args: any[]) => any>,
+  listeners: undefined as unknown as Record<string, (...args: any[]) => any>,
   dispatched: [] as Array<{type: string, data: any}>,
-  onDispatch: undefined as (type: string, data: any) => void,
+  onDispatch: undefined as ((type: string, data: any) => void) | undefined,
   frames: [] as Array<{options: any, iframe: HTMLIFrameElement}>
 };
 
@@ -31,13 +31,16 @@ vi.mock('@components/telegramWebView', () => ({
 
 export const MINI_APP_BOT_ID = 777 as BotId;
 
+// a mini app's starting needs the bot's camera and microphone decisions: none taken
+export const NO_MEDIA_ACCESS_BOTS_MANAGER = {getBotMediaAccess: async() => ({})};
+
 export async function importWebApp() {
   stubComponentGlobals();
   return (await import('@components/webApp')).default;
 }
 
 export function resetWebAppBridge() {
-  webAppBridge.listeners = undefined;
+  webAppBridge.listeners = undefined as unknown as Record<string, (...args: any[]) => any>;
   webAppBridge.dispatched.length = 0;
   webAppBridge.frames.length = 0;
 }

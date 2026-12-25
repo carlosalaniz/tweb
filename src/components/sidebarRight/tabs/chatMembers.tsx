@@ -27,7 +27,7 @@ const ChatMembers: Component = () => {
   promiseCollector.collect((async() => {
     const chat = await tab.managers.appChatsManager.getChat(chatId) as Chat.channel | Chat.chat;
     const isBroadcast = await tab.managers.appChatsManager.isBroadcast(chatId);
-    const channelFull = await tab.managers.appProfileManager.getChannelFull(chatId).catch(() => undefined as ChatFull.channelFull);
+    const channelFull = await tab.managers.appProfileManager.getChannelFull(chatId).catch(() => undefined);
     tab.container.classList.add('edit-peer-container', 'chat-members-container');
     tab.title.replaceChildren(i18n(isBroadcast ? 'PeerInfo.Subscribers' : 'GroupMembers'));
 
@@ -98,7 +98,12 @@ const ChatMembers: Component = () => {
         </Section>
       ), tab.middlewareHelper.get());
 
-      selector.scrollable.append(section, selector.scrollable.container.lastElementChild);
+      const lastChild = selector.scrollable.container.lastElementChild;
+      if(lastChild) {
+        selector.scrollable.append(section, lastChild);
+      } else {
+        selector.scrollable.append(section);
+      }
     }
 
     createParticipantContextMenu({

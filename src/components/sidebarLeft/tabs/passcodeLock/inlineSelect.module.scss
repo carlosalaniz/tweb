@@ -25,6 +25,7 @@
     left: calc(var(--x) * 1px);
     top: calc(var(--y) * 1px);
     transform: translateX(-50%);
+    width: max-content;
 
     padding: 2rem;
   }
@@ -32,6 +33,7 @@
   overflow: hidden;
 
   min-width: 114px;
+  max-width: calc(100vw - 16px);
   border-radius: 8px;
 
   padding: 0.25rem 0;
@@ -47,6 +49,7 @@
   position: relative;
   height: 40px;
   overflow: hidden;
+  white-space: nowrap;
 
   font-size: 16px;
   font-weight: 400;
@@ -59,6 +62,11 @@
   color: var(--primary-text-color);
 
   cursor: pointer;
+
+  > span {
+    min-width: 0;
+    @include text-overflow();
+  }
 
   &.selected {
     color: var(--primary-color);

@@ -110,11 +110,11 @@ describe('communities Solid stores', () => {
 
     reconcilePeer(COMMUNITY_ID.toPeerId(true), makeCommunity(COMMUNITY_ID, 'First'));
     const firstValue = community();
-    expect(firstValue.title).toBe('First');
+    expect(firstValue!.title).toBe('First');
 
     reconcilePeer(COMMUNITY_ID.toPeerId(true), makeCommunity(COMMUNITY_ID, 'Updated'));
     expect(community()).toBe(firstValue);
-    expect(community().title).toBe('Updated');
+    expect(community()!.title).toBe('Updated');
 
     reconcilePeer(COMMUNITY_ID.toPeerId(true));
     expect(community()).toBeUndefined();

@@ -97,7 +97,8 @@ export default class ObjectUrlCacheBudget<Key> {
       const candidate = this.entries.values().next().value as ObjectUrlCacheBudgetEntry<Key> | undefined;
       if(!candidate) break;
 
-      const aliases = [...this.urls.get(candidate.url).keys.keys()];
+      const retained = this.urls.get(candidate.url);
+      const aliases = retained ? [...retained.keys.keys()] : [candidate.key];
       for(const key of aliases) {
         const entry = this.delete(key);
         entry && evicted.push(entry);

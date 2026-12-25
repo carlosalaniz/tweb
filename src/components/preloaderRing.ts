@@ -129,14 +129,14 @@ export default class PreloaderRing {
   private spin: HTMLElement;
   private dot: SVGPathElement;
   private rest: SVGPathElement;
-  private waveDots: SVGPathElement[];
+  private waveDots?: SVGPathElement[];
   private line: SVGCircleElement;
   private arrow: SVGSVGElement;
   private base: SVGPathElement;
   private shaft: SVGPathElement;
   private arms: SVGPathElement[];
   private cross: SVGSVGElement;
-  private percent: HTMLElement;
+  private percent?: HTMLElement;
 
   private manual = false;
   private arrowAtRest = true;
@@ -144,15 +144,15 @@ export default class PreloaderRing {
   private target = 0;
   private shown = 0;
   private resetAfterBack = false;
-  private finishing: () => void;
-  private finished: Promise<void>;
+  private finishing?: () => void;
+  private finished?: Promise<void>;
   private seen = false;
 
-  private phase: Phase;
+  private phase?: Phase;
   private phaseAt = 0;
   private animating = false;
   private lastAt = 0;
-  private wave: Animation[];
+  private wave?: Animation[];
   private waveId = 0;
 
   private written: Map<Element, {[name: string]: string}> = new Map();
@@ -160,17 +160,17 @@ export default class PreloaderRing {
   constructor(private container: HTMLElement, options: {percent?: boolean} = {}) {
     container.classList.add('preloader-dots');
     container.append(copyOf(options.percent ? PERCENT_MARKUP : MARKUP));
-    this.spin = container.querySelector('.preloader-dots-spin');
-    this.dot = container.querySelector('.preloader-dot');
-    this.rest = container.querySelector('.preloader-dots-rest');
-    this.line = container.querySelector('.preloader-line');
+    this.spin = container.querySelector<HTMLElement>('.preloader-dots-spin')!;
+    this.dot = container.querySelector<SVGPathElement>('.preloader-dot')!;
+    this.rest = container.querySelector<SVGPathElement>('.preloader-dots-rest')!;
+    this.line = container.querySelector<SVGCircleElement>('.preloader-line')!;
     if(options.percent) {
-      this.percent = container.querySelector('.preloader-percent');
+      this.percent = container.querySelector<HTMLElement>('.preloader-percent')!;
       this.setPercent(0);
     } else {
-      this.arrow = container.querySelector('.preloader-arrow');
+      this.arrow = container.querySelector<SVGSVGElement>('.preloader-arrow')!;
       [this.base, this.shaft, ...this.arms] = Array.from(this.arrow.children) as SVGPathElement[];
-      this.cross = container.querySelector('.preloader-cross');
+      this.cross = container.querySelector<SVGSVGElement>('.preloader-cross')!;
     }
 
     this.setSpinning(true);
@@ -550,12 +550,13 @@ export default class PreloaderRing {
     };
 
     for(const animation of wave) {
-      const iteration = animation.effect.getComputedTiming().currentIteration;
-      if(now || iteration === null || iteration === undefined) {
+      const effect = animation.effect;
+      const iteration = effect?.getComputedTiming().currentIteration;
+      if(now || !effect || iteration === null || iteration === undefined) {
         animation.cancel();
       } else {
         ++running;
-        animation.effect.updateTiming({iterations: iteration + 1});
+        effect.updateTiming({iterations: iteration + 1});
         animation.finished.then(ended, ended);
       }
     }
@@ -568,7 +569,7 @@ export default class PreloaderRing {
   private splitDots() {
     if(!this.waveDots) {
       this.rest.insertAdjacentHTML('afterend', WAVE_DOTS);
-      this.waveDots = Array.from(this.rest.parentElement.querySelectorAll<SVGPathElement>('.preloader-dot')).slice(1);
+      this.waveDots = Array.from(this.rest.parentElement!.querySelectorAll<SVGPathElement>('.preloader-dot')).slice(1);
       this.rest.style.display = 'none';
     }
 

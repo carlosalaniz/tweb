@@ -160,16 +160,19 @@ the user has been given a preview's URL, no agent drives that preview any more.
 3. A **fresh** agent gets the list: "check each against the code first; fix if it holds, otherwise say why not", plus
    tests to run, plus a browser re-check of every flow a fix changes the behaviour of (whoever found it), with the
    keyboard and focus where the flow has them (AGENTS.md "Verify the affected flow").
-4. Next round: full again, with `--no-duplicates` (the duplicate check belongs to the first round). Rounds run on the
-   whole change, never `--since`.
-5. Every ~3 rounds, tell the user the trend (findings per round). The loop ends with a clean round — or, before
-   `/finalize`, once a round brings only exotic edge cases (two saves in flight answered out of order, an IME Enter
-   under the a11y flag, a callback after the tab closed mid-await) or style: what that round confirmed is still fixed
-   (a confirmed bug is fixed however rare its trigger, unless the user says to leave it), and then no further round
-   runs before `/finalize` — say so; `/finalize` runs its own rounds to a clean one. Every round costs a fix agent and
-   several orchestrator calls, and late rounds of a large change keep finding one or two such cases each. It stops
-   and asks the user on the `codex-review` skill's limits: after five rounds, when a finding comes back after its fix,
-   or when fixes go in circles.
+4. Next round: full again (the script skips the duplicate check automatically on round 2+; pass `--duplicates` only if
+   substantial new code was added). Rounds run on the whole change, never `--since`. Never wrap `codex-review.sh` or
+   test suites in `nohup ... &` + `sleep` / `while` polling loops — let the harness background and notify on exit.
+5. Every ~3 rounds, tell the user the trend (findings per round and prod-diff
+   growth). The loop ends once a round has no P1/P2 production fixes left — or,
+   before `/finalize`, once a round brings only P3 nits or exotic synthetic edge
+   cases (set them aside in the report and note them in `--about` rather than
+   bolting on new state machinery). It stops and asks the user — starting with
+   the 3-line Review health summary — on the `codex-review` skill's limits
+   (round cap: 3 for small changes ≤150 prod lines in R1, 5 otherwise; script
+   exit 5 for prod-diff bloat or 3 non-falling rounds; a finding coming back
+   after its fix; or fixes going in circles). Never pass `--continue` without
+   the user's explicit OK.
 
 While Codex reviews, nothing edits the tree. A baseline check (does a failing suite fail on master too?) runs in a
 separate, clean worktree of the base (`git worktree add --detach .claude/worktrees/<name>-base <base>`, prepared as in

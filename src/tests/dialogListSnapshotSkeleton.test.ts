@@ -1,9 +1,10 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/workersAndSidebars';
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import setupDialogList from '@/tests/helpers/dialogList';
 
-const snapshot = vi.hoisted(() => ({shown: false, onGone: undefined as (reason: string) => void, firstPage: vi.fn(), switched: vi.fn()}));
+const snapshot = vi.hoisted(() => ({shown: false, onGone: undefined as ((reason: string) => void) | undefined, firstPage: vi.fn(), switched: vi.fn()}));
 vi.mock('@lib/bootSnapshot', () => ({
   isBootSnapshotShown: () => snapshot.shown,
   onChatListFirstPage: snapshot.firstPage,

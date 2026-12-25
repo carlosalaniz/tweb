@@ -5,7 +5,7 @@ import '@components/wallet/visual/amount/cells.scss';
 export const SPIN = 0.46;
 const STAGGER = 0.05;
 
-const rgb = (c: string) => c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number);
+const rgb = (c: string) => (c.match(/\d+(\.\d+)?/g) || ['0', '0', '0']).slice(0, 3).map(Number);
 function blend(a: string, b: string, k: number): string {
   if(a === b || k >= 1) return b;
   const x = rgb(a), y = rgb(b);
@@ -18,11 +18,11 @@ function drumWindow(dy: number, pitch: number): number {
 }
 
 export interface DrumCellOptions {
-  from: string,
-  to: string,
+  from: string | null,
+  to: string | null,
   widthFrom: number,
   widthTo: number,
-  up: boolean,
+  up?: boolean,
   delay?: number,
   span?: number,
   colorFrom: string,
@@ -46,7 +46,7 @@ export class DrumCell {
   public pitch: number;
 
   constructor({from, to, widthFrom, widthTo, up, delay = 0, span = SPIN, colorFrom, colorTo, className = ''}: DrumCellOptions) {
-    this.column = [from, to].filter((c) => c !== null && c !== undefined);
+    this.column = [from, to].filter((c): c is string => c !== null && c !== undefined);
     this.appearing = from == null;
     this.leaving = to == null;
     this.widthFrom = widthFrom;
@@ -110,8 +110,8 @@ export class RollText {
   public pitch: number;
   public text: string;
   public color: string;
-  private filter: BlurFilter;
-  private cells: DrumCell[];
+  private filter: BlurFilter | null;
+  private cells: DrumCell[] | null;
   private start: number;
   private measurer: HTMLSpanElement;
   private widths: Map<string, number>;
@@ -128,16 +128,15 @@ export class RollText {
 
   public width(c: string, className = ''): number {
     const key = `${className}|${c}`;
-    if(!this.widths.has(key)) {
-      this.measurer.className = className;
-      this.measurer.textContent = c;
-      this.el.append(this.measurer);
-      const w = layoutWidth(this.measurer);
-      this.measurer.remove();
-      if(w > 0) this.widths.set(key, w);
-      return w;
-    }
-    return this.widths.get(key);
+    const cached = this.widths.get(key);
+    if(cached !== undefined) return cached;
+    this.measurer.className = className;
+    this.measurer.textContent = c;
+    this.el.append(this.measurer);
+    const w = layoutWidth(this.measurer);
+    this.measurer.remove();
+    if(w > 0) this.widths.set(key, w);
+    return w;
   }
 
   public set(text: string, color?: string) {
@@ -155,7 +154,7 @@ export class RollText {
       const from = fromSegments[s] || {text: ''};
       const a = [...from.text], b = [...to.text];
       const n = Math.max(a.length, b.length);
-      const pairs: [string, string][] = [];
+      const pairs: [string | null, string | null][] = [];
       for(let i = 0; i < n; i++) {
         const ia = to.align === 'right' ? a.length - 1 - i : i;
         const ib = to.align === 'right' ? b.length - 1 - i : i;
@@ -184,7 +183,7 @@ export class RollText {
     this.start = start;
     this.el.textContent = '';
     this.el.append(...cells.map((c) => c.el));
-    this.el.style.filter = `url(#${this.filter.id})`;
+    if(this.filter) this.el.style.filter = `url(#${this.filter.id})`;
     this.text = toSegments.map((s) => s.text).join('');
     this.color = colorTo;
     this.frame(start);
@@ -199,7 +198,7 @@ export class RollText {
     const t = now - this.start;
     let pace = 0;
     for(const cell of this.cells) pace = Math.max(pace, cell.frame(t, this.pitch));
-    this.filter.blur.setAttribute('stdDeviation', `0 ${(this.pitch * 0.55 * pace * pace / 2).toFixed(2)}`);
+    this.filter?.blur.setAttribute('stdDeviation', `0 ${(this.pitch * 0.55 * pace * pace / 2).toFixed(2)}`);
     if(t > SPIN + STAGGER * 4) this.finish();
   }
 

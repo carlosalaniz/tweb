@@ -18,14 +18,14 @@ export default class AppSearch {
   private loadedCount = -1;
   private foundCount = -1;
 
-  private searchPromise: Promise<void> = null;
+  private searchPromise: Promise<void> | null = null;
   private searchTimeout: number = 0;
 
   private query = '';
 
-  private listsContainer: HTMLDivElement = null;
+  private listsContainer: HTMLDivElement;
 
-  private peerId: PeerId; // 0 - means global
+  private peerId: PeerId | undefined; // 0 - means global
   private threadId = 0;
 
   private scrollable: Scrollable;
@@ -137,13 +137,9 @@ export default class AppSearch {
         return;
       }
 
-      let {count, messages, history} = res;
-
-      if(!messages) {
-        messages = history.map((mid) => apiManagerProxy.getMessageByPeer(this.peerId, mid));
-      }
-
-      messages = res.messages = messages.filter(Boolean);
+      const {count, history} = res;
+      const rawMessages: (Message.message | Message.messageService | undefined)[] = res.messages ?? history.map((mid) => apiManagerProxy.getMessageByPeer(this.peerId || 0, mid));
+      const messages = res.messages = rawMessages.filter((message): message is Message.message | Message.messageService => Boolean(message));
 
       if(messages.length && messages[0].mid === this.minMsgId) {
         messages.shift();
@@ -153,9 +149,11 @@ export default class AppSearch {
 
       messages.forEach((message) => {
         try {
-          const peerId = this.peerId ? message.fromId : message.peerId;
+          const peerId = this.fromSavedDialog ? rootScope.myId : (this.peerId ? message.fromId : message.peerId);
+          if(peerId === undefined) return;
+          const savedPeerId = (message as Message.message).saved_peer_id;
           hotReloadGuard.appDialogsManager.addDialogAndSetLastMessage({
-            peerId: this.fromSavedDialog ? rootScope.myId : peerId,
+            peerId,
             container: this.scrollable,
             avatarSize: 'bigger',
             meAsSaved: false,
@@ -165,7 +163,7 @@ export default class AppSearch {
             wrapOptions: {
               middleware
             },
-            threadId: this.fromSavedDialog ? ((message as Message.message).saved_peer_id ? getPeerId((message as Message.message).saved_peer_id) : rootScope.myId) : undefined
+            threadId: this.fromSavedDialog ? (savedPeerId ? getPeerId(savedPeerId) : rootScope.myId) : undefined
           });
         } catch(err) {
           console.error('[appSearch] render search result', err);
@@ -174,7 +172,7 @@ export default class AppSearch {
 
       searchGroup.toggle();
 
-      this.minMsgId = messages.length && messages[messages.length - 1].mid;
+      this.minMsgId = (messages.length && messages[messages.length - 1].mid) || 0;
 
       if(this.loadedCount === -1) {
         this.loadedCount = 0;
@@ -182,10 +180,11 @@ export default class AppSearch {
       this.loadedCount += messages.length;
 
       if(this.foundCount === -1) {
-        this.foundCount = count;
+        const resolvedCount = count ?? this.loadedCount;
+        this.foundCount = resolvedCount;
 
         if(searchGroup.nameEl) {
-          replaceContent(searchGroup.nameEl, i18n(count ? 'Chat.Search.MessagesFound' : 'Chat.Search.NoMessagesFound', [count]));
+          replaceContent(searchGroup.nameEl, i18n(resolvedCount ? 'Chat.Search.MessagesFound' : 'Chat.Search.NoMessagesFound', [resolvedCount]));
         }
 
         this.onSearch?.(this.foundCount);

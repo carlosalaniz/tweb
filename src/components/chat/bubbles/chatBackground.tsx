@@ -5,6 +5,8 @@ import {Theme, WallPaper} from '@layer';
 import themeControllerSingleton, {ThemeController} from '@helpers/themeController';
 import {getColorsFromWallPaper} from '@helpers/color';
 import ChatBackgroundGradientRenderer from '@components/chat/gradientRenderer';
+import cachePattern from '@components/chat/bubbles/cachePattern';
+import {IS_CHROMIUM} from '@environment/userAgent';
 import ChatBackgroundPatternRenderer, {GiftPatternArea} from '@components/chat/patternRenderer';
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import appDownloadManager from '@lib/appDownloadManager';
@@ -163,10 +165,10 @@ function createGiftModel(
   const el = document.createElement('div');
   el.classList.add(styles.GiftModel);
   const middlewareHelper = getMiddleware();
-  let size: number, area: GiftPatternArea, shown: {width: number, height: number};
+  let size: number | undefined, area: GiftPatternArea | undefined, shown: {width: number, height: number} | undefined;
   // the canvas is drawn at window size and cover-fitted, which a smaller preview crops: the model goes where its slot is shown
   const place = () => {
-    if(!area || !shown?.width) {
+    if(!area || !shown?.width || size === undefined) {
       return;
     }
 
@@ -185,7 +187,7 @@ function createGiftModel(
   });
   resizeObserver.observe(patternCanvas);
 
-  patternRenderer.setGiftAreaListener(patternCanvas, (newArea) => {
+  patternRenderer.setDrawListener(patternCanvas, (newArea) => {
     el.classList.toggle('hide', !newArea);
     area = newArea;
     if(!area) {
@@ -193,8 +195,8 @@ function createGiftModel(
     }
 
     if(size === undefined) {
-      size = Math.round(area.width);
-      el.style.width = el.style.height = size + 'px';
+      const stickerSize = size = Math.round(area.width);
+      el.style.width = el.style.height = stickerSize + 'px';
       const middleware = middlewareHelper.get();
       import('@components/wrappers/sticker').then(({default: wrapSticker}) => {
         if(!middleware()) return;
@@ -202,8 +204,8 @@ function createGiftModel(
           doc,
           div: el,
           middleware,
-          width: size,
-          height: size,
+          width: stickerSize,
+          height: stickerSize,
           play: true,
           loop: false,
           group: 'none',
@@ -416,9 +418,12 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
   const managers = (): ReadingManagers | undefined => props.managers ?? rootScope.managers;
 
   let settleFade: (() => void) | undefined;
+  let releasePattern: VoidFunction | undefined;
 
   const presentStagingSlot = (transition: ChatBackgroundTransition) => {
     settleFade?.();
+    releasePattern?.();
+    releasePattern = undefined;
     const incoming = stagingSlot;
     const outgoing = visibleSlot;
 
@@ -489,6 +494,7 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
     window.addEventListener('resize', onResize);
     onCleanup(() => {
       window.removeEventListener('resize', onResize);
+      releasePattern?.();
       clearSlot(visibleSlot);
       clearSlot(stagingSlot);
     });
@@ -578,6 +584,12 @@ export const ChatBackground: Component<ChatBackgroundProps> = (props) => {
       // `gradientRendererRef` rides inside `reveal` so mirror consumers swap their source in the same paint frame as the slot flip
       const reveal = () => {
         presentStagingSlot(transition);
+        // In PiP the pattern can be cover-fitted to a different aspect ratio than the gradient.
+        if(IS_CHROMIUM && layer.ownerDocument === document && layer.parentElement === appChatBackground.element &&
+          built.gradientCanvas && built.gradientRenderer && built.patternRenderer &&
+          built.patternCanvas?.classList.contains(styles.Blend) && !built.giftModel) {
+          releasePattern = cachePattern(built.gradientCanvas, built.patternCanvas, built.gradientRenderer, built.patternRenderer);
+        }
         props.gradientRendererRef?.(built.gradientRenderer, {
           isDarkMaskPattern: built.isDarkPattern && !built.isTinted
         });

@@ -18,7 +18,7 @@ const SOURCES: [WidgetThemeKey, string[]][] = [
 
 const SECONDARY_SURFACE_WEIGHT = .1;
 
-let context: CanvasRenderingContext2D;
+let context: CanvasRenderingContext2D | null | undefined;
 
 type ChatThemeWatch = {observer: MutationObserver, listeners: Set<() => void>};
 const chatThemeWatches = new WeakMap<HTMLElement, ChatThemeWatch>();
@@ -49,9 +49,10 @@ export function watchChatTheme(element: HTMLElement, onChange: () => void): (() 
   };
 }
 
-function parseColor(value: string): ColorRgba {
+function parseColor(value: string): ColorRgba | undefined {
   if(!value) return;
   context ??= document.createElement('canvas').getContext('2d');
+  if(!context) return;
   const probe = '#010203';
   context.fillStyle = probe;
   context.fillStyle = value;
@@ -64,12 +65,12 @@ function parseColor(value: string): ColorRgba {
   // `color(srgb r g b / a)`, channels from 0 to 1: what Chromium and WebKit give back for a `color-mix()`
   const scale = parsed.startsWith('color(') ? 255 : 1;
   const match = parsed.match(/[\d.]+/g);
-  return match && [
+  return match ? [
     Math.round(+match[0] * scale),
     Math.round(+match[1] * scale),
     Math.round(+match[2] * scale),
     match[3] === undefined ? 1 : +match[3]
-  ];
+  ] : undefined;
 }
 
 const buttonTokens = new Map<string, WidgetButtonTokens>();

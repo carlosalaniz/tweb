@@ -1,6 +1,7 @@
 import showPeerPopup from '@components/popups/peer';
 import wrapLinkAddress from '@components/linkAddress';
 import createPressHold from '@helpers/dom/pressHold';
+import {isMaskedLink, MASKED_LINK_OPENED_EVENT} from '@helpers/addAnchorListener';
 import styles from '@components/popups/confirmOpenUrl.module.scss';
 
 /**
@@ -8,7 +9,7 @@ import styles from '@components/popups/confirmOpenUrl.module.scss';
  * widget's link), with its address written out as text. Open follows `anchor` as a plain link within that press of the
  * button, while the browser still takes it as the user's doing; `onClose` runs once the popup is gone, either way.
  */
-export default function confirmOpenUrl(anchor: HTMLAnchorElement, onClose?: () => void) {
+export default function confirmOpenUrl(anchor: HTMLAnchorElement, onClose?: () => void, onOpen?: () => void) {
   const address = wrapLinkAddress(anchor.href);
   const hold = createPressHold();
   showPeerPopup('popup-masked-url ' + styles.popup, {
@@ -28,6 +29,7 @@ export default function confirmOpenUrl(anchor: HTMLAnchorElement, onClose?: () =
         address.after(anchor);
         anchor.click();
         anchor.remove();
+        onOpen?.();
       }
     }],
     onCloseAfterTimeout: () => {
@@ -44,5 +46,7 @@ export default function confirmOpenUrl(anchor: HTMLAnchorElement, onClose?: () =
 export function confirmOpenLink(element: HTMLAnchorElement) {
   const anchor = element.cloneNode(true) as HTMLAnchorElement;
   anchor.removeAttribute('onclick');
-  confirmOpenUrl(anchor);
+  // An unknown deep link was reported as it was pressed: only a masked one waits for its Open.
+  const onOpen = isMaskedLink(element) ? () => element.dispatchEvent(new CustomEvent(MASKED_LINK_OPENED_EVENT, {bubbles: true})) : undefined;
+  confirmOpenUrl(anchor, undefined, onOpen);
 }

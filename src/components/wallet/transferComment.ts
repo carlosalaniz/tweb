@@ -100,7 +100,7 @@ export function prepareTransferComment() {
   prepareCommentClient(false);
 }
 
-let commentSightedIn: ReturnType<typeof getAccountSession>;
+let commentSightedIn: ReturnType<typeof getAccountSession> | undefined;
 
 export function isTransferCommentSighted() {
   return commentSightedIn === getAccountSession();
@@ -112,12 +112,12 @@ export function prepareTransferCommentInSight() {
   prepareCommentClient(true);
 }
 
-export async function decryptTransferComment(message: Message.messageService, out: boolean): Promise<string> {
+export async function decryptTransferComment(message: Message.messageService, out: boolean): Promise<string | undefined> {
   const transfer = message.action as GramTransfer;
   const loaded = await loadCommentSession();
   if(!loaded) return;
   const {session, status, holdsKey, createWalletSessionUi} = loaded;
-  if(!holdsKey) {
+  if(!holdsKey || !status.state) {
     const {default: showWalletPopup} = await import('@components/wallet');
     showWalletPopup(transfer.transaction_id ? {transactionId: transfer.transaction_id} : {});
     return;

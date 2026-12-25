@@ -66,7 +66,7 @@ function ThemeChooser(props: {
   };
   loadGiftThemes();
 
-  const tiles = createMemo<Tile[]>(() => {
+  const tiles = createMemo<Tile[] | undefined>(() => {
     const gifts = giftThemes();
     if(!gifts) {
       return;
@@ -85,7 +85,7 @@ function ThemeChooser(props: {
         // Prefer the gift list for which chat is using the theme because the chat's own theme snapshot can lag.
         const gift = (gifts.find((giftTheme) => getChatThemeKey(giftTheme) === id) ?? unwrap(chatTheme)).gift as StarGift.starGiftUnique;
         tile.sticker = getUniqueGiftAttributes(gift).model?.document as MyDocument;
-        tile.takenBy = getPeerId(gift.theme_peer) || undefined;
+        tile.takenBy = gift.theme_peer ? getPeerId(gift.theme_peer) || undefined : undefined;
       }
 
       result.push(tile);
@@ -319,7 +319,7 @@ export function openChatThemeChooser(chat: Chat) {
     if(chat.themeChooser === handle) chat.themeChooser = undefined;
     swap?.end();
 
-    const motion = animate && canAnimate('motion');
+    const motion = !!(animate && canAnimate('motion'));
     chat.setBottomPanelHeight(undefined, motion ? KEYBOARD_DURATION : undefined);
     const remove = () => {
       if(leavingPanels.get(chat) === remove) leavingPanels.delete(chat);

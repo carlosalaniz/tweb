@@ -59,7 +59,7 @@ export default async function wrapGroupedDocuments({
   factCheckBox?: HTMLElement,
   isOut?: boolean
 }) {
-  let nameContainer: HTMLElement;
+  let nameContainer: HTMLElement | undefined;
   const {peerId} = message;
   const mids = albumMustBeRenderedFull && message.grouped_id ? await chat.getMidsByMid(message.peerId, message.mid) : [message.mid];
 
@@ -96,42 +96,42 @@ export default async function wrapGroupedDocuments({
     if(isFirst) container.classList.add('is-first');
     if(isLast) container.classList.add('is-last');
 
-    let messageDiv: HTMLElement;
+    let messageDiv: HTMLElement | undefined;
     if(message.message || (isLast && factCheckBox)) {
       messageDiv = document.createElement('div');
       messageDiv.classList.add('document-message');
-    }
 
-    if(message.message) {
-      if(createMessageText) {
-        createMessageText(messageDiv, message);
-      } else {
-        let fragment = richTextFragment;
-        if(!fragment) {
-          if(translatableParams) {
-            fragment = TranslatableMessage({
-              ...translatableParams,
-              message,
-              richTextOptions: {
-                ...translatableParams.richTextOptions,
+      if(message.message) {
+        if(createMessageText) {
+          createMessageText(messageDiv, message);
+        } else {
+          let fragment = richTextFragment;
+          if(!fragment) {
+            if(translatableParams) {
+              fragment = TranslatableMessage({
+                ...translatableParams,
+                message,
+                richTextOptions: {
+                  ...translatableParams.richTextOptions,
+                  maxMediaTimestamp: getMediaDurationFromMessage(message)
+                }
+              });
+            } else {
+              fragment = wrapRichText(message.message, {
+                ...richTextOptions,
+                entities: message.totalEntities,
                 maxMediaTimestamp: getMediaDurationFromMessage(message)
-              }
-            });
-          } else {
-            fragment = wrapRichText(message.message, {
-              ...richTextOptions,
-              entities: message.totalEntities,
-              maxMediaTimestamp: getMediaDurationFromMessage(message)
-            });
+              });
+            }
           }
+
+          setInnerHTML(messageDiv, fragment);
         }
-
-        setInnerHTML(messageDiv, fragment);
       }
-    }
 
-    if(factCheckBox && messageDiv && isLast) {
-      messageDiv.append(factCheckBox);
+      if(factCheckBox && isLast) {
+        messageDiv.append(factCheckBox);
+      }
     }
 
     if(mids.length > 1) {
@@ -146,7 +146,8 @@ export default async function wrapGroupedDocuments({
       }
     }
 
-    wrapper.append(...[div, messageDiv].filter(Boolean));
+    wrapper.append(div);
+    if(messageDiv) wrapper.append(messageDiv);
     container.append(wrapper);
     return container;
   });

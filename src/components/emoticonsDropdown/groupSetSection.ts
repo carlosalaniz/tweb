@@ -25,7 +25,7 @@ export function setGroupSetHidden(
   });
 }
 
-export function getGroupSetTitle(set: StickerSet.stickerSet, isEmoji?: boolean) {
+export function getGroupSetTitle(set: StickerSet.stickerSet | undefined, isEmoji?: boolean) {
   return set ?
     wrapEmojiText(set.title) :
     i18n(isEmoji ? 'GroupEmojiPack' : 'GroupStickers');

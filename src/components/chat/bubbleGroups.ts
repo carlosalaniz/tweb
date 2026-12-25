@@ -30,7 +30,7 @@ const BEHIND_SENT = 0.00005;
 
 type GroupItem = {
   bubble: HTMLElement,
-  fromId: PeerId,
+  fromId: PeerId | undefined,
   mid: number,
   groupMid?: number,
   timestamp: number,
@@ -39,7 +39,7 @@ type GroupItem = {
   single: boolean,
   group?: BubbleGroup,
   message: Message.message | Message.messageService | AdminLog, // use it only to set avatar
-  reverse?: boolean,
+  reverse: boolean,
   timelineKey: BubbleTimelineKey
 };
 
@@ -89,16 +89,16 @@ export class BubbleGroup {
   chat: Chat;
   groups: BubbleGroups;
   items: GroupItem[]; // descend sorted
-  avatarContainer: HTMLElement;
-  avatarLoadPromise: Promise<void>;
-  avatar: ReturnType<typeof avatarNew>;
+  avatarContainer: HTMLElement | undefined;
+  avatarLoadPromise: Promise<void> | undefined;
+  avatar: ReturnType<typeof avatarNew> | undefined;
   mounted: boolean;
   dateTimestamp: number;
   offset: number;
   middlewareHelper: MiddlewareHelper;
-  dateContainer: ReturnType<ChatBubbles['getDateContainerByTimestamp']>;
+  dateContainer: ReturnType<ChatBubbles['getDateContainerByTimestamp']> | undefined;
 
-  constructor(chat: Chat, groups?: BubbleGroups, dateTimestamp?: number) {
+  constructor(chat: Chat, groups: BubbleGroups, dateTimestamp: number) {
     this.container = document.createElement('div');
     this.container.classList.add('bubbles-group');
     this.chat = chat;
@@ -112,7 +112,7 @@ export class BubbleGroup {
   getAvatarOptions(message: Message.message | AdminLog) {
     const fwdFrom = isMessage(message) ? message.fwd_from : undefined;
     const fwdFromId = isMessage(message) ? message.fwdFromId : undefined;
-    const fwdFromName = getFwdFromName(fwdFrom);
+    const fwdFromName = fwdFrom ? getFwdFromName(fwdFrom) : undefined;
     const isForwardFromChannel = isMessage(message) && message.from_id && message.from_id._ === 'peerChannel' && message.fromId === fwdFromId;
     const currentPeerId = this.chat.peerId;
 
@@ -148,7 +148,7 @@ export class BubbleGroup {
       return;
     }
 
-    this.avatarContainer.remove();
+    this.avatarContainer?.remove();
     this.avatarLoadPromise = this.avatar = this.avatarContainer = undefined;
     --this.offset;
   }
@@ -183,7 +183,7 @@ export class BubbleGroup {
   }
 
   updateAvatarClassNames(message = this.lastItem.message) {
-    if(!this.avatar || message?._ !== 'message') {
+    if(!this.avatar || !this.avatarContainer || message?._ !== 'message') {
       return;
     }
 
@@ -426,10 +426,14 @@ export default class BubbleGroups {
       this.canItemsBeGrouped(previousSibling, nextSibling) &&
       previousSibling.group !== nextSibling.group
     ) {
-      const group = nextSibling.group;
-      this.f(nextSibling.group.items);
-      group.onItemUnmount();
-      modifiedGroups.add(previousSibling.group);
+      const nextGroup = nextSibling.group;
+      if(nextGroup) {
+        this.f(nextGroup.items);
+        nextGroup.onItemUnmount();
+      }
+      if(previousSibling.group) {
+        modifiedGroups.add(previousSibling.group);
+      }
       for(const group of this.groupUngrouped()) {
         modifiedGroups.add(group);
       }
@@ -486,7 +490,7 @@ export default class BubbleGroups {
     for(; index < length; ++index) {
       const item = items[index];
       item.mounted = false;
-      item.group.removeItem(item);
+      item.group?.removeItem(item);
       --length;
       --index;
     }
@@ -539,7 +543,7 @@ export default class BubbleGroups {
     const isInPlace = (
       items: GroupItem[],
       sortKey: keyof GroupItem,
-      compare: (item1: GroupItem, item2: GroupItem) => number
+      compare?: (item1: GroupItem, item2: GroupItem) => number
     ) => {
       if(!sortKey) { // search results keep the order they came in
         return true;
@@ -582,9 +586,11 @@ export default class BubbleGroups {
 
   /** Forwards from accounts that hide themselves have no id: they are one sender under one name only (tdesktop compares the hidden senders) */
   private isSameSender(item1: GroupItem, item2: GroupItem) {
+    const fwd1 = (item1.message as Message.message).fwd_from;
+    const fwd2 = (item2.message as Message.message).fwd_from;
     return item1.fromId === item2.fromId && (
       item1.fromId !== NULL_PEER_ID ||
-      getFwdFromName((item1.message as Message.message).fwd_from) === getFwdFromName((item2.message as Message.message).fwd_from)
+      (fwd1 ? getFwdFromName(fwd1) : undefined) === (fwd2 ? getFwdFromName(fwd2) : undefined)
     );
   }
 
@@ -635,7 +641,7 @@ export default class BubbleGroups {
 
   findGroupSiblingInItems(item: GroupItem, items: GroupItem[], index = items.indexOf(item), length = items.length) {
     const previousItem = items[index - 1];
-    let siblingGroupedItem: GroupItem;
+    let siblingGroupedItem: GroupItem | undefined;
     if(previousItem?.group && this.canItemsBeGrouped(item, previousItem)) {
       siblingGroupedItem = previousItem;
     } else {
@@ -723,7 +729,7 @@ export default class BubbleGroups {
   createItem(bubble: HTMLElement, message: MyMessage | AdminLog, reverse: boolean) {
     const single = !(message._ === 'message' || (message._ === 'messageService' && message.action && SERVICE_AS_REGULAR.has(message.action._)));
     const {date: timestamp} = message;
-    const mid = getMid(message);
+    const mid = getMid(message) ?? 0;
     const {dateTimestamp} = this.chat.bubbles.getDateForDateContainer(timestamp);
     const item: GroupItem = {
       mid,
@@ -758,7 +764,7 @@ export default class BubbleGroups {
 
   /** A send still on its way goes behind an earlier send that took its server id (`ChatBubbles.changedMids`), where `raiseLaterSends` would have put it: a bubble rendered at its temporary id and then moved made the chat jump */
   private getLateSendPosition(mid: number) {
-    let sentPosition: number;
+    let sentPosition: number | undefined;
     for(const [tempMid, sentMid] of this.chat.bubbles.changedMids) {
       if(tempMid < mid && sentMid > mid && (sentPosition === undefined || sentMid > sentPosition)) {
         sentPosition = sentMid;
@@ -770,7 +776,7 @@ export default class BubbleGroups {
 
   /** Right after the newest message dated no later, or right before the oldest rendered when all are later. Kept once the bubble is in, so history that comes later is ordered around it, as desktop appends it */
   private getEphemeralPosition(date: number) {
-    let oldest: GroupItem;
+    let oldest: GroupItem | undefined;
     for(const item of this.itemsArr) {
       const key = item.timelineKey;
       if(key.ephemeral) {

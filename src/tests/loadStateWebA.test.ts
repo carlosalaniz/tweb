@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AUTH_KEY, storage, states, common, harness, load, resetLoadState, resetOf, ALL_RESET} from '@/tests/helpers/loadStateHarness';
 import {SETTINGS_INIT, STATE_INIT} from '@config/state';
 import {OTHER_AUTH_KEY, slotRecord} from '@/tests/fixtures/authKey';
@@ -153,7 +154,7 @@ describe('loading the accounts after Web A', () => {
     storage.values.user_auth = {dcID: 2, id: '1'};
     storage.values.dc2_auth_key = AUTH_KEY;
     const WEB_A_ACCOUNT = slotRecord(30, {dc2_auth_key: OTHER_AUTH_KEY});
-    const get = storage.get.getMockImplementation();
+    const get = storage.get.getMockImplementation()!;
     storage.get.mockImplementation(async(key) => {
       if(key === 'user_auth') storage.values.account1 ??= WEB_A_ACCOUNT;
       return get(key);
@@ -177,7 +178,7 @@ describe('loading the accounts after Web A', () => {
       authState: {_: 'authStateSignedIn'},
       settings: {...SETTINGS_INIT, notifications: {...SETTINGS_INIT.notifications, sound: true}}
     };
-    const get = storage.get.getMockImplementation();
+    const get = storage.get.getMockImplementation()!;
     storage.get.mockImplementation(async(key) => {
       if(key === 'user_auth') storage.values.account1 ??= {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '1'};
       return get(key);

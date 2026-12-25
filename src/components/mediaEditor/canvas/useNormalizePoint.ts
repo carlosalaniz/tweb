@@ -5,9 +5,12 @@ import {NumberPair} from '@components/mediaEditor/types';
 
 
 export default function useNormalizePoint() {
-  const {editorState} = useMediaEditorContext();
+  const {editorState} = useMediaEditorContext()!;
 
-  const size = createMemo(() => editorState.canvasSize.map((x) => x * editorState.pixelRatio));
+  const size = createMemo((): NumberPair => {
+    const canvasSize = editorState.canvasSize;
+    return canvasSize ? [canvasSize[0] * editorState.pixelRatio, canvasSize[1] * editorState.pixelRatio] : [0, 0];
+  });
 
   return (point: NumberPair) => {
     const transform = editorState.finalTransform;

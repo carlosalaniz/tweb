@@ -44,7 +44,7 @@ const resolveKeywords = (key: LangPackKey) => {
 
 const getCategory = (sectionId: string) => {
   const [, category] = getSectionChain(sectionId);
-  const section = category && getSections().get(category);
+  const section = category ? getSections().get(category) : undefined;
   return {categoryLangKey: section?.titleLangKey, categoryIcon: section?.icon};
 };
 
@@ -73,7 +73,7 @@ const build = () => {
   };
 
   for(const section of getSections().values()) {
-    if(section.id === ROOT_SECTION_ID) continue;
+    if(section.id === ROOT_SECTION_ID || !section.titleLangKey) continue;
     add({
       id: 'section:' + section.id,
       sectionId: section.id,
@@ -86,7 +86,8 @@ const build = () => {
 
   const sectionLabels = new Set<string>();
   for(const section of getSections().values()) {
-    for(const key of [section.titleLangKey, ...(section.aliasLangKeys || [])].filter(Boolean)) {
+    for(const key of [section.titleLangKey, ...(section.aliasLangKeys || [])]) {
+      if(!key) continue;
       sectionLabels.add(section.parentId + ':' + key);
       sectionLabels.add(section.id + ':' + key);
     }
@@ -100,7 +101,8 @@ const build = () => {
     let labels = childLabels.get(section.parentId);
     if(!labels) childLabels.set(section.parentId, labels = new Set());
 
-    for(const key of [section.titleLangKey, ...(section.aliasLangKeys || [])].filter(Boolean)) {
+    for(const key of [section.titleLangKey, ...(section.aliasLangKeys || [])]) {
+      if(!key) continue;
       const label = resolve(key);
       if(label) labels.add(label.toLowerCase());
     }
@@ -115,7 +117,8 @@ const build = () => {
 
     if(title && childLabels.get(entry.sectionId)?.has(title.toLowerCase())) continue;
 
-    if(sameLabel(title, resolve(getSections().get(entry.sectionId).titleLangKey))) continue;
+    const sectionTitleKey = getSections().get(entry.sectionId)?.titleLangKey;
+    if(sectionTitleKey && sameLabel(title, resolve(sectionTitleKey))) continue;
 
     add({
       id: entry.id,
@@ -145,10 +148,10 @@ const ensureBuilt = () => {
 hotListen(import.meta.hot, rootScope, 'language_change', bumpSettingsSearchVersion);
 hotListen(import.meta.hot, rootScope, 'language_apply', bumpSettingsSearchVersion);
 
-const scoreOf = (id: string, query: string) => {
-  const title = titles.get(id).toLowerCase();
-  if(title.startsWith(query)) return 0;
-  return title.includes(query) ? 1 : 2;
+const scoreOf = (title: string, query: string) => {
+  const lower = title.toLowerCase();
+  if(lower.startsWith(query)) return 0;
+  return lower.includes(query) ? 1 : 2;
 };
 
 export function searchSettings(query: string): SettingsSearchItem[] {
@@ -160,28 +163,31 @@ export function searchSettings(query: string): SettingsSearchItem[] {
   const lowerCased = trimmed.toLowerCase();
   const found = [...index.search(trimmed)];
 
-  const ranked = found
-  .map((id) => {
+  const ranked: {item: SettingsSearchItem, title: string, score: number, isSection: number, depth: number}[] = [];
+  for(const id of found) {
     const item = items.get(id);
-    return {
-      id,
-      score: scoreOf(id, lowerCased),
+    if(!item || !isAvailable(item)) continue;
+    const title = titles.get(id) || '';
+    ranked.push({
+      item,
+      title,
+      score: scoreOf(title, lowerCased),
       isSection: item.kind === 'section' ? 0 : 1,
       depth: getSectionDepth(item.sectionId)
-    };
-  })
-  .sort((a, b) => {
+    });
+  }
+
+  ranked.sort((a, b) => {
     return a.score - b.score ||
       a.isSection - b.isSection ||
       a.depth - b.depth ||
-      titles.get(a.id).localeCompare(titles.get(b.id));
-  })
-  .map(({id}) => items.get(id))
-  .filter(isAvailable);
+      a.title.localeCompare(b.title);
+  });
 
-  const runs: Map<LangPackKey, SettingsSearchItem[]> = new Map();
-  for(const item of ranked) {
-    const run = runs.get(item.categoryLangKey) || runs.set(item.categoryLangKey, []).get(item.categoryLangKey);
+  const runs: Map<LangPackKey | undefined, SettingsSearchItem[]> = new Map();
+  for(const {item} of ranked) {
+    let run = runs.get(item.categoryLangKey);
+    if(!run) runs.set(item.categoryLangKey, run = []);
     run.push(item);
   }
 
@@ -192,7 +198,7 @@ export function searchSettings(query: string): SettingsSearchItem[] {
 
 export function getSettingsSearchSuggestions(recentIds: string[]): SettingsSearchItem[] {
   ensureBuilt();
-  return recentIds.map((id) => items.get(id)).filter((item) => item && isAvailable(item));
+  return recentIds.map((id) => items.get(id)).filter((item): item is SettingsSearchItem => !!item && isAvailable(item));
 }
 
 export function getSettingsSearchTitle(item: SettingsSearchItem) {

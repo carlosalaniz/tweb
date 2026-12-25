@@ -53,7 +53,7 @@ export type EnhanceFailure = 'limit' | 'error';
 
 export type EnhanceApplyExtra = {richMessage?: RichMessage, isUnchanged?: () => boolean, onWritten?: () => void};
 
-type EnhancePrevious = {style: EnhanceStyle, check: () => boolean, hadOriginal: boolean};
+type EnhancePrevious = {style: EnhanceStyle, check: (() => boolean) | undefined, hadOriginal: boolean};
 
 /** the "Enhancing…" shows at least this long before the new text comes (Android's `MIN_THINK`) */
 export const ENHANCE_MIN_BUSY = 1200;
@@ -64,7 +64,7 @@ const isSameText = (a: TextWithEntities, b: TextWithEntities) => {
   return a.text === b.text && JSON.stringify(a.entities || []) === JSON.stringify(b.entities || []);
 };
 
-const isBlank = (text: TextWithEntities) => !text?.text?.trim();
+const isBlank = (text: TextWithEntities | undefined) => !text?.text?.trim();
 
 type Options = {
   target: EnhanceTarget;
@@ -83,10 +83,10 @@ export default class EnhanceController {
     return this._original;
   }
 
-  private _original: TextWithEntities;
-  private originalRich: ChatInputRichMessage;
-  private writtenCheck: () => boolean;
-  public busyStyle: EnhanceStyle;
+  private _original: TextWithEntities | undefined;
+  private originalRich: ChatInputRichMessage | undefined;
+  private writtenCheck: (() => boolean) | undefined;
+  public busyStyle: EnhanceStyle | undefined;
   public writing = false;
 
   private generation = 0;
@@ -146,7 +146,7 @@ export default class EnhanceController {
     const data = result?.ok === true ? result.data : undefined;
     const edited = isUnchanged && !isUnchanged();
     const previous: EnhancePrevious = {style: previousStyle, check: previousCheck, hadOriginal};
-    if(isBlank(data?.resultText) || edited) {
+    if(!data || isBlank(data.resultText) || edited) {
       this.busyStyle = undefined;
       this.restore(previous);
       target.setBusy(false);
@@ -175,18 +175,20 @@ export default class EnhanceController {
     const {target} = this.options;
     const current = target.getText();
     if(!options.richMessage && isSameText(text, current)) return true;
-    const hadOriginal = !!this.original;
+    let original = this.original;
+    const hadOriginal = !!original;
     const previousStyle = this.lastStyle;
     const previousCheck = this.writtenCheck;
-    if(!hadOriginal) {
+    if(!original) {
       const source = options.source ?? {text: current, richMessage: target.getRichMessage?.()};
       this.setOriginal(source.text, source.richMessage);
+      original = source.text;
     }
 
     this.writtenCheck = undefined;
     if(options.style) this.lastStyle = options.style;
     const generation = ++this.generation;
-    const applied = await this.writeAndSettle(generation, text, this.original, {
+    const applied = await this.writeAndSettle(generation, text, original, {
       richMessage: options.richMessage,
       isUnchanged: options.isUnchanged
     }, {style: previousStyle, check: previousCheck, hadOriginal});
@@ -226,7 +228,7 @@ export default class EnhanceController {
    */
   private watchWritten() {
     const {target} = this.options;
-    let taken = false, check: () => boolean;
+    let taken = false, check: (() => boolean) | undefined;
     return {
       onWritten: () => {
         taken = true;
@@ -239,6 +241,7 @@ export default class EnhanceController {
   public async revert() {
     if(!this.canRevert || this.options.target.refuses?.()) return;
     const {original, originalRich, writtenCheck} = this;
+    if(!original) return;
     const generation = ++this.generation;
     const previousStyle = this.lastStyle;
     const isUnchanged = this.options.target.capture?.();
@@ -266,7 +269,7 @@ export default class EnhanceController {
     this.options.onChange();
   }
 
-  private setOriginal(text: TextWithEntities, richMessage?: ChatInputRichMessage) {
+  private setOriginal(text: TextWithEntities | undefined, richMessage?: ChatInputRichMessage) {
     this._original = text;
     this.originalRich = text ? richMessage : undefined;
     if(!text) this.writtenCheck = undefined;

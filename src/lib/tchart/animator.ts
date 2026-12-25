@@ -58,7 +58,9 @@ export default class TAnimator {
       delta = cur - item.lastStart;
 
       param.duration *= this.state.speed;
-      param.delay *= this.state.speed;
+      if(param.delay) {
+        param.delay *= this.state.speed;
+      }
 
       item.cbEnd = param.cbEnd;
       item.state = param.state;
@@ -115,7 +117,7 @@ export default class TAnimator {
       let newVal: number;
       if(per < 1) {
         if(item.tween === 'exp') {
-          newVal = curVal + (item.end - curVal) * item.speed;
+          newVal = curVal + (item.end - curVal) * item.speed!;
         } else {
           newVal = easing(item.start, item.end, per, item.tween);
         }
@@ -135,7 +137,8 @@ export default class TAnimator {
 
     let j = 0;
     while(j < done.length) {
-      this.queue[done[j]].cbEnd && this.queue[done[j]].cbEnd(this.queue[done[j]].state);
+      const doneItem = this.queue[done[j]];
+      doneItem.cbEnd?.(doneItem.state);
       delete this.queue[done[j]];
       j++;
     }

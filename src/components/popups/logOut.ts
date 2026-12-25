@@ -26,7 +26,7 @@ async function readLogoutDescription(managers: AppManagers, userId: UserId) {
 export default async function showLogOutPopup() {
   const managers = bindManagersToSession(rootScope.managers);
   const userId = rootScope.myId.toUserId();
-  const description = await readLogoutDescription(managers, userId).catch((): DocumentFragment => undefined);
+  const description = await readLogoutDescription(managers, userId).catch((): undefined => undefined);
   if(isSessionLeaving(getManagersSession(managers))) return;
 
   confirmationPopup({

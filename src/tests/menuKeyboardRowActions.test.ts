@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import '@/tests/helpers/a11yLayer';
 import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
@@ -43,7 +44,7 @@ describe('a menu row of several actions', () => {
   test('presses the action Enter is on, not the row', () => {
     const menu = makeMenu();
     const [, smaller, bigger] = getEnabledMenuItems(menu);
-    const row = menu.querySelector<HTMLElement>('.zoom');
+    const row = menu.querySelector<HTMLElement>('.zoom')!;
     const pressed = vi.fn();
     smaller.addEventListener('click', () => pressed('smaller'));
     bigger.addEventListener('click', () => pressed('bigger'));

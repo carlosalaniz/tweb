@@ -93,7 +93,7 @@ describe('AppPollsManager: deleting an added option', () => {
       apiUpdatesManager: {processUpdateMessage},
       appMessagesManager: {isEphemeralMessage: () => false, invokeAfterMessageIsSent},
       appPeersManager: {
-        getPeerMigratedTo: (): PeerId => undefined,
+        getPeerMigratedTo: (): PeerId | undefined => undefined,
         getInputPeerById: (peerId: PeerId) => ({_: 'inputPeerUser', user_id: peerId.toUserId(), access_hash: 0})
       }
     });

@@ -1,29 +1,14 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import I18n from '@lib/langPack';
-import commonStateStorage from '@lib/commonStateStorage';
-import rootScope from '@lib/rootScope';
-import type {LangPackDifference} from '@layer';
+import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
 
 const KEY = 'PluralCountTest' as any;
 
-function pack(): LangPackDifference {
-  return {
-    _: 'langPackDifference',
-    lang_code: 'ru',
-    from_version: 0,
-    version: 1,
-    strings: [
-      {_: 'langPackStringPluralized', key: KEY, one_value: 'ONE', few_value: 'FEW', many_value: 'MANY', other_value: 'OTHER'} as any
-    ]
-  };
-}
-
 describe('plural form of a formatted count', () => {
-  beforeAll(async() => {
-    vi.spyOn(rootScope, 'dispatchEvent').mockImplementation(() => {});
-    vi.spyOn(commonStateStorage, 'get').mockResolvedValueOnce(pack() as any);
-    await I18n.getCacheLangPackAndApply();
-  });
+  beforeAll(() => applyCachedLangPack('ru', {
+    [KEY]: {one_value: 'ONE', few_value: 'FEW', many_value: 'MANY', other_value: 'OTHER'}
+  }));
 
   const form = (count: number | string) => I18n.format(KEY, true, [count]);
 

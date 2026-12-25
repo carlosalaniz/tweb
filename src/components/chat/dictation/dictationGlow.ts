@@ -110,7 +110,7 @@ export class DictationGlowModel {
   public processing = 0;
   public processingTime = 0;
   private startTime = 0;
-  private waveStart: number;
+  private waveStart: number | undefined;
   public waveOrigin = {x: 0, y: 0};
 
   constructor(private mirrored = false) {
@@ -561,23 +561,23 @@ function getGlowColors(palette: DictationPalette, dark: boolean): GlowColors {
  * by default the composer's send button side or the card's foot.
  */
 export default class DictationGlow {
-  private canvases: GlowCanvases;
-  private plain: HTMLElement;
+  private canvases: GlowCanvases | undefined;
+  private plain: HTMLElement | undefined;
   private model: DictationGlowModel;
   private level: number;
   private unit = 1;
   private radius: number;
   private rtl: boolean;
-  private lastFrame: number;
-  private stopping: Promise<void>;
+  private lastFrame: number | undefined;
+  private stopping: Promise<void> | undefined;
   private stopTimer: number;
-  private resolveStop: () => void;
+  private resolveStop: (() => void) | undefined;
   private disposed = false;
   private started = false;
   private lit = false;
   private shape: DictationGlowShape;
-  private glass: HTMLElement;
-  private clock: () => number;
+  private glass: HTMLElement | undefined;
+  private clock: (() => number) | undefined;
 
   constructor(private host: HTMLElement, options: {shape: DictationGlowShape}) {
     this.shape = options.shape;
@@ -631,8 +631,9 @@ export default class DictationGlow {
       model.processing = 1;
     } else model.isListening = true;
 
+    let glowCanvases: GlowCanvases;
     try {
-      this.canvases = new GlowCanvases(host, {
+      glowCanvases = this.canvases = new GlowCanvases(host, {
         fragment: FRAGMENT,
         margin: MARGIN * this.unit,
         continuous: level > 1,
@@ -647,13 +648,13 @@ export default class DictationGlow {
 
     if(this.shape === 'composer') toggleLight(host, this.lit = true);
 
-    const canvases = [this.canvases.exterior, this.canvases.interior];
+    const canvases = [glowCanvases.exterior, glowCanvases.interior];
     if(processing) for(const canvas of canvases) animateHeld(canvas, CROSS_FADE_KEYFRAMES, STATIC_FADE);
     else if(this.shape === 'card') for(const canvas of canvases) animateHeld(canvas, CROSS_FADE_KEYFRAMES, CARD_IN);
     if(level > 1) return;
     this.model.settle();
-    this.canvases.render();
-    for(const canvas of [this.canvases.exterior, this.canvases.interior]) animateHeld(canvas, CROSS_FADE_KEYFRAMES, STATIC_FADE);
+    glowCanvases.render();
+    for(const canvas of canvases) animateHeld(canvas, CROSS_FADE_KEYFRAMES, STATIC_FADE);
   }
 
   public setListening(listening: boolean) {
@@ -698,12 +699,14 @@ export default class DictationGlow {
     }
 
     this.stopping = new Promise<void>((resolve) => this.resolveStop = resolve);
+    const {canvases} = this;
     if(this.plain) {
-      const fades = [this.plain, this.glass].filter(Boolean).map((element) => fadeOutAndRemove(element, fade ?? STATIC_FADE));
+      const elements = this.glass ? [this.plain, this.glass] : [this.plain];
+      const fades = elements.map((element) => fadeOutAndRemove(element, fade ?? STATIC_FADE));
       void Promise.all(fades).then(() => this.dispose());
-    } else if(fade !== undefined || this.level < 2 || this.shape === 'card') {
+    } else if(canvases && (fade !== undefined || this.level < 2 || this.shape === 'card')) {
       const duration = fade ?? (this.level < 2 ? STATIC_FADE : CARD_OUT);
-      const fades = [this.canvases.exterior, this.canvases.interior].map((canvas) => {
+      const fades = [canvases.exterior, canvases.interior].map((canvas) => {
         return fadeOutFromCurrent(canvas, duration).finished;
       });
       void Promise.all(fades).catch(() => {}).then(() => this.dispose());

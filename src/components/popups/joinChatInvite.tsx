@@ -56,7 +56,7 @@ export async function wrapChatInviteTitle(
       },
       date: 0,
       id: 0,
-      photo: undefined,
+      photo: {_: 'chatPhotoEmpty'},
       title: ''
     },
     wrapOptions: {

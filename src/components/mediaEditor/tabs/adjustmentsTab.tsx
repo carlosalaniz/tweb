@@ -16,7 +16,7 @@ import {createEffect, createMemo, createSignal, on, onCleanup, Show} from 'solid
 const ADJUST_TIMEOUT = 800;
 
 export default function AdjustmentsTab() {
-  const {editorState, mediaState, actions, mediaType, canImageResultInGIF, isVideoAvatarMode} = useMediaEditorContext();
+  const {editorState, mediaState, actions, mediaType, canImageResultInGIF, isVideoAvatarMode} = useMediaEditorContext()!;
 
   const isMobile = useIsMobile();
   const cropOffset = useCropOffset();
@@ -29,7 +29,7 @@ export default function AdjustmentsTab() {
     }, ADJUST_TIMEOUT);
   }
 
-  const resultingSize = createMemo(() => editorState.mediaSize ?
+  const resultingSize = createMemo(() => editorState.mediaSize && editorState.mediaRatio !== undefined ?
     getResultSize({
       imageWidth: editorState.mediaSize[0],
       scale: mediaState.scale,
@@ -93,8 +93,9 @@ export default function AdjustmentsTab() {
 
         createEffect(
           on(showGhost, () => {
-            if(!container() || !isMobile() || !showGhost()) return;
-            const bcr = container().getBoundingClientRect();
+            const containerEl = container();
+            if(!containerEl || !isMobile() || !showGhost()) return;
+            const bcr = containerEl.getBoundingClientRect();
             const div = (
               <div
                 class="night media-editor__inherit-color"

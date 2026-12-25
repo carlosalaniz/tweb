@@ -12,10 +12,10 @@ export default async function wrapTopicNameButton(
   const loadPromise: Promise<any> = Promise.resolve();
   let element: HTMLElement;
 
-  if(options.noAvatarAndLink) {
+  if(options.noAvatarAndLink || peerId === undefined) {
     element = document.createElement('span');
   } else {
-    element = wrapTopicThreadAnchor({peerId, threadId, lastMsgId});
+    element = wrapTopicThreadAnchor({peerId, threadId: threadId ?? 0, lastMsgId: lastMsgId ?? 0});
   }
 
   element.classList.add('topic-name', 'topic-name-button');

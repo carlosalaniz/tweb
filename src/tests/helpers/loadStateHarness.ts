@@ -18,7 +18,7 @@ export const ALL_RESET = [...ACCOUNT_STORAGE_NAMES].sort();
 
 export const states: Record<string, Record<string, any>> = {};
 export const common: Record<string, any> = {};
-export const harness = {readable: true, unreadable: [] as number[], passcode: false, tabPasscode: undefined as boolean, commonReadable: true};
+export const harness = {readable: true, unreadable: [] as number[], passcode: false, tabPasscode: undefined as boolean | undefined, commonReadable: true};
 export const tabTakesPasscode = () => harness.tabPasscode ?? harness.passcode;
 const isReadable = (accountNumber: number | 'old') => harness.readable && !harness.unreadable.includes(accountNumber as number);
 

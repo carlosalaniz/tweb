@@ -46,7 +46,7 @@ function GroupCallPlateBody(props: {
   // A failed request leaves the plate as it was (or without one): a resource in the error state throws at every
   // read of it, through the memos below, and those never come back to life when the next update refetches it.
   // What stays is the same call's: another call's faces do not stand in for this one's.
-  const [preview, {refetch}] = createResource<GroupCallPreview, ReturnType<typeof callId>>(
+  const [preview, {refetch}] = createResource<GroupCallPreview | undefined, NonNullable<ReturnType<typeof callId>>>(
     callId,
     (id, {value}) => rootScope.managers.appGroupCallsManager.getGroupCallPreview(id, PREVIEW_AVATARS_COUNT).catch(
       () => String(value?.call.id) === String(id) ? value : undefined

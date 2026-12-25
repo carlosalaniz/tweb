@@ -1,6 +1,8 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {Message, MessageEntity, MessageMedia, PageBlock, PageTableCell, RichText} from '@layer';
 import {countFirstScreen, estimateBubbleHeight, getBubbleHeightAtLeast, joinHistories, keepFrom, keepRange} from '@components/chat/firstScreenHistory';
 import {makeWidgetMedia} from '@/tests/helpers/widgetFixtures';
+import {blockquoteBlocks} from '@/tests/helpers/richText';
 
 let nextId = 1;
 const message = (options: {text?: string, entities?: MessageEntity[], media?: MessageMedia, groupedId?: string} = {}): Message.message => ({
@@ -55,7 +57,7 @@ const video = (w: number, h: number, sticker?: boolean): MessageMedia.messageMed
   }
 });
 
-const getWidgetHeight = (message: Message.message, media: MessageMedia.messageMediaWidget) => media.height || (message.mid % 2 ? 300 : 50);
+const getWidgetHeight = (message: Message.message, media: MessageMedia.messageMediaWidget) => media.height || (message.mid! % 2 ? 300 : 50);
 
 describe('getBubbleHeightAtLeast', () => {
   it('counts a line for each paragraph, or for each 200 characters', () => {
@@ -154,6 +156,10 @@ describe('getBubbleHeightAtLeast', () => {
       text: text(Array.from({length: 10}, (_, index) => 'line ' + index).join('\n')),
       caption: {_: 'textEmpty'}
     }))).toBe(16);
+    expect(getBubbleHeightAtLeast(rich(
+      paragraph('one'),
+      blockquoteBlocks(Array.from({length: 10}, (_, index) => paragraph('folded ' + index)), {collapsed: true})
+    ))).toBe(16);
     const source = Array.from({length: 30}, (_, index) => 'x_' + index).join('\n');
     expect(getBubbleHeightAtLeast(rich({
       _: 'pageBlockParagraph',

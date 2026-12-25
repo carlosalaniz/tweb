@@ -34,7 +34,7 @@ function crc16(bytes: Uint8Array) {
   return crc;
 }
 
-export function parseTonAddress(address: string): TonAddressParts {
+export function parseTonAddress(address?: string): TonAddressParts | undefined {
   address = address?.trim();
   if(!address) {
     return;
@@ -91,7 +91,7 @@ export function formatTonAddress(parts: Omit<TonAddressParts, 'bounceable' | 'te
   return fixBase64String(bytesToBase64(bytes), true);
 }
 
-export function toFriendlyTonAddress(address: string, bounceable = false) {
+export function toFriendlyTonAddress(address?: string, bounceable = false) {
   const parts = parseTonAddress(address);
   return parts && formatTonAddress({...parts, bounceable});
 }

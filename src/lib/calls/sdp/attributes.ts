@@ -18,7 +18,7 @@ export default class SDPAttributes {
   private static fillAttributes(attributes: SDPAttributes) {
     const attributesMap: Map<string, Array<string>> = new Map();
     attributes.#lines.forEach((line) => {
-      if(line.key === 'a') {
+      if(line.key === 'a' && line.parsed) {
         const {key, value} = line.parsed;
 
         let linesArray = attributesMap.get(key);

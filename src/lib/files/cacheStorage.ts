@@ -84,12 +84,12 @@ function getEntryRequestPath(entryName: string) {
 
 export default class CacheStorageController implements FileStorage {
   private static STORAGES: CacheStorageController[] = [];
-  private openDbPromise: Promise<Cache>;
-  private config: CacheStorageDbConfigEntry;
+  private openDbPromise: Promise<Cache> | undefined;
+  private config: CacheStorageDbConfigEntry | undefined;
 
   private useStorage = true;
 
-  private static disabledPromise: CancellablePromise<void>;
+  private static disabledPromise: CancellablePromise<void> | undefined;
 
   private static disabledPromisesByKey: Map<string, CancellablePromise<void>> = new Map();
 
@@ -130,6 +130,7 @@ export default class CacheStorageController implements FileStorage {
 
   private static async encrypt(blob: Blob) {
     const key = await EncryptionKeyStore.get();
+    if(!key) throw new Error('No encryption key');
     const dataAsBuffer = await readBlobAsUint8Array(blob);
 
     const type = blob.type;
@@ -148,6 +149,7 @@ export default class CacheStorageController implements FileStorage {
 
   private static async decrypt(blob: Blob) {
     const key = await EncryptionKeyStore.get();
+    if(!key) throw new Error('No encryption key');
     const dataAsBuffer = await readBlobAsUint8Array(blob);
 
     const type = blob.type;
@@ -165,7 +167,10 @@ export default class CacheStorageController implements FileStorage {
   }
 
   private getDisabledPromises() {
-    return [CacheStorageController.disabledPromise, CacheStorageController.disabledPromisesByKey.get(this.dbName)].filter(Boolean);
+    return [
+      CacheStorageController.disabledPromise,
+      CacheStorageController.disabledPromisesByKey.get(this.dbName)
+    ].filter((promise): promise is CancellablePromise<void> => !!promise);
   }
 
   private async waitToEnable() {
@@ -207,6 +212,7 @@ export default class CacheStorageController implements FileStorage {
 
         await Promise.all(slice.map(async(key) => {
           const response = await cache.match(key);
+          if(!response) return;
 
           const callbackResult = callback({request: key, response, cache});
           if(callbackResult instanceof Promise) await callbackResult;

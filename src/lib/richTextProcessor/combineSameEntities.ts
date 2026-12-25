@@ -1,7 +1,18 @@
 import deepEqual from '@helpers/object/deepEqual';
 import {MessageEntity} from '@layer';
 
-const CAN_COMBINE_ENTITIES: Set<MessageEntity['_']> = new Set([
+type CombinableEntity =
+  MessageEntity.messageEntityBold |
+  MessageEntity.messageEntityItalic |
+  MessageEntity.messageEntityCode |
+  MessageEntity.messageEntityPre |
+  MessageEntity.messageEntityUnderline |
+  MessageEntity.messageEntityStrike |
+  MessageEntity.messageEntitySpoiler |
+  MessageEntity.messageEntityFormattedDate |
+  MessageEntity.messageEntityTextUrl;
+
+const CAN_COMBINE_ENTITIES = new Set<MessageEntity['_']>([
   'messageEntityBold',
   'messageEntityItalic',
   'messageEntityCode',
@@ -11,7 +22,12 @@ const CAN_COMBINE_ENTITIES: Set<MessageEntity['_']> = new Set([
   'messageEntitySpoiler',
   'messageEntityFormattedDate',
   'messageEntityTextUrl'
-]);
+] satisfies CombinableEntity['_'][]);
+
+function isCombinableEntity(entity: MessageEntity): entity is CombinableEntity {
+  return CAN_COMBINE_ENTITIES.has(entity._);
+}
+
 const combineMap: {[entityType in MessageEntity['_']]?: (entity1: any, entity2: any) => boolean} = {
   messageEntityFormattedDate: (entity1: MessageEntity.messageEntityFormattedDate, entity2: MessageEntity.messageEntityFormattedDate) => {
     return entity1.date === entity2.date && deepEqual(entity1.pFlags, entity2.pFlags);
@@ -26,12 +42,15 @@ const combineMap: {[entityType in MessageEntity['_']]?: (entity1: any, entity2: 
 export default function combineSameEntities(entities: MessageEntity[]) {
   for(let i = 0; i < entities.length; ++i) {
     const entity = entities[i];
+    if(!isCombinableEntity(entity)) {
+      continue;
+    }
 
     let nextEntityIdx = -1;
     do {
       nextEntityIdx = entities.findIndex((e, _i) => {
         const verifyFunc = combineMap[entity._];
-        return CAN_COMBINE_ENTITIES.has(e._) &&
+        return isCombinableEntity(e) &&
           _i !== i &&
           e._ === entity._ &&
           (e.offset - entity.length) === entity.offset &&
@@ -40,7 +59,7 @@ export default function combineSameEntities(entities: MessageEntity[]) {
 
       if(nextEntityIdx !== -1) {
         const nextEntity = entities[nextEntityIdx];
-        entity.length += nextEntity.length;
+        entity.length += nextEntity.length!;
         entities.splice(nextEntityIdx, 1);
       }
     } while(nextEntityIdx !== -1);

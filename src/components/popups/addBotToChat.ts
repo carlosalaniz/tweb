@@ -115,7 +115,7 @@ export default async function showAddBotToChat(options: {
       const rights = getRights(chat);
       const canAddAsAdmin = hasBotAdminRights(rights) && hasRights(chat, 'add_admins');
 
-      if(canAddAsAdmin) {
+      if(rights && canAddAsAdmin) {
         await openBotAdminEditor({
           managers,
           chat,

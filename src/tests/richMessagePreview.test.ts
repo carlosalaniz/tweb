@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Message, PageBlock, PageCaption, RichMessage, RichText} from '@layer';
 import I18n from '@lib/langPack';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
@@ -174,7 +175,7 @@ describe('getRichMessagePreview', () => {
 
     container.remove();
 
-    const preview = getRichMessagePreview(message.rich_message);
+    const preview = getRichMessagePreview(message.rich_message!);
     expect(preview.entities.map((entity) => entity._)).toEqual(['messageEntityBold', 'messageEntityBold']);
   });
 
@@ -240,9 +241,10 @@ describe('messageEntityIcon', () => {
       ]
     }));
 
-    const icon = container.querySelector('.inline-icon');
+    const icon = container.querySelector('.inline-icon')!;
+    expect(icon).not.toBeNull();
     expect(icon.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelector('.sr-only').textContent).toBe('✅');
+    expect(container.querySelector('.sr-only')?.textContent).toBe('✅');
     expect(container.textContent).toBe(icon.textContent + '✅ done');
   });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 
 describe('safeWindowOpen', () => {

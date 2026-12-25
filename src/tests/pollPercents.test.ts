@@ -1,7 +1,7 @@
 import {PollResults} from '@layer';
 import {getRoundedPercentsFromResults} from '@components/chat/bubbleParts/pollMessageContent/roundPercents';
 
-function results(total: number, voters: number[]): PollResults {
+function results(total: number | undefined, voters: number[]): PollResults {
   return {
     _: 'pollResults',
     total_voters: total,

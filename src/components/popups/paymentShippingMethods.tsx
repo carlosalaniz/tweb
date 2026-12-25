@@ -8,12 +8,13 @@ import Section from '@components/section';
 export default function showPaymentShippingMethodsPopup(options: {
   paymentForm: PaymentsPaymentForm,
   requestedInfo: PaymentsValidatedRequestedInfo,
-  shippingOption: ShippingOption,
+  shippingOption?: ShippingOption,
   onFinish?: (shippingOption: ShippingOption) => void
 }) {
   const {paymentForm, requestedInfo, shippingOption} = options;
-  const selectedShippingId = shippingOption?.id || requestedInfo.shipping_options[0].id;
-  const values = requestedInfo.shipping_options.map((option) => ({
+  const shippingOptions = requestedInfo.shipping_options || [];
+  const selectedShippingId = shippingOption?.id || shippingOptions[0]?.id;
+  const values = shippingOptions.map((option) => ({
     checked: option.id === selectedShippingId,
     text: option.title,
     value: option.id,
@@ -51,7 +52,8 @@ export default function showPaymentShippingMethodsPopup(options: {
           confirm
           langKey="PaymentInfo.Done"
           callback={() => {
-            options.onFinish?.(requestedInfo.shipping_options.find((option) => option.id === lastShippingId));
+            const option = shippingOptions.find((option) => option.id === lastShippingId);
+            if(option) options.onFinish?.(option);
           }}
         />
       </PopupElement.Footer>

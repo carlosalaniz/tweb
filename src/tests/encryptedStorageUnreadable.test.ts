@@ -1,5 +1,6 @@
 import {afterEach, beforeAll, expect, test, vi} from 'vitest';
 
+import makeError from '@helpers/makeError';
 import {getDatabaseState} from '@config/databases/state';
 import EncryptedStorageLayer from '@lib/encryptedStorageLayer';
 import IDBStorage from '@lib/files/idb';
@@ -45,6 +46,19 @@ test('a store that could not be read is not written over with only what came sin
 
   await expectStored(disk, {kept: 1, added: 3});
   expect(await layer.get(['kept', 'added', 'gone'])).toEqual([1, 3, undefined]);
+});
+
+test('a store whose decryption the crypto worker went with is not taken for an empty one', async() => {
+  const db = getDatabaseState(4);
+  const disk = new IDBStorage(db, 'users__encrypted');
+  await disk.save('data', encryptForTest({kept: 1}, KEY));
+
+  const layer = EncryptedStorageLayer.getInstance(db, 'users__encrypted');
+  vi.spyOn(EncryptedStorageLayer, 'decrypt').mockRejectedValueOnce(makeError('PORT_DISCONNECTED'));
+  await layer.ensureLoaded();
+  await layer.save('added', 2);
+
+  await expectStored(disk, {kept: 1, added: 2});
 });
 
 test('a store with nothing in it is written as before', async() => {

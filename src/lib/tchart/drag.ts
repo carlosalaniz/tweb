@@ -1,8 +1,7 @@
 import {isTouchDevice} from '@lib/tchart/utils';
-import {TChartUnitOptions} from '@lib/tchart/types';
 
 export default class TDrag {
-  private opts: TChartUnitOptions & {
+  private opts: {
     $el: HTMLElement,
     useElForMove?: boolean,
     onDragStart?: (params: {
@@ -74,7 +73,7 @@ export default class TDrag {
     delete this.prevDx;
     delete this.prevDy;
 
-    const cancelDrag = this.opts.onDragStart({
+    const cancelDrag = this.opts.onDragStart?.({
       pageX: this.x,
       pageY: this.y,
       isTouch: this.isTouch

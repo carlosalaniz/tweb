@@ -3,11 +3,10 @@ import {loadSeed} from './dualHarness';
 
 const ENABLED = process.env.TG_API_E2E === '1';
 const seedAPath = process.env.TG_API_SEED || './tmp/seed.json';
-const describeOrSkip = ENABLED ? describe : describe.skip;
+const username = process.env.TG_API_BOTFORUM || '';
+const describeOrSkip = ENABLED && username ? describe : describe.skip;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-const username = '';
 
 describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () => {
   test('readHistory on a botforum topic decrements server-side unread', async() => {

@@ -1,5 +1,6 @@
 import {Accessor, createSignal, onCleanup} from 'solid-js';
 import InputFieldAnimated from '@components/inputFieldAnimated';
+import type {RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
 import type {InputFieldOptions} from '@components/inputField';
 import ButtonIcon from '@components/buttonIcon';
 import createChatInputEditor from '@components/chat/inputEditor';
@@ -26,9 +27,10 @@ import {getMiddleware} from '@helpers/middleware';
 import mediaSizes from '@helpers/mediaSizes';
 import windowSize from '@helpers/windowSize';
 import {replaceButtonIcon} from '@components/button';
-import I18n from '@lib/langPack';
+import I18n, {LangPackKey} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import {QUOTE_COLLAPSE_TOGGLE_CLASS} from '@components/chat/inputEditor/extensions/quotes';
+import onRichMessageInputTextPaste from '@components/richMessageInput/richPaste';
 import './style.scss';
 
 type Selection = ReturnType<ChatInputEditor['captureSelection']>;
@@ -38,6 +40,13 @@ export type RichMessageInputOptions = Pick<EditorToolbarOptions, 'canInsertMap' 
   expandable?: boolean,
   canWriteRich?: () => Promise<boolean>,
   canSendRich?: () => Promise<boolean>,
+  isEditing?: () => boolean,
+  /**
+   * Markdown pasted as text is formatted, or offered, with a chat toast to take it back: the chat's own field only, and
+   * only while what it holds may be a rich message.
+   */
+  pasteMarkdown?: () => boolean,
+  richMessageLimits?: () => RichMessageLimits,
   layoutElement?: HTMLElement,
   tabIndex?: number,
   captureContext?: () => () => boolean,
@@ -76,6 +85,8 @@ export class RichMessageInputController {
   public expanded: boolean;
   private readonly layout: HTMLElement;
   private readonly expandButton: HTMLButtonElement;
+  private readonly expandButtonAriaLabel: I18n.IntlElement;
+  private readonly expandButtonTitle: I18n.IntlElement;
   public readonly richReady: Promise<void>;
   private richAvailable = true;
   private richSendable = true;
@@ -88,14 +99,14 @@ export class RichMessageInputController {
   private readonly listenerSetter = new ListenerSetter();
   private readonly middlewareHelper = getMiddleware();
   private readonly reloadScheduler: ReturnType<typeof createChatInputEditorReloadScheduler>;
-  private resizeTimeout: number;
-  private resizeWindow: Window;
-  private resizeTransitionEnd: (event: TransitionEvent) => void;
+  private resizeTimeout?: number;
+  private resizeWindow?: Window;
+  private resizeTransitionEnd?: (event: TransitionEvent) => void;
   private destroyed = false;
   private refreshAiVisibility: VoidFunction;
   private accessoryNodes: Node[] = [];
   private readonly picker = document.createElement('input');
-  private pendingFileSelection: {selection: Selection, action?: RichMediaItemInsertAction, isCurrent: () => boolean};
+  private pendingFileSelection?: {selection: Selection, action?: RichMediaItemInsertAction, isCurrent: () => boolean};
 
   constructor(private options: RichMessageInputOptions = {}) {
     this.row.className = 'new-message-wrapper rows-wrapper-row';
@@ -133,6 +144,8 @@ export class RichMessageInputController {
     });
     if(options.expandable !== false) {
       this.expandButton = ButtonIcon('fullscreen toggle-message-input-size', {noRipple: true});
+      this.expandButtonAriaLabel = new I18n.IntlElement({element: this.expandButton, property: 'aria-label'});
+      this.expandButtonTitle = new I18n.IntlElement({element: this.expandButton, property: 'title'});
       let restoreFocus = false;
       this.listenerSetter.add(this.expandButton)('mousedown', () => {
         restoreFocus = this.input.ownerDocument.activeElement === this.input;
@@ -154,13 +167,14 @@ export class RichMessageInputController {
       onAi: options.ai ? () => this.row.querySelector<HTMLButtonElement>('.chat-input-ai-editor-button')?.click() : undefined
     });
     this.mountAccessories([], []);
-    if(options.media) this.media = new RichMediaUploads({
+    const mediaServices = options.media;
+    if(mediaServices) this.media = new RichMediaUploads({
       getEditor: () => this.editor,
       isExpanded: () => this.expanded,
       services: {
-        ...options.media,
+        ...mediaServices,
         capture: () => {
-          const session = options.media.capture();
+          const session = mediaServices.capture();
           const isCurrent = this.captureContext();
           return {...session, isCurrent: () => isCurrent() && session.isCurrent()};
         }
@@ -204,6 +218,11 @@ export class RichMessageInputController {
     mountedInputs.add(this);
   }
 
+  // tdesktop's message field offers nowhere rich messages are off, and not while a message is edited
+  private offersMarkdown() {
+    return !this.plainOnly && !this.options.isEditing?.();
+  }
+
   private captureContext() {
     const isCurrent = this.options.captureContext?.() || (() => true);
     return () => !this.destroyed && isCurrent();
@@ -217,6 +236,18 @@ export class RichMessageInputController {
       onCodeBlockLanguagePicker: (element: HTMLElement) => this.toolbar?.openCodeLanguage(element),
       onLinkEditor: (selection: Selection) => void this.toolbar?.insertLink(selection),
       onStateChange: () => this.toolbar?.update(),
+      // where it formats the paste, or offers to: no reading of it elsewhere
+      takesTextPaste: () => !!this.options.pasteMarkdown?.() && (!this.plainEditor || this.offersMarkdown()),
+      richMessageLimits: this.options.richMessageLimits,
+      onTextPaste: this.options.pasteMarkdown ? (paste) => {
+        onRichMessageInputTextPaste(paste, {
+          editor: this.editor,
+          input: this.input,
+          isCurrent: this.captureContext(),
+          currentEditor: () => this.editor,
+          canOffer: this.plainEditor && this.offersMarkdown()
+        });
+      } : undefined,
       onKeyDown: (event: KeyboardEvent) => {
         // Enter belongs to a popup over the field — neither a send nor a line
         // here, but the popup's confirm (`leaveSendShortcut`)
@@ -329,9 +360,11 @@ export class RichMessageInputController {
           const range = this.input.ownerDocument.createRange();
           range.setStart(this.input.firstChild || this.input, 0);
           range.collapse(true);
-          const selection = this.input.ownerDocument.defaultView.getSelection();
-          selection.removeAllRanges();
-          selection.addRange(range);
+          const selection = this.input.ownerDocument.defaultView?.getSelection();
+          if(selection) {
+            selection.removeAllRanges();
+            selection.addRange(range);
+          }
         }
       }
     });
@@ -342,7 +375,7 @@ export class RichMessageInputController {
       if(!quote) return;
       if(this.editor.toggleBlockquoteCollapsed(toggle)) toastNew({langPackKey: quote.dataset.collapsed ? 'Input.Quote.Collapsed' : 'Input.Quote.Expanded'});
     }, {listenerSetter: this.listenerSetter});
-    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) this.listenerSetter.add(this.input)(CHAT_INPUT_EDITOR_TEST_MEDIA_REQUEST_EVENT, (event: Event) => {
+    if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW || import.meta.env.VITE_E2E) this.listenerSetter.add(this.input)(CHAT_INPUT_EDITOR_TEST_MEDIA_REQUEST_EVENT, (event: Event) => {
       (event as CustomEvent<ChatInputEditorTestMediaRequest>).detail.uploadMedia = () => this.uploadTestMedia();
     });
   }
@@ -351,6 +384,7 @@ export class RichMessageInputController {
     const editor = this.editor;
     const isCurrent = this.captureContext();
     const appWindow = this.input.ownerDocument.defaultView;
+    if(!appWindow) return false;
     try {
       const response = await appWindow.fetch(CHAT_INPUT_EDITOR_TEST_MEDIA_URL);
       if(!response.ok) return false;
@@ -565,12 +599,9 @@ export class RichMessageInputController {
     this.toolbar.history?.setAttribute('aria-hidden', expanded ? 'false' : 'true');
     this.toolbar.bottom?.setAttribute('aria-hidden', expanded ? 'false' : 'true');
 
-    const label = I18n.format(
-      expanded ? 'Chat.Input.CollapseEditor' : 'Chat.Input.ExpandEditor',
-      true
-    );
-    this.expandButton.setAttribute('aria-label', label);
-    this.expandButton.title = label;
+    const labelKey: LangPackKey = expanded ? 'Chat.Input.CollapseEditor' : 'Chat.Input.ExpandEditor';
+    this.expandButtonAriaLabel.compareAndUpdate({key: labelKey});
+    this.expandButtonTitle.compareAndUpdate({key: labelKey});
     replaceButtonIcon(this.expandButton, expanded ? 'smallscreen' : 'fullscreen');
     MarkupTooltip.getInstance().hide();
 
@@ -582,7 +613,7 @@ export class RichMessageInputController {
     }
     this.options.onExpandedChange?.(expanded);
 
-    if(shouldAnimate) {
+    if(shouldAnimate && appWindow) {
       this.resizeWindow = appWindow;
       this.resizeTimeout = appWindow.setTimeout(() => {
         this.finishResize();

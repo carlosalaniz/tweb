@@ -12,7 +12,7 @@ export class IdleController extends EventListenerBase<{
   private _isIdle: boolean;
 
   private focusPromise: Promise<void>;
-  private focusResolve: () => void;
+  private focusResolve?: () => void;
 
   private holds = 0;
   private heldPromise: Promise<void>;

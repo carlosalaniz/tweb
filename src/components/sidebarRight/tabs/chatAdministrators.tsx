@@ -27,12 +27,9 @@ from './communityAdministratorsSource';
 const ChatAdministrators: Component = () => {
   const [tab] = useSuperTab<typeof AppChatAdministratorsTab>();
   const promiseCollector = usePromiseCollector();
-  const communityId = 'communityId' in tab.payload ?
-    tab.payload.communityId :
-    undefined;
-  const chatId = 'chatId' in tab.payload ? tab.payload.chatId : undefined;
-  if(communityId !== undefined) {
-    useCommunityTabGuard(tab, communityId);
+  const payload = tab.payload;
+  if('communityId' in payload) {
+    useCommunityTabGuard(tab, payload.communityId);
   }
 
   const middlewareHelper = createMiddleware();
@@ -53,13 +50,16 @@ const ChatAdministrators: Component = () => {
   });
 
   promiseCollector.collect((async() => {
-    const source: AdministratorsSource = communityId === undefined ?
+    const source: AdministratorsSource = 'communityId' in payload ?
+      await createCommunityAdministratorsSource({
+        tab,
+        communityId: payload.communityId
+      }) :
       await createChatAdministratorsSource({
         tab,
-        chatId,
+        chatId: payload.chatId,
         middleware
-      }) :
-      await createCommunityAdministratorsSource({tab, communityId});
+      });
     if(!middleware()) {
       return;
     }

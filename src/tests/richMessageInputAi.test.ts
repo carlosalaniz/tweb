@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@/tests/mocks/chatInputEditorNodes';
 import {createRoot} from 'solid-js';
@@ -10,10 +11,10 @@ import type {CreateWithAiPopupProps} from '@components/popups/aiEditorPopup/crea
 import type {MessageEntity, RichMessage} from '@layer';
 
 const mocks = vi.hoisted(() => ({
-  click: undefined as (() => Promise<void>),
+  click: undefined as (() => Promise<void>) | undefined,
   open: vi.fn(),
   create: vi.fn(),
-  button: undefined as HTMLButtonElement,
+  button: undefined as HTMLButtonElement | undefined,
   resizes: [] as [Element, (entry: ResizeObserverEntry) => void][]
 }));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -45,7 +46,7 @@ afterEach(() => {disposers.splice(0).forEach(dispose => dispose()); document.bod
 const ai = {capture: () => ({peerId: 42 as PeerId, isCurrent: () => true, clear: vi.fn()})};
 
 function mount(options: Pick<Parameters<typeof RichMessageInput>[0], 'canWriteRich'> = {}) {
-  let field: RichMessageInputController;
+  let field!: RichMessageInputController;
   let hidden = false;
   createRoot(dispose => {
     disposers.push(dispose);
@@ -75,7 +76,7 @@ for(const mode of ['whole', 'selection', 'create'] as const) test.each(['plain',
     const before = editor.getDocument();
     if(mode === 'selection') editor.restoreSelection({from: 1, to: 9}, false);
     if(mode === 'create') field.setExpanded(true);
-    await mocks.click();
+    await mocks.click!();
     const popup = (mode === 'create' ? mocks.create : mocks.open).mock.calls[0][0] as AiEditorPopupProps & CreateWithAiPopupProps;
     if(format === 'rich') expect(popup.onApplyRichMessage(result)).toBe(true);
     else expect(popup.onApply({text: 'Rewritten', entities: []})).toBe(true);
@@ -101,9 +102,9 @@ test('AI rewrite targets its own field and retains explicit document policy', as
   second.editor.setNoAutolink(true);
   const policy = second.editor.snapshot().richMessageOptions;
   second.editor.focusAtEnd();
-  await mocks.click();
+  await mocks.click!();
   const popup = mocks.open.mock.calls[0][0] as AiEditorPopupProps;
-  expect(popup.onApplyRichMessage({...result, blocks: [{_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'Changed'}}]})).toBe(true);
+  expect(popup.onApplyRichMessage?.({...result, blocks: [{_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'Changed'}}]})).toBe(true);
   expect(second.editor.getRichValue().value).toBe('Changed');
   expect(second.editor.getRichMessage().input.pFlags.noautolink).toBe(true);
   expect(second.editor.snapshot().richMessageOptions).toEqual(policy);
@@ -120,7 +121,7 @@ function grow(field: RichMessageInputController, height: number) {
 
 test('AI visibility changes cannot remove the field expansion control', () => {
   const {field, hideAi} = mount();
-  const expand = document.querySelector('.toggle-message-input-size');
+  const expand = document.querySelector('.toggle-message-input-size')!;
   grow(field, 100);
   expect(expand.classList.contains('is-shown')).toBe(true);
   hideAi();
@@ -131,8 +132,8 @@ test('AI visibility changes cannot remove the field expansion control', () => {
 
 test('the expand and AI buttons come together once the field has grown round them, and go as soon as it shrinks', () => {
   const {field} = mount();
-  const expand = document.querySelector('.toggle-message-input-size');
-  const aiButton = mocks.button;
+  const expand = document.querySelector('.toggle-message-input-size')!;
+  const aiButton = mocks.button!;
   const shown = () => [expand.classList.contains('is-shown'), aiButton.classList.contains('is-shown')];
   field.field.onChangeHeight(100);
   expect(shown()).toEqual([false, false]);
@@ -171,7 +172,7 @@ describe('AI on plain content', () => {
   }
 
   const open = async() => {
-    await mocks.click();
+    await mocks.click!();
     return mocks.open.mock.calls[0][0] as AiEditorPopupProps;
   };
 

@@ -64,7 +64,7 @@ export default class TelegramWebView extends EventListenerBase<{
   public onMessage(origin: string, data: string | {type?: string}) {
     if(this.html && typeof(data) === 'object' && data?.type === EMBED_READY) {
       // the embed document's origin is opaque (no allow-same-origin): only '*' reaches it
-      this.iframe.contentWindow.postMessage({type: EMBED_HTML, html: this.html}, '*');
+      this.iframe.contentWindow?.postMessage({type: EMBED_HTML, html: this.html}, '*');
       return;
     }
 
@@ -78,7 +78,9 @@ export default class TelegramWebView extends EventListenerBase<{
   public onMount() {
     // ! the WindowProxy stays the same object across the navigation to the embed document, so
     // ! registering before it keeps the bridge working and avoids missing an early event from the frame
-    weakMap.set(this.iframe.contentWindow, this);
+    if(this.iframe.contentWindow) {
+      weakMap.set(this.iframe.contentWindow, this);
+    }
     if(this.html) {
       // ! never write into contentWindow.document — a no-src iframe inherits this origin,
       // ! which would run the embedded third-party scripts as web.telegram.org
@@ -88,7 +90,9 @@ export default class TelegramWebView extends EventListenerBase<{
 
   public destroy() {
     this.cleanup();
-    weakMap.delete(this.iframe.contentWindow);
+    if(this.iframe.contentWindow) {
+      weakMap.delete(this.iframe.contentWindow);
+    }
     this.iframe.removeEventListener('load', this.onLoad);
   }
 

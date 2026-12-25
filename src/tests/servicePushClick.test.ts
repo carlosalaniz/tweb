@@ -1,10 +1,14 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test, vi} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 
 const mocks = vi.hoisted(() => ({
   invokeVoid: vi.fn(),
+  invokeTimeout: 0,
   getClientAccount: vi.fn(),
   save: vi.fn(),
+  passcode: false,
+  unlocked: false,
   isFirefox: false
 }));
 
@@ -17,11 +21,17 @@ vi.mock('@environment/userAgent', async(importOriginal) => ({
 
 vi.mock('@lib/serviceWorker/index.service', async() => ({
   log: (await import('@/tests/helpers/silentLogger')).default(),
-  serviceMessagePort: {invokeVoid: mocks.invokeVoid}
+  serviceMessagePort: {
+    invokeVoid: mocks.invokeVoid,
+    invoke: async(type: string, payload: any, _withAck: boolean, port: any, _transfer: any, timeout: number) => {
+      mocks.invokeTimeout = timeout;
+      return mocks.invokeVoid(type, payload, port);
+    }
+  }
 }));
 vi.mock('@lib/serviceWorker/clientAccounts', () => ({default: mocks.getClientAccount}));
-vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false}}));
-vi.mock('@lib/passcode/keyStore', () => ({default: {get: async(): Promise<undefined> => undefined}}));
+vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => mocks.passcode}}));
+vi.mock('@lib/passcode/keyStore', () => ({default: {getUndeferred: () => mocks.unlocked ? {} : null}}));
 vi.mock('@lib/files/idb', () => ({
   default: class {
     get() {
@@ -34,13 +44,13 @@ vi.mock('@lib/files/idb', () => ({
   }
 }));
 
-import {onPing} from '@lib/serviceWorker/push';
+import {closeAllNotifications, onPing, onShownNotification} from '@lib/serviceWorker/push';
 
 const APP_URL = 'https://web.telegram.org/k/';
 const tab = (pdf?: boolean) => ({focus: vi.fn(), url: APP_URL + (pdf ? '?pdf=1#token' : '')});
 
 const click = (data: any) => {
-  let handled: Promise<any>;
+  let handled!: Promise<any>;
   window.dispatchEvent(Object.assign(new Event('notificationclick'), {
     notification: {close: () => {}, data},
     action: '',
@@ -49,12 +59,117 @@ const click = (data: any) => {
   return handled;
 };
 
+async function onlyTab() {
+  mocks.getClientAccount.mockImplementation(async() => 2);
+  const client = tab();
+  (window as any).clients = {matchAll: async() => [client], openWindow: vi.fn()};
+  await ping();
+  mocks.invokeVoid.mockClear();
+  return client;
+}
+
 const ping = (source?: any) => onPing({
   localNotifications: true,
   accounts: {1: 100, 2: 200}
 } as any, source);
 
 describe('a notification click', () => {
+  test('a locked tab gets focus but only takes the click once it has unlocked', async() => {
+    const client = tab();
+    (window as any).clients = {matchAll: async() => [client]};
+    mocks.getClientAccount.mockResolvedValue(1);
+    mocks.invokeVoid.mockClear();
+    mocks.passcode = true;
+    try {
+      await click({accountNumber: 1, custom: {msg_id: '9'}});
+      expect(client.focus).toHaveBeenCalledOnce();
+      await ping(client);
+      expect(mocks.invokeVoid).not.toHaveBeenCalled();
+      mocks.unlocked = true;
+      await ping(client);
+      await ping(client);
+      expect(mocks.invokeVoid).toHaveBeenCalledOnce();
+      expect(mocks.invokeVoid).toHaveBeenCalledWith('pushClick', expect.objectContaining({custom: {msg_id: '9'}}), client);
+    } finally {
+      mocks.passcode = mocks.unlocked = false;
+      mocks.invokeVoid.mockClear();
+    }
+  });
+
+  test('clearing an account closes its notifications and those of no account, and leaves another account\'s', async() => {
+    const shown = ['1_peer5', '2_peer5', 'unknown_peer'].map((tag) => ({tag, close: vi.fn()}));
+    (window as any).registration = {getNotifications: async() => shown};
+    const closed = () => shown.map(({close}) => close.mock.calls.length);
+
+    await closeAllNotifications(undefined, 1);
+    expect(closed()).toEqual([1, 0, 1]);
+    await closeAllNotifications();
+    expect(closed()).toEqual([2, 1, 2]);
+  });
+
+  test('an encrypted push no key opens is of no account, and its click goes to any tab', async() => {
+    const showNotification = vi.fn(async(_title: string, _options: NotificationOptions) => {});
+    (window as any).registration = {showNotification};
+    (window as any).clients = {matchAll: async(): Promise<any[]> => []};
+    await ping();
+    let handled!: Promise<void>;
+    window.dispatchEvent(Object.assign(new Event('push'), {
+      data: {json: () => ({p: 'unknown'})},
+      waitUntil: (promise: Promise<void>) => handled = promise
+    }));
+    await handled;
+    const [, {tag, data}] = showNotification.mock.calls[0];
+    expect(tag).toBe('unknown_peer');
+
+    const client = await onlyTab();
+    await click(data);
+    expect(client.focus).toHaveBeenCalledOnce();
+    expect(mocks.invokeVoid).toHaveBeenCalledWith('pushClick', expect.objectContaining({accountNumber: undefined}), client);
+  });
+
+  test('a channel post shown locally suppresses only the push for that account', async() => {
+    const showNotification = vi.fn(async(_title: string, _options: NotificationOptions) => {});
+    (window as any).registration = {showNotification};
+    (window as any).clients = {matchAll: async(): Promise<any[]> => []};
+    await ping();
+    const push = (user_id: number, msg_id: string) => {
+      let handled!: Promise<void>;
+      window.dispatchEvent(Object.assign(new Event('push'), {
+        data: {json: () => ({user_id, loc_key: 'MESSAGE_TEXT', custom: {channel_id: '51', msg_id}})},
+        waitUntil: (promise: Promise<void>) => handled = promise
+      }));
+      return handled;
+    };
+    onShownNotification('1_-51_12');
+    await push(200, '12');
+    await push(100, '12');
+    await push(100, '13');
+    const shown = showNotification.mock.calls.map(([, options]) => options);
+    expect(shown.map(({data}) => [data.user_id, data.custom.msg_id])).toEqual([[200, '12'], [100, '13']]);
+    expect(shown[0].tag).not.toBe(shown[1].tag);
+  });
+
+  test('while its window starts up a push stays pending through another account’s ping', async() => {
+    const first = tab(), second = tab();
+    const openWindow = vi.fn();
+    (window as any).clients = {matchAll: async() => [first], openWindow};
+    mocks.getClientAccount.mockImplementation(async(client) => client === first ? 1 : 2);
+    await ping();
+    mocks.invokeVoid.mockClear();
+
+    await click({user_id: '200', custom: {channel_id: '51', msg_id: '12', topic_id: '7'}});
+    expect(new URL(openWindow.mock.lastCall![0]).searchParams.get('account')).toBe('2');
+    await ping(first);
+    expect(mocks.invokeVoid).not.toHaveBeenCalled();
+    await Promise.all([ping(second), ping(second)]);
+    expect(mocks.invokeVoid).toHaveBeenCalledOnce();
+    expect(mocks.invokeVoid).toHaveBeenCalledWith('pushClick', expect.objectContaining({
+      accountNumber: 2, custom: {channel_id: '51', msg_id: '12', topic_id: '7'}
+    }), second);
+    mocks.invokeVoid.mockClear();
+    mocks.getClientAccount.mockClear();
+  });
+
   test('waits for the tabs\' accounts without handing the click to a tab that pings meanwhile', async() => {
     const tabOfAccount1 = tab();
     const tabOfAccount2 = tab();
@@ -64,7 +179,7 @@ describe('a notification click', () => {
     };
     await ping();
 
-    let tellAccounts: () => void;
+    let tellAccounts!: () => void;
     const accountsTold = new Promise<void>((resolve) => tellAccounts = resolve);
     mocks.getClientAccount.mockImplementation(async(client: any) => {
       await accountsTold;
@@ -109,7 +224,7 @@ describe('a notification click', () => {
     mocks.invokeVoid.mockClear();
 
     const slowTab = tab();
-    let tellAccount: () => void;
+    let tellAccount!: () => void;
     const accountTold = new Promise<void>((resolve) => tellAccount = resolve);
     mocks.getClientAccount.mockImplementation(async() => {
       await accountTold;
@@ -129,7 +244,28 @@ describe('a notification click', () => {
     expect(mocks.invokeVoid, 'the newer click was lost').toHaveBeenLastCalledWith('pushClick', expect.objectContaining({custom: {msg_id: '2'}}), newWindow);
   });
 
-  test('goes to the app\'s tab, never to a PDF in a tab of its own', async() => {
+  test('a tab still loading, not listening for clicks yet, takes the click with its first ping', async() => {
+    const loadingTab = await onlyTab();
+
+    mocks.invokeVoid.mockRejectedValueOnce(new Error('no listener'));
+    await click({user_id: 200, custom: {msg_id: '1'}});
+    expect(loadingTab.focus).toHaveBeenCalled();
+    await ping(loadingTab);
+    expect(mocks.invokeVoid).toHaveBeenCalledTimes(2);
+    expect(mocks.invokeVoid).toHaveBeenLastCalledWith('pushClick', expect.objectContaining({custom: {msg_id: '1'}}), loadingTab);
+  });
+
+  test('a tab that never answers does not hold the event open, nor gets the click again', async() => {
+    const silentTab = await onlyTab();
+
+    mocks.invokeVoid.mockRejectedValueOnce({type: 'TIMEOUT'});
+    await click({user_id: 200, custom: {msg_id: '1'}});
+    expect(mocks.invokeTimeout).toBeGreaterThan(0);
+    await ping(silentTab);
+    expect(mocks.invokeVoid).toHaveBeenCalledOnce();
+  });
+
+  test('goes to the app\'s tab, never to a standalone PDF', async() => {
     mocks.getClientAccount.mockImplementation(async() => 2);
     const appTab = tab(), pdfTab = tab(true);
     (window as any).clients = {matchAll: async() => [pdfTab, appTab], openWindow: vi.fn()};
@@ -150,20 +286,23 @@ describe('a notification click', () => {
       accounts: {1: 100, 2: 200},
       settings: {baseUrl: 'https://web.telegram.org/k/?account=2'}
     } as any);
-    const openedOn = () => new URL(openWindow.mock.lastCall[0]).searchParams.get('account');
+    const openedOn = () => new URL(openWindow.mock.lastCall![0]).searchParams.get('account');
 
     await click({user_id: 100, custom: {msg_id: '1'}});
     expect(openedOn(), 'a click for the first account').toBeNull();
 
     await click({accountNumber: 3, custom: {msg_id: '2'}});
     expect(openedOn()).toBe('3');
+
+    await click({accountNumber: 3, user_id: 200, custom: {msg_id: '3'}});
+    expect(openedOn(), 'the account established by decryption').toBe('3');
   });
 
   test('the mute button keeps the worker alive until the mute is stored', async() => {
     mocks.isFirefox = true;
-    let stored: () => void;
+    let stored!: () => void;
     mocks.save.mockReturnValue(new Promise<void>((resolve) => stored = resolve));
-    let handled: Promise<any>;
+    let handled!: Promise<any>;
     window.dispatchEvent(Object.assign(new Event('notificationclick'), {
       notification: {close: () => {}, data: {user_id: 200}},
       action: 'mute1d',

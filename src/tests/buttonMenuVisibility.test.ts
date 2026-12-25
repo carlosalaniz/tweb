@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 
 // the module pulls the whole menu machinery in, none of which the helper touches
@@ -53,7 +54,7 @@ describe('createButtonMenuVisibility', () => {
 
   it('ignores a check that a newer one has already replaced', async() => {
     const element = document.createElement('div');
-    let resolveFirst: (value: boolean) => void;
+    let resolveFirst!: (value: boolean) => void;
     let isFirst = true;
     const update = createButtonMenuVisibility(element, [button(() => {
       if(!isFirst) {

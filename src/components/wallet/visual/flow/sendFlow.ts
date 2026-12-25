@@ -20,7 +20,7 @@ export interface Flight {
   from: Vec2,
   fromWidth: number,
   fromSpin: number,
-  row: TransferRow,
+  row: TransferRow | null,
   landed: boolean
 }
 
@@ -43,7 +43,7 @@ export class SendFlow {
   public flyCanvas: HTMLCanvasElement;
   public fly: GemView;
   private list: HTMLElement;
-  private onLand: (row: TransferRow, now: number) => void;
+  private onLand?: (row: TransferRow, now: number) => void;
 
   constructor({list, parent = document.body, onLand}: SendFlowOptions) {
     this.list = list;
@@ -112,9 +112,11 @@ export class SendFlow {
   }
 
   private land(flight: Flight, now: number) {
+    const row = flight.row;
+    if(!row) return;
     flight.landed = true;
-    flight.row.land(this.fly, now);
-    this.onLand?.(flight.row, now);
+    row.land(this.fly, now);
+    this.onLand?.(row, now);
   }
 
   public destroy() {

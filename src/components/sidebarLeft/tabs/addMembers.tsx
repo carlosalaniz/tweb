@@ -46,7 +46,7 @@ const AddMembersTab = () => {
       if(sel.isPeerId()) peerIds.push(sel.toPeerId());
       else extras.add(sel as string);
     }
-    const result = takeOut(peerIds, extras);
+    const result = takeOut?.(peerIds, extras);
 
     if(skippable && !(result instanceof Promise)) {
       tab.close();
@@ -61,7 +61,7 @@ const AddMembersTab = () => {
   const selector = new AppSelectPeers({
     middleware: tab.middlewareHelper.get(),
     appendTo: tab.content,
-    onChange: skippable ? null : (length) => {
+    onChange: skippable ? undefined : (length) => {
       nextBtn.classList.toggle('is-visible', !!length);
     },
     peerType: peerType || [peerLoader ?
@@ -131,10 +131,12 @@ const AddMembersTab = () => {
       });
     };
 
-    selector.scrollable.append(
-      categoriesSection,
-      selector.scrollable.container.lastElementChild
-    );
+    const lastChild = selector.scrollable.container.lastElementChild;
+    if(lastChild) {
+      selector.scrollable.append(categoriesSection, lastChild);
+    } else {
+      selector.scrollable.append(categoriesSection);
+    }
   }
 
   const initialPeerIds = selectedPeerIds || [];

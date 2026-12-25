@@ -41,8 +41,8 @@ const EditChatInviteLink: Component = () => {
   const {chatId, invite} = tab.payload;
 
   let nameInputField!: InputField;
-  let usersLimitSelector: RangeStepsSelector<number>;
-  let expirySelector: RangeStepsSelector<number | Date>;
+  let usersLimitSelector: RangeStepsSelector<number | undefined>;
+  let expirySelector: RangeStepsSelector<number | Date | undefined>;
   let paidLinkInputField: InputField;
 
   let timePeriodContent!: HTMLDivElement;
@@ -140,8 +140,9 @@ const EditChatInviteLink: Component = () => {
         max: appConfig.stars_subscription_amount_max,
         middleware: tab.middlewareHelper.get(),
         onValue: (stars) => {
-          rightLabel.replaceChildren(...(stars ? [
-            i18n('InviteLink.Subscription.Price', ['$' + (appConfig.stars_usd_sell_rate_x1000 / 1000 * stars / 100).toFixed(2)])
+          const rate = appConfig.stars_usd_sell_rate_x1000;
+          rightLabel.replaceChildren(...(stars && rate ? [
+            i18n('InviteLink.Subscription.Price', ['$' + (rate / 1000 * stars / 100).toFixed(2)])
           ] : []));
         }
       });
@@ -174,6 +175,7 @@ const EditChatInviteLink: Component = () => {
     {
       const range: typeof expirySelector = expirySelector = new RangeStepsSelector({
         generateStep: (value) => {
+          if(value === undefined) return ['∞', undefined];
           const formatted = formatDuration(value instanceof Date ? getExpireDate(value) - getServerTime() : value, 1);
           return [wrapFormattedDuration(formatted, false), value];
         },
@@ -239,7 +241,7 @@ const EditChatInviteLink: Component = () => {
 
     {
       const range: typeof usersLimitSelector = usersLimitSelector = new RangeStepsSelector({
-        generateStep: (value) => ['' + value, value],
+        generateStep: (value) => [value === undefined ? '∞' : '' + value, value],
         generateSteps: (values) => {
           return [
             ...values.map(range.generateStep),

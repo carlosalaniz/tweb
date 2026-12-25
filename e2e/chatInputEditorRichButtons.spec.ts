@@ -14,8 +14,8 @@ const buttonAttrs = (label: string, attrs: Record<string, unknown>) => ({
   action: 'url',
   url: '',
   copyText: '',
-  userId: null as string,
-  color: null as string,
+  userId: null as string | null,
+  color: null as string | null,
   link: false,
   ...attrs,
   label: [{type: 'text', text: label}]
@@ -104,7 +104,7 @@ test('crosses an inline button with one arrow press', async({page}) => {
   expect((await page.evaluate(() => window.chatInputEditorHarness.selection())).from).toBe(position);
 });
 
-test('offers folding only on a rich quote that a pageBlockBlockquote can carry', async({page}) => {
+test('offers folding on a rich quote whatever it holds, and sends it folded as it is', async({page}) => {
   await setDocument(page, [
     {type: 'heading', attrs: {level: 2}, content: [{type: 'text', text: 'Rich'}]},
     {type: 'blockquote', attrs: {collapsed: true}, content: [
@@ -119,15 +119,18 @@ test('offers folding only on a rich quote that a pageBlockBlockquote can carry',
 
   const quotes = page.locator('[data-chat-input-blockquote] > blockquote');
   await expect(quotes.nth(0)).toHaveClass(/input-collapsible-quote/);
-  await expect(quotes.nth(1)).not.toHaveClass(/input-collapsible-quote/);
+  await expect(quotes.nth(1)).toHaveClass(/input-collapsible-quote/);
 
   const blocks = (await page.evaluate(() => window.chatInputEditorHarness.richMessage())).input.blocks;
   expect(blocks[1]).toMatchObject({
-    _: 'pageBlockBlockquote',
+    _: 'pageBlockBlockquoteBlocks',
     pFlags: {collapsed: true},
-    text: {_: 'textPlain', text: 'Folded\nlines'}
+    blocks: [
+      {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'Folded'}},
+      {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'lines'}}
+    ]
   });
-  expect(blocks[2]).toMatchObject({_: 'pageBlockBlockquoteBlocks'});
+  expect(blocks[2]).toMatchObject({_: 'pageBlockBlockquoteBlocks', pFlags: {collapsed: true}});
 });
 
 test('presses a button from the keyboard without the editor taking the key', async({page}) => {

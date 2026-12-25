@@ -171,10 +171,9 @@ from becoming a link while still admitting the relative hrefs upstream allowed;
 - Tables have an explicit title/wrapper and preserve rectangular selections.
   Block movement respects container schemas and list numbering. A compact
   table is the table's `compact` attribute, sent as `pageBlockTable.compact`.
-- A quote folds in either mode, but only where the message can carry the fold:
-  a plain quote, or a rich quote of paragraphs, which is sent as one
-  `pageBlockBlockquote` with `collapsed`. A rich quote holding other blocks
-  unfolds on the way to rich mode (`isCollapsibleQuote`). The field's height
+- A quote folds in either mode, whatever it holds: a rich one is sent with
+  `collapsed` as a `pageBlockBlockquote` when it is one paragraph, else as a
+  `pageBlockBlockquoteBlocks` (as iOS). The field's height
   observer offers the fold on a long quote (`can-send-collapsed`); the quote's
   node view ignores those class changes, or ProseMirror would redraw the quote
   and drop the offer on every keystroke. The switch itself is a widget inside

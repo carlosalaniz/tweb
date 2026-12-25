@@ -18,15 +18,15 @@ export type ChosenReactions = {
 
 const isOwn = (reactionCount: ReactionCount) => reactionCount.reaction._ !== 'reactionPaid' && reactionCount.chosen_order !== undefined;
 
-export function getChosenReactions(reactions: MessageReactions): Reaction[] {
+export function getChosenReactions(reactions?: MessageReactions): Reaction[] {
   return (reactions?.results || [])
   .filter(isOwn)
-  .sort((a, b) => b.chosen_order - a.chosen_order)
+  .sort((a, b) => (b.chosen_order ?? 0) - (a.chosen_order ?? 0))
   .map((reactionCount) => reactionCount.reaction);
 }
 
 /** The server's reactions as they last came with the user's own as last sent put over them (tdesktop MessageReactions::add/::remove); stars sent are not among the chosen: they are the server's */
-export default function overlayChosenReactions(server: MessageReactions, own: ChosenReactions): MessageReactions {
+export default function overlayChosenReactions(server: MessageReactions | undefined, own: ChosenReactions): MessageReactions | undefined {
   const {chosen, isMine} = own;
   const reactions: MessageReactions = server ? copy(server) : {
     _: 'messageReactions',
@@ -88,8 +88,10 @@ export default function overlayChosenReactions(server: MessageReactions, own: Ch
 
   if(added || getChosenReactions(reactions).some((reaction, idx) => !reactionsEqual(reaction, chosen[idx]))) {
     chosen.forEach((reaction, idx) => {
-      reactions.results.find((reactionCount) => reactionsEqual(reactionCount.reaction, reaction)).chosen_order =
-        chosen.length - 1 - idx;
+      const reactionCount = reactions.results.find((reactionCount) => reactionsEqual(reactionCount.reaction, reaction));
+      if(reactionCount) {
+        reactionCount.chosen_order = chosen.length - 1 - idx;
+      }
     });
   }
 

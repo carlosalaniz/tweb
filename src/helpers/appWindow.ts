@@ -8,7 +8,10 @@ import {appFrame, doubleRaf, nodeFrame, nodeWindow, setFramesWindow, windowFrame
 
 /** The window whose viewport the app's layout tracks: the tab's, or the Document PiP window the app DOM has moved into. */
 
-let activeWindow: Window = typeof window !== 'undefined' ? window : undefined;
+let activeWindow: Window;
+if(typeof window !== 'undefined') {
+  activeWindow = window;
+}
 
 const listeners = new Set<(win: Window, prev: Window) => void>();
 const beforeListeners = new Set<(next: Window, prev: Window) => void>();
@@ -26,7 +29,7 @@ export function requestAppWindowFrame(callback: FrameRequestCallback): () => voi
  * ask reaches it. A frame asked of a window the app just left never comes, so it is asked of the new one. `cancel` drops it.
  */
 export function createAppWindowFrameScheduler(callback: (flag: boolean) => void) {
-  let cancelFrame: () => void, flag = false, cancelled = false;
+  let cancelFrame: (() => void) | undefined, flag = false, cancelled = false;
   const run = () => {
     cancelFrame = undefined;
     const raised = flag;

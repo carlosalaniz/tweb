@@ -69,7 +69,7 @@ export function openMediaEditorFromMediaNoAnimation({
   ...rest
 }: OpenMediaEditorFromMediaNoAnimationArgs) {
   if(isAskedTooLate(rest)) return;
-  let spawnedImageCanvas: SpanImageCanvasResult;
+  let spawnedImageCanvas: SpanImageCanvasResult | undefined;
 
   openMediaEditor({
     ...rest,
@@ -151,7 +151,7 @@ function spawnImageCanvas({
   [imageCanvas.width, imageCanvas.height] = size;
 
   const ctx = imageCanvas.getContext('2d');
-  ctx.drawImage(source, 0, 0, imageCanvas.width, imageCanvas.height);
+  ctx?.drawImage(source, 0, 0, imageCanvas.width, imageCanvas.height);
 
   imageCanvas.style.position = 'fixed';
 

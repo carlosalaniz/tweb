@@ -13,7 +13,7 @@ export default async function requestGroupCallLeave(
         titleLangKey: 'VoiceChat.End.Title',
         descriptionLangKey: 'VoiceChat.End.Text',
         className: 'popup-end-video-chat',
-        checkbox: {text: 'VoiceChat.End.Third'},
+        checkbox: {text: 'VoiceChat.End.Third' as const},
         button: {
           langKey: 'VoiceChat.End.OK',
           isDanger: true

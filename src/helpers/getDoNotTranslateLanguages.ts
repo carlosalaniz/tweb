@@ -11,7 +11,8 @@ export default function getDoNotTranslateLanguages(picked: TranslatableLanguageI
     return picked;
   }
 
-  const languages = [I18n.langCodeNormalized()];
+  const interfaceLanguage = I18n.langCodeNormalized();
+  const languages: TranslatableLanguageISO[] = interfaceLanguage ? [interfaceLanguage] : [];
   const browserLanguage = navigator.language?.split('-')[0] as TranslatableLanguageISO;
   if(
     browserLanguage &&

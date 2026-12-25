@@ -1,4 +1,4 @@
-import {createSignal} from 'solid-js';
+import {createSignal, Show} from 'solid-js';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import formatDuration from '@helpers/formatDuration';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -30,42 +30,49 @@ export default function showWebAppEmojiStatusAccessPopup(options: {
   };
 
   createPopup(() => {
-    const [sticker, setSticker] = createSignal<MyDocument>(givenSticker ?? randomItem(defaultStatusEmojis));
+    const [sticker, setSticker] = createSignal<MyDocument | undefined>(
+      givenSticker ?? (defaultStatusEmojis ? randomItem(defaultStatusEmojis) : undefined)
+    );
 
-    let stickerRef: HTMLElement;
+    let stickerRef!: HTMLElement;
     const renderChip = () => (
       <div class={/* @once */ css.chip}>
         <AvatarNewTsx peerId={rootScope.myId} size={32} />
         <PeerTitleTsx peerId={rootScope.myId} />
 
-        <StickerTsx
-          ref={stickerRef}
-          class={/* @once */ css.chipSticker}
-          autoStyle
-          sticker={sticker()}
-          extraOptions={{
-            play: true,
-            textColor: 'primary-color'
-          }}
-          width={20}
-          height={20}
-          onRender={(player) => {
-            if(givenSticker) return;
-            stickerRef.classList.remove(css.switch);
+        <Show when={sticker()}>
+          {(doc) => (
+            <StickerTsx
+              ref={stickerRef}
+              class={/* @once */ css.chipSticker}
+              autoStyle
+              sticker={doc()}
+              extraOptions={{
+                play: true,
+                textColor: 'primary-color'
+              }}
+              width={20}
+              height={20}
+              onRender={(player) => {
+                if(givenSticker || !defaultStatusEmojis?.length) return;
+                stickerRef.classList.remove(css.switch);
 
-            assumeType<LottiePlayer>(player);
-            player.playOrRestart();
-            player.addEventListener('enterFrame', (frameNo) => {
-              if(frameNo === player.maxFrame) {
-                player.stop(false);
-                stickerRef.classList.add(css.switch);
-                stickerRef.addEventListener('transitionend', () => {
-                  setSticker(randomItemExcept(defaultStatusEmojis, sticker()));
-                }, {once: true});
-              }
-            });
-          }}
-        />
+                assumeType<LottiePlayer>(player);
+                player.playOrRestart();
+                player.addEventListener('enterFrame', (frameNo) => {
+                  if(frameNo === player.maxFrame) {
+                    player.stop(false);
+                    stickerRef.classList.add(css.switch);
+                    stickerRef.addEventListener('transitionend', () => {
+                      const current = sticker();
+                      if(current) setSticker(randomItemExcept(defaultStatusEmojis, current));
+                    }, {once: true});
+                  }
+                });
+              }}
+            />
+          )}
+        </Show>
       </div>
     );
 

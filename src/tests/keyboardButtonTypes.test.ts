@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import type {KeyboardButton, KeyboardInlineButton, PageButton, ReplyMarkup} from '@layer';
@@ -26,7 +27,7 @@ const mocks = vi.hoisted(() => {
     callbackAnswer,
     callbackButtonClick: vi.fn(async() => callbackAnswer),
     switchInlineQuery: vi.fn(),
-    getPeerMigratedTo: vi.fn(async(_peerId: PeerId): Promise<PeerId> => undefined)
+    getPeerMigratedTo: vi.fn(async(_peerId: PeerId): Promise<PeerId | undefined> => undefined)
   };
 });
 
@@ -81,7 +82,7 @@ describe('layer 229 button types that used to fall through to plain text', () =>
       replyMarkup: {_: 'replyKeyboardMarkup', pFlags: {}, rows: [], mid: 77}
     });
 
-    handler.onClick(new MouseEvent('click'));
+    handler!.onClick!(new MouseEvent('click'));
     expect(chat.appImManager.requestLocation).toHaveBeenCalledWith({
       peerId: chat.peerId,
       threadId: undefined,
@@ -94,13 +95,13 @@ describe('layer 229 button types that used to fall through to plain text', () =>
     getKeyboardButtonHandler({
       button: replyButton({_: 'buttonTypeRequestPoll', quiz: true}),
       chat: chat as any
-    }).onClick(new MouseEvent('click'));
+    })!.onClick!(new MouseEvent('click'));
     expect(chat.input.openPollCreation).toHaveBeenCalledWith({quiz: true});
 
     getKeyboardButtonHandler({
       button: replyButton({_: 'buttonTypeRequestPoll'}),
       chat: chat as any
-    }).onClick(new MouseEvent('click'));
+    })!.onClick!(new MouseEvent('click'));
     expect(chat.input.openPollCreation).toHaveBeenLastCalledWith({quiz: undefined});
   });
 
@@ -110,17 +111,17 @@ describe('layer 229 button types that used to fall through to plain text', () =>
       text: 'Durov',
       type: {_: 'inlineButtonTypeUserProfile', user_id: 1}
     };
-    getKeyboardButtonHandler({button, chat: makeChat() as any}).onClick(new MouseEvent('click'));
+    getKeyboardButtonHandler({button, chat: makeChat() as any})!.onClick!(new MouseEvent('click'));
     await vi.waitFor(() => expect(mocks.toggleSidebar).toHaveBeenCalledWith(true));
     expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: (1 as UserId).toPeerId(false)});
   });
 
   test('a page read on its own copies, but cannot answer a callback', () => {
     const copy: PageButton = {_: 'pageButton', text: {_: 'textPlain', text: 'Copy'}, type: {_: 'inlineButtonTypeCopy', copy_text: 'code'}};
-    const copyHandler = getRichPageButtonHandler({button: copy, label: 'Copy'});
+    const copyHandler = getRichPageButtonHandler({button: copy, label: 'Copy'})!;
     expect(copyHandler.unavailable).toBeUndefined();
     expect(copyHandler.icon).toBe('copy');
-    copyHandler.onClick(new MouseEvent('click'));
+    copyHandler.onClick!(new MouseEvent('click'));
     expect(mocks.copyTextToClipboard).toHaveBeenCalledWith('code');
 
     const callback: PageButton = {
@@ -128,7 +129,7 @@ describe('layer 229 button types that used to fall through to plain text', () =>
       text: {_: 'textPlain', text: 'Press'},
       type: {_: 'inlineButtonTypeCallback', pFlags: {}, data: new Uint8Array([1])}
     };
-    const callbackHandler = getRichPageButtonHandler({button: callback, label: 'Press'});
+    const callbackHandler = getRichPageButtonHandler({button: callback, label: 'Press'})!;
     expect(callbackHandler.unavailable).toBe(true);
     expect(callbackHandler.onClick).toBeUndefined();
   });
@@ -169,7 +170,7 @@ describe('an inline switch into the same chat', () => {
     };
     const message = {_: 'message', mid: 77, peerId: basicGroupPeerId, fromId: botPeerId, pFlags: {}} as any;
 
-    getKeyboardButtonHandler({button, chat: chat as any, message}).onClick(new MouseEvent('click'));
+    getKeyboardButtonHandler({button, chat: chat as any, message})!.onClick!(new MouseEvent('click'));
 
     await vi.waitFor(() => expect(mocks.switchInlineQuery).toHaveBeenCalled());
     expect(setInnerPeer).toHaveBeenCalledWith({peerId: supergroupPeerId, threadId: undefined});
@@ -188,7 +189,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       button: replyButton({_: 'buttonTypeDefault'}, 'Hello'),
       chat: chat as any,
       replyMarkup
-    }).onClick(new MouseEvent('click'));
+    })!.onClick!(new MouseEvent('click'));
 
     expect(mocks.sendText).toHaveBeenCalledWith({
       peerId: chat.peerId,
@@ -204,7 +205,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       button: replyButton({_: 'buttonTypeDefault'}, 'Hello'),
       chat: chat as any,
       replyMarkup
-    }).onClick(new MouseEvent('click'));
+    })!.onClick!(new MouseEvent('click'));
 
     expect(mocks.sendText).toHaveBeenCalledWith({
       peerId: chat.peerId,
@@ -221,7 +222,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       button: replyButton({_: 'buttonTypeRequestPhone'}),
       chat: chat as any,
       replyMarkup
-    }).onClick(new MouseEvent('click'));
+    })!.onClick!(new MouseEvent('click'));
 
     expect(chat.appImManager.requestPhone).toHaveBeenCalledWith({peerId: chat.peerId, threadId: 42, replyToMsgId: 77});
   });
@@ -231,11 +232,11 @@ function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, b
   const chat = makeChat();
   const peerId = messagePeerId ?? chat.peerId;
   const message = {_: 'message', mid: messageMid, peerId, pFlags: {}} as any;
-  const handler = getKeyboardButtonHandler({button, chat: chat as any, message});
+  const handler = getKeyboardButtonHandler({button, chat: chat as any, message})!;
   const buttonEl = document.createElement('button');
   makeMessageBubble(peerId, bubbleMid).append(buttonEl);
   handler.refCallbacks.forEach((callback) => callback(buttonEl));
-  return {chat, press: () => handler.onClick(new MouseEvent('click'))};
+  return {chat, press: () => handler.onClick!(new MouseEvent('click'))};
 }
 
 describe('a callback button under a message sent through an inline bot', () => {

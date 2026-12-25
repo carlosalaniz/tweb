@@ -18,7 +18,7 @@ test('msgs_state_info for a msg_resend_req drops the answers it was waiting for'
     _: 'msgs_state_info',
     req_msg_id: resendReq.msg_id,
     info: new Uint8Array([1, 1])
-  } as any, '7000000000000000300', undefined);
+  } as any, '7000000000000000300', new Uint8Array());
 
   expect(sentMessages[resendReq.msg_id]).toBeUndefined();
   expect([...sentResendReq.keys()]).toEqual(['3000']);

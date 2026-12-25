@@ -542,7 +542,9 @@
   justify-content: center;
   align-items: center;
   max-width: 100%;
-  height: 100%;
+  // the whole button, past the padding that centres a footer label's line: the subtitle comes and goes inside its height
+  height: var(--popup-footer-button-height);
+  margin-block: calc(var(--popup-footer-button-padding-block) * -1);
   vertical-align: top;
   line-height: 1.25rem;
 }

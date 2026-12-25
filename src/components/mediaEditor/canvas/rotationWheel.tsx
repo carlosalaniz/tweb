@@ -26,14 +26,14 @@ function rotationFromMove(amount: number) {
 }
 
 export default function RotationWheel() {
-  const {editorState, mediaState, actions} = useMediaEditorContext();
+  const {editorState, mediaState, actions} = useMediaEditorContext()!;
 
   const isCropping = () => editorState.currentTab === 'crop';
 
   const [moved, setMoved] = createSignal(0);
   const [movedDiff, setMovedDiff] = createSignal(0);
 
-  let swiperEl: HTMLDivElement;
+  let swiperEl!: HTMLDivElement;
 
   onMount(() => {
     const snappedRotation = (Math.round((mediaState.rotation / Math.PI) * 2) * Math.PI) / 2;
@@ -157,15 +157,16 @@ export default function RotationWheel() {
       mediaState.translation[1] * r[0] - mediaState.translation[0] * r[1]
     ];
 
+    if(!initialScale || !editorState.mediaSize) return;
     prevRotation = rotationFromSwiper;
 
-    if(!initialScale) return;
-    const {cropMinX, cropMaxX, cropMinY, cropMaxY, imageMinX, imageMaxX, imageMinY, imageMaxY} =
-      getConvenientPositioning({
-        scale: initialScale,
-        rotation: targetRotation,
-        translation: targetTranslation
-      });
+    const positioning = getConvenientPositioning({
+      scale: initialScale,
+      rotation: targetRotation,
+      translation: targetTranslation
+    });
+    if(!positioning) return;
+    const {cropMinX, cropMaxX, cropMinY, cropMaxY, imageMinX, imageMaxX, imageMinY, imageMaxY} = positioning;
 
     const halfImageWidth = (imageMaxX - imageMinX) / 2,
       halfImageHeight = (imageMaxY - imageMinY) / 2;

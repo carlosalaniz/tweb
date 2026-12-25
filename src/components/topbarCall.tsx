@@ -1,6 +1,5 @@
 import {createSignal, Show} from 'solid-js';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import I18n from '@lib/langPack';
 import Modes from '@config/modes';
 import ListenerSetter from '@helpers/listenerSetter';
 import replaceContent from '@helpers/dom/replaceContent';
@@ -31,7 +30,8 @@ import {IconTsx} from '@components/iconTsx';
 import TopbarPlate, {createTopbarPlate} from '@components/chat/topbarPlate';
 import {StackedAvatarsTsx} from '@components/stackedAvatars';
 import {toastNew} from '@components/toast';
-import {i18n, LangPackKey} from '@lib/langPack';
+import {getMuteButtonLabelKey} from '@helpers/dom/iconButtonLabel';
+import {i18n, _i18n, LangPackKey} from '@lib/langPack';
 
 function convertCallStateToGroupState(state: CALL_STATE, isMuted: boolean) {
   switch(state) {
@@ -240,7 +240,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     else if(inst instanceof RtmpCallInstance) state = convertRtmpStateToGroupState(inst.state);
     else state = isConferenceMigration(inst) ?
       GROUP_CALL_STATE.CONNECTING :
-      convertCallStateToGroupState(inst.connectionState, muted);
+      convertCallStateToGroupState(inst.connectionState, !!muted);
 
     // Keep the ticking duration out of the live region, or assistive technology announces it every second.
     setStatusAnnouncementsEnabled(!(
@@ -268,7 +268,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
       });
     }
 
-    if(isClosed) {
+    if(isClosed || !inst) {
       toggleActivity(false);
       return;
     }
@@ -414,7 +414,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
           <Button
             class={`${CLASS_NAME}-side-btn ${CLASS_NAME}-mic-btn`}
             onClick={(e) => { cancelEvent(e); throttledMuteClick(); }}
-            aria-label={i18n(isMuted() ? 'VoipUnmute' : 'Call.Mute').textContent}
+            ariaLabel={getMuteButtonLabelKey(!!isMuted())}
             noRipple
           >
             <IconTsx icon={isMuted() ? 'microphone_crossed_filled' : 'microphone_filled'} />
@@ -427,7 +427,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
         <button
           type="button"
           class={`${CLASS_NAME}-center`}
-          aria-label={i18n('Call.Open').textContent}
+          ref={(el) => _i18n(el, 'Call.Open', undefined, 'aria-label')}
           aria-describedby={`${CLASS_NAME}-status`}
         >
           <StackedAvatarsTsx peerIds={avatarPeers()} avatarSize={16} accountNumber={instance()?.accountNumber} />
@@ -450,7 +450,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
           onClick={(e) => { cancelEvent(e); return onHangUp(); }}
           disabled={isConferenceMigration(instance())}
           tabIndex={0}
-          aria-label={i18n(endCallLabel()).textContent}
+          ariaLabel={endCallLabel()}
           noRipple
         />
       </TopbarPlate.Body>

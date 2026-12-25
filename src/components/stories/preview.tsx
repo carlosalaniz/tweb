@@ -30,7 +30,7 @@ const pollStories = () => {
     const ids = [...map.keys()];
     const promise = rootScope.managers.appStoriesManager.getStoriesById(peerId, ids, true).then(() => {
       ids.forEach((id) => {
-        if(!map.get(id).mounted) {
+        if(!map.get(id)?.mounted) {
           map.delete(id);
           if(!map.size) {
             wrappedStories.delete(peerId);
@@ -63,7 +63,7 @@ hotListen(import.meta.hot, rootScope, 'account_switched', () => {
 // * the viewer puts a story's media in place of the one on screen as soon as it is ready, and a
 // * picture that only has its source by then (a cached one goes in without loading) or that is
 // * decoded off the frame paints nothing for a frame or more: the story flashed black in between
-const readyToPaint = (element: Element) => {
+const readyToPaint = (element: Element | null | undefined) => {
   if(!(element instanceof HTMLImageElement)) return;
   element.decoding = 'sync';
   return element.decode().catch(noop);
@@ -148,8 +148,8 @@ export const wrapStoryMedia = (props: {
   useBlur?: boolean | number,
   highQuality?: boolean
 } & CommonProperties) => {
-  const [thumb, setThumb] = createSignal<HTMLImageElement | HTMLCanvasElement>();
-  const [media, setMedia] = createSignal<HTMLImageElement | HTMLVideoElement | HTMLDivElement>();
+  const [thumb, setThumb] = createSignal<HTMLImageElement | HTMLCanvasElement | null>();
+  const [media, setMedia] = createSignal<HTMLImageElement | HTMLVideoElement | HTMLDivElement | null>();
   const [ready, setReady] = createSignal(false);
 
   let map = wrappedStories.get(props.peerId);
@@ -169,15 +169,15 @@ export const wrapStoryMedia = (props: {
   const messageMedia = unwrap(props.storyItem.media);
   const middleware = createMiddleware().get();
 
-  let div: HTMLDivElement;
+  let div!: HTMLDivElement;
   const container = <div ref={div} {...(props.containerProps || {})}></div>;
 
-  const setChildrenClassName = (wrapped: {images: {thumb: HTMLElement, full: HTMLElement}}, className: string) => {
+  const setChildrenClassName = (wrapped: {images: {thumb?: HTMLElement | null, full?: HTMLElement | null}}, className: string) => {
     [
       wrapped.images.thumb,
       wrapped.images.full
-    ].filter(Boolean).forEach((image) => {
-      image.classList.add(className);
+    ].forEach((image) => {
+      image?.classList.add(className);
     });
   };
 
@@ -299,7 +299,7 @@ export const wrapStoryMedia = (props: {
     }
   };
 
-  let mediaResult: ReturnType<typeof wrapPhoto | typeof wrapVideo>, unsupported = false;
+  let mediaResult: ReturnType<typeof wrapPhoto | typeof wrapVideo> | undefined, unsupported = false;
   switch(messageMedia._) {
     case 'messageMediaPhoto': {
       mediaResult = wrappers.photo(messageMedia);
@@ -332,11 +332,13 @@ export const StoryPreview = (props: {
     delete props.loadPromises;
   }
 
-  const loadPromise: CancellablePromise<void> = loadPromises && deferredPromise();
-  loadPromises?.push(loadPromise);
+  const loadPromise: CancellablePromise<void> | undefined = loadPromises && deferredPromise();
+  if(loadPromise) {
+    loadPromises?.push(loadPromise);
+  }
   loadPromises = undefined;
 
-  const [storyItem, setStoryItem] = createSignal<StoryItem.storyItem>(undefined, {equals: false});
+  const [storyItem, setStoryItem] = createSignal<StoryItem.storyItem | undefined>(undefined, {equals: false});
   const [f, setF] = createSignal<JSX.Element>();
 
   rootScope.managers.acknowledged.appStoriesManager.getStoryById(props.peerId, props.storyId)
@@ -349,10 +351,10 @@ export const StoryPreview = (props: {
     setStoryItem(storyItem);
   });
 
-  const onStoryItem = (storyItem: StoryItem.storyItem) => {
+  const onStoryItem = (storyItem: StoryItem.storyItem | undefined) => {
     if(!storyItem) {
       props.onExpiredStory?.();
-      loadPromise.resolve();
+      loadPromise?.resolve();
       return;
     }
 

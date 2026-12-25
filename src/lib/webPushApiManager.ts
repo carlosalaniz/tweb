@@ -18,7 +18,9 @@ import singleInstance from '@lib/singleInstance';
 import EventListenerBase from '@helpers/eventListenerBase';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import AccountController from '@lib/accounts/accountController';
+import type {ActiveAccountNumber} from '@lib/accounts/types';
 import App from '@config/app';
+import {getPushMessageKey} from '@config/notifications';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import appNavigationController from '@components/appNavigationController';
 import Modes from '@config/modes';
@@ -67,10 +69,6 @@ export class WebPushApiManager extends EventListenerBase<{
     }
   }
 
-  public start() {
-    this.setUpServiceWorkerChannel();
-  }
-
   public setLocalNotificationsDisabled() {
     this.localNotificationsAvailable = false;
   }
@@ -89,7 +87,7 @@ export class WebPushApiManager extends EventListenerBase<{
     });
   }
 
-  public subscribe = (): Promise<PushSubscriptionNotify | void> => {
+  public subscribe = (): Promise<PushSubscriptionNotify | void> | undefined => {
     if(!this.isAvailable) {
       return;
     }
@@ -215,20 +213,17 @@ export class WebPushApiManager extends EventListenerBase<{
     this.isAliveNotify();
   }
 
-  public hidePushNotifications() {
+  public hidePushNotifications(accountNumber?: ActiveAccountNumber) {
     if(!this.isAvailable) {
       return;
     }
 
-    this.serviceMessagePort.invokeVoid('notificationsClear', undefined);
+    this.serviceMessagePort.invokeVoid('notificationsClear', accountNumber);
   }
 
-  public setUpServiceWorkerChannel() {
-    if(!this.isAvailable) {
-      return;
-    }
-
-    this.serviceMessagePort.addEventListener('pushClick', (payload) => {
+  public start() {
+    // A local notification can also be shown through the worker, without a Web Push subscription.
+    this.serviceMessagePort?.addEventListener('pushClick', (payload) => {
       if(singleInstance.deactivatedReason) {
         appNavigationController.reload();
         return;
@@ -237,10 +232,10 @@ export class WebPushApiManager extends EventListenerBase<{
       this.dispatchEvent('push_notification_click', payload);
     });
 
-    navigator.serviceWorker.ready.then(this.isAliveNotify);
+    if(this.isAvailable) navigator.serviceWorker.ready.then(this.isAliveNotify);
   }
 
-  private makeTokenData(subscription: PushSubscription): PushSubscriptionNotify {
+  private makeTokenData(subscription: PushSubscription | null): PushSubscriptionNotify | undefined {
     if(!subscription) {
       return;
     }
@@ -263,12 +258,12 @@ export class WebPushApiManager extends EventListenerBase<{
     };
   }
 
-  public ignorePushByMid(peerId: PeerId, mid: number) {
+  public ignorePushByMid(accountNumber: ActiveAccountNumber, peerId: PeerId, mid: number) {
     if(!this.isAvailable) {
       return;
     }
 
-    this.serviceMessagePort.invokeVoid('shownNotification', peerId + '_' + getServerMessageId(mid));
+    this.serviceMessagePort.invokeVoid('shownNotification', getPushMessageKey(accountNumber, peerId, getServerMessageId(mid)!));
   }
 }
 

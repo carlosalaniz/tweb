@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createMutable} from 'solid-js/store';
 import {expect, test, vi} from 'vitest';
 
@@ -34,6 +35,7 @@ function mount() {
   const actions = {pushToHistory: (item: unknown) => mediaState.history.push(item)};
   const root = mountInMediaEditor({editorState, mediaState, actions, mediaType: 'video'}, () => <BrushCanvas />);
   const canvas = root.querySelector('canvas');
+  if(!canvas) throw new Error('Expected brush canvas element');
   canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
   return {canvas, mediaState};
 }

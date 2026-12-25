@@ -81,10 +81,13 @@
   }
 
   .action-button {
+    // the carousel above it has a fixed height: the button keeps one line
     &.popup-footer-button.btn-primary {
       display: flex;
       justify-content: center;
       align-items: center;
+      padding-block: 0;
+      height: var(--popup-footer-button-height);
     }
 
     @include respond-to(handhelds) {

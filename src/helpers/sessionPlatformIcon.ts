@@ -10,7 +10,7 @@ const BROWSER_MARKERS = ['edg/', 'edgios/', 'edga/', 'chrome', 'safari', 'firefo
 
 const WEB_CODE_NAME_REGEX = /\b([ak])\b\s*$/;
 
-const detectDesktop = (platform: string): Icon => {
+const detectDesktop = (platform: string): Icon | undefined => {
   if(platform.includes('windows')) return 'win_key_filled';
   if(platform.includes('macos')) return 'apple_filled';
   if(platform.includes('ubuntu') || platform.includes('unity')) return 'ubuntu_filled';

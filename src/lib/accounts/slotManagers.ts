@@ -26,7 +26,7 @@ const setAddingAccount = (over: AccountSession | false) => {
 };
 
 // they serve the slot (`true`), or the worker could not let them go (`null`)
-const stay = (servedNow: boolean) => servedNow === true || servedNow === null;
+const stay = (servedNow: boolean | null | undefined) => servedNow === true || servedNow === null;
 
 /**
  * Whether the tab may go on with these managers of `accountNumber`'s slot: Web A signs accounts in and out of the
@@ -93,7 +93,7 @@ export default async function isSlotServed(
     }
 
     // unless they stay: no restart to go on after, nor to wait for
-    const letGo = apiManager.servesSlot(true).catch((err): boolean => {
+    const letGo = apiManager.servesSlot(true).catch((err): null => {
       console.error('the managers of the slot could not be let go', err);
       return null;
     }).then((servedNow) => {
@@ -105,7 +105,7 @@ export default async function isSlotServed(
       return servedNow;
     });
 
-    if(!options.starting) {
+    if(!restartWaited) {
       return await withTimeout(letGo, ANSWER_TIMEOUT, false) === true;
     }
 

@@ -9,7 +9,7 @@ export type Star3DMotion = Required<Pick<StarOptions, 'autoplay' | 'interactive'
  * fades in, idle turns, glints and drags at 2. The OS reduce-motion preference reaches it through the level alone
  * (`liteMode` takes it under the a11y layer), never through the package's own media query.
  */
-export function getStar3DMotion(level: AnimationLevel): Star3DMotion {
+export function getStar3DMotion(level: AnimationLevel): Star3DMotion | undefined {
   if(!level) {
     return;
   }

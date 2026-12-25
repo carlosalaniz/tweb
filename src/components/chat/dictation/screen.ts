@@ -93,27 +93,27 @@ const BIN_EXIT_MOTION: IslandMotion = {...BIN_MOTION, out: FADE_OUT, outTiming: 
 const ISLAND_EXIT_MOTION: IslandMotion = {...ISLAND_MOTION, out: FADE_OUT, outTiming: {duration: EXIT_FADE, delay: EXIT_STEP, easing: EXIT_EASE}};
 
 export default class DictationScreen {
-  private phase: DictationScreenPhase;
-  private overlay: HTMLElement;
-  private row: HTMLElement;
-  private gear: HTMLElement;
-  private pill: DictationLanguagePill;
-  private stop: HTMLElement;
-  private bin: HTMLElement;
-  private wave: DictationSendWave;
+  private phase: DictationScreenPhase | undefined;
+  private overlay: HTMLElement | undefined;
+  private row: HTMLElement | undefined;
+  private gear: HTMLElement | undefined;
+  private pill: DictationLanguagePill | undefined;
+  private stop: HTMLElement | undefined;
+  private bin: HTMLElement | undefined;
+  private wave: DictationSendWave | undefined;
   /** the send face fading out, taken off as the next take builds its own or the screen goes */
-  private leaving: HTMLElement;
-  private enhance: HTMLElement;
+  private leaving: HTMLElement | undefined;
+  private enhance: HTMLElement | undefined;
   private busy = false;
-  private detachMenu: () => void;
-  private listeners: ListenerSetter;
-  private roomObserver: AppWindowIntersectionObserver;
-  private unwatchFit: () => void;
+  private detachMenu: (() => void) | undefined;
+  private listeners: ListenerSetter | undefined;
+  private roomObserver: AppWindowIntersectionObserver | undefined;
+  private unwatchFit: (() => void) | undefined;
   private inside = false;
   private fits = false;
-  private sendFaceHolds: Animation[];
+  private sendFaceHolds: Animation[] | undefined;
   private handedBack = false;
-  private glyphFade: Animation;
+  private glyphFade: Animation | undefined;
 
   constructor(private host: DictationScreenHost, private actions: DictationScreenActions) {}
 
@@ -159,9 +159,9 @@ export default class DictationScreen {
       return;
     }
 
-    if(!this.wave) this.buildWave(listening);
-    this.wave.setListening(listening);
-    this.wave.setBusy(busy);
+    const wave = this.wave ?? this.buildWave(listening);
+    wave.setListening(listening);
+    wave.setBusy(busy);
     this.syncSendFace();
   }
 
@@ -210,6 +210,7 @@ export default class DictationScreen {
     wave.show(fresh);
     const level = liteMode.getAnimationLevel();
     if(level) wave.element.animate(FADE_IN, {duration: level > 1 ? SEND_FACE_SWAP : SEND_FACE_REDUCED, easing: 'ease-in-out'});
+    return wave;
   }
 
   private dropWave(now?: boolean) {
@@ -265,21 +266,22 @@ export default class DictationScreen {
     const {overlay, bin} = this;
     // Close the pill's menu before checking focus because closing it can return focus to the pill.
     this.release();
-    const lostFocus = [overlay, bin].some((element) => element?.contains(element.ownerDocument.activeElement));
+    const lostFocus = [overlay, bin].some((element) => !!element && element.contains(element.ownerDocument.activeElement));
     this.unwatchRoom();
     this.busy = false;
     this.updateSendFace();
     const discarded = how === 'discard';
     const level = liteMode.getAnimationLevel();
-    const crossfade = discarded && !!level && !!bin?.isConnected && !!this.host.emojiButton?.classList.contains(styles.replaced);
-    if(crossfade) {
+    const {emojiButton} = this.host;
+    const crossfade = discarded && !!level && !!bin?.isConnected && !!emojiButton?.classList.contains(styles.replaced);
+    if(crossfade && bin) {
       const {offsetLeft, offsetTop} = bin;
       Object.assign(bin.style, {position: 'absolute', left: `${offsetLeft}px`, top: `${offsetTop}px`, margin: '0'});
     }
 
     this.restoreEmoji();
-    if(crossfade) {
-      this.host.emojiButton.animate(FADE_IN, level > 1 ?
+    if(crossfade && emojiButton) {
+      emojiButton.animate(FADE_IN, level > 1 ?
         {duration: EXIT_FADE, easing: EXIT_EASE} :
         {duration: REDUCED_IN, easing: 'ease-out'});
     }
@@ -322,9 +324,10 @@ export default class DictationScreen {
 
     if(!level) holds.forEach((animation) => animation.finish());
     if(hidden) return;
-    Promise.all(holds.map((animation) => animation.finished)).then(() => {
-      if(this.sendFaceHolds !== holds || holds[0]?.playbackRate > 0) return;
-      holds.forEach((animation) => animation.cancel());
+    const activeHolds = holds;
+    Promise.all(activeHolds.map((animation) => animation.finished)).then(() => {
+      if(this.sendFaceHolds !== activeHolds || activeHolds[0]?.playbackRate > 0) return;
+      activeHolds.forEach((animation) => animation.cancel());
       this.sendFaceHolds = undefined;
     }, () => {});
   }
@@ -391,7 +394,8 @@ export default class DictationScreen {
   }
 
   private watchFit(overlay: HTMLElement) {
-    if(typeof(ResizeObserver) === 'undefined') return;
+    const {row} = this;
+    if(!row || typeof(ResizeObserver) === 'undefined') return;
     const slot = document.createElement('div');
     slot.className = styles.slot;
     slot.setAttribute('aria-hidden', 'true');
@@ -400,11 +404,11 @@ export default class DictationScreen {
     const onResize = (entry: ResizeObserverEntry) => {
       if(this.overlay !== overlay) return;
       widths.set(entry.target, entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width);
-      const row = widths.get(this.row), free = widths.get(slot);
-      this.fits = row !== undefined && free !== undefined && row <= free;
+      const rowWidth = widths.get(row), free = widths.get(slot);
+      this.fits = rowWidth !== undefined && free !== undefined && rowWidth <= free;
       this.place();
     };
-    const unwatch = [observeResize(slot, onResize), observeResize(this.row, onResize)];
+    const unwatch = [observeResize(slot, onResize), observeResize(row, onResize)];
     this.unwatchFit = () => unwatch.forEach((callback) => callback());
   }
 
@@ -428,7 +432,8 @@ export default class DictationScreen {
   private placeStop() {
     const {field, sendButton} = this.host;
     const overlay = this.overlay;
-    let inset: number;
+    if(!overlay) return;
+    let inset: number | undefined;
     void sequentialDom.measure(() => {
       if(this.overlay !== overlay) return;
       const fieldRect = field.getBoundingClientRect();
@@ -448,6 +453,7 @@ export default class DictationScreen {
     if(!!this.stop === shown || !this.overlay) return;
     if(!shown) {
       const {stop} = this;
+      if(!stop) return;
       this.stop = undefined;
       if(stop.contains(stop.ownerDocument.activeElement)) this.actions.onFocusLost();
       void animateIslandOut(stop, STOP_MOTION);
@@ -466,6 +472,7 @@ export default class DictationScreen {
     const {listeners: listenerSetter} = this;
     if(!shown) {
       const {bin} = this;
+      if(!bin) return;
       this.bin = undefined;
       if(bin.contains(bin.ownerDocument.activeElement)) this.actions.onFocusLost();
       this.restoreEmoji();

@@ -68,7 +68,7 @@ export default function NewsChip(props: {
   emojiDocumentId?: DocId,
   children: JSX.Element
 }) {
-  let fill: HTMLElement, fillEmoji: HTMLElement;
+  let fill!: HTMLSpanElement, fillEmoji: HTMLElement | undefined;
   const middleware = createMiddleware().get();
   const emoji = () => {
     const {emoji, emojiDocumentId} = props;

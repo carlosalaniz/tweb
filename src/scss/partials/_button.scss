@@ -1204,9 +1204,20 @@ $btn-menu-z-index: 4;
   }
 
   &-text {
-    white-space: nowrap;
     font-size: .875rem;
+    line-height: 1.15;
+    // Reserve two lines so separate bottom-anchored rows (.call-buttons.is-first / .is-second) keep their circles aligned
+    // and never jump vertically when a label wraps or toggles length.
+    min-height: 2.3em;
+    // .call-button-container is pinned to --call-button-size; expand up to max-width before wrapping.
+    width: max-content;
+    max-width: calc(var(--call-button-size) + var(--call-button-margin) - .375rem);
     margin-top: .25rem;
+    text-align: center;
+    white-space: normal;
+    @include text-overflow(2);
+    word-break: normal;
+    overflow-wrap: break-word;
 
     @include animation-level(1) {
       transition: opacity var(--transition-standard-in);

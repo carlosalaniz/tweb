@@ -30,10 +30,10 @@ function makeThreadStorage(): HistoryStorage {
   return createHistoryStorage({type: 'replies', peerId: GROUP_PEER_ID, threadId: ROOT});
 }
 
-function makeManager(root: Message.message = makeMessage(ROOT)) {
+function makeManager(root: Message.message | null = makeMessage(ROOT)) {
   const manager = new AppMessagesManager() as any;
   Object.assign(manager, {
-    appPeersManager: {getPeerMigratedTo: (): PeerId => undefined, isPeerRestricted: () => false, isMonoforum: () => false},
+    appPeersManager: {getPeerMigratedTo: (): PeerId | undefined => undefined, isPeerRestricted: () => false, isMonoforum: () => false},
     middleware: {get: () => () => true},
     getChannelAvailableMinIdGeneration: () => 0,
     mergeReplyKeyboard: () => false,

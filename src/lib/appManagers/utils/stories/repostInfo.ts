@@ -2,13 +2,14 @@ import {StoryItem, MediaArea} from '@layer';
 
 export default function getStoryRepostInfo(story: StoryItem.storyItem) {
   const fwdFrom = story.fwd_from;
-  let mediaAreaChannelPost: MediaArea.mediaAreaChannelPost;
-  if(!fwdFrom) {
-    mediaAreaChannelPost = (story.media_areas || []).find((mediaArea) => mediaArea._ === 'mediaAreaChannelPost') as MediaArea.mediaAreaChannelPost;
-    if(!mediaAreaChannelPost) {
-      return;
-    }
+  if(fwdFrom) {
+    return {fwdFrom, mediaAreaChannelPost: undefined};
   }
 
-  return {fwdFrom, mediaAreaChannelPost};
+  const mediaAreaChannelPost = (story.media_areas || []).find((mediaArea): mediaArea is MediaArea.mediaAreaChannelPost => mediaArea._ === 'mediaAreaChannelPost');
+  if(!mediaAreaChannelPost) {
+    return;
+  }
+
+  return {fwdFrom: undefined, mediaAreaChannelPost};
 }

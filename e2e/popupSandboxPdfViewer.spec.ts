@@ -1,5 +1,6 @@
 import {expect, FrameLocator, Page} from '@playwright/test';
 import {test} from './workerContext';
+import {trackLayerTree} from './performance.helpers';
 import {countPaintedPixels, openStory, preparePopupSandbox} from './popupSandbox.helpers';
 import {PDF_TAB_PARAM} from '../src/config/pdfTabPage';
 
@@ -33,6 +34,91 @@ test('the document is drawn: its three pages laid out, the first one painted, it
   await expect.poll(() => icon.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth)).toBeGreaterThan(0);
 
   expect(await startShown(page)).toBe(true);
+});
+
+test('the in-app browser keeps backdrop-filter on the header strip rather than wrapping the PDF body', async({page, browserName}) => {
+  const HEADER_HEIGHT = 48;
+  const MAX_BACKDROP_HEIGHT = 80;
+  const readBrowserStyles = () => page.evaluate(() => {
+    const browser = document.querySelector<HTMLElement>('[data-browser-collapse]')?.closest<HTMLElement>('.movable-element');
+    if(!browser) throw new Error('In-app browser element not found');
+    const style = getComputedStyle(browser);
+    const before = getComputedStyle(browser, '::before');
+    return {
+      noBackdrop: document.documentElement.classList.contains('no-backdrop'),
+      browserBackdrop: style.backdropFilter,
+      browserHeight: Math.round(browser.getBoundingClientRect().height),
+      beforeBackdrop: before.backdropFilter,
+      beforeHeight: Math.round(parseFloat(before.height)),
+      beforeBottomRadii: [before.borderBottomLeftRadius, before.borderBottomRightRadius]
+    };
+  });
+
+  await openPdf(page);
+  // Wait for the appear fade to settle so steady-state assertions do not race the 200 ms open animation.
+  await expect.poll(async() => (await readBrowserStyles()).browserBackdrop).toBe('none');
+
+  const expanded = await readBrowserStyles();
+  expect(expanded.beforeHeight).toBeGreaterThanOrEqual(HEADER_HEIGHT);
+  expect(expanded.beforeHeight).toBeLessThanOrEqual(MAX_BACKDROP_HEIGHT);
+  expect(expanded.beforeHeight).toBeLessThan(expanded.browserHeight / 2);
+  if(!expanded.noBackdrop) {
+    expect(expanded.beforeBackdrop).toContain('blur(');
+  }
+
+  if(browserName === 'chromium') {
+    const layerTree = await trackLayerTree(page);
+    try {
+      let backdropHeights: number[] = [];
+      await expect.poll(async() => {
+        const found: number[] = [];
+        for(const layer of layerTree.getLayers()) {
+          const {compositingReasonIds} = await layerTree.cdp.send('LayerTree.compositingReasons', {layerId: layer.layerId}).catch(() => ({compositingReasonIds: [] as string[]}));
+          if(compositingReasonIds.includes('BackdropFilter')) {
+            found.push(layer.height);
+          }
+        }
+        backdropHeights = found;
+        return found.length;
+      }).toBeGreaterThan(0);
+
+      for(const height of backdropHeights) {
+        expect(height).toBeLessThanOrEqual(MAX_BACKDROP_HEIGHT);
+      }
+    } finally {
+      await layerTree.detach();
+    }
+  }
+
+  await page.locator('[data-browser-collapse]').click({force: true});
+  await expect.poll(async() => (await readBrowserStyles()).browserHeight).toBe(HEADER_HEIGHT);
+
+  const collapsed = await readBrowserStyles();
+  expect(collapsed.beforeHeight).toBe(HEADER_HEIGHT);
+  expect(collapsed.beforeBottomRadii).toEqual(['0px', '0px']);
+
+  // Closing fades .Browser out while carrying backdrop-filter on .Browser itself so the header stays blurred.
+  if(!expanded.noBackdrop) {
+    const midCloseBackdrop = await page.evaluate(async() => {
+      const browser = document.querySelector<HTMLElement>('[data-browser-collapse]')?.closest<HTMLElement>('.movable-element');
+      const closeButton = browser?.querySelector<HTMLButtonElement>('[class*="BrowserHeader"] > button');
+      closeButton?.click();
+      // actions.close is async and AnimationList queues exit animations in a microtask.
+      let animation: Animation | undefined;
+      for(let i = 0; i < 10 && !animation; ++i) {
+        await Promise.resolve();
+        animation = browser?.getAnimations().find((item) => item.playState === 'running');
+      }
+      if(animation) {
+        animation.pause();
+        animation.currentTime = 100;
+      }
+      const backdropFilter = browser ? getComputedStyle(browser).backdropFilter : '';
+      animation?.finish();
+      return backdropFilter;
+    });
+    expect(midCloseBackdrop).toContain('blur(');
+  }
 });
 
 test('the search is typed, stepped through and closed from the keyboard', async({page}) => {
@@ -210,7 +296,7 @@ test.describe(() => {
       const open = window.open;
       window.open = (...args) => (window as any).__tab = open.apply(window, args);
     });
-    let release: () => void;
+    let release!: () => void;
     const held = new Promise<void>((resolve) => release = resolve);
     await page.context().route((url) => url.searchParams.has(PDF_TAB_PARAM), async(route) => {
       await held;
@@ -451,7 +537,7 @@ test('a tab of its own with the focus holds the auto-lock off, till it closes', 
   await viewer(tab).locator('.page').first().click();
   await tab.evaluate(() => document.hasFocus = () => false);
   await expect.poll(told, {timeout: 10_000}).toEqual([true, false]);
-  await tab.evaluate(() => delete document.hasFocus);
+  await tab.evaluate(() => delete (document as Partial<Document>).hasFocus);
   await expect.poll(told, {timeout: 10_000}).toEqual([true, false, true]);
   // * the tab hidden (another tab of the browser shown) is not in use, whatever its focus says. (Said by its document
   // * here, and told at its next look: the sandbox's page - this tab's too, by its address - says it is always visible
@@ -637,6 +723,7 @@ test.describe(() => {
     const file = await mountPdfRow(page);
     const modifier = await page.evaluate(async() => (await window.e2eImport('/src/environment/userAgent.ts')).IS_APPLE ? 'Meta' : 'Control');
     const box = await file.boundingBox();
+    if(!box) throw new Error('missing file bounding box');
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.keyboard.down(modifier);
     await page.mouse.down();
@@ -651,6 +738,7 @@ test.describe(() => {
     let tabs = 0;
     page.on('popup', () => ++tabs);
     const box = await file.boundingBox();
+    if(!box) throw new Error('missing file bounding box');
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.mouse.move(x, y);
     await page.keyboard.down(modifier);
@@ -671,6 +759,7 @@ test.describe(() => {
     let tabs = 0;
     page.on('popup', () => ++tabs);
     const box = await file.boundingBox();
+    if(!box) throw new Error('missing file bounding box');
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     await page.mouse.move(x, y);
     await page.keyboard.down(modifier);

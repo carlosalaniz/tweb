@@ -8,7 +8,7 @@ function createMediaCanvas(width: number, height: number, mimeType: string, opaq
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d')!;
   if(opaque) {
     fillUnderJpeg(ctx, mimeType, width, height);
   }
@@ -48,7 +48,10 @@ export default async function scaleMediaElement<T extends {
   crop?: MediaCrop,
   toDataURL?: boolean
 }>(options: T): Promise<T['toDataURL'] extends true ? {url: string, size: MediaSize} : {blob: Blob, size: MediaSize}> {
-  const size = options.size ?? options.mediaSize.aspectFitted(options.boxSize);
+  const size = options.size ?? (options.mediaSize && options.boxSize ? options.mediaSize.aspectFitted(options.boxSize) : undefined);
+  if(!size) {
+    throw new Error('scaleMediaElement requires size or mediaSize and boxSize');
+  }
   const dpr = window.devicePixelRatio && 1;
   const width = size.width * dpr, height = size.height * dpr;
   const mimeType = options.mimeType ?? 'image/jpeg';

@@ -38,7 +38,7 @@ function asTextWithEntities(value: InputFieldValue) {
     undefined;
 }
 
-export async function insertRichTextAsHTML(input: HTMLElement, text: string, entities: MessageEntity[], wrappingForPeerId?: PeerId) {
+export async function insertRichTextAsHTML(input: HTMLElement, text: string, entities?: MessageEntity[], wrappingForPeerId?: PeerId) {
   const editor = getChatInputEditor(input);
   if(editor) {
     editor.replaceSelection(text, entities);
@@ -72,9 +72,7 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
   renderer?.destroy();
 
   const pre = getCaretPosNew(input);
-  let textNode: ChildNode, textNodeValue: string;
-  if(pre.node) {
-  } else {
+  if(!pre.node) {
     const range = input.ownerDocument.createRange();
     let node = input.lastChild;
     if(!node) {
@@ -83,8 +81,8 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
 
     range.setStartAfter(node);
     range.collapse(true);
-    pre.selection.removeAllRanges();
-    pre.selection.addRange(range);
+    pre.selection?.removeAllRanges();
+    pre.selection?.addRange(range);
   }
 
   input.addEventListener('input', cancelEvent, {capture: true, once: true, passive: false});
@@ -99,19 +97,11 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
   input.querySelectorAll<HTMLElement>('.pc').forEach((el) => {
     el.contentEditable = 'false';
   });
-  if(textNode) {
-    const {nodeValue} = textNode;
-    if(nodeValue === textNodeValue) {
-      textNode.remove();
-    } else {
-      (textNode as CharacterData).replaceData(nodeValue.indexOf(textNodeValue), textNodeValue.length, '');
-    }
-  }
   richInputHandler?.removeExtraBOMs(input);
   simulateEvent(input, 'input');
 }
 
-let init = () => {
+let init: (() => void) | null = () => {
   // a contenteditable without an editor carries no formatting: the clipboard's plain text is the content. Follows the active window so paste into a Document PiP input is still intercepted.
   bindActiveWindowListener((w) => w.document, 'paste', (e) => {
     const input = findUpAttribute(e.target, 'contenteditable="true"');
@@ -122,7 +112,7 @@ let init = () => {
 
     e.preventDefault();
 
-    let text = e.clipboardData.getData('text/plain').replace(/\r/g, '');
+    let text = (e.clipboardData?.getData('text/plain') || '').replace(/\r/g, '');
     if(input.dataset.noLinebreaks) text = text.replace(/\n/g, '');
 
     const peerId = (input.dataset.peerId || NULL_PEER_ID).toPeerId();
@@ -233,14 +223,14 @@ export default class InputField {
   public input: HTMLElement;
   public label: HTMLLabelElement;
   public placeholder: HTMLElement;
-  public errorLabel: HTMLElement;
+  public errorLabel?: HTMLElement;
 
   public originalValue: string;
 
-  public required: boolean;
-  public validate: () => boolean;
+  public required?: boolean;
+  public validate?: () => boolean;
 
-  public allowStartingSpace: boolean;
+  public allowStartingSpace?: boolean;
 
   private isInputHidden = false;
 
@@ -281,8 +271,8 @@ export default class InputField {
       input.addEventListener('mousedown', (e) => {
         if(getChatInputEditor(input)) return;
 
-        const selection = input.ownerDocument.defaultView.getSelection();
-        if(!selection.isCollapsed) {
+        const selection = input.ownerDocument.defaultView?.getSelection();
+        if(!selection || !selection.isCollapsed) {
           return;
         }
 
@@ -392,7 +382,7 @@ export default class InputField {
         input.classList.toggle('error', isError);
         labelEl.classList.toggle('error', isError);
 
-        if(isError || diff <= showLengthOn) {
+        if(isError || (showLengthOn !== undefined && diff <= showLengthOn)) {
           this.setLabel();
           labelEl.append(` (${maxLength - inputLength})`);
           labelEl.style.visibility = 'visible';
@@ -419,7 +409,7 @@ export default class InputField {
 
     if(options.onRawInput) {
       onInputCallbacks.push(() => {
-        options.onRawInput(this.value);
+        options.onRawInput?.(this.value);
       });
     }
 
@@ -448,6 +438,7 @@ export default class InputField {
   }
 
   public setLabel() {
+    if(!this.label) return;
     this.label.textContent = '';
     if(this.options.labelText) {
       setInnerHTML(this.label, this.options.labelText);
@@ -549,11 +540,12 @@ export default class InputField {
   }
 
   private removeErrorLabel() {
-    if(!this.errorLabel) return;
+    const {errorLabel} = this;
+    if(!errorLabel) return;
 
     const describedBy = (this.input.getAttribute('aria-describedby') || '')
     .split(/\s+/)
-    .filter((id) => id && id !== this.errorLabel.id);
+    .filter((id) => id && id !== errorLabel.id);
 
     if(describedBy.length) {
       this.input.setAttribute('aria-describedby', describedBy.join(' '));
@@ -561,32 +553,33 @@ export default class InputField {
       this.input.removeAttribute('aria-describedby');
     }
 
-    this.errorLabel.remove();
+    errorLabel.remove();
     this.errorLabel = undefined;
     this.container.classList.remove('has-error-label');
   }
 
-  public setState(state: InputState, label?: LangPackKey, labelOptions?: any[]) {
+  public setState(state: InputState, label?: LangPackKey | null, labelOptions?: any[]) {
     const isError = !!(state & InputState.Error);
 
     if(label && isError && Modes.a11y) {
-      if(!this.errorLabel) {
-        this.errorLabel = this.container.ownerDocument.createElement('span');
-        this.errorLabel.id = 'input-field-error-' + (++inputFieldErrorIdSeed);
-        this.errorLabel.classList.add('input-field-error-label');
-        this.errorLabel.setAttribute('role', 'alert');
-        this.container.append(this.errorLabel);
+      let errorLabel = this.errorLabel;
+      if(!errorLabel) {
+        errorLabel = this.errorLabel = this.container.ownerDocument.createElement('span');
+        errorLabel.id = 'input-field-error-' + (++inputFieldErrorIdSeed);
+        errorLabel.classList.add('input-field-error-label');
+        errorLabel.setAttribute('role', 'alert');
+        this.container.append(errorLabel);
       }
 
-      this.errorLabel.replaceChildren(i18n(label, labelOptions ?? this.options.labelOptions));
+      errorLabel.replaceChildren(i18n(label, labelOptions ?? this.options.labelOptions));
       this.container.classList.add('has-error-label');
 
       const describedBy = new Set(
         (this.input.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
       );
-      describedBy.add(this.errorLabel.id);
+      describedBy.add(errorLabel.id);
       this.input.setAttribute('aria-describedby', [...describedBy].join(' '));
-    } else if(label) {
+    } else if(label && this.label) {
       this.label.textContent = '';
       this.label.append(i18n(label, labelOptions ?? this.options.labelOptions));
       this.label.style.visibility = 'visible';
@@ -607,7 +600,7 @@ export default class InputField {
     this.input.classList.toggle('valid', !!(state & InputState.Valid));
   }
 
-  public setError(label?: LangPackKey, labelOptions?: any[]) {
+  public setError(label?: LangPackKey | null, labelOptions?: any[]) {
     this.setState(InputState.Error, label, labelOptions);
   }
 

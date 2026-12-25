@@ -60,23 +60,23 @@ test('what the server has as it was sent is left as it is', () => {
 });
 
 test('the newest chosen is the newest in the order and among the recent ones', () => {
-  const result = overlayChosenReactions(reactions([], []), own([fire, heart, like]));
+  const result = overlayChosenReactions(reactions([], []), own([fire, heart, like]))!;
 
   expect(result.results).toEqual([chosenCount(like, 1, 0), chosenCount(heart, 1, 1), chosenCount(fire, 1, 2)]);
-  expect(result.recent_reactions.map((peerReaction) => peerReaction.reaction)).toEqual([fire, heart, like]);
+  expect(result.recent_reactions!.map((peerReaction) => peerReaction.reaction)).toEqual([fire, heart, like]);
 });
 
 test('ones chosen in another order than the server has them are ordered as chosen', () => {
   const server = reactions([chosenCount(like, 1, 1), chosenCount(heart, 1, 0)]);
 
-  expect(overlayChosenReactions(server, own([heart, like])).results).toEqual([chosenCount(like, 1, 0), chosenCount(heart, 1, 1)]);
+  expect(overlayChosenReactions(server, own([heart, like]))!.results).toEqual([chosenCount(like, 1, 0), chosenCount(heart, 1, 1)]);
 });
 
 test('stars sent are the server\'s, whatever is chosen', () => {
   const stars = {...count(paid, 10), chosen_order: -1};
   const server = reactions([stars, chosenCount(like, 1, 0)]);
 
-  expect(overlayChosenReactions(server, own([])).results).toEqual([stars]);
+  expect(overlayChosenReactions(server, own([]))!.results).toEqual([stars]);
 });
 
 test('a message with no reactions gets them, its list seen as the chat lets it be', () => {
@@ -88,7 +88,7 @@ test('a message with no reactions gets them, its list seen as the chat lets it b
 });
 
 test('the first put on a message of Saved Messages makes its reactions tags', () => {
-  expect(overlayChosenReactions(undefined, own([like], {asTags: true})).pFlags).toEqual({
+  expect(overlayChosenReactions(undefined, own([like], {asTags: true}))!.pFlags).toEqual({
     can_see_list: true,
     reactions_as_tags: true
   });
@@ -106,13 +106,13 @@ test('the server\'s reactions are not changed', () => {
 test('ones sent the same to everyone get no recent ones made up: they say nothing of them, the unread ones among them', () => {
   const server = reactionsOf({pFlags: {min: true, can_see_list: true}, results: [count(like, 2)]});
 
-  expect(overlayChosenReactions(server, own([heart])).recent_reactions).toBeUndefined();
+  expect(overlayChosenReactions(server, own([heart]))!.recent_reactions).toBeUndefined();
 });
 
 test('counts that may have the user\'s own on their way in them are left as the server tells them', () => {
   const server = reactionsOf({pFlags: {min: true}, results: [chosenCount(like, 2, 0), count(heart, 3)]});
 
-  expect(overlayChosenReactions(server, own([fire, heart], {countsHold: true})).results).toEqual([
+  expect(overlayChosenReactions(server, own([fire, heart], {countsHold: true}))!.results).toEqual([
     count(like, 2),
     chosenCount(heart, 3, 0),
     chosenCount(fire, 1, 1)

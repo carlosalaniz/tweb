@@ -44,7 +44,7 @@ export function destroySearchRows(rows: Element[]) {
 }
 
 export function commitSearchGroups(groups: SearchGroup[], options: {animate: boolean, fadeOnly?: boolean}) {
-  const commits = groups.map((group) => group.commitDraft(options)).filter(Boolean);
+  const commits = groups.map((group) => group.commitDraft(options)).filter((commit): commit is SearchGroupCommit => !!commit);
   commits.forEach((commit) => commit.measure());
   commits.forEach((commit) => commit.apply());
   commits.forEach((commit) => commit.measureApplied());
@@ -120,11 +120,11 @@ export function createSearchGroup(options: {
     );
   });
   const list = hotReloadGuard.appDialogsManager.createChatList();
-  let container: HTMLDivElement;
-  let nameEl: HTMLDivElement;
-  let placeholder: HTMLElement;
-  let draft: SearchGroupDraft;
-  let finishTransition: () => void;
+  let container!: HTMLDivElement;
+  let nameEl: HTMLDivElement | undefined;
+  let placeholder: HTMLElement | undefined;
+  let draft: SearchGroupDraft | undefined;
+  let finishTransition: (() => void) | undefined;
 
   createRoot((dispose) => {
     <Section
@@ -167,7 +167,7 @@ export function createSearchGroup(options: {
     });
   }
 
-  const setShowMore = (toggleClassName: string) => {
+  const setShowMore = (toggleClassName?: string) => {
     if(showMoreClassName() !== toggleClassName) {
       setShowingMore(false);
     }
@@ -184,7 +184,7 @@ export function createSearchGroup(options: {
     draft = undefined;
   };
 
-  const commitDraft = ({animate, fadeOnly}: {animate: boolean, fadeOnly?: boolean}): SearchGroupCommit => {
+  const commitDraft = ({animate, fadeOnly}: {animate: boolean, fadeOnly?: boolean}): SearchGroupCommit | undefined => {
     const _draft = draft;
     if(!_draft) {
       return;
@@ -252,7 +252,7 @@ export function createSearchGroup(options: {
     let fromHeight: number, toHeight: number, padding: number;
     let listRect: {top: number, left: number, width: number, height: number};
     let placeholderTop: number;
-    let leavingRows: HTMLElement;
+    let leavingRows: HTMLElement | undefined;
 
     const cleanupStyles = () => {
       container.style.removeProperty('overflow');
@@ -337,7 +337,7 @@ export function createSearchGroup(options: {
       measure: () => {
         fromHeight = container.offsetHeight;
         if(oldRows.length) {
-          const parentRect = list.parentElement.getBoundingClientRect();
+          const parentRect = list.parentElement!.getBoundingClientRect();
           const rect = list.getBoundingClientRect();
           listRect = {
             top: rect.top - parentRect.top,
@@ -423,7 +423,7 @@ export function createSearchGroup(options: {
     nameEl,
     autonomous,
     noIcons,
-    createPlaceholder: undefined as () => HTMLElement,
+    createPlaceholder: undefined as (() => HTMLElement) | undefined,
     get placeholder() {
       return draft ? draft.placeholder : placeholder;
     },
@@ -552,7 +552,7 @@ export function createSearchGroup(options: {
   return group;
 }
 
-function isSamePlaceholder(shown: HTMLElement, next: HTMLElement) {
+function isSamePlaceholder(shown: HTMLElement | undefined, next: HTMLElement | undefined) {
   return !!shown && !!next && shown !== next && !!next.dataset.key && next.dataset.key === shown.dataset.key;
 }
 

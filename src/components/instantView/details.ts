@@ -5,6 +5,8 @@
  */
 
 import applyWithoutTransition from '@helpers/dom/applyWithoutTransition';
+import getElementOfNode from '@helpers/dom/getElementOfNode';
+import {expandFoldedQuotesAround} from '@helpers/dom/onQuoteClick';
 import {computeRanges, TextHighlightMatch} from '@helpers/dom/textHighlight';
 
 export const DETAILS_CONTENT_CLASS = 'iv-details-content';
@@ -30,7 +32,7 @@ function openDetails(contents: HTMLElement[], instantly?: boolean) {
     return false;
   }
 
-  const open = () => opening.forEach((content) => registry.get(content).setOpen(true));
+  const open = () => opening.forEach((content) => registry.get(content)?.setOpen(true));
   if(instantly) {
     applyWithoutTransition(opening, open);
   } else {
@@ -43,7 +45,7 @@ function openDetails(contents: HTMLElement[], instantly?: boolean) {
 function getDetailsAncestors(node: Node) {
   const contents: HTMLElement[] = [];
   let element = node instanceof HTMLElement ? node : node.parentElement;
-  while(element = element?.closest<HTMLElement>(`.${DETAILS_CONTENT_CLASS}`)) {
+  while(element && (element = element.closest<HTMLElement>(`.${DETAILS_CONTENT_CLASS}`))) {
     contents.push(element);
     element = element.parentElement;
   }
@@ -69,11 +71,19 @@ export function expandDetailsInRange(range: Range, instantly?: boolean) {
   return openDetails(contents, instantly);
 }
 
+/** Opens the details, and unfolds the quotes, the match is in, at once: the caller measures it next */
 export function expandTextMatchDetails(container: HTMLElement, match: TextHighlightMatch, skip?: string) {
-  if(!container.querySelector(`.${DETAILS_CONTENT_CLASS}`)) {
+  if(!container.querySelector(`.${DETAILS_CONTENT_CLASS}, .quote-like-collapsable`)) {
     return false;
   }
 
   const [range] = computeRanges(container, match, skip);
-  return range ? expandDetailsInRange(range, true) : false;
+  if(!range) {
+    return false;
+  }
+
+  const opened = expandDetailsInRange(range, true);
+  const ancestor = getElementOfNode(range.commonAncestorContainer);
+  if(ancestor) expandFoldedQuotesAround(ancestor);
+  return opened;
 }

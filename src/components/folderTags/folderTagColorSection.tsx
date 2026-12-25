@@ -29,7 +29,7 @@ export function getNewFolderTagColor() {
 
 export default function FolderTagColorSection(props: {
   title: Accessor<TextWithEntities>,
-  color: Accessor<number>,
+  color: Accessor<number | undefined>,
   onChange: (color: number | undefined) => void,
   onLocked: () => void
 }) {
@@ -64,7 +64,7 @@ export default function FolderTagColorSection(props: {
   };
 
   const Colors = () => {
-    let list: HTMLDivElement;
+    let list!: HTMLDivElement;
     onMount(() => {
       onCleanup(attachPickerGrid(list, '.' + styles.option));
     });

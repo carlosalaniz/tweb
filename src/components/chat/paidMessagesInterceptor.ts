@@ -97,7 +97,7 @@ export default class PaidMessagesInterceptor {
       !!this.pendingUndoableMessage.messageCount() // Allow undo if there's some pending undoable messages already
     );
 
-    let reservationId: string;
+    let reservationId: string | undefined;
     if(canUndo)
     {
       reservationId = reserveStars(totalStarsAmount);
@@ -109,7 +109,7 @@ export default class PaidMessagesInterceptor {
     return {starsAmount, canUndo, reservationId};
   }
 
-  public async confirmRepayRequests(requests: RepayRequest[], preparedPaymentResult: ConfirmedPaymentResult) {
+  public async confirmRepayRequests(requests: RepayRequest[], preparedPaymentResult: ConfirmedPaymentResult | undefined) {
     const managers = bindManagersToSession(this.managers);
     const confirmed = await Promise.all(requests.map(({id}) => {
       return managers.appMessagesManager.confirmRepayRequest(id, preparedPaymentResult);
@@ -122,7 +122,7 @@ export default class PaidMessagesInterceptor {
 
   public takeBackPayment(preparedPaymentResult: ConfirmedPaymentResult | undefined, messageCount: number) {
     const reservationId = preparedPaymentResult?.reservationId;
-    if(messageCount && reservationId) {
+    if(messageCount && preparedPaymentResult && reservationId) {
       this.pendingUndoableMessage.takeBack(reservationId, messageCount, messageCount * preparedPaymentResult.starsAmount);
     }
   }

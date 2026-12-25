@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {runInNewContext} from 'node:vm';
@@ -242,7 +243,7 @@ describe('formula budgets', () => {
       fragment.textContent = 'roots ' + encodeInlineMath('x^2') + ' and ' + encodeInlineMath('y^2');
       document.body.append(fragment);
       let lateOnes = 0;
-      const ready = hydrateInlineMath(fragment, text.get(), true, () => ++lateOnes);
+      const ready = hydrateInlineMath(fragment, text.get(), true, () => ++lateOnes)!;
       expect(await Promise.race([ready.then(() => 'settled'), freshFrame().then(() => 'waiting')])).toBe('settled');
       filler.generation.destroy();
       await waitForTypeset([...fragment.querySelectorAll<HTMLElement>('[data-inline-math]')], 2);

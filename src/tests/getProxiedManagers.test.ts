@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const {invoke} = vi.hoisted(() => ({
   invoke: vi.fn((..._args: any[]): Promise<any> => Promise.resolve('ok'))
 }));
@@ -61,7 +62,7 @@ describe('proxied app managers', () => {
   });
 
   test('a result that arrives after the switch is dropped as MIDDLEWARE', async() => {
-    let resolve: (value: any) => void;
+    let resolve!: (value: any) => void;
     invoke.mockImplementation(() => new Promise((r) => resolve = r));
     const promise = getProxiedManagers().appDraftsManager.getDraft(123 as PeerId);
     setCurrentAccount(2);
@@ -71,7 +72,7 @@ describe('proxied app managers', () => {
   });
 
   test('an acknowledged result is dropped as well', async() => {
-    let resolve: (value: any) => void;
+    let resolve!: (value: any) => void;
     invoke.mockImplementation(() => Promise.resolve({
       cached: false,
       result: new Promise((r) => resolve = r)
@@ -97,7 +98,7 @@ describe('proxied app managers', () => {
 
   test('managers of a screen that is gone send what it asks, and drop what comes back', async() => {
     let alive = true;
-    let resolve: (value: any) => void;
+    let resolve!: (value: any) => void;
     invoke.mockImplementation(() => new Promise((r) => resolve = r));
     const managers = createProxiedManagersForAccount(1, () => alive);
 
@@ -137,7 +138,7 @@ describe('proxied app managers', () => {
   });
 
   test('what comes back to a session\'s managers after the switch is dropped', async() => {
-    let resolve: (value: any) => void;
+    let resolve!: (value: any) => void;
     invoke.mockImplementation(() => new Promise((r) => resolve = r));
     const promise = bindManagersToSession(getProxiedManagers()).appDraftsManager.getDraft(123 as PeerId);
     setCurrentAccount(2);
@@ -163,7 +164,7 @@ describe('proxied app managers', () => {
   });
 
   test('an acknowledgement that comes after the switch is dropped, and its result left to nobody unhandled', async() => {
-    let acknowledge: (value: any) => void;
+    let acknowledge!: (value: any) => void;
     invoke.mockImplementation(() => new Promise((r) => acknowledge = r));
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
@@ -171,7 +172,7 @@ describe('proxied app managers', () => {
 
     const promise = bindManagersToSession(getProxiedManagers()).acknowledged.appDraftsManager.getDraft(123 as PeerId);
     setCurrentAccount(2);
-    let failResult: (err: any) => void;
+    let failResult!: (err: any) => void;
     acknowledge({cached: false, result: new Promise((_, reject) => failResult = reject)});
     await expect(promise).rejects.toMatchObject({type: 'MIDDLEWARE'});
 
@@ -217,7 +218,7 @@ describe('proxied app managers', () => {
     expect(getOtherAccountManagers(1)).toBeUndefined();
     expect(getOtherAccountManagers(2)).toBe(getAccountManagers(2));
 
-    let resolve: (value: any) => void;
+    let resolve!: (value: any) => void;
     invoke.mockImplementation(() => new Promise((r) => resolve = r));
     const promise = getAccountManagers(1).appDraftsManager.getDraft(123 as PeerId);
     setCurrentAccount(2);

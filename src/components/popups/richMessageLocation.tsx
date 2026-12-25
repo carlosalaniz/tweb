@@ -33,7 +33,7 @@ class RichMessageLocationContent {
   public readonly body = document.createElement('div');
   private readonly listenerSetter = new ListenerSetter();
   private destroyed = false;
-  private accuracyRadius: number;
+  private accuracyRadius: number | undefined;
   private addressInputField: InputField;
   private coordinates: HTMLElement;
   private latitude: number;
@@ -178,7 +178,7 @@ class RichMessageLocationContent {
       id: number,
       x: number,
       y: number
-    };
+    } | undefined;
     this.listenerSetter.add(this.mapPreview)('pointerdown', (event) => {
       if(event.button !== 0) return;
       event.preventDefault();

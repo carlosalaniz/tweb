@@ -21,7 +21,7 @@ function gcd(a: number, b: number): number {
 }
 
 class NoiseSuppressorProcessor extends AudioWorkletProcessor {
-  private denoiser: RnnoiseDenoiser;
+  private denoiser: RnnoiseDenoiser | undefined;
   private options: NoiseSuppressorOptions;
   private frameInput = new Float32Array(FRAME);
   private frameOutput = new Float32Array(FRAME);
@@ -37,9 +37,9 @@ class NoiseSuppressorProcessor extends AudioWorkletProcessor {
   private retrySeconds: number;
   private stopped = false;
 
-  constructor(options: AudioWorkletNodeOptions) {
+  constructor(options?: AudioWorkletNodeOptions) {
     super();
-    this.options = options.processorOptions;
+    this.options = options?.processorOptions;
     this.retrySeconds = this.options.retrySeconds;
     try {
       this.denoiser = new RnnoiseDenoiser(new WebAssembly.Module(this.options.wasm), this.options.weights);

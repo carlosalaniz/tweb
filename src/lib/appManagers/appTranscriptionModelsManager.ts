@@ -32,13 +32,13 @@ export default class AppTranscriptionModelsManager extends AppManager {
       this.lists.delete(version);
     }
 
-    let promise = this.lists.get(version);
-    if(promise) {
-      return promise;
+    const cached = this.lists.get(version);
+    if(cached) {
+      return cached;
     }
 
     const context: ReferenceContext = {type: 'transcriptionModels', version};
-    promise = forgetFailedRequest(this.apiManager.invokeApiSingleProcess({
+    const promise = forgetFailedRequest(this.apiManager.invokeApiSingleProcess({
       method: 'messages.getTranscriptionModels',
       params: {version},
       processResult: (models) => {
@@ -46,7 +46,7 @@ export default class AppTranscriptionModelsManager extends AppManager {
           document: this.appDocsManager.saveDoc(model.document as Document, context),
           languages: model.languages,
           version: model.version
-        })).filter((model) => model.document);
+        })).filter((model): model is TranscriptionModelInfo => !!model.document);
       }
     }), () => this.lists.get(version), () => this.lists.delete(version));
     this.lists.set(version, promise);

@@ -153,7 +153,7 @@ const ChatType: Component = () => {
 
       const {error} = linkInputField;
       const isPurchase = error?.type === 'USERNAME_PURCHASE_AVAILABLE';
-      setUsername(isPurchase ? linkInputField.getValue() : undefined);
+      setUsername(isPurchase ? linkInputField.getValue() : '');
     };
 
     const linkInputField = new UsernameInputField({
@@ -256,7 +256,7 @@ const ChatType: Component = () => {
               chatId,
               joinRequestValue
             ))
-          ].filter(Boolean);
+          ].filter((callback): callback is () => Promise<void> => !!callback);
 
           for(const callback of callbacks) {
             await handleChannelsTooMuch(callback);

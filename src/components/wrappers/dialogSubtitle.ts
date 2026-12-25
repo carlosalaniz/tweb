@@ -47,7 +47,7 @@ export default async function renderDialogSubtitleParts(options: {
   const wrapMessageForReply = options.messageRenderer ||
     (await import('@components/wrappers/messageForReply')).default;
   const willPrepend: (Promise<HTMLElement> | HTMLElement)[] = [];
-  let icon: Icon;
+  let icon: Icon | undefined;
 
   if(draftMessage) {
   } else if(
@@ -77,7 +77,7 @@ export default async function renderDialogSubtitleParts(options: {
 
   const names: (Promise<HTMLElement> | HTMLElement)[] = [];
   const withChatName = !!options.prependPeerId;
-  let draftLabel: HTMLElement;
+  let draftLabel: HTMLElement | undefined;
   const businessBotId = lastMessage?._ === 'message' && lastMessage.via_business_bot_id;
 
   if(draftMessage) {
@@ -163,8 +163,7 @@ export default async function renderDialogSubtitleParts(options: {
   const wrapOptions: Partial<
     WrapMessageForReplyOptions & WrapRichTextOptions
   > = {textColor, middleware: options.wrapMiddleware, compact: 'list'};
-  let fragment: DocumentFragment;
-  let wrapResult: ReturnType<typeof wrapMessageForReply>;
+  let wrapResult: ReturnType<typeof wrapMessageForReply> | undefined;
   if(highlightWord && lastMessage?._ === 'message' && lastMessage.message) {
     wrapResult = wrapMessageForReply({
       ...wrapOptions,
@@ -185,13 +184,9 @@ export default async function renderDialogSubtitleParts(options: {
       withoutMediaType: options.withoutMediaType,
       withoutMessageIcon: options.withoutMessageIcon
     });
-  } else {
-    fragment = document.createDocumentFragment();
   }
 
-  if(wrapResult) {
-    fragment = await middleware(wrapResult);
-  }
+  const fragment = wrapResult ? await middleware(wrapResult) : document.createDocumentFragment();
   const resolvedPrepend: HTMLElement[] = willPrepend.length ?
     await middleware(Promise.all(willPrepend)) :
     [];

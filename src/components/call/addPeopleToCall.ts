@@ -62,7 +62,7 @@ export default async function addPeopleToCall(instance: CallInstance): Promise<v
   }
 
   const {inviteIntoGroupCall} = await import('@components/groupCall/inviteParticipants');
-  if(!isAlive()) {
+  if(!isAlive() || !peerIds?.length) {
     return;
   }
 

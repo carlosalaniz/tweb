@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {IDBFactory} from 'fake-indexeddb';
 import {getDatabaseState} from '@config/databases/state';
 import {announcePasscodeChange, PASSCODE_CHANGE_LOCK, SLOTS_SHIFT_LOCK, unversionedMainBroadcastChannelName, whileSlotsStay} from '@config/broadcastChannel';
@@ -30,10 +31,10 @@ const device = vi.hoisted(() => ({
   walletSealed: false,
   commonCleared: 0,
   cachesDeleted: 0,
-  onDelete: undefined as (key: string) => void,
-  afterRead: undefined as (key: string) => Promise<void>,
+  onDelete: undefined as ((key: string) => void) | undefined,
+  afterRead: undefined as ((key: string) => Promise<void>) | undefined,
   anotherTabAnswersFirst: false,
-  authorize: undefined as (dcId: number) => Promise<unknown>,
+  authorize: undefined as ((dcId: number) => Promise<unknown>) | undefined,
   told: [] as {accountNumber: number}[]
 }));
 
@@ -105,7 +106,7 @@ const DAN = 4000;
 const DAN_RECORD = record(DAN, 2, {2: key(0xd3)});
 
 function makeSessionStorage() {
-  const worker = {stalled: undefined as Promise<unknown>, passcode: false, encrypted: false};
+  const worker = {stalled: undefined as Promise<unknown> | undefined, passcode: false, encrypted: false};
   const cache: Record<string, any> = {};
   const clone = (value: any) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   const remove = (key: string) => {
@@ -151,7 +152,7 @@ function makeSessionStorage() {
       return worker.encrypted || !device.anotherTabAnswersFirst ? first : answer();
     },
     deleteIfEqual: (key: string, value: any) => storage.setIfEqual(key, undefined, value),
-    clearsOf: async(): Promise<number> => undefined
+    clearsOf: async(): Promise<number | undefined> => undefined
   };
 
   return {worker, storage};
@@ -177,7 +178,7 @@ function makeServer() {
   const server = {
     ended: new Set<string>(),
     requests: [] as {method: string, dcId: number, key: string}[],
-    signOutAnswered: undefined as Promise<unknown>
+    signOutAnswered: undefined as Promise<unknown> | undefined
   };
 
   const networkerFactory = {
@@ -235,7 +236,7 @@ function startModules() {
 
 async function startWorker(
   accountNumber: ActiveAccountNumber,
-  userId: number,
+  userId: number | undefined,
   {waitFirst = true, alongside}: {waitFirst?: boolean, alongside?: {storage: ReturnType<typeof startModules>}} = {}
 ) {
   const storage = alongside?.storage ?? startModules();
@@ -262,7 +263,7 @@ async function startWorker(
   const {listenPasscodeChangesElsewhere} = channels;
 
   const hearing: ((stage: 'changing' | 'changed') => void)[] = [];
-  listenPasscodeChangesElsewhere({on: (_: string, callback: typeof hearing[0]) => hearing.push(callback)} as any, {
+  listenPasscodeChangesElsewhere!({on: (_: string, callback: typeof hearing[0]) => hearing.push(callback)} as any, {
     onChanging: () => {
       storage.stalled = new Promise(noop);
       EncryptionKeyStore.resetDeferred();
@@ -301,16 +302,16 @@ const within = <T>(promise: Promise<T>) => withTimeout(promise, 2000, STUCK);
 const sentOver = (...keys: string[]) => server.requests.filter((request) => keys.includes(request.key));
 const signOutsOver = (...keys: string[]) => sentOver(...keys).filter(({method}) => method === 'auth.logOut');
 
-const isShiftingSlots = async() => (await navigator.locks.query()).held.some(({name, mode}) => {
+const isShiftingSlots = async() => !!(await navigator.locks.query()).held?.some(({name, mode}) => {
   return name === SLOTS_SHIFT_LOCK && mode === 'exclusive';
 });
-const waitsToShiftSlots = async() => (await navigator.locks.query()).pending.some(({name, mode}) => {
+const waitsToShiftSlots = async() => !!(await navigator.locks.query()).pending?.some(({name, mode}) => {
   return name === SLOTS_SHIFT_LOCK && mode === 'exclusive';
 });
-const waitsForPasscode = async() => (await navigator.locks.query()).pending.some(({name, mode}) => {
+const waitsForPasscode = async() => !!(await navigator.locks.query()).pending?.some(({name, mode}) => {
   return name === PASSCODE_CHANGE_LOCK && mode === 'shared';
 });
-const waitsToReadSlots = async() => (await navigator.locks.query()).pending.some(({name, mode}) => {
+const waitsToReadSlots = async() => !!(await navigator.locks.query()).pending?.some(({name, mode}) => {
   return name === SLOTS_SHIFT_LOCK && mode === 'shared';
 });
 
@@ -596,7 +597,7 @@ describe('a worker signing out', () => {
     device.values.account1 = ALICE_RECORD;
     await keep(1, ALICE);
     const alices = await startWorker(1, ALICE);
-    let wipedAllAsSlotWent: number;
+    let wipedAllAsSlotWent: number | undefined;
     device.onDelete = (key) => {
       if(key === 'account1') wipedAllAsSlotWent ??= device.wipedAll;
     };
@@ -615,7 +616,7 @@ describe('a worker signing out', () => {
     await alices.AccountController.update(1, {});
     expect(device.values.user_auth).toMatchObject({id: ALICE});
 
-    let tab: Awaited<ReturnType<typeof startTab>>;
+    let tab: Awaited<ReturnType<typeof startTab>> | undefined;
     device.afterRead = async(key) => {
       if(key !== 'account1' || device.values.account1 || !await isShiftingSlots()) return;
       device.afterRead = undefined;
@@ -624,7 +625,8 @@ describe('a worker signing out', () => {
 
     alices.apiManager.logOut();
     expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: undefined});
-    const loaded = await tab.loaded();
+    expect(tab).toBeDefined();
+    const loaded = await tab!.loaded();
     expect(device.values.account1?.userId).toBeUndefined();
     expect([device.values.user_auth, device.values.dc2_auth_key]).toEqual([undefined, undefined]);
     expect(loaded[1].userId).toBeUndefined();
@@ -634,7 +636,7 @@ describe('a worker signing out', () => {
     device.values.account1 = ALICE_RECORD;
     await keep(1, ALICE);
     const alices = await startWorker(1, ALICE);
-    let change: Promise<unknown>;
+    let change: Promise<unknown> | undefined;
     device.afterRead = async(key) => {
       if(key !== 'account1' || !await isShiftingSlots()) return;
       device.afterRead = undefined;
@@ -649,6 +651,7 @@ describe('a worker signing out', () => {
 
     alices.apiManager.logOut();
     expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: undefined});
+    expect(change).toBeDefined();
     await change;
     expect(device.walletSealed).toBe(false);
   });
@@ -900,7 +903,7 @@ describe('the slots move after a sign-out', () => {
 
   test('once the wallet\'s keys of the account are gone: its worker may be let go of as soon as its slot goes', async() => {
     const bobs = await startWorker(1, BOB);
-    let wipedAsSlotWent: number[];
+    let wipedAsSlotWent: number[] | undefined;
     device.onDelete = (key) => {
       if(key === 'account1') wipedAsSlotWent ??= [...device.wiped];
     };
@@ -913,7 +916,7 @@ describe('the slots move after a sign-out', () => {
 
   test('as one step to a reader that comes while they move', async() => {
     const bobs = await startWorker(1, BOB);
-    let seen: Promise<number[]>;
+    let seen: Promise<number[]> | undefined;
     device.onDelete = (key) => {
       if(key === 'account1') seen ??= readSlot();
     };
@@ -927,7 +930,7 @@ describe('the slots move after a sign-out', () => {
     const bobs = await startWorker(1, BOB);
     bobs.storage.encrypted = true;
 
-    let seen: Promise<number[]>;
+    let seen: Promise<number[]> | undefined;
     device.afterRead = async() => {
       if(!await isShiftingSlots()) return;
       device.afterRead = undefined;
@@ -953,7 +956,7 @@ describe('the slots move after a sign-out', () => {
 
     test('as it moves them', async() => {
       const bobs = await startWorker(1, BOB);
-      let closed: Promise<void>;
+      let closed: Promise<void> | undefined;
       device.onDelete = (key) => {
         if(key === 'account1') closed ??= beginToClose().then(() => end(bobs));
       };
@@ -971,7 +974,7 @@ describe('the slots move after a sign-out', () => {
       await vi.waitFor(() => expect(signOutsOver(BOB_KEY, BOB_KEY_ON_2)).toHaveLength(2));
 
       await beginToClose();
-      let ended: Promise<void>;
+      let ended: Promise<void> | undefined;
       device.onDelete = (key) => {
         if(key === 'account1') ended ??= end(bobs);
       };
@@ -1037,7 +1040,7 @@ describe('the slots move after a sign-out', () => {
       const bobs = await startWorker(1, BOB);
       const read = deferredPromise<void>();
       const reading = whileSlotsStay(() => read);
-      const waitsForSlots = async() => (await navigator.locks.query()).pending.some(({name}) => name === SLOTS_SHIFT_LOCK);
+      const waitsForSlots = async() => !!(await navigator.locks.query()).pending?.some(({name}) => name === SLOTS_SHIFT_LOCK);
       bobs.apiManager.logOut();
       await vi.waitFor(async() => expect(await waitsForSlots()).toBe(true), {timeout: 2000});
 
@@ -1055,7 +1058,7 @@ describe('the slots move after a sign-out', () => {
     const bobs = await startWorker(1, BOB);
     const {AppStoragesManager} = await import('@appManagers/appStoragesManager');
     const shiftStorages = AppStoragesManager.shiftStorages.bind(AppStoragesManager);
-    let tab: Awaited<ReturnType<typeof startTab>>;
+    let tab: Awaited<ReturnType<typeof startTab>> | undefined;
     vi.spyOn(AppStoragesManager, 'shiftStorages').mockImplementation(async(upTo) => {
       tab = await startTab();
       await shiftStorages(upTo);
@@ -1063,7 +1066,8 @@ describe('the slots move after a sign-out', () => {
 
     bobs.apiManager.logOut();
     await within(bobs.loggedOut);
-    const loaded = await tab.loaded();
+    expect(tab).toBeDefined();
+    const loaded = await tab!.loaded();
     expect([loaded[1].userId, loaded[1].state.userId]).toEqual([CAROL, CAROL]);
     expect([...loaded[1].resetStorages.keys()], 'nothing kept of her is reset').toEqual([]);
     expect(await keptOf(1)).toEqual([CAROL, CAROL]);
@@ -1082,7 +1086,7 @@ describe('the slots move after a sign-out', () => {
     const heard = new Map<Worker, number>([[bobs, 0], [another, 0]]);
     const channels = [...heard.keys()].map((worker) => {
       const channel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
-      worker.channels.listenSlotsMovedElsewhere?.(channel, () => heard.set(worker, heard.get(worker) + 1));
+      worker.channels.listenSlotsMovedElsewhere?.(channel, () => heard.set(worker, (heard.get(worker) ?? 0) + 1));
       return channel;
     });
 
@@ -1184,7 +1188,7 @@ describe('the slots move after a sign-out', () => {
   test('and a change of the passcode elsewhere that holds the wallet\'s storage meanwhile never wait for each other, and the tabs learn where the accounts went', async() => {
     const bobs = await startWorker(1, BOB);
 
-    let change: Promise<unknown>;
+    let change: Promise<unknown> | undefined;
     device.afterRead = async(key) => {
       if(key !== 'account1' || !await isShiftingSlots()) return;
       device.afterRead = undefined;
@@ -1199,7 +1203,8 @@ describe('the slots move after a sign-out', () => {
 
     bobs.apiManager.logOut();
     expect(await within(bobs.loggedOut)).toMatchObject({accountNumber: 1});
-    expect(await within(change.then(() => 'changed'))).toBe('changed');
+    expect(change).toBeDefined();
+    expect(await within(change!.then(() => 'changed'))).toBe('changed');
     expect(device.values.account1).toMatchObject(CAROL_RECORD);
     expect(device.wiped).toEqual([BOB]);
   });
@@ -1215,7 +1220,7 @@ describe('the slots move after a sign-out', () => {
     const [before, after] = await Promise.all([passcodeKey(1), passcodeKey(2)]);
     bobs.EncryptionKeyStore.save(before);
 
-    let change: Promise<unknown>;
+    let change: Promise<unknown> | undefined;
     device.afterRead = async(key) => {
       if(key !== 'account1' || !await isShiftingSlots()) return;
       device.afterRead = undefined;
@@ -1229,6 +1234,7 @@ describe('the slots move after a sign-out', () => {
 
     bobs.apiManager.logOut();
     expect(await within(bobs.loggedOut)).toMatchObject({accountNumber: 1});
+    expect(change).toBeDefined();
     await change;
     expect(window.sessionStorage.getItem(HANDOFF)?.split(':').pop()).toBe(passcodeKeyBase64(2));
     window.sessionStorage.removeItem(HANDOFF);
@@ -1244,7 +1250,7 @@ describe('the slots move after a sign-out', () => {
     });
     bobs.EncryptionKeyStore.save(await passcodeKey(1));
 
-    let change: Promise<unknown>;
+    let change: Promise<unknown> | undefined;
     device.afterRead = async(key) => {
       if(key !== 'account1' || !await isShiftingSlots()) return;
       device.afterRead = undefined;
@@ -1254,7 +1260,8 @@ describe('the slots move after a sign-out', () => {
 
     bobs.apiManager.logOut();
     expect(await within(bobs.loggedOut)).toMatchObject({accountNumber: 1});
-    expect(await within(change.then(() => 'changed'))).toBe('changed');
+    expect(change).toBeDefined();
+    expect(await within(change!.then(() => 'changed'))).toBe('changed');
     expect(device.values.account1).toMatchObject(CAROL_RECORD);
   });
 

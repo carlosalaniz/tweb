@@ -121,10 +121,10 @@ export default abstract class GroupCallBlobs {
   protected readonly blobs: RadialBlob[];
   protected readonly size: number;
   private readonly dpr: number;
-  private readonly readLevel: () => number | undefined;
-  private readonly onGone: () => void;
+  private readonly readLevel?: () => number | undefined;
+  private readonly onGone?: () => void;
 
-  private raf: number;
+  private raf?: number;
   private lastTime: number;
   private lastLevelRead = 0;
   protected level = 0;
@@ -157,7 +157,7 @@ export default abstract class GroupCallBlobs {
     canvas.setAttribute('aria-hidden', 'true');
     canvas.width = canvas.height = Math.round(this.size * this.dpr);
     canvas.style.setProperty('--size', this.size + 'px');
-    this.context = canvas.getContext('2d');
+    this.context = canvas.getContext('2d')!;
   }
 
   protected abstract updateFills(colors: ColorRgb[]): void;

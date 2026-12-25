@@ -10,7 +10,7 @@ import {AttachMenuBot, BotInfo, DataJSON, WebViewResult, Document, MessagesPrepa
 import {InternalLink, INTERNAL_LINK_TYPE} from '@lib/internalLink';
 import {AppManagers} from '@lib/managers';
 import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMenuBotIcon';
-import I18n from '@lib/langPack';
+import I18n, {i18n} from '@lib/langPack';
 import Modes from '@config/modes';
 import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
 import {ChatType} from '@components/chat/chatType';
@@ -37,7 +37,9 @@ import showWebAppEmojiStatusAccessPopup from '@components/popups/webAppEmojiStat
 import {toastNew} from '@components/toast';
 import {getServerTime} from '@stores/serverTime';
 import {MyDocument} from '@appManagers/appDocsManager';
-import showWebAppLocationAccessPopup from '@components/popups/webAppLocationAccess';
+import showWebAppAccessPopup from '@components/popups/webAppLocationAccess';
+import createWebAppMediaAccess from '@components/webAppMediaAccess';
+import Button from '@components/button';
 import {IS_SAFARI} from '@environment/userAgent';
 import {Transition} from '@vendor/solid-transition-group';
 import {PreloaderTsx} from '@components/putPreloader';
@@ -61,6 +63,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {fileNameFromUserString} from '@helpers/string/bidiControls';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
+import playHapticFeedback from '@helpers/playHapticFeedback';
 
 const SANDBOX_ATTRIBUTES = [
   'allow-scripts',
@@ -117,7 +120,7 @@ export type WebAppLaunchOptions = {
 };
 
 export function getWebAppCacheKey(options: Partial<RequestWebViewOptions>, joinChatQueryId?: Long) {
-  const parts: (string | number)[] = [options.botId, options.startParam || undefined, options.url || undefined];
+  const parts: (string | number | undefined)[] = [options.botId, options.startParam || undefined, options.url || undefined];
   if(options.fromBotMenu || options.fromSideMenu || options.main) {
     parts.push('main');
   } else if(options.isSimpleWebView) {
@@ -149,21 +152,24 @@ export default class WebApp {
   private webViewResultUrl: WebViewResult.webViewResultUrl;
   private webViewOptions: RequestWebViewOptions;
   private attachMenuBot: AttachMenuBot;
-  private botInfo: BotInfo.botInfo;
+  private botInfo: BotInfo.botInfo | undefined;
   private isCloseConfirmationNeeded: boolean;
   private closeConfirmation: PopupPeerHandle;
   private lastHeaderColor: TelegramWebViewEventMap['web_app_set_header_color'];
   private showSettingsButton: boolean;
-  private readyResult: TelegramWebViewEventMap['iframe_ready'];
-  private reloadTimeout: number;
+  private readyResult: TelegramWebViewEventMap['iframe_ready'] | undefined;
+  private reloadTimeout: number | undefined;
   private isDataSent: boolean;
-  private iconElement: HTMLElement | SVGElement;
+  private iconElement: HTMLElement | SVGElement | undefined;
   private frameLabel: string;
   private listenerSetter: ListenerSetter;
   private destroyed: boolean;
   private joinChat: WebAppLaunchOptions['joinChat'];
   private joinChatDecisionHandled: boolean;
   private invoicesAsked: WeakSet<Promise<unknown>>;
+  private _mediaAccess: ReturnType<typeof createWebAppMediaAccess>;
+  private webViewMounted: boolean;
+  private mediaReloadPanel: HTMLElement | undefined;
 
   public header: HTMLElement;
   public title: HTMLElement;
@@ -246,6 +252,88 @@ export default class WebApp {
     if(this.joinChat) {
       this.listenerSetter.add(rootScope)('join_chat_webview_decision', this.onJoinChatWebViewDecision);
     }
+
+    this.listenerSetter.add(rootScope)('bot_media_access', ({botId, access}) => {
+      if(botId === this.webViewOptions.botId) {
+        this.mediaAccess.onAccessChanged(access);
+      }
+    });
+  }
+
+  private get mediaAccess() {
+    return this._mediaAccess ??= createWebAppMediaAccess({
+      botId: this.webViewOptions.botId,
+      managers: this.managers,
+      sendEvent: (name, data) => this.telegramWebView?.dispatchWebViewEvent(name, data),
+      onAllowChanged: () => {
+        if(this.telegramWebView) this.telegramWebView.iframe.allow = this.getAllowAttribute();
+      },
+      // * a frame not mounted yet loads with the `allow` already changed
+      restart: () => this.webViewMounted && this.restartWebView(),
+      onReloadRequired: (required) => this.toggleMediaReloadPanel(required)
+    });
+  }
+
+  private getAllowAttribute() {
+    return [
+      'geolocation; accelerometer; gyroscope; magnetometer; device-orientation; clipboard-write;',
+      ...this.mediaAccess.getAllowFeatures()
+    ].join(' ');
+  }
+
+  // a new frame, whatever the app says of reloading itself
+  private restartWebView() {
+    const oldWebView = this.telegramWebView;
+    const telegramWebView = this.createWebView();
+    oldWebView.iframe.replaceWith(telegramWebView.iframe);
+    oldWebView.destroy();
+    telegramWebView.onMount();
+  }
+
+  private reloadWebView() {
+    if(!this.readyResult?.reload_supported) {
+      this.restartWebView();
+      return;
+    }
+
+    this.reloadTimeout = window.setTimeout(() => {
+      this.reloadTimeout = undefined;
+      this.restartWebView();
+    }, 300);
+
+    this.telegramWebView.dispatchWebViewEvent('reload_iframe', undefined);
+  }
+
+  // the camera or the microphone allowed reach the app once it reloads (Telegram Web A)
+  private toggleMediaReloadPanel(visible: boolean) {
+    if(!visible) {
+      this.mediaReloadPanel?.remove();
+      this.mediaReloadPanel = undefined;
+      return;
+    }
+
+    if(this.mediaReloadPanel) {
+      return;
+    }
+
+    const line = this.mediaReloadPanel = document.createElement('div');
+    line.classList.add('web-app-media-reload');
+    const panel = document.createElement('div');
+    panel.classList.add('web-app-media-reload-panel');
+    line.append(panel);
+
+    // tab stops only with the a11y layer, which is what activates them from the keyboard
+    const close = ButtonIcon('close', {asDiv: !Modes.a11y});
+    attachClickEvent(close, () => this.toggleMediaReloadPanel(false), {listenerSetter: this.listenerSetter});
+
+    const text = i18n('BotMediaAccess.ReloadText');
+    text.classList.add('web-app-media-reload-text');
+
+    const reload = Button('btn-primary btn-color-primary web-app-media-reload-button', {text: 'BotMediaAccess.Reload', asDiv: !Modes.a11y});
+    attachClickEvent(reload, () => this.reloadWebView(), {listenerSetter: this.listenerSetter});
+
+    panel.append(close, text, reload);
+    this.body.prepend(line);
   }
 
   private onJoinChatWebViewDecision = (update: Update.updateJoinChatWebViewDecision) => {
@@ -283,7 +371,7 @@ export default class WebApp {
   private loadExternal(url: string) {
     this.webViewResultUrl.url = url;
     this.readyResult = undefined;
-    this.telegramWebView?.setOrigin(this.getSameOrigin());
+    this.telegramWebView?.setOrigin(this.getSameOrigin() ?? '');
 
     const iframe = this.telegramWebView?.iframe;
     if(!iframe) {
@@ -335,7 +423,7 @@ export default class WebApp {
       has_shine_effect: false,
       icon_custom_emoji_id: undefined
     });
-    let mainButtonRef: HTMLElement;
+    let mainButtonRef!: HTMLElement;
     const [secondaryButtonState, setSecondaryButtonState] = createSignal<TelegramWebViewEventMap['web_app_setup_secondary_button']>({
       is_visible: false,
       is_active: false,
@@ -347,7 +435,7 @@ export default class WebApp {
       has_shine_effect: false,
       icon_custom_emoji_id: undefined
     });
-    let secondaryButtonRef: HTMLElement;
+    let secondaryButtonRef!: HTMLElement;
 
     this.setMainButtonState = (state) => {
       setMainButtonState(state)
@@ -483,27 +571,7 @@ export default class WebApp {
     }, {
       icon: 'rotate_left',
       text: 'BotWebViewReloadPage',
-      onClick: () => {
-        const fallbackReload = () => {
-          const oldWebView = this.telegramWebView;
-          const telegramWebView = this.createWebView();
-          oldWebView.iframe.replaceWith(telegramWebView.iframe);
-          oldWebView.destroy();
-          telegramWebView.onMount();
-        };
-
-        if(!this.readyResult?.reload_supported) {
-          fallbackReload();
-          return;
-        }
-
-        this.reloadTimeout = window.setTimeout(() => {
-          this.reloadTimeout = undefined;
-          fallbackReload();
-        }, 300);
-
-        this.telegramWebView.dispatchWebViewEvent('reload_iframe', undefined);
-      },
+      onClick: () => this.reloadWebView(),
       verify: () => true
     }, {
       icon: 'info',
@@ -515,11 +583,14 @@ export default class WebApp {
     }, {
       icon: 'privacypolicy',
       text: 'BotPrivacyPolicy',
-      onClick: () => openBotPrivacyPolicy(this.botInfo, () => {
-        this.forceHide();
-        hotReloadGuard.appImManager.setInnerPeer({peerId: botPeerId});
-        this.managers.appMessagesManager.sendText({peerId: botPeerId, text: '/privacy'});
-      }),
+      onClick: () => {
+        if(!this.botInfo) return;
+        openBotPrivacyPolicy(this.botInfo, () => {
+          this.forceHide();
+          hotReloadGuard.appImManager.setInnerPeer({peerId: botPeerId});
+          this.managers.appMessagesManager.sendText({peerId: botPeerId, text: '/privacy'});
+        });
+      },
       verify: async() => !!(await this.getBotInfo())
     }, {
       icon: 'flag',
@@ -575,9 +646,13 @@ export default class WebApp {
   }
 
   protected setHeaderColor = (color: WebApp['lastHeaderColor'] = this.lastHeaderColor) => {
+    if(!color) {
+      return;
+    }
+
     this.lastHeaderColor = color;
 
-    let backgroundColor: string;
+    let backgroundColor: string | undefined;
     const hex = color.color;
     if(hex) {
       const rgb = hexToRgb(hex);
@@ -593,7 +668,7 @@ export default class WebApp {
       this.header.style.setProperty('--light-secondary-text-color', `rgba(${textColor.join(', ')}, ${0.08})`);
       this.header.style.setProperty('--border-color', `rgba(${textColor.join(', ')}, ${0.08})`);
     } else {
-      backgroundColor = this.getThemeParams()[color.color_key];
+      backgroundColor = color.color_key && this.getThemeParams()[color.color_key];
       this.title.style.color = '';
       this.header.style.removeProperty('--primary-text-color');
       this.header.style.removeProperty('--secondary-text-color');
@@ -601,7 +676,9 @@ export default class WebApp {
       this.header.style.removeProperty('--border-color');
     }
 
-    this.header.style.backgroundColor = backgroundColor;
+    if(backgroundColor) {
+      this.header.style.backgroundColor = backgroundColor;
+    }
   };
 
   protected setBodyColor = (color: string) => {
@@ -625,7 +702,7 @@ export default class WebApp {
     this.forceHide(true);
 
     const {appImManager} = hotReloadGuard;
-    let peerId: PeerId, threadId: number, canSend = true;
+    let peerId: PeerId, threadId: number | undefined, canSend = true;
     if(chat_types?.length) {
       peerId = await showPickUser3Popup(chat_types, ['send_inline']);
       const {chat} = appImManager;
@@ -703,9 +780,10 @@ export default class WebApp {
     this.closeConfirmation?.hide();
     this.telegramWebView?.destroy();
     this.listenerSetter.removeAll();
+    this._mediaAccess?.destroy();
     clearTimeout(this.reloadTimeout);
     Object.values(this.motionSensors).forEach(({timeoutId}) => clearTimeout(timeoutId));
-    clearTimeout(this._deviceOrientationTimeoutId);
+    clearTimeout(this._deviceOrientationTimeoutId ?? undefined);
     // * removed as they were added, in the capture phase: a listener removed without it stays
     window.removeEventListener('devicemotion', this.handleDeviceMotion, true);
     window.removeEventListener('deviceorientation', this.handleDeviceOrientation, true);
@@ -771,51 +849,13 @@ export default class WebApp {
   };
 
   protected handleHapticFeedback = (data: TelegramWebViewEventMap['web_app_trigger_haptic_feedback']) => {
-    if(!navigator.vibrate) {
-      return;
-    }
-
-    let pattern: number[];
     switch(data.type) {
       case 'impact':
-        switch(data.impact_style) {
-          case 'light':
-            pattern = [60];
-            break;
-          case 'medium':
-            pattern = [70];
-            break;
-          case 'heavy':
-            pattern = [80]
-            break;
-          case 'rigid':
-            pattern = [50]
-            break;
-          case 'soft':
-            pattern = [55]
-            break;
-        }
-        break
+        return playHapticFeedback('impact', data.impact_style);
       case 'notification':
-        switch(data.notification_type) {
-          case 'error':
-            pattern = [40, 60, 40, 60, 65, 60, 40];
-            break;
-          case 'success':
-            pattern = [50, 60, 65];
-            break;
-          case 'warning':
-            pattern = [65, 60, 40];
-            break;
-        }
-        break;
+        return playHapticFeedback('notification', data.notification_type);
       case 'selection_change':
-        pattern = [30];
-        break;
-    }
-
-    if(pattern) {
-      navigator.vibrate(pattern);
+        return playHapticFeedback('selection');
     }
   };
 
@@ -884,7 +924,7 @@ export default class WebApp {
     const defaultEmojis = await managers.appStickersManager.getLocalStickerSet('inputStickerSetEmojiDefaultStatuses')
     showWebAppEmojiStatusAccessPopup({
       botId: webViewOptions.botId.toPeerId(),
-      defaultStatusEmojis: defaultEmojis.documents as MyDocument[],
+      defaultStatusEmojis: (defaultEmojis?.documents ?? []) as MyDocument[],
       onFinish: async(result) => {
         if(result) {
           if(!(await managers.rootScope.getPremium())) {
@@ -909,6 +949,14 @@ export default class WebApp {
       }
     });
   }, 'emoji_status_access_requested', {status: 'cancelled'});
+
+  // an app behind another one takes the user nowhere (giveWay would put away the one in front)
+  protected openBotPermissions() {
+    if(!this.isOnScreen()) return;
+    this.giveWay();
+    hotReloadGuard.appImManager.setInnerPeer({peerId: this.webViewOptions.botId.toPeerId()});
+    hotReloadGuard.appSidebarRight.toggleSidebar(true);
+  }
 
   protected handleCheckLocation = async() => {
     const managers = bindManagersToSession(this.managers);
@@ -955,7 +1003,7 @@ export default class WebApp {
     if(!botPermission) {
       if(this._requestLocationPopup) return;
       this._requestLocationPopup = true;
-      showWebAppLocationAccessPopup({
+      showWebAppAccessPopup({
         botId: this.webViewOptions.botId.toPeerId(),
         onFinish: async(result) => {
           this._requestLocationPopup = false;
@@ -996,7 +1044,7 @@ export default class WebApp {
     this.onMotionReading('accelerometer', a && a.x !== null && a.y !== null && a.z !== null ? {x: a.x, y: a.y, z: a.z} : undefined);
   };
 
-  protected onMotionReading(name: MotionSensorName, reading: MotionReading) {
+  protected onMotionReading(name: MotionSensorName, reading: MotionReading | undefined) {
     const sensor = this.motionSensors[name];
     if(sensor.freqMs === -1 || !reading) {
       return;
@@ -1033,7 +1081,7 @@ export default class WebApp {
     }
 
     const shouldEmit = this._deviceOrientationFreqMs !== -1 && performance.now() - this._deviceOrientationLastEvent > this._deviceOrientationFreqMs;
-    if(!shouldEmit) return;
+    if(!shouldEmit || event.alpha === null || event.beta === null || event.gamma === null) return;
 
     this._deviceOrientationLastEvent = performance.now();
     this.telegramWebView.dispatchWebViewEvent('device_orientation_changed', {
@@ -1158,9 +1206,10 @@ export default class WebApp {
       url: this.getWebViewUrl(this.webViewResultUrl.url),
       origin: this.getSameOrigin(),
       sandbox: addSameOriginForForeignPage(SANDBOX_ATTRIBUTES, this.webViewResultUrl.url),
-      allow: 'camera; microphone; geolocation; accelerometer; gyroscope; magnetometer; device-orientation; clipboard-write;',
+      allow: this.getAllowAttribute(),
       onLoad: () => this.showWebViewContent()
     });
+    this.mediaAccess.markApplied();
     if(this.frameLabel) {
       telegramWebView.iframe.title = this.frameLabel;
     }
@@ -1186,6 +1235,9 @@ export default class WebApp {
     telegramWebView.addMultipleEventsListeners({
       iframe_ready: (result) => {
         this.readyResult = result;
+        // * the SDK of every new document of the frame, a page the app went to by itself included, says it before it
+        // * checks the media access (Telegram Web A)
+        this.mediaAccess.markApplied();
       },
       iframe_will_reload: () => {
         if(this.reloadTimeout) {
@@ -1349,7 +1401,7 @@ export default class WebApp {
       }, 'requested_chat_failed', {req_id: ''}),
       web_app_invoke_custom_method: ({req_id, method, params}) => {
         const invoke = async() => {
-          let result: DataJSON.dataJSON, error: ApiError;
+          let result: DataJSON.dataJSON | undefined, error: ApiError | undefined;
           try {
             result = await this.managers.appAttachMenuBotsManager.invokeWebViewCustomMethod(
               this.webViewOptions.botId,
@@ -1396,7 +1448,7 @@ export default class WebApp {
       web_app_stop_gyroscope: () => this.stopMotionSensor('gyroscope'),
       web_app_start_device_orientation: (data) => {
         this._deviceOrientationFreqMs = sensorPeriod(data.refresh_rate);
-        this._deviceOrientationAbsolute = data.need_absolute && !IS_SAFARI;
+        this._deviceOrientationAbsolute = !!data.need_absolute && !IS_SAFARI;
         const eventName = this._deviceOrientationAbsolute ? 'deviceorientationabsolute' : 'deviceorientation';
         window.addEventListener(eventName, this.handleDeviceOrientation, true);
 
@@ -1407,7 +1459,7 @@ export default class WebApp {
         const eventName = this._deviceOrientationAbsolute ? 'deviceorientationabsolute' : 'deviceorientation';
         window.removeEventListener(eventName, this.handleDeviceOrientation, true);
         this.telegramWebView.dispatchWebViewEvent('device_orientation_stopped', undefined);
-        clearTimeout(this._deviceOrientationTimeoutId);
+        clearTimeout(this._deviceOrientationTimeoutId ?? undefined);
       },
       web_app_add_to_home_screen: (data) => {
         telegramWebView.dispatchWebViewEvent('home_screen_failed', {error: 'UNSUPPORTED'});
@@ -1422,8 +1474,14 @@ export default class WebApp {
       web_app_open_location_settings: async() => {
         const botPermission = await this.managers.appBotsManager.readBotInternalStorage(this.webViewOptions.botId, 'locationPermission');
         if(botPermission == null) return;
-        hotReloadGuard.appImManager.setInnerPeer({peerId: this.webViewOptions.botId.toPeerId()});
-        hotReloadGuard.appSidebarRight.toggleSidebar(true);
+        this.openBotPermissions();
+      },
+      web_app_check_media_access: () => this.mediaAccess.check(),
+      // * an app behind another one asks nothing: it is answered with what it has
+      web_app_request_media_access: (data) => this.mediaAccess.request(this.isOnScreen() ? data || {} : {}),
+      // * the bot's profile holds its permissions, as for the location (Telegram for iOS)
+      web_app_open_media_access_settings: () => {
+        if(this.mediaAccess.hasRequested()) this.openBotPermissions();
       },
       web_app_request_file_download: this.handleFileDownload,
       web_app_device_storage_save_key: async({req_id, key, value}) => {
@@ -1509,7 +1567,7 @@ export default class WebApp {
         // * third-party Mini App could self-enable sensitive content
         const verifyAgeBotUsername = (config.verify_age_bot_username ?? 'TelegramAge').toLowerCase();
         const usernames = await managers.appPeersManager.getPeerActiveUsernames(this.getPeerId());
-        if(!usernames.some((username) => username.toLowerCase() === verifyAgeBotUsername)) {
+        if(!usernames.some((username) => username?.toLowerCase() === verifyAgeBotUsername)) {
           return;
         }
 
@@ -1570,7 +1628,7 @@ export default class WebApp {
   public async init(mountCallback: () => MaybePromise<void>, plainTitle?: string) {
     const managers = bindManagersToSession(this.managers);
     const [title, label] = await Promise.all([
-      (!this.attachMenuBot || !IS_WEB_APP_BROWSER_SUPPORTED) && this.getTitle(false),
+      (!this.attachMenuBot || !IS_WEB_APP_BROWSER_SUPPORTED) ? this.getTitle(false) : undefined,
       plainTitle ?? this.getTitle(true)
     ]);
     if(this.destroyed) {
@@ -1584,7 +1642,8 @@ export default class WebApp {
     }
 
     let hasIcon = false;
-    this.iconElement = document.createElement('span');
+    const iconSpan = document.createElement('span');
+    this.iconElement = iconSpan;
     try {
       const attachMenuBot = this.attachMenuBot ?? await managers.appAttachMenuBotsManager.getAttachMenuBot(this.webViewOptions.botId);
       if(this.destroyed) {
@@ -1594,7 +1653,7 @@ export default class WebApp {
       const icon = getAttachMenuBotIcon(attachMenuBot);
       if(icon) {
         await wrapAttachBotIcon({
-          element: this.iconElement,
+          element: iconSpan,
           doc: icon.icon as Document.document,
           size: 80,
           textColor: () => 'secondary-text-color',
@@ -1617,8 +1676,8 @@ export default class WebApp {
       return;
     }
 
-    const bodyColorFromSettings = themeController.isNight() ? botInfo.app_settings?.background_dark_color : botInfo.app_settings?.background_color;
-    const headerColorFromSettings = themeController.isNight() ? botInfo.app_settings?.header_dark_color : botInfo.app_settings?.header_color;
+    const bodyColorFromSettings = themeController.isNight() ? botInfo?.app_settings?.background_dark_color : botInfo?.app_settings?.background_color;
+    const headerColorFromSettings = themeController.isNight() ? botInfo?.app_settings?.header_dark_color : botInfo?.app_settings?.header_color;
 
     if(botInfo?.app_settings?.placeholder_path) {
       const {svg, path} = createSvgFromBytes(botInfo.app_settings.placeholder_path);
@@ -1628,16 +1687,25 @@ export default class WebApp {
     }
 
     if(hasIcon) {
-      this.iconElement.classList.add('web-app-icon');
+      this.iconElement?.classList.add('web-app-icon');
     } else {
       this.iconElement = undefined;
+    }
+
+    await this.mediaAccess.load();
+    if(this.destroyed) {
+      return;
     }
 
     const telegramWebView = this.createWebView();
 
     this.setBodyColor(bodyColorFromSettings ? rgbIntToHex(bodyColorFromSettings) : this.getThemeParams().bg_color);
     this.setHeaderColor(headerColorFromSettings ? {color: rgbIntToHex(headerColorFromSettings)} : {color_key: 'bg_color'});
-    this.body.prepend(...[this.iconElement, telegramWebView.iframe].filter(Boolean));
+    if(this.iconElement) {
+      this.body.prepend(this.iconElement, telegramWebView.iframe);
+    } else {
+      this.body.prepend(telegramWebView.iframe);
+    }
 
     this.listenerSetter.add(this.body)('fullscreenchange', () => {
       const isFullscreen = document.fullscreenElement === this.body;
@@ -1652,6 +1720,7 @@ export default class WebApp {
       }
 
       telegramWebView.onMount();
+      this.webViewMounted = true;
       // Wait until the Mini App is mounted because browsers reject fullscreen requests on detached elements.
       if(this.webViewOptions.fullscreen || this.webViewResultUrl?.pFlags.fullscreen) {
         Promise.resolve().then(() => this.body.requestFullscreen()).catch((err) => {
@@ -1672,12 +1741,13 @@ export default class WebApp {
 
   private prolongWebView() {
     // * the first prolongation is 50s after the mount: the app may be closed by then, the account switched
-    if(this.destroyed) {
+    const queryId = this.webViewResultUrl.query_id;
+    if(this.destroyed || !queryId) {
       return;
     }
 
     this.managers.appAttachMenuBotsManager.prolongWebView({
-      queryId: (this.webViewResultUrl as WebViewResult.webViewResultUrl).query_id,
+      queryId,
       ...this.webViewOptions
     }).then(() => {
       if(this.destroyed) {

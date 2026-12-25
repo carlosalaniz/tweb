@@ -25,7 +25,7 @@ export default async function openAvatarViewer(
 
   const getTarget = () => {
     const good = Array.from(target.querySelectorAll('img')).find((img) => !img.classList.contains('emoji'));
-    return good ? target : null;
+    return good ? target : undefined;
   };
 
   if(peerId.isAnyChat()) {
@@ -38,15 +38,15 @@ export default async function openAvatarViewer(
 
     if(message) {
       const messagePhoto = (message.action as MessageAction.messageActionChannelEditPhoto).photo;
-      if(messagePhoto.id !== photo.id) {
+      if(messagePhoto?.id !== photo.id) {
         message = await managers.appMessagesManager.generateFakeAvatarMessage(peerId, photo);
         if(!middleware()) return;
       }
 
-      const f = (arr: typeof prevTargets) => arr.map((el) => ({
+      const f = (arr: NonNullable<typeof prevTargets>) => arr.map((el) => ({
         element: el.element,
-        mid: (el.item as Message.messageService).mid,
-        peerId: (el.item as Message.messageService).peerId
+        mid: (el.item as Message.messageService).mid!,
+        peerId: (el.item as Message.messageService).peerId!
       }));
 
       new hotReloadGuard.AppMediaViewer()
@@ -70,7 +70,7 @@ export default async function openAvatarViewer(
       photo = await managers.appPhotosManager.getPhoto(item);
     }
 
-    const f = (arr: typeof prevTargets) => arr.map((el) => ({
+    const f = (arr: NonNullable<typeof prevTargets>) => arr.map((el) => ({
       element: el.element,
       photoId: el.item as string
     }));

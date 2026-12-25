@@ -151,7 +151,10 @@ export default function BusinessHours(props: {
           </Show>
         )}
       >
-        {model() && i18n(model().openNow ? 'BusinessHoursProfileNowOpen' : 'BusinessHoursProfileNowClosed')}
+        {(() => {
+          const current = model();
+          return current && i18n(current.openNow ? 'BusinessHoursProfileNowOpen' : 'BusinessHoursProfileNowClosed');
+        })()}
       </RowTsx.Title>
       <RowTsx.Subtitle subtitleRight={model()?.subtitleRight}>
         {i18n('BusinessHoursProfile')}

@@ -123,8 +123,16 @@ export default class SuperStickerRenderer {
   };
 
   private rendererByElement = new WeakMap<HTMLElement, Awaited<Awaited<ReturnType<typeof wrapSticker>>['render']>>();
-  private processVisible = async(element: HTMLElement) => {
+  private processVisible = async(element?: HTMLElement) => {
+    if(!element) {
+      return;
+    }
+
     const docId = element.dataset.docId;
+    if(!docId) {
+      return;
+    }
+
     const doc = await this.managers.appDocsManager.getDoc(docId);
 
     const size = mediaSizes.active.esgSticker.width;
@@ -137,7 +145,7 @@ export default class SuperStickerRenderer {
       div: element,
       width: size,
       height: size,
-      lazyLoadQueue: null,
+      lazyLoadQueue: undefined,
       group: this.group,
       onlyThumb: false,
       play: true,
@@ -162,6 +170,10 @@ export default class SuperStickerRenderer {
 
   public processInvisible = async(element: HTMLElement) => {
     const docId = element.dataset.docId;
+    if(!docId) {
+      return;
+    }
+
     const doc = await this.managers.appDocsManager.getDoc(docId);
 
     // the await was a real worker round-trip and the cell may be back on screen: bail and leave the old player alive,

@@ -42,11 +42,11 @@ export default function wrapAttachBotIcon({
     });
 
     const url = await textToSvgURL(svg.outerHTML);
-    if(!manual) {
-      return url;
+    if(manual) {
+      ((iconElement as any).image as HTMLImageElement).src = url;
     }
 
-    ((iconElement as any).image as HTMLImageElement).src = url;
+    return url;
   };
 
   const originalPromise = wrapPhoto({

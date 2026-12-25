@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
+import '@/tests/mocks/downloadStorage';
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
@@ -36,7 +37,7 @@ function makeManagers() {
     log,
     rootScope: {dispatchEvent: vi.fn()},
     appPeersManager: {
-      getPeerMigratedTo: (): PeerId => undefined,
+      getPeerMigratedTo: (): PeerId | undefined => undefined,
       getInputPeerById: () => ({_: 'inputPeerSelf'})
     },
     apiFileManager: {upload},
@@ -86,7 +87,7 @@ const videoWithThumb = (isCover?: boolean) => ({
 });
 
 async function sendQueuedFile(manager: AppMessagesManager, options: Partial<Parameters<AppMessagesManager['sendFile']>[0]> = {}) {
-  const result = await manager.sendFile({peerId, file: new Blob(['x']), ...options});
+  const result = (await manager.sendFile({peerId, file: new Blob(['x']), ...options}))!;
   result.promise.catch(noop);
   (result.message.promise as Promise<void>).catch(noop);
   result.send();
@@ -108,13 +109,13 @@ describe('a file send waiting its turn to upload', () => {
     const {manager, fileManager, queued, upload, cancelPendingMessage} = makeManagers();
     const {uploadingFileName, promise} = await sendQueuedFile(manager);
 
-    expect(fileManager.cancelDownload(uploadingFileName)).toBe(true);
+    expect(fileManager.cancelDownload(uploadingFileName!)).toBe(true);
     expect(cancelPendingMessage).toHaveBeenCalledWith('7');
     await expect(promise).rejects.toMatchObject({type: 'UPLOAD_CANCELED'});
 
     await queued[0].load();
     expect(upload).not.toHaveBeenCalled();
-    expect(fileManager.cancelDownload(uploadingFileName)).toBe(false);
+    expect(fileManager.cancelDownload(uploadingFileName!)).toBe(false);
   });
 });
 
@@ -128,7 +129,7 @@ describe('a video uploading beside its thumbnail', () => {
     queued[0].load();
     expect(upload).toHaveBeenCalledTimes(2);
 
-    fileManager.cancelDownload(uploadingFileName);
+    fileManager.cancelDownload(uploadingFileName!);
     await new Promise((resolve) => setTimeout(resolve, 0));
     process.off('unhandledRejection', unhandled);
 
@@ -143,7 +144,7 @@ describe('a file sent to a chat that charges for messages, undone in its time to
   async function sendPaidFile(options: Partial<Parameters<AppMessagesManager['sendFile']>[0]> = {}, meta?: any, managers = makeManagers()) {
     meta && vi.spyOn(managers.manager, 'makeDocumentAndMetaForSendingFile').mockReturnValue(meta);
     (managers.manager as any).apiFileManager.cancelDownload = (fileName: string) => managers.fileManager.cancelDownload(fileName);
-    const result = await managers.manager.sendFile({peerId, file: new Blob(['x']), confirmedPaymentResult: {canUndo: true, starsAmount: 5}, ...options});
+    const result = (await managers.manager.sendFile({peerId, file: new Blob(['x']), confirmedPaymentResult: {canUndo: true, starsAmount: 5}, ...options}))!;
     (result.message.promise as Promise<void>).catch(noop);
     const undo = () => managers.manager.cancelQueuedPaidMessages(peerId);
     const isQueued = () => (managers.manager as any).paidMessagesQueue.queued.has(peerId);

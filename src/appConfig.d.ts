@@ -75,6 +75,9 @@ export interface MTAppConfig {
   intro_title_length_limit?:                 number;
   intro_description_length_limit?:           number;
   premium_bot_username?:                     string;
+  bot_allowed_suffixes?:                     string[];
+  bot_additional_usernames_limit?:           number;
+  bot_verification_description_length_limit?: number;
   premium_invoice_slug?:                     string;
   premium_playmarket_direct_currency_list?:  string[];
   forum_upgrade_participants_min?:           number;
@@ -176,6 +179,7 @@ export interface MTAppConfig {
   stars_stargift_resale_commission_permille?: number;
   channel_autotranslation_level_min?:         number;
   group_emoji_stickers_level_min?:            number;
+  channel_restrict_sponsored_level_min?:      number;
   translations_auto_enabled?:                 'enabled' | 'disabled';
   translations_manual_enabled?:               'enabled' | 'disabled';
   freeze_since_date?:                         number;

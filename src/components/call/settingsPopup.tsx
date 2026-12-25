@@ -69,7 +69,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
     const isVideoChat = !!groupCallInstance && !groupCallInstance.e2e;
     const [isBroadcast, setIsBroadcast] = createSignal(false);
     const [joinAsOptions, setJoinAsOptions] = createSignal<GroupCallJoinAsOptions>();
-    const [shareAction, setShareAction] = createSignal<GroupCallShareInviteAction>(
+    const [shareAction, setShareAction] = createSignal<GroupCallShareInviteAction | undefined>(
       groupCallInstance && !isVideoChat ? {kind: 'call'} : undefined
     );
     if(isVideoChat) {
@@ -200,6 +200,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
 
     // * a link made on the click: the clipboard write starts within it, with the link still to come
     const copyNewChatInvite = async() => {
+      if(!groupCallInstance) return;
       const {managers, chatId} = groupCallInstance;
       try {
         await copyPendingTextToClipboard(managers.appProfileManager.getChatInviteLink(chatId));
@@ -236,6 +237,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
     };
 
     const onEditTitle = () => {
+      if(!groupCallInstance) return;
       closePopup();
       void editGroupCallTitle({
         instance: groupCallInstance,
@@ -246,6 +248,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
 
     const onSwitchJoinAs = () => {
       const options = joinAsOptions();
+      if(!groupCallInstance || !options) return;
       closePopup();
       void switchGroupCallJoinAs({instance: groupCallInstance, joinAs: options, isBroadcast: isBroadcast()});
     };
@@ -273,6 +276,13 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
       'CallSettings.EndCall' :
       'VoiceChat.Leave';
 
+    const switchableGroupCall = () => {
+      const options = joinAsOptions();
+      return groupCallInstance && options && canSwitchGroupCallJoinAs(options, groupCallInstance.myId) ?
+        groupCallInstance :
+        undefined;
+    };
+
     return (
       <PopupElement
         class="call-settings-popup"
@@ -285,22 +295,24 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
         </PopupElement.Header>
         <PopupElement.Body class="call-settings-popup-body">
           <PopupElement.Scrollable>
-            <Show when={joinAsOptions() && canSwitchGroupCallJoinAs(joinAsOptions(), groupCallInstance.myId)}>
-              <Section>
-                <Row clickable={onSwitchJoinAs}>
-                  <Row.Media size="abitbigger">
-                    <AvatarNewTsx
-                      peerId={groupCallInstance.selfPeerId}
-                      accountNumber={groupCallInstance.accountNumber}
-                      size={42}
-                    />
-                  </Row.Media>
-                  <Row.Title>{i18n('VoipGroupDisplayAs')}</Row.Title>
-                  <Row.Subtitle>
-                    {new PeerTitle({peerId: groupCallInstance.selfPeerId, accountNumber: groupCallInstance.accountNumber}).element}
-                  </Row.Subtitle>
-                </Row>
-              </Section>
+            <Show when={switchableGroupCall()}>
+              {(instance) => (
+                <Section>
+                  <Row clickable={onSwitchJoinAs}>
+                    <Row.Media size="abitbigger">
+                      <AvatarNewTsx
+                        peerId={instance().selfPeerId}
+                        accountNumber={instance().accountNumber}
+                        size={42}
+                      />
+                    </Row.Media>
+                    <Row.Title>{i18n('VoipGroupDisplayAs')}</Row.Title>
+                    <Row.Subtitle>
+                      {new PeerTitle({peerId: instance().selfPeerId, accountNumber: instance().accountNumber}).element}
+                    </Row.Subtitle>
+                  </Row>
+                </Section>
+              )}
             </Show>
 
             <Show when={isGroupCall && canManage()}>

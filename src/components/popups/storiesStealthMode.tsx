@@ -55,14 +55,14 @@ export default async function showStoriesStealthModePopup(props: {
         icon: 'backward_5',
         title: i18n('Stories.StealthMode.Row1.Title'),
         subtitle: i18n('Stories.StealthMode.Row1.Subtitle', [
-          wrapStoriesStealthModeDuration(appConfig.stories_stealth_past_period)
+          wrapStoriesStealthModeDuration(appConfig.stories_stealth_past_period ?? 0)
         ])
       },
       {
         icon: 'forward_25',
         title: i18n('Stories.StealthMode.Row2.Title'),
         subtitle: i18n('Stories.StealthMode.Row2.Subtitle', [
-          wrapStoriesStealthModeDuration(appConfig.stories_stealth_future_period)
+          wrapStoriesStealthModeDuration(appConfig.stories_stealth_future_period ?? 0)
         ])
       }
     ],

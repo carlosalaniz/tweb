@@ -100,7 +100,7 @@ export default function fastSmoothScroll(options: ScrollOptions) {
 }
 
 function scrollWithJs(options: ScrollOptions): Promise<void> {
-  const {element, container, getNormalSize, getElementPosition, transitionFunction, axis, margin, position, forceDirection, maxDistance, forceDuration} = options;
+  const {element, container, getNormalSize, getElementPosition, transitionFunction, axis = 'y', margin = 0, position, forceDirection, maxDistance = LONG_TRANSITION_MAX_DISTANCE, forceDuration} = options;
   if(!isInDOM(element)) {
     cancelAnimationByKey(container);
     return Promise.resolve();
@@ -169,7 +169,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
   }
 
   const following = options.follow && axis === 'y';
-  const getAlignedOffset = (focus: ScrollFocus) => {
+  const getAlignedOffset = (focus?: ScrollFocus) => {
     const contentTop = container.getBoundingClientRect().top - container.scrollTop;
     const rect = element.getBoundingClientRect();
     if(position === 'start') return rect.top - contentTop;
@@ -198,7 +198,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
     return Promise.resolve();
   }
 
-  let jumpToScrollPosition: number;
+  let jumpToScrollPosition: number | undefined;
   if(axis === 'y') {
     if(forceDirection === undefined) {
       if(path > maxDistance) {
@@ -228,7 +228,7 @@ function scrollWithJs(options: ScrollOptions): Promise<void> {
 
   const transition = transitionFunction ?? (absPath < SHORT_TRANSITION_MAX_DISTANCE ? shortTransition : longTransition);
   const getProgress = () => duration ? Math.min((Date.now() - startAt) / duration, 1) : 1;
-  let destination: number;
+  let destination: number | undefined;
   const tick = () => {
     if(jumpToScrollPosition !== undefined) {
       container[scrollPositionKey] = jumpToScrollPosition;

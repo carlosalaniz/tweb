@@ -87,14 +87,14 @@ export default function ChatReactionsField(props: {
       ++position;
       for(const node of block.content || []) {
         if(node.type === 'customEmoji') {
-          const docId = '' + node.attrs.documentId as DocId;
+          const docId = '' + node.attrs?.documentId as DocId;
           const standard = props.catalog.find((item) => item.docId === docId);
-          push(standard ? {emoji: standard.emoticon} : {docId, emoji: node.attrs.emoji}, position++);
+          push(standard ? {emoji: standard.emoticon} : {docId, emoji: node.attrs?.emoji}, position++);
         } else if(node.type === 'text') {
-          const {text} = node;
+          const text = node.text ?? '';
           let last = 0;
           for(const entity of parseEntities(text)) {
-            if(entity._ !== 'messageEntityEmoji') continue;
+            if(entity._ !== 'messageEntityEmoji' || entity.offset === undefined || entity.length === undefined) continue;
             if(entity.offset > last) push({}, position + last);
             push({emoji: text.slice(entity.offset, entity.offset + entity.length)}, position + entity.offset);
             last = entity.offset + entity.length;
@@ -136,7 +136,7 @@ export default function ChatReactionsField(props: {
     }
 
     // Keep the selection by reaction index. A replacement emoji's alt text can occupy a different number of editor positions.
-    let kept: {from: number, to: number, backward?: true};
+    let kept: {from: number, to: number, backward?: true} | undefined;
     if(keepSelection) {
       const selection = editor.captureSelection();
       const {starts} = readTokens();
@@ -159,7 +159,7 @@ export default function ChatReactionsField(props: {
   };
 
   let editing = false;
-  let nextCaret: number;
+  let nextCaret: number | undefined;
   const onStateChange = () => {
     if(editor.isComposing || editing) {
       return;
@@ -253,15 +253,16 @@ export default function ChatReactionsField(props: {
   const isPlainOut = (docId: string) => docId === PAID_REACTION_EMOJI_DOCID || props.catalog.some((item) => item.docId === docId);
   const writePlain = (data: DataTransfer | null) => {
     const html = data?.getData('text/html');
-    if(!html?.includes('data-doc-id')) {
+    if(!data || !html?.includes('data-doc-id')) {
       return;
     }
 
     const doc = new DOMParser().parseFromString(html, 'text/html');
     let changed = false;
     doc.querySelectorAll('[data-doc-id]').forEach((el) => {
-      if(!isPlainOut(el.getAttribute('data-doc-id'))) return;
-      el.replaceWith(el.getAttribute('data-sticker-emoji') || el.getAttribute('alt') || el.textContent);
+      const docId = el.getAttribute('data-doc-id');
+      if(!docId || !isPlainOut(docId)) return;
+      el.replaceWith(el.getAttribute('data-sticker-emoji') || el.getAttribute('alt') || el.textContent || '');
       changed = true;
     });
 

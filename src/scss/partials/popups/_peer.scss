@@ -11,7 +11,8 @@
       display: flex;
       align-items: center;
       padding: 0 1rem;
-      height: 2.5rem;
+      height: auto;
+      min-height: 2.5rem;
       margin: 0;
       width: max-content;
       max-width: 100%;
@@ -22,6 +23,14 @@
       width: min-content;
     }
 
+    // the container's min-content would take only the widest button of a row that wraps, and the popup would stop
+    // growing to fit its buttons: the row asks for one line and is laid out at the popup's width
+    &-buttons {
+      width: max-content;
+      min-width: 100%;
+      max-width: 100%;
+    }
+
     // footer buttons stand as far from the edges as in any other popup; the container's padding is the text buttons' row's
     &-footer {
       margin: 0 -.5rem -.75rem;
@@ -30,6 +39,9 @@
     &-title {
       font-size: 1.25rem;
       font-weight: var(--font-weight-bold);
+      white-space: normal;
+      word-break: break-word;
+      min-width: 0;
 
       &:not(:first-child) {
         padding-inline-start: 1rem;

@@ -1,6 +1,6 @@
-import {createEffect, createMemo, createSignal, JSX, onCleanup, onMount, untrack, useContext} from 'solid-js';
+import {createEffect, createMemo, createSignal, JSX, onCleanup, onMount, untrack} from 'solid-js';
 import {getChatBackgroundFromFullPeer} from '@components/chat/chatTheme';
-import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
+import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import Chat from '@components/chat/chat';
 import {ChatBackground} from '@components/chat/bubbles/chatBackground';
 import {ChatType} from '@components/chat/chatType';
@@ -68,12 +68,12 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
   let chatRef: Chat | undefined;
 
   function Inner() {
-    const context = useContext(PopupContext);
+    const context = usePopupContext();
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
     const listenerSetter = new ListenerSetter();
 
-    let disposeResize: () => void, disposeWindowChange: () => void;
+    let disposeResize: (() => void) | undefined, disposeWindowChange: (() => void) | undefined;
 
     const chat = new Chat(hotReloadGuard.appImManager, managers, false, {sharedMedia: true});
     chat.isPreview = true;
@@ -138,7 +138,7 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
       chatRef = undefined;
     });
 
-    function positionFromAnchor(anchor: ChatPreviewAnchor) {
+    function positionFromAnchor(anchor?: ChatPreviewAnchor) {
       if(!anchor) return;
       let ay: number, rectLeft: number, rectRight: number;
       if(anchor instanceof HTMLElement) {

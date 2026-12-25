@@ -83,7 +83,7 @@ export function mountSlideshowMediaSource() {
     closesInto(surface: SlideshowSurface) {
       return media(surface).map((ref) => {
         const target = (ref.querySelector(':scope > .media-container-aspecter') || ref.lastElementChild) as HTMLElement;
-        return !!getMediaSourceClip(target.parentElement, target.getBoundingClientRect()).canCloseInto;
+        return !!getMediaSourceClip(target.parentElement!, target.getBoundingClientRect()).canCloseInto;
       });
     },
     destroy() {

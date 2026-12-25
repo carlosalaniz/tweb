@@ -3,7 +3,7 @@ import isNotificationOfOpenChat from '@lib/notifications/isNotificationOfOpenCha
 
 describe('a notification of a message in the open chat', () => {
   const peerId = (100 as ChatId).toPeerId(true);
-  const open = {accountNumber: 1 as const, peerId, threadId: undefined as number, idle: false};
+  const open = {accountNumber: 1 as const, peerId, threadId: undefined as number | undefined, idle: false};
 
   test('is not shown for the account the tab shows', () => {
     expect(isNotificationOfOpenChat({accountNumber: 1, peerId}, open)).toBe(true);

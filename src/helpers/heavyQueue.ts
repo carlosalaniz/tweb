@@ -12,12 +12,14 @@ type HeavyQueue<T extends HeavyQueue<any>> = {
 const heavyQueue: HeavyQueue<any>[] = [];
 let processingQueue = false;
 
-export default function addHeavyTask<T extends HeavyQueue<T>>(queue: T, method: 'push' | 'unshift' = 'push') {
+export default function addHeavyTask<T extends HeavyQueue<T>>(queue: T, method: 'push' | 'unshift' = 'push'): CancellablePromise<ReturnType<T['process']>[]> {
+  const promise = deferredPromise<ReturnType<T['process']>[]>();
   if(!queue.items.length) {
-    return Promise.resolve([]) as typeof promise;
+    promise.resolve([]);
+    return promise;
   }
 
-  const promise = queue.promise = deferredPromise();
+  queue.promise = promise;
   heavyQueue[method](queue);
   processHeavyQueue();
 
@@ -27,6 +29,10 @@ export default function addHeavyTask<T extends HeavyQueue<T>>(queue: T, method: 
 function processHeavyQueue() {
   if(!processingQueue) {
     const queue = heavyQueue.shift();
+    if(!queue) {
+      return;
+    }
+
     timedChunk(queue).finally(() => {
       processingQueue = false;
       if(heavyQueue.length) {
@@ -37,8 +43,9 @@ function processHeavyQueue() {
 }
 
 function timedChunk<T extends HeavyQueue<T>>(queue: HeavyQueue<T>) {
+  const promise = queue.promise!;
   if(!queue.items.length) {
-    queue.promise.resolve([] as any);
+    promise.resolve([] as any);
     return Promise.resolve([]);
   }
 
@@ -51,7 +58,7 @@ function timedChunk<T extends HeavyQueue<T>>(queue: HeavyQueue<T>) {
 
       do {
         await getHeavyAnimationPromise();
-        const possiblePromise = queue.process.apply(queue.context, todo.shift());
+        const possiblePromise = queue.process.apply(queue.context, todo.shift()!);
         let realResult: typeof results[0];
         // @ts-ignore
         if(possiblePromise instanceof Promise) {
@@ -76,5 +83,5 @@ function timedChunk<T extends HeavyQueue<T>>(queue: HeavyQueue<T>) {
     };
 
     fastRaf(f);
-  }).then(queue.promise.resolve.bind(queue.promise), queue.promise.reject.bind(queue.promise));
+  }).then(promise.resolve.bind(promise), promise.reject.bind(promise));
 }

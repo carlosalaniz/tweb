@@ -44,9 +44,9 @@ async function expectedPhraseLength(store: WalletStore): Promise<12 | 24> {
   return 12;
 }
 
-export function showWalletWrongPhrase(address: string) {
+export function showWalletWrongPhrase(address?: string) {
   return showWalletAlert({title: 'WalletWrongSecretPhrase', text: 'WalletWrongSecretPhraseInfo'}, {
-    content: address && <WalletAddressPlate address={address} />
+    content: address ? <WalletAddressPlate address={address} /> : undefined
   });
 }
 
@@ -60,7 +60,7 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
   const [busy, setBusy] = createSignal(false);
   const [wordlist, setWordlist] = createSignal<ReadonlySet<string>>(new Set());
   const [canPaste, setCanPaste] = createSignal(false);
-  let fields: WalletWordFieldsHandle;
+  let fields: WalletWordFieldsHandle | undefined;
 
   store.session.getEngine().then((engine) => engine.mnemonicWordlist()).then((list) => setWordlist(new Set(list)));
   onCleanup(() => setWords([]));

@@ -17,9 +17,7 @@ import {hotEffect} from '@helpers/hotModule';
  *   <div data-middle-ellipsis="20">A Javascript solution to middle ellipsis</div>
  *   <div data-middle-ellipsis="-3">A Javascript solution to middle ellipsis</div>
  */
-const ellipsis = '…';
-const TAG_NAME = 'middle-ellipsis-element';
-const map: Map<HTMLElement, {
+type MappedElement = {
   text: string,
   textLength: number,
   from: number,
@@ -27,7 +25,11 @@ const map: Map<HTMLElement, {
   font: string,
   textWidth: number,
   elementWidth: number
-}> = new Map();
+};
+
+const ellipsis = '…';
+const TAG_NAME = 'middle-ellipsis-element';
+const map: Map<HTMLElement, MappedElement | null> = new Map();
 
 // the text an element was cut from, what it shows and the width it was cut for: a re-inserted element (a list laid out anew) is cut from its whole text again unless its text changed meanwhile, and only if its width did
 const cutTexts: WeakMap<HTMLElement, {text: string, shown: string, width: number}> = new WeakMap();
@@ -66,7 +68,7 @@ hotEffect(import.meta.hot, () => {
   return () => window.removeEventListener('resize', onResize, {capture: true});
 });
 
-function getElementWidth(element: HTMLElement) {
+function getElementWidth(element: HTMLElement): number {
   const getSize = (element as any).getSize;
   if(getSize) {
     return getSize();
@@ -96,30 +98,30 @@ function testElement(element: HTMLElement) {
   let mapped = map.get(element);
   const firstTime = !mapped;
 
-  let {text, textLength, from, multiplier, font, textWidth, elementWidth} = mapped || {};
-
-  let isCut = false;
-  if(firstTime) {
+  if(!mapped) {
     const cut = cutTexts.get(element);
-    isCut = cut?.shown === element.textContent;
-    text = isCut ? cut.text : element.textContent;
-    textLength = text.length;
-    from = /* parseFloat(element.getAttribute(attributeName)) ||  */50;
-    multiplier = from > 0 && from / 100;
+    const isCut = cut && cut.shown === element.textContent ? cut : undefined;
+    const text = isCut ? isCut.text : (element.textContent ?? '');
+    const textLength = text.length;
+    const from = /* parseFloat(element.getAttribute(attributeName)) ||  */50;
+    const multiplier = from > 0 ? from / 100 : 0;
 
     let fontSize = element.dataset.fontSize;
     if(fontSize && +fontSize) fontSize += 'px';
-    font = `${element.dataset.fontWeight || FontWeight} ${fontSize || FontSize} ${FontFamily}`;
+    const font = `${element.dataset.fontWeight || FontWeight} ${fontSize || FontSize} ${FontFamily}`;
 
-    textWidth = getTextWidth(text, font);
-    elementWidth = getElementWidth(element);
+    const textWidth = getTextWidth(text, font);
+    const elementWidth = getElementWidth(element);
     mapped = {text, textLength, from, multiplier, font, textWidth, elementWidth};
     map.set(element, mapped);
 
-    if(isCut && cutTexts.get(element).width === elementWidth) {
+    if(isCut && isCut.width === elementWidth) {
       return;
     }
   }
+
+  const {text, from, multiplier, font, textWidth} = mapped;
+  let {elementWidth} = mapped;
 
   const newElementWidth = getElementWidth(element);
   const widthChanged = firstTime || elementWidth !== newElementWidth;
@@ -140,8 +142,9 @@ function testElement(element: HTMLElement) {
         smallerText = half1 + half2;
         smallerWidth = getTextWidth(smallerText + ellipsis, font);
         if(smallerWidth < elementWidth) {
-          element.textContent = half1 + ellipsis + half2;
-          cutTexts.set(element, {text, shown: element.textContent, width: elementWidth});
+          const shown = half1 + ellipsis + half2;
+          element.textContent = shown;
+          cutTexts.set(element, {text, shown, width: elementWidth});
           break;
         }
       }

@@ -35,6 +35,6 @@ export function bindManagersToSession(managers: object) {
   return (managers && binders.get(managers)?.session()) || managers;
 }
 
-export function getSessionOf(managers: object): AccountSession {
+export function getSessionOf(managers: object): AccountSession | undefined {
   return managers && binders.get(managers)?.of;
 }

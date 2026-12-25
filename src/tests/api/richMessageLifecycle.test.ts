@@ -14,10 +14,10 @@ function disposeClients(dual: Awaited<ReturnType<typeof createDualClients>>) {
 
 suite('rich message lifecycle on the real server', () => {
   test('independent authorizations reach the same account and expose posting eligibility', async() => {
-    const seedA = loadSeed(process.env.TG_API_SEED);
-    const seedB = loadSeed(process.env.TG_API_SEED_B);
+    const seedA = loadSeed(process.env.TG_API_SEED!);
+    const seedB = loadSeed(process.env.TG_API_SEED_B!);
     expect(seedA.userId === seedB.userId).toBe(true);
-    expect(seedA.authKeys[seedA.dcId as TrueDcSeed].key !== seedB.authKeys[seedB.dcId as TrueDcSeed].key).toBe(true);
+    expect(seedA.authKeys[seedA.dcId as TrueDcSeed]!.key !== seedB.authKeys[seedB.dcId as TrueDcSeed]!.key).toBe(true);
     const dual = await createDualClients({seedA, seedB, testDc: process.env.TG_API_PROD_DC !== '1'});
     try {
       const [a, b, config] = await Promise.all([
@@ -39,11 +39,11 @@ suite('rich message lifecycle on the real server', () => {
   }, 90_000);
 
   test('rich draft survives a server read through an independent session', async() => {
-    const seedA = loadSeed(process.env.TG_API_SEED);
-    const seedB = loadSeed(process.env.TG_API_SEED_B);
+    const seedA = loadSeed(process.env.TG_API_SEED!);
+    const seedB = loadSeed(process.env.TG_API_SEED_B!);
     expect(seedA.userId === seedB.userId).toBe(true);
     const dual = await createDualClients({seedA, seedB, testDc: process.env.TG_API_PROD_DC !== '1'});
-    let channelId: ChatId;
+    let channelId: ChatId | undefined;
     try {
       for(const client of [dual.A, dual.B]) {
         const users = await client.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]});
@@ -71,7 +71,7 @@ suite('rich message lifecycle on the real server', () => {
       const actual = fetched?._ === 'draftMessage' ? fetched.rich_message : undefined;
       console.log('[rich-live-draft-probe]', JSON.stringify({userId: seedA.userId, channelId, draftType: fetched?._, rich: !!actual, blocks: actual?.blocks.length}));
       expect(!!actual).toBe(true);
-      expect(tiptapToRichMessage(richMessageToTiptap(actual), {draft: true}).input.blocks).toMatchObject(blocks);
+      expect(tiptapToRichMessage(richMessageToTiptap(actual!), {draft: true}).input.blocks).toMatchObject(blocks);
     } finally {
       if(channelId) await dual.A.managers.appChatsManager.deleteChannel(channelId);
       disposeClients(dual);

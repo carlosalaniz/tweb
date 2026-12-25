@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import addLeftSidebarShortcuts from '@components/sidebarLeft/shortcuts';
 import focusInput from '@helpers/dom/focusInput';
@@ -20,7 +21,7 @@ beforeEach(() => {
 });
 afterEach(() => remove());
 
-const keyDown = ({key, ...init}: KeyboardEventInit, target: EventTarget = document) => pressKey(target, key, init).defaultPrevented;
+const keyDown = ({key, ...init}: KeyboardEventInit & {key: string}, target: EventTarget = document) => pressKey(target, key, init).defaultPrevented;
 const keyUp = (init: KeyboardEventInit) => document.dispatchEvent(new KeyboardEvent('keyup', {...init, bubbles: true}));
 
 const CTRL_F = {key: 'f', code: 'KeyF', ctrlKey: true};
@@ -53,7 +54,7 @@ describe('a press', () => {
     ['Shift, no key reported', {...SHIFT, code: ''}, CTRL_0_NO_CODE],
     ['the keypad\'s 0, no key reported', {...CTRL_0_NO_CODE, location: KeyboardEvent.DOM_KEY_LOCATION_NUMPAD}, CTRL_0_NO_CODE],
     ['another key, no key named', {key: 'a', code: 'Unidentified', ctrlKey: true}, {...CTRL_0, code: 'Unidentified'}]
-  ])('Ctrl+0 opens Saved Messages, and its repeats go with it, %s tapped meanwhile', (_, other: KeyboardEventInit, press) => {
+  ])('Ctrl+0 opens Saved Messages, and its repeats go with it, %s tapped meanwhile', (_, other: (KeyboardEventInit & {key: string}) | undefined, press) => {
     expect(keyDown(press)).toBe(true);
     if(other) {
       keyDown(other);
@@ -96,7 +97,7 @@ describe('a press', () => {
     ['the app moving to another window and back', () => {
       const frame = document.createElement('iframe');
       document.body.append(frame);
-      setAppWindow(frame.contentWindow);
+      setAppWindow(frame.contentWindow!);
       setAppWindow(window);
       frame.remove();
     }]

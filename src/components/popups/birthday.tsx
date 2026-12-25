@@ -215,7 +215,10 @@ export default async function showBirthdayPopup(props: {
     const {open: openMonthsMenu, close: closeMonthsMenu} = createButtonMenuSelect<MonthOption>({
       class: styles.monthMenu,
       direction: 'bottom-center',
-      get value() { return month() ? [month()] : [] },
+      get value() {
+        const month$ = month();
+        return month$ ? [month$] : [];
+      },
       onValueChange: (value) => {
         selectMonth(value[0]);
         monthField.input.focus();
@@ -257,8 +260,9 @@ export default async function showBirthdayPopup(props: {
         } else if(valueNum >= nowYear) {
           yearField.setValueSilently(nowYear.toString());
           setYear(nowYear);
-          if(month() && month().value > nowMonth) {
-            setMonth(monthOptions[nowMonth - 1])
+          const month$ = month();
+          if(month$ && month$.value > nowMonth) {
+            setMonth(monthOptions[nowMonth - 1]);
           }
         } else {
           setYear(valueNum);
@@ -301,7 +305,7 @@ export default async function showBirthdayPopup(props: {
               onReady={(animation) => {
                 framesPromise.then(() => {
                   setShow(true);
-                  animation.playOrRestart();
+                  animation?.playOrRestart();
                 });
               }}
             />
@@ -337,7 +341,7 @@ export default async function showBirthdayPopup(props: {
           </Show>
         </PopupElement.Body>
         <PopupElement.Footer>
-          <Show when={props.fromSuggestion && props.initialDate.year}>
+          <Show when={props.fromSuggestion && props.initialDate?.year}>
             <PopupElement.FooterButton
               langKey="BirthdayPopup.HideYear"
               color="secondary"
@@ -363,8 +367,10 @@ export default async function showBirthdayPopup(props: {
               props.fromSuggestion ? 'BirthdayPopup.SaveFromSuggestion' :
               props.suggestForPeer ? 'BirthdayPopup.Suggest' : 'Save'}
             callback={async() => {
-              if(!day() || !month()) return;
-              return props.onSave({_: 'birthday', day: day(), month: month().value, year: year()});
+              const day$ = day();
+              const month$ = month();
+              if(!day$ || !month$) return;
+              return props.onSave({_: 'birthday', day: day$, month: month$.value, year: year()});
             }}
           />
         </PopupElement.Footer>

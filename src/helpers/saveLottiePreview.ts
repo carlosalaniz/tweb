@@ -14,7 +14,7 @@ export function isSavingLottiePreview(doc: MyDocument, toneIndex: number | strin
   return saving && saving.width >= width && saving.height >= height;
 }
 
-let sharedCanvas: HTMLCanvasElement, sharedContext: CanvasRenderingContext2D;
+let sharedCanvas: HTMLCanvasElement, sharedContext: CanvasRenderingContext2D | null;
 const createCanvas = () => {
   rootScope.addEventListener('theme_changed', () => {
     rootScope.managers.thumbsStorage.clearColoredStickerThumbs();
@@ -58,16 +58,21 @@ export async function saveLottiePreview(doc: MyDocument, canvas: HTMLCanvasEleme
       createCanvas();
     }
 
+    const context = sharedContext;
+    if(!context) {
+      return;
+    }
+
     sharedCanvas.width = width;
     sharedCanvas.height = height;
-    sharedContext.drawImage(canvas, 0, 0, width, height);
+    context.drawImage(canvas, 0, 0, width, height);
     if(typeof(toneIndex) === 'string') {
-      applyColorOnContext(sharedContext, customProperties.getProperty(toneIndex), 0, 0, width, height);
+      applyColorOnContext(context, customProperties.getProperty(toneIndex), 0, 0, width, height);
     }
     canvas = sharedCanvas;
   }
 
-  const promise = new Promise<Blob>((resolve) => {
+  const promise = new Promise<Blob | null>((resolve) => {
     canvas.toBlob((blob) => resolve(blob));
   });
 

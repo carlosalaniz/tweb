@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import createMiddleware from '@helpers/solid/createMiddleware';

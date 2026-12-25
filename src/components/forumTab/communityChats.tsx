@@ -231,7 +231,8 @@ export default function CommunityChats(props: {
     ]);
   });
   const canManageRequests = createMemo(() => {
-    return hasRights(community(), 'manage_linked_peers');
+    const value = community();
+    return !!value && hasRights(value, 'manage_linked_peers');
   });
   const canAddChats = createMemo(() => {
     const value = community();

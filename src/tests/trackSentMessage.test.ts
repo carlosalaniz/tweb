@@ -53,7 +53,7 @@ describe('a send confirmed before the row was built', () => {
     const {getMessage, whenSent} = track(pending);
     expect(getMessage()).toBe(pending);
 
-    let resolved: Message.message;
+    let resolved: Message.message | undefined;
     void whenSent().then((message) => resolved = message);
     sent(pending, makeMessage(200));
     await Promise.resolve();

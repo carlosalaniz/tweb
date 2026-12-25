@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import {getMiddleware} from '@helpers/middleware';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -60,8 +61,11 @@ async function renderRound(message: Message.message) {
   const container = document.createElement('div');
   document.body.append(container);
   let globalVideo: HTMLMediaElement;
+  if(message.media?._ !== 'messageMediaDocument') {
+    throw new Error('Expected document media');
+  }
   await wrapVideo({
-    doc: message.media._ === 'messageMediaDocument' && message.media.document as MyDocument,
+    doc: message.media.document as MyDocument,
     message,
     container,
     boxWidth: 240,
@@ -80,7 +84,7 @@ test('a round\'s row that went no longer draws the video it played', async() => 
   const first = await renderRound(message);
 
   controller.setSearchContext({peerId: PEER_ID, inputFilter: {_: 'inputMessagesFilterRoundVoice'}, useSearch: false});
-  controller.setTargets({peerId: PEER_ID, mid: message.mid}, [], []);
+  controller.setTargets({peerId: PEER_ID, mid: message.mid!}, [], []);
   first.globalVideo().dispatchEvent(new Event('play'));
   expect(controller.getPlayingMedia()).toBe(first.globalVideo());
   expect(animateSingle).toHaveBeenCalledWith(expect.any(Function), first.canvas);
@@ -101,8 +105,9 @@ test('a round sent after its row went wires nothing up', async() => {
   message.pFlags.is_outgoing = true;
   const {row, container} = await renderRound(message);
   const divRound = container.querySelector<HTMLElement & {onLoad: () => void}>('.media-round');
+  expect(divRound).not.toBeNull();
 
   row.destroy();
 
-  expect(() => divRound.onLoad()).not.toThrow();
+  expect(() => divRound!.onLoad()).not.toThrow();
 });

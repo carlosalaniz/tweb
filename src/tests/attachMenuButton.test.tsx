@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {getIconContent} from '@components/icon';
 import AttachMenuButton from '@components/chat/attachMenuButton';
 import {shouldUseReplaceMediaIcon} from '@components/chat/utils';

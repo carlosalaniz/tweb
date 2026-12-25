@@ -19,7 +19,7 @@ export type SharedMediaImpl = {
 
 export default class AppSharedMediaTab extends SliderSuperTab {
   public peerId: PeerId;
-  public threadId: number;
+  public threadId: number | undefined;
   public isFirst: boolean;
   public noProfile: boolean;
   public isDialog = true;
@@ -30,12 +30,12 @@ export default class AppSharedMediaTab extends SliderSuperTab {
   private _impl: SharedMediaImpl;
   private _renderPromise: Promise<void>;
   private _dispose: () => void;
-  private _profilePromise: Promise<() => void>;
-  private _readyPromise: Promise<void>;
-  private _mediaPromise: Promise<any>;
+  private _profilePromise: Promise<() => void> | undefined;
+  private _readyPromise: Promise<void> | undefined;
+  private _mediaPromise: Promise<any> | undefined;
   private _destroyed = false;
   public isLoaded = false;
-  private _loadedPromise: CancellablePromise<void>;
+  private _loadedPromise: CancellablePromise<void> | undefined;
 
   private _render() {
     if(this._renderPromise) return this._renderPromise;
@@ -73,7 +73,7 @@ export default class AppSharedMediaTab extends SliderSuperTab {
     await this.ensureLoaded().catch((err) => console.error('open tab error', err));
     if(this._destroyed || (middleware && !middleware())) return;
     // * no asynchronous initialization remains for the base class: a replaced chat must not open its old tab
-    this.init = null;
+    this.inited = true;
     return (super.open as () => Promise<void>)();
   }
 

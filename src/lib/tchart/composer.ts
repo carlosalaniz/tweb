@@ -1,14 +1,14 @@
 import {drawRoundedRect, drawRoundedRect2} from '@lib/tchart/utils';
-import {TChartAnimationProperty, TChartUnitOptions} from '@lib/tchart/types';
+import {TChartAnimationProperty, TChartComposerOptions} from '@lib/tchart/types';
 
 export default class TComposer {
-  private opts: TChartUnitOptions;
+  private opts: TChartComposerOptions;
   public $canvas: HTMLCanvasElement;
   public ctx: CanvasRenderingContext2D;
-  private deviceSpeed: number;
+  private deviceSpeed: number | undefined;
   private isDarkMode: boolean;
 
-  constructor(opts: TChartUnitOptions) {
+  constructor(opts: TChartComposerOptions) {
     this.opts = opts;
     this.$canvas = document.createElement('canvas');
     this.$canvas.className = 'tchart--graph-canvas';
@@ -93,14 +93,14 @@ export default class TComposer {
       if(this.opts.data.master && state.masterVisibility < 1) {
         ctx.save();
         const scale = (1 - state.masterVisibility) * 5 + 1;
-        ctx.translate(dims.graph.w * state.zoomSpecialOrigin * (1 - scale), 0);
+        ctx.translate(dims.graph.w * state.zoomSpecialOrigin! * (1 - scale), 0);
         ctx.scale(scale, 1);
       }
 
       if(this.opts.data.slave && state.slaveVisibility < 1) {
         ctx.save();
         const scale = state.slaveVisibility;
-        ctx.translate(dims.graph.w * state.zoomSpecialOrigin * (1 - scale), 0);
+        ctx.translate(dims.graph.w * state.zoomSpecialOrigin! * (1 - scale), 0);
         ctx.scale(scale, 1);
       }
 

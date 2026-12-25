@@ -33,6 +33,6 @@ export function findResizeObserver(target: Element) {
 export function emitResize(target: Element, entry: object = {}) {
   const observer = findResizeObserver(target);
   expect(observer).toBeInstanceOf(ResizeObserverMock);
-  observer.emit([{target, ...entry}]);
-  return observer;
+  observer!.emit([{target, ...entry}]);
+  return observer!;
 }

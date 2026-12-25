@@ -3,7 +3,8 @@ import {
   getMediaTypeForProfileTab,
   getProfileTabForMediaType,
   isMessageOfSharedMediaTab,
-  orderMediaTabsByMain
+  orderMediaTabsByMain,
+  orderMediaTabsForPeer
 } from '@components/sharedMediaProfileTab';
 
 describe('shared media main profile tab', () => {
@@ -66,6 +67,31 @@ describe('shared media main profile tab', () => {
     ];
     expect(orderMediaTabsByMain(tabs, 'files', (tab) => tab.visible).map((tab) => tab.type))
     .toEqual(['stories', 'media', 'files']);
+  });
+
+  // the profile's own list, as AppSharedMediaTab passes it
+  const PROFILE_TABS = [
+    'savedDialogs', 'stories', 'botPreviews', 'gifts', 'members', 'media', 'saved', 'files', 'links', 'music',
+    'voice', 'gifs', 'groups', 'similar'
+  ].map((type) => ({type}));
+
+  test('a broadcast channel lists Gifts after Files: Posts, Media, Saved, Files, Gifts, Links and the rest', () => {
+    expect(orderMediaTabsForPeer(PROFILE_TABS, true).map((tab) => tab.type)).toEqual([
+      'savedDialogs', 'stories', 'botPreviews', 'members', 'media', 'saved', 'files', 'gifts', 'links', 'music',
+      'voice', 'gifs', 'groups', 'similar'
+    ]);
+  });
+
+  test('other profiles keep Gifts after Posts', () => {
+    expect(orderMediaTabsForPeer(PROFILE_TABS, false)).toBe(PROFILE_TABS);
+  });
+
+  test('a main tab still comes first in a broadcast channel\'s order', () => {
+    const ordered = orderMediaTabsByMain(orderMediaTabsForPeer(PROFILE_TABS, true), 'gifts');
+    expect(ordered.map((tab) => tab.type)).toEqual([
+      'gifts', 'savedDialogs', 'stories', 'botPreviews', 'members', 'media', 'saved', 'files', 'links', 'music',
+      'voice', 'gifs', 'groups', 'similar'
+    ]);
   });
 });
 

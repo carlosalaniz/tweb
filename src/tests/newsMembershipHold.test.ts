@@ -45,7 +45,7 @@ describe('a channel moved into News', () => {
     vi.useFakeTimers();
     try {
       const {manager, chat, stale} = setup();
-      const getChannels = vi.spyOn(manager, 'getChannels').mockResolvedValue(undefined);
+      const getChannels = vi.spyOn(manager, 'getChannels').mockResolvedValue([]);
       Object.assign(manager as any, {apiUpdatesManager: {processLocalUpdate: vi.fn()}});
       manager.saveApiChatsOfUpdates([stale()]);
       expect(chat.pFlags).toEqual({broadcast: true, left: true, in_news: true});
@@ -60,7 +60,7 @@ describe('a channel moved into News', () => {
     vi.useFakeTimers({now: 1_700_000_000_500});
     try {
       const {manager, chat, stale} = setup();
-      const getChannels = vi.spyOn(manager, 'getChannels').mockResolvedValue(undefined);
+      const getChannels = vi.spyOn(manager, 'getChannels').mockResolvedValue([]);
       const processLocalUpdate = vi.fn();
       Object.assign(manager as any, {apiUpdatesManager: {processLocalUpdate}});
       manager.saveApiChatsOfUpdates([stale()], false, 1_700_000_000);
@@ -118,7 +118,7 @@ describe('a channel moved from Chats into News, the move failing', () => {
   test('is read again as the server has it where a leave told meanwhile was read as the move\'s', async() => {
     const {manager, chat} = setup(false);
     chat.pFlags = {broadcast: true};
-    let fail: (err: any) => void;
+    let fail!: (err: any) => void;
     const getChannels = vi.fn(async(): Promise<any> => undefined);
     Object.assign(manager as any, {
       apiManager: {invokeApi: () => new Promise((resolve, reject) => fail = reject)},

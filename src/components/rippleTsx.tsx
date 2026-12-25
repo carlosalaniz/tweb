@@ -9,10 +9,12 @@ export interface RippleProps {
 export const Ripple = (props: RippleProps) => {
   const element = resolveFirst(() => props.children);
   createEffect(() => {
-    const {dispose, element: rippleElement} = ripple(element() as HTMLElement);
+    const el = element() as HTMLElement | undefined;
+    const ret = el && ripple(el);
+    if(!ret) return;
     onCleanup(() => {
-      dispose();
-      rippleElement.remove();
+      ret.dispose();
+      ret.element.remove();
     });
   });
 

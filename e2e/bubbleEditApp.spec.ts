@@ -1,5 +1,6 @@
 import {expect, Page, test} from '@playwright/test';
 import {PNG} from 'pngjs';
+import {trackLayerTree} from './performance.helpers';
 import {openSavedMessages as openSavedMessagesOf, sendSavedText} from './savedMessages.helpers';
 
 /*
@@ -16,7 +17,7 @@ type Frame = {
   content: Rect,
   copy: Rect | null,
   copyOpacity: number,
-  previous: number,
+  previous: number | undefined,
   written: string
 };
 
@@ -54,28 +55,27 @@ test.describe('a message edited where it stands', () => {
       const w = window as any;
       const frames: Frame[] = w.__editFrames = [];
       const toRect = (element: Element): Rect => {
-        if(!element) return null;
         const rect = element.getBoundingClientRect();
         return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
       };
-      const union = (elements: Element[]): Rect => {
+      const union = (elements: Element[]): Rect | null => {
         const rects = elements.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width && rect.height);
         if(!rects.length) return null;
         const left = Math.min(...rects.map((rect) => rect.left)), top = Math.min(...rects.map((rect) => rect.top));
         const right = Math.max(...rects.map((rect) => rect.right)), bottom = Math.max(...rects.map((rect) => rect.bottom));
         return {left, top, width: right - left, height: bottom - top};
       };
-      const bubble = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`);
-      const previous = bubble.previousElementSibling || bubble.parentElement.previousElementSibling;
+      const bubble = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`)!;
+      const previous = bubble.previousElementSibling || bubble.parentElement!.previousElementSibling;
       const started = performance.now();
       const record = () => {
-        const content = bubble.querySelector('.bubble-content');
+        const content = bubble.querySelector('.bubble-content')!;
         const layers = Array.from(content.querySelectorAll('[class*="_layer_"]'));
         const copy = content.querySelector('[class*="_textCopy_"]');
         frames.push({
           shape: union(layers.flatMap((layer) => Array.from(layer.querySelectorAll('[class*="_piece_"]')))),
           content: toRect(content),
-          copy: toRect(copy),
+          copy: copy ? toRect(copy) : null,
           copyOpacity: copy ? +getComputedStyle(copy).opacity : 0,
           previous: previous?.getBoundingClientRect().top,
           written: layers.flatMap((layer) => Array.from(layer.querySelectorAll('[style]')))
@@ -90,7 +90,7 @@ test.describe('a message edited where it stands', () => {
     }, [mid, text] as const);
     await page.waitForTimeout(2700);
     return page.evaluate((mid) => {
-      const bubble = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`);
+      const bubble = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`)!;
       return {
         frames: (window as any).__editFrames as Frame[],
         left: bubble.querySelectorAll('[class*="_layer_"], [class*="_morphing_"], [class*="_timeCopy_"]').length,
@@ -115,7 +115,8 @@ test.describe('a message edited where it stands', () => {
 
   /** the background went from the old box to the new one, laid out once, and is gone with nothing left */
   function expectMorph({frames, left, moved}: Awaited<ReturnType<typeof edit>>, before: Rect) {
-    const morphing = frames.map((frame, index) => ({...frame, index})).filter((frame) => frame.shape);
+    const morphing = frames.map((frame, index) => ({...frame, index}))
+    .filter((frame): frame is Frame & {index: number, shape: Rect} => !!frame.shape);
     expect(morphing.length, 'the background changed its size').toBeGreaterThan(5);
     const first = morphing[0], last = morphing[morphing.length - 1];
     expect(near(first.shape, before, 1.5), `starts as it was: ${JSON.stringify(first.shape)} vs ${JSON.stringify(before)}`).toBe(true);
@@ -134,7 +135,7 @@ test.describe('a message edited where it stands', () => {
     await sendText(page, `above ${stamp}`);
     const mid = await sendText(page, `edit ${stamp}`);
     const before: Rect = await page.evaluate((mid) => {
-      const rect = document.querySelector(`#column-center .bubble[data-mid="${mid}"] .bubble-content`).getBoundingClientRect();
+      const rect = document.querySelector(`#column-center .bubble[data-mid="${mid}"] .bubble-content`)!.getBoundingClientRect();
       return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
     }, mid);
 
@@ -146,7 +147,7 @@ test.describe('a message edited where it stands', () => {
       expect(morphing[i].shape.height).toBeGreaterThanOrEqual(morphing[i - 1].shape.height - .5);
     }
 
-    const tops = result.frames.map((frame) => frame.previous);
+    const tops = result.frames.map((frame) => frame.previous!);
     const way = tops[0] - tops[tops.length - 1];
     expect(way, 'the message above made room').toBeGreaterThan(10);
     for(let i = 1; i < tops.length; ++i) {
@@ -160,13 +161,13 @@ test.describe('a message edited where it stands', () => {
     const stamp = Date.now();
     const mid = await sendText(page, `shrink ${stamp}: a long text that takes the whole width of the bubble and wraps onto a second line`);
     const before: Rect = await page.evaluate((mid) => {
-      const rect = document.querySelector(`#column-center .bubble[data-mid="${mid}"] .bubble-content`).getBoundingClientRect();
+      const rect = document.querySelector(`#column-center .bubble[data-mid="${mid}"] .bubble-content`)!.getBoundingClientRect();
       return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
     }, mid);
 
     const result = await edit(page, mid, `shrink ${stamp}`);
     const morphing = expectMorph(result, before);
-    const copies = result.frames.filter((frame) => frame.copy);
+    const copies = result.frames.filter((frame): frame is Frame & {copy: Rect} => !!frame.copy);
     expect(copies.length).toBeGreaterThan(0);
     expect(copies[0].copyOpacity).toBeGreaterThan(.5);
     expect(copies[copies.length - 1].copyOpacity).toBeLessThan(.1);
@@ -183,7 +184,7 @@ test.describe('a message edited where it stands', () => {
     const mid = await sendText(page, `reduced ${stamp}`);
     const result = await edit(page, mid, `reduced ${stamp}: longer now, though nothing of it moves`);
     expect(result.frames.some((frame) => frame.shape), 'no background changes its size').toBe(false);
-    const copies = result.frames.filter((frame) => frame.copy);
+    const copies = result.frames.filter((frame): frame is Frame & {copy: Rect} => !!frame.copy);
     expect(copies.length, 'the old text gives way').toBeGreaterThan(0);
     expect(new Set(copies.map((frame) => `${frame.copy.left},${frame.copy.top}`)).size, 'where it stands').toBe(1);
     expect(result.left).toBe(0);
@@ -276,8 +277,8 @@ test.describe('a message edited where it stands', () => {
           drawn: !!union && !union.classList.contains('is-empty') && union.style.clipPath.startsWith('path('),
           inSight: inSight.length,
           joined: inSight.filter((bubble) => bubble.classList.contains('is-gradient-joined')).length,
-          ownPieces: inSight.filter((bubble) => getComputedStyle(bubble.querySelector('.bubble-gradient')).display !== 'none').length,
-          message: document.querySelector(selector).classList.contains('is-gradient-joined')
+          ownPieces: inSight.filter((bubble) => getComputedStyle(bubble.querySelector('.bubble-gradient')!).display !== 'none').length,
+          message: document.querySelector(selector)!.classList.contains('is-gradient-joined')
         };
       }, selector);
 
@@ -288,7 +289,7 @@ test.describe('a message edited where it stands', () => {
       expect(now.ownPieces, 'and lays out no piece of its own').toBe(0);
 
       const clip = await page.evaluate((selector) => {
-        const rect = document.querySelector(`${selector} .bubble-content`).getBoundingClientRect();
+        const rect = document.querySelector(`${selector} .bubble-content`)!.getBoundingClientRect();
         return {x: Math.floor(rect.left) - 2, y: Math.floor(rect.top) - 2, width: Math.ceil(rect.width) + 14, height: Math.ceil(rect.height) + 4};
       }, selector);
       const frames = (count: number) => page.evaluate((count) => new Promise<void>((resolve) => {
@@ -296,7 +297,7 @@ test.describe('a message edited where it stands', () => {
         requestAnimationFrame(tick);
       }), count);
       const cut = PNG.sync.read(await page.screenshot({clip}));
-      await page.evaluate((selector) => document.querySelector(selector).classList.add('is-gradient-held'), selector);
+      await page.evaluate((selector) => document.querySelector(selector)!.classList.add('is-gradient-held'), selector);
       await frames(3);
       now = await state();
       expect(now.message, 'a bubble moved aside is not cut out').toBe(false);
@@ -308,12 +309,9 @@ test.describe('a message edited where it stands', () => {
 
       expect(different / (cut.data.length / 4), `the same pixels (${different} differ)`).toBeLessThan(.002);
 
-      const cdp = await page.context().newCDPSession(page);
-      let tree: unknown[] = [];
-      cdp.on('LayerTree.layerTreeDidChange', (event: {layers?: unknown[]}) => event.layers && (tree = event.layers));
-      await cdp.send('LayerTree.enable');
+      const layerTree = await trackLayerTree(page);
       const countLayers = async() => {
-        tree = [];
+        layerTree.clear();
         await page.evaluate(async() => {
           const probe = document.createElement('div');
           probe.style.cssText = 'position: fixed; width: 1px; height: 1px; will-change: transform; top: 0; left: 0';
@@ -323,7 +321,7 @@ test.describe('a message edited where it stands', () => {
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         });
         await page.waitForTimeout(300);
-        return tree.length;
+        return layerTree.getLayers().length;
       };
       const held = await page.evaluate(() => {
         const bubbles = Array.from(document.querySelectorAll('#column-center .bubbles-inner .bubble.is-gradient-joined'));
@@ -337,13 +335,13 @@ test.describe('a message edited where it stands', () => {
       });
       await frames(3);
       const cutLayers = await countLayers();
-      await cdp.detach();
+      await layerTree.detach();
       expect(held).toBeGreaterThan(0);
       expect(ownLayers - cutLayers, `no layer for each bubble (${cutLayers} vs ${ownLayers} with their own pieces)`).toBeGreaterThanOrEqual(Math.min(held, now.inSight));
 
       const joinedWhileEdited: boolean[] = await page.evaluate(async([selector, mid, text]) => {
         const w = window as any;
-        const bubble = document.querySelector(selector);
+        const bubble = document.querySelector(selector)!;
         const seen: boolean[] = [];
         let run = true;
         const tick = () => {
@@ -404,10 +402,10 @@ test.describe('a message edited where it stands', () => {
         };
 
         expect(await emojiShown(), 'its custom emoji are seen over the chat\'s piece').toBeGreaterThan(.05);
-        await page.evaluate((selector) => document.querySelector(selector).classList.add('is-gradient-held'), selector);
+        await page.evaluate((selector) => document.querySelector(selector)!.classList.add('is-gradient-held'), selector);
         await frames(3);
         expect(await emojiShown(), 'and over its own one').toBeGreaterThan(.05);
-        await page.evaluate((selector) => document.querySelector(selector).classList.remove('is-gradient-held'), selector);
+        await page.evaluate((selector) => document.querySelector(selector)!.classList.remove('is-gradient-held'), selector);
       }
 
       await page.evaluate(async() => {
@@ -416,7 +414,7 @@ test.describe('a message edited where it stands', () => {
         const container: HTMLElement = chat.bubbles.scrollable.container;
         const storageKey: string = chat.messagesStorageKey;
         const last = Array.from(chat.bubbles.chatInner.querySelectorAll('.bubble.is-out[data-mid]:not(.just-media)')).pop() as HTMLElement;
-        const lastMid = +last.dataset.mid;
+        const lastMid = +last.dataset.mid!;
         const key = storageKey.endsWith('history') && lastMid < 0x100000000 ? apiManagerProxy.getGlobalHistoryMessagesStorage() : storageKey;
         const original = apiManagerProxy.getMessageFromStorage(storageKey, lastMid);
         let added = 0;
@@ -439,7 +437,7 @@ test.describe('a message edited where it stands', () => {
       });
       await page.waitForTimeout(2000);
       const read = () => page.evaluate(() => {
-        const frame = document.querySelector('#column-center .bubbles').getBoundingClientRect();
+        const frame = document.querySelector('#column-center .bubbles')!.getBoundingClientRect();
         const points = Array.from(document.querySelectorAll('#column-center .bubbles-inner .bubble.is-out:not(.just-media) .bubble-content'))
         .map((content) => content.getBoundingClientRect())
         .filter((rect) => rect.top > frame.top + 60 && rect.bottom < frame.bottom - 80)
@@ -544,7 +542,7 @@ test.describe('a message edited where it stands', () => {
         const started = performance.now();
         w.__stepBubble = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`);
         // Sample the width until the ghost appears because a code block can reflow while the replacement loads its media.
-        let width: number;
+        let width: number | undefined;
         const watch = () => {
           const ghost = document.querySelector('[class*="_ghost_"] .message');
           const text = document.querySelector(`#column-center .bubble[data-mid="${mid}"] .message`);
@@ -556,7 +554,7 @@ test.describe('a message edited where it stands', () => {
           const shows = (element: Element) => {
             if(getComputedStyle(element).visibility !== 'visible' || !element.getClientRects().length) return false;
             let opacity = 1;
-            for(let e = element; e && e !== bubble; e = e.parentElement) opacity *= +getComputedStyle(e).opacity;
+            for(let e: Element | null = element; e && e !== bubble; e = e.parentElement) opacity *= +getComputedStyle(e).opacity;
             return opacity > .05;
           };
           w.__chips = Math.max(w.__chips, Array.from(bubble?.querySelectorAll('.reaction') || []).filter(shows).length);
@@ -617,7 +615,7 @@ test.describe('a message edited where it stands', () => {
     const came = await page.evaluate(async(mid) => {
       for(let i = 0; i < 300; ++i) {
         await new Promise((resolve) => requestAnimationFrame(resolve));
-        const bubble = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`);
+        const bubble = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`)!;
         if(!bubble.querySelector('.reply')?.textContent.includes('Loading')) {
           return !!bubble.querySelector('[class*="_quoteMorphing_"]');
         }
@@ -635,9 +633,9 @@ test.describe('a message edited where it stands', () => {
       return bubble && !bubble.querySelector('[class*="_layer_"]') && !bubble.querySelector('.reply') && {
         text: bubble.querySelector('.message [data-message-text-source]')?.textContent,
         reactions: bubble.querySelectorAll('reaction-element').length,
-        edited: /edited/i.test(bubble.querySelector('.time-inner')?.textContent),
+        edited: /edited/i.test(bubble.querySelector('.time-inner')?.textContent ?? ''),
         pinned: !!bubble.querySelector('.time-pinned'),
-        buttons: !!bubble.parentElement.querySelector(`.bubble[data-mid="${mid}"] .reply-markup`),
+        buttons: !!bubble.parentElement!.querySelector(`.bubble[data-mid="${mid}"] .reply-markup`),
         panel: !!(window as any).bubbleSandbox
       };
     }, mid, {timeout: 5000}).then((handle) => handle.jsonValue());
@@ -675,7 +673,7 @@ test.describe('a message edited where it stands', () => {
 
     const stripes = await page.evaluate(async(mid) => {
       const w = window as any;
-      const bubble = document.querySelector<HTMLElement>(`#column-center .bubble[data-mid="${mid}"]`);
+      const bubble = document.querySelector<HTMLElement>(`#column-center .bubble[data-mid="${mid}"]`)!;
       w.appImManager.chat.bubbles.toggleActiveBubble(bubble, true);
       await new Promise((resolve) => setTimeout(resolve, 400));
       const stripe = () => {
@@ -712,5 +710,53 @@ test.describe('a message edited where it stands', () => {
     expect(masks[masks.length - 1].every(opaque), `masked with ${masks[masks.length - 1].join(', ')}`).toBe(true);
 
     await page.evaluate(() => (window as any).bubbleSandbox.close());
+  });
+
+  test('an edit over the message limit stays in the field with the excess told, and one at the limit goes', async({page}) => {
+    await openSavedMessages(page);
+    const text = 'edit limit ' + Date.now();
+    const sentMid = await sendText(page, text);
+    const limit: number = await page.evaluate(async() => {
+      return (await (window as any).appImManager.managers.apiManager.getConfig()).message_length_max;
+    });
+
+    try {
+      await page.evaluate(() => {
+        const seen: string[] = (window as any).__editLimitToasts = [];
+        new MutationObserver(() => {
+          document.querySelectorAll('.toast').forEach((toast) => {
+            if(!seen.includes(toast.textContent)) seen.push(toast.textContent);
+          });
+        }).observe(document.body, {childList: true, subtree: true});
+      });
+      const toasts = () => page.evaluate(() => (window as any).__editLimitToasts as string[]);
+      const setEditValue = (value: string) => page.evaluate(async({mid, value}) => {
+        const input = (window as any).appImManager.chat.input;
+        if(input.editMsgId !== mid) input.initMessageEditing(mid);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        input.setInputValue(value);
+        input.messageInput.focus();
+      }, {mid: sentMid, value});
+      const messageText = () => page.evaluate(async(mid) => {
+        const appImManager = (window as any).appImManager;
+        const message = await appImManager.managers.appMessagesManager.getMessageByPeer(appImManager.chat.peerId, mid);
+        return message?.message as string;
+      }, sentMid);
+
+      await setEditValue('y'.repeat(limit + 7));
+      await page.keyboard.press('Enter');
+
+      await expect.poll(toasts).toContainEqual(expect.stringContaining('shorter by 7 characters'));
+      expect(await page.evaluate(() => (window as any).appImManager.chat.input.editMsgId)).toBe(sentMid);
+      expect(await page.evaluate(() => (window as any).appImManager.chat.input.messageInput.textContent.length)).toBe(limit + 7);
+      expect(await messageText()).toBe(text);
+
+      await setEditValue('z'.repeat(limit) + '   ');
+      await page.keyboard.press('Enter');
+      await expect.poll(messageText, {timeout: 30_000}).toBe('z'.repeat(limit));
+      expect(await page.evaluate(() => (window as any).appImManager.chat.input.editMsgId)).toBeFalsy();
+    } finally {
+      await page.evaluate(() => (window as any).appImManager.chat.input.clearHelper?.()).catch(() => {});
+    }
   });
 });

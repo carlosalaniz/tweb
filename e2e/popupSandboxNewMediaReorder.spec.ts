@@ -2,7 +2,7 @@ import {expect, Locator, Page} from '@playwright/test';
 import {readFileSync} from 'fs';
 import {resolve} from 'path';
 import {test} from './workerContext';
-import {ANIMATION_GIF_PATH, closeStory, createTouchDispatcher, nextFrames, openNewMediaStory, popupSettled, putBehindPrice, sendGrouped, SentGroup} from './popupSandbox.helpers';
+import {ANIMATION_GIF_PATH, closeStory, createTouchDispatcher, nextFrames, openNewMediaPopup, openNewMediaStory, popupSettled, preparePopupSandbox, putBehindPrice, sendGrouped, SentGroup, trackBrowserErrors} from './popupSandbox.helpers';
 
 const PHOTOS = [
   [600, 400], [300, 500], [400, 400], [800, 350],
@@ -14,9 +14,15 @@ const sizesOf = (group: SentGroup) => group.files.map(({width, height}) => [widt
 
 const LONG_NAME = 'sandbox-third-with-a-name-far-too-long-to-be-shown-whole-in-its-row.txt';
 
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if(!box) throw new Error('missing bounding box');
+  return box;
+}
+
 async function drag(page: Page, item: Locator, target: Locator, whileHeld?: () => Promise<void>) {
-  const from = await item.boundingBox();
-  const to = await target.boundingBox();
+  const from = await boxOf(item);
+  const to = await boxOf(target);
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, {steps: 12});
@@ -25,14 +31,16 @@ async function drag(page: Page, item: Locator, target: Locator, whileHeld?: () =
 }
 
 async function middleOf(locator: Locator): Promise<[number, number]> {
-  const box = await locator.boundingBox();
+  const box = await boxOf(locator);
   return [box.x + box.width / 2, box.y + box.height / 2];
 }
 
 function focusedPhotoIndex(page: Page) {
   return page.evaluate(() => {
-    const item = document.activeElement.closest('.popup-item-media');
-    return Array.from(item.closest('.popup-photo').querySelectorAll('.popup-item-media')).indexOf(item);
+    const item = document.activeElement?.closest('.popup-item-media');
+    const container = item?.closest('.popup-photo');
+    if(!item || !container) return -1;
+    return Array.from(container.querySelectorAll('.popup-item-media')).indexOf(item);
   });
 }
 
@@ -68,6 +76,10 @@ function addGifHeldInConversion(page: Page) {
   }, gif);
 }
 
+function historyIndex(page: Page) {
+  return page.evaluate(() => (window as any).navigation?.currentEntry.index ?? history.length);
+}
+
 test('a photo dragged onto another takes its place in the album', async({page}) => {
   const popup = await openNewMediaStory(page, 'newMedia/album');
   const items = popup.locator('.popup-item-media');
@@ -76,6 +88,7 @@ test('a photo dragged onto another takes its place in the album', async({page}) 
 
   const third = items.nth(2);
   const held = await third.elementHandle();
+  if(!held) throw new Error('missing item handle');
   await drag(page, third, items.nth(0), async() => {
     await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
     await expect(popup.locator('.is-sortable-target')).toHaveCount(1);
@@ -125,212 +138,190 @@ for(const [cell, sizes] of [
   await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: 'Hide all with spoilers'}).click();
   await expect(popup.locator('.media-spoiler-container')).toHaveCount(4);
   await expect(page.locator('.btn-menu.active')).toHaveCount(0);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  const {pageErrors} = trackBrowserErrors(page);
 
   await drag(page, cells.nth(0), cells.nth(3));
   await expect(popup.locator('.popup-photo.is-moving-items')).toHaveCount(0);
   expect(await layoutOf()).toEqual(attached);
   await page.waitForTimeout(300);
   await expect(popup.locator('.media-spoiler-container')).toHaveCount(4);
-  expect(errors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 
   await closeStory(page, {surface: undefined});
 });
 
-test('a photo let go over a file between photos goes nowhere', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/panorama');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(1);
-  await addPicture(page, 400, 300, 'sandbox-after.png');
-  await expect(items).toHaveCount(2);
-  const file = popup.locator('.popup-item-document');
-  await expect(file).toHaveCount(1);
+test('cancelled mouse drags on an album leave its order unchanged', async({page}) => {
+  test.setTimeout(120_000);
+  await preparePopupSandbox(page, false);
 
-  await items.nth(1).scrollIntoViewIfNeeded();
-  const box = await file.boundingBox();
-  await page.mouse.move(...await middleOf(items.nth(1)));
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2, box.y + 4, {steps: 12});
-  await expect(popup.locator('.popup-photo.is-reordering')).toHaveCount(1);
-  await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-  await page.mouse.up();
+  const runAlbumStep = async(
+    name: string,
+    body: (popup: Locator, items: Locator) => Promise<void>,
+    expectedSizes = PHOTOS.slice(0, 4)
+  ) => {
+    await test.step(name, async() => {
+      const popup = await openNewMediaPopup(page, 'newMedia/album');
+      const items = popup.locator('.popup-item-media');
+      await expect(items).toHaveCount(4);
+      await body(popup, items);
+      const sent = await send(popup, 1);
+      expect(sizesOf(sent[0])).toEqual(expectedSizes);
+      await closeStory(page, {surface: undefined});
+    });
+  };
 
-  const sent = await send(popup, 3);
-  expect(sent.map(({files}) => files.map(({name}) => name))).toEqual([['sandbox-photo.jpg'], ['sandbox-panorama.png'], ['sandbox-after.png']]);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo let go out of the media, over the caption, goes nowhere', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    await page.mouse.move(...await middleOf(popup.locator('.input-message-input')), {steps: 6});
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+  await runAlbumStep('let go out of the media, over the caption', async(popup, items) => {
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      await page.mouse.move(...await middleOf(popup.locator('.input-message-input')), {steps: 6});
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
   });
 
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
+  await runAlbumStep('held as the items are made anew (a photo added)', async(popup, items) => {
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      const [x, y] = await middleOf(items.nth(0));
+      await page.evaluate(async([x, y]) => {
+        const [{getCurrentNewMediaPopup}, {makeSandboxPicture}] = await Promise.all([
+          window.e2eImport('/src/components/popups/newMedia.tsx'),
+          window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
+        ]);
+        const picture = await makeSandboxPicture(500, 300, 'sandbox-added.png');
+        getCurrentNewMediaPopup().addFiles([picture]);
+        document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
+      }, [x, y]);
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
+    await expect(items).toHaveCount(5);
+  }, [...PHOTOS.slice(0, 4), [500, 300]]);
 
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo held as the items are made anew (a photo added) goes nowhere', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    const [x, y] = await middleOf(items.nth(0));
-    await page.evaluate(async([x, y]) => {
-      const [{getCurrentNewMediaPopup}, {makeSandboxPicture}] = await Promise.all([
-        window.e2eImport('/src/components/popups/newMedia.tsx'),
-        window.e2eImport('/src/components/popupSandbox/stories/misc.ts')
-      ]);
-      const picture = await makeSandboxPicture(500, 300, 'sandbox-added.png');
-      getCurrentNewMediaPopup().addFiles([picture]);
-      document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
-    }, [x, y]);
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-  });
-  await expect(items).toHaveCount(5);
-
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual([...PHOTOS.slice(0, 4), [500, 300]]);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo flicked onto another in one move takes its place', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  await page.mouse.move(...await middleOf(items.nth(2)));
-  await page.mouse.down();
-  await page.mouse.move(...await middleOf(items.nth(0)));
-  await page.mouse.up();
-
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual([PHOTOS[2], PHOTOS[0], PHOTOS[1], PHOTOS[3]]);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo let go where it was taken stays where it was', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  const box = await items.nth(1).boundingBox();
-  await drag(page, items.nth(1), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 6});
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+  await runAlbumStep('let go where it was taken', async(popup, items) => {
+    const box = await boxOf(items.nth(1));
+    await drag(page, items.nth(1), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 6});
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
   });
 
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
+  await runAlbumStep('held while the layout mirrors, same direction leaves it held', async(popup, items) => {
+    const setDir = (dir: string) => page.evaluate((dir) => document.documentElement.dir = dir, dir);
+    const dir = await page.evaluate(() => document.documentElement.dir);
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      await setDir(dir);
+      await page.mouse.move(...await middleOf(items.nth(1)), {steps: 4});
+      await expect(items.nth(1)).toHaveClass(/is-sortable-target/);
 
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo held while the layout mirrors goes nowhere, a language applied in the same direction leaves it held', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  const setDir = (dir: string) => page.evaluate((dir) => document.documentElement.dir = dir, dir);
-  const dir = await page.evaluate(() => document.documentElement.dir);
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      await setDir(dir === 'rtl' ? 'ltr' : 'rtl');
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
     await setDir(dir);
-    await page.mouse.move(...await middleOf(items.nth(1)), {steps: 4});
-    await expect(items.nth(1)).toHaveClass(/is-sortable-target/);
-
-    await setDir(dir === 'rtl' ? 'ltr' : 'rtl');
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-  });
-  await setDir(dir);
-
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo held as the window is left goes nowhere', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
   });
 
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-  await closeStory(page, {surface: undefined});
-});
-
-function historyIndex(page: Page) {
-  return page.evaluate(() => (window as any).navigation?.currentEntry.index ?? history.length);
-}
-
-test('Escape lets a photo held go where it was taken from, and the popup stays', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-  const index = await historyIndex(page);
-
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    await page.keyboard.press('Escape');
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+  await runAlbumStep('held as the window is left', async(popup, items) => {
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
   });
-  await expect(popup).toBeVisible();
-  await expect.poll(() => historyIndex(page)).toBe(index);
 
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a Back while a photo is held takes the drag only: the popup keeps its place in the history', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-  const navigationApi = await page.evaluate(() => 'navigation' in window && !navigator.userAgent.includes('Firefox'));
-  const index = await historyIndex(page);
-
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    if(navigationApi) await expect.poll(() => historyIndex(page)).toBe(index + 1);
-    await page.evaluate(() => history.back());
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-  });
-  await expect(popup).toBeVisible();
-  if(navigationApi) {
-    await expect.poll(() => historyIndex(page)).toBe(index);
-  } else {
-    await page.evaluate(() => history.forward());
-    await page.waitForTimeout(500);
+  await runAlbumStep('Escape lets a photo held go and the popup stays', async(popup, items) => {
+    const index = await historyIndex(page);
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      await page.keyboard.press('Escape');
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
     await expect(popup).toBeVisible();
-  }
+    await expect.poll(() => historyIndex(page)).toBe(index);
+  });
 
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
+  await runAlbumStep('Back while a photo is held takes the drag only', async(popup, items) => {
+    const navigationApi = await page.evaluate(() => 'navigation' in window && !navigator.userAgent.includes('Firefox'));
+    const index = await historyIndex(page);
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      if(navigationApi) await expect.poll(() => historyIndex(page)).toBe(index + 1);
+      await page.evaluate(() => history.back());
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
+    await expect(popup).toBeVisible();
+    if(navigationApi) {
+      await expect.poll(() => historyIndex(page)).toBe(index);
+    } else {
+      await page.evaluate(() => history.forward());
+      await page.waitForTimeout(500);
+      await expect(popup).toBeVisible();
+    }
+  });
 
-  await closeStory(page, {surface: undefined});
+  await runAlbumStep('held as the media move (caption grown under them)', async(popup, items) => {
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '40px');
+    });
+    await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '');
+  });
+
+  await runAlbumStep('pressed as the window is left, before any move', async(popup, items) => {
+    await page.mouse.move(...await middleOf(items.nth(2)));
+    await page.mouse.down();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.mouse.move(...await middleOf(items.nth(0)), {steps: 12});
+    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    await page.mouse.up();
+  });
+
+  await runAlbumStep('release went to another window, mouse moves with no button held', async(popup, items) => {
+    await drag(page, items.nth(2), items.nth(0), async() => {
+      await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
+      const [x, y] = await middleOf(items.nth(1));
+      await page.evaluate(([x, y]) => {
+        document.dispatchEvent(new MouseEvent('mousemove', {clientX: x, clientY: y, buttons: 0, bubbles: true}));
+      }, [x, y]);
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    });
+  });
+});
+
+test('a photo flicked onto another in one move, or let go over another place, takes that place', async({page}) => {
+  await preparePopupSandbox(page, false);
+
+  await test.step('flicked in one move', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/album');
+    const items = popup.locator('.popup-item-media');
+    await expect(items).toHaveCount(4);
+
+    await page.mouse.move(...await middleOf(items.nth(2)));
+    await page.mouse.down();
+    await page.mouse.move(...await middleOf(items.nth(0)));
+    await page.mouse.up();
+
+    const sent = await send(popup, 1);
+    expect(sizesOf(sent[0])).toEqual([PHOTOS[2], PHOTOS[0], PHOTOS[1], PHOTOS[3]]);
+    await closeStory(page, {surface: undefined});
+  });
+
+  await test.step('let go over another place than the last move told', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/album');
+    const items = popup.locator('.popup-item-media');
+    await expect(items).toHaveCount(4);
+
+    await drag(page, items.nth(2), items.nth(1), async() => {
+      await expect(items.nth(1)).toHaveClass(/is-sortable-target/);
+      const [x, y] = await middleOf(items.nth(0));
+      await page.evaluate(([x, y]) => {
+        document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
+      }, [x, y]);
+    });
+
+    const sent = await send(popup, 1);
+    expect(sizesOf(sent[0])).toEqual([PHOTOS[2], PHOTOS[0], PHOTOS[1], PHOTOS[3]]);
+    await closeStory(page, {surface: undefined});
+  });
 });
 
 test('a photo held just inside the media\'s lower edge scrolls them on, a place to go marked all the while', async({page}) => {
@@ -338,7 +329,7 @@ test('a photo held just inside the media\'s lower edge scrolls them on, a place 
   const items = popup.locator('.popup-item-media');
   await expect(items).toHaveCount(11);
   const scrollable = popup.locator('.scrollable').first();
-  const view = await scrollable.boundingBox();
+  const view = await boxOf(scrollable);
   const scrollTop = () => scrollable.evaluate((element) => element.scrollTop);
   const before = await scrollTop();
 
@@ -362,7 +353,9 @@ test('the media go under the background fading out at an edge they go on past: a
   await expect(popup.locator('.popup-item-media')).toHaveCount(11);
   const scrollable = popup.locator('.popup-scrollable').first();
   const shown = () => popup.evaluate((popup) => ['top', 'bottom'].map((edge) => {
-    return getComputedStyle(popup.querySelector(`.popup-new-media-fade-${edge}-container`)).opacity === '1';
+    const container = popup.querySelector(`.popup-new-media-fade-${edge}-container`);
+    if(!container) return null;
+    return getComputedStyle(container).opacity === '1';
   }));
   await expect.poll(shown).toEqual([false, true]);
   await scrollable.evaluate((element) => element.scrollTop = (element.scrollHeight - element.clientHeight) / 2);
@@ -386,13 +379,14 @@ test('a photo let go as the media scroll goes to the place under the pointer the
 
   const to = await page.evaluate(([x, y]) => {
     const scrollable = document.querySelector('.popup-new-media.active .scrollable');
+    if(!scrollable) throw new Error('missing scrollable');
     scrollable.scrollTop += 150;
     const all = Array.from(document.querySelectorAll('.popup-new-media.active .popup-item-media'));
     const under = document.elementsFromPoint(x, y)
     .map((element) => element.closest('.popup-item-media'))
     .find((item) => item && !item.classList.contains('is-dragging'));
     document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
-    return all.indexOf(under);
+    return under ? all.indexOf(under) : -1;
   }, [x, y]);
   await page.mouse.up();
   expect(to).toBeGreaterThan(1);
@@ -405,94 +399,115 @@ test('a photo let go as the media scroll goes to the place under the pointer the
   await closeStory(page, {surface: undefined});
 });
 
-test('a photo goes to the place it is let go over, which can be other than the last move told', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
+test('mouse drags on files and mixed media reorder or cancel cleanly', async({page}) => {
+  test.setTimeout(120_000);
+  await preparePopupSandbox(page, false);
 
-  await drag(page, items.nth(2), items.nth(1), async() => {
-    await expect(items.nth(1)).toHaveClass(/is-sortable-target/);
-    const [x, y] = await middleOf(items.nth(0));
-    await page.evaluate(([x, y]) => {
-      document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
-    }, [x, y]);
-  });
+  await test.step('a photo let go over a file between photos goes nowhere', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/panorama');
+    const items = popup.locator('.popup-item-media');
+    await expect(items).toHaveCount(1);
+    await addPicture(page, 400, 300, 'sandbox-after.png');
+    await expect(items).toHaveCount(2);
+    const file = popup.locator('.popup-item-document');
+    await expect(file).toHaveCount(1);
 
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual([PHOTOS[2], PHOTOS[0], PHOTOS[1], PHOTOS[3]]);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo held as the media move (a caption grown under them) goes nowhere: its target was where they stood', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '40px');
-  });
-  await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '');
-
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo pressed as the window is left, before any move, is not taken up after', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  await page.mouse.move(...await middleOf(items.nth(2)));
-  await page.mouse.down();
-  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await page.mouse.move(...await middleOf(items.nth(0)), {steps: 12});
-  await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-  await page.mouse.up();
-
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a file held as the media move (a caption grown under them) goes nowhere', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/files');
-  const rows = popup.locator('.popup-item-document');
-  await expect(rows).toHaveCount(3);
-
-  await drag(page, rows.nth(2).locator('.document-name'), rows.nth(0).locator('.document-name'), async() => {
-    await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '40px');
-  });
-  await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '');
-
-  const sent = await send(popup, 1);
-  expect(sent[0].files.map(({name}) => name)).toEqual(['sandbox-first.txt', 'sandbox-second.txt', LONG_NAME]);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a photo whose release went to another window goes nowhere once the mouse moves with no button held', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/album');
-  const items = popup.locator('.popup-item-media');
-  await expect(items).toHaveCount(4);
-
-  await drag(page, items.nth(2), items.nth(0), async() => {
-    await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    const [x, y] = await middleOf(items.nth(1));
-    await page.evaluate(([x, y]) => {
-      document.dispatchEvent(new MouseEvent('mousemove', {clientX: x, clientY: y, buttons: 0, bubbles: true}));
-    }, [x, y]);
+    await items.nth(1).scrollIntoViewIfNeeded();
+    const box = await boxOf(file);
+    await page.mouse.move(...await middleOf(items.nth(1)));
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + 4, {steps: 12});
+    await expect(popup.locator('.popup-photo.is-reordering')).toHaveCount(1);
     await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+    await page.mouse.up();
+
+    const sent = await send(popup, 3);
+    expect(sent.map(({files}) => files.map(({name}) => name))).toEqual([['sandbox-photo.jpg'], ['sandbox-panorama.png'], ['sandbox-after.png']]);
+    await closeStory(page, {surface: undefined});
   });
 
-  const sent = await send(popup, 1);
-  expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
+  await test.step('a file held as the media move goes nowhere', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/files');
+    const rows = popup.locator('.popup-item-document');
+    await expect(rows).toHaveCount(3);
 
-  await closeStory(page, {surface: undefined});
+    await drag(page, rows.nth(2).locator('.document-name'), rows.nth(0).locator('.document-name'), async() => {
+      await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '40px');
+    });
+    await popup.locator('.scrollable').first().evaluate((element: HTMLElement) => element.style.marginTop = '');
+
+    const sent = await send(popup, 1);
+    expect(sent[0].files.map(({name}) => name)).toEqual(['sandbox-first.txt', 'sandbox-second.txt', LONG_NAME]);
+    await closeStory(page, {surface: undefined});
+  });
+
+  await test.step('a file dragged among the files goes to the place it is dragged to, sent so at once', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/files');
+    const rows = popup.locator('.popup-item-document');
+    await expect(rows).toHaveCount(3);
+
+    const sent = await sendGrouped(page, 1, async() => {
+      // Listen on the window so Enter runs after the drag's document listener in the same mouseup dispatch.
+      await page.evaluate(() => window.addEventListener('mouseup', () => {
+        (window as any).sentWhileSettling = !!document.querySelector('.popup-new-media.active .popup-send-photo-documents .is-reordering');
+        const caption = document.querySelector<HTMLElement>('.popup-new-media.active .input-message-input');
+        if(!caption) throw new Error('missing caption');
+        caption.focus();
+        caption.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
+      }, {once: true}));
+      await drag(page, rows.nth(2).locator('.document-name'), rows.nth(0).locator('.document-name'));
+    });
+    expect(await page.evaluate(() => (window as any).sentWhileSettling)).toBe(true);
+    expect(sent[0].files.map(({name}) => name)).toEqual([LONG_NAME, 'sandbox-first.txt', 'sandbox-second.txt']);
+    await closeStory(page, {surface: undefined});
+  });
+
+  await test.step('a file goes to the place it is let go over, other than the last move told', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/files');
+    const rows = popup.locator('.popup-item-document');
+    await expect(rows).toHaveCount(3);
+
+    await drag(page, rows.nth(2).locator('.document-name'), rows.nth(1).locator('.document-name'), async() => {
+      const [x, y] = await middleOf(rows.nth(0).locator('.document-name'));
+      await page.evaluate(([x, y]) => {
+        document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
+      }, [x, y]);
+    });
+
+    const sent = await send(popup, 1);
+    expect(sent[0].files.map(({name}) => name)).toEqual([LONG_NAME, 'sandbox-first.txt', 'sandbox-second.txt']);
+    await closeStory(page, {surface: undefined});
+  });
+
+  await test.step('a file flicked to another row in one move goes there', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/files');
+    const rows = popup.locator('.popup-item-document');
+    await expect(rows).toHaveCount(3);
+
+    await page.mouse.move(...await middleOf(rows.nth(2).locator('.document-name')));
+    await page.mouse.down();
+    await page.mouse.move(...await middleOf(rows.nth(0).locator('.document-name')));
+    await page.mouse.up();
+
+    const sent = await send(popup, 1);
+    expect(sent[0].files.map(({name}) => name)).toEqual([LONG_NAME, 'sandbox-first.txt', 'sandbox-second.txt']);
+    await closeStory(page, {surface: undefined});
+  });
+
+  await test.step('a file name cut to fit its row is told whole still once reordered', async() => {
+    const popup = await openNewMediaPopup(page, 'newMedia/files');
+    const rows = popup.locator('.popup-item-document');
+    await expect(rows).toHaveCount(3);
+    const name = rows.nth(2).locator('middle-ellipsis-element');
+    await expect(name).toHaveAttribute('title', LONG_NAME);
+    await expect(name).not.toHaveText(LONG_NAME);
+
+    await drag(page, rows.nth(2).locator('.document-name'), rows.nth(0).locator('.document-name'));
+    const moved = rows.nth(0).locator('middle-ellipsis-element');
+    await expect(moved).toHaveAttribute('title', LONG_NAME);
+    await expect(moved).not.toHaveText(LONG_NAME);
+    await closeStory(page, {surface: undefined});
+  });
 });
 
 test('with the keyboard layer, a photo held as a menu is opened from the keyboard goes nowhere', async({page}) => {
@@ -510,8 +525,8 @@ test('with the keyboard layer, a photo held as a menu is opened from the keyboar
     await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
   });
   await expect(popup.locator('.popup-photo.is-reordering')).toHaveCount(0);
-  const button = await actions.boundingBox();
-  const menu = await page.locator('.btn-menu.active').boundingBox();
+  const button = await boxOf(actions);
+  const menu = await boxOf(page.locator('.btn-menu.active'));
   expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThan(2);
   expect(Math.min(Math.abs(menu.y - (button.y + button.height)), Math.abs(menu.y + menu.height - button.y))).toBeLessThan(8);
   await page.keyboard.press('Escape');
@@ -532,6 +547,7 @@ test('a photo goes from one album to the place of a photo after it, which takes 
   const last = items.nth(10);
   await last.scrollIntoViewIfNeeded();
   const [held, alone] = await Promise.all([items.nth(9).elementHandle(), last.elementHandle()]);
+  if(!held || !alone) throw new Error('missing item handles');
   await drag(page, items.nth(9), last);
 
   await expect.poll(() => held.evaluate((element) => !element.closest('.popup-item-album') && !element.nextElementSibling)).toBe(true);
@@ -542,45 +558,6 @@ test('a photo goes from one album to the place of a photo after it, which takes 
     [...PHOTOS.slice(0, 9), PHOTOS[10]],
     [PHOTOS[9]]
   ]);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a file dragged among the files goes to the place it is dragged to, sent so at once', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/files');
-  const rows = popup.locator('.popup-item-document');
-  await expect(rows).toHaveCount(3);
-
-  const sent = await sendGrouped(page, 1, async() => {
-    // Listen on the window so Enter runs after the drag's document listener in the same mouseup dispatch.
-    await page.evaluate(() => window.addEventListener('mouseup', () => {
-      (window as any).sentWhileSettling = !!document.querySelector('.popup-new-media.active .popup-send-photo-documents .is-reordering');
-      const caption = document.querySelector<HTMLElement>('.popup-new-media.active .input-message-input');
-      caption.focus();
-      caption.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', bubbles: true, cancelable: true}));
-    }, {once: true}));
-    await drag(page, rows.nth(2).locator('.document-name'), rows.nth(0).locator('.document-name'));
-  });
-  expect(await page.evaluate(() => (window as any).sentWhileSettling)).toBe(true);
-  expect(sent[0].files.map(({name}) => name)).toEqual([LONG_NAME, 'sandbox-first.txt', 'sandbox-second.txt']);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a file goes to the place it is let go over, which can be other than the last move told', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/files');
-  const rows = popup.locator('.popup-item-document');
-  await expect(rows).toHaveCount(3);
-
-  await drag(page, rows.nth(2).locator('.document-name'), rows.nth(1).locator('.document-name'), async() => {
-    const [x, y] = await middleOf(rows.nth(0).locator('.document-name'));
-    await page.evaluate(([x, y]) => {
-      document.dispatchEvent(new MouseEvent('mouseup', {clientX: x, clientY: y, bubbles: true}));
-    }, [x, y]);
-  });
-
-  const sent = await send(popup, 1);
-  expect(sent[0].files.map(({name}) => name)).toEqual([LONG_NAME, 'sandbox-first.txt', 'sandbox-second.txt']);
 
   await closeStory(page, {surface: undefined});
 });
@@ -601,22 +578,6 @@ test('with the keyboard layer, a file\'s actions asked for as it is held open on
 
   const sent = await send(popup, 1);
   expect(sent[0].files.map(({name}) => name)).toEqual(['sandbox-first.txt', 'sandbox-second.txt', LONG_NAME]);
-
-  await closeStory(page, {surface: undefined});
-});
-
-test('a file flicked to another row in one move goes there', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/files');
-  const rows = popup.locator('.popup-item-document');
-  await expect(rows).toHaveCount(3);
-
-  await page.mouse.move(...await middleOf(rows.nth(2).locator('.document-name')));
-  await page.mouse.down();
-  await page.mouse.move(...await middleOf(rows.nth(0).locator('.document-name')));
-  await page.mouse.up();
-
-  const sent = await send(popup, 1);
-  expect(sent[0].files.map(({name}) => name)).toEqual([LONG_NAME, 'sandbox-first.txt', 'sandbox-second.txt']);
 
   await closeStory(page, {surface: undefined});
 });
@@ -652,8 +613,8 @@ test('with the keyboard layer, an actions menu opened as its photo moves stands 
   await expect(page.getByRole('menuitem').first()).toBeVisible();
   await expect(popup.locator('.popup-photo.is-moving-items')).toHaveCount(0);
 
-  const button = await items.nth(1).getByRole('button', {name: 'Media actions', exact: true}).boundingBox();
-  const menu = await page.locator('.btn-menu.active').boundingBox();
+  const button = await boxOf(items.nth(1).getByRole('button', {name: 'Media actions', exact: true}));
+  const menu = await boxOf(page.locator('.btn-menu.active'));
   expect(Math.abs(menu.x + menu.width - (button.x + button.width))).toBeLessThan(2);
   expect(Math.min(Math.abs(menu.y - (button.y + button.height)), Math.abs(menu.y + menu.height - button.y))).toBeLessThan(8);
 
@@ -714,6 +675,7 @@ test('a silent .mov being converted is laid out as the GIF it goes out as from t
     const layouts: number[] = [];
     (window as any).albumCounts = layouts;
     const popup = document.querySelector('.popup-new-media.active');
+    if(!popup) throw new Error('missing active popup');
     const tick = () => {
       if(!popup.isConnected) return;
       layouts.push(popup.querySelectorAll('.popup-item-album').length);
@@ -820,14 +782,16 @@ test('with the keyboard layer, the focus taken elsewhere as a GIF is converted i
   const moves = popup.locator('.popup-item-media-moves');
   await moves.focus();
   await page.evaluate(() => {
+    const popup = document.querySelector('.popup-new-media.active');
     const caption = document.querySelector<HTMLElement>('.popup-new-media.active .input-message-input');
+    if(!popup || !caption) throw new Error('missing active popup or caption');
     const observer = new MutationObserver(() => {
       if(!document.querySelector('.popup-new-media.active .popup-item-media-moves')) {
         observer.disconnect();
         caption.focus();
       }
     });
-    observer.observe(document.querySelector('.popup-new-media.active'), {childList: true, subtree: true});
+    observer.observe(popup, {childList: true, subtree: true});
     (window as any).releaseGifConversion();
   });
   await expect(moves).toHaveCount(0);
@@ -847,13 +811,15 @@ test('with the keyboard layer, a modifier pressed as a GIF is converted leaves t
   const moves = popup.locator('.popup-item-media-moves');
   await moves.focus();
   await page.evaluate(() => {
+    const popup = document.querySelector('.popup-new-media.active');
+    if(!popup) throw new Error('missing active popup');
     const observer = new MutationObserver(() => {
       if(!document.querySelector('.popup-new-media.active .popup-item-media-moves')) {
         observer.disconnect();
-        document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Shift', shiftKey: true, bubbles: true}));
+        document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', {key: 'Shift', shiftKey: true, bubbles: true}));
       }
     });
-    observer.observe(document.querySelector('.popup-new-media.active'), {childList: true, subtree: true});
+    observer.observe(popup, {childList: true, subtree: true});
     (window as any).releaseGifConversion();
   });
   await expect(moves).toHaveCount(0);
@@ -901,7 +867,7 @@ test('a photo\'s hover toolbar takes no press once it goes: what moves under it 
   await expect.poll(() => toolbar.evaluate((element: HTMLElement) => element.style.opacity)).toBe('1');
   expect(await page.evaluate(() => {
     document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Shift', bubbles: true}));
-    return document.querySelector<HTMLElement>('.popup-item-media-action-menu').inert;
+    return document.querySelector<HTMLElement>('.popup-item-media-action-menu')?.inert;
   })).toBe(true);
 
   await closeStory(page, {surface: undefined});
@@ -918,8 +884,8 @@ test('a photo of an album to be paid for is taken up through the price over it',
   const price = popup.locator('.popup-item-album > .extended-media-buy');
   await expect(price).toBeVisible();
 
-  const box = await price.boundingBox();
-  const {x, y, under} = await page.evaluate((box) => {
+  const box = await boxOf(price);
+  const hit = await page.evaluate((box) => {
     const all = Array.from(document.querySelectorAll('.popup-new-media.active .popup-item-media'));
     for(const dx of [.25, .75, .5]) {
       const x = box.x + box.width * dx, y = box.y + box.height / 2;
@@ -927,6 +893,8 @@ test('a photo of an album to be paid for is taken up through the price over it',
       if(item) return {x, y, under: all.indexOf(item)};
     }
   }, box);
+  if(!hit) throw new Error('no media item under price');
+  const {x, y, under} = hit;
   expect(under).toBeGreaterThanOrEqual(0);
   const other = items.nth(under === 0 ? 1 : 0);
   await page.mouse.move(x, y);
@@ -944,6 +912,7 @@ test('a photo added is laid out with the ones shown, which stay as they are draw
   const items = popup.locator('.popup-item-media');
   await expect(items).toHaveCount(4);
   const first = await items.nth(0).elementHandle();
+  if(!first) throw new Error('missing item handle');
 
   await addPicture(page, 500, 300, 'sandbox-added.png');
 
@@ -974,22 +943,6 @@ test('with the keyboard layer, the focus on a file\'s actions goes to its Delete
   await closeStory(page, {surface: undefined});
 });
 
-test('a file name cut to fit its row is told whole still, once the files are put in another order', async({page}) => {
-  const popup = await openNewMediaStory(page, 'newMedia/files');
-  const rows = popup.locator('.popup-item-document');
-  await expect(rows).toHaveCount(3);
-  const name = rows.nth(2).locator('middle-ellipsis-element');
-  await expect(name).toHaveAttribute('title', LONG_NAME);
-  await expect(name).not.toHaveText(LONG_NAME);
-
-  await drag(page, rows.nth(2).locator('.document-name'), rows.nth(0).locator('.document-name'));
-  const moved = rows.nth(0).locator('middle-ellipsis-element');
-  await expect(moved).toHaveAttribute('title', LONG_NAME);
-  await expect(moved).not.toHaveText(LONG_NAME);
-
-  await closeStory(page, {surface: undefined});
-});
-
 test('with the keyboard layer, Alt and an arrow move the focused photo a place, the focus staying on it', async({page}) => {
   const popup = await openNewMediaStory(page, 'newMedia/album', {a11y: true});
   const items = popup.locator('.popup-item-media');
@@ -1015,14 +968,13 @@ test('with the keyboard layer, Alt and an arrow move the focused photo a place, 
 });
 
 test.describe('by touch', () => {
+  test.skip(({browserName}) => browserName !== 'chromium', 'touches are dispatched over CDP');
   test.use({freshContext: true, hasTouch: true});
 
-  async function holdOverFirst(page: Page) {
-    const popup = await openNewMediaStory(page, 'newMedia/album');
+  async function holdOverFirstOn(page: Page, popup: Locator, touch: Awaited<ReturnType<typeof createTouchDispatcher>>) {
     const items = popup.locator('.popup-item-media');
     await expect(items).toHaveCount(4);
 
-    const touch = await createTouchDispatcher(page);
     const [x1, y1] = await middleOf(items.nth(2));
     const [x2, y2] = await middleOf(items.nth(0));
 
@@ -1033,16 +985,22 @@ test.describe('by touch', () => {
     }
 
     await expect(items.nth(0)).toHaveClass(/is-sortable-target/);
-    return {popup, touch, holding: {x: x2, y: y2, id: 0}};
+    return {x: x2, y: y2, id: 0};
   }
 
-  test('a photo taken up by a long press just inside the media\'s lower edge scrolls nothing till the finger moves', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
+  async function holdOverFirst(page: Page) {
+    const popup = await openNewMediaStory(page, 'newMedia/album');
+    const touch = await createTouchDispatcher(page);
+    const holding = await holdOverFirstOn(page, popup, touch);
+    return {popup, touch, holding};
+  }
+
+  test('a photo taken up by a long press just inside the media\'s lower edge scrolls nothing till the finger moves', async({page}) => {
     const popup = await openNewMediaStory(page, 'newMedia/albums');
     const items = popup.locator('.popup-item-media');
     await expect(items).toHaveCount(11);
     const scrollable = popup.locator('.scrollable').first();
-    const view = await scrollable.boundingBox();
+    const view = await boxOf(scrollable);
     const scrollTop = () => scrollable.evaluate((element) => element.scrollTop);
     const before = await scrollTop();
 
@@ -1067,8 +1025,7 @@ test.describe('by touch', () => {
     await closeStory(page, {surface: undefined});
   });
 
-  test('a file row cut by the media\'s lower edge, taken up by a long press, scrolls nothing while held still', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
+  test('a file row cut by the media\'s lower edge, taken up by a long press, scrolls nothing while held still', async({page}) => {
     const popup = await openNewMediaStory(page, 'newMedia/files');
     const rows = popup.locator('.popup-item-document');
     await expect(rows).toHaveCount(3);
@@ -1079,7 +1036,7 @@ test.describe('by touch', () => {
     }, names);
     await expect(rows).toHaveCount(15);
     const scrollable = popup.locator('.scrollable').first();
-    const view = await scrollable.boundingBox();
+    const view = await boxOf(scrollable);
     const scrollTop = () => scrollable.evaluate((element) => element.scrollTop);
     const before = await scrollTop();
     const cut = await rows.evaluateAll((rows: HTMLElement[], bottom) => rows.findIndex((row) => {
@@ -1087,7 +1044,7 @@ test.describe('by touch', () => {
       return rect.top < bottom - 8 && rect.bottom > bottom;
     }), view.y + view.height);
     expect(cut).toBeGreaterThan(0);
-    const box = await rows.nth(cut).boundingBox();
+    const box = await boxOf(rows.nth(cut));
 
     const touch = await createTouchDispatcher(page);
     const point = {x: box.x + box.width / 2, y: (box.y + view.y + view.height) / 2, id: 0};
@@ -1104,99 +1061,105 @@ test.describe('by touch', () => {
     await closeStory(page, {surface: undefined});
   });
 
-  test('a photo taken up by a long press and taken away by the browser goes nowhere, the next tap neither', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
-    const {popup, touch} = await holdOverFirst(page);
-    await touch('touchCancel');
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-
-    const title = await popup.locator('.popup-title').boundingBox();
-    await touch('touchStart', [{x: title.x + 4, y: title.y + title.height / 2}]);
-    await touch('touchEnd');
-
-    const sent = await send(popup, 1);
-    expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-    await closeStory(page, {surface: undefined});
-  });
-
-  test('a second finger down ends the drag where it began, whichever finger lifts first', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
-    const {popup, touch, holding} = await holdOverFirst(page);
-    const title = await popup.locator('.popup-title').boundingBox();
-    const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
-    await touch('touchStart', [holding, second]);
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-    await touch('touchEnd', [second]);
-    await touch('touchEnd', [holding]);
-
-    const sent = await send(popup, 1);
-    expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-    await closeStory(page, {surface: undefined});
-  });
-
-  test('a hold a second finger came down during, lifted before the pick up, takes nothing up', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
-    const popup = await openNewMediaStory(page, 'newMedia/album');
-    const items = popup.locator('.popup-item-media');
-    await expect(items).toHaveCount(4);
-
+  test('cancelled touch drags on an album leave its order unchanged', async({page}) => {
+    test.setTimeout(120_000);
+    await preparePopupSandbox(page, false);
     const touch = await createTouchDispatcher(page);
-    const [x1, y1] = await middleOf(items.nth(2));
-    const [x2, y2] = await middleOf(items.nth(0));
-    const title = await popup.locator('.popup-title').boundingBox();
-    const held = {x: x1, y: y1, id: 0};
-    const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
 
-    await touch('touchStart', [held]);
-    await touch('touchStart', [held, second]);
-    // * CDP's touchEnd names the points lifted
-    await touch('touchEnd', [second]);
-    await page.waitForTimeout(700);
-    for(let step = 1; step <= 8; ++step) {
-      await touch('touchMove', [{x: x1 + (x2 - x1) * step / 8, y: y1 + (y2 - y1) * step / 8, id: 0}]);
-    }
+    const runTouchStep = async(name: string, body: (popup: Locator) => Promise<void>) => {
+      await test.step(name, async() => {
+        const popup = await openNewMediaPopup(page, 'newMedia/album');
+        await body(popup);
+        const sent = await send(popup, 1);
+        expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
+        await closeStory(page, {surface: undefined});
+      });
+    };
 
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-    await touch('touchEnd', []);
+    await runTouchStep('touchCancel goes nowhere, the next tap neither', async(popup) => {
+      await holdOverFirstOn(page, popup, touch);
+      await touch('touchCancel');
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
 
-    const sent = await send(popup, 1);
-    expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
+      const title = await boxOf(popup.locator('.popup-title'));
+      await touch('touchStart', [{x: title.x + 4, y: title.y + title.height / 2}]);
+      await touch('touchEnd');
+    });
 
-    await closeStory(page, {surface: undefined});
+    await runTouchStep('a second finger down ends the drag where it began', async(popup) => {
+      const holding = await holdOverFirstOn(page, popup, touch);
+      const title = await boxOf(popup.locator('.popup-title'));
+      const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
+      await touch('touchStart', [holding, second]);
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+      await touch('touchEnd', [second]);
+      await touch('touchEnd', [holding]);
+    });
+
+    await runTouchStep('a hold a second finger came down during, lifted before pick up, takes nothing up', async(popup) => {
+      const items = popup.locator('.popup-item-media');
+      await expect(items).toHaveCount(4);
+      const [x1, y1] = await middleOf(items.nth(2));
+      const [x2, y2] = await middleOf(items.nth(0));
+      const title = await boxOf(popup.locator('.popup-title'));
+      const held = {x: x1, y: y1, id: 0};
+      const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
+
+      await touch('touchStart', [held]);
+      await touch('touchStart', [held, second]);
+      // * CDP's touchEnd names the points lifted
+      await touch('touchEnd', [second]);
+      await page.waitForTimeout(700);
+      for(let step = 1; step <= 8; ++step) {
+        await touch('touchMove', [{x: x1 + (x2 - x1) * step / 8, y: y1 + (y2 - y1) * step / 8, id: 0}]);
+      }
+
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+      await touch('touchEnd', []);
+    });
+
+    await runTouchStep('two fingers down away from the list before pick up are no drag', async(popup) => {
+      const items = popup.locator('.popup-item-media');
+      await expect(items).toHaveCount(4);
+      const [x1, y1] = await middleOf(items.nth(2));
+      const [x2, y2] = await middleOf(items.nth(0));
+      const title = await boxOf(popup.locator('.popup-title'));
+      const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
+
+      await touch('touchStart', [{x: x1, y: y1, id: 0}]);
+      await touch('touchStart', [{x: x1, y: y1, id: 0}, second]);
+      await page.waitForTimeout(700);
+      for(let step = 1; step <= 8; ++step) {
+        await touch('touchMove', [{x: x1 + (x2 - x1) * step / 8, y: y1 + (y2 - y1) * step / 8, id: 0}, second]);
+      }
+
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+      await touch('touchEnd', []);
+    });
+
+    await runTouchStep('end of another touch than the one holding the photo is no drop', async(popup) => {
+      await holdOverFirstOn(page, popup, touch);
+      await page.evaluate(() => {
+        const tap = new Touch({identifier: 7, target: document.body, clientX: 4, clientY: 4});
+        document.dispatchEvent(new window.TouchEvent('touchend', {touches: [], changedTouches: [tap], bubbles: true}));
+      });
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+      await touch('touchEnd');
+    });
+
+    await runTouchStep('finger lifted while another stays down is no drop', async(popup) => {
+      const holding = await holdOverFirstOn(page, popup, touch);
+      await page.evaluate(({x, y}) => {
+        const held = new Touch({identifier: 0, target: document.body, clientX: x, clientY: y});
+        const lifted = new Touch({identifier: 1, target: document.body, clientX: 4, clientY: 4});
+        document.dispatchEvent(new window.TouchEvent('touchend', {touches: [held], changedTouches: [lifted], bubbles: true}));
+      }, holding);
+      await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
+      await touch('touchEnd');
+    });
   });
 
-  test('two fingers are no drag, of a second one down away from the list before the pick up too', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
-    const popup = await openNewMediaStory(page, 'newMedia/album');
-    const items = popup.locator('.popup-item-media');
-    await expect(items).toHaveCount(4);
-
-    const touch = await createTouchDispatcher(page);
-    const [x1, y1] = await middleOf(items.nth(2));
-    const [x2, y2] = await middleOf(items.nth(0));
-    const title = await popup.locator('.popup-title').boundingBox();
-    const second = {x: title.x + 4, y: title.y + title.height / 2, id: 1};
-
-    await touch('touchStart', [{x: x1, y: y1, id: 0}]);
-    await touch('touchStart', [{x: x1, y: y1, id: 0}, second]);
-    await page.waitForTimeout(700);
-    for(let step = 1; step <= 8; ++step) {
-      await touch('touchMove', [{x: x1 + (x2 - x1) * step / 8, y: y1 + (y2 - y1) * step / 8, id: 0}, second]);
-    }
-
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-    await touch('touchEnd', []);
-
-    const sent = await send(popup, 1);
-    expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-    await closeStory(page, {surface: undefined});
-  });
-
-  test('a drop is where the finger holding the photo lifts, whatever other lifts with it', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
+  test('a drop is where the finger holding the photo lifts, whatever other lifts with it', async({page}) => {
     const {popup, touch, holding} = await holdOverFirst(page);
     const [x, y] = await middleOf(popup.locator('.popup-item-media').nth(3));
     await page.evaluate(([holding, x, y]) => {
@@ -1212,24 +1175,7 @@ test.describe('by touch', () => {
     await closeStory(page, {surface: undefined});
   });
 
-  test('the end of another touch than the one holding the photo is no drop (that one\'s end lost)', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
-    const {popup, touch} = await holdOverFirst(page);
-    await page.evaluate(() => {
-      const tap = new Touch({identifier: 7, target: document.body, clientX: 4, clientY: 4});
-      document.dispatchEvent(new window.TouchEvent('touchend', {touches: [], changedTouches: [tap], bubbles: true}));
-    });
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-    await touch('touchEnd');
-
-    const sent = await send(popup, 1);
-    expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
-
-    await closeStory(page, {surface: undefined});
-  });
-
-  test('a photo held by its spoiler ends its drag as the spoiler goes from under the finger', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
+  test('a photo held by its spoiler ends its drag as the spoiler goes from under the finger', async({page}) => {
     const popup = await openNewMediaStory(page, 'newMedia/album');
     const items = popup.locator('.popup-item-media');
     await expect(items).toHaveCount(4);
@@ -1251,23 +1197,6 @@ test.describe('by touch', () => {
     await items.nth(2).locator('.media-spoiler-container').evaluate((element) => element.remove());
     await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
     await touch('touchEnd', [{x: x2, y: y2, id: 0}]);
-
-    await closeStory(page, {surface: undefined});
-  });
-
-  test('a finger lifted while another stays down is no drop, of one the drag did not see land too', async({page, browserName}) => {
-    test.skip(browserName !== 'chromium', 'touches are dispatched over CDP');
-    const {popup, touch, holding} = await holdOverFirst(page);
-    await page.evaluate(({x, y}) => {
-      const held = new Touch({identifier: 0, target: document.body, clientX: x, clientY: y});
-      const lifted = new Touch({identifier: 1, target: document.body, clientX: 4, clientY: 4});
-      document.dispatchEvent(new window.TouchEvent('touchend', {touches: [held], changedTouches: [lifted], bubbles: true}));
-    }, holding);
-    await expect(popup.locator('.is-sortable-target')).toHaveCount(0);
-    await touch('touchEnd');
-
-    const sent = await send(popup, 1);
-    expect(sizesOf(sent[0])).toEqual(PHOTOS.slice(0, 4));
 
     await closeStory(page, {surface: undefined});
   });

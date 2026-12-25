@@ -69,7 +69,7 @@ type Batch = {
   fresh: MeasuredWord[],
   scrollTop: number,
   scrollTo: number,
-  palette: DictationPalette
+  palette?: DictationPalette
 };
 
 type SweepMeasure = {
@@ -113,18 +113,18 @@ export default class DictationTextEffect {
   private text = '';
   private words: Word[] = [];
   private pending: Word[] = [];
-  private volatileWord: {start: number, end: number};
+  private volatileWord: {start: number, end: number} | undefined;
   private layer: HTMLElement;
   private probe: HTMLElement;
-  private hidden: TextMask;
-  private volatileMask: TextMask;
+  private hidden: TextMask | undefined;
+  private volatileMask: TextMask | undefined;
   private canHide: boolean;
   private scheduled = false;
   private generation = 0;
-  private sweepElement: HTMLElement;
-  private cancelSweepTimer: () => void;
+  private sweepElement: HTMLElement | undefined;
+  private cancelSweepTimer: (() => void) | undefined;
   private sweepScheduled = false;
-  private sweepFrameFor: number;
+  private sweepFrameFor: number | undefined;
   /**
    * The frames the effect reads and draws in: of the window the app is in (a Document PiP window draws while the tab
    * under it is hidden, and the tab draws nothing), asked again of the new one when the app moves
@@ -132,7 +132,7 @@ export default class DictationTextEffect {
   private frame = createAppWindowFrameScheduler(() => this.onFrame());
   private disposed = false;
   private baseScroll: number;
-  private unlisten: () => void;
+  private unlisten: (() => void) | undefined;
 
   constructor(private surface: DictationTextSurface, private options: {onIdle?: () => void} = {}) {
     this.layer = createTextLayer(surface.root);
@@ -358,12 +358,13 @@ export default class DictationTextEffect {
 
   private listen() {
     const scroller = this.getScroller();
+    if(!scroller) return;
     const onScroll = () => this.place(scroller.scrollTop);
-    scroller?.addEventListener('scroll', onScroll, {passive: true});
-    this.unlisten = () => scroller?.removeEventListener('scroll', onScroll);
+    scroller.addEventListener('scroll', onScroll, {passive: true});
+    this.unlisten = () => scroller.removeEventListener('scroll', onScroll);
   }
 
-  private measureSweep(): SweepMeasure {
+  private measureSweep(): SweepMeasure | undefined {
     const {root, field = root, scrollContainer} = this.surface;
     const view = (scrollContainer ?? root).getBoundingClientRect();
     const pieces = measureTextRangeLines(this.surface.getTextRanges(0, this.text.length), root, view);

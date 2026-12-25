@@ -8,7 +8,7 @@ import {MessageEntity} from '@layer';
 import {getMessageEntityForEmojiWithDocId} from '@lib/richTextProcessor/getMessageEntityFromDocIdOrEmoji';
 import rootScope from '@lib/rootScope';
 import {createRoot, onCleanup} from 'solid-js';
-import I18n from '@lib/langPack';
+import {_i18n} from '@lib/langPack';
 
 
 type CreateEmojiDropdownButtonArgs = {
@@ -17,7 +17,7 @@ type CreateEmojiDropdownButtonArgs = {
   onEmoticonsDropdown?: (emoticonsDropdown: EmoticonsDropdown) => void;
   onClick?: OnClick;
 }
-  & Pick<ConstructorParameters<typeof EmoticonsDropdown>[0], 'customParentElement' | 'getOpenPosition' | 'animationGroup'>
+  & Pick<NonNullable<ConstructorParameters<typeof EmoticonsDropdown>[0]>, 'customParentElement' | 'getOpenPosition' | 'animationGroup'>
   & Pick<ConstructorParameters<typeof EmojiTab>[0], 'noPacks' | 'noSearchGroups' | 'noRegularEmoji' | 'canUsePremiumEmojiAlways'>;
 
 type OnClick = ConstructorParameters<typeof EmojiTab>[0]['onClick'];
@@ -27,7 +27,7 @@ const createEmojiDropdownButton = ({
   onEmoticonsDropdown,
   ...rest
 }: CreateEmojiDropdownButtonArgs) => createRoot((dispose) => {
-  let button: HTMLButtonElement;
+  let button!: HTMLButtonElement;
   Button.Icon({
     icon: 'smile',
     class: _class,
@@ -59,7 +59,7 @@ export const useEmojiDropdown = ({
   canUsePremiumEmojiAlways,
   ...rest
 }: UseEmojiDropdownArgs) => {
-  if(!element.hasAttribute('aria-label')) element.setAttribute('aria-label', I18n.format('Emoji', true));
+  if(!element.hasAttribute('aria-label')) _i18n(element, 'Emoji', undefined, 'aria-label');
   const emojiTab = new EmojiTab({
     managers: rootScope.managers,
     mediaPeekClass: styles.MediaPeek,
@@ -98,7 +98,7 @@ const getDefaultOnClick = (inputField: InputField): OnClick => (emoji) => {
   insertRichTextAsHTML(
     inputField.input,
     emoji.emoji,
-    entity ? [entity] : undefined
+    [entity]
   );
 };
 

@@ -20,8 +20,14 @@ export default class CommandsHelper extends AutocompletePeerHelper {
       'commands-helper',
       (target) => {
         const targetElement = target as HTMLElement;
-        const botPeerId = targetElement.dataset.peerId.toPeerId();
-        let text = target.querySelector(`.${AutocompletePeerHelper.BASE_CLASS_LIST_ELEMENT}-name`).textContent;
+        const peerIdStr = targetElement.dataset.peerId;
+        const nameEl = target.querySelector(`.${AutocompletePeerHelper.BASE_CLASS_LIST_ELEMENT}-name`);
+        if(!peerIdStr || !nameEl) {
+          return;
+        }
+
+        const botPeerId = peerIdStr.toPeerId();
+        let text = nameEl.textContent ?? '';
         if(chatInput.chat.peerId.isAnyChat()) {
           const username = getPeerActiveUsernames(apiManagerProxy.getPeer(botPeerId))[0];
           if(username) {

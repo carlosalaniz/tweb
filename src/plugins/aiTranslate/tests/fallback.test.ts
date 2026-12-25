@@ -18,7 +18,7 @@ describe('AI translate fallback', () => {
   test('keeps a real Telegram translation', async() => {
     const {deps, fallback} = setup();
     const result = await fallback(Promise.resolve(twe('hello')), 'привет', 'en');
-    expect(result.text).toBe('hello');
+    expect(result!.text).toBe('hello');
     expect(deps.translate).not.toHaveBeenCalled();
   });
 
@@ -32,14 +32,14 @@ describe('AI translate fallback', () => {
   test('keeps an unchanged result when the text already is in the target language', async() => {
     const {deps, fallback} = setup({detectLanguage: async() => 'en-US'});
     const result = await fallback(twe('hello'), 'hello', 'en');
-    expect(result.text).toBe('hello');
+    expect(result!.text).toBe('hello');
     expect(deps.translate).not.toHaveBeenCalled();
   });
 
   test('translates with AI when Telegram fails, without consulting the detector', async() => {
     const {deps, fallback} = setup();
     const result = await fallback(Promise.reject(new Error('TRANSLATE_REQ_FAILED')), 'привет', 'en');
-    expect(result.text).toBe('[en] привет');
+    expect(result!.text).toBe('[en] привет');
     expect(deps.detectLanguage).not.toHaveBeenCalled();
   });
 
@@ -54,12 +54,12 @@ describe('AI translate fallback', () => {
     const {fallback} = setup({translate: async() => {
       throw new Error('AI down');
     }});
-    expect((await fallback(twe('привет'), 'привет', 'en')).text).toBe('привет');
+    expect((await fallback(twe('привет'), 'привет', 'en'))!.text).toBe('привет');
   });
 
   test('does nothing when not configured', async() => {
     const {deps, fallback} = setup({canTranslate: () => false});
-    expect((await fallback(twe('привет'), 'привет', 'en')).text).toBe('привет');
+    expect((await fallback(twe('привет'), 'привет', 'en'))!.text).toBe('привет');
     await expect(fallback(Promise.reject(new Error('TG')), 'привет', 'en')).rejects.toThrow('TG');
     expect(deps.translate).not.toHaveBeenCalled();
   });

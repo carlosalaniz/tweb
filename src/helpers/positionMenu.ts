@@ -2,7 +2,8 @@ import type {ButtonMenuDirection} from '@components/buttonMenuToggle';
 import mediaSizes from '@helpers/mediaSizes';
 import I18n from '@lib/langPack';
 import clamp from './number/clamp';
-import {getAppWindow} from '@helpers/appWindow';
+import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
+import {getFullScreenElement} from '@helpers/dom/fullScreen';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 
 export type MenuPositionPadding = {
@@ -18,6 +19,12 @@ const PADDING_LEFT = 8;
 const PADDING_RIGHT = PADDING_LEFT;
 
 export const DEFAULT_MENU_WINDOW_MARGIN = 16;
+
+// The browser paints only the fullscreen subtree, including for submenus of a menu opened there.
+export function getMenuMountTarget(trigger: HTMLElement) {
+  const fullscreen = getFullScreenElement();
+  return fullscreen?.contains(trigger) ? fullscreen : getOverlayRoot();
+}
 
 export type FloatingMenuSide = 'top' | 'left' | 'right' | 'bottom';
 export type FloatingMenuAlignment = 'start' | 'center' | 'end';

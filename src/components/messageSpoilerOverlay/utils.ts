@@ -59,7 +59,8 @@ export function getTimeForDist(dist: number, dust: boolean) {
 export function toDOMRectArray(list: DOMRectList) {
   const result: DOMRect[] = [];
   for(let i = 0; i < list.length; i++) {
-    result.push(list.item(i));
+    const item = list.item(i);
+    if(item) result.push(item);
   }
   return result;
 }
@@ -104,7 +105,7 @@ function blendColors(base: RGBA, overlay: RGBA): RGBA {
   };
 }
 
-function blendBackgrounds(element: HTMLElement, until?: Element, maxDepth = 10) {
+function blendBackgrounds(element: HTMLElement | null, until?: Element, maxDepth = 10) {
   let color: RGBA = {r: 0, g: 0, b: 0, a: 0};
 
   while(element && element !== until && color.a < 1 && maxDepth--) {
@@ -137,7 +138,7 @@ function getBubblePageColor(element: HTMLElement) {
 
 /** The part of the page a spoiler can be seen in: inside every box between it and the message that clips overflow (a collapsed quote, a closed or opening details); drawn outside it, the dots covered the text next to it */
 function getSpoilerClipRect(el: HTMLElement, root: HTMLElement) {
-  let clip: {left: number, top: number, right: number, bottom: number};
+  let clip: {left: number, top: number, right: number, bottom: number} | undefined;
   for(let element = el.parentElement; element && element !== root; element = element.parentElement) {
     const style = window.getComputedStyle(element);
     if(style.overflowX === 'visible' && style.overflowY === 'visible') continue;
@@ -157,10 +158,10 @@ export function getCustomDOMRectsForSpoilerSpan(el: HTMLElement, parentRect: DOM
   const content = el.closest('.bubble-content');
   const gradient = content && readOutgoingMessageGradient(content);
   // The gradient is painted outside the bubble. Composite any tint inside it over the colour at each rect.
-  const over = gradient && blendBackgrounds(el, content);
+  const over = gradient ? blendBackgrounds(el, content ?? undefined) : undefined;
   const color = gradient ? undefined : computeFinalBackgroundColor(el) ?? getBubblePageColor(el);
   const getColor = (rect: CustomDOMRect) => {
-    if(!gradient) {
+    if(!gradient || !over) {
       return color;
     }
 

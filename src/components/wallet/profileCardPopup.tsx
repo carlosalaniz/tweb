@@ -163,24 +163,24 @@ function closingFrames(flight: WalletProfileCardFlight, steps: number) {
   });
 }
 
-let opened: WalletProfileCardHandle & {source: HTMLElement};
+let opened: (WalletProfileCardHandle & {source: HTMLElement}) | undefined;
 let describedCount = 0;
 
 export default function showWalletProfileCard(options: WalletProfileCardOptions): WalletProfileCardHandle {
-  if(opened?.source === options.source) return opened;
+  if(opened && opened.source === options.source) return opened;
   opened?.close();
   const managers = bindManagersToSession(options.managers);
   const session = getSessionOf(managers);
   const peerId = options.peerId;
   const isSelf = peerId === rootScope.myId;
   const canSend = options.canSend !== false;
-  const action: 'open' | 'send' | 'about' = isSelf ? (canSend ? 'open' : undefined) : canSend ? 'send' : 'about';
+  const action: 'open' | 'send' | 'about' | undefined = isSelf ? (canSend ? 'open' : undefined) : canSend ? 'send' : 'about';
   const balance = String(options.card.balance);
   const address = options.card.address;
   const amount = formatGramsBalance(balance);
   const currency = readWalletCurrency();
   const source = options.source;
-  let popupElement: HTMLElement;
+  let popupElement: HTMLElement | undefined;
   const isSourceShown = () => {
     if(!source.isConnected || source.closest('[inert], .popup.hiding') || options.isOffered?.() === false) {
       return false;
@@ -204,10 +204,10 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
     release();
   };
 
-  const show = (name: string, firstName: HTMLElement) => createPopup(() => {
-    let card: HTMLDivElement, plane: HTMLDivElement, slot: HTMLDivElement;
-    let animation: Animation, slotAnimation: Animation, labelAnimation: Animation;
-    let flight: 'open' | 'back';
+  const show = (name: string, firstName?: HTMLElement) => createPopup(() => {
+    let card!: HTMLDivElement, plane!: HTMLDivElement, slot!: HTMLDivElement;
+    let animation: Animation | undefined, slotAnimation: Animation | undefined, labelAnimation: Animation | undefined;
+    let flight: 'open' | 'back' | undefined;
     const label = options.label;
     let pressed = false, closing = false, disposed = false, abandoned = false;
     const [settled, setSettled] = createSignal(false);
@@ -217,7 +217,7 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
       release();
     });
 
-    const measureFlight = (): WalletProfileCardFlight => {
+    const measureFlight = (): WalletProfileCardFlight | undefined => {
       if(!isSourceShown() || source.ownerDocument !== plane.ownerDocument || popupElement?.scrollTop) return;
       const from = source.getBoundingClientRect(), place = plane.getBoundingClientRect();
       const face = card.firstElementChild as HTMLElement;
@@ -248,12 +248,12 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
     // Delay tab stops until landing. The slot clips the card's focus ring, and short popups cannot yet scroll to the button.
     const setReachable = (reachable: boolean) => {
       if(!Modes.a11y) return;
-      for(const element of [card, plane.parentElement.querySelector<HTMLElement>('.popup-footer button')]) {
+      for(const element of [card, plane.parentElement?.querySelector<HTMLElement>('.popup-footer button')]) {
         if(element) element.tabIndex = reachable ? 0 : -1;
       }
     };
 
-    let cardHandle: WalletCardHandle, tiltHeld = liteMode.isAvailable('motion');
+    let cardHandle: WalletCardHandle | undefined, tiltHeld = liteMode.isAvailable('motion');
     const holdTilt = (held: boolean) => {
       tiltHeld = held;
       cardHandle?.holdTilt(held);
@@ -303,7 +303,7 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
       }
 
       const fadingFrom = back && animation?.playState === 'running' ?
-        card.ownerDocument.defaultView.getComputedStyle(card).opacity :
+        card.ownerDocument.defaultView?.getComputedStyle(card).opacity :
         undefined;
       animation?.cancel();
       labelAnimation?.cancel();
@@ -418,17 +418,17 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
             </div>
           </div>
         </div>
-        <Show when={action}>
+        <Show when={action}>{(actionValue) => (
           <PopupElement.Footer>
             <PopupElement.Button
               class={classNames(styles.send, 'rp-overflow')}
               noDefaultClass
-              iconLeft={action === 'send' ? 'gram_filled' : undefined}
-              langKey={({open: 'WalletOpenMyMoney', send: 'WalletSendMoney', about: 'WalletHowItWorks'} as const)[action]}
+              iconLeft={actionValue() === 'send' ? 'gram_filled' : undefined}
+              langKey={({open: 'WalletOpenMyMoney', send: 'WalletSendMoney', about: 'WalletHowItWorks'} as const)[actionValue()]}
               callback={() => { pressed = true; }}
             />
           </PopupElement.Footer>
-        </Show>
+        )}</Show>
       </>;
     };
 
@@ -444,10 +444,10 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
         // * showing is through
         if(!isSourceShown()) {
           abandoned = true;
-          popupElement.style.display = 'none';
+          if(popupElement) popupElement.style.display = 'none';
           // * the popup takes the focus from where it was as it shows, and gives it back to nobody before its trap is
           // * on: the card that does not come puts it back
-          const focused = Modes.a11y && popupElement.ownerDocument.activeElement as HTMLElement;
+          const focused = Modes.a11y ? popupElement?.ownerDocument.activeElement as HTMLElement | null : null;
           void Promise.resolve().then(() => {
             close();
             if(focused?.isConnected) focused.focus({preventScroll: true});
@@ -461,8 +461,8 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
         (animation?.finished || Promise.resolve()).then(() => {
           if(disposed || closing) return;
           setSettled(true);
-          const focused = popupElement?.ownerDocument.activeElement as HTMLElement;
-          if(focused && focused !== popupElement && popupElement.contains(focused)) {
+          const focused = popupElement?.ownerDocument.activeElement as HTMLElement | null;
+          if(focused && popupElement && focused !== popupElement && popupElement.contains(focused)) {
             focused.scrollIntoView({block: 'nearest'});
           }
 
@@ -513,7 +513,7 @@ export default function showWalletProfileCard(options: WalletProfileCardOptions)
         return;
       }
 
-      let firstNameElement: HTMLElement;
+      let firstNameElement: HTMLElement | undefined;
       if(firstName) {
         firstNameElement = document.createElement('bdi');
         firstNameElement.append(firstName);

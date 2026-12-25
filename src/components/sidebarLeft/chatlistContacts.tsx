@@ -22,7 +22,7 @@ export function createChatlistContacts(options: {
 
   const [hasItems, setHasItems] = createSignal(false);
 
-  let contacts: PeerId[];
+  let contacts: PeerId[] | undefined;
 
   const isContactWithoutDialog = async(peerId: PeerId) => {
     const [isContact, dialog] = await Promise.all([
@@ -61,7 +61,9 @@ export function createChatlistContacts(options: {
     const pageCount = windowSize.height / CONTACT_ROW_HEIGHT | 0;
     filterAsync(contacts.splice(0, pageCount), isContactWithoutDialog).then((peerIds) => {
       if(!middleware()) return;
-      peerIds.forEach((peerId) => sortedUserList.add(peerId));
+      peerIds.forEach((peerId) => {
+        if(peerId) sortedUserList.add(peerId);
+      });
     });
   };
 

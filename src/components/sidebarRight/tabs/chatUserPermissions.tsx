@@ -110,7 +110,7 @@ const ChatUserPermissions: Component = () => {
 
     let chatPermissions: ChatPermissions;
     {
-      let sectionContent!: HTMLElement, sectionTitle!: HTMLElement, sectionCaption: HTMLElement;
+      let sectionContent!: HTMLElement, sectionTitle!: HTMLElement, sectionCaption!: HTMLElement;
       const section = wrapSolidComponent(() => (
         <Section
           name={editingAdmin ? 'EditAdminWhatCanDo' : 'UserRestrictionsCanDo'}
@@ -438,7 +438,7 @@ const ChatUserPermissions: Component = () => {
     };
 
     if(editingAdmin) {
-      let btnDelete: HTMLElement;
+      let btnDelete: HTMLElement | undefined;
 
       if(
         !isCreator &&
@@ -446,7 +446,7 @@ const ChatUserPermissions: Component = () => {
         isAdmin &&
         getParticipantPeerId(participant) !== rootScope.myId
       ) {
-        btnDelete = Button('btn-primary btn-transparent danger', {icon: 'deleteuser', text: 'Channel.Admin.Dismiss'});
+        const btn = btnDelete = Button('btn-primary btn-transparent danger', {icon: 'deleteuser', text: 'Channel.Admin.Dismiss'});
 
         const removeAdmin = () => tab.managers.appChatsManager.editAdmin(
           chatId,
@@ -455,8 +455,8 @@ const ChatUserPermissions: Component = () => {
           ''
         );
 
-        attachClickEvent(btnDelete, () => {
-          saveSomethingDifferent(btnDelete, removeAdmin);
+        attachClickEvent(btn, () => {
+          saveSomethingDifferent(btn, removeAdmin);
         }, {listenerSetter: tab.listenerSetter});
       }
 
@@ -519,7 +519,7 @@ const ChatUserPermissions: Component = () => {
       const anchor = restrictedByPeerId ? anchorCallback(() => {
         hotReloadGuard.appImManager.setInnerPeer({peerId: restrictedByPeerId});
       }) : undefined;
-      if(restrictedByPeerId) anchor.append(await wrapPeerTitle({peerId: restrictedByPeerId}));
+      if(restrictedByPeerId && anchor) anchor.append(await wrapPeerTitle({peerId: restrictedByPeerId}));
       let btnDeleteException: HTMLElement;
       if(participant._ === 'channelParticipantBanned') {
         btnDeleteException = Button('btn-primary btn-transparent danger', {icon: 'delete', text: 'GroupPermission.Delete'});

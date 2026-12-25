@@ -1,4 +1,4 @@
-import type {Editor} from '@tiptap/core';
+import type {Editor, JSONContent} from '@tiptap/core';
 import createChatInputEditor from '@components/chat/inputEditor';
 import type {ChatInputEditor, ChatInputEditorOptions, ChatInputEditorSnapshot} from '@components/chat/inputEditor/types';
 
@@ -17,6 +17,24 @@ export function useMountedChatInputEditors() {
     const mounted = mountChatInputEditor(...args);
     editors.push(mounted.editor);
     return mounted;
+  };
+}
+
+export function useMountedEditorDoc() {
+  const mounted: ReturnType<typeof mountChatInputEditor>[] = [];
+  afterEach(async() => {
+    mounted.splice(0).forEach(({editor, input}) => {
+      editor.destroy();
+      input.remove();
+    });
+    await vi.dynamicImportSettled();
+  });
+
+  return (content: JSONContent[]) => {
+    const result = mountChatInputEditor({enableBlockSelection: false});
+    mounted.push(result);
+    expect(result.editor.setDocument({type: 'doc', content})).toBe(true);
+    return result;
   };
 }
 

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, it} from 'vitest';
 import {IDBKeyRange, indexedDB} from 'fake-indexeddb';
 import WalletVault, {

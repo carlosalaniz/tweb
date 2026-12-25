@@ -20,6 +20,7 @@ export function appendParagraphAfterFinalTopLevelBlock(
     $from.parentOffset !== $from.parent.content.size ||
     $from.node(1).type.name !== blockName ||
     $from.after(1) !== trailingPosition ||
+    !trailing ||
     !isTrailingPlaceholderNode(trailing)
   ) return false;
 
@@ -50,11 +51,10 @@ export function appendParagraphAfterFinalTopLevelBlock(
 }
 
 function richBlockEditingTransaction(state: EditorState) {
-  const edits: Array<{
-    from: number,
-    node?: ProseMirrorNode,
-    to?: number
-  }> = [];
+  const edits: Array<
+    {from: number, node: ProseMirrorNode} |
+    {from: number, to: number}
+  > = [];
   const link = state.schema.marks.link;
   const transaction = state.tr;
 
@@ -119,9 +119,9 @@ function richBlockEditingTransaction(state: EditorState) {
 
   edits
   .sort((left, right) => right.from - left.from)
-  .forEach(({from, node, to}) => {
-    if(node) transaction.insert(from, node);
-    else transaction.delete(from, to);
+  .forEach((edit) => {
+    if('node' in edit) transaction.insert(edit.from, edit.node);
+    else transaction.delete(edit.from, edit.to);
   });
   return transaction.docChanged ? transaction : undefined;
 }

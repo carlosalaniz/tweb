@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/helpers/cssHighlightMock';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
@@ -141,8 +142,8 @@ describe('computeRanges', () => {
     const element = html('Hello <b>wonderful</b>\nworld and <i>more</i>');
     const [range] = computeRanges(element, {type: 'quote', text: 'wonderful\nworld'});
     expect(range.toString()).toBe('wonderful\nworld');
-    expect(range.startContainer).toBe(element.querySelector('b').firstChild);
-    expect(range.endContainer).toBe(element.querySelector('b').nextSibling);
+    expect(range.startContainer).toBe(element.querySelector('b')!.firstChild);
+    expect(range.endContainer).toBe(element.querySelector('b')!.nextSibling);
   });
 
   it('snaps around atomic elements', () => {
@@ -214,8 +215,8 @@ describe('computeFullRanges', () => {
     expect(ranges.length).toBe(1);
     const [range] = ranges;
     expect(range.toString()).toBe('hello world');
-    expect(range.startContainer).toBe(element.querySelector('span').firstChild);
-    expect(range.endContainer).toBe(element.querySelector('b').firstChild);
+    expect(range.startContainer).toBe(element.querySelector('span')!.firstChild);
+    expect(range.endContainer).toBe(element.querySelector('b')!.firstChild);
     expect(computeFullRanges(html('<span class="time">12:00</span>'), '.time')).toEqual([]);
   });
 
@@ -278,7 +279,7 @@ describe('highlightText', () => {
   it('re-finds the text after the container is re-rendered', async() => {
     const element = html('<span>old text</span>');
     const highlight = highlightText({container: element, match: {type: 'search', query: 'text'}});
-    expect(registered('tg-search')[0].startContainer).toBe(element.firstChild.firstChild);
+    expect(registered('tg-search')[0].startContainer).toBe(element.firstChild!.firstChild);
 
     element.replaceChildren('brand new text');
     await vi.advanceTimersByTimeAsync(10);
@@ -337,7 +338,8 @@ describe('highlightText', () => {
     const element = html('alpha beta');
     const first = highlightText({container: element, match: {type: 'search', query: 'alpha'}});
     const sheet = highlightSheet();
-    const remove = vi.spyOn(sheet, 'remove');
+    expect(sheet).not.toBeNull();
+    const remove = vi.spyOn(sheet!, 'remove');
     first.dispose();
     const second = highlightText({container: element, match: {type: 'search', query: 'beta'}});
     await Promise.resolve();
@@ -352,7 +354,8 @@ describe('highlightText', () => {
     const element = html('matched text');
     const highlight = highlightText({container: element, match: {type: 'search', query: 'text'}});
     const sheet = highlightSheet();
-    const remove = vi.spyOn(sheet, 'remove');
+    expect(sheet).not.toBeNull();
+    const remove = vi.spyOn(sheet!, 'remove');
     element.textContent = 'new text';
     await vi.advanceTimersByTimeAsync(10);
     expect(highlightSheet()).toBe(sheet);
@@ -405,7 +408,7 @@ describe('highlightText', () => {
   it('paints the match straight away when the narrowing intro cannot animate', () => {
     const element = html('<span>plain text</span>');
     const highlight = highlightText({container: element, match: {type: 'search', query: 'plain'}, lineBoxes: true, animateIn: true});
-    const overlay = element.querySelector('.text-highlight-overlay');
+    const overlay = element.querySelector('.text-highlight-overlay')!;
     expect(overlay.classList.contains('is-narrowing')).toBe(false);
     vi.advanceTimersByTime(1000);
     expect(overlay.classList.contains('is-narrowing')).toBe(false);
@@ -465,7 +468,7 @@ describe('createTextMask', () => {
 
   it('registers in the registry of the window that owns the text, and in no other', () => {
     const pip = makeWindow();
-    const mask = createTextMask();
+    const mask = createTextMask()!;
     mask.set([rangeIn(pip.document, 'dear')]);
     expect([...pip.CSS.highlights.get('tg-mask')]).toHaveLength(1);
     expect(CSS.highlights.has('tg-mask')).toBe(false);
@@ -479,7 +482,7 @@ describe('createTextMask', () => {
 
   it('follows the text into another window, leaving nothing in the first', () => {
     const pip = makeWindow();
-    const mask = createTextMask();
+    const mask = createTextMask()!;
     mask.set([rangeIn(document, 'dear')]);
     expect([...CSS.highlights.get('tg-mask') as any]).toHaveLength(1);
 
@@ -497,7 +500,7 @@ describe('createTextMask', () => {
   it('shares one sheet with the search highlights of the same document: it goes only when neither holds it', async() => {
     const element = html('matched dear text');
     const highlight = highlightText({container: element, match: {type: 'search', query: 'text'}});
-    const mask = createTextMask();
+    const mask = createTextMask()!;
     mask.set([rangeIn(document, 'dear')]);
     expect(document.head.querySelectorAll('style[data-text-highlight]')).toHaveLength(1);
 
@@ -512,7 +515,7 @@ describe('createTextMask', () => {
   it('masks nothing in a window without the Highlight API', () => {
     const bare = makeWindow();
     delete bare.Highlight;
-    const mask = createTextMask();
+    const mask = createTextMask()!;
     mask.set([rangeIn(bare.document, 'dear')]);
     expect(bare.CSS.highlights.size).toBe(0);
     expect(CSS.highlights.has('tg-mask')).toBe(false);

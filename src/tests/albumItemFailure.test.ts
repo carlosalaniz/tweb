@@ -24,7 +24,7 @@ function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number
     } as Message.message;
     messages.push(message);
     // * pending until it is sent or its send is called off, as the real sendFile makes it (beforeMessageSending)
-    ((manager as any).pendingByRandomId ??= {})[message.random_id] = {};
+    ((manager as any).pendingByRandomId ??= {})[message.random_id!] = {};
     const send = async() => {
       if(fail.slow?.includes(idx)) await pause(10);
       if(fail.upload?.includes(idx)) throw {type: 'FILE_PART_INVALID'};
@@ -51,7 +51,7 @@ function setup(fail: {upload?: number[], cancel?: number[], uploadMedia?: number
     apiManager: {invokeApi},
     apiUpdatesManager: {processUpdateMessage: vi.fn(), processPaidMessageUpdate: vi.fn()},
     appPeersManager: {
-      getPeerMigratedTo: (): PeerId => undefined,
+      getPeerMigratedTo: (): PeerId | undefined => undefined,
       getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: 77, access_hash: '0'})
     },
     appPhotosManager: {savePhoto: (photo: any) => photo},

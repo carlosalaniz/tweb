@@ -52,7 +52,7 @@ export const ChatListBehavior = Extension.create({
         const handled = props.chain()
         .command((current) => commands.toggleList(...args)(current))
         .run();
-        if(handled && props.dispatch) {
+        if(handled) {
           const type = typeof args[0] === 'string' ? args[0] : args[0].name;
           if(type === 'bulletList' || type === 'orderedList' || type === 'taskList') {
             normalizeConvertedListMetadata(tr, type);

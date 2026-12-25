@@ -20,7 +20,7 @@ const AES_BYTES_PER_WORKER = 1024 * 1024;
 export class CryptoMessagePort<Master extends boolean = false> extends SuperMessagePort<CryptoEvent, CryptoEvent, Master> {
   private lastIndex: number;
   private aesBytesInFlight: number;
-  public onBusy: () => void;
+  public onBusy?: () => void;
 
   constructor() {
     super('CRYPTO');
@@ -35,9 +35,9 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     transfer?: Transferable[]
   }): Promise<Awaited<SuperMessagePort.TransferableResultValue<ReturnType<CryptoMethods[T]>>>> {
     const payload = {method, args};
-    const listeners = this.listeners['invoke'];
-    if(listeners?.size) {
-      let result: any = listeners.values().next().value.callback(payload);
+    const listener = this.listeners['invoke']?.values().next().value;
+    if(listener) {
+      let result: any = listener.callback(payload);
       if(!IS_WORKER) { // * in the tab (`Modes.noWorker`) no port is in between to take the result out of its wrapper
         result = Promise.resolve(result).then((result) => {
           return result instanceof SuperMessagePort.TransferableResult ? result.value : result;
@@ -48,7 +48,7 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     }
 
     const isSpread = method === 'aes-encrypt' || method === 'aes-decrypt';
-    const getPort = () => this.sendPorts[isSpread ? this.lastIndex = (this.lastIndex + 1) % this.sendPorts.length : 0];
+    const getPort = () => this.sendPorts[isSpread && this.sendPorts.length ? this.lastIndex = (this.lastIndex + 1) % this.sendPorts.length : 0];
     // * with no port there (the service worker's, handed over again) the call waits for the next one, and is asked again
     // * should that one go unanswered - which a call that hands its buffers over cannot be: they are copied then
     const getTransfer = (port: unknown) => port ? transfer : undefined;
@@ -69,15 +69,25 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     // * read before the call: a transferred buffer is empty after it
     const aesBytes = isSpread && this.onBusy ? (args[0] as Uint8Array)?.byteLength || 0 : 0;
     // @ts-ignore
-    const promise: Promise<any> = this.invoke('invoke', payload, undefined, port, getTransfer(port));
+    const sent: Promise<any> = this.invoke('invoke', payload, undefined, port, getTransfer(port));
+    // * the worker it went to is gone (`detachPort`): asked again of one that is there - but for a call that handed
+    // * its buffers over, which has nothing left to ask with
+    const promise = transfer ? sent : sent.catch((err: ApiError) => {
+      if(err?.type !== 'PORT_DISCONNECTED') {
+        throw err;
+      }
+
+      return this.invokeCryptoNew({method, args});
+    });
+
     if(aesBytes) {
       this.aesBytesInFlight += aesBytes;
       if(this.aesBytesInFlight > AES_BYTES_PER_WORKER * this.sendPorts.length) {
-        this.onBusy();
+        this.onBusy?.();
       }
 
       const settle = () => this.aesBytesInFlight -= aesBytes;
-      promise.then(settle, settle);
+      sent.then(settle, settle);
     }
 
     return promise;

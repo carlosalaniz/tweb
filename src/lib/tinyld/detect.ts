@@ -5,13 +5,13 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 // * been asked of it for this long, and is made again for the next question.
 export const DETECTOR_IDLE_TIMEOUT = 10_000;
 
-let worker: Worker;
-let promises: CancellablePromise<TranslatableLanguageISO>[];
-let idleTimeout: ReturnType<typeof setTimeout>;
+let worker: Worker | undefined;
+let promises: CancellablePromise<TranslatableLanguageISO>[] = [];
+let idleTimeout: ReturnType<typeof setTimeout> | undefined;
 
 function terminateWorker() {
   idleTimeout = undefined;
-  worker.terminate();
+  worker?.terminate();
   worker = undefined;
 }
 
@@ -24,7 +24,7 @@ export default function detectLanguage(text: string): Promise<TranslatableLangua
     worker.addEventListener('message', (e) => {
       const {lang} = e.data;
       const promise = promises.shift();
-      promise.resolve(lang);
+      promise?.resolve(lang);
       if(!promises.length) {
         idleTimeout = setTimeout(terminateWorker, DETECTOR_IDLE_TIMEOUT);
       }

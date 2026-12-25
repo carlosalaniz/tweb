@@ -1,4 +1,5 @@
-import '@/tests/mocks/chatInputIntegrationUi';
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/appImManagerUi';
 
 import {AppImManager} from '@lib/appImManager';
 import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';

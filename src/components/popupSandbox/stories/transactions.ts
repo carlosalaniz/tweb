@@ -33,8 +33,9 @@ defineStories('Transactions', createTransactionFixtures().map(({id}) => ({
   managers: transactionManagers,
   open: async(ctx) => {
     const {createPaymentPopup} = await import('@components/popups/payment');
-    const transaction = fixturesForContext(ctx).find((entry) => entry.id === id).transaction;
-    await createPaymentPopup({transaction});
+    const entry = fixturesForContext(ctx).find((entry) => entry.id === id);
+    if(!entry) return;
+    await createPaymentPopup({transaction: entry.transaction});
   }
 })));
 

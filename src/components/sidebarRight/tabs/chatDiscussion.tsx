@@ -27,7 +27,7 @@ const ChatDiscussion: Component = () => {
   const {appImManager, lottieLoader} = useHotReloadGuard();
   const {chatId} = tab.payload;
 
-  let linkedChatId = tab.payload.linkedChatId;
+  let linkedChatId: ChatId | undefined = tab.payload.linkedChatId;
   let isBroadcast: boolean;
   let canChangeInfo: boolean;
 
@@ -67,6 +67,10 @@ const ChatDiscussion: Component = () => {
 
   const onUnlink = async() => {
     const _linkedChatId = linkedChatId;
+    if(!_linkedChatId) {
+      return;
+    }
+
     await confirmationPopup({
       descriptionLangKey: isBroadcast ? 'DiscussionUnlinkChannelAlert' : 'DiscussionUnlinkGroupAlert',
       descriptionLangArgs: [await wrapPeerTitle({peerId: _linkedChatId.toPeerId(true)})],
@@ -77,7 +81,7 @@ const ChatDiscussion: Component = () => {
 
     const toggle = toggleDisability([btnUnlink], true);
     try {
-      await setDiscussionGroup(isBroadcast ? chatId : _linkedChatId, undefined);
+      await setDiscussionGroup(isBroadcast ? chatId : _linkedChatId, 0);
     } catch(err) {
 
     }
@@ -100,7 +104,7 @@ const ChatDiscussion: Component = () => {
       const [_isBroadcast, chat, linkedChat] = await Promise.all([
         tab.managers.appChatsManager.isBroadcast(chatId),
         tab.managers.appChatsManager.getChat(chatId) as Promise<Chat.channel | Chat.chat>,
-        linkedChatId && tab.managers.appChatsManager.getChat(linkedChatId) as Promise<Chat.channel | Chat.chat>
+        linkedChatId ? tab.managers.appChatsManager.getChat(linkedChatId) as Promise<Chat.channel | Chat.chat> : undefined
       ]);
 
       isBroadcast = _isBroadcast;
@@ -126,7 +130,7 @@ const ChatDiscussion: Component = () => {
       let busy = false;
       attachClickEvent(chatlist, async(e) => {
         const el = findUpClassName(e.target, 'chatlist-chat');
-        if(!el) {
+        if(!el?.dataset.peerId) {
           return;
         }
 
@@ -215,7 +219,7 @@ const ChatDiscussion: Component = () => {
           p.chats :
           Promise.resolve([])
       ).then((chats) => {
-        if(linkedChatId && !chats.some((chat) => chat.id === linkedChatId)) {
+        if(linkedChatId && linkedChat && !chats.some((chat) => chat.id === linkedChatId)) {
           chats.push(linkedChat);
         }
 
@@ -254,6 +258,10 @@ const ChatDiscussion: Component = () => {
         }
 
         (Array.from(chatlist.children) as HTMLElement[]).forEach((el) => {
+          if(!el.dataset.peerId) {
+            return;
+          }
+
           const _chatId = el.dataset.peerId.toChatId();
           el.classList.toggle('hide', linkedChatId ? linkedChatId !== _chatId : false);
         });

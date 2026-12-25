@@ -23,8 +23,8 @@ type WatchSample = {t: number, m: MemoryMetrics};
 // Columnar; `keys` only grows, so a short row was taken before that key existed
 type WatchLog = {v: 1, keys: string[], rows: number[][]};
 
-let interval: number;
-let firstSampleTimeout: number;
+let interval: number | undefined;
+let firstSampleTimeout: number | undefined;
 let lastSampleAt = 0;
 let sampling = false;
 

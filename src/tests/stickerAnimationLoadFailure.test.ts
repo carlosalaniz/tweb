@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 
 vi.mock('@components/wrappers/sticker', () => ({default: vi.fn(() => Promise.reject(new Error('no animation')))}));

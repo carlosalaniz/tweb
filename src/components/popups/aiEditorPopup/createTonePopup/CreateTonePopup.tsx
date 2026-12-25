@@ -36,16 +36,16 @@ export type CreateTonePopupProps = {
 
 const CreateTonePopup = (inProps: CreateTonePopupProps) => {
   const props = mergeProps({
-    titleLangKey: 'AiEditor.NewStyle.Title',
-    submitLangKey: 'Create',
-    errorLangKey: 'AiEditor.NewStyle.Error'
+    titleLangKey: 'AiEditor.NewStyle.Title' as LangPackKey,
+    submitLangKey: 'Create' as LangPackKey,
+    errorLangKey: 'AiEditor.NewStyle.Error' as LangPackKey
   }, inProps);
 
   const {useEmojiDropdown, rootScope, toastNew} = useHotReloadGuard();
 
   const [styleName, setStyleName] = createSignal(props.initialValues?.title ?? '');
   const [instructions, setInstructions] = createSignal(props.initialValues?.prompt ?? '');
-  const [docId, setDocId] = createSignal<DocId>(props.initialValues?.emojiId);
+  const [docId, setDocId] = createSignal<DocId | undefined>(props.initialValues?.emojiId);
   const [displayAuthor, setDisplayAuthor] = createSignal(props.initialValues?.displayAuthor ?? false);
 
   const [emojiButton, setEmojiButton] = createSignal<HTMLElement>();
@@ -74,8 +74,10 @@ const CreateTonePopup = (inProps: CreateTonePopupProps) => {
   });
 
   createEffect(() => {
+    const button = emojiButton();
+    if(!button) return;
     const {emoticonsDropdown} = useEmojiDropdown({
-      element: emojiButton(),
+      element: button,
       onClick: (emoji) => {
         emoticonsDropdown.toggle(false);
         if(!emoji.docId) {
@@ -92,12 +94,12 @@ const CreateTonePopup = (inProps: CreateTonePopupProps) => {
       canUsePremiumEmojiAlways: true,
       customParentElement: document.body,
       getOpenPosition: () => {
-        const rect = emojiButton().getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
         const cloned = cloneDOMRect(rect);
         cloned.top = rect.bottom + 8;
         return cloned;
       }
-    })
+    });
   });
 
   const instructionsInputField = new InputField({
@@ -178,12 +180,16 @@ const CreateTonePopup = (inProps: CreateTonePopupProps) => {
         <PopupElement.FooterButton
           disabled={!canSubmit() || submitMutation.isPending()}
           langKey={props.submitLangKey}
-          callback={() => submitMutation.mutateAsync({
-            emojiId: docId(),
-            title: styleName(),
-            prompt: instructions(),
-            displayAuthor: displayAuthor()
-          })}
+          callback={() => {
+            const emojiId = docId();
+            if(!emojiId) return false;
+            return submitMutation.mutateAsync({
+              emojiId,
+              title: styleName(),
+              prompt: instructions(),
+              displayAuthor: displayAuthor()
+            });
+          }}
         />
       </PopupElement.Footer>
     </PopupElement>

@@ -382,10 +382,10 @@ export const getDimensions = (): Dimension[] => [{
     reactions('several', 'Several', () => [reaction('👍', 3), reaction('❤', 2, 0), reaction('🔥', 1)]),
     reactions('more', 'One more', () => [reaction('👍', 4), reaction('❤', 2, 0), reaction('🔥', 1)]),
     reactions('many', 'Many', () => [reaction('👍', 1234), reaction('❤', 2, 0), reaction('🔥', 1)]),
-    reactions('custom', 'Custom emoji', (context) => [
+    reactions('custom', 'Custom emoji', (context) => context.customEmojiId ? [
       {_: 'reactionCount', reaction: {_: 'reactionCustomEmoji', document_id: context.customEmojiId}, count: 2},
       reaction('👍', 3)
-    ], (context) => !context.customEmojiId),
+    ] : [reaction('👍', 3)], (context) => !context.customEmojiId),
     reactions('paid', 'Stars', () => [
       {_: 'reactionCount', reaction: {_: 'reactionPaid'}, count: 5},
       reaction('👍', 3)

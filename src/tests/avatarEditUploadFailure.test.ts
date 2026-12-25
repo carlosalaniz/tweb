@@ -1,7 +1,8 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 
 const mocks = vi.hoisted(() => ({
-  onFinish: undefined as (arg: any) => any
+  onFinish: undefined as ((arg: any) => any) | undefined
 }));
 
 vi.mock('@helpers/getFileAndOpenEditor', () => ({
@@ -35,7 +36,7 @@ describe('pickAvatarAndUpload', () => {
       getResult: async() => ({blob: new Blob(['x'])}),
       isVideo: false
     };
-    await expect(mocks.onFinish({editorResult: result})).resolves.toBeUndefined();
+    await expect(mocks.onFinish!({editorResult: result})).resolves.toBeUndefined();
 
     expect(managers.appProfileManager.uploadProfilePhoto).toHaveBeenCalled();
     expect(onUploaded).not.toHaveBeenCalled();

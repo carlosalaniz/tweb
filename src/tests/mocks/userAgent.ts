@@ -5,7 +5,7 @@
  */
 export const appleEnv = {isApple: false};
 export const androidEnv = {isAndroid: false};
-export const chromiumEnv = {version: undefined as number};
+export const chromiumEnv = {version: undefined as number | undefined};
 
 vi.mock('@environment/userAgent', async(importOriginal) => {
   const actual = await importOriginal<typeof import('@environment/userAgent')>();

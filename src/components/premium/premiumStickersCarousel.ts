@@ -12,7 +12,7 @@ import Modes from '@config/modes';
 
 export default class PremiumStickersCarousel {
   private superStickerRenderer: SuperStickerRenderer;
-  private ignoreUnmount: boolean;
+  private ignoreUnmount?: boolean;
   private stickersMiddlewareHelper: MiddlewareHelper;
   private destroyed: boolean;
 

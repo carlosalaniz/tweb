@@ -138,14 +138,14 @@ export class AutonomousCommunityDialogList
     });
 
     this.listenerSetter.add(rootScope)('dialog_flush', ({dialog}) => {
-      if(isDialog(dialog)) {
+      if(dialog && isDialog(dialog)) {
         this.updateDialog(dialog);
       }
     });
 
     this.listenerSetter.add(rootScope)('dialogs_multiupdate', (dialogs) => {
       for(const [, {dialog}] of dialogs) {
-        if(isDialog(dialog)) {
+        if(dialog && isDialog(dialog)) {
           this.updateDialog(dialog);
         }
       }
@@ -170,9 +170,14 @@ export class AutonomousCommunityDialogList
     });
 
     this.listenerSetter.add(rootScope)('dialog_drop', (dialog) => {
-      if(isDialog(dialog) && this.dialogElements.has(dialog.peerId)) {
+      if(!isDialog(dialog) || dialog.peerId === undefined) {
+        return;
+      }
+
+      const dialogElement = this.dialogElements.get(dialog.peerId);
+      if(dialogElement) {
         const promise = this.appDialogsManager.initDialog(
-          this.dialogElements.get(dialog.peerId),
+          dialogElement,
           this.getDialogOptions(dialog.peerId)
         );
         this.dialogInitPromises.set(dialog.peerId, promise);
@@ -181,7 +186,12 @@ export class AutonomousCommunityDialogList
     });
 
     const updateHistoryPreview = (message: MyMessage) => {
-      const dialogElement = this.dialogElements.get(message.peerId);
+      const {peerId, mid} = message;
+      if(peerId === undefined || mid === undefined) {
+        return;
+      }
+
+      const dialogElement = this.dialogElements.get(peerId);
       if(
         !dialogElement ||
         dialogElement.dom.listEl.dataset.communityChatKind !== 'viewable'
@@ -189,15 +199,15 @@ export class AutonomousCommunityDialogList
         return;
       }
 
-      const currentMid = this.previewMids.get(message.peerId) || 0;
-      if(currentMid && message.mid < currentMid) {
+      const currentMid = this.previewMids.get(peerId) || 0;
+      if(currentMid && mid < currentMid) {
         return;
       }
 
-      const generation = this.bumpPreviewGeneration(message.peerId);
-      this.previewMids.set(message.peerId, message.mid);
+      const generation = this.bumpPreviewGeneration(peerId);
+      this.previewMids.set(peerId, mid);
       void this.setViewablePreview(
-        message.peerId,
+        peerId,
         message,
         generation
       ).catch(noop);
@@ -414,7 +424,9 @@ export class AutonomousCommunityDialogList
       this.previewGenerations.get(peerId) === generation &&
       this.dialogElements.get(peerId) === dialogElement
     ) {
-      this.previewMids.set(peerId, lastMessage.mid);
+      if(lastMessage.mid !== undefined) {
+        this.previewMids.set(peerId, lastMessage.mid);
+      }
       this.previewDates.set(peerId, lastMessage.date);
       this.syncCommunityPreviewSubscription(
         peerId,
@@ -452,6 +464,7 @@ export class AutonomousCommunityDialogList
     const current = this.previewCommunitySubscriptions.get(peerId);
     if(
       communityId === undefined ||
+      message.mid === undefined ||
       dialogElement.dom.listEl.dataset.communityChatKind !== 'viewable'
     ) {
       this.clearCommunityPreviewSubscription(peerId);
@@ -589,6 +602,9 @@ export class AutonomousCommunityDialogList
       );
       await Promise.all(peerIds.map(async(peerId) => {
         const generation = generations.get(peerId);
+        if(generation === undefined) {
+          return;
+        }
         const preview = previewsByPeerId.get(peerId);
         const item = this.items.get(peerId);
         if(
@@ -706,6 +722,7 @@ export class AutonomousCommunityDialogList
         const {lastMessage} = item;
         if(
           lastMessage &&
+          lastMessage.mid !== undefined &&
           this.previewMids.get(item.peerId) !== lastMessage.mid
         ) {
           const generation = this.bumpPreviewGeneration(item.peerId);
@@ -739,18 +756,19 @@ export class AutonomousCommunityDialogList
         } else if(
           this.previewMids.get(item.peerId) !== item.dialog.top_message
         ) {
+          const topMessage = item.dialog.top_message;
           const generation = this.bumpPreviewGeneration(item.peerId);
-          this.previewMids.set(item.peerId, item.dialog.top_message);
+          this.previewMids.set(item.peerId, topMessage);
           void Promise.resolve(
             this.managers.appMessagesManager.getMessageByPeer(
               item.peerId,
-              item.dialog.top_message
+              topMessage
             )
           ).then(async(message) => {
             if(
               !message &&
               this.previewGenerations.get(item.peerId) === generation &&
-              this.previewMids.get(item.peerId) === item.dialog.top_message &&
+              this.previewMids.get(item.peerId) === topMessage &&
               this.dialogElements.get(item.peerId) === dialogElement
             ) {
               this.previewMids.delete(item.peerId);
@@ -783,7 +801,7 @@ export class AutonomousCommunityDialogList
   }
 
   public getDialogKeyFromElement(element: HTMLElement) {
-    return +element.dataset.peerId as PeerId;
+    return +element.dataset.peerId! as PeerId;
   }
 
   public getDialogFromElement(element: HTMLElement) {
@@ -797,25 +815,30 @@ export class AutonomousCommunityDialogList
   }
 
   public updateDialog(dialog: Dialog) {
-    const dialogElement = this.dialogElements.get(dialog.peerId);
+    const {peerId} = dialog;
+    if(peerId === undefined) {
+      return;
+    }
+
+    const dialogElement = this.dialogElements.get(peerId);
     if(!dialogElement) {
       return;
     }
 
-    const generation = this.bumpPreviewGeneration(dialog.peerId);
+    const generation = this.bumpPreviewGeneration(peerId);
     void this.appDialogsManager.setLastMessageN({
       dialog,
       dialogElement,
       setUnread: true
     }).then(() => {
       if(
-        this.previewGenerations.get(dialog.peerId) === generation &&
+        this.previewGenerations.get(peerId) === generation &&
         dialogElement.dom.listEl.dataset.communityChatKind === 'viewable'
       ) {
         if(dialog.top_message) {
-          this.previewMids.set(dialog.peerId, dialog.top_message);
+          this.previewMids.set(peerId, dialog.top_message);
         } else {
-          this.previewMids.delete(dialog.peerId);
+          this.previewMids.delete(peerId);
         }
       }
     });

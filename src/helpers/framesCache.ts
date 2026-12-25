@@ -63,7 +63,7 @@ export class FramesCache {
     return cache?.counter;
   }
 
-  public generateName(name: string, width: number, height: number, color: LottieColor, toneIndex: number) {
+  public generateName(name: string, width: number, height: number, color: LottieColor | undefined, toneIndex: number) {
     return [
       name,
       width,

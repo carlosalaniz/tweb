@@ -1,4 +1,4 @@
-import {Accessor, createEffect, createMemo, createSignal} from 'solid-js';
+import {Accessor, createEffect, createMemo, createSignal, JSX} from 'solid-js';
 import deferredPromise from '@helpers/cancellablePromise';
 import ListenerSetter from '@helpers/listenerSetter';
 import usePeerTranslation from '@hooks/usePeerTranslation';
@@ -25,7 +25,9 @@ import {addDoNotTranslateLanguage} from '@helpers/getDoNotTranslateLanguages';
 
 export function pickLanguage<T extends boolean>(
   multi?: T,
-  selected?: Array<TranslatableLanguageISO>
+  selected?: Array<TranslatableLanguageISO>,
+  /** under the list, given the way to close the picker without a language */
+  footer?: (close: () => void) => JSX.Element
 ): T extends true ? Promise<TranslatableLanguageISO[]> : Promise<TranslatableLanguageISO> {
   const deferred = deferredPromise<TranslatableLanguageISO>();
 
@@ -40,10 +42,14 @@ export function pickLanguage<T extends boolean>(
   const popup = showPickUserPopup({
     peerType: ['custom'],
     renderResultsFunc: (iso2s) => {
-      const middleware = popup.selector.getRowsMiddleware();
+      const selector = popup.selector;
+      if(!selector) return;
+      const middleware = selector.getRowsMiddleware();
       iso2s.forEach((iso2) => {
-        const [name, translated] = map.get(iso2 as any as string);
-        const checkbox = multi ? popup.selector.checkbox(popup.selector.selected.has(iso2)) : undefined;
+        const entry = map.get(iso2 as any as string);
+        if(!entry) return;
+        const [name, translated] = entry;
+        const checkbox = multi ? selector.checkbox(selector.selected.has(iso2)) : undefined;
         const row = wrapSolidComponent(() => (
           <RowTsx
             ref={(element) => {
@@ -58,7 +64,7 @@ export function pickLanguage<T extends boolean>(
           </RowTsx>
         ), middleware);
 
-        popup.selector.list.append(row);
+        selector.list.append(row);
       });
     },
     placeholder: 'Search',
@@ -80,15 +86,17 @@ export function pickLanguage<T extends boolean>(
     onClose: () => deferred.reject(),
     footerButtonProps: {
       children: i18n('Save')
-    }
+    },
+    footer: footer && (() => footer(() => popup.hide()))
   });
 
   // Only in multi-select: `addInitial` in single-select mode counts as a user
   // pick and instantly resolves + closes the popup, and the `add` override is
   // dead anyway (chips are rendered by the selector only when multi is on).
-  if(multi && selected) {
-    const _add = popup.selector.add.bind(popup.selector);
-    popup.selector.add = ({key, scroll}) => {
+  if(multi && selected && popup.selector) {
+    const selector = popup.selector;
+    const _add = selector.add.bind(selector);
+    selector.add = ({key, scroll}) => {
       const ret = _add({
         key: key,
         title: i18n(`Language.${key as TranslatableLanguageISO}`),
@@ -98,7 +106,7 @@ export function pickLanguage<T extends boolean>(
       return ret;
     };
 
-    popup.selector.addInitial(selected);
+    selector.addInitial(selected);
   }
 
   return deferred as any;
@@ -119,7 +127,9 @@ function TranslationPlateBody(props: {
   const isPremium = usePremium();
 
   createEffect(() => {
-    i.compareAndUpdate({args: [i18n(`Language.${peerTranslation().peerLanguage()}`)]});
+    const language = peerTranslation().peerLanguage();
+    if(!language) return;
+    i.compareAndUpdate({args: [i18n(`Language.${language}`)]});
   });
 
   createEffect(() => props.setHidden(!peerTranslation().shouldShow()));
@@ -142,6 +152,7 @@ function TranslationPlateBody(props: {
       onClick: () => {
         const [_, setAppSettings] = useAppSettings();
         const language = peerTranslation().peerLanguage();
+        if(!language) return;
         setAppSettings('translations', 'doNotTranslate', (arr) => addDoNotTranslateLanguage(arr, language));
       },
       verify: isPremium,

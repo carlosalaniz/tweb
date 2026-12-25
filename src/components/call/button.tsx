@@ -1,13 +1,12 @@
 import {createUniqueId, JSX} from 'solid-js';
-import {i18n, LangPackKey} from '@lib/langPack';
+import {i18n, _i18n, LangPackKey} from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
 import Icon from '@components/icon';
 import ripple from '@components/ripple';
 
 export function setCallButtonLabel(button: HTMLButtonElement, key: LangPackKey) {
-  const label = i18n(key).textContent;
-  button.setAttribute('aria-label', label);
-  button.title = label;
+  _i18n(button, key, undefined, 'aria-label');
+  _i18n(button, key, undefined, 'title');
 }
 
 export default function CallButton(props: {
@@ -38,7 +37,7 @@ export default function CallButton(props: {
     props.buttonClass
   );
 
-  let button: HTMLButtonElement;
+  let button!: HTMLButtonElement;
   const element = (
     <div class={classNames(
       'call-button-container',

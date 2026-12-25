@@ -12,7 +12,7 @@ export default class TLines {
     this.opts = opts;
 
     this.$canvas = document.createElement('canvas');
-    this.ctx = this.$canvas.getContext('2d', {alpha: true});
+    this.ctx = this.$canvas.getContext('2d', {alpha: true})!;
   }
 
   onResize() {
@@ -30,7 +30,7 @@ export default class TLines {
   }
 
   render() {
-    let i: number, j: number, y: number[], o: number, y1: number, y2: number, xScale: number, yScale: number, yShift: number, e: boolean, yFrom: number[];
+    let i: number, j: number, y: number[], o: number, y1: number, y2: number, xScale: number, yScale: number, yShift: number, e: boolean, yFrom: number[] | undefined;
     const opts = this.opts;
     const ys = opts.data.ys;
     const state = opts.state;
@@ -143,12 +143,12 @@ export default class TLines {
       let minY = Number.MAX_VALUE;
       let maxY = -Number.MAX_VALUE;
       let prevXc = -Number.MAX_VALUE;
-      let prevYc: number;
+      let prevYc = 0;
       let hasPrev = false;
       let needMove = true;
 
       for(j = xInd1; j <= xInd2; j++) {
-        if(zoom) {
+        if(zoom && d1 !== undefined && d2 !== undefined && yFrom) {
           if(j >= d1 && j <= d2) {
             yVal = yFrom[j] + morph * (y[j] - yFrom[j]);
             xw = xwDetail;
@@ -169,7 +169,7 @@ export default class TLines {
         xc = x[j] * xScale + xShift << 0;
         const yc = yShift - yVal * yScale << 0;
 
-        if(xc > prevXc || (isStepMode && j === d2 + 1)) {
+        if(xc > prevXc || (isStepMode && d2 !== undefined && j === d2 + 1)) {
           if(hasPrev) {
             if(prevYc === minY) {
               ctx.moveTo(prevXc + lineWidthShift, maxY - lineWidthShift);

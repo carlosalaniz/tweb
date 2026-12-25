@@ -15,19 +15,19 @@ export default function createComponentContext<
   return {
     context,
     createValue: () => {
-      const [store, setStore] = createStore<ContextValue['store']>({});
-      const register: ContextValue['register'] = (kind, element) => {
+      const [store, setStore] = createStore<Record<string, JSX.Element>>({});
+      const register: ComponentContextValue<Kind>['register'] = (kind, element) => {
         const resolved = children(() => element);
         createRenderEffect(() => {
-          setStore(kind as any, resolved() as any);
+          setStore(kind, resolved());
         });
-        onCleanup(() => setStore(kind as any, undefined));
+        onCleanup(() => setStore(kind, undefined));
         return undefined;
       };
 
       const value: ComponentContextValue<Kind> = {
         register,
-        store
+        store: store as unknown as ComponentContextValue<Kind>['store']
       };
 
       return value;

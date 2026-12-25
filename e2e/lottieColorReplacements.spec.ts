@@ -44,7 +44,7 @@ test('applies authored color replacements for every Fitz tone', async({page}) =>
         });
 
         const canvas = player.canvas[0] as HTMLCanvasElement;
-        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        const pixels = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
         return colors.map(([red, green, blue]) => {
           let count = 0;
           for(let offset = 0; offset < pixels.length; offset += 4) {

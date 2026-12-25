@@ -28,27 +28,28 @@ import {ChatType} from '@components/chat/chatType';
 import {BADGE_TRANSITION_TIME} from '@components/autonomousDialogList/constants';
 import {setRollingText} from '@components/animatedCounter';
 import {createUniqueId} from 'solid-js';
+import {toggleWarningBadge} from '@components/generateFakeIcon';
 
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export const DIALOG_LIST_ELEMENT_TAG = 'A';
 
-export function findDialogListElement(target: EventTarget) {
+export function findDialogListElement(target: EventTarget | null) {
   return findUpTag(target, DIALOG_LIST_ELEMENT_TAG);
 }
 
 export function getDialogElementChat(element: HTMLElement) {
-  const peerId = element.dataset.peerId.toPeerId();
-  const monoforumParentPeerId = +element.dataset.monoforumParentPeerId || undefined;
+  const peerId = element.dataset.peerId!.toPeerId();
+  const monoforumParentPeerId = Number(element.dataset.monoforumParentPeerId) || undefined;
   return {
     peerId: monoforumParentPeerId || peerId,
     monoforumThreadId: monoforumParentPeerId ? peerId : undefined,
-    threadId: +element.dataset.threadId || undefined
+    threadId: Number(element.dataset.threadId) || undefined
   };
 }
 
 export type DialogDom = {
-  avatarEl: ReturnType<typeof avatarNew>,
+  avatarEl?: ReturnType<typeof avatarNew>,
   captionDiv: HTMLElement,
   titleSpan: HTMLSpanElement,
   titleSpanContainer: HTMLSpanElement,
@@ -64,6 +65,7 @@ export type DialogDom = {
   pollVotesBadge?: HTMLElement,
   gramBadge?: HTMLElement,
   botAppButton?: HTMLElement,
+  spamBadge?: HTMLElement,
   lastMessageSpan: HTMLSpanElement,
   containerEl: HTMLElement,
   listEl: HTMLElement,
@@ -151,13 +153,13 @@ export function getFolderTitleTextColor(active: boolean) {
 
 const BADGE_SIZE = 22;
 
-export const DIALOG_AVATAR_SIZES: {[k in DialogElementSize]?: number} = {
+export const DIALOG_AVATAR_SIZES = {
   bigger: 54,
   abitbigger: 42,
   small: 32
-};
+} as const satisfies {[k in RowMediaSizeType]?: number};
 
-export type DialogElementSize = RowMediaSizeType;
+export type DialogElementSize = keyof typeof DIALOG_AVATAR_SIZES;
 export type AsAllChatsType = 'monoforum' | 'topics';
 
 export type DialogElementOptions = {
@@ -165,7 +167,7 @@ export type DialogElementOptions = {
   rippleEnabled?: boolean,
   onlyFirstName?: boolean,
   meAsSaved?: boolean,
-  avatarSize?: RowMediaSizeType,
+  avatarSize?: DialogElementSize,
   autonomous?: boolean,
   loadPromises?: Promise<any>[],
   fromName?: string,
@@ -217,9 +219,9 @@ export interface DialogElement extends RowTsxController {}
 
 export class DialogElement {
   public dom: DialogDom;
-  public isMainList: boolean;
+  public isMainList?: boolean;
   public hasBotMainApp: boolean;
-  public middlewareHelper: MiddlewareHelper;
+  public middlewareHelper?: MiddlewareHelper;
   public folderTags?: DialogFolderTags;
   private peerTitle: PeerTitle;
   private waitingBadges: Set<HTMLElement>;
@@ -250,7 +252,10 @@ export class DialogElement {
     accountNumber
   }: DialogElementOptions) {
     const wrapMiddleware = wrapOptions?.middleware;
-    this.middlewareHelper = wrapMiddleware ? wrapOptions.middleware.create() : (controlled ? getMiddleware() : undefined);
+    const isSavedDialog = !!threadId && peerId === rootScope.myId;
+    const isForumTopic = !!threadId && !isSavedDialog;
+    const needsAvatar = !(avatarElement || isForumTopic || asAllChats === 'topics');
+    this.middlewareHelper = wrapMiddleware ? wrapMiddleware.create() : (controlled || needsAvatar ? getMiddleware() : undefined);
 
     attachRowController(this, {
       clickable: true,
@@ -276,15 +281,11 @@ export class DialogElement {
       newWrapOptions.middleware = this.middlewareHelper.get();
     }
 
-    const isSavedDialog = !!threadId && peerId === rootScope.myId;
-    const isForumTopic = !!threadId && !isSavedDialog;
-
     const usePeerId = isSavedDialog ? threadId : peerId;
 
-    const avatar = avatarElement || isForumTopic || asAllChats === 'topics' ?
-      undefined :
+    const avatar = needsAvatar ?
       avatarNew({
-        middleware: this.middlewareHelper.get(),
+        middleware: this.middlewareHelper!.get(),
         size: DIALOG_AVATAR_SIZES[avatarSize],
 
         lazyLoadQueue: newWrapOptions.lazyLoadQueue,
@@ -298,8 +299,11 @@ export class DialogElement {
         asAllChats: asAllChats === 'monoforum',
         autoDeletePeriod,
         accountNumber
-      });
-    loadPromises?.push(avatar?.readyThumbPromise);
+      }) :
+      undefined;
+    if(avatar) {
+      loadPromises?.push(avatar.readyThumbPromise);
+    }
     const avatarEl = avatarElement || avatar?.node;
     if(avatarEl) {
       avatarEl.classList.add('dialog-avatar');
@@ -423,6 +427,12 @@ export class DialogElement {
     return this.peerTitle.update({fromName});
   }
 
+  /** A chat the server took for spam (`dialog.spam`) is marked SPAM after its name, as tdesktop's list does */
+  public setSpamMarked(marked: boolean) {
+    const {dom} = this;
+    dom.spamBadge = toggleWarningBadge(dom.titleSpanContainer, dom.spamBadge, marked, 'SpamBadge');
+  }
+
   public remove() {
     this.destroy();
     this.dom.listEl.remove();
@@ -533,7 +543,11 @@ export class DialogElement {
     button.dataset.dialogListAction = 'true';
     button.addEventListener('click', (e) => {
       cancelEvent(e);
-      const peerId = this.dom.listEl.dataset.peerId.toPeerId();
+      const peerId = this.dom.listEl.dataset.peerId?.toPeerId();
+      if(!peerId) {
+        return;
+      }
+
       hotReloadGuard.appImManager.openWebApp({botId: peerId.toUserId(), main: true, peerId}).catch(noop);
     });
     this.dom.subtitleEl.append(button);
@@ -595,13 +609,17 @@ export class DialogElement {
     // * wait to be lifted since an earlier call, only once they are lifted, as one laid out now would
     // * push them aside (the bot's button and the badges take turns in one place): till then the new
     // * one waits out of the row, the one called back where it is held
-    const coming = states
-    .filter(([key, visible]) => {
+    const coming: {key: DialogElementSubtitleBadgeKey, badge: HTMLElement}[] = [];
+    for(const [key, visible] of states) {
+      if(key === 'unreadAvatarBadge' || !visible) {
+        continue;
+      }
+
       const badge = this.dom[key];
-      return key !== 'unreadAvatarBadge' && visible && badge &&
-        (!mounted[key] || !badge.parentElement || badge.classList.contains('is-held-in-place'));
-    })
-    .map(([key]) => ({key: key as DialogElementSubtitleBadgeKey, badge: this.dom[key]}));
+      if(badge && (!mounted[key] || !badge.parentElement || badge.classList.contains('is-held-in-place'))) {
+        coming.push({key, badge});
+      }
+    }
     if(leaving.length || (this.pendingHolds && coming.length)) {
       coming.forEach(({badge}) => badge.classList.contains('is-held-in-place') || badge.remove());
       this.holdBadgesInPlace(leaving, coming);
@@ -632,8 +650,13 @@ export class DialogElement {
     const unreadDirection = (options.unreadCount ?? 0) - (previous?.unreadCount ?? 0);
     const rollUnread = !!transitionDuration && !!previous && !previous.unreadMention === !options.unreadMention;
     const setUnreadText = (key: 'unreadBadge' | 'unreadAvatarBadge', text: string) => {
+      const element = this.dom[key];
+      if(!element) {
+        return;
+      }
+
       setRollingText({
-        element: this.dom[key],
+        element,
         text,
         direction: unreadDirection,
         animate: rollUnread && mounted[key] && wasVisible[key]
@@ -698,7 +721,13 @@ export class DialogElement {
     coming.forEach(({badge}) => waiting.add(badge));
     this.pendingHolds = (this.pendingHolds || 0) + 1;
 
-    const leaving = keys.map((key) => ({key, badge: this.dom[key]}));
+    const leaving: {key: DialogElementSubtitleBadgeKey, badge: HTMLElement}[] = [];
+    for(const key of keys) {
+      const badge = this.dom[key];
+      if(badge) {
+        leaving.push({key, badge});
+      }
+    }
     let places: {badge: HTMLElement, top: number, inlineEnd: number}[] = [];
     sequentialDom.measure(() => {
       if(!row.isConnected) {
@@ -749,20 +778,25 @@ export class DialogElement {
       this.lastBadgeState[key] = hasBadge;
     }
 
-    if(hasBadge && !this.waitingBadges?.has(this.dom[key])) {
-      this.dom[key].classList.remove('is-held-in-place');
+    const badge = this.dom[key];
+    if(!badge) {
+      return;
+    }
+
+    if(hasBadge && !this.waitingBadges?.has(badge)) {
+      badge.classList.remove('is-held-in-place');
     }
 
     SetTransition({
-      element: this.dom[key],
+      element: badge,
       className: 'is-visible',
       forwards: hasBadge,
       duration: batch ? 0 : BADGE_TRANSITION_TIME,
       onTransitionEnd: hasBadge ? undefined : () => {
-        this.dom[key].remove();
+        this.dom[key]?.remove();
         delete this.dom[key];
       },
-      useRafs: !justCreated || !isInDOM(this.dom[key]) ? 2 : 0
+      useRafs: !justCreated || !isInDOM(badge) ? 2 : 0
     });
   }
 }

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {JSX} from 'solid-js';
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
@@ -30,6 +31,16 @@ vi.mock('@components/popups/indexTsx', async() => {
   return {default: PopupElement, PopupContext, usePopupController: () => ({dispose: mocks.dispose}), createPopup: (render: () => JSX.Element) => render()};
 });
 vi.mock('@components/toastError', () => ({default: mocks.toastError}));
+vi.mock('@components/premium/promoSlide', () => ({default: (): null => null, getGiftDetails: vi.fn()}));
+vi.mock('@components/premium/featureSlide', () => ({default: (): null => null}));
+vi.mock('@components/premium/featuresConfig', () => ({
+  BUSINESS_FEATURES: {},
+  BUSINESS_FEATURES_FALLBACK_ORDER: [],
+  PREMIUM_FEATURES: {}
+}));
+vi.mock('@components/popups/giftLink', () => ({applyGiftCode: vi.fn()}));
+vi.mock('@components/transition', () => ({default: vi.fn()}));
+vi.mock('@components/iconTsx', () => ({IconTsx: (): null => null}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, premium: false, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
 

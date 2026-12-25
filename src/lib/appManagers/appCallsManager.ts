@@ -113,6 +113,10 @@ export class AppCallsManager extends AppManager {
 
   public getCallInput(id: CallId): InputPhoneCall {
     const call = this.getCall(id);
+    if(!call) {
+      throw new Error(`Unknown call ${id}`);
+    }
+
     return {
       _: 'inputPhoneCall',
       id: call.id,

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test} from 'vitest';
 import focusSearchInput from '@components/chat/focusSearchInput';
 

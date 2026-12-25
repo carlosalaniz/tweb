@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import DropdownHover from '@helpers/dropdownHover';
 
 vi.mock('@components/appNavigationController', () => ({default: {

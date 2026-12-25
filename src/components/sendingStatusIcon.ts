@@ -171,7 +171,7 @@ type Change = {
 };
 const changes: WeakMap<HTMLElement, Change> = new WeakMap();
 
-function change(host: HTMLElement, from: SendingStatusIconState | undefined, to: SendingStatusIconState, level: Level, colourBefore: string) {
+function change(host: HTMLElement, from: SendingStatusIconState | undefined, to: SendingStatusIconState, level: Level, colourBefore: string | undefined) {
   host.classList.add(styles.moving);
   let layers: HTMLElement[], animations: Animation[];
   if(level === 2 && from === 'sent' && to === 'read') {
@@ -265,12 +265,12 @@ function settleUnseen(hosts: HTMLElement[]) {
   });
 
   sequentialDom.mutate(() => {
-    hosts.forEach((host, i) => !seen[i] && records[i].end());
+    hosts.forEach((host, i) => !seen[i] && records[i]?.end());
   });
 }
 
 // the place changes the colour before it tells the icon, so this has to come before anything is read
-function holdColour(host: HTMLElement, from: SendingStatusIconState, to: SendingStatusIconState) {
+function holdColour(host: HTMLElement, from: SendingStatusIconState | undefined, to: SendingStatusIconState) {
   if(from === 'error' || to === 'error') {
     host.classList.add(styles.hold);
   }
@@ -310,7 +310,9 @@ export function setSendingStatusIconState(host: HTMLElement, state: SendingStatu
   }
 
   setState(host, current, state);
-  host.firstChild.nodeValue = getIconContent(GLYPHS[state]);
+  if(host.firstChild) {
+    host.firstChild.nodeValue = getIconContent(GLYPHS[state]);
+  }
   const level = animated ? getShownLevel(host) : 0;
   const running = changes.get(host);
   if(level && running) {
@@ -320,8 +322,9 @@ export function setSendingStatusIconState(host: HTMLElement, state: SendingStatu
     requestChange(host, current, state, level);
   } else {
     running?.end();
-    if(pending.has(host)) {
-      pending.get(host).level = 0;
+    const pendingChange = pending.get(host);
+    if(pendingChange) {
+      pendingChange.level = 0;
     }
   }
 
@@ -331,7 +334,7 @@ export function setSendingStatusIconState(host: HTMLElement, state: SendingStatu
 export function showSendingStatusIcon(host: HTMLElement) {
   const state = getRestingState(host);
   const level = state ? getShownLevel(host) : 0;
-  if(level && !changes.has(host) && !pending.has(host)) {
+  if(state && level && !changes.has(host) && !pending.has(host)) {
     requestChange(host, undefined, state, level);
   }
 }

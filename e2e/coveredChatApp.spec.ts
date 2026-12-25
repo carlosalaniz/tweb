@@ -41,17 +41,17 @@ test.describe('a chat another one is opened over', () => {
       await (window as any).appImManager.setInnerPeer({peerId: (window as any).__over});
     }, over);
     expect(hiddenEarly(forward), 'a frame where a chat was hidden before it had faded').toBeUndefined();
-    expect(chatIn(forward[forward.length - 1], 0).hidden, 'nothing of the covered chat is styled or drawn').toBe(true);
+    expect(chatIn(forward[forward.length - 1], 0)?.hidden, 'nothing of the covered chat is styled or drawn').toBe(true);
 
     const back = await record(page, async() => {
       (window as any).appImManager.setPeer({});
     });
     expect(hiddenEarly(back), 'a frame where a chat was hidden before it had faded').toBeUndefined();
-    const shown = back.map((frame) => chatIn(frame, 0)).filter((chat) => chat.active);
+    const shown = back.map((frame) => chatIn(frame, 0)).filter((chat): chat is ChatFrame => !!chat?.active);
     expect(shown.length, 'the chat gone back to is shown').toBeGreaterThan(0);
     expect(shown.find((chat) => chat.hidden), 'a frame where the chat gone back to was shown undrawn').toBeUndefined();
     expect(await page.evaluate(() => (window as any).appImManager.chat.peerId)).toBe(under);
-    expect(await anchor(page, inView.mid), 'the message in view stands where it stood').toEqual(inView);
+    expect(await anchor(page, inView!.mid), 'the message in view stands where it stood').toEqual(inView);
   });
 
   test('turned back to midway, neither chat is hidden before it has faded', async({page}) => {
@@ -75,7 +75,7 @@ test.describe('a chat another one is opened over', () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
       appImManager.setPeer({});
     }, over);
-    expect(frames.some((frame) => frame.chats.length > 1 && chatIn(frame, 1).active), 'the chat over it came in').toBe(true);
+    expect(frames.some((frame) => frame.chats.length > 1 && chatIn(frame, 1)?.active), 'the chat over it came in').toBe(true);
     expect(hiddenEarly(frames), 'a frame where a chat was hidden before it had faded').toBeUndefined();
     expect(chatIn(frames[frames.length - 1], 0), 'the chat turned back to is shown').toMatchObject({active: true, hidden: false});
   });
@@ -141,7 +141,7 @@ async function record(page: Page, action: () => Promise<void>, over?: number): P
         if(!ids.has(container)) ids.set(container, ids.size);
         const style = getComputedStyle(container);
         return {
-          id: ids.get(container),
+          id: ids.get(container)!,
           active: container.classList.contains('active'),
           opacity: +style.opacity,
           hidden: style.contentVisibility === 'hidden'

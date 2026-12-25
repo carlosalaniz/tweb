@@ -3,10 +3,13 @@ import {getAppWindow} from '@helpers/appWindow';
 export default function cancelSelection() {
   const win = getAppWindow();
   if(win.getSelection) {
-    if(win.getSelection().empty) {
-      win.getSelection().empty();
-    } else if(win.getSelection().removeAllRanges) {
-      win.getSelection().removeAllRanges();
+    const selection = win.getSelection();
+    if(selection) {
+      if(selection.empty) {
+        selection.empty();
+      } else if(selection.removeAllRanges) {
+        selection.removeAllRanges();
+      }
     }
     // @ts-ignore
   } else if(document.selection) {

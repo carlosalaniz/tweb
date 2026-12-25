@@ -142,7 +142,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
   onCleanup(() => clearTimeout(tonConnectTimeout));
 
   const [noPassword, setNoPassword] = createSignal(false);
-  let passwordToast: number, passwordCheck: Promise<void>;
+  let passwordToast: number | undefined, passwordCheck: Promise<void> | undefined;
   onCleanup(() => clearTimeout(passwordToast));
   const checkPassword = () => passwordCheck ??= rootScope.managers.passwordManager.getState().then((state) => {
     setNoPassword(!state.pFlags.has_password && !state.email_unconfirmed_pattern);
@@ -168,6 +168,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
   }).catch(() => {});
   const openWalt = () => {
     const url = waltUrl();
+    if(!url) return;
     wallet.close();
     hotReloadGuard.appImManager.openUrl(url);
   };
@@ -196,7 +197,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     if(length > (previous ?? 0)) setTab('transactions');
   }, {defer: true}));
 
-  let historyPane: HTMLDivElement, collectiblesPane: HTMLDivElement;
+  let historyPane!: HTMLDivElement, collectiblesPane!: HTMLDivElement;
   const [leavingPane, setLeavingPane] = createSignal<'transactions' | 'collectibles'>();
   const paneShown = (pane: 'transactions' | 'collectibles') => tab() === pane || leavingPane() === pane;
   createEffect(on(tab, (value, previous) => {
@@ -223,12 +224,12 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
   const ready = () => shown().presence === 'ready';
   const historyEmpty = createMemo(() => store.history.loaded() && !store.history.items().length && store.history.ended() && !store.nfts.items().length);
 
-  let top: HTMLDivElement, edge: HTMLDivElement, navClip: HTMLDivElement, navPrimary: HTMLSpanElement, navIcon: HTMLElement, navText: HTMLSpanElement, navFiat: HTMLSpanElement;
+  let top!: HTMLDivElement, edge!: HTMLDivElement, navClip!: HTMLDivElement, navPrimary!: HTMLSpanElement, navIcon!: HTMLElement, navText!: HTMLSpanElement, navFiat!: HTMLSpanElement;
   const [overlay, setOverlay] = createSignal<HTMLDivElement>();
   const [room, setRoom] = createSignal<HTMLDivElement>();
   const header = (): WalletCardScrollHeader => ({
     top,
-    title: top.querySelector<HTMLElement>('.popup-title'),
+    title: top.querySelector<HTMLElement>('.popup-title')!,
     edge,
     navClip,
     navPrimary,
@@ -249,12 +250,12 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
 
   const navParts = () => splitGrams(balance());
 
-  let tooltip: WalletGramTooltip;
+  let tooltip: WalletGramTooltip | undefined;
   const address = createMemo(() => state()?.address);
   createEffect(() => {
     const handle = cardHandle(), walletAddress = address();
     // * the count it reads is a store: showing the hint changes it, which must not take the hint away
-    if(!handle || !props.active() || !wallet.shown() || !untrack(() => canShowWalletGramTooltip(walletAddress))) return;
+    if(!handle || !walletAddress || !props.active() || !wallet.shown() || !untrack(() => canShowWalletGramTooltip(walletAddress))) return;
     const timeout = window.setTimeout(() => {
       if(!handle.root.isConnected || handle.scroll?.fraction || !canShowWalletGramTooltip(walletAddress)) return;
       tooltip = showWalletGramTooltip({
@@ -343,7 +344,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
                 fiatPerGram={store.fiatPerGram}
                 currency={store.currency}
                 name={name}
-                address={store.shownFriendlyAddress}
+                address={() => store.shownFriendlyAddress() || ''}
                 visible={() => props.active() && wallet.shown()}
                 scroller={scroller}
                 header={header}

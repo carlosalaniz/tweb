@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import pause from '@helpers/schedulers/pause';
 import type {WallPaper} from '@layer';
@@ -48,13 +49,13 @@ function makeWallPaper(slug: string, pattern?: boolean): WallPaper.wallPaper {
     id: slug,
     access_hash: '1',
     slug,
-    document: undefined,
+    document: undefined as any,
     settings: {_: 'wallPaperSettings', pFlags: {}}
   };
 }
 
 async function mountBackground(wallPaper: WallPaper) {
-  vi.spyOn(themeController, 'getTheme').mockReturnValue(SETTINGS_INIT.themes.find((theme) => theme.name === 'day'));
+  vi.spyOn(themeController, 'getTheme').mockReturnValue(SETTINGS_INIT.themes.find((theme) => theme.name === 'day')!);
   vi.spyOn(ChatBackgroundStore, 'getBackground').mockReturnValue('blob:wallpaper');
   const onReady = vi.fn(), onHighlightColor = vi.fn();
   const element = document.createElement('div');
@@ -74,7 +75,7 @@ afterEach(() => {
 describe('the average colour of a picture', () => {
   test('is read from a picture over 50 times as wide as high', () => {
     mockCanvas();
-    let pixel: Uint8ClampedArray;
+    let pixel!: Uint8ClampedArray;
     expect(() => pixel = averageColorFromImageSource(document.createElement('img'), 1000, 17)).not.toThrow();
     expect(Array.from(pixel)).toEqual([128, 128, 128, 128]);
   });

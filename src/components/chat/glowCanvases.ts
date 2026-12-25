@@ -32,11 +32,11 @@ export default class GlowCanvases {
   public readonly exterior: HTMLCanvasElement;
   public readonly interior: HTMLCanvasElement;
   public surfaces: GlowSurface[] = [];
-  private frames: ReturnType<typeof createAppWindowFrameScheduler>;
+  private frames: ReturnType<typeof createAppWindowFrameScheduler> | undefined;
   private drawing = false;
   private seen = true;
-  private unobserve: () => void;
-  private visibility: ReturnType<typeof createAppWindowIntersectionObserver>;
+  private unobserve: (() => void) | undefined;
+  private visibility: ReturnType<typeof createAppWindowIntersectionObserver> | undefined;
 
   /** throws when the shader cannot be had (no WebGL2, or one drawn in software): the light is drawn the plain way then */
   constructor(private field: HTMLElement, private options: GlowCanvasesOptions) {
@@ -146,7 +146,7 @@ export default class GlowCanvases {
 
   private draw = () => {
     this.render();
-    if(this.drawing) this.frames();
+    if(this.drawing) this.frames?.();
   };
 
   public setContinuous(continuous: boolean) {
@@ -162,7 +162,7 @@ export default class GlowCanvases {
       this.frames = createAppWindowFrameScheduler(this.draw);
       this.draw();
     } else {
-      this.frames.cancel();
+      this.frames?.cancel();
       this.frames = undefined;
     }
   }

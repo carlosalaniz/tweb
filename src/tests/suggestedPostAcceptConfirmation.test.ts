@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';

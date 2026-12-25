@@ -468,7 +468,7 @@ class ComplexLayouter {
       }
     }
 
-    let optimalAttempt: Attempt = null;
+    let optimalAttempt: Attempt | null = null;
     let optimalDiff = 0;
     for(const attempt of attempts) {
       const {heights, lineCounts: counts} = attempt;
@@ -490,6 +490,10 @@ class ComplexLayouter {
         optimalAttempt = attempt;
         optimalDiff = diff;
       }
+    }
+
+    if(!optimalAttempt) {
+      return [];
     }
 
     const optimalCounts = optimalAttempt.lineCounts;

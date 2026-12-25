@@ -24,7 +24,7 @@ type CallNotificationPayload = {
 }
 
 type MTProtoBroadcastEvent = {
-  event: (payload: {name: string, args: any[], accountNumber: ActiveAccountNumber}, source: MessageEventSource) => void
+  event: (payload: {name: string, args: any[], accountNumber?: ActiveAccountNumber}, source: MessageEventSource) => void
 };
 
 export type ToggleUsingPasscodePayload = {
@@ -92,7 +92,8 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   tabsUpdated: (payload: TabState[]) => void,
   callNotification: (payload: CallNotificationPayload) => void,
   intervalCallback: (intervalId: number) => void,
-  growThreadedWorkers: (payload: {type: ThreadedWorkerType, workers: number}) => void,
+  // `anew`: a member that is gone, to be connected to again
+  growThreadedWorkers: (payload: {type: ThreadedWorkerType, workers: number, anew?: number}) => void,
   toggleLock: (isLocked: boolean) => void,
   workerClosing: () => void,
   saveEncryptionKey: (payload: EncryptionKeyBytes, source: MessageEventSource) => void,

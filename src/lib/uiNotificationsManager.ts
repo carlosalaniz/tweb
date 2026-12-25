@@ -4,7 +4,7 @@ import getPeerTitle from '@components/wrappers/getPeerTitle';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
 import {wrapGramTransferReactionText} from '@components/wallet/transferText';
 import {FontFamily} from '@config/font';
-import {NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
+import {getNotificationTag, NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
 import {IS_MOBILE} from '@environment/userAgent';
 import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
@@ -18,10 +18,10 @@ import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {logger} from '@lib/logger';
-import LazyLoadQueueBase from '@components/lazyLoadQueueBase';
+import createSerializedQueue from '@helpers/createSerializedQueue';
 import webPushApiManager from '@lib/webPushApiManager';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
-import {getAccountSwitchingTo, getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {getAccountSwitchingTo, getCurrentAccount, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import limitSymbols from '@helpers/string/limitSymbols';
 import apiManagerProxy, {NotificationBuildTaskPayload, NotificationBuildStoryTaskPayload, NotificationBuildStoryReactionTaskPayload} from '@lib/apiManagerProxy';
 import {getPendingNotificationsCount, modifyPendingNotifications, NotificationKey} from '@lib/commonStateStorage';
@@ -74,7 +74,7 @@ const CANCEL_FLUSH_TIMEOUT = 100;
 type Account = {managers: AppManagers};
 type CancelledRanges = Map<PeerId, number>;
 
-function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccountNumber, ranges: CancelledRanges) {
+function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccountNumber, ranges?: CancelledRanges) {
   if(!ranges) {
     return false;
   }
@@ -89,17 +89,21 @@ function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccoun
 }
 
 function wrapUserName(user: User.user) {
-  let name = user.first_name;
+  let name = user.first_name || '';
   if(user.last_name) name += ' ' + user.last_name;
 
   name = limitSymbols(name, 12, 15);
   return wrapPlainText(name);
 }
 
+function getKeyAccountNumber(key: string) {
+  return +key.split('_')[1] as ActiveAccountNumber;
+}
+
 export class UiNotificationsManager {
   private notificationsUiSupport: boolean;
   private notificationsShown: {[key: NotificationKey]: MyNotification | true};
-  private notificationsQueue: LazyLoadQueueBase;
+  private notificationsQueue = createSerializedQueue();
   private notificationIndex: number;
   private soundsPlayed: {[tag: string]: number};
   private vibrateSupport: boolean;
@@ -109,7 +113,7 @@ export class UiNotificationsManager {
   private titleBackup: string;
   private titleChanged: boolean;
   private titleMiddlewareHelper: MiddlewareHelper;
-  private prevFavicon: string;
+  private prevFavicon: string | undefined;
 
   private stopped: boolean;
 
@@ -117,7 +121,7 @@ export class UiNotificationsManager {
   // * the messages whose notification is being built, unread: a message read meanwhile is dropped from here by `cancel`
   private buildingKeys = new Set<NotificationKey>();
   private cancelledRanges: Map<ActiveAccountNumber, CancelledRanges>;
-  private cancelTimeout: number;
+  private cancelTimeout: number | undefined;
 
   private topMessagesDeferred: CancellablePromise<void>;
 
@@ -206,7 +210,7 @@ export class UiNotificationsManager {
 
     const accountNumbers = new Set<ActiveAccountNumber>(ranges.keys());
     for(const key of keys) {
-      const accountNumber = +key.split('_')[1] as ActiveAccountNumber;
+      const accountNumber = getKeyAccountNumber(key);
       if(accountNumber) {
         accountNumbers.add(accountNumber);
       }
@@ -223,16 +227,16 @@ export class UiNotificationsManager {
   construct() {
     this.notificationsUiSupport = ('Notification' in window) || ('mozNotification' in navigator);
     this.notificationsShown = {};
-    this.notificationsQueue = new LazyLoadQueueBase(1);
     this.notificationIndex = 0;
     this.soundsPlayed = {};
     this.vibrateSupport = IS_VIBRATE_SUPPORTED;
 
-    this.faviconElements = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="alternate icon"]'));
-
-    this.titleBackup = document.title;
-    this.titleChanged = false;
-    this.titleMiddlewareHelper = getMiddleware();
+    if(!IS_MOBILE) {
+      this.faviconElements = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="alternate icon"]'));
+      this.titleBackup = document.title;
+      this.titleChanged = false;
+      this.titleMiddlewareHelper = getMiddleware();
+    }
 
     this.stopped = true;
 
@@ -292,72 +296,58 @@ export class UiNotificationsManager {
       this.topMessagesDeferred.resolve();
     }, {once: true});
 
-    webPushApiManager.addEventListener('push_notification_click', async(notificationData) => {
-      if(notificationData.p) {
-        notificationData = await apiManagerProxy.pushSingleManager.decryptPush(notificationData.p, notificationData.keyIdBase64);
-        notificationData = await apiManagerProxy.serviceMessagePort.invoke('fillPushObject', notificationData);
-      }
+    webPushApiManager.addEventListener('push_notification_click', (data) => {
+      this.onPushClick(data).catch((err) => this.log.error('Could not open notification', err));
+    });
+  }
 
-      if(notificationData.action === 'push_settings') {
-        return;
-      }
+  private async onPushClick(data: PushNotificationObject) {
+    if(data.action === 'push_settings') return;
+    if(data.p) {
+      if(data.keyIdBase64 === undefined) return;
+      data = await apiManagerProxy.pushSingleManager.decryptPush(data.p, data.keyIdBase64);
+      data = await apiManagerProxy.serviceMessagePort.invoke('fillPushObject', data);
+    }
 
-      if(
-        notificationData.accountNumber !== undefined &&
-        notificationData.accountNumber !== getCurrentAccount()
-      ) {
-        return;
-      }
+    // The worker may have had no account list while locked, or its slot may have changed since the push.
+    if(!data.accountNumber && !data.user_id) return;
+    const accounts = await AccountController.getAccounts();
+    const account = accounts.find(([number, {userId}]) =>
+      (!data.accountNumber || number === data.accountNumber) && (!data.user_id || userId === +data.user_id)
+    );
+    if(account) return this.openForAccount(account[0], () => this.openPushTarget(data));
+  }
 
-      const {custom} = notificationData;
-      // a reaction to OUR story: the push peer is whoever reacted, so this must NOT be routed by peer
-      const isStoryReaction = !!notificationData.loc_key?.startsWith(STORY_REACTION_LOC_KEY);
+  private async openPushTarget({custom, loc_key}: PushNotificationObject) {
+    const managers = bindManagersToSession(rootScope.managers);
+    const session = getManagersSession(managers);
+    // A reaction names the person who reacted, but the story belongs to us.
+    if(loc_key?.startsWith(STORY_REACTION_LOC_KEY)) {
+      return hotReloadGuard.appImManager.openStoriesForPeer(rootScope.myId, +(custom?.story_id || custom?.msg_id) || undefined);
+    }
 
-      const peerId = custom && custom.peerId.toPeerId();
-      if(!peerId && !isStoryReaction) {
-        return;
-      }
+    const peerId = custom?.peerId?.toPeerId();
+    if(!peerId) return;
+    const getPeer = async() => {
+      const peer = await managers.appPeersManager.getPeer(peerId);
+      if(peer?._ === 'chat' || (peer?._ === 'user' || peer?._ === 'channel') && !peer.pFlags.min) return peer;
+    };
+    let peer = await getPeer();
+    // On a warm start the peer may already be available and no dialogs update will arrive.
+    if(!peer) {
+      await this.topMessagesDeferred;
+      peer = await getPeer();
+    }
+    if(!peer || isSessionLeaving(session)) return;
 
-      // oxlint-disable-next-line tweb/managers-before-await -- the push is for the account shown now, as checked above
-      const managers = bindManagersToSession(rootScope.managers);
-      this.topMessagesDeferred.then(async() => {
-        if(isStoryReaction) {
-          // Server pushes put the story ID in msg_id. Locally built notifications use story_id.
-          const storyId = +(custom?.story_id || custom?.msg_id) || undefined;
-          const self = await managers.appUsersManager.getSelf();
-          hotReloadGuard.closeAddAccount?.();
-          hotReloadGuard.appImManager.openStoriesForPeer(self.id.toPeerId(), storyId);
-          return;
-        }
+    if(custom.story_id) {
+      return hotReloadGuard.appImManager.openStoriesForPeer(peerId);
+    }
 
-        const chatId = peerId.isAnyChat() ? peerId.toChatId() : undefined;
-        let channelId: ChatId;
-        if(chatId) {
-          if(!(await managers.appChatsManager.hasChat(chatId))) {
-            return;
-          }
-
-          channelId = await managers.appChatsManager.isChannel(chatId) ? chatId : undefined;
-        }
-
-        if(!chatId && !(await managers.appUsersManager.hasUser(peerId.toUserId()))) {
-          return;
-        }
-
-        if(custom.story_id) {
-          hotReloadGuard.closeAddAccount?.();
-          hotReloadGuard.appImManager.openStoriesForPeer(peerId);
-          return;
-        }
-
-        const lastMsgId = await managers.appMessagesIdsManager.generateMessageId(+custom.msg_id, channelId);
-
-        hotReloadGuard.closeAddAccount?.();
-        hotReloadGuard.appImManager.setInnerPeer({
-          peerId,
-          lastMsgId
-        });
-      });
+    return hotReloadGuard.appImManager.op({
+      peer,
+      lastMsgId: +custom.msg_id || undefined,
+      threadId: custom.topic_id ? +custom.topic_id || undefined : undefined
     });
   }
 
@@ -378,9 +368,10 @@ export class UiNotificationsManager {
     }
   };
 
-  public async buildNotificationQueue(options: Parameters<UiNotificationsManager['buildNotification']>[0]) {
-    this.notificationsQueue.push({
-      load: () => this.buildNotification(options)
+  public buildNotificationQueue(options: NotificationBuildTaskPayload) {
+    // Chained timers can run as rarely as once a minute in a hidden renderer.
+    return this.notificationsQueue.enqueue(() => this.buildNotification(options)).catch(() => {
+      this.log.error('Could not build notification');
     });
   }
 
@@ -394,6 +385,7 @@ export class UiNotificationsManager {
     }
 
     const {
+      message,
       fwdCount,
       peerReaction,
       peerTypeNotifySettings,
@@ -401,22 +393,29 @@ export class UiNotificationsManager {
       isOtherTabActive,
       accountNumber
     } = payload;
-    let {message} = payload;
     const peerId = message.peerId;
+    const initialMid = message.mid;
+    const account = this.accounts.get(accountNumber);
+    if(!account || peerId === undefined || initialMid === undefined) {
+      return;
+    }
+
+    let mid: number = initialMid;
     const isAnyChat = peerId.isAnyChat();
     const notification: NotifyOptions = {};
-    const account = this.accounts.get(accountNumber);
-    const [peerString, isForum = false] = await Promise.all([
-      account.managers.appPeersManager.getPeerString(peerId),
-      isAnyChat && account.managers.appPeersManager.isForum(peerId)
+    const [{peerString, peerTitle: chatTitle}, isForum = false, isBotforum = false] = await Promise.all([
+      this.getNotificationPeer(account, peerId),
+      isAnyChat && account.managers.appPeersManager.isForum(peerId),
+      !isAnyChat && account.managers.appPeersManager.isBotforum(peerId)
     ]);
     let notificationMessage: string;
     let wrappedMessage = false;
 
     const isLocked = PasscodeLockScreenController.getIsLocked();
+    const showPreview = peerTypeNotifySettings?.show_previews && !isLocked;
 
-    if(peerTypeNotifySettings.show_previews && !isLocked) {
-      if(message._ === 'message' && message.fwd_from && fwdCount > 1) {
+    if(showPreview) {
+      if(message._ === 'message' && message.fwd_from && fwdCount && fwdCount > 1) {
         notificationMessage = I18n.format('Notifications.Forwarded', true, [fwdCount]);
       } else {
         notificationMessage = await wrapMessageForReply({message, plain: true, managers: account.managers, compact: 'notification'});
@@ -451,40 +450,40 @@ export class UiNotificationsManager {
       managers: account.managers
     };
 
-    const threadId = isForum ? getMessageThreadId(message, {isForum}) : undefined;
-    const notificationFromPeerId = peerReaction ? getPeerId(peerReaction.peer_id) : message.fromId;
-    const peerTitle = notification.title = await getPeerTitle({...peerTitleOptions, peerId, threadId: threadId, managers: account.managers, useManagers: true});
+    const threadId = isForum || isBotforum ? getMessageThreadId(message, {isForum, isBotforum}) : undefined;
+    const notificationFromPeerId = (peerReaction ? getPeerId(peerReaction.peer_id) : message.fromId) || peerId;
+    // A bot's topic title would replace the bot's name: its topic only routes the click.
+    const peerTitle = notification.title = isForum ? await getPeerTitle({...peerTitleOptions, peerId, threadId, useManagers: true}) : chatTitle;
     if(isForum) {
-      const peerTitle = await getPeerTitle({...peerTitleOptions, peerId});
-      notification.title += ` (${peerTitle})`;
+      notification.title += ` (${chatTitle})`;
+    }
 
-      if(wrappedMessage && notificationFromPeerId !== message.peerId) {
-        notificationMessage = await getPeerTitle({...peerTitleOptions, peerId: notificationFromPeerId, managers: account.managers, useManagers: true}) +
-          ': ' + notificationMessage;
-      }
-    } else if(isAnyChat && notificationFromPeerId !== message.peerId) {
-      notification.title = await getPeerTitle({...peerTitleOptions, peerId: notificationFromPeerId, managers: account.managers, useManagers: true}) +
-        ' @ ' +
-        notification.title;
+    // * a forum's reaction or forwards do not name who sent them
+    const namesSender = isAnyChat && notificationFromPeerId !== peerId && (!isForum || wrappedMessage);
+    if(namesSender) {
+      const senderTitle = await getPeerTitle({...peerTitleOptions, peerId: notificationFromPeerId, useManagers: true});
+      if(!isForum) notification.title = senderTitle + ' @ ' + notification.title;
+      else if(wrappedMessage) notificationMessage = senderTitle + ': ' + notificationMessage;
     }
 
     const isDifferentAccount = accountNumber !== getCurrentAccount();
 
     notification.onclick = () => {
-      this.openForAccount(accountNumber, () => hotReloadGuard.appImManager.setInnerPeer({peerId, lastMsgId: message.mid, threadId}));
+      this.openForAccount(accountNumber, () => hotReloadGuard.appImManager.setInnerPeer({peerId, lastMsgId: mid, threadId}));
     };
 
     notification.message = notificationMessage;
-    notification.key = `msg_${accountNumber}_${message.peerId}_${message.mid}`;
+    notification.key = `msg_${accountNumber}_${peerId}_${mid}`;
 
     if(!peerReaction) { // ! WARNING, message can be already read
-      message = await account.managers.appMessagesManager.getMessageByPeer(message.peerId, message.mid);
-      if(!message || !message.pFlags.unread) return;
+      const latestMessage = await account.managers.appMessagesManager.getMessageByPeer(peerId, mid);
+      if(!latestMessage || !latestMessage.pFlags.unread) return;
+      if(latestMessage.mid !== undefined) mid = latestMessage.mid;
     }
 
     const buildingKey = !peerReaction ? notification.key : undefined;
     buildingKey && this.buildingKeys.add(buildingKey);
-    let result: boolean;
+    let result: boolean | undefined;
     try {
       result = await this.finishNotification({
         notification,
@@ -498,7 +497,8 @@ export class UiNotificationsManager {
         hideContent: isLocked,
         isCancelled: buildingKey ? () => !this.buildingKeys.has(buildingKey) : undefined,
         custom: {
-          msg_id: '' + message.mid,
+          msg_id: '' + mid,
+          topic_id: threadId,
           peerId: '' + peerId
         }
       });
@@ -506,13 +506,13 @@ export class UiNotificationsManager {
       buildingKey && this.buildingKeys.delete(buildingKey);
     }
 
-    if(result && await apiManagerProxy.pushSingleManager.isRegistered()) {
-      webPushApiManager.ignorePushByMid(peerId, message.mid);
+    if(result && webPushApiManager.isAvailable && await apiManagerProxy.pushSingleManager.isRegistered()) {
+      webPushApiManager.ignorePushByMid(accountNumber, peerId, mid);
     }
   }
 
   private async buildStoryNotification({
-    story: {peerId, storyId},
+    story: {peerId, storyId, hideSender},
     accountNumber,
     isOtherTabActive
   }: NotificationBuildStoryTaskPayload) {
@@ -526,8 +526,8 @@ export class UiNotificationsManager {
 
     return this.finishNotification({
       notification: {
-        title: peerTitle,
-        message: I18n.format('Story.Notification', true),
+        title: hideSender ? I18n.format('Story', true) : peerTitle,
+        message: I18n.format(hideSender ? 'Story.Notification.Hidden' : 'Story.Notification', true),
         key: `story_${accountNumber}_${peerId}_${storyId}`,
         noIncrement: true,
         onclick: () => {
@@ -541,7 +541,8 @@ export class UiNotificationsManager {
       peerId,
       peerString,
       peerTitle,
-      hideContent: PasscodeLockScreenController.getIsLocked(),
+      // * without the sender's name its photo or initials must not tell who it is either
+      hideContent: hideSender || PasscodeLockScreenController.getIsLocked(),
       custom: {
         msg_id: '0',
         story_id: '' + storyId,
@@ -602,18 +603,15 @@ export class UiNotificationsManager {
   }
 
   /** A click on a notification of another account than the tab shows (decided at the click, the tab may have switched since) brings the tab over to that account first, as Desktop does; a call goes on through the switch. */
-  private openForAccount(accountNumber: ActiveAccountNumber, open: () => void) {
+  private async openForAccount(accountNumber: ActiveAccountNumber, open: () => void) {
     // * what was clicked is shown: the sign-in of an account added over the app gives way to it
     hotReloadGuard.closeAddAccount?.();
     // * a switch under way would close what opened now: the click waits its turn behind it
-    if(accountNumber === getCurrentAccount() && !getAccountSwitchingTo()) {
-      open();
-      return;
+    if(accountNumber !== getCurrentAccount() || getAccountSwitchingTo()) {
+      if(!await hotReloadGuard.switchAccount(accountNumber)) return;
     }
 
-    hotReloadGuard.switchAccount(accountNumber).then((shown) => {
-      shown && open();
-    });
+    return open();
   }
 
   private async getNotificationPeer(account: Account, peerId: PeerId) {
@@ -644,7 +642,7 @@ export class UiNotificationsManager {
     account: Account,
     accountNumber: ActiveAccountNumber,
     isDifferentAccount: boolean,
-    isOtherTabActive: boolean,
+    isOtherTabActive?: boolean,
     peerId: PeerId,
     peerString: string,
     peerTitle: string,
@@ -656,10 +654,10 @@ export class UiNotificationsManager {
   }) {
     const hasMoreThanOneAccount = (await AccountController.getTotalAccounts()) > 1;
     if((hasMoreThanOneAccount && isOtherTabActive) || isDifferentAccount) {
-      notification.title += ' ➜ ' + wrapUserName(self ?? await account.managers.appUsersManager.getSelf());
+      notification.title = (notification.title || '') + ' ➜ ' + wrapUserName(self ?? await account.managers.appUsersManager.getSelf());
     }
 
-    notification.title = wrapPlainText(notification.title);
+    notification.title = wrapPlainText(notification.title || '');
     notification.tag = peerString;
     notification.silent = true;// message.pFlags.silent || false;
 
@@ -670,6 +668,7 @@ export class UiNotificationsManager {
     if(PasscodeLockScreenController.getIsLocked()) {
       notification.title = I18n.format('PasscodeLock.NotificationTitle', true);
       notification.message = I18n.format('PasscodeLock.NotificationDescription', true);
+      notification.image = undefined;
     }
 
     if(isCancelled?.()) {
@@ -689,7 +688,7 @@ export class UiNotificationsManager {
     });
   }
 
-  private async getReactionEmoticon(managers: AppManagers, reaction: Reaction) {
+  private async getReactionEmoticon(managers: AppManagers, reaction?: Reaction) {
     if(reaction?._ === 'reactionEmoji') {
       return reaction.emoticon;
     }
@@ -751,14 +750,9 @@ export class UiNotificationsManager {
     this.start();
     this.log('start');
 
+    // The first settings ping can release a click the service worker held through startup.
+    webPushApiManager.start();
     this.updateLocalSettings();
-    rootScope.managers.appStateManager.getState().then(() => {
-      if(this.stopped) {
-        return;
-      }
-
-      webPushApiManager.start();
-    });
 
     if(!this.notificationsUiSupport) {
       return false;
@@ -767,7 +761,7 @@ export class UiNotificationsManager {
     // * not on beforeunload: the page can ask there to be stayed on (a call), and would stay with them cleared
     try {
       if('onpagehide' in window) {
-        window.addEventListener('pagehide', () => this.clear(getCurrentAccount()));
+        window.addEventListener('pagehide', () => this.clear(getCurrentAccount(), true));
       }
     } catch(e) {}
   }
@@ -808,6 +802,10 @@ export class UiNotificationsManager {
     canvas.height = canvas.width;
 
     const ctx = canvas.getContext('2d');
+    if(!ctx) {
+      return;
+    }
+
     ctx.beginPath();
     ctx.arc(canvas.width / 2, canvas.height / 2, canvas.width / 2, 0, 2 * Math.PI, false);
     ctx.fillStyle = '#3390ec';
@@ -846,7 +844,7 @@ export class UiNotificationsManager {
   }
 
   private async toggleToggler(enable = idleController.isIdle) {
-    if(IS_MOBILE) return;
+    if(!this.titleMiddlewareHelper) return;
 
     this.titleMiddlewareHelper.clean();
     const middleware = this.titleMiddlewareHelper.get();
@@ -875,8 +873,8 @@ export class UiNotificationsManager {
     });
   }
 
-  public async notify(data: NotifyOptions, pushData: PushNotificationObject) {
-    this.log('notify', data, idleController.isIdle, this.notificationsUiSupport, this.stopped);
+  public async notify(data: NotifyOptions, pushData: PushNotificationObject & {accountNumber: ActiveAccountNumber}) {
+    this.log('notify', idleController.isIdle, this.notificationsUiSupport, this.stopped);
 
     if(this.stopped) {
       return;
@@ -897,11 +895,12 @@ export class UiNotificationsManager {
     const now = tsNow();
     if(this.settings.volume > 0 && this.settings.sound && !data.noIncrement && !data.noSound) {
       this.testSound(this.settings.volume);
-      this.soundsPlayed[data.tag] = now;
+      if(data.tag) {
+        this.soundsPlayed[data.tag] = now;
+      }
     }
 
-    if(!this.notificationsUiSupport ||
-      'Notification' in window && Notification.permission !== 'granted') {
+    if(!this.notificationsUiSupport || window.Notification?.permission !== 'granted') {
       return;
     }
 
@@ -914,32 +913,46 @@ export class UiNotificationsManager {
       return;
     }
 
-    if(!('Notification' in window)) {
-      return;
-    }
+    const tag = data.tag ? getNotificationTag(pushData.accountNumber, data.tag) : '';
+    const onClick = () => {
+      appNavigationController.focus();
+      this.clear(pushData.accountNumber);
+      data.onclick?.();
+    };
 
-    let notification: MyNotification;
+    let notification: MyNotification | undefined;
+    const title = data.title || '';
 
     const notificationOptions: NotificationOptions = {
       badge: NOTIFICATION_BADGE_PATH,
       icon: data.image || '',
       body: data.message || '',
-      tag: data.tag || '',
+      tag,
       silent: data.silent || false,
       data: pushData
     };
 
+    // * kept until the new one is shown: one that is not leaves the old one on screen, to be closed by its key. No
+    // * longer than that: closing the old one after it closes the new one, which took its tag
+    const replaced: NotificationKey[] = [];
+    const retireReplaced = () => {
+      for(const replacedKey of replaced) {
+        delete this.notificationsShown[replacedKey];
+      }
+    };
     try {
       if(data.tag) {
         for(const key in this.notificationsShown) {
           const notification = this.notificationsShown[key as NotificationKey];
-          if(typeof(notification) !== 'boolean' && notification.tag === data.tag) {
+          if(typeof(notification) !== 'boolean' && notification.tag === notificationOptions.tag) {
             notification.hidden = true;
+            replaced.push(key as NotificationKey);
           }
         }
       }
 
-      notification = new Notification(data.title, notificationOptions);
+      notification = new Notification(title, notificationOptions);
+      retireReplaced();
     } catch(e) {
       try {
         const registration = await navigator.serviceWorker.ready;
@@ -948,11 +961,12 @@ export class UiNotificationsManager {
           return;
         }
 
-        await registration.showNotification(data.title, notificationOptions);
+        await registration.showNotification(title, notificationOptions);
+        retireReplaced();
         const notifications = await registration.getNotifications({tag: notificationOptions.tag});
         notification = notifications[notifications.length - 1];
       } catch(err) {
-        this.log.error('creating push error', err, data, notificationOptions);
+        this.log.error('creating push error', err);
       }
 
       if(!notification) {
@@ -962,32 +976,28 @@ export class UiNotificationsManager {
       }
     }
 
+    const shownNotification: MyNotification = notification;
     if(data.isCancelled?.()) {
-      notification.hidden = true;
-      this.closeNotification(notification);
+      shownNotification.hidden = true;
+      this.closeNotification(shownNotification);
       delete this.notificationsShown[key];
       return;
     }
 
-    notification.onclick = () => {
-      this.log('notification onclick');
-      notification.close();
-      appNavigationController.focus();
-      this.clear(pushData.accountNumber);
-      data.onclick?.();
+    shownNotification.onclick = () => {
+      shownNotification.close();
+      onClick();
     };
-
-    notification.onclose = () => {
+    shownNotification.onclose = () => {
       this.log('notification onclose');
-      if(!notification.hidden) {
+      if(!shownNotification.hidden) {
         delete this.notificationsShown[key];
         this.clear(pushData.accountNumber);
       }
     };
 
-    notification.show?.();
-    this.notificationsShown[key] = notification;
-
+    shownNotification.show?.();
+    this.notificationsShown[key] = shownNotification;
     if(!IS_MOBILE) {
       setTimeout(() => {
         this.hide(key);
@@ -1009,6 +1019,7 @@ export class UiNotificationsManager {
     const notification = this.notificationsShown[key];
     if(notification) {
       this.closeNotification(notification);
+      delete this.notificationsShown[key];
     }
   }
 
@@ -1042,18 +1053,27 @@ export class UiNotificationsManager {
     } catch(e) {}
   }
 
-  public clear = (accountNumber: ActiveAccountNumber) => {
-    this.log.warn('clear');
-
+  private closeShown(accountNumber?: ActiveAccountNumber) {
     for(const key in this.notificationsShown) {
-      const notification = this.notificationsShown[key as NotificationKey];
-      this.closeNotification(notification);
-    }
+      // * a key that names no account goes with any account
+      const keyAccountNumber = getKeyAccountNumber(key);
+      if(accountNumber && keyAccountNumber && keyAccountNumber !== accountNumber) {
+        continue;
+      }
 
-    this.notificationsShown = {};
+      this.closeNotification(this.notificationsShown[key as NotificationKey]);
+      delete this.notificationsShown[key as NotificationKey];
+    }
+  }
+
+  /** @param leaving the page goes (a lock, a sign-out, a close): what any account shows goes with it, as nothing is left to close it */
+  public clear = (accountNumber: ActiveAccountNumber, leaving?: boolean) => {
+    this.log.warn('clear');
+    const shownOf = leaving ? undefined : accountNumber;
+    this.closeShown(shownOf);
     this.clearPendingNotifications(accountNumber);
 
-    webPushApiManager.hidePushNotifications();
+    webPushApiManager.hidePushNotifications(shownOf);
   };
 
   public onAccountSwitch(accountNumber: ActiveAccountNumber) {
@@ -1073,8 +1093,10 @@ export class UiNotificationsManager {
       this.clear(accountNumber);
     }
 
-    this.titleMiddlewareHelper.clean();
-    this.setFavicon();
+    if(this.titleMiddlewareHelper) {
+      this.titleMiddlewareHelper.clean();
+      this.setFavicon();
+    }
     this.stopped = true;
   }
 }

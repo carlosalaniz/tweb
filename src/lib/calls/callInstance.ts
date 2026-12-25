@@ -204,7 +204,7 @@ export default class CallInstance extends CallInstanceBase<{
 
   public createdParticipantEntries: boolean;
   public release: () => Promise<void>;
-  public _connectionState: CALL_STATE;
+  public _connectionState: CALL_STATE | undefined;
 
   public createdAt: number;
   public connectedAt: number;
@@ -218,7 +218,7 @@ export default class CallInstance extends CallInstanceBase<{
 
   public signalBars: number | undefined;
 
-  private hangUpTimeout: number;
+  private hangUpTimeout: number | undefined;
   private hangUpStarted = false;
 
   // phone.saveCallDebug / setCallRating need the call's access hash, which
@@ -237,10 +237,10 @@ export default class CallInstance extends CallInstanceBase<{
   private decryptQueue: Uint8Array[];
   private decryptQueuePromise: Promise<void>;
 
-  private getEmojisFingerprintPromise: Promise<CallInstance['emojisFingerprint']>;
+  private getEmojisFingerprintPromise: Promise<CallInstance['emojisFingerprint']> | undefined;
   private emojisFingerprint: [string, string, string, string];
 
-  private p2p: State;
+  private p2p: State | undefined;
 
   // P2P keeps its local streams outside StreamManager: device swaps share the base class generation/queue but commit into the live p2p state; acquisitions may overlap, sender replacement is serialized per kind.
   // A muted microphone stays in the sender, so one picked while muted is swapped in too (disabled); only while there is no microphone at all (the placeholder) is the choice left to the first capture.
@@ -329,7 +329,8 @@ export default class CallInstance extends CallInstanceBase<{
 
   protected getOutputDeviceElements(): Iterable<HTMLMediaElement> {
     const elements = [...super.getOutputDeviceElements()];
-    if(this.p2p?.audio) elements.push(this.p2p.audio);
+    const audio = this.p2p?.audio;
+    if(audio) elements.push(audio);
     return elements;
   }
 
@@ -499,7 +500,7 @@ export default class CallInstance extends CallInstanceBase<{
   }
 
   public get screenCaptureStream(): MediaStream | undefined {
-    return this.isSharingScreen ? this.getStreams().ownPresentation : undefined;
+    return this.isSharingScreen ? this.getStreams()?.ownPresentation : undefined;
   }
 
   public get isMuted() {
@@ -579,10 +580,11 @@ export default class CallInstance extends CallInstanceBase<{
       const dh = await this.managers.appCallsManager.generateDh();
       if(this.isClosing) return;
 
+      const g_b = dh.g_a!;
       this.dh = { // ! it is correct
         g_a_hash,
         b: dh.a,
-        g_b: dh.g_a,
+        g_b,
         g_b_hash: dh.g_a_hash,
         p: dh.p
       };
@@ -590,7 +592,7 @@ export default class CallInstance extends CallInstanceBase<{
       const acceptedCall = await this.managers.appCallsManager.acceptCall(
         this.id,
         this.protocol,
-        this.dh.g_b,
+        g_b,
         call.pFlags.video
       );
       if(this.isClosing && acceptedCall._ !== 'phoneCallEmpty' && acceptedCall._ !== 'phoneCallDiscarded') {
@@ -836,11 +838,19 @@ export default class CallInstance extends CallInstanceBase<{
   public getEmojisFingerprint() {
     if(this.emojisFingerprint) return this.emojisFingerprint;
     if(this.getEmojisFingerprintPromise) return this.getEmojisFingerprintPromise;
-    const promise = apiManagerProxy.invokeCrypto(
+    const g_a = this.dh?.g_a;
+    if(!g_a || !this.encryptionKey) {
+      return Promise.reject(new Error('Missing DH state for emoji fingerprint'));
+    }
+    const invokePromise = apiManagerProxy.invokeCrypto(
       'get-emojis-fingerprint',
       this.encryptionKey,
-      this.dh.g_a
-    ).then((codePoints) => {
+      g_a
+    );
+    if(!invokePromise) {
+      return Promise.reject(new Error('Crypto worker is not available'));
+    }
+    const promise = invokePromise.then((codePoints) => {
       if(this.getEmojisFingerprintPromise === promise) {
         this.getEmojisFingerprintPromise = undefined;
       }
@@ -911,9 +921,11 @@ export default class CallInstance extends CallInstanceBase<{
 
     const hasVideo = this.isSharingVideo || this.isSharingScreen;
 
-    const stats = this.p2p?.stats;
-    if(stats) {
-      const noiseSuppression = getNoiseSuppressionStatus(getStreamTrack(this.p2p.streams.ownAudio));
+    const p2p = this.p2p;
+    const stats = p2p?.stats;
+    if(p2p && stats) {
+      const ownAudioTrack = getStreamTrack(p2p.streams.ownAudio);
+      const noiseSuppression = ownAudioTrack && getNoiseSuppressionStatus(ownAudioTrack);
       if(noiseSuppression) {
         stats.addEvent(describeNoiseSuppressionStatus(noiseSuppression));
       }
@@ -1161,7 +1173,7 @@ export default class CallInstance extends CallInstanceBase<{
     const track = getStreamTrack(stream);
     const sender = this.getSender(streamType);
 
-    if(!track || (streamType === 'audio' && !sender)) {
+    if(!stream || !track || (streamType === 'audio' && !sender)) {
       this.log('toggle skipped: missing track or sender', {
         streamType,
         track: summarizeTrack(track),
@@ -1232,10 +1244,10 @@ export default class CallInstance extends CallInstanceBase<{
             shouldRenegotiate = true;
           } else {
             // The audio's sender as it is now, and again once the track is on it: the caller's offer may move the placeholder onto the shared section meanwhile (bindLocalAudioToSharedRemoteOffer).
-            let target = streamType === 'audio' ? this.getSender('audio') : sender;
-            await replaceTrackUntilClosed(initialState.connection, target!, newTrack);
-            while(streamType === 'audio' && this.p2p === initialState && this.getSender('audio') !== target) {
-              target = this.getSender('audio');
+            let target = streamType === 'audio' ? initialState.senders.audio : sender!;
+            await replaceTrackUntilClosed(initialState.connection, target, newTrack);
+            while(streamType === 'audio' && this.p2p === initialState && initialState.senders.audio !== target) {
+              target = initialState.senders.audio;
               await replaceTrackUntilClosed(initialState.connection, target, newTrack);
             }
           }
@@ -1366,7 +1378,10 @@ export default class CallInstance extends CallInstanceBase<{
 
   // A microphone track (not the silent placeholder) that has not ended: it
   // stays in the sender whether the call is muted or not.
-  private hasLocalMicrophone(track = getStreamTrack(this.p2p?.streams.ownAudio)) {
+  private hasLocalMicrophone(track?: MediaStreamTrack | null) {
+    if(track === undefined) {
+      track = getStreamTrack(this.p2p?.streams.ownAudio);
+    }
     return !!track && track !== getStreamTrack(this.p2p?.silence) && track.readyState !== 'ended';
   }
 
@@ -1545,7 +1560,7 @@ export default class CallInstance extends CallInstanceBase<{
         '@type': 'updatePhoneCallConnectionState',
         'connectionState': conn.connectionState
       });
-      if(this.p2p?.connection === conn) {
+      if(this.p2p && this.p2p.connection === conn) {
         this.p2p.recovery.setConnectionState(conn.connectionState, conn.iceConnectionState);
       }
     };
@@ -1813,6 +1828,9 @@ export default class CallInstance extends CallInstanceBase<{
     try {
       while(this.dataChannelQueue.length) {
         const data = this.dataChannelQueue.shift();
+        if(data === undefined) {
+          continue;
+        }
         let message: P2PMessage;
         try {
           message = JSON.parse(data);
@@ -1925,16 +1943,16 @@ export default class CallInstance extends CallInstanceBase<{
     const previous = this.p2p?.pendingLocalExchangeId;
     if(previous && previous !== exchangeId) {
       this.log('local negotiation superseded', {exchangeId: previous, by: exchangeId});
-      this.p2p.supersededLocalExchangeIds?.add(previous);
+      this.p2p?.supersededLocalExchangeIds?.add(previous);
     }
   }
 
   private sendLocalMediaOffer() {
-    if(!this.p2p?.connection.localDescription?.sdp) {
+    const localDescription = this.p2p?.connection.localDescription;
+    if(!this.p2p || !localDescription?.sdp) {
       return;
     }
 
-    const {localDescription} = this.p2p.connection;
     const contents = parseMediaContents(localDescription.sdp, this.getMediaMids(), this.getActiveLocalMedia());
     if(!contents.length) {
       return;
@@ -2226,12 +2244,12 @@ export default class CallInstance extends CallInstanceBase<{
     kind: 'audio' | 'video',
     direction: RTCRtpTransceiverDirection
   ) {
-    if(!this.p2p?.transceivers[name]) {
+    const transceiver = this.p2p?.transceivers[name];
+    if(!transceiver) {
       return false;
     }
 
     try {
-      const transceiver = this.p2p.transceivers[name];
       if(transceiver.receiver.track.kind !== kind) {
         return false;
       }
@@ -2349,8 +2367,8 @@ export default class CallInstance extends CallInstanceBase<{
       mids.video : (mainVideoContent ? remoteContentMids[mainVideoContent.ssrc] : mids.video);
     const remotePresentationMid = isAnswer ?
       mids.presentation : (presentationContent ? remoteContentMids[presentationContent.ssrc] : mids.presentation);
-    const localOfferSdp = this.p2p?.connection.localDescription?.type === 'offer' ?
-      this.p2p.connection.localDescription.sdp : undefined;
+    const localDescription = this.p2p?.connection.localDescription;
+    const localOfferSdp = localDescription?.type === 'offer' ? localDescription.sdp : undefined;
     const sharedAudioDirection: RTCRtpTransceiverDirection | undefined = shouldUseSharedAudioSection ?
       'sendrecv' : undefined;
     const localOfferSections = isAnswer ? this.getLocalOfferSections() : undefined;
@@ -2434,11 +2452,12 @@ export default class CallInstance extends CallInstanceBase<{
   }
 
   private getLocalOfferSections() {
-    if(!this.p2p?.connection.localDescription?.sdp || this.p2p.connection.localDescription.type !== 'offer') {
+    const localDescription = this.p2p?.connection.localDescription;
+    if(!localDescription?.sdp || localDescription.type !== 'offer') {
       return undefined;
     }
 
-    return parseSdpSections(this.p2p.connection.localDescription.sdp).filter((section) => section.kind !== 'session');
+    return parseSdpSections(localDescription.sdp).filter((section) => section.kind !== 'session');
   }
 
   private getEstablishedSections() {
@@ -2451,8 +2470,8 @@ export default class CallInstance extends CallInstanceBase<{
   }
 
   private getLocalMediaParameters(mids: MediaMids): LocalMediaParameters {
-    const sections = this.p2p?.connection.localDescription?.sdp ?
-      parseSdpSections(this.p2p.connection.localDescription.sdp) : [];
+    const localSdp = this.p2p?.connection.localDescription?.sdp;
+    const sections = localSdp ? parseSdpSections(localSdp) : [];
     const audioSection = sections.find((section) => section.mid === mids.audio);
     const videoSection = sections.find((section) => section.mid === mids.video) ||
       sections.find((section) => section.mid === mids.presentation);
@@ -2513,7 +2532,7 @@ export default class CallInstance extends CallInstanceBase<{
       }
 
       return acceptedContent;
-    }).filter(Boolean);
+    }).filter((content): content is P2PMediaContent => !!content);
   }
 
   private shouldKeepRemoteReceiveSection(section: SdpSection) {
@@ -2734,7 +2753,7 @@ export default class CallInstance extends CallInstanceBase<{
   }
 
   private getCandidateCommitDecision(candidate: PendingCandidate): 'add' | 'queue' | 'drop' {
-    if(!this.p2p?.connection.remoteDescription) {
+    if(!this.p2p || !this.p2p.connection.remoteDescription) {
       return 'queue';
     }
 

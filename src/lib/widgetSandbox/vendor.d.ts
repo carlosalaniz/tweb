@@ -416,7 +416,18 @@ declare module 'widget-sandbox/host/widget-host' {
     isPremium?: boolean;
   }
 
+  /** Where the widget is shown: in a message, or as a bot's profile page. */
+  export type WidgetSurface = 'message' | 'profile';
+
+  export interface SafeAreaInset {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+  }
+
   export interface WidgetContext {
+    surface?: WidgetSurface;
     isCopy?: boolean;
     canQuery?: boolean;
     backgroundQuery?: boolean;
@@ -475,11 +486,7 @@ declare module 'widget-sandbox/host/widget-host' {
     edge: boolean;
   }
 
-  export interface ContentSafeArea {
-    top: number;
-    right: number;
-    bottom: number;
-    left: number;
+  export interface ContentSafeArea extends SafeAreaInset {
     cornerLeft: number;
     cornerRight: number;
   }
@@ -491,6 +498,10 @@ declare module 'widget-sandbox/host/widget-host' {
     theme: 'light' | 'dark' | WidgetTheme;
     locale?: string;
     contentSafeArea?: Partial<ContentSafeArea>;
+    /** The device's edges over the widget (a profile page only; 0 in a bubble). */
+    safeArea?: Partial<SafeAreaInset>;
+    /** A profile page's whole area edge to edge, in CSS px: `--tg-viewport-height`, and the page is never shorter. */
+    viewportHeight?: number;
     isProtected?: boolean;
     reducedMotion?: boolean;
     storage?: WidgetStorage;
@@ -563,6 +574,9 @@ declare module 'widget-sandbox/host/widget-host' {
     setTheme(theme: WidgetHostOptions['theme']): void;
     setVisible(visible: boolean): void;
     setContentSafeArea(area: Partial<ContentSafeArea>): void;
+    setSafeArea(area: Partial<SafeAreaInset>): void;
+    setViewportHeight(height: number): void;
+    readonly surface: WidgetSurface;
     setProtected(isProtected: boolean): void;
     setReducedMotion(reduced: boolean): void;
     setBubbleGestures(mode: WidgetHostOptions['bubbleGestures']): void;

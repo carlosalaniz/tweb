@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {createRoot} from 'solid-js';
@@ -5,29 +6,12 @@ import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
-import {createParticipantsLoader, createSearchLoader} from '@components/chat/topbarSearch';
+import {createParticipantsLoader, createSearchLoader} from '@components/chat/topbarSearchLoaders';
 import messagePage from '@/tests/helpers/messagePage';
 
-vi.mock('@components/chat/chat', () => ({default: {}}));
-vi.mock('@components/chat/reactions', () => ({default: {}}));
-vi.mock('@components/chat/reaction', () => ({default: {}}));
-vi.mock('@components/appSelectPeers', () => ({default: {}}));
-vi.mock('@components/stories/openStoriesSearch', () => ({default: {}}));
-vi.mock('@components/popups/datePicker', () => ({default: {}}));
 vi.mock('@components/avatarNew', () => ({default: {}}));
-vi.mock('@components/stackedAvatars', () => ({default: {}}));
-vi.mock('@components/peerTitle', () => ({default: {}}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: {}}));
-vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: {}}));
-vi.mock('@components/inputSearch', () => ({default: {}}));
-vi.mock('@components/scrollable2', () => ({default: {}}));
 vi.mock('@components/rowTsx', () => ({default: {}}));
-vi.mock('@components/buttonIconTsx', () => ({default: {}}));
-vi.mock('@components/buttonCorner', () => ({default: {}}));
-vi.mock('@components/a11yButton', () => ({default: {}}));
-vi.mock('@components/icon', () => ({default: {}}));
-vi.mock('@helpers/solid/animations', () => ({default: {}}));
-vi.mock('@stores/premium', () => ({default: {}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 
 registerHotReloadGuard({
@@ -38,15 +22,15 @@ registerHotReloadGuard({
 
 const mountLoader = <T>(create: (chat: Omit<Parameters<typeof createSearchLoader>[0], 'query'>) => T) => {
   const middlewareHelper = getMiddleware();
-  let loader: T, dispose: () => void;
+  let loader!: T, dispose!: () => void;
   createRoot((_dispose) => {
     dispose = _dispose;
     loader = create({
       middleware: middlewareHelper.get(),
       rowsMiddleware: middlewareHelper.get(),
       peerId: (7).toPeerId(true),
-      threadId: undefined,
-      monoforumThreadId: undefined
+      threadId: undefined as unknown as number,
+      monoforumThreadId: undefined as unknown as PeerId
     });
   });
 
@@ -61,7 +45,7 @@ const mountLoader = <T>(create: (chat: Omit<Parameters<typeof createSearchLoader
 
 const createHashtagSearch = () => mountLoader((chat) => {
   const loader = createSearchLoader({...chat, query: '#tag', searchType: 'my'});
-  loader().loadMore().catch(() => {});
+  loader().loadMore!().catch(() => {});
   return loader;
 });
 
@@ -80,7 +64,7 @@ test('a search scrolled to more pages lets its found list go when it ends', asyn
   const {loadMore} = loader();
 
   await pause(0);
-  await loadMore();
+  await loadMore!();
   expect([...held.values()].some(Boolean)).toBe(true);
 
   dispose();
@@ -110,7 +94,7 @@ test('a page with nothing in it ends a search of all chats', async() => {
   const {loader, dispose} = createHashtagSearch();
   await pause(0);
   for(let i = 0; i < 3 && loader().loadMore; ++i) {
-    await loader().loadMore();
+    await loader().loadMore!();
     await pause(0);
   }
 
@@ -129,7 +113,7 @@ test('a page that failed is asked for again', async() => {
 
   const {loader, dispose} = createHashtagSearch();
   await pause(0);
-  await loader().loadMore().catch(() => {});
+  await loader().loadMore!().catch(() => {});
   await pause(0);
 
   expect(getHistory).toHaveBeenCalledTimes(2);
@@ -146,8 +130,8 @@ test('a page of members that failed is asked for again', async() => {
 
   const {loader, dispose} = mountLoader((chat) => createParticipantsLoader({...chat, query: 'ann'}));
 
-  await loader().loadMore().catch(() => {});
-  await loader().loadMore();
+  await loader().loadMore!().catch(() => {});
+  await loader().loadMore!();
 
   expect(getParticipants).toHaveBeenCalledTimes(2);
 

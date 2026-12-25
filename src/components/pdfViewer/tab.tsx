@@ -95,8 +95,8 @@ function PdfTab(props: {token: string, switchTheme: SwitchTheme}) {
   });
 
   subscribeOn(window)('message', (e: MessageEvent<PdfTabMessage>) => {
-    const source = opener() ?? (e.source !== window ? e.source as Window : undefined);
-    if(revoked || !isPdfTabMessage(e, source, props.token) || file()) {
+    const source = opener() ?? (e.source && e.source !== window ? e.source as Window : undefined);
+    if(revoked || !source || !isPdfTabMessage(e, source, props.token) || file()) {
       return;
     }
 
@@ -125,7 +125,7 @@ function PdfTab(props: {token: string, switchTheme: SwitchTheme}) {
   const upChannel = createBroadcastChannelWrapper<PdfTabChannelEvents>(PDF_TAB_CHANNEL);
   onCleanup(() => upChannel.close());
 
-  let answerTimeout: number;
+  let answerTimeout: number | undefined;
   const ask = () => {
     clearTimeout(answerTimeout);
     if(revoked || !props.token) {
@@ -140,7 +140,7 @@ function PdfTab(props: {token: string, switchTheme: SwitchTheme}) {
     answerTimeout = window.setTimeout(() => state() === 'waiting' && setState('gone'), OPENER_ANSWER_TIMEOUT);
   };
 
-  let closeButton: HTMLButtonElement;
+  let closeButton: HTMLButtonElement | undefined;
   const clear = () => {
     clearTimeout(answerTimeout);
     const keyboardIn = Modes.a11y && !!file() && document.activeElement !== document.body;
@@ -247,14 +247,14 @@ function darkModeMenuButton(switchTheme: SwitchTheme): ButtonMenuItemOptionsVeri
     textElement: text.element,
     onClick: (e) => {
       const icon = (e.target as Element).closest('.btn-menu-item')?.querySelector('.tgico');
-      const middle = icon && getRectMiddle(icon.getBoundingClientRect());
+      const middle = icon ? getRectMiddle(icon.getBoundingClientRect()) : undefined;
       switchTheme(middle && {x: middle.clientX, y: middle.clientY});
     }
   };
 }
 
 function PdfTabSearchButton(props: {viewer: ReturnType<typeof createPdfViewer>}) {
-  let button: HTMLButtonElement;
+  let button!: HTMLButtonElement;
   onCleanup(() => {
     if(Modes.a11y && button === document.activeElement) queueMicrotask(() => props.viewer.focusDocument());
   });

@@ -6,7 +6,7 @@ import {getPeerIdWithSelf} from '@appManagers/utils/peers/getPeerId';
 export type FolderChatsSide = 'included' | 'excluded';
 
 /** The peer ids and the input peers are not in step: the edit screen leaves out of the ids the chats it cannot show (a channel left), whose input peers stay. */
-function dropPeers(peerIds: PeerId[], inputPeers: InputPeer[], drop: (peerId: PeerId) => boolean, myId: PeerId) {
+function dropPeers(peerIds: PeerId[] | undefined, inputPeers: InputPeer[] | undefined, drop: (peerId: PeerId) => boolean, myId: PeerId) {
   findAndSpliceAll(peerIds || [], (peerId) => drop(peerId));
   findAndSpliceAll(inputPeers || [], (inputPeer) => drop(getPeerIdWithSelf(inputPeer, myId)));
 }

@@ -23,11 +23,11 @@ const heldOfAlice = (page: Page) => page.evaluate(async(contactId: number) => {
 const countUnregisters = (page: Page) => page.evaluate(() => {
   const {unregister} = ServiceWorkerRegistration.prototype;
   ServiceWorkerRegistration.prototype.unregister = function() {
-    sessionStorage.setItem('e2e-unregisters', '' + (+sessionStorage.getItem('e2e-unregisters') + 1));
+    sessionStorage.setItem('e2e-unregisters', '' + (+(sessionStorage.getItem('e2e-unregisters') ?? 0) + 1));
     return unregister.call(this);
   };
 });
-const unregisters = (page: Page) => page.evaluate(() => +sessionStorage.getItem('e2e-unregisters'));
+const unregisters = (page: Page) => page.evaluate(() => +(sessionStorage.getItem('e2e-unregisters') ?? 0));
 
 test.beforeEach(({page}) => signInTo(page, '/', [{userId: OWN, authKey: AUTH_KEY}, {userId: ALICE, authKey: OTHER_AUTH_KEY}]));
 

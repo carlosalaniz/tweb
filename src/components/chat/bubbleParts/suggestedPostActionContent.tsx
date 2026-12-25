@@ -9,7 +9,7 @@ import rootScope from '@lib/rootScope';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import styles from '@components/chat/bubbleParts/suggestedPostActionContent.module.scss';
-import {SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
+import {NULL_PEER_ID, SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
 import {getServerTime} from '@stores/serverTime';
 
 if(import.meta.hot) import.meta.hot.accept();
@@ -43,6 +43,7 @@ const SuggestedPostActionContent = defineSolidElement({
 
     const wasPublished = () => props.action?._ === 'messageActionSuggestedPostApproval' && props.action?.schedule_date && props.action.schedule_date <= getServerTime()
 
+    const peerId = () => props.message.peerId ?? getPeerId(props.message.peer_id);
     const savedPeerId = () => props.message.saved_peer_id && getPeerId(props.message.saved_peer_id);
     const chargedPeerId = () => savedPeerId() !== rootScope.myId ? savedPeerId() : undefined;
 
@@ -53,6 +54,13 @@ const SuggestedPostActionContent = defineSolidElement({
       undefined;
 
     const makeEmoji = (text: string) => <span>{wrapEmojiText(text)}</span>;
+
+    const chargedArgs = () => {
+      const chargedId = chargedPeerId();
+      return chargedId ?
+        [makeEmoji('💰'), <PeerTitleTsx peerId={chargedId} onlyFirstName limitSymbols={LIMIT_SYMBOLS} />, chargedPrice()] :
+        [makeEmoji('💰'), chargedPrice()];
+    };
 
     return <>
       <div class={styles.Label}>
@@ -72,7 +80,7 @@ const SuggestedPostActionContent = defineSolidElement({
           <Match when={props.action?._ === 'messageActionSuggestedPostRefund'}>
             <I18nTsx
               key='SuggestedPosts.Refund'
-              args={[<PeerTitleTsx peerId={savedPeerId()} onlyFirstName limitSymbols={LIMIT_SYMBOLS} />]}
+              args={[<PeerTitleTsx peerId={savedPeerId() ?? NULL_PEER_ID} onlyFirstName limitSymbols={LIMIT_SYMBOLS} />]}
             />
           </Match>
           <Match when={props.action?._ === 'messageActionSuggestedPostApproval' && props.action?.pFlags?.balance_too_low}>
@@ -101,15 +109,23 @@ const SuggestedPostActionContent = defineSolidElement({
 
       <Show when={suggestedPost()?.price || suggestedPost()?.schedule_date}>
         <div class={styles.Grid}>
-          <Show when={suggestedPost().price}>
-            <div><I18nTsx key='SuggestedPosts.Price' /></div>
-            <div class={styles.GridValue}>
-              <PriceTsx price={suggestedPost().price} />
-            </div>
+          <Show when={suggestedPost()?.price}>
+            {(price) => (
+              <>
+                <div><I18nTsx key='SuggestedPosts.Price' /></div>
+                <div class={styles.GridValue}>
+                  <PriceTsx price={price()} />
+                </div>
+              </>
+            )}
           </Show>
-          <Show when={suggestedPost().schedule_date}>
-            <div><I18nTsx key='SuggestedPosts.Time' /></div>
-            <div class={styles.GridValue}>{formatFullSentTime(suggestedPost().schedule_date)}</div>
+          <Show when={suggestedPost()?.schedule_date}>
+            {(scheduleDate) => (
+              <>
+                <div><I18nTsx key='SuggestedPosts.Time' /></div>
+                <div class={styles.GridValue}>{formatFullSentTime(scheduleDate())}</div>
+              </>
+            )}
           </Show>
         </div>
       </Show>
@@ -122,31 +138,33 @@ const SuggestedPostActionContent = defineSolidElement({
 
       {props.action?._ === 'messageActionSuggestedPostApproval' && !props.action?.pFlags?.balance_too_low && !props.action?.pFlags?.rejected &&
         <>
-          <I18nTsx
-            class={styles.Subtitle}
-            key={wasPublished() ? 'SuggestedPosts.AgreementReached.Published' : 'SuggestedPosts.AgreementReached.ToBePublished'}
-            args={[makeEmoji('📅'), formatFullSentTime(props.action.schedule_date)]}
-          />
+          <Show when={props.action.schedule_date}>
+            {(scheduleDate) => (
+              <I18nTsx
+                class={styles.Subtitle}
+                key={wasPublished() ? 'SuggestedPosts.AgreementReached.Published' : 'SuggestedPosts.AgreementReached.ToBePublished'}
+                args={[makeEmoji('📅'), formatFullSentTime(scheduleDate())]}
+              />
+            )}
+          </Show>
 
           <Show when={props.action.price}>
             <I18nTsx
               class={styles.Subtitle}
               key={chargedPeerId() ? 'SuggestedPosts.AgreementReached.HasBeenCharged' : 'SuggestedPosts.AgreementReached.YouHaveBeenCharged'}
-              args={chargedPeerId() ?
-                [makeEmoji('💰'), <PeerTitleTsx peerId={chargedPeerId()} onlyFirstName limitSymbols={LIMIT_SYMBOLS} />, chargedPrice()] :
-                [makeEmoji('💰'), chargedPrice()]}
+              args={chargedArgs()}
             />
 
             <I18nTsx
               class={styles.Subtitle}
               key='SuggestedPosts.AgreementReached.WillReceive'
-              args={[makeEmoji('⏳'), <PeerTitleTsx peerId={props.message.peerId} limitSymbols={LIMIT_SYMBOLS} />, '' + SUGGESTED_POST_WAIT_FOR_REWARD_HOURS]}
+              args={[makeEmoji('⏳'), <PeerTitleTsx peerId={peerId()} limitSymbols={LIMIT_SYMBOLS} />, '' + SUGGESTED_POST_WAIT_FOR_REWARD_HOURS]}
             />
 
             <I18nTsx
               class={styles.Subtitle}
               key='SuggestedPosts.AgreementReached.WillBeRefunded'
-              args={[makeEmoji('🔄'), <PeerTitleTsx peerId={props.message.peerId} limitSymbols={LIMIT_SYMBOLS} />, '' + SUGGESTED_POST_WAIT_FOR_REWARD_HOURS]}
+              args={[makeEmoji('🔄'), <PeerTitleTsx peerId={peerId()} limitSymbols={LIMIT_SYMBOLS} />, '' + SUGGESTED_POST_WAIT_FOR_REWARD_HOURS]}
             />
           </Show>
         </>

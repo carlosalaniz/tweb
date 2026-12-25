@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const showPeerPopup = vi.hoisted(() => vi.fn());
 const openUrl = vi.hoisted(() => vi.fn());
 const widgetsManager = vi.hoisted(() => ({getWidgetStorage: vi.fn(), setWidgetStorage: vi.fn(async() => {})}));
@@ -60,12 +61,24 @@ describe('widget actions (docs/sdk-v1.md §5.2)', () => {
     showPeerPopup.mock.calls[1][1].onCloseAfterTimeout();
   });
 
-  test('a t.me link goes to the app\'s own handling; haptics and ready do nothing on the web', async() => {
+  test('a t.me link goes to the app\'s own handling; ready does nothing on the web', async() => {
     handleWidgetAction({kind: 'openTelegramLink', url: 'https://t.me/durov'});
-    handleWidgetAction({kind: 'haptic', haptic: 'impact', value: 'light'});
     handleWidgetAction({kind: 'ready'});
     await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith('https://t.me/durov'));
     expect(showPeerPopup).not.toHaveBeenCalled();
+  });
+
+  test('a haptic the host let through vibrates as a mini app\'s does', () => {
+    const vibrate = vi.fn(() => true);
+    vi.stubGlobal('navigator', {...navigator, vibrate});
+    try {
+      handleWidgetAction({kind: 'haptic', haptic: 'impact', value: 'light'});
+      handleWidgetAction({kind: 'haptic', haptic: 'notification', value: 'success'});
+      handleWidgetAction({kind: 'haptic', haptic: 'selection'});
+      expect(vibrate.mock.calls).toEqual([[[60]], [[50, 60, 65]], [[30]]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('the sandbox page takes every action instead, until it lets go', () => {
@@ -112,7 +125,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     storage.flush();
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(6, 11, {a: '1'}, expect.any(Number));
 
-    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 6, mids: [11]});
+    listeners.get('widget_storage_delete')!({accountNumber: account, peerId: 6, mids: [11]});
     widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
     expect(await storage.load()).toEqual({local: {}, session: {}});
   });
@@ -129,8 +142,8 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
 
     setCurrentAccount(other);
     try {
-      listeners.get('widget_storage_delete')({accountNumber: account, mids: [70]});
-      listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, maxId: 5});
+      listeners.get('widget_storage_delete')!({accountNumber: account, mids: [70]});
+      listeners.get('widget_storage_delete')!({accountNumber: account, peerId: channel, maxId: 5});
       expect(getRememberedWidgetHeight(getWidgetKey(account, 20 as PeerId, 70))).toBeUndefined();
     } finally {
       setCurrentAccount(account);
@@ -167,7 +180,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     const again = createMessageWidgetStorage(managers, 7 as PeerId, 12);
     expect((await again.load()).local).toEqual({count: '2'});
 
-    let answer: (values: Record<string, string>) => void;
+    let answer!: (values: Record<string, string>) => void;
     widgetsManager.getWidgetStorage.mockReturnValueOnce(new Promise((resolve) => answer = resolve));
     const restarted = createMessageWidgetStorage(managers, 7 as PeerId, 13);
     const loading = restarted.load();
@@ -194,11 +207,11 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
       storage.commit('session', {b: '2'});
     }
 
-    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 8});
+    listeners.get('widget_storage_delete')!({accountNumber: account, peerId: 8});
     expect(await gone.load()).toEqual({local: {}, session: {}});
     expect(await kept.load()).toEqual({local: {a: '1'}, session: {b: '2'}});
 
-    listeners.get('widget_storage_delete')({accountNumber: account});
+    listeners.get('widget_storage_delete')!({accountNumber: account});
     expect(await kept.load()).toEqual({local: {}, session: {}});
 
     vi.advanceTimersByTime(1);
@@ -210,7 +223,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     newer.commit('session', {c: '2'});
     sending.commit('session', {c: '3'});
     sending.commit('local', {d: '3'});
-    listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, maxId: 5});
+    listeners.get('widget_storage_delete')!({accountNumber: account, peerId: channel, maxId: 5});
     expect((await older.load()).session).toEqual({});
     expect((await newer.load()).session).toEqual({c: '2'});
     expect(await sending.load()).toEqual({local: {d: '3'}, session: {c: '3'}});
@@ -226,7 +239,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(8, tempMid, {a: '1'}, expect.any(Number));
     await widgetsManager.setWidgetStorage.mock.results[0].value;
 
-    listeners.get('widget_storage_remap')({accountNumber: account, peerId: 8, tempId: tempMid, mid: 12});
+    listeners.get('widget_storage_remap')!({accountNumber: account, peerId: 8, tempId: tempMid, mid: 12});
     expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(8, 12, {a: '1'}, expect.any(Number));
     const boundAt = (widgetsManager.setWidgetStorage.mock.calls[0] as unknown[])[3];
     const sent = createMessageWidgetStorage(managers, 8 as PeerId, 12);
@@ -242,7 +255,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     for(const event of [{accountNumber: account}, {accountNumber: account, peerId: 10}, {accountNumber: account, peerId: 10, mids: [20]}]) {
       const before = createMessageWidgetStorage(managers, 10 as PeerId, 20);
       vi.advanceTimersByTime(1);
-      listeners.get('widget_storage_delete')(event);
+      listeners.get('widget_storage_delete')!(event);
       vi.advanceTimersByTime(1);
       before.commit('local', {a: '1'});
       before.commit('session', {b: '2'});
@@ -264,7 +277,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     const kept = createMessageWidgetStorage(managers, 14 as PeerId, 61);
     for(const storage of [taken, kept]) storage.commit('session', {b: '1'});
     vi.advanceTimersByTime(1);
-    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 14, mids: [60]});
+    listeners.get('widget_storage_delete')!({accountNumber: account, peerId: 14, mids: [60]});
     const session = async(mid: number) => (await createMessageWidgetStorage(managers, 14 as PeerId, mid).load()).session;
     expect(await session(60)).toEqual({});
     expect(await session(61)).toEqual({b: '1'});
@@ -292,7 +305,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
       rememberWidgetHeight(key(other), 200);
 
       vi.advanceTimersByTime(1);
-      listeners.get('widget_storage_delete')({accountNumber: account});
+      listeners.get('widget_storage_delete')!({accountNumber: account});
       expect(getRememberedWidgetHeight(key(account))).toBeUndefined();
       expect(getRememberedWidgetHeight(key(other))).toBe(200);
       expect(await ours.load()).toEqual({local: {a: '3'}, session: {b: '4'}});
@@ -315,7 +328,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     try {
       const ours = createMessageWidgetStorage(managers, 11 as PeerId, tempMid);
       ours.commit('session', {b: '2'});
-      listeners.get('widget_storage_remap')({accountNumber: account, peerId: 11, tempId: tempMid, mid: 41});
+      listeners.get('widget_storage_remap')!({accountNumber: account, peerId: 11, tempId: tempMid, mid: 41});
       expect(await ours.load()).toEqual({local: {}, session: {b: '2'}});
     } finally {
       setCurrentAccount(account);
@@ -328,7 +341,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     const channel = -4000 as PeerId, offset = MESSAGE_ID_OFFSET;
     const before = getWidgetStorageSizes();
     for(let i = 0; i < 100; ++i) {
-      listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, mids: [offset + i * 2, offset + i * 2 + 1]});
+      listeners.get('widget_storage_delete')!({accountNumber: account, peerId: channel, mids: [offset + i * 2, offset + i * 2 + 1]});
     }
 
     expect(getWidgetStorageSizes()).toEqual(before);
@@ -343,15 +356,15 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     bind(30 as PeerId, 80);
     bind(31 as PeerId, 1);
     vi.advanceTimersByTime(1);
-    listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, maxId: 1});
-    listeners.get('widget_storage_delete')({accountNumber: account, mids: [80]});
-    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 31});
+    listeners.get('widget_storage_delete')!({accountNumber: account, peerId: channel, maxId: 1});
+    listeners.get('widget_storage_delete')!({accountNumber: account, mids: [80]});
+    listeners.get('widget_storage_delete')!({accountNumber: account, peerId: 31});
     expect(getWidgetStorageSizes().bound).toBe(before.bound);
 
     bind(32 as PeerId, 1);
     vi.advanceTimersByTime(1);
-    listeners.get('widget_storage_delete')({accountNumber: account});
-    listeners.get('widget_storage_delete')({accountNumber: account === 1 ? 2 : 1});
+    listeners.get('widget_storage_delete')!({accountNumber: account});
+    listeners.get('widget_storage_delete')!({accountNumber: account === 1 ? 2 : 1});
     expect(getWidgetStorageSizes().bound).toBe(0);
   });
 
@@ -364,7 +377,7 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     expect(getWidgetStorageSizes().sending).toBe(before.sending + 1);
 
     vi.advanceTimersByTime(1);
-    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 12, mids: [tempMid]});
+    listeners.get('widget_storage_delete')!({accountNumber: account, peerId: 12, mids: [tempMid]});
     expect(getWidgetStorageSizes().sending).toBe(before.sending);
     sending.commit('session', {b: '2'});
     expect((await createMessageWidgetStorage(managers, 12 as PeerId, tempMid).load()).session).toEqual({});

@@ -114,7 +114,7 @@ function check(code: string, root = dir) {
 function captionOfReading(read: (names: {files: string, caption: string, entities: string, wrapped: string}) => string) {
   const match = bundle.match(CAPTION_OF);
   expect(match, 'the minified fixture changed shape').toBeTruthy();
-  const [whole, files, caption, entities, wrapped, wrap] = match;
+  const [whole, files, caption, entities, wrapped, wrap] = match!;
   return bundle.replace(whole, whole.replace(`${wrap}(${caption},`, `${wrap}(${read({files, caption, entities, wrapped})},`));
 }
 
@@ -133,7 +133,7 @@ test('passes the bundle as built', () => {
 test('fails a default that spells a variable unlike the rest of its function', () => {
   const match = bundle.match(PICK_SERVER);
   expect(match, 'the minified fixture changed shape').toBeTruthy();
-  const [whole, , , transport, reuse, read] = match;
+  const [whole, , , transport, reuse, read] = match!;
   const {status, output} = check(bundle.replace(whole, whole.replace(`${reuse}=${read}===`, `${reuse}=${transport}===`)));
   expect(status).toBe(1);
   expect(output).toContain(`'connectionType'`);

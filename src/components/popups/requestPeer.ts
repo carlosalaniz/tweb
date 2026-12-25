@@ -16,7 +16,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 
 const COMMON_CHATS_LIMIT = 100;
 
-function holdsAdminRights(held: ChatAdminRights, wanted: ChatAdminRights) {
+function holdsAdminRights(held: ChatAdminRights | undefined, wanted: ChatAdminRights) {
   return !!held && (Object.keys(wanted.pFlags) as BotAdminRight[]).every((right) => !wanted.pFlags[right] || held.pFlags[right]);
 }
 
@@ -116,7 +116,7 @@ export default async function selectRequestPeers({
 
   const managers = bindManagersToSession(rootScope.managers);
   let filterPeerTypeBy: AppSelectPeers['filterPeerTypeBy'];
-  let commonChatIds: ChatId[];
+  let commonChatIds: ChatId[] | undefined;
   const _peerType: SelectSearchPeerType[] = ['dialogs'];
   if(isRequestingUser) {
     filterPeerTypeBy = (peer) => {
@@ -192,7 +192,7 @@ export default async function selectRequestPeers({
       }
 
       if((peerType as RequestPeerType.requestPeerTypeChat).pFlags.bot_participant) {
-        if(!commonChatIds.includes(peer.id) && !hasRights(peer as MTChat.chat, 'invite_users')) {
+        if(!commonChatIds?.includes(peer.id) && !hasRights(peer as MTChat.chat, 'invite_users')) {
           return false;
         }
       }

@@ -13,12 +13,12 @@ import {editMessageLocally, openChat, openChatList} from './chatList.helpers';
 type Chats = {target: number, other: number, mid: number};
 type Frame = {links: number, webpages: number, buttons: number, placeholder: boolean, built: boolean};
 
-async function findChats(page: Page): Promise<Chats> {
+async function findChats(page: Page): Promise<Chats | undefined> {
   return page.evaluate(async() => {
     const w = window as any;
     const managers = w.rootScope.managers;
     const {dialogs} = await managers.dialogsStorage.getDialogs({offsetIndex: 0, limit: 100, filterId: 0});
-    let target: number, mid: number, other: number;
+    let target: number | undefined, mid: number | undefined, other: number | undefined;
     for(const item of dialogs) {
       const dialog = item.dialog || item;
       const peerId = dialog.peerId;
@@ -45,7 +45,7 @@ async function findChats(page: Page): Promise<Chats> {
       if(target && other) break;
     }
 
-    return target && other ? {target, other, mid} : undefined;
+    return target && other && mid !== undefined ? {target, other, mid} : undefined;
   });
 }
 
@@ -161,8 +161,10 @@ test.describe('links of an unknown sender', () => {
   test.beforeEach(async({page}) => {
     test.setTimeout(5 * 60_000);
     await openChatList(page);
-    chats = await findChats(page);
-    test.skip(!chats, 'no two chats with users with nothing unread, one with a message from its user');
+    const found = await findChats(page);
+    test.skip(!found, 'no two chats with users with nothing unread, one with a message from its user');
+    if(!found) return;
+    chats = found;
 
     // The chat's history is in the cache once it has been open, and what the server sends for it would replace the faked message.
     // Open the other chat first so going back to it discards the target's rendered bubbles while leaving its history cached.

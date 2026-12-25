@@ -147,13 +147,14 @@ describe('grouped media layout', () => {
     const collages = ['1:2 1:1 1:1', '1:1 1:1 1:1 1:1', '1:4 1:1 1:1 1:1'];
     const jumps: string[] = [];
     for(const shapes of collages) {
-      let previous: number[];
+      let previous: number[] | undefined;
       for(let maxWidth = 101; maxWidth <= 260; ++maxWidth) {
         const params: Params = {name: 'collage', maxWidth, minWidth: 100, spacing: ALBUM_ITEM_SPACING, maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT};
         const {layout} = shapedAlbumOf(shapes.split(' '), params);
         const columns = [layout[0].geometry.width, layout[1].geometry.width];
-        if(previous && columns.some((width, index) => Math.abs(width - previous[index]) > 1)) {
-          jumps.push(`[${shapes}] at ${maxWidth - 1} → ${maxWidth}px: ${previous.join(', ')} → ${columns.join(', ')}`);
+        const prev = previous;
+        if(prev && columns.some((width, index) => Math.abs(width - prev[index]) > 1)) {
+          jumps.push(`[${shapes}] at ${maxWidth - 1} → ${maxWidth}px: ${prev.join(', ')} → ${columns.join(', ')}`);
         }
 
         previous = columns;
@@ -164,7 +165,7 @@ describe('grouped media layout', () => {
   });
 
   test('draws the albums of four whose cells had no width, or lay over one another', () => {
-    const popup = PARAMS.find(({name}) => name === 'popup');
+    const popup = PARAMS.find(({name}) => name === 'popup')!;
     const albums: Size[][] = [
       [{w: 800, h: 400}, {w: 100, h: 1000}, {w: 100, h: 1000}, {w: 600, h: 400}],
       [{w: 800, h: 400}, {w: 100, h: 1000}, {w: 100, h: 1000}, {w: 550, h: 1000}],
@@ -202,7 +203,7 @@ describe('grouped media layout', () => {
     ];
 
     for(const [name, shapes, expected] of albums) {
-      const params = PARAMS.find((params) => params.name === name);
+      const params = PARAMS.find((params) => params.name === name)!;
       const {layout} = shapedAlbumOf(shapes.split(' '), params);
       const geometries = layout.map(({geometry: g, sides}) => `${g.x},${g.y},${g.width},${g.height},${sides}`).join(' ');
       expect(`${name} ${shapes} → ${geometries}`).toBe(`${name} ${shapes} → ${expected}`);

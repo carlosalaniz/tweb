@@ -1,3 +1,14 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import {createRoot, createSignal} from 'solid-js';
+import fakeAppWindowObservers, {FakeAppWindowObserver} from '@/tests/helpers/fakeAppWindowObservers';
+
+vi.mock('@helpers/dom/createAppWindowIntersectionObserver', () => ({
+  default: (...args: Parameters<typeof listFakes.create>) => listFakes.create(...args)
+}));
+const listFakes = fakeAppWindowObservers();
+const {observers: listObservers, live: liveListObservers} = listFakes;
+
+import watchListEnd from '@helpers/solid/watchListEnd';
 import type {WalletTransaction} from '@layer';
 import type {WalletStatus} from '@appManagers/appWalletManager';
 import AppWalletManager from '@appManagers/appWalletManager';
@@ -63,8 +74,9 @@ describe('the rows of a window, kept for the next one', () => {
     const stored = clone(toStoredWalletHistory(cache, [{_: 'user', id: 5, pFlags: {}} as any]));
     expect(JSON.stringify(stored)).not.toContain('private words');
     const read = readStoredWalletHistory(stored, now);
-    expect(read.cache).toEqual({...cache, pending: [{...cache.pending[0], comment: undefined}].map(({comment, ...rest}) => rest)});
-    expect(read.users).toHaveLength(1);
+    expect(read).toBeDefined();
+    expect(read!.cache).toEqual({...cache, pending: [{...cache.pending[0], comment: undefined}].map(({comment, ...rest}) => rest)});
+    expect(read!.users).toHaveLength(1);
   });
 
   it('reads back nothing that is not its own form, and leaves out broken and expired rows', () => {
@@ -79,9 +91,11 @@ describe('the rows of a window, kept for the next one', () => {
     }, []));
     stored.pending.push({id: 'broken', nanograms: '-5', address: OTHER, date: now} as any, {id: 7} as any);
     stored.history = {items: [transaction('1', 1), {_: 'walletTransaction'}], nextOffset: '', ended: true} as any;
-    const {cache} = readStoredWalletHistory(stored, now);
+    const read = readStoredWalletHistory(stored, now);
+    expect(read).toBeDefined();
+    const {cache} = read!;
     expect(cache.pending.map((transfer) => transfer.id)).toEqual(['ok']);
-    expect(cache.history.items.map((item) => item.id)).toEqual(['1']);
+    expect(cache.history!.items.map((item) => item.id)).toEqual(['1']);
   });
 
   it('never keeps a list cut short: its next page would skip what was cut', () => {
@@ -154,7 +168,7 @@ describe('the manager\'s window cache', () => {
 
   it('keeps what changed in the dApp sessions while their list was being fetched', async() => {
     const {manager, invokeApi, any} = makeManager({});
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     invokeApi.mockImplementation((method: string) => {
       if(method === 'wallet.tonConnectGetSessions') return new Promise((resolve) => answer = resolve);
       if(method === 'wallet.tonConnectCloseSession') return Promise.resolve(true);
@@ -172,7 +186,8 @@ describe('the manager\'s window cache', () => {
   it('asks the server again when a change answers after a newer state came in', async() => {
     const {manager, invokeApi, any} = makeManager({});
     const fresh = {_: 'walletState', pFlags: {}, address: 'UQ-new', public_key: new Uint8Array(32).fill(2), balance: '0'};
-    let answer: (value: any) => void, early: (value: any) => void;
+    let answer!: (value: any) => void;
+    let early!: (value: any) => void;
     let reads = 0;
     invokeApi.mockImplementation((method: string) => {
       if(method === 'wallet.disableBackup') return new Promise((resolve) => answer = resolve);
@@ -183,18 +198,18 @@ describe('the manager\'s window cache', () => {
 
     any.onUpdateWalletState({_: 'updateWalletState', state: {...fresh, public_key: new Uint8Array(32).fill(1)}});
     answer({_: 'walletState', pFlags: {}, address: WALLET, public_key: new Uint8Array(32), balance: '5000000000'});
-    expect((await disabling).state.address).toBe('UQ-new');
+    expect((await disabling).state!.address).toBe('UQ-new');
     expect(reads).toBe(2);
-    expect(manager.getCachedStatus().state.public_key[0]).toBe(2);
+    expect(manager.getCachedStatus().state!.public_key[0]).toBe(2);
     early({_: 'walletState', pFlags: {}, address: WALLET, public_key: new Uint8Array(32), balance: '1'});
     await polling;
-    expect(manager.getCachedStatus().state.public_key[0]).toBe(2);
+    expect(manager.getCachedStatus().state!.public_key[0]).toBe(2);
   });
 
   it('reads again when an update overtakes the read made after a change, and lets the newest stand', async() => {
     const {manager, invokeApi, any} = makeManager({});
     const state = (fill: number) => ({_: 'walletState', pFlags: {}, address: 'UQ-' + fill, public_key: new Uint8Array(32).fill(fill), balance: '0'});
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     let reads = 0;
     invokeApi.mockImplementation(async(method: string) => {
       if(method === 'wallet.disableBackup') return new Promise((resolve) => answer = resolve);
@@ -207,13 +222,13 @@ describe('the manager\'s window cache', () => {
     const disabling = manager.disableBackup({newPublicKey: new Uint8Array(32), proof: undefined} as any);
     any.onUpdateWalletState({_: 'updateWalletState', state: state(9)});
     answer(state(1));
-    expect((await disabling).state.public_key[0]).toBe(13);
+    expect((await disabling).state!.public_key[0]).toBe(13);
     expect(reads).toBe(3);
   });
 
   it('never takes an answer read before a newer state came in', async() => {
     const {manager, invokeApi, any} = makeManager({});
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     invokeApi.mockImplementation((method: string) => method === 'wallet.getState' ? new Promise((resolve) => answer = resolve) : undefined);
     const fetching = manager.getStatus(true);
 
@@ -221,7 +236,7 @@ describe('the manager\'s window cache', () => {
     any.onUpdateWalletState({_: 'updateWalletState', state: replaced});
     answer({_: 'walletState', pFlags: {backup_enabled: true}, address: WALLET, public_key: new Uint8Array(32), balance: '5000000000'});
     await fetching;
-    expect(manager.getCachedStatus().state.address).toBe('UQ-new');
+    expect(manager.getCachedStatus().state!.address).toBe('UQ-new');
   });
 
   it('shows the wallet\'s last state after a reload at once, dated so the server is still asked', async() => {
@@ -236,7 +251,7 @@ describe('the manager\'s window cache', () => {
     second.any.status = {presence: 'unknown', date: 0};
     const remembered = await second.manager.getRememberedStatus();
     expect(remembered).toMatchObject({presence: 'ready', date: 0, state: {address: WALLET, balance: '7000000000', pFlags: {backup_enabled: true}}});
-    expect(remembered.state.public_key).toEqual(new Uint8Array(32).fill(3));
+    expect(remembered.state!.public_key).toEqual(new Uint8Array(32).fill(3));
     expect(second.manager.getCachedStatus().presence).toBe('unknown');
     second.invokeApi.mockRejectedValueOnce({type: 'NETWORK_ERROR'});
     expect((await second.manager.getStatus(true)).presence).toBe('error');
@@ -252,8 +267,8 @@ describe('the manager\'s window cache', () => {
   it('reads back no state of another wallet than its lists\'', () => {
     const state = {_: 'walletState', pFlags: {}, address: OTHER, public_key: new Uint8Array(32), balance: '1'} as const;
     const stored = toStoredWalletHistory({address: WALLET, state, pending: []}, []);
-    expect(readStoredWalletHistory(stored, Date.now()).cache.state).toBeUndefined();
-    expect(readStoredWalletHistory({...stored, state: {...state, address: WALLET_RAW}}, Date.now()).cache.state.address).toBe(WALLET_RAW);
+    expect(readStoredWalletHistory(stored, Date.now())!.cache.state).toBeUndefined();
+    expect(readStoredWalletHistory({...stored, state: {...state, address: WALLET_RAW}}, Date.now())!.cache.state!.address).toBe(WALLET_RAW);
   });
 
   it('keeps a "Sending" row past a reload of the page, until the send\'s window closes', async() => {
@@ -265,7 +280,7 @@ describe('the manager\'s window cache', () => {
     const second = makeManager(disk);
     const restored = await second.manager.getHistoryCache(WALLET);
     expect(restored).toMatchObject({address: WALLET, pending: [{id: 'op', msgHash: 'h'}]});
-    expect(restored.pending[0]).not.toHaveProperty('comment');
+    expect(restored!.pending[0]).not.toHaveProperty('comment');
 
     await second.manager.updatePendingTransfer(WALLET, 'op', {failed: true});
     await flush();
@@ -310,8 +325,9 @@ describe('the manager\'s window cache', () => {
     await manager.getNfts('n2');
     await flush();
     const cache = await manager.getHistoryCache(WALLET);
-    expect(cache.history).toEqual({items: [transaction('new', 2)], nextOffset: 'n1', ended: false});
-    expect(cache.nfts).toMatchObject({items: [{address: OTHER}], nextOffset: 'n2', ended: false});
+    expect(cache).toBeDefined();
+    expect(cache!.history).toEqual({items: [transaction('new', 2)], nextOffset: 'n1', ended: false});
+    expect(cache!.nfts).toMatchObject({items: [{address: OTHER}], nextOffset: 'n2', ended: false});
   });
 
   it('writes the first page again only when it changed: the poll asks for it every half a minute', async() => {
@@ -343,12 +359,12 @@ describe('the manager\'s window cache', () => {
 
     expect(dispatchEvent).toHaveBeenCalledWith('wallet_transfer_sent', expect.objectContaining({msgHash: 'own', own: true}));
     expect(dispatchEvent).toHaveBeenCalledWith('wallet_transfer_sent', expect.objectContaining({msgHash: 'foreign', own: false}));
-    expect((await manager.getHistoryCache(WALLET)).history.items.map((item) => item.id)).toEqual(['theirs', '1']);
+    expect((await manager.getHistoryCache(WALLET))!.history!.items.map((item) => item.id)).toEqual(['theirs', '1']);
   });
 
   it('takes a receipt pushed while a transfer is on its way for the transfer\'s own', async() => {
     const {manager, invokeApi, dispatchEvent, any} = makeManager({});
-    let answer: (value: any) => void;
+    let answer!: (value: any) => void;
     invokeApi.mockReturnValueOnce(new Promise((resolve) => answer = resolve));
     const sending = manager.sendTransfer({dataNormal: new Uint8Array([1])});
     any.onUpdateSentWalletTransaction({_: 'updateSentWalletTransaction', pFlags: {}, msg_hash: 'early'});
@@ -363,19 +379,19 @@ describe('the manager\'s window cache', () => {
 
     manager.applyStreamBalance(OTHER, '1');
     manager.applyStreamBalance(WALLET, 'not a number');
-    expect(manager.getCachedStatus().state.balance).toBe('5000000000');
+    expect(manager.getCachedStatus().state!.balance).toBe('5000000000');
 
     manager.applyStreamBalance(WALLET_RAW, '7000000000');
-    expect(manager.getCachedStatus().state.balance).toBe('7000000000');
+    expect(manager.getCachedStatus().state!.balance).toBe('7000000000');
     served('5000000000');
-    expect(manager.getCachedStatus().state.balance).toBe('7000000000');
+    expect(manager.getCachedStatus().state!.balance).toBe('7000000000');
     served('9000000000');
-    expect(manager.getCachedStatus().state.balance).toBe('9000000000');
+    expect(manager.getCachedStatus().state!.balance).toBe('9000000000');
 
     manager.applyStreamBalance(WALLET, '8000000000');
     vi.setSystemTime(Date.now() + 31e3);
     served('9000000000');
-    expect(manager.getCachedStatus().state.balance).toBe('9000000000');
+    expect(manager.getCachedStatus().state!.balance).toBe('9000000000');
   });
 
   it('reconnects on the last streaming URL while it holds, when no fresh one can be had', async() => {
@@ -406,7 +422,7 @@ describe('the provider\'s stream, as data', () => {
     expect(normalizeWalletHash(fixBase64String(HASH_BASE64, true))).toBe(HASH_HEX);
     expect(normalizeWalletHash(HASH_HEX.toUpperCase())).toBe(HASH_HEX);
     expect(normalizeWalletHash('something else')).toBe('something else');
-    expect(normalizeWalletHash(undefined)).toBe('');
+    expect(normalizeWalletHash(undefined as any)).toBe('');
   });
 
   const frame = (value: object) => JSON.stringify(value);
@@ -493,7 +509,9 @@ describe('the provider\'s stream, as data', () => {
       transactions: [incomingTransaction()],
       address_book: {[OTHER_RAW]: {user_friendly: WALLET}}
     }), WALLET);
-    expect(event.type === 'transactions' && (event.incoming[0].peer as any).address).toBe(OTHER);
+    expect(event?.type).toBe('transactions');
+    if(!event || event.type !== 'transactions') throw new Error('expected transactions event');
+    expect((event.incoming[0].peer as any).address).toBe(OTHER);
   });
 
   it('tells the trace of a message this wallet sent, and a trace rolled back', () => {
@@ -501,5 +519,91 @@ describe('the provider\'s stream, as data', () => {
     expect(transactions([external], 'confirmed')).toMatchObject({outgoing: true, incoming: []});
     expect(parseWalletStreamFrame(frame({type: 'trace_invalidated', trace_external_hash_norm: 'trace'}), WALLET)).toEqual({type: 'invalidated', traceId: 'trace'});
     expect(parseWalletStreamFrame(frame({type: 'trace_invalidated'}), WALLET)).toBeUndefined();
+  });
+});
+
+describe('wallet list end', () => {
+  let dispose: (() => void) | undefined;
+
+  afterEach(() => {
+    dispose?.();
+    dispose = undefined;
+    listObservers.length = 0;
+  });
+
+  const answer = (observer: FakeAppWindowObserver, near: boolean) => {
+    observer.callback([{isIntersecting: near, target: [...observer.observed][0]}]);
+  };
+
+  function setup(options: {canLoad?: boolean, withElements?: boolean} = {}) {
+    const root = document.createElement('div'), end = document.createElement('div');
+    const [loading, setLoading] = createSignal(false);
+    const [ended, setEnded] = createSignal(false);
+    const [blocked, setBlocked] = createSignal(options.canLoad === false);
+    const loadMore = vi.fn(() => setLoading(true));
+    createRoot((d) => {
+      dispose = d;
+      watchListEnd({
+        root: () => options.withElements === false ? undefined : root,
+        end: () => options.withElements === false ? undefined : end,
+        canLoad: () => !blocked() && !loading() && !ended(),
+        loadMore,
+        margin: 400
+      });
+    });
+
+    return {root, end, loadMore, finish: (last?: boolean) => {
+      if(last) setEnded(true);
+      setLoading(false);
+    }, setBlocked};
+  }
+
+  test('the end within the margin below the view asks for a page; farther, nothing is asked', () => {
+    const {root, end, loadMore} = setup();
+    expect(liveListObservers()).toHaveLength(1);
+    const [observer] = liveListObservers();
+    expect(observer.options).toMatchObject({root, rootMargin: '0px 0px 400px'});
+    expect([...observer.observed]).toEqual([end]);
+
+    answer(observer, false);
+    expect(loadMore).not.toHaveBeenCalled();
+    answer(observer, true);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+  });
+
+  test('a page that leaves the end in sight asks for the next one without a scroll, until the view is full', () => {
+    const {loadMore, finish} = setup();
+    answer(liveListObservers()[0], true);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    expect(liveListObservers()).toHaveLength(0);
+
+    finish();
+    expect(liveListObservers()).toHaveLength(1);
+    answer(liveListObservers()[0], true);
+    expect(loadMore).toHaveBeenCalledTimes(2);
+
+    finish();
+    answer(liveListObservers()[0], false);
+    expect(loadMore).toHaveBeenCalledTimes(2);
+  });
+
+  test('nothing is watched once the list ended, while it cannot load, or before its elements are there', () => {
+    const {loadMore, finish} = setup();
+    answer(liveListObservers()[0], true);
+    finish(true);
+    expect(liveListObservers()).toHaveLength(0);
+    expect(loadMore).toHaveBeenCalledTimes(1);
+    dispose!();
+
+    listObservers.length = 0;
+    const blocked = setup({canLoad: false});
+    expect(liveListObservers()).toHaveLength(0);
+    blocked.setBlocked(false);
+    expect(liveListObservers()).toHaveLength(1);
+    dispose!();
+
+    listObservers.length = 0;
+    setup({withElements: false});
+    expect(liveListObservers()).toHaveLength(0);
   });
 });

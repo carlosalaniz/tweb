@@ -47,7 +47,10 @@ const ChatRequests: Component = () => {
       peerId: chatId.toPeerId(true),
       peerType: ['custom'],
       getMoreCustom: load,
-      getSubtitleForElement: (peerId) => i18n('RequestedToJoinAt', [formatFullSentTime(importersMap.get(peerId)?.date)]),
+      getSubtitleForElement: (peerId) => {
+        const date = importersMap.get(peerId)?.date;
+        return date !== undefined ? i18n('RequestedToJoinAt', [formatFullSentTime(date)]) : undefined;
+      },
       processElementAfter: (peerId, dialogElement) => {
         const buttons = document.createElement('div');
         buttons.classList.add('chatlist-chat-buttons');
@@ -113,10 +116,15 @@ const ChatRequests: Component = () => {
         </Show>
       </div>
     ), tab.middlewareHelper.get());
-    selector.scrollable.append(bulkSection, selector.scrollable.container.lastElementChild);
+    const lastChild = selector.scrollable.container.lastElementChild;
+    if(lastChild) {
+      selector.scrollable.append(bulkSection, lastChild);
+    } else {
+      selector.scrollable.append(bulkSection);
+    }
     attachClickEvent(selector.scrollable.container, async(e) => {
       const target = findUpClassName(e.target as HTMLElement, 'chatlist-chat');
-      if(!target) {
+      if(!target?.dataset.peerId) {
         return;
       }
 
@@ -129,6 +137,10 @@ const ChatRequests: Component = () => {
 
       if(add === undefined) {
         appImManager.setInnerPeer({peerId});
+        return;
+      }
+
+      if(!dialogElement) {
         return;
       }
 

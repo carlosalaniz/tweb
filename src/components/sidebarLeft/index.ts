@@ -6,6 +6,8 @@ import crossfadeContent, {CROSS_FADE_KEYFRAMES, FADE_OUT_KEYFRAMES, getAnimatedO
 import DialogsContextMenu from '@components/dialogsContextMenu';
 import Scrollable, {ScrollableX} from '@components/scrollable';
 import InputSearch from '@components/inputSearch';
+import {APP_TITLE_KEY} from '@components/connectionStatus';
+import {CHAT_LIST_TITLE_CLASS} from '@lib/bootSnapshot/pageMarks';
 import SidebarSlider, {SliderSuperTab} from '@components/slider';
 import TransitionSlider from '@components/transition';
 import AppSearchSuper, {SearchSuperMediaType} from '@components/appSearchSuper';
@@ -17,7 +19,7 @@ import {AppContactsTab} from '@components/solidJsTabs/tabs';
 import {AppCallsTab} from '@components/solidJsTabs/tabs';
 import {AppArchivedTab} from '@components/solidJsTabs/tabs';
 import createNewGroupTab from '@components/sidebarLeft/tabs/createNewGroupTab';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {i18n, _i18n, LangPackKey} from '@lib/langPack';
 import ButtonMenu, {ButtonMenuItemOptions, ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {IS_APPLE, IS_MOBILE_SAFARI} from '@environment/userAgent';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
@@ -36,6 +38,7 @@ import ButtonIcon from '@components/buttonIcon';
 import confirmationPopup from '@components/confirmationPopup';
 import {replaceButtonIcon} from '@components/button';
 import noop from '@helpers/noop';
+import makeError from '@helpers/makeError';
 import ripple from '@components/ripple';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import lastItem from '@helpers/array/lastItem';
@@ -52,6 +55,7 @@ import mediaSizes from '@helpers/mediaSizes';
 import updateColumnWidths, {setOpenTabsLeftSidebar} from '@helpers/updateColumnWidths';
 import installColumnResize from '@helpers/installColumnResize';
 import {fastRaf} from '@helpers/schedulers';
+import fastSmoothScroll, {FocusDirection} from '@helpers/fastSmoothScroll';
 import {getInstallPrompt} from '@helpers/dom/installPrompt';
 import DOCUMENT_PICTURE_IN_PICTURE_SUPPORTED from '@environment/documentPictureInPictureSupport';
 import openClientPip, {closeClientPip, isClientPipOpen} from '@components/clientPip';
@@ -145,6 +149,7 @@ export class AppSidebarLeft extends SidebarSlider {
   private toolsBtn: HTMLElement;
   private backBtn: HTMLButtonElement;
   public inputSearch: InputSearch;
+  public title: HTMLElement;
 
   public archivedCount: HTMLSpanElement;
   private totalNotificationsCount: HTMLSpanElement;
@@ -153,16 +158,16 @@ export class AppSidebarLeft extends SidebarSlider {
   private newBtnMenu: HTMLElement;
 
   private searchGroups: {[k in 'contacts' | 'globalContacts' | 'messages' | 'people' | 'recent']: SearchGroup} = {} as any;
-  public searchSuper: AppSearchSuper;
-  private searchInitResult: SearchInitResult;
+  public searchSuper: AppSearchSuper | undefined;
+  private searchInitResult: SearchInitResult | undefined;
   private get isSearchActive() {
     return useIsLeftSearchActive()[0]();
   }
   private set isSearchActive(value: boolean) {
     useIsLeftSearchActive()[1](value);
   }
-  private searchEnteredWithKeyboard: boolean;
-  private disarmSearchOpening: () => void;
+  private searchEnteredWithKeyboard: boolean | undefined;
+  private disarmSearchOpening: (() => void) | undefined;
   private searchTriggerWhenCollapsed: HTMLElement;
 
   private updateBtn: HTMLElement;
@@ -180,14 +185,20 @@ export class AppSidebarLeft extends SidebarSlider {
   construct(managers: TabManagers) {
     this.managers = managers;
 
-    this.chatListContainer = document.getElementById('chatlist-container');
-    this.inputSearch = new InputSearch({oldStyle: true, placeholder: Modes.a11y ? 'Search' : undefined});
-    if(!Modes.a11y) (this.inputSearch.input as HTMLInputElement).placeholder = ' ';
-    const sidebarHeader = this.sidebarEl.querySelector('.item-main .sidebar-header');
-    sidebarHeader.append(this.inputSearch.container);
+    this.chatListContainer = document.getElementById('chatlist-container')!;
+    this.inputSearch = new InputSearch({oldStyle: true, placeholder: 'Search', noPlaceholderAnimation: true});
+    const sidebarHeader = this.sidebarEl.querySelector('.item-main .sidebar-header')!;
+    const searchRow = sidebarHeader.nextElementSibling!;
+    const sidebarContent = searchRow.nextElementSibling!;
+    searchRow.append(this.inputSearch.container);
+
+    this.title = document.createElement('div');
+    this.title.className = 'sidebar-header__title ' + CHAT_LIST_TITLE_CLASS;
+    this.title.append(i18n(APP_TITLE_KEY));
+    sidebarHeader.append(this.title);
 
     this.backBtn = this.sidebarEl.querySelector('.sidebar-back-button') as HTMLButtonElement;
-    this.backBtn.setAttribute('aria-label', I18n.format('StarsRating.Back', true));
+    _i18n(this.backBtn, 'StarsRating.Back', undefined, 'aria-label');
 
     this.toolsBtn = this.createToolsMenu();
     this.toolsBtn.classList.add('sidebar-tools-button');
@@ -200,7 +211,7 @@ export class AppSidebarLeft extends SidebarSlider {
     const [allNotificationsCount, setAllNotificationsCount] = createSignal(0);
     const mainMiddleware = this.middlewareHelper.get();
     renderFoldersSidebarContent(
-      document.getElementById('main-columns'),
+      document.getElementById('main-columns')!,
       allNotificationsCount,
       SolidJSHotReloadGuardProvider,
       mainMiddleware
@@ -224,12 +235,11 @@ export class AppSidebarLeft extends SidebarSlider {
       setBadgeCount(this.totalNotificationsCount, count);
     });
 
-    this.backBtn.parentElement.insertBefore(this.toolsBtn, this.backBtn);
-
-    this.buttonsContainer = this.backBtn.parentElement;
+    this.buttonsContainer = this.backBtn.parentElement!;
+    this.buttonsContainer.insertBefore(this.toolsBtn, this.backBtn);
 
     this.newBtnMenu = this.createNewChatsMenuButton();
-    sidebarHeader.nextElementSibling.append(this.newBtnMenu);
+    sidebarContent.append(this.newBtnMenu);
 
     this.updateBtn = document.createElement('div');
     this.updateBtn.className = 'btn-circle rp btn-corner z-depth-1 btn-update is-hidden';
@@ -245,7 +255,7 @@ export class AppSidebarLeft extends SidebarSlider {
       appNavigationController.reload();
     });
 
-    sidebarHeader.nextElementSibling.append(this.updateBtn);
+    sidebarContent.append(this.updateBtn);
 
     // Ahead of the listener below: the first focus of an open search says how it was entered.
     this.inputSearch.input.addEventListener('focus', (e) => {
@@ -365,14 +375,22 @@ export class AppSidebarLeft extends SidebarSlider {
       appDialogsManager.resizeStoriesList?.();
     };
 
-    this.inputSearch.container.after(newsToggle);
+    sidebarHeader.append(newsToggle);
 
     const toggleRightButtons = (isPremium: boolean, isUsingPasscode: boolean) => {
-      if(isPremium) sidebarHeader.append(statusBtnIcon);
-      else statusBtnIcon.remove();
+      if(isPremium) {
+        if(!statusBtnIcon.isConnected) _i18n(statusBtnIcon, 'SetAsEmojiStatus', undefined, 'aria-label');
+        newsToggle.before(statusBtnIcon);
+      } else {
+        statusBtnIcon.remove();
+      }
 
-      if(isUsingPasscode) sidebarHeader.append(lockButton.element);
-      else lockButton.element.remove();
+      if(isUsingPasscode) {
+        if(!lockButton.element.isConnected) lockButton.update();
+        newsToggle.before(lockButton.element);
+      } else {
+        lockButton.element.remove();
+      }
     };
 
     appImManager.addEventListener('premium_toggle', onPremium);
@@ -428,7 +446,7 @@ export class AppSidebarLeft extends SidebarSlider {
       this.initSearch().open();
     });
 
-    this.buttonsContainer.parentElement.prepend(this.searchTriggerWhenCollapsed);
+    this.buttonsContainer.parentElement!.prepend(this.searchTriggerWhenCollapsed);
 
     createRoot(() => {
       const [hasFoldersSidebar] = useHasFoldersSidebar();
@@ -462,7 +480,7 @@ export class AppSidebarLeft extends SidebarSlider {
     });
 
     const sidebarOverlay = document.querySelector('.sidebar-left-overlay');
-    sidebarOverlay.addEventListener('click', () => {
+    sidebarOverlay?.addEventListener('click', () => {
       void this.closeTabsBefore(noop);
     });
 
@@ -520,9 +538,12 @@ export class AppSidebarLeft extends SidebarSlider {
   }
 
   public onCollapsedChange(canShowCtrlFTip = false) {
-    this.chatListContainer.parentElement.classList.toggle('fade', this.isCollapsed());
-    this.chatListContainer.parentElement.classList.toggle('zoom-fade', !this.isCollapsed());
-    appDialogsManager.xd.toggleAvatarUnreadBadges(this.isCollapsed(), undefined);
+    const parent = this.chatListContainer.parentElement;
+    if(parent) {
+      parent.classList.toggle('fade', this.isCollapsed());
+      parent.classList.toggle('zoom-fade', !this.isCollapsed());
+    }
+    appDialogsManager.xd.toggleAvatarUnreadBadges(this.isCollapsed(), 0);
     appDialogsManager.onChatListNarrowChange();
 
     const [hasFoldersSidebar] = useHasFoldersSidebar();
@@ -626,7 +647,7 @@ export class AppSidebarLeft extends SidebarSlider {
         );
       });
       if(!appDialogsManager.forumTab)
-        appDialogsManager.xd?.toggleAvatarUnreadBadges(false, undefined);
+        appDialogsManager.xd?.toggleAvatarUnreadBadges(false, 0);
     } else {
       this.sidebarEl.classList.add(
         'force-fixed',
@@ -642,7 +663,7 @@ export class AppSidebarLeft extends SidebarSlider {
           'force-chatlist-thin'
         );
 
-        appDialogsManager.xd.toggleAvatarUnreadBadges(true, undefined);
+        appDialogsManager.xd.toggleAvatarUnreadBadges(true, 0);
 
         return pause(200).then(() => {
           this.isAnimatingCollapse = false;
@@ -653,7 +674,7 @@ export class AppSidebarLeft extends SidebarSlider {
 
   public showCtrlFTip() {
     const DATE_KEY = 'ctrlf-toast-to-show-again';
-    const showAgain = parseInt(localStorage.getItem(DATE_KEY));
+    const showAgain = parseInt(localStorage.getItem(DATE_KEY) || '');
     const now = tsNow(true);
 
     if(showAgain && now < showAgain) return;
@@ -849,8 +870,8 @@ export class AppSidebarLeft extends SidebarSlider {
             return '' + user;
           }
 
-          let name = user.first_name;
-          if(user.last_name) name += ' ' + user.last_name;
+          let name = user.first_name || '';
+          if(user.last_name) name += (name ? ' ' : '') + user.last_name;
 
           name = limitSymbols(name, 15, 18);
           return wrapEmojiText(name);
@@ -921,13 +942,13 @@ export class AppSidebarLeft extends SidebarSlider {
         filteredButtons.splice(0, filteredButtons.length, ...buttons);
       },
       onOpen: () => {
-        moreSubmenu.onOpen();
-        newSubmenu.onOpen();
+        moreSubmenu.onOpen?.();
+        newSubmenu.onOpen?.();
         btnArchive.element?.append(this.archivedCount);
       },
       onClose: () => {
-        moreSubmenu.onClose();
-        newSubmenu.onClose();
+        moreSubmenu.onClose?.();
+        newSubmenu.onClose?.();
       },
       noIcon: true
     });
@@ -942,12 +963,12 @@ export class AppSidebarLeft extends SidebarSlider {
   ) {
     const toggleTheme = () => {
       const item = btns[0].element;
-      const icon = item.querySelector('.tgico');
-      const rect = icon.getBoundingClientRect();
-      themeController.switchTheme(undefined, {
+      const icon = item?.querySelector('.tgico');
+      const rect = (icon || item)?.getBoundingClientRect();
+      themeController.switchTheme(undefined, rect ? {
         x: rect.left + rect.width / 2,
         y: rect.top + rect.height / 2
-      });
+      } : undefined);
     };
 
     const darkModeText = document.createElement('span');
@@ -1067,7 +1088,7 @@ export class AppSidebarLeft extends SidebarSlider {
       animationsText.replaceChildren(i18n(animationsToggleTexts[level]));
     }
 
-    const filtered = await filterAsync(btns, verifyMenuItem);
+    const filtered = (await filterAsync(btns, verifyMenuItem)).filter((btn): btn is ButtonMenuItemOptionsVerifiable => !!btn);
     const menu = await ButtonMenu({
       buttons: filtered
     });
@@ -1076,7 +1097,7 @@ export class AppSidebarLeft extends SidebarSlider {
     menu.classList.add('sidebar-tools-submenu');
 
     const darkModeBtn = btns[0].element;
-    darkModeBtn.addEventListener(CLICK_EVENT_NAME, (e) => {
+    darkModeBtn?.addEventListener(CLICK_EVENT_NAME, (e) => {
       e.stopPropagation();
       toggleTheme();
       pause(20).then(() => contextMenuController.close());
@@ -1084,7 +1105,7 @@ export class AppSidebarLeft extends SidebarSlider {
 
     updateAnimationsToggleButton();
 
-    if(!middleware()) return;
+    if(!middleware()) throw makeError('MIDDLEWARE');
 
     return menu;
   }
@@ -1182,7 +1203,7 @@ export class AppSidebarLeft extends SidebarSlider {
     const focusListener = new ListenerSetter();
     const actionListener = new ListenerSetter();
     const open = () => {
-      this.disarmSearchOpening();
+      this.disarmSearchOpening?.();
       this.initSearch();
     };
 
@@ -1248,7 +1269,8 @@ export class AppSidebarLeft extends SidebarSlider {
         type: 'contacts',
         className: 'search-group-recent',
         onFound: (element) => {
-          this.managers.appUsersManager.pushRecentSearch(element.dataset.peerId.toPeerId());
+          const peerId = element.dataset.peerId;
+          if(peerId) this.managers.appUsersManager.pushRecentSearch(peerId.toPeerId());
           close();
         },
         middleware
@@ -1330,8 +1352,8 @@ export class AppSidebarLeft extends SidebarSlider {
       this.searchGroups.messages.list,
       this.searchGroups.people.list,
       this.searchGroups.recent.list,
-      searchSuper.mediaTabs.find((tab) => tab.type === 'channels').contentTab
-    ].map((list) => new DialogsContextMenu(this.managers, {
+      searchSuper.mediaTabs.find((tab) => tab.type === 'channels')?.contentTab
+    ].filter((list): list is HTMLElement => !!list).map((list) => new DialogsContextMenu(this.managers, {
       useDialogFolder: true,
       recentSearch: list === this.searchGroups.recent.list
     }).attach(list));
@@ -1362,14 +1384,14 @@ export class AppSidebarLeft extends SidebarSlider {
         peerId: ''.toPeerId(),
         folderId: 0
       });
-      searchSuper.selectTab(0);
+      searchSuper.selectTab?.(0);
     };
 
     resetSearch();
 
     const pickedElements: HTMLElement[] = [];
     let selectedPeerId: PeerId = ''.toPeerId();
-    let selectedCommunityId: ChatId;
+    let selectedCommunityId: ChatId | undefined;
     let selectedMinDate = 0;
     let selectedMaxDate = 0;
     let selectedArchive = false;
@@ -1380,7 +1402,7 @@ export class AppSidebarLeft extends SidebarSlider {
         const title = element.querySelector('.selector-user-title');
         if(title) title.id ||= createUniqueId();
         return title?.id;
-      }).filter(Boolean);
+      }).filter((id): id is string => !!id);
       const describedBy = (input.getAttribute('aria-describedby') || '')
       .split(/\s+/)
       .filter((id) => id && !describingIds.includes(id))
@@ -1445,6 +1467,10 @@ export class AppSidebarLeft extends SidebarSlider {
 
       target.classList.remove('selector-user-primary');
       const key = target.dataset.key;
+      if(!key) {
+        return;
+      }
+
       if(key.indexOf('date_') === 0) {
         const [_, minDate, maxDate] = key.split('_');
         selectedMinDate = +minDate;
@@ -1455,19 +1481,19 @@ export class AppSidebarLeft extends SidebarSlider {
       }
 
       pickEntity(target);
-      this.inputSearch.onChange(this.inputSearch.value = '');
+      this.inputSearch.onChange?.(this.inputSearch.value = '');
       updatePicked();
     });
 
-    searchSuper.nav.parentElement.append(helper);
+    searchSuper.nav.parentElement?.append(helper);
 
     const getCommunityByPeerId = (peerId: PeerId) => {
       const chat = peerId.isAnyChat() ? apiManagerProxy.getChat(peerId.toChatId()) : undefined;
-      return isCommunity(chat) ? chat : undefined;
+      return chat && isCommunity(chat) ? chat : undefined;
     };
     const renderEntity = (key: PeerId | string, title?: string | HTMLElement) => {
       const peerId = key.isPeerId() ? key.toPeerId() : undefined;
-      const community = peerId && getCommunityByPeerId(peerId);
+      const community = peerId ? getCommunityByPeerId(peerId) : undefined;
       const isArchive = key === ARCHIVE_SEARCH_KEY;
       const rendered = AppSelectPeers.renderEntity({
         key,
@@ -1477,7 +1503,7 @@ export class AppSidebarLeft extends SidebarSlider {
         fallbackIcon: 'calendarfilter',
         primary: true
       });
-      if(community) {
+      if(community && peerId) {
         void rendered.avatar.render({
           peerId,
           peer: community as any
@@ -1491,7 +1517,7 @@ export class AppSidebarLeft extends SidebarSlider {
 
     const unselectEntity = (target: HTMLElement) => {
       const key = target.dataset.key;
-      if(key.indexOf('date_') === 0) {
+      if(key?.indexOf('date_') === 0) {
         selectedMinDate = selectedMaxDate = 0;
       } else if(key === ARCHIVE_SEARCH_KEY) {
         selectedArchive = false;
@@ -1501,14 +1527,14 @@ export class AppSidebarLeft extends SidebarSlider {
       }
 
       const hadFocus = target.contains(document.activeElement);
-      target.middlewareHelper.destroy();
+      target.middlewareHelper?.destroy();
       target.remove();
       indexOfAndSplice(pickedElements, target);
       if(hadFocus) this.inputSearch.input.focus({preventScroll: true});
 
       setTimeout(() => {
         updatePicked();
-        this.inputSearch.onChange(this.inputSearch.value);
+        this.inputSearch.onChange?.(this.inputSearch.value);
       }, 0);
     };
 
@@ -1520,12 +1546,34 @@ export class AppSidebarLeft extends SidebarSlider {
       setHelperChips([]);
     };
 
-    let finishHelperSwap: () => void;
+    let finishHelperSwap: (() => void) | undefined;
+    const scrollNavToActive = () => {
+      const container = searchSuper.nav.parentElement!;
+      const maxScroll = Math.max(0, searchSuper.nav.scrollWidth - container.clientWidth);
+      if(!maxScroll) {
+        container.scrollLeft = 0;
+        return;
+      }
+      const active = searchSuper.nav.querySelector<HTMLElement>('.active');
+      if(!active) return;
+      fastSmoothScroll({
+        container,
+        element: active,
+        position: 'center',
+        forceDirection: FocusDirection.Static,
+        axis: 'x'
+      });
+      // * while a wider .search-helper fades out, container.scrollWidth exceeds nav's; clamp to nav so onLeft() does not jump
+      if(Math.abs(container.scrollLeft) > maxScroll) {
+        container.scrollLeft = Math.sign(container.scrollLeft) * maxScroll;
+      }
+    };
+
     const onHelperLength = (hide = !helper.firstElementChild) => {
       finishHelperSwap?.();
       const [shown, hidden] = hide ? [searchSuper.nav, helper] : [helper, searchSuper.nav];
       const leaving = hidden.classList.contains('hide') ? undefined : hidden;
-      shown.classList.remove('hide');
+      const wasHidden = shown.classList.contains('hide');
       const onLeft = () => {
         hidden.classList.add('hide');
         if(hidden === helper) {
@@ -1533,13 +1581,32 @@ export class AppSidebarLeft extends SidebarSlider {
         }
       };
 
+      const syncScroll = () => {
+        if(!hide) {
+          searchSuper.nav.parentElement!.scrollLeft = 0;
+        } else if(wasHidden) {
+          scrollNavToActive();
+        }
+      };
+
       if(!leaving || !liteMode.isAvailable('animations') || !helper.isConnected || document.hidden) {
+        shown.classList.remove('hide');
         onLeft();
+        syncScroll();
         return;
       }
 
+      // * syncScroll moves container.scrollLeft under the still-opaque leaving strip; pin it visually for the fade
+      const edge = I18n.getIsRTL() ? 'right' : 'left';
+      const prevEdge = leaving.getBoundingClientRect()[edge];
+      shown.classList.remove('hide');
       leaving.classList.add('search-helper-leaving');
       leaving.inert = true;
+      syncScroll();
+      const dx = prevEdge - leaving.getBoundingClientRect()[edge];
+      if(Math.abs(dx) >= .5) {
+        leaving.style.transform = `translateX(${dx}px)`;
+      }
       const options = getAnimatedOptions(getSearchTransitionDuration());
       const animations = [
         shown.animate(CROSS_FADE_KEYFRAMES, options),
@@ -1548,6 +1615,7 @@ export class AppSidebarLeft extends SidebarSlider {
       const finish = finishHelperSwap = () => {
         finishHelperSwap = undefined;
         animations.forEach((animation) => animation.cancel());
+        leaving.style.transform = '';
         leaving.classList.remove('search-helper-leaving');
         leaving.inert = false;
         onLeft();
@@ -1563,6 +1631,7 @@ export class AppSidebarLeft extends SidebarSlider {
       }
 
       if(!helper.classList.contains('hide') && !helper.classList.contains('search-helper-leaving')) {
+        searchSuper.nav.parentElement!.scrollLeft = 0;
         crossfadeContent(helper, elements);
         return;
       }
@@ -1595,7 +1664,7 @@ export class AppSidebarLeft extends SidebarSlider {
       chatType?: RequestHistoryOptions['chatType'];
     };
 
-    const updateSearchQuery = ({search: value, chatType}: UpdateSearchQueryArgs) => {
+    const updateSearchQuery = ({search: value = '', chatType}: UpdateSearchQueryArgs) => {
       const globalOnlyTabs: SearchSuperMediaType[] = [
         'channels',
         'apps',
@@ -1605,16 +1674,19 @@ export class AppSidebarLeft extends SidebarSlider {
       for(const type of globalOnlyTabs) {
         searchSuper.mediaTabsMap
         .get(type)
-        ?.menuTab.classList.toggle('hide', hideGlobalOnlyTabs);
+        ?.menuTab?.classList.toggle('hide', hideGlobalOnlyTabs);
       }
       if(
         hideGlobalOnlyTabs &&
         globalOnlyTabs.includes(searchSuper.mediaTab.type)
       ) {
-        searchSuper.selectTab(
-          searchSuper.mediaTabs.indexOf(searchSuper.mediaTabsMap.get('chats')),
-          false
-        );
+        const chatsTab = searchSuper.mediaTabsMap.get('chats');
+        if(chatsTab) {
+          searchSuper.selectTab?.(
+            searchSuper.mediaTabs.indexOf(chatsTab),
+            false
+          );
+        }
       }
 
       if(searchSuper.mediaTab.type === 'posts') {
@@ -1653,10 +1725,10 @@ export class AppSidebarLeft extends SidebarSlider {
           this.managers.dialogsStorage.getDialogs({query: value}).then(({dialogs}) => dialogs.map((d) => d.peerId)),
           this.managers.appUsersManager.getContactsPeerIds(value, true)
         ]).then((results) => {
-          if(!middleware()) return;
+          if(!middleware()) return [];
           const peerIds = new Set(results[0].concat(results[1]).slice(0, 20));
 
-          return [...peerIds].map((peerId) => renderEntity(peerId));
+          return [...peerIds].filter((peerId): peerId is PeerId => peerId !== undefined).map((peerId) => renderEntity(peerId));
         });
 
         promises.push(promise);
@@ -1684,7 +1756,12 @@ export class AppSidebarLeft extends SidebarSlider {
         return;
       }
 
-      const peerId = target.getAttribute('data-peer-id').toPeerId();
+      const peerIdAttr = target.getAttribute('data-peer-id');
+      if(!peerIdAttr) {
+        return;
+      }
+
+      const peerId = peerIdAttr.toPeerId();
       this.managers.appUsersManager.pushRecentSearch(peerId);
     }, {capture: true});
 
@@ -1692,7 +1769,7 @@ export class AppSidebarLeft extends SidebarSlider {
     let hideNewBtnMenuTimeout: number;
     const cleanup = () => {
       pickedElements.forEach((el) => {
-        el.middlewareHelper.destroy();
+        el.middlewareHelper?.destroy();
         el.remove();
       });
       pickedElements.length = 0;
@@ -1718,13 +1795,14 @@ export class AppSidebarLeft extends SidebarSlider {
       this.armSearchOpening();
     };
 
+    const searchContainerParent = searchContainer.parentElement!;
     const transition = TransitionSlider({
-      content: searchContainer.parentElement,
+      content: searchContainerParent,
       type: 'zoom-fade',
       transitionTime: 150,
       listenerSetter: searchListenerSetter,
       onTransitionStart: (id) => {
-        searchContainer.parentElement.parentElement.classList.toggle('is-search-active', id === 1);
+        searchContainerParent.parentElement?.classList.toggle('is-search-active', id === 1);
       },
       onTransitionEnd: (id) => {
         if(hideNewBtnMenuTimeout) clearTimeout(hideNewBtnMenuTimeout);
@@ -1745,6 +1823,18 @@ export class AppSidebarLeft extends SidebarSlider {
     transition(0);
 
     const onFocus = () => {
+      // * the selection is of the list the results take the place of, and its header would stand over the search's
+      if(appDialogsManager.selection.isSelecting) {
+        const focused = document.activeElement === this.inputSearch.input;
+        // * blurs what holds the focus
+        appDialogsManager.selection.cancelSelection();
+        if(focused) {
+          // * the focus comes back here, and the search opens then
+          this.inputSearch.input.focus({preventScroll: true});
+          return;
+        }
+      }
+
       this.newBtnMenu.classList.add('is-hidden');
       this.updateBtn.classList.add('is-hidden');
 
@@ -1863,7 +1953,7 @@ export class AppSidebarLeft extends SidebarSlider {
       onFocus();
       focusInput();
 
-      this.inputSearch.onChange(this.inputSearch.value = '');
+      this.inputSearch.onChange?.(this.inputSearch.value = '');
       pickEntity(renderEntity(key));
       // * the chip is measured a frame later, but must not be painted over the placeholder before that
       this.inputSearch.container.classList.add('is-picked');
@@ -1906,6 +1996,7 @@ export class AppSidebarLeft extends SidebarSlider {
       if(!this.searchSuper) return;
       let hasChannels = false;
       for(const dialog of dialogs) {
+        if(dialog.peerId === undefined) continue;
         hasChannels = await managers.appPeersManager.isBroadcast(dialog.peerId);
         if(hasChannels) break;
       }
@@ -1913,7 +2004,7 @@ export class AppSidebarLeft extends SidebarSlider {
       if(!this.searchSuper) return;
       const channelsTab = this.searchSuper.mediaTabs.find((tab) => tab.type === 'channels');
       const {communityId, folderId} = this.searchSuper.searchContext;
-      channelsTab.menuTab?.classList.toggle(
+      channelsTab?.menuTab?.classList.toggle(
         'hide',
         !hasChannels || !!communityId || folderId === FOLDER_ID_ARCHIVE
       );

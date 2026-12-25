@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {expect, it, vi} from 'vitest';
 import {Portal, render} from 'solid-js/web';
 
@@ -25,7 +26,7 @@ it('recognizes and renders into a head from another realm', () => {
   const iframe = document.createElement('iframe');
   document.body.append(host);
   document.body.append(iframe);
-  const targetHead = iframe.contentDocument.head as unknown as HTMLHeadElement;
+  const targetHead = iframe.contentDocument!.head as unknown as HTMLHeadElement;
 
   expect(targetHead instanceof HTMLHeadElement).toBe(false);
 
@@ -49,8 +50,8 @@ it('disposes an adopted portal from its current parent', () => {
   const iframe = document.createElement('iframe');
   document.body.append(host, mount, iframe);
   const dispose = render(() => <Portal mount={mount}><button>Confirm</button></Portal>, host);
-  const container = mount.firstElementChild;
-  iframe.contentDocument.body.append(container);
+  const container = mount.firstElementChild!;
+  iframe.contentDocument!.body.append(container);
   expect(() => dispose()).not.toThrow();
   expect(container.isConnected).toBe(false);
   host.remove();

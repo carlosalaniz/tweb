@@ -42,7 +42,7 @@ function managers(chat: Chat.channel, chatFull?: Partial<ChatFull.channelFull>, 
   const appProfileManager = {
     getChatFull: vi.fn().mockReturnValue(fullChat),
     getCachedFullChat: () => fullChat,
-    modifyCachedFullChat: (_id: ChatId, modify: (chatFull: ChatFull.channelFull) => any) => modify(fullChat)
+    modifyCachedFullChat: (_id: ChatId, modify: (chatFull: ChatFull.channelFull) => any) => fullChat && modify(fullChat)
   };
   const appChatsManager = Object.assign(Object.create(AppChatsManager.prototype), {
     getChat: () => chat,
@@ -189,10 +189,10 @@ describe('restrictions lifted by boosts', () => {
     const sent = {peerId: group, pFlags: {out: true}, date: 100} as any;
     const booster = managers(groupChat(), {slowmode_seconds: 30, boosts_unrestrict: 2, boosts_applied: 2});
     (booster.appMessagesManager as any).updateSlowModeOnNewMessage(sent);
-    expect(booster.fullChat.slowmode_next_send_date).toBeUndefined();
+    expect(booster.fullChat!.slowmode_next_send_date).toBeUndefined();
 
     const short = managers(groupChat(), {slowmode_seconds: 30, boosts_unrestrict: 2, boosts_applied: 1});
     (short.appMessagesManager as any).updateSlowModeOnNewMessage(sent);
-    expect(short.fullChat.slowmode_next_send_date).toBe(130);
+    expect(short.fullChat!.slowmode_next_send_date).toBe(130);
   });
 });

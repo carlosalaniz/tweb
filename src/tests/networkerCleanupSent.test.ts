@@ -35,7 +35,7 @@ function answer(networker: MTPNetworker, msgId: string) {
   networker.processMessage(
     {_: 'rpc_result', req_msg_id: msgId, result: {_: 'boolTrue'}},
     '7000000000000' + String(++serverMessages * 4 + 1).padStart(6, '0'),
-    undefined
+    []
   );
 }
 

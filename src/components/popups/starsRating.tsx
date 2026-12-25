@@ -41,11 +41,15 @@ export default function showStarsRatingPopup(props: {
     stars_my_pending_rating_date: futureRatingDate
   } = props.userFull;
 
+  if(!currentRating) {
+    return;
+  }
+
   const isPersonal = props.user.id === rootScope.myId;
   const pendingStars = Number(futureRating?.stars ?? 0) - Number(currentRating.stars);
 
   const [isFuture, setIsFuture] = createSignal(false);
-  const rating = () => isFuture() ? futureRating : currentRating;
+  const rating = () => (isFuture() && futureRating) || currentRating;
   const isNegativeLevel = () => rating().level < 0;
 
   createPopup(() => {
@@ -96,7 +100,7 @@ export default function showStarsRatingPopup(props: {
                 key={isPersonal ? 'StarsRating.NegativeDescriptionMy' : 'StarsRating.NegativeDescription'}
                 args={isPersonal ?
                   [Math.abs(Number(rating().stars)).toString()] :
-                  [wrapEmojiText(props.user.first_name)]
+                  [wrapEmojiText(props.user.first_name || '')]
                 }
               />
             </MediaHeader.Subtitle>
@@ -108,10 +112,10 @@ export default function showStarsRatingPopup(props: {
                 <Show when={!isFuture()}>
                   <div>
                     <I18nTsx
-                      key="StarsRating.PendingDescription"
+                      key="StarsRating.PendingPointsDescription"
                       args={[
-                        wrapFormattedDuration(formatDuration(futureRatingDate - getServerTime(), 1)),
-                        pendingStars.toString()
+                        pendingStars.toString(),
+                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1))
                       ]}
                     />
                     <A11yButton as="a" class={styles.previewButton} onClick={() => setIsFuture(true)}>
@@ -123,10 +127,10 @@ export default function showStarsRatingPopup(props: {
                 <Show when={isFuture()}>
                   <div>
                     <I18nTsx
-                      key="StarsRating.FutureDescription"
+                      key="StarsRating.FuturePointsDescription"
                       args={[
-                        wrapFormattedDuration(formatDuration(futureRatingDate - getServerTime(), 1)),
-                        pendingStars.toString()
+                        pendingStars.toString(),
+                        wrapFormattedDuration(formatDuration(futureRatingDate ? futureRatingDate - getServerTime() : 0, 1))
                       ]}
                     />
                     <A11yButton as="a" class={styles.previewButton} onClick={() => setIsFuture(false)}>
@@ -146,7 +150,7 @@ export default function showStarsRatingPopup(props: {
             <MediaHeader.Subtitle>
               <I18nTsx
                 key={isPersonal ? 'StarsRating.SubtitleMy' : 'StarsRating.Subtitle'}
-                args={[wrapEmojiText(props.user.first_name)]}
+                args={[wrapEmojiText(props.user.first_name || '')]}
               />
             </MediaHeader.Subtitle>
           </MediaHeader>

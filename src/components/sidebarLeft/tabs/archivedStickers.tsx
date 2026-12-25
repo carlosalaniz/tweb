@@ -66,7 +66,10 @@ const ArchivedStickers: Component = () => {
   };
 
   tab.scrollable.onScrolledBottom = load;
-  promiseCollector.collect(load());
+  const initialLoad = load();
+  if(initialLoad) {
+    promiseCollector.collect(initialLoad);
+  }
 
   const renderAction = (set: StickerSet.stickerSet) => {
     const isAdded = () => added().has(set.id);

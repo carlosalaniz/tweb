@@ -19,6 +19,7 @@ import {reachesRichQuote} from '@lib/richQuote';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import type Chat from '@components/chat/chat';
 import changeBubble from '@components/chat/changeBubble';
+import {restartReveal} from '@components/messageSpoilerOverlay/reveal';
 import Modes from '@config/modes';
 import {isFocusWithinOrLost, refocusIfLost} from '@helpers/dom/focusTrap';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -61,7 +62,7 @@ export function RichMessageBubble(props: {
   const [canEditChecklists, setCanEditChecklists] = createSignal(false);
   let editabilityToken = 0;
   const [fullPage, setFullPage] = createSignal<{key: string, page: Page.page}>();
-  let fullPageRequest: {key: string, promise: Promise<Page.page | undefined>};
+  let fullPageRequest: {key: string, promise: Promise<Page.page | undefined>} | undefined;
   let requestGeneration = 0;
   let layoutGeneration = 0;
   let disposed = false;
@@ -106,13 +107,13 @@ export function RichMessageBubble(props: {
     fullPageRequest = undefined;
   });
 
-  let pendingAnchorJump: () => void;
+  let pendingAnchorJump: (() => void) | undefined;
 
   const focusOpened = (from: number) => {
     const doc = element.ownerDocument;
     if(!element.isConnected || (doc.activeElement && doc.activeElement !== doc.body)) return;
     const blocks = element.querySelector(`.${styles.InstantViewContent}`);
-    let block = from !== -1 ? blocks?.children[from] : undefined;
+    let block: Element | null | undefined = from !== -1 ? blocks?.children[from] : undefined;
     while(block?.classList.contains(styles.Anchor)) block = block.nextElementSibling;
     const target = (block as HTMLElement) || element;
     if(target.tabIndex < 0 && !target.hasAttribute('tabindex')) {
@@ -127,7 +128,8 @@ export function RichMessageBubble(props: {
     const canShow = () => !streaming() && !navigationDisabled();
     if(!canShow()) return false;
 
-    const mid = message().mid;
+    const {peerId, mid} = message();
+    if(peerId === undefined || mid === undefined) return false;
     const key = fullPageKey();
     const generation = requestGeneration;
     const isShown = () => fullPage()?.key === key;
@@ -137,25 +139,25 @@ export function RichMessageBubble(props: {
 
     if(after) pendingAnchorJump = undefined;
     setLoading(true);
-    let request = fullPageRequest, swapping = false, shown: Promise<boolean>;
+    let request = fullPageRequest, swapping = false, shown: Promise<boolean> | undefined;
     try {
       if(request?.key !== key) {
         request = fullPageRequest = {
           key,
-          promise: rootScope.managers.appMessagesManager.getRichMessage(message().peerId, mid)
+          promise: rootScope.managers.appMessagesManager.getRichMessage(peerId, mid)
           .then((richMessage) => richMessage && richMessageToPage(richMessage))
         };
       }
       const [loadedPage] = await Promise.all([request.promise, after]);
       if(loadedPage && isSameRequest() && canShow()) {
-        let opened: () => void;
+        let opened: (() => void) | undefined;
         shown = changeBubble(element, () => {
           if(!isSameRequest()) return;
           if(canShow() && !isShown()) {
             const keepFocus = Modes.a11y && (after ? element.contains(element.ownerDocument.activeElement) : isFocusWithinOrLost(element));
             // Count rendered elements to find the focus boundary because one block can render several elements, such as media and its caption.
             const line = moreTimeSlot()?.parentElement;
-            const from = line ? Array.prototype.indexOf.call(line.parentElement.children, line) : -1;
+            const from = line?.parentElement ? Array.prototype.indexOf.call(line.parentElement.children, line) : -1;
             setFullPage({key, page: loadedPage});
             opened = () => {
               const jump = pendingAnchorJump;
@@ -187,8 +189,12 @@ export function RichMessageBubble(props: {
     return shown ?? false;
   };
 
-  const displayedPage = () => fullPage()?.page || (optimisticRichMessage() ?
-    richMessageToPage(optimisticRichMessage()) : page());
+  const displayedPage = () => {
+    const loaded = fullPage()?.page;
+    if(loaded) return loaded;
+    const optimistic = optimisticRichMessage();
+    return optimistic ? richMessageToPage(optimistic) : page();
+  };
   const moreShown = () => !streaming() && isRichMessagePart(richMessage()) && !fullPage();
   const moreKey = (): LangPackKey => loading() ? 'Loading' : 'Chat.Message.Ad.ReadMore';
   const [moreTimeSlot, setMoreTimeSlot] = createSignal<HTMLElement>();
@@ -217,16 +223,17 @@ export function RichMessageBubble(props: {
   };
 
   if(props.onBubbleLayout) {
-    let reported: RichMessageBubbleLayout;
+    let reported: RichMessageBubbleLayout | undefined;
     const report = (layout: RichMessageBubbleLayout) => {
       if(
-        reported?.mediaFirst === layout.mediaFirst &&
+        reported &&
+        reported.mediaFirst === layout.mediaFirst &&
         reported.fullWidth === layout.fullWidth &&
         reported.timeSlot === layout.timeSlot &&
         reported.timeText === layout.timeText &&
         reported.timeOverMedia === layout.timeOverMedia
       ) return;
-      props.onBubbleLayout(reported = layout);
+      props.onBubbleLayout?.(reported = layout);
     };
     createEffect(() => {
       const {firstMedia, lastMedia, lastParagraph, lastParagraphText} = edges();
@@ -263,6 +270,8 @@ export function RichMessageBubble(props: {
 
   const onChecklistToggle = (path: number[], checked: boolean) => {
     if(!checklistsInteractive()) return;
+    const {peerId, mid, pFlags} = message();
+    if(peerId === undefined || mid === undefined) return;
     const source = richMessage();
     const previous = optimisticRichMessage() || source;
     const updated = applyRichMessageChecklist(previous, path, checked);
@@ -275,11 +284,11 @@ export function RichMessageBubble(props: {
       }
     };
     void rootScope.managers.appMessagesManager.toggleRichMessageChecklist({
-      peerId: message().peerId,
-      mid: message().mid,
+      peerId,
+      mid,
       path,
       checked,
-      scheduled: !!message().pFlags?.is_scheduled
+      scheduled: !!pFlags?.is_scheduled
     }).then((accepted) => {
       if(!accepted) rollback();
     }, rollback);
@@ -298,7 +307,9 @@ export function RichMessageBubble(props: {
 
   const openFull = (e: MouseEvent) => {
     cancelEvent(e);
-    if(!loading()) void loadFullPage();
+    if(loading()) return;
+    restartReveal(element.closest<HTMLElement>('.spoilers-container'));
+    void loadFullPage();
   };
 
   return (
@@ -324,7 +335,7 @@ export function RichMessageBubble(props: {
       }}
     >
       <InstantViewBlocks
-        webPageId={() => message().mid}
+        webPageId={() => message().mid ?? message().id}
         page={displayedPage}
         chat={props.chat}
         message={message}

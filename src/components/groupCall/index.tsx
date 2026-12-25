@@ -138,7 +138,12 @@ export default function showGroupCallPopup() {
     return;
   }
 
-  const instance = groupCallsController.groupCall;
+  const _instance = groupCallsController.groupCall;
+  if(!_instance) {
+    return;
+  }
+
+  const instance: GroupCallInstance = _instance;
 
   const [show, setShow] = createSignal(true);
   const [isFull, setIsFull] = createSignal(false);
@@ -200,7 +205,7 @@ export default function showGroupCallPopup() {
       )));
     }
 
-    let buttons: HTMLElement[];
+    let buttons: HTMLElement[] | undefined;
     if(isBig && !wasBig) {
       buttons = Array.from(buttonsContainer.querySelectorAll<HTMLElement>('.' + className + '-button'));
       buttons.forEach((element) => {
@@ -244,6 +249,9 @@ export default function showGroupCallPopup() {
 
   function Inner() {
     const context = useContext(PopupContext);
+    if(!context) {
+      throw new Error('PopupContext is not available');
+    }
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
     const listenerSetter = new ListenerSetter();
@@ -312,7 +320,7 @@ export default function showGroupCallPopup() {
     groupCallDescription = new GroupCallDescriptionElement(subtitle);
     groupCallBodyHeaderDescription = new GroupCallDescriptionElement(newHeaderTitle);
 
-    if(instance?.e2e) {
+    if(instance.e2e) {
       const [hash, setHash] = createSignal<Uint8Array | undefined>(
         instance.e2eStatus?.verification?.emojiHash
       );
@@ -379,7 +387,7 @@ export default function showGroupCallPopup() {
     };
 
     // a press before the server lists us is carried out once we are listed (shouldCarryOutMicrophonePress)
-    let pressBeforeListed: MicrophonePressBeforeListed;
+    let pressBeforeListed: MicrophonePressBeforeListed | undefined;
 
     // fire-and-forget: the icon follows the instance's own state events, so waiting out a round trip only made muting sluggish
     const onMuteClick = (announced = false) => {
@@ -430,7 +438,7 @@ export default function showGroupCallPopup() {
       // fetched with the participants, not on click: the clipboard only accepts a write in the same tick as the user gesture
       const [participants, link] = await Promise.all([
         prepareInvitePicker(),
-        managers.appGroupCallsManager.exportGroupCallInvite(instance.id).catch((err): string => {
+        managers.appGroupCallsManager.exportGroupCallInvite(instance.id).catch((err): string | undefined => {
           console.error('export group call invite failed', err);
           return undefined;
         })
@@ -509,7 +517,7 @@ export default function showGroupCallPopup() {
       });
     }
 
-    const participantsActions = (): GroupCallParticipantsActions => {
+    const participantsActions = (): GroupCallParticipantsActions | undefined => {
       if(instance.e2e) return {
         addPeople: () => void onInviteClick('conference'),
         addPeopleLabel: 'ConferenceCall.Invite.Title',
@@ -664,7 +672,7 @@ export default function showGroupCallPopup() {
     });
 
     listenerSetter.add(rootScope)('group_call_update', (groupCall) => {
-      if(instance?.id === groupCall.id) {
+      if(instance.id === groupCall.id) {
         updateInstance();
       }
     });
@@ -701,28 +709,31 @@ export default function showGroupCallPopup() {
       });
       btnMute.before(microphoneBlobs.canvas);
 
-      movablePanel = new MovablePanel({
-        listenerSetter,
-        movableOptions: {
-          minWidth: 400,
-          minHeight: 480,
-          element: context.element,
-          verifyTouchTarget: (e) => {
-            const target = e.target;
-            if(findUpClassName(target, 'chatlist') ||
-              findUpClassName(target, 'group-call-button') ||
-              findUpClassName(target, 'btn-icon') ||
-              findUpClassName(target, 'group-call-video-tile') ||
-              isFullScreen()) {
-              return false;
-            }
+      const popupElement = context.element;
+      if(popupElement) {
+        movablePanel = new MovablePanel({
+          listenerSetter,
+          movableOptions: {
+            minWidth: 400,
+            minHeight: 480,
+            element: popupElement,
+            verifyTouchTarget: (e) => {
+              const target = e.target;
+              if(findUpClassName(target, 'chatlist') ||
+                findUpClassName(target, 'group-call-button') ||
+                findUpClassName(target, 'btn-icon') ||
+                findUpClassName(target, 'group-call-video-tile') ||
+                isFullScreen()) {
+                return false;
+              }
 
-            return true;
-          }
-        },
-        onResize: () => toggleBigLayout(),
-        previousState
-      });
+              return true;
+            }
+          },
+          onResize: () => toggleBigLayout(),
+          previousState
+        });
+      }
 
       onFullScreenChange();
 
@@ -785,7 +796,7 @@ export default function showGroupCallPopup() {
         isBigLayout() && 'is-big-layout',
         isRightColumnShown() && 'is-right-column-shown',
         showControls() && 'show-controls',
-        instance?.e2e && 'is-conference'
+        instance.e2e && 'is-conference'
       )}
       containerProps={{ref: (element) => containerEl = element}}
       onClose={onClose}

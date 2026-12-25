@@ -97,7 +97,7 @@ export class DictationSendWave {
   public readonly glyph: HTMLElement;
   private wave: SVGSVGElement;
   private bars: SVGLineElement[];
-  private spinner: HTMLElement;
+  private spinner: HTMLElement | undefined;
   private shown = false;
   private listening = true;
   private disposed = false;
@@ -113,8 +113,8 @@ export class DictationSendWave {
   // * the lines move in frames of the window the app is in (a Document PiP window draws while the tab under it is hidden)
   private frames = createAppWindowFrameScheduler(() => this.tick());
   private running = false;
-  private lastTick: number;
-  private stillFace: 'bars' | 'plane';
+  private lastTick: number | undefined;
+  private stillFace: 'bars' | 'plane' | undefined;
   private reportedOnGlyph = false;
 
   /** a host that has its own glyph under the wave takes the wave's place once it rests on the glyph (and gives it back as the lines return) */
@@ -199,7 +199,7 @@ export class DictationSendWave {
     this.element.classList.toggle(styles.busy, busy);
     if(busy) this.element.append(this.spinner = new SpinnerElement());
     else {
-      this.spinner.remove();
+      this.spinner?.remove();
       this.spinner = undefined;
     }
   }
@@ -346,7 +346,7 @@ export default class LiveTextSend {
   private face: DictationSendWave;
   private shown = false;
   private disposed = false;
-  private hiding: Animation;
+  private hiding: Animation | undefined;
 
   constructor(onSend: () => void) {
     const element = this.element = createDictationButton(styles.send, {ariaLabel: 'Send'});

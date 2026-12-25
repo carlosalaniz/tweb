@@ -11,13 +11,13 @@ import Modes from '@config/modes';
 export default class OverlayClickHandler extends EventListenerBase<{
   toggle: (open: boolean) => void
 }> {
-  protected element: HTMLElement;
+  protected element: HTMLElement | undefined;
   protected overlay: HTMLElement;
   protected listenerOptions: AddEventListenerOptions;
   protected onEscape?: NavigationItem['onEscape'];
   protected realmDocument: Document = document;
   protected realmWindow: Window & typeof globalThis = window;
-  public letThrough: HTMLElement;
+  public letThrough: HTMLElement | undefined;
 
   constructor(
     protected navigationType?: NavigationItem['type'],
@@ -105,7 +105,7 @@ export default class OverlayClickHandler extends EventListenerBase<{
       if(isRoot) {
         this.element.append(this.overlay);
       } else {
-        this.element.parentElement.insertBefore(this.overlay, this.element);
+        this.element.parentElement?.insertBefore(this.overlay, this.element);
       }
     }
 

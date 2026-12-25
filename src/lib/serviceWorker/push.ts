@@ -8,23 +8,23 @@
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {Database} from '@config/databases';
 import {CommonDatabase, getCommonDatabaseState} from '@config/databases/state';
-import {NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
+import {getNotificationTag, getNotificationTagAccount, getPushMessageKey, NOTIFICATION_BADGE_PATH, NOTIFICATION_ICON_PATH} from '@config/notifications';
 import {IS_FIREFOX} from '@environment/userAgent';
 import deepEqual from '@helpers/object/deepEqual';
 import IDBStorage from '@lib/files/idb';
 import {log, serviceMessagePort} from '@lib/serviceWorker/index.service';
 import {ServicePushPingTaskPayload} from '@lib/serviceWorker/serviceMessagePort';
-import {setURLAccount} from '@lib/accounts/constants';
+import {ACCOUNT_NUMBERS, setURLAccount} from '@lib/accounts/constants';
 import getClientAccount from '@lib/serviceWorker/clientAccounts';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
-import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import {getWindowClients} from '@helpers/context';
 import getLoginCodeEntity from '@appManagers/utils/messages/getLoginCodeEntity';
 import encodeSpoiler from '@lib/richTextProcessor/encodeSpoiler';
 
 const ctx = self as any as ServiceWorkerGlobalScope;
-const defaultBaseUrl = location.protocol + '//' + location.hostname + location.pathname.split('/').slice(0, -1).join('/') + '/';
+const defaultBaseUrl = new URL('./', location.href).href;
 let localNotificationsAvailable = true;
 
 export type EncryptedPushNotificationObject = {
@@ -39,6 +39,7 @@ export type PushNotificationObject = {
     chat_id?: string,
     from_id?: string,
     msg_id: string,
+    topic_id?: string | number,
     story_id?: string,
     peerId?: string,
     silent?: string
@@ -50,10 +51,10 @@ export type PushNotificationObject = {
   mute: string,
   title: string,
   message?: string,
-  user_id?: number
+  user_id?: number | string
 } & {
   action?: 'mute1d' | 'push_settings',
-  accountNumber: ActiveAccountNumber,
+  accountNumber?: ActiveAccountNumber,
   p?: string,
   keyIdBase64?: string
 };
@@ -69,38 +70,38 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
     db: T,
     storeName: T['stores'][number]['name'],
     private defaults: {
-      [Property in keyof Storage]: ((value: Storage[Property]) => Storage[Property]) | Storage[Property]
+      [Property in keyof Storage]: (() => Storage[Property]) | Storage[Property]
     }
   ) {
     this.storage = new IDBStorage<T>(db, storeName);
   }
 
-  private getDefault<T extends keyof Storage>(key: T) {
+  private getDefault<K extends keyof Storage>(key: K): Storage[K] {
     const callback = this.defaults[key];
-    return typeof(callback) === 'function' ? callback() : callback;
+    return typeof(callback) === 'function' ? (callback as () => Storage[K])() : callback as Storage[K];
   }
 
-  public get<T extends keyof Storage>(key: T) {
+  public get<K extends keyof Storage>(key: K): MaybePromise<Storage[K]> {
     if(this.cache.hasOwnProperty(key)) {
-      return this.cache[key];
+      return this.cache[key] as Storage[K];
     }
 
-    const promise = this.storage.get(key as string) as Promise<Storage[T]>;
+    const promise = this.storage.get(key as string) as Promise<Storage[K] | undefined>;
     let failed = false;
     return promise.then((value) => value, () => {
       failed = true;
-      return undefined as Storage[T];
+      return undefined;
     }).then((value) => {
       if(this.cache.hasOwnProperty(key)) {
-        return this.cache[key];
+        return this.cache[key] as Storage[K];
       }
 
       // A failed read can leave a default in memory. The next set must persist it even if the cached value matches.
       failed && this.unstored.add(key);
 
-      value ??= this.getDefault(key);
+      const resolved = value ?? this.getDefault(key);
 
-      return this.cache[key] = value;
+      return this.cache[key] = resolved;
     });
   }
 
@@ -155,17 +156,18 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
   log('push', copy);
 
   let fix = false,
-    _lang: PushStorage['push_lang'];
+    _lang: PushStorage['push_lang'] | undefined;
   try {
     if(obj.mute === '1') {
       throw `supress push notification because obj.mute is 1`;
     }
 
-    const [muteUntil, settings, lang, windowClients] = await Promise.all([
+    const [muteUntil, settings, lang, windowClients, accountNumber] = await Promise.all([
       getter.get('push_mute_until'),
       getter.get('push_settings'),
       getter.get('push_lang'),
-      getWindowClients()
+      getWindowClients(),
+      getPushAccount(obj)
     ]);
     _lang = lang;
 
@@ -184,7 +186,7 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
       throw 'supress push notification because some instance is alive';
     }
 
-    const notificationPromise = fireNotification(obj, settings, lang);
+    const notificationPromise = fireNotification(obj, settings, lang, accountNumber);
     await notificationPromise.catch((err) => {
       log.error('push notification error', err, copy);
       throw err;
@@ -198,7 +200,7 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
 
     const tag = 'fix';
     const notificationPromise = ctx.registration.showNotification('Telegram Web', {
-      body: _lang.push_message_error,
+      body: _lang?.push_message_error,
       icon: NOTIFICATION_ICON_PATH,
       tag,
       badge: NOTIFICATION_BADGE_PATH,
@@ -218,6 +220,10 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
 (ctx as any).handlePushNotificationObject = handlePushNotificationObject;
 
 function onPushEvent(event: PushEvent) {
+  if(!event.data) {
+    return;
+  }
+
   const obj: EncryptedPushNotificationObject | PushNotificationObject = event.data.json();
   if(!('p' in obj)) {
     event.waitUntil(handlePushNotificationObject(obj));
@@ -235,7 +241,7 @@ function onPushEvent(event: PushEvent) {
     title: '',
     mute: '0',
     user_id: 0,
-    accountNumber: 1
+    accountNumber: undefined
   };
 
   log('encrypted push', obj);
@@ -269,15 +275,10 @@ function onPushEvent(event: PushEvent) {
 }
 
 async function isPasscodeLocked() {
-  return Promise.race([
-    pause(1000).then(() => undefined as boolean),
-    Promise.all([
-      DeferredIsUsingPasscode.isUsingPasscode(),
-      EncryptionKeyStore.get()
-    ]).then(([isUsingPasscode, encryptionKey]) => {
-      return isUsingPasscode && !encryptionKey;
-    })
-  ]);
+  // The initial handshake sends no key while locked (or without a passcode).
+  // Waiting for a key would time out and lose the click on the lock screen.
+  const enabled = await withTimeout(DeferredIsUsingPasscode.isUsingPasscode(), 1000, true);
+  return enabled && !EncryptionKeyStore.getUndeferred();
 }
 
 function onNotificationClick(event: NotificationEvent) {
@@ -300,50 +301,50 @@ function onNotificationClick(event: NotificationEvent) {
 
   // * clicks can overlap while the tabs' accounts are looked up: the order tells which one is newer
   const clickId = ++lastClickId;
+  pendingNotification = undefined;
 
   const promise = Promise.all([
     getWindowClients(),
     getter.get('push_settings'),
-    getter.get('push_accounts'),
-    isPasscodeLocked()
-  ]).then(async([clientList, settings, accounts, isLocked]) => {
+    getPushAccount(data)
+  ]).then(async([clientList, settings, accountNumber]) => {
     data.action = action;
-    for(const _accountNumber in accounts) {
-      const accountNumber = +_accountNumber as ActiveAccountNumber;
-      if(accounts[accountNumber] === data.user_id) {
-        data.accountNumber = accountNumber;
-        break;
-      }
-    }
+    data.accountNumber = accountNumber;
 
     // all at once: the click stays here meanwhile, as a tab pinging in that time would take it as pending
-    const clientAccounts = await Promise.all(clientList.map((client) => getClientAccount(client)));
+    const [clientAccounts, isLocked] = await Promise.all([
+      Promise.all(clientList.map((client) => getClientAccount(client))),
+      clientList.length && isPasscodeLocked()
+    ]);
+    if(clickId !== lastClickId) return;
     for(let i = 0; i < clientList.length; ++i) {
       const client = clientList[i];
       if(!('focus' in client)) {
         continue;
       }
 
-      if(clientAccounts[i] !== data.accountNumber) {
+      // * a push no key told the account of goes to any tab
+      if(data.accountNumber && clientAccounts[i] !== data.accountNumber) {
         continue;
       }
 
-      client.focus();
+      const focused = Promise.resolve(client.focus()).catch((err) => log.error('Could not focus notification window', err));
       if(isLocked) {
-        setPendingNotification(data, clickId);
-        return;
+        pendingNotification = data;
+        return focused;
       }
 
-      serviceMessagePort.invokeVoid('pushClick', data, client);
-      if(pendingNotificationClickId < clickId) {
-        pendingNotification = undefined;
-      }
-      return;
+      // A loading tab tells its account before it listens for clicks: its first ping takes the click then.
+      // * the timeout: a window that never answers must not hold the event, and the worker with it, to the browser's limit
+      const delivered = serviceMessagePort.invoke('pushClick', data, undefined, client, undefined, 1000).catch((err: ApiError) => {
+        if(err?.type !== 'TIMEOUT' && clickId === lastClickId) pendingNotification = data;
+      });
+      return Promise.all([focused, delivered]);
     }
 
-    setPendingNotification(data, clickId);
+    pendingNotification = data;
     if(ctx.clients.openWindow) {
-      const url = new URL(settings.baseUrl || defaultBaseUrl);
+      const url = new URL(settings.baseUrl || ctx.registration?.scope || defaultBaseUrl);
       // The cached base URL may be from a tab showing another account. Use the notification's account when known.
       if(data.accountNumber) {
         setURLAccount(url, data.accountNumber);
@@ -359,15 +360,8 @@ function onNotificationClick(event: NotificationEvent) {
 }
 
 const notifications: Set<Notification> = new Set();
-let pendingNotification: PushNotificationObject, pendingNotificationClickId = 0, lastClickId = 0;
-function setPendingNotification(data: PushNotificationObject, clickId: number) {
-  if(pendingNotification && pendingNotificationClickId > clickId) {
-    return;
-  }
+let pendingNotification: PushNotificationObject | undefined, lastClickId = 0;
 
-  pendingNotification = data;
-  pendingNotificationClickId = clickId;
-}
 function pushToNotifications(notification: Notification) {
   if(!notifications.has(notification)) {
     notifications.add(notification);
@@ -384,10 +378,16 @@ function removeFromNotifications(notification: Notification) {
   notifications.delete(notification);
 }
 
-export function closeAllNotifications(tag?: string) {
+export function closeAllNotifications(tag?: string, accountNumber?: ActiveAccountNumber) {
+  // * one of no account in particular goes with any account
+  const isOfAnother = (notification: Notification) => {
+    const tagAccountNumber = accountNumber && getNotificationTagAccount(notification.tag);
+    return tagAccountNumber && tagAccountNumber !== accountNumber;
+  };
+
   for(const notification of notifications) {
     try {
-      if(tag && notification.tag !== tag) {
+      if(tag && notification.tag !== tag || isOfAnother(notification)) {
         continue;
       }
 
@@ -401,7 +401,7 @@ export function closeAllNotifications(tag?: string) {
     promise = ctx.registration.getNotifications({tag}).then((notifications) => {
       for(let i = 0, len = notifications.length; i < len; ++i) {
         try {
-          notifications[i].close();
+          isOfAnother(notifications[i]) || notifications[i].close();
         } catch(e) {}
       }
     }).catch((error) => {
@@ -418,8 +418,16 @@ function userInvisibleIsSupported() {
   return IS_FIREFOX;
 }
 
+async function getPushAccount(data: PushNotificationObject) {
+  // The key used to decrypt a push identifies its account even when the list is unavailable.
+  const userId = data.user_id;
+  if(data.accountNumber || !userId) return data.accountNumber;
+  const accounts = await getter.get('push_accounts');
+  return ACCOUNT_NUMBERS.find((number) => accounts[number] === +userId);
+}
+
 export function fillPushObject(obj: PushNotificationObject) {
-  let peerId: string;
+  let peerId = '';
 
   if(obj.custom) {
     if(obj.custom.channel_id) {
@@ -438,10 +446,11 @@ export function fillPushObject(obj: PushNotificationObject) {
 function fireNotification(
   obj: PushNotificationObject,
   settings: PushStorage['push_settings'],
-  lang: PushStorage['push_lang']
+  lang: PushStorage['push_lang'],
+  accountNumber?: ActiveAccountNumber
 ) {
   obj = fillPushObject(obj);
-  const peerId = obj.custom.peerId;
+  const peerId = obj.custom.peerId || '';
   let title = obj.title || 'Telegram';
   let body = obj.description || '';
   let tag = 'peer' + peerId;
@@ -451,8 +460,8 @@ function fireNotification(
     body = encodeSpoiler(body, loginCodeEntity).text;
   }
 
-  const messageKey = peerId + '_' + obj.custom.msg_id;
-  if(ignoreMessages.has(messageKey)) {
+  const messageKey = accountNumber ? getPushMessageKey(accountNumber, peerId, obj.custom.msg_id) : undefined;
+  if(messageKey && ignoreMessages.has(messageKey)) {
     const error = 'ignoring push';
     log.warn(error, obj);
     ignoreMessages.delete(messageKey);
@@ -461,22 +470,24 @@ function fireNotification(
 
   if(settings?.nopreview || !obj.loc_key) {
     title = 'Telegram';
-    body = lang.push_message_nopreview;
+    body = lang.push_message_nopreview || '';
     tag = 'unknown_peer';
   }
 
-  const actions: (Omit<NotificationAction, 'action'> & {action: PushNotificationObject['action']})[] = [
-    userInvisibleIsSupported() && {
+  const actions: (Omit<NotificationAction, 'action'> & {action: NonNullable<PushNotificationObject['action']>})[] = [];
+  if(userInvisibleIsSupported()) {
+    actions.push({
       action: 'mute1d',
-      title: lang.push_action_mute1d
-    }];
+      title: lang.push_action_mute1d || ''
+    });
+  }
 
   const notificationOptions: NotificationOptions = {
     body,
     icon: NOTIFICATION_ICON_PATH,
-    tag,
+    tag: accountNumber ? getNotificationTag(accountNumber, tag) : tag,
     data: obj,
-    actions: actions.filter(Boolean),
+    actions,
     badge: NOTIFICATION_BADGE_PATH,
     silent: obj.custom.silent === '1'
   };
@@ -497,13 +508,19 @@ export async function canSaveAccounts() {
   return !isUsingPasscode;
 }
 
+async function deliverPendingClick(source: MessageEventSource) {
+  const pending = pendingNotification;
+  if(!pending) return;
+  // Another account's tab can ping before the window opened by the click has even loaded.
+  if(pending.accountNumber && await getClientAccount(source as unknown as WindowClient) !== pending.accountNumber) return;
+  if(await isPasscodeLocked() || pending !== pendingNotification) return;
+  pendingNotification = undefined;
+  serviceMessagePort.invokeVoid('pushClick', pending, source);
+}
+
 export async function onPing(payload: ServicePushPingTaskPayload, source?: MessageEventSource) {
   localNotificationsAvailable = payload.localNotifications;
-
-  if(pendingNotification && source) {
-    serviceMessagePort.invokeVoid('pushClick', pendingNotification, source);
-    pendingNotification = undefined;
-  }
+  const delivery = pendingNotification && source && deliverPendingClick(source);
 
   if(payload.lang) {
     getter.set('push_lang', payload.lang);
@@ -516,6 +533,8 @@ export async function onPing(payload: ServicePushPingTaskPayload, source?: Messa
   const canSave = await canSaveAccounts();
   getter.set('push_accounts', (canSave && payload.accounts) || defaults.push_accounts);
   getter.set('push_keys_ids_base64', payload.keysIdsBase64 || defaults.push_keys_ids_base64);
+
+  return delivery;
 }
 
 export function resetPushAccounts() {

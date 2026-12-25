@@ -68,13 +68,13 @@ export type RowTsxController = {
   media: HTMLElement,
   readonly subtitleRow: HTMLElement,
   readonly subtitleRight: HTMLElement,
-  checkboxField: CheckboxField,
+  checkboxField?: CheckboxField,
   freezed: boolean,
-  buttonRight: HTMLElement,
+  buttonRight?: HTMLElement,
   readonly title: HTMLElement,
   readonly subtitle: HTMLElement,
   readonly midtitle: HTMLElement,
-  openContextMenu: ReturnType<typeof createContextMenu>['open'],
+  openContextMenu?: ReturnType<typeof createContextMenu>['open'],
   dispose: () => void,
   ensureSubtitle: () => HTMLElement,
   ensureMidtitle: () => HTMLElement,
@@ -88,7 +88,7 @@ export type RowTsxController = {
   toggleSorting: (enabled?: boolean) => void
 };
 
-const resolveRowContent = (content: RowContent) => {
+const resolveRowContent = (content?: RowContent) => {
   return typeof(content) === 'string' ? htmlToDocumentFragment(content) : content;
 };
 
@@ -108,35 +108,37 @@ const mountRowController = <T extends SliderSuperTabEventableConstructable = any
   checkboxField?.label.classList.add('disable-hover');
 
   let clickable = options.clickable;
-  if(options.navigationTab) {
-    let getInitArgs = options.navigationTab.getInitArgs;
+  const navigationTab = options.navigationTab;
+  if(navigationTab) {
+    let getInitArgs = navigationTab.getInitArgs;
     if(!getInitArgs) {
-      const getArgs = (options.navigationTab.constructor as any as typeof SliderSuperTab).getInitArgs;
+      const getArgs = (navigationTab.constructor as any as typeof SliderSuperTab).getInitArgs;
       if(getArgs) {
         getInitArgs = () => getArgs();
       }
     }
 
-    let args = options.navigationTab.args ?? getInitArgs?.();
+    let args = navigationTab.args ?? getInitArgs?.();
     clickable = async() => {
       if(args instanceof Promise) {
         args = await args;
       }
 
-      const tab = options.navigationTab.slider.createTab(options.navigationTab.constructor as any);
+      const tab = navigationTab.slider.createTab(navigationTab.constructor as any);
       tab.open(args);
 
       const eventListener = (tab as SliderSuperTabEventable).eventListener;
       if(eventListener && getInitArgs) {
+        const initArgs = getInitArgs;
         eventListener.addEventListener('destroyAfter', (promise) => {
-          args = promise.then(() => getInitArgs() as any);
+          args = promise.then(() => initArgs() as any);
         });
       }
     };
   }
 
   let rightContent = options.rightContent;
-  let buttonRight: HTMLElement;
+  let buttonRight: HTMLElement | undefined;
   if(options.buttonRight || options.buttonRightLangKey) {
     rightContent = buttonRight = options.buttonRight instanceof HTMLElement ?
       options.buttonRight :
@@ -158,17 +160,75 @@ const mountRowController = <T extends SliderSuperTabEventableConstructable = any
   const titleRight = resolveRowContent(options.titleRight || options.titleRightSecondary);
   const subtitleRight = resolveRowContent(options.subtitleRight);
 
-  let container: HTMLElement;
+  let container!: HTMLElement;
   let openContextMenu: RowTsxController['openContextMenu'];
   let freezed = false;
   let currentMedia: HTMLElement;
   const [hasSubtitle, setHasSubtitle] = createSignal(!!initialSubtitle);
   const [hasMidtitle, setHasMidtitle] = createSignal(false);
   const [media, setMedia] = createSignal<{element: HTMLElement, size?: RowMediaSizeType}>();
-  const parts: Partial<Record<
-    'title' | 'titleRow' | 'titleRight' | 'subtitle' | 'subtitleRow' | 'subtitleRight' | 'midtitle',
-    HTMLElement
-  >> = {};
+
+  let rootDispose: () => void;
+  let disposed = false;
+  const dispose = () => {
+    if(disposed) {
+      return;
+    }
+
+    disposed = true;
+    rootDispose?.();
+  };
+
+  const clickHandler = clickable;
+  createRoot((_dispose) => {
+    rootDispose = _dispose;
+    return (
+      <Row
+      ref={(element) => container = element}
+      clickable={typeof(clickHandler) === 'function' ? (event) => {
+        if(!freezed) {
+          clickHandler(event);
+        }
+      } : clickHandler}
+      havePadding={options.havePadding}
+      noRipple={options.noRipple}
+      noWrap={options.noWrap}
+      as={options.asLink ? 'a' : (options.asLabel ? 'label' : undefined)}
+      contextMenu={options.contextMenu}
+      openContextMenuRef={(open) => openContextMenu = open}
+    >
+      <Show when={hasMidtitle()}>
+        <Row.Midtitle>{true}</Row.Midtitle>
+      </Show>
+      <Show when={hasSubtitle()}>
+        <Row.Subtitle subtitleRight={subtitleRight}>{initialSubtitle || true}</Row.Subtitle>
+      </Show>
+      <Show keyed when={options.icon}>{(icon) => (
+        <Row.Icon icon={icon} class={(options.iconClasses || []).join(' ')} />
+      )}</Show>
+      <Show keyed when={!isToggle ? checkboxField : undefined}>{(field) => (
+        <Row.CheckboxField>{field.label}</Row.CheckboxField>
+      )}</Show>
+      <Show keyed when={isToggle ? checkboxField : undefined}>{(field) => (
+        <Row.CheckboxFieldToggle>{field.label}</Row.CheckboxFieldToggle>
+      )}</Show>
+      <Show keyed when={rightContent}>{(element) => (
+        <Row.RightContent element={element} />
+      )}</Show>
+      <Show keyed when={media()}>{(value) => (
+        <Row.Media element={value.element} size={value.size} />
+      )}</Show>
+      <Show when={initialTitle || titleRight || isToggle}>
+        <Row.Title
+          titleRight={titleRight}
+          titleRightSecondary={!!options.titleRightSecondary}
+        >
+          {initialTitle}
+        </Row.Title>
+      </Show>
+      </Row>
+    );
+  });
 
   const getPart = (className: string) => container.querySelector(`.${className}`) as HTMLElement;
   const getTitle = () => container.querySelector(
@@ -180,6 +240,15 @@ const mountRowController = <T extends SliderSuperTabEventableConstructable = any
   const getMidtitle = () => container.querySelector(
     ':scope > .row-midtitle, :scope > .row-midtitle-row > .row-midtitle:not(.row-midtitle-right)'
   ) as HTMLElement;
+  const parts = {
+    title: getTitle(),
+    titleRow: getPart('row-title-row'),
+    titleRight: getPart('row-title-right'),
+    subtitle: getSubtitle(),
+    subtitleRow: getPart('row-subtitle-row'),
+    subtitleRight: getPart('row-subtitle-right'),
+    midtitle: getMidtitle()
+  };
   const ensureSubtitle = () => {
     setHasSubtitle(true);
     return parts.subtitle ||= getSubtitle();
@@ -187,16 +256,6 @@ const mountRowController = <T extends SliderSuperTabEventableConstructable = any
   const ensureMidtitle = () => {
     setHasMidtitle(true);
     return parts.midtitle ||= getMidtitle();
-  };
-  let rootDispose: () => void;
-  let disposed = false;
-  const dispose = () => {
-    if(disposed) {
-      return;
-    }
-
-    disposed = true;
-    rootDispose?.();
   };
 
   const controller: RowTsxController = {
@@ -274,65 +333,6 @@ const mountRowController = <T extends SliderSuperTabEventableConstructable = any
     }
   };
 
-  const clickHandler = clickable;
-  createRoot((_dispose) => {
-    rootDispose = _dispose;
-    return (
-      <Row
-      ref={(element) => container = element}
-      clickable={typeof(clickHandler) === 'function' ? (event) => {
-        if(!controller.freezed) {
-          clickHandler(event);
-        }
-      } : clickHandler}
-      havePadding={options.havePadding}
-      noRipple={options.noRipple}
-      noWrap={options.noWrap}
-      as={options.asLink ? 'a' : (options.asLabel ? 'label' : undefined)}
-      contextMenu={options.contextMenu}
-      openContextMenuRef={(open) => openContextMenu = open}
-    >
-      <Show when={hasMidtitle()}>
-        <Row.Midtitle>{true}</Row.Midtitle>
-      </Show>
-      <Show when={hasSubtitle()}>
-        <Row.Subtitle subtitleRight={subtitleRight}>{initialSubtitle || true}</Row.Subtitle>
-      </Show>
-      <Show when={options.icon}>
-        <Row.Icon icon={options.icon} class={(options.iconClasses || []).join(' ')} />
-      </Show>
-      <Show when={checkboxField && !isToggle}>
-        <Row.CheckboxField>{checkboxField.label}</Row.CheckboxField>
-      </Show>
-      <Show when={checkboxField && isToggle}>
-        <Row.CheckboxFieldToggle>{checkboxField.label}</Row.CheckboxFieldToggle>
-      </Show>
-      <Show when={rightContent}>
-        <Row.RightContent element={rightContent} />
-      </Show>
-      <Show keyed when={media()}>{(value) => (
-        <Row.Media element={value.element} size={value.size} />
-      )}</Show>
-      <Show when={initialTitle || titleRight || isToggle}>
-        <Row.Title
-          titleRight={titleRight}
-          titleRightSecondary={!!options.titleRightSecondary}
-        >
-          {initialTitle}
-        </Row.Title>
-      </Show>
-      </Row>
-    );
-  });
-
-  parts.title = getTitle();
-  parts.titleRow = getPart('row-title-row');
-  parts.titleRight = getPart('row-title-right');
-  parts.subtitle = getSubtitle();
-  parts.subtitleRow = getPart('row-subtitle-row');
-  parts.subtitleRight = getPart('row-subtitle-right');
-  parts.midtitle = getMidtitle();
-
   // a Solid root is a RENDER lifetime, not an event-listener one: when the caller owns a
   // middleware, that owns the disposal. A `listenerSetter` is only the fallback for callers
   // without one - it can stop listening well before its owner is done rendering (a popup drops
@@ -369,6 +369,7 @@ const installRowControllerDescriptors = (target: object, controller: RowTsxContr
   const descriptors: PropertyDescriptorMap = {};
   for(const key of Reflect.ownKeys(controller)) {
     const source = Object.getOwnPropertyDescriptor(controller, key);
+    if(!source) continue;
     const writable = source.set || ('writable' in source && source.writable);
     descriptors[key as any] = {
       configurable: true,

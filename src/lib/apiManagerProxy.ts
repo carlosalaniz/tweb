@@ -1,15 +1,14 @@
 import type {ModifyFunctionsToAsync} from '@types';
 import {type State} from '@config/state';
-import type {Chat, ChatFull, ChatPhoto, Message, MessagePeerReaction, PeerNotifySettings, Reaction, User, UserProfilePhoto} from '@layer';
+import type {AvailableReaction, Chat, ChatFull, ChatPhoto, Message, MessagePeerReaction, PeerNotifySettings, Reaction, User, UserProfilePhoto} from '@layer';
 import type {CryptoMethods} from '@lib/crypto/crypto_methods';
 import type ThumbsStorage from '@lib/storages/thumbs';
 import type {ThumbStorageMedia} from '@lib/storages/thumbs';
-import type {AppReactionsManager} from '@appManagers/appReactionsManager';
 import type {MessagesStorageKey} from '@appManagers/appMessagesManager';
-import type {AppAvatarsManager, PeerPhotoSize} from '@appManagers/appAvatarsManager';
+import type {PeerPhotoSize, SavedAvatarURLs} from '@appManagers/appAvatarsManager';
 import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import webpWorkerController from '@lib/webp/webpWorkerController';
-import DEBUG, {MOUNT_CLASS_TO} from '@config/debug';
+import DEBUG, {IS_PREVIEW, MOUNT_CLASS_TO} from '@config/debug';
 import {isLogBufferEnabled} from '@lib/debug/logsBuffer';
 import sessionStorage from '@lib/sessionStorage';
 import {noteSiteStartingAgain, saveEncryptionKeyForHandoff, writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
@@ -104,10 +103,10 @@ import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 
 
 export type Mirrors = {
-  state: State,
+  state: State | undefined,
   thumbs: ThumbsStorage['thumbsCache'],
   stickerThumbs: ThumbsStorage['stickerCachedThumbs'],
-  availableReactions: AppReactionsManager['availableReactions'] | Promise<AppReactionsManager['availableReactions']>,
+  availableReactions: MaybePromise<AvailableReaction[]> | undefined,
   messages: {
     [type in string]: {
       [mid in number]: Message.message | Message.messageService
@@ -128,7 +127,7 @@ export type Mirrors = {
   communityPeerLinkRequests: {
     [communityId in ChatId]: CommunityPeerLinkRequestsState
   },
-  avatars: AppAvatarsManager['savedAvatarURLs'],
+  avatars: SavedAvatarURLs,
   historyStorage: any
 };
 
@@ -154,7 +153,7 @@ export type NotificationBuildMessageTaskPayload = {
 };
 
 export type NotificationBuildStoryTaskPayload = {
-  story: {peerId: PeerId, storyId: number},
+  story: {peerId: PeerId, storyId: number, hideSender?: boolean},
   accountNumber: ActiveAccountNumber,
   isOtherTabActive?: boolean
 };
@@ -191,15 +190,15 @@ function applySettingsUpdate({key, settings}: BroadcastEvents['settings_updated'
 class ApiManagerProxy extends MTProtoMessagePort {
   private mirrors: Mirrors;
   // the settings changed before this tab's own read of them is in (`loadAllStates`), which is older: taken after it
-  private settingsUpdatesBeforeLoad: BroadcastEvents['settings_updated'][] = [];
+  private settingsUpdatesBeforeLoad: BroadcastEvents['settings_updated'][] | undefined = [];
 
-  public newVersion: string;
-  public oldVersion: string;
+  public newVersion: string | undefined;
+  public oldVersion: string | undefined;
 
   private tabState: TabState;
   private allTabStates: TabState[];
 
-  public share: ShareData;
+  public share: ShareData | undefined;
   /** what the worker's lock toggles: the lock screen's controller sets it, so that this module does not import UI */
   public onToggleLock: (isLocked: boolean) => void;
   // this tab starts again, and says where to itself: every tab of the site was told to, or it signs out
@@ -212,7 +211,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
   // where this tab starts again as the managers of a slot that serve it no more go (isSlotServed): where it was
   // starting, or the account it was switching to, not where any tab of a slot whose account had left goes. Only while
   // the account session it asked in lasts: the account the tab shows since stays
-  private startAgainFor: {url: URL, session: AccountSession};
+  private startAgainFor: {url: URL, session: AccountSession} | undefined;
   private passcodeChanges = trackPasscodeChanges();
 
   public serviceMessagePort: ServiceMessagePort<true>;
@@ -225,17 +224,18 @@ class ApiManagerProxy extends MTProtoMessagePort {
     return tellServiceWorker(this.serviceMessagePort, !!this.lastServiceWorker, type, payload);
   }
 
-  private pingServiceWorkerPromise: CancellablePromise<void>;
+  private pingServiceWorkerPromise: CancellablePromise<void> | undefined;
 
   private processMirrorTaskMap: {
     [type in keyof Mirrors]?: (payload: MirrorTaskPayload) => void | boolean
   };
 
-  private appConfig: MaybePromise<MTAppConfig>;
+  private appConfig: MaybePromise<MTAppConfig> | undefined;
 
   private closeMTProtoWorker = noop;
 
   private threadedWorkerGrowers: {[type in ThreadedWorkerType]?: (workers: number) => number} = {};
+  private threadedWorkerConnectors: {[type in ThreadedWorkerType]?: (member: number) => void} = {};
   private threadedWorkersWanted: {[type in ThreadedWorkerType]?: number} = {};
 
   private intervals: Map<number, () => any>;
@@ -301,7 +301,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
         if(!payload.key) {
           for(const key in payload.value) {
             for(const mid in payload.value[key]) {
-              this.processMirrorTaskMap.messages({
+              this.processMirrorTaskMap.messages?.({
                 name: payload.name,
                 accountNumber: payload.accountNumber,
                 key: joinDeepPath(key, mid),
@@ -313,8 +313,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
           return;
         }
 
-        const message = payload.value as Message.message | Message.messageService;
-        let mid: number, groupedId: string;
+        const message = payload.value as Message.message | Message.messageService | undefined;
+        let mid: number | undefined, groupedId: string | undefined;
         if(message) {
           mid = message.mid;
           groupedId = (message as Message.message).grouped_id;
@@ -329,7 +329,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
           groupedId = (previousMessage as Message.message).grouped_id;
         }
 
-        if(!groupedId) {
+        if(!groupedId || mid === undefined) {
           return;
         }
 
@@ -424,7 +424,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
           // @ts-ignore
           (historyStorage.searchHistory || historyStorage.history).slices[+smth1][smth2](...payload.value);
         } else if(property === 'history' || property === 'searchHistory') {
-          let slicedArray: SlicedArray<any> = historyStorage.searchHistory || historyStorage.history;
+          let slicedArray: SlicedArray<any> | undefined = historyStorage.searchHistory || historyStorage.history;
           if(!slicedArray) {
             slicedArray = property === 'searchHistory' ? createHistoryStorageSearchSlicedArray() : new SlicedArray();
             setHistoryStorage(property, slicedArray);
@@ -573,8 +573,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
         }
       },
 
-      growThreadedWorkers: ({type, workers}) => {
-        this.ensureThreadedWorkers(type, workers);
+      growThreadedWorkers: ({type, workers, anew}) => {
+        this.ensureThreadedWorkers(type, workers, anew);
       },
 
       saveEncryptionKey: async(payload) => {
@@ -605,7 +605,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       },
 
       toggleUsingPasscode: async(payload) => {
-        const encryptionKey = await importEncryptionKey(payload.encryptionKey);
+        const encryptionKey = payload.encryptionKey ? await importEncryptionKey(payload.encryptionKey) : undefined;
         DeferredIsUsingPasscode.resolveDeferred(payload.isUsingPasscode);
         EncryptionKeyStore.save(encryptionKey);
       },
@@ -699,10 +699,12 @@ class ApiManagerProxy extends MTProtoMessagePort {
     shouldDelete: boolean
   ) {
     const [historyStorage, setHistoryStorage] = value;
-    const slicedArray: SlicedArray<any> = historyStorage.searchHistory || historyStorage.history;
-    slicedArray.slices.splice(0, Infinity);
-    const slice = slicedArray.constructSlice();
-    slicedArray.slices.unshift(slice);
+    const slicedArray: SlicedArray<any> | undefined = historyStorage.searchHistory || historyStorage.history;
+    if(slicedArray) {
+      slicedArray.slices.splice(0, Infinity);
+      const slice = slicedArray.constructSlice();
+      slicedArray.slices.unshift(slice);
+    }
     shouldDelete && _deleteHistoryStorage(historyStorageKey as any);
     setHistoryStorage({
       count: null,
@@ -720,7 +722,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     const userId = rootScope.myId?.toUserId();
     // where the tab's account is after each of them: nowhere once it is signed out, or in the slot of the session it had
     // there already, when it was signed in to twice (`migrateTo`), which the later ones move as well
-    let accountNumber: ActiveAccountNumber = currentAccount, migrated = false;
+    let accountNumber: ActiveAccountNumber | undefined = currentAccount, migrated = false;
     for(const event of loggedOut) {
       // managers of a slot that serve it no more went: nobody was signed out, and no slot moved
       if(event.slotLeft) {
@@ -746,8 +748,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
         accountNumber = event.migrateTo;
         migrated = true;
-      } else if(!event.slotsStay && accountNumber > event.accountNumber) {
-        --accountNumber;
+      } else if(!event.slotsStay && accountNumber && accountNumber > event.accountNumber) {
+        accountNumber = (accountNumber - 1) as ActiveAccountNumber;
       }
     }
 
@@ -851,9 +853,12 @@ class ApiManagerProxy extends MTProtoMessagePort {
   }
 
   private _registerServiceWorker() {
+    // Behind the preview's sign-in proxy Chrome gets a redirect for a module worker, but not for a classic one.
+    // Only the built preview can use the standalone script: the dev server serves ES imports.
+    const type = import.meta.env.PROD && IS_PREVIEW ? 'classic' : 'module';
     navigator.serviceWorker.register(
       ServiceWorkerURL,
-      {type: 'module', scope: SERVICE_WORKER_SCOPE}
+      {type, scope: SERVICE_WORKER_SCOPE}
     ).then((registration) => {
       if(TEST_NO_STREAMING) {
         throw 1;
@@ -864,7 +869,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
       const url = new URL(window.location.href);
       const FIX_KEY = 'swfix';
-      const swfix = +url.searchParams.get(FIX_KEY) || 0;
+      const swfix = Number(url.searchParams.get(FIX_KEY)) || 0;
       if(registration.active && !navigator.serviceWorker.controller) {
         if(swfix >= 3) {
           throw new Error('no controller');
@@ -883,11 +888,15 @@ class ApiManagerProxy extends MTProtoMessagePort {
       }
 
       const sw = registration.installing || registration.waiting || registration.active;
-      sw.addEventListener('statechange', (e) => {
+      sw?.addEventListener('statechange', (e) => {
         this.log('SW statechange', e);
       });
 
-      const controller = navigator.serviceWorker.controller || registration.installing || registration.waiting || registration.active;
+      const controller = navigator.serviceWorker.controller || sw;
+      if(!controller) {
+        throw new Error('no controller');
+      }
+
       this.attachServiceWorker(controller);
 
       if(import.meta.env.VITE_MTPROTO_SW) {
@@ -933,6 +942,10 @@ class ApiManagerProxy extends MTProtoMessagePort {
       this.log.warn('controllerchange');
 
       const controller = worker.controller;
+      if(!controller) {
+        return;
+      }
+
       this.attachServiceWorker(controller);
 
       controller.addEventListener('error', (e) => {
@@ -979,8 +992,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
   }
 
   /** At least so many members, no more than the pool may have; says how many this tab has made (one till the pool is registered) */
-  public ensureThreadedWorkers(type: ThreadedWorkerType, workers: number) {
+  public ensureThreadedWorkers(type: ThreadedWorkerType, workers: number, anew?: number) {
     this.threadedWorkersWanted[type] = Math.max(this.threadedWorkersWanted[type] ?? 1, workers);
+    anew !== undefined && this.threadedWorkerConnectors[type]?.(anew);
     return this.threadedWorkerGrowers[type]?.(workers) ?? 1;
   }
 
@@ -1016,7 +1030,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     const originals = [
       Worker,
       typeof(SharedWorker) !== 'undefined' && SharedWorker
-    ].filter(Boolean);
+    ].filter((w): w is typeof Worker | typeof SharedWorker => !!w);
     originals.forEach((w) => window[w.name as any] = new Proxy(w, workerHandler));
 
     const worker = _createWorker();
@@ -1044,16 +1058,28 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
     superMessagePort.addEventListener('port', (payload, source, event) => {
       const port = event.ports[0];
-      if(tabLocalPorts.has(source)) {
-        port.close();
+      const member = members.get(source);
+      if(tabLocalPorts.has(source) || member === undefined) {
+        superMessagePort.closePort(port);
         return;
       }
 
-      this.invokeVoid('threadedPort', {type, member: members.get(source)}, undefined, [port]);
+      this.invokeVoid('threadedPort', {type, member}, undefined, [port]);
     });
 
-    const firstWorker = createWorker(originalUrl);
-    members.set(attachWorkerToPort(firstWorker), 0);
+    const connect = (member: number, url: string) => {
+      const port = attachWorkerToPort(createWorker(url));
+      members.set(port, member);
+      return port;
+    };
+
+    connect(0, originalUrl);
+
+    // * a member the main worker has lost is connected to again, which makes it anew for the first tab to do so. The
+    // * tab's port of before is left as it is: closing it would fail what the tab itself waits for there, and a store
+    // * whose decryption fails is read as empty. Not a member this tab made for itself, which the main worker never had.
+    // * The first one from the start: it may be lost while this tab is still finding out the addresses of the others
+    this.threadedWorkerConnectors[type] = (member) => !member && connect(0, originalUrl);
 
     const blob = await get(originalUrl);
     const urls = await this.invoke('createProxyWorkerURLs', {originalUrl, blob, type});
@@ -1067,10 +1093,15 @@ class ApiManagerProxy extends MTProtoMessagePort {
     // The pool's other members come only once its work asks for them (`ensureThreadedWorkers`): each one costs the tab a
     // thread, a heap and its own copy of the code (a few MB, busy or not), and most of a session needs no more than the first
     let made = 1;
+    this.threadedWorkerConnectors[type] = (member) => {
+      if(member < made && usableUrls[member] === urls[member]) {
+        connect(member, urls[member]);
+      }
+    };
+
     const grow = this.threadedWorkerGrowers[type] = (workers) => {
       for(; made < Math.min(workers, usableUrls.length); ++made) {
-        const port = attachWorkerToPort(createWorker(usableUrls[made]));
-        members.set(port, made);
+        const port = connect(made, usableUrls[made]);
         if(usableUrls[made] !== urls[made]) {
           tabLocalPorts.add(port);
         }
@@ -1191,7 +1222,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     this.mirrors['state'] = stateForThisAccount.state;
     setAppStateSilent(stateForThisAccount.state);
     setAppSettingsSilent(stateForThisAccount.common.settings);
-    this.settingsUpdatesBeforeLoad.forEach(applySettingsUpdate);
+    this.settingsUpdatesBeforeLoad?.forEach(applySettingsUpdate);
     this.settingsUpdatesBeforeLoad = undefined;
 
     return loadedStates;
@@ -1353,9 +1384,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
     const storage = this.mirrors.groupedMessages[message.grouped_id];
     let minMid = Number.MAX_SAFE_INTEGER;
-    for(const [mid, message] of storage) {
-      if(message.mid < minMid) {
-        minMid = message.mid;
+    for(const mid of storage.keys()) {
+      if(mid < minMid) {
+        minMid = mid;
       }
     }
 
@@ -1466,7 +1497,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
   }
 
   public loadAvatar(peerId: PeerId, photo: UserProfilePhoto.userProfilePhoto | ChatPhoto.chatPhoto, size: PeerPhotoSize, accountNumber?: ActiveAccountNumber) {
-    const otherAccountManagers = getOtherAccountManagers(accountNumber);
+    const otherAccountManagers = accountNumber ? getOtherAccountManagers(accountNumber) : undefined;
     if(otherAccountManagers) {
       return otherAccountManagers.appAvatarsManager.loadAvatar(peerId, photo, size);
     }
@@ -1561,7 +1592,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       return;
     }
 
-    if(!payload.hasOwnProperty('key')) {
+    if(key === undefined) {
       this.mirrors[name] = value;
       return;
     }
@@ -1699,7 +1730,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     } catch(err) {}
 
     const currentAccount = getCurrentAccount();
-    if(!isExpectedAsAnother(expected, currentAccount, loadedStates[currentAccount].userId)) {
+    if(!expected || !isExpectedAsAnother(expected, currentAccount, loadedStates[currentAccount].userId ?? '')) {
       return;
     }
 
@@ -1734,7 +1765,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
   }
 
   /** Where this tab starts again as the managers of a slot go for not serving it (isSlotServed): at `url`, nor once the account `session` is over. Not `starting` any more: not there, unless another has been asked for since */
-  public startAgainAt(url: URL, session: AccountSession, starting: boolean) {
+  public startAgainAt(url: URL | undefined, session: AccountSession, starting: boolean) {
     if(starting) {
       url && (this.startAgainFor = {url, session});
     } else if(url && this.startAgainFor?.url === url) {

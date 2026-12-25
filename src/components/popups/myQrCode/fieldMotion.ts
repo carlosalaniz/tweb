@@ -18,7 +18,7 @@ const wrap = (value: number, period: number) => value - Math.round(value / perio
 
 export default function attachFieldMotion(surface: HTMLElement, mover: HTMLElement, canStart: (target: HTMLElement) => boolean) {
   let layout: FieldLayout | undefined;
-  let frame: () => void, last = 0;
+  let frame: (() => void) | undefined, last = 0;
   let driftX = 0, driftY = 0, panX = 0, panY = 0;
   let idleTime = 0, idleK = 1, resumeAt = 0, clock = 0;
   let pointerId = -1, startX = 0, startY = 0, baseX = 0, baseY = 0, moved = false;

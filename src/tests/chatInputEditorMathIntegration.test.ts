@@ -1,6 +1,26 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {useChatInputEditorHarness, TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
 import {NodeSelection, TextSelection} from '@tiptap/pm/state';
 import {getIconContent} from '@components/icon';
+
+function findNodePosition(tiptap: TiptapEditorInternals['editor'], nodeType: string) {
+  let found = -1;
+  tiptap.state.doc.descendants((node, position) => {
+    if(node.type.name === nodeType) {
+      found = position;
+      return false;
+    }
+  });
+  return found;
+}
+
+function selectMathNode(tiptap: TiptapEditorInternals['editor'], nodeType: 'inlineMath' | 'blockMath') {
+  const position = findNodePosition(tiptap, nodeType);
+  tiptap.view.dispatch(tiptap.state.tr.setSelection(
+    NodeSelection.create(tiptap.state.doc, position)
+  ));
+  return position;
+}
 
 describe('Tiptap chat input editor: Math', () => {
   const {editors, mountEditor} = useChatInputEditorHarness();
@@ -36,13 +56,7 @@ describe('Tiptap chat input editor: Math', () => {
       }]
     })).toBe(true);
 
-    let inlineMathPosition: number;
-    tiptap.state.doc.descendants((node, position) => {
-      if(node.type.name === 'inlineMath') inlineMathPosition = position;
-    });
-    tiptap.view.dispatch(tiptap.state.tr.setSelection(
-      NodeSelection.create(tiptap.state.doc, inlineMathPosition)
-    ));
+    const inlineMathPosition = selectMathNode(tiptap, 'inlineMath');
     const selection = editor.captureSelection();
     expect(selection).toEqual({
       from: inlineMathPosition,
@@ -98,13 +112,7 @@ describe('Tiptap chat input editor: Math', () => {
     })).toBe(true);
 
     const inlineMath = input.querySelector<HTMLElement>('[data-inline-math]')!;
-    let inlineMathPosition: number;
-    tiptap.state.doc.descendants((node, position) => {
-      if(node.type.name === 'inlineMath') inlineMathPosition = position;
-    });
-    tiptap.view.dispatch(tiptap.state.tr.setSelection(
-      NodeSelection.create(tiptap.state.doc, inlineMathPosition)
-    ));
+    selectMathNode(tiptap, 'inlineMath');
     expect(input.querySelector('[data-inline-math]')).toBe(inlineMath);
     inlineMath.dispatchEvent(new MouseEvent('click', {bubbles: true, button: 0}));
     const tooltip = document.body.querySelector<HTMLElement>('.chat-input-math-tooltip')!;
@@ -329,7 +337,7 @@ describe('Tiptap chat input editor: Math', () => {
 
     const inlineMath = input.querySelector<HTMLElement>('[data-inline-math]')!;
     const blockMath = input.querySelector<HTMLElement>('[data-block-math]')!;
-    let inlinePosition: number;
+    let inlinePosition!: number;
     tiptap.state.doc.descendants((node, position) => {
       if(node.type.name === 'inlineMath') inlinePosition = position;
     });
@@ -393,5 +401,94 @@ describe('Tiptap chat input editor: Math', () => {
     editors.splice(editors.indexOf(editor), 1);
     editor.destroy();
     expect(document.body.querySelector('.chat-input-math-tooltip')).toBeNull();
+  });
+
+  test('keeps list-item content valid when separating math at paragraph start', () => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    expect(editor.setDocument({
+      type: 'doc',
+      content: [{
+        type: 'bulletList',
+        content: [{
+          type: 'listItem',
+          content: [{
+            type: 'paragraph',
+            content: [
+              {type: 'inlineMath', attrs: {source: 'x'}},
+              {type: 'text', text: ' after'}
+            ]
+          }]
+        }]
+      }]
+    })).toBe(true);
+    selectMathNode(tiptap, 'inlineMath');
+
+    expect(editor.canUseSeparateLineMath()).toBe(true);
+    expect(editor.insertBlockMath('x^2')).toBe(true);
+    expect(editor.getDocument().content?.[0]?.content?.[0]?.content).toEqual([{
+      type: 'paragraph'
+    }, {
+      type: 'blockMath',
+      attrs: {source: 'x^2'}
+    }, {
+      type: 'paragraph',
+      content: [{type: 'text', text: ' after'}]
+    }]);
+  });
+
+  test('disables separate-line math on heading surfaces', () => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    expect(editor.setDocument({
+      type: 'doc',
+      content: [{
+        type: 'heading',
+        attrs: {level: 2},
+        content: [
+          {type: 'text', text: 'Before '},
+          {type: 'inlineMath', attrs: {source: 'x'}}
+        ]
+      }]
+    })).toBe(true);
+    selectMathNode(tiptap, 'inlineMath');
+    const before = editor.getDocument();
+
+    expect(editor.canUseSeparateLineMath()).toBe(false);
+    expect(editor.insertBlockMath('x^2')).toBe(false);
+    expect(editor.getDocument()).toEqual(before);
+  });
+
+  test('keeps incompatible neighboring block types when converting math inline', () => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    expect(editor.setDocument({
+      type: 'doc',
+      content: [{
+        type: 'heading',
+        attrs: {level: 2},
+        content: [{type: 'text', text: 'Heading'}]
+      }, {
+        type: 'blockMath',
+        attrs: {source: 'x'}
+      }, {
+        type: 'richFooter',
+        content: [{type: 'text', text: 'Footer'}]
+      }]
+    })).toBe(true);
+    selectMathNode(tiptap, 'blockMath');
+
+    expect(editor.insertInlineMath('y')).toBe(true);
+    expect(editor.getDocument().content).toEqual([{
+      type: 'heading',
+      attrs: {level: 2},
+      content: [{type: 'text', text: 'Heading'}]
+    }, {
+      type: 'paragraph',
+      content: [{type: 'inlineMath', attrs: {source: 'y'}}]
+    }, {
+      type: 'richFooter',
+      content: [{type: 'text', text: 'Footer'}]
+    }]);
   });
 });

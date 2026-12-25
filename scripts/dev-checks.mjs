@@ -191,7 +191,7 @@ export default function devChecks(rootDir) {
         }
 
         const lintLines = [];
-        lint = run('oxlint', ['src'], 'lint', (line) => {
+        lint = run('oxlint', ['--type-aware', 'src'], 'lint', (line) => {
           if(line.trim()) {
             lintLines.push(line);
           }

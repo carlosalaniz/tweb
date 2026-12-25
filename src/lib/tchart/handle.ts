@@ -5,16 +5,16 @@ import {TChartUnitOptions} from '@lib/tchart/types';
 export default class THandle {
   private opts: TChartUnitOptions;
   private ctx: CanvasRenderingContext2D;
-  private isTouch: boolean | undefined;
-  private $canvas: HTMLCanvasElement | undefined;
+  private isTouch: boolean;
+  private $canvas: HTMLCanvasElement;
   private drag: TDrag;
-  private canvasPos: ReturnType<typeof getElemPagePos>;
+  private canvasPos?: ReturnType<typeof getElemPagePos>;
   private tp: string | undefined;
   private firstMove: boolean | undefined;
-  private prevX1: number | undefined;
-  private prevX2: number | undefined;
+  private prevX1: number;
+  private prevX2: number;
   private isDarkMode: boolean | undefined;
-  private minRange: number | undefined;
+  private minRange: number;
   private _x1: number;
   private _x2: number;
 
@@ -156,7 +156,7 @@ export default class THandle {
         x1 = x2 - minRange;
       }
 
-      updateHandle && this.opts.additional.cb(x1, x2, 'constraint');
+      updateHandle && this.opts.additional.cb?.(x1, x2, 'constraint');
     }
   }
 
@@ -194,7 +194,7 @@ export default class THandle {
 
     if(state.x1 === x1 && state.x2 === x2) return;
 
-    this.opts.additional.cb(x1, x2, tp, this.firstMove);
+    this.opts.additional.cb?.(x1, x2, tp, this.firstMove);
   }
 
   render() {

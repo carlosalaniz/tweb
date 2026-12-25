@@ -16,9 +16,9 @@ import {lerp} from '@helpers/lerp';
 
 
 export default function Toolbar(props: {onFinish: () => void; onClose: () => void}) {
-  let toolbar: HTMLDivElement;
+  let toolbar!: HTMLDivElement;
 
-  const {editorState, actions} = useMediaEditorContext();
+  const {editorState, actions} = useMediaEditorContext()!;
 
   const [move, setMove] = createSignal(0);
   const [isCollapsed, setIsCollapsed] = createSignal(false);
@@ -77,7 +77,7 @@ export default function Toolbar(props: {onFinish: () => void; onClose: () => voi
       }
     }
 
-    container().addEventListener('input', () => {
+    container()?.addEventListener('input', () => {
       resetMove();
     });
 
@@ -105,10 +105,12 @@ export default function Toolbar(props: {onFinish: () => void; onClose: () => voi
   });
 
   createEffect(() => {
+    const el = container();
+    if(!el) return;
     const observer = new ResizeObserver(() => {
-      setContainerHeight(container()?.clientHeight || 0);
+      setContainerHeight(el.clientHeight || 0);
     });
-    observer.observe(container());
+    observer.observe(el);
     onCleanup(() => observer.disconnect());
   });
 
@@ -144,7 +146,7 @@ export default function Toolbar(props: {onFinish: () => void; onClose: () => voi
 
   const totalMove = () => extraMove() + move();
 
-  const style = createMemo((): JSX.CSSProperties => {
+  const style = createMemo((): JSX.CSSProperties | undefined => {
     if(isMobile()) return {
       'opacity': editorState.isAdjusting ? 0 : 1,
       'transform': shouldHide() ?

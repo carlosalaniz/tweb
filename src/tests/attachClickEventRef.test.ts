@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createRoot} from 'solid-js';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';

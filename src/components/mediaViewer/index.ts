@@ -26,8 +26,8 @@ import AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
 import {ChatType, getMessageChatType} from '@components/chat/chatType';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import TranslatableMessage from '@components/translatableMessage';
-import {MAX_FILE_SAVE_SIZE} from '@appManagers/constants';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import {MAX_FILE_SAVE_SIZE, NULL_PEER_ID} from '@appManagers/constants';
+import I18n, {_i18n, i18n, LangPackKey} from '@lib/langPack';
 import wrapEmojiText from '@richTextProcessor/wrapEmojiText';
 import wrapWebPageDescription from '@components/wrappers/webPageDescription';
 import Button from '@components/button';
@@ -48,10 +48,10 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import Modes from '@config/modes';
 import runJump from '@components/mediaViewer/jumpMessage';
 
-const isItemIndex = (index: number) => typeof(index) === 'number' && index >= 0;
+const isItemIndex = (index?: number | null): index is number => typeof(index) === 'number' && index >= 0;
 
 type AppMediaViewerTargetType = {
-  element: HTMLElement,
+  element?: HTMLElement | null,
   mid: number,
   peerId: PeerId,
   message?: MyMessage,
@@ -114,26 +114,26 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }
 
   constructor(protected local?: boolean, sponsored?: boolean) {
-    super(new SearchListLoader({
+    super(new SearchListLoader<AppMediaViewerTargetType>({
       processItem: (item) => {
         if(this.local) return;
 
-        const isForDocument = this.searchContext.inputFilter._ === 'inputMessagesFilterDocument';
+        const isForDocument = this.searchContext?.inputFilter._ === 'inputMessagesFilterDocument';
         const {mid, peerId} = item;
         const media = getMediaFromMessageOrRich(item);
 
-        if(!media) return;
+        if(!media || mid === undefined || peerId === undefined) return;
 
         if(isForDocument && !AppMediaViewer.isMediaCompatibleForDocumentViewer(media)) {
           return;
         }
 
-        return {element: null as HTMLElement, mid, peerId};
+        return {element: null, mid, peerId};
       }
     }), ['edit', 'delete', 'forward', 'copy'], sponsored ? 60 : 0);
 
     this.buttons.copy.classList.add('media-viewer-copy-button');
-    this.buttons.copy.setAttribute('aria-label', i18n('MediaViewer.Context.Copy').textContent);
+    _i18n(this.buttons.copy, 'MediaViewer.Context.Copy', undefined, 'aria-label');
 
     this.listLoader.onEmptied = () => {
       this.close();
@@ -142,7 +142,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     this.content.caption = document.createElement('div');
     this.content.caption.classList.add(MEDIA_VIEWER_CLASSNAME + '-caption', 'spoilers-container'/* , 'media-viewer-stub' */);
 
-    let captionTimeout: number;
+    let captionTimeout: number | undefined;
     const setCaptionTimeout = () => {
       if(captionTimeout) {
         clearTimeout(captionTimeout);
@@ -259,23 +259,26 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }
 
   protected getMessageByPeer(peerId: PeerId, mid: number) {
-    return this.searchContext.isScheduled ? this.managers.appMessagesManager.getScheduledMessageByPeer(peerId, mid) : this.managers.appMessagesManager.getMessageByPeer(peerId, mid);
+    return this.searchContext?.isScheduled ? this.managers.appMessagesManager.getScheduledMessageByPeer(peerId, mid) : this.managers.appMessagesManager.getMessageByPeer(peerId, mid);
   }
 
   protected lastJumpId = 0;
 
   protected jump(target: AppMediaViewerTargetType, fromRight: number) {
     const jumpId = ++this.lastJumpId;
-    return runJump({
+    return runJump<MyMessage | undefined>({
       isLatest: () => jumpId === this.lastJumpId,
       isClosing: () => this.closing,
       getMessage: () => this.local ? target.message : this.getMessageByPeer(target.peerId, target.mid),
-      open: (message) => this.openMedia({
-        message,
-        index: target.index,
-        target: target.element,
-        fromRight
-      })
+      open: (message) => {
+        if(!message) return;
+        this.openMedia({
+          message,
+          index: target.index,
+          target: target.element,
+          fromRight
+        });
+      }
     });
   }
 
@@ -286,6 +289,10 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   onDeleteClick = async() => {
     const managers = bindManagersToSession(this.managers);
     const target = this.target;
+    if(!target) {
+      return;
+    }
+
     if(this.deleteAsChatPhoto) {
       try {
         await confirmationPopup({
@@ -306,10 +313,15 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       return;
     }
 
+    const targetMessage = target.message;
+    if(!targetMessage) {
+      return;
+    }
+
     showDeleteMessagesPopup(
       target.peerId,
       [target.mid],
-      this.getTargetChatType(target.message),
+      this.getTargetChatType(targetMessage),
       () => {
         this.target = {element: this.content.media} as any;
         this.close();
@@ -318,7 +330,12 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   };
 
   onEditClick = async() => {
-    const {peerId, mid} = this.target;
+    const target = this.target;
+    if(!target) {
+      return;
+    }
+
+    const {peerId, mid} = target;
     const chat = hotReloadGuard.appImManager.chat;
     if(chat?.peerId !== peerId) {
       return;
@@ -336,7 +353,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
   onForwardClick = () => {
     const target = this.target;
-    if(target.mid) {
+    if(target?.mid) {
       hotReloadGuard.showForwardPopup({
         [target.peerId]: [target.mid]
       }, () => {
@@ -346,10 +363,16 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   };
 
   onAuthorClick = async(e: MouseEvent) => {
-    let {mid, peerId, message} = this.target;
+    const target = this.target;
+    if(!target) {
+      return;
+    }
+
+    let {mid, peerId, message} = target;
     if(mid && mid !== Number.MAX_SAFE_INTEGER) {
-      const threadId = this.searchContext.threadId;
+      const threadId = this.searchContext?.threadId;
       message ||= await this.getMessageByPeer(peerId, mid);
+      const targetMessage = message;
       this.close(e)
       .then(async() => {
         if(mediaSizes.isMobile) {
@@ -359,9 +382,11 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
           }
         }
 
-        const type = this.getTargetChatType(message);
+        const type = targetMessage ?
+          this.getTargetChatType(targetMessage) :
+          (this.searchContext?.isScheduled ? ChatType.Scheduled : ChatType.Chat);
         hotReloadGuard.appImManager.setInnerPeer({
-          peerId: message.peerId,
+          peerId: targetMessage?.peerId ?? peerId,
           lastMsgId: mid,
           threadId,
           type: type === ChatType.Chat ? undefined : type,
@@ -377,14 +402,18 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       appDownloadManager.downloadToDisc({media: doc, queueId: this.getDownloadQueueId()});
       return;
     }
-    const {message, index} = this.target;
+    const target = this.target;
+    if(!target) return;
+    const {message, index} = target;
     const media = getMediaFromMessageOrRich(message, index);
     if(!media) return;
     appDownloadManager.downloadToDisc({media, queueId: this.getDownloadQueueId()});
   };
 
   onCopyMediaClick = () => {
-    const {message, index} = this.target;
+    const target = this.target;
+    if(!target) return;
+    const {message, index} = target;
     copyMessageMediaWithFeedback({
       message,
       media: getMediaFromMessageOrRich(message, index),
@@ -452,42 +481,49 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     };
 
     let hasCaption: boolean;
-    let html: HTMLElement;
+    let html: HTMLElement | undefined;
     if(isSponsored) {
       const sponsoredMessage = (message as Message.message).sponsoredMessage;
-      const webPage = ((message as Message.message).media as MessageMedia.messageMediaWebPage).webpage as WebPage.webPage;
-      html = document.createElement('div');
-      hasCaption = true;
-      const b = document.createElement('b');
-      b.append(wrapEmojiText(sponsoredMessage.title));
-      html.append(
-        b,
-        '\n',
-        wrapWebPageDescription(webPage, {...richTextOptions, entities: webPage.entities}, true)
-      );
+      if(sponsoredMessage) {
+        const webPage = ((message as Message.message).media as MessageMedia.messageMediaWebPage).webpage as WebPage.webPage;
+        html = document.createElement('div');
+        hasCaption = true;
+        const b = document.createElement('b');
+        b.append(wrapEmojiText(sponsoredMessage.title));
+        html.append(
+          b,
+          '\n',
+          wrapWebPageDescription(webPage, {...richTextOptions, entities: webPage.entities}, true)
+        );
 
-      const button = Button('btn-primary media-viewer-caption-button', {noRipple: true});
-      button.append(wrapEmojiText(sponsoredMessage.button_text));
-      this.content.caption.append(button);
-      this.content.caption.classList.add('has-button');
+        const button = Button('btn-primary media-viewer-caption-button', {noRipple: true});
+        button.append(wrapEmojiText(sponsoredMessage.button_text));
+        this.content.caption.append(button);
+        this.content.caption.classList.add('has-button');
 
-      attachClickEvent(button, () => {
-        this.close().then(() => {
-          hotReloadGuard.appImManager.onSponsoredBoxClick(message as Message.message);
+        attachClickEvent(button, () => {
+          this.close().then(() => {
+            hotReloadGuard.appImManager.onSponsoredBoxClick(message as Message.message);
+          });
         });
-      });
+      } else {
+        hasCaption = false;
+      }
     } else if(hasCaption = !!(message as Message.message).message) {
       html = TranslatableMessage({
-        peerId: message.peerId,
+        peerId: message.peerId ?? NULL_PEER_ID,
         message: message as Message.message,
-        middleware: this.content.mover.middlewareHelper.get(),
+        middleware: this.content.mover.middlewareHelper!.get(),
         richTextOptions
       });
       this.saveTimestamps(html, loadPromises);
     }
 
-    setInnerHTML(this.content.caption.firstElementChild, html);
+    if(this.content.caption.firstElementChild) {
+      setInnerHTML(this.content.caption.firstElementChild, html ?? '');
+    }
     this.content.caption.classList.toggle('hide', !hasCaption);
+    this.wholeDiv.classList.toggle('has-media-caption', hasCaption);
   }
 
   private removeTimestamps() {
@@ -499,7 +535,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     const timestampElements = Array.from(messageContent.querySelectorAll('.timestamp[data-timestamp]'));
 
     this.videoTimestamps = timestampElements.map((element) => ({
-      time: +(element as HTMLElement).dataset.timestamp,
+      time: Number((element as HTMLElement).dataset.timestamp),
       text: this.extractTimestampText(element)
     }));
   }
@@ -510,7 +546,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     while(current) {
       if(current instanceof HTMLElement && current.classList.contains('timestamp')) break;
 
-      const text = current.textContent;
+      const text = current.textContent ?? '';
 
       const shouldBreak = text.includes('\n');
       result.push(text.split('\n')[0].trim());
@@ -564,12 +600,18 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
   private setAlbumThumbs(
     message: MyMessage,
-    index: number,
+    index: number | undefined,
     previous: AppMediaViewerTargetType[],
     next: AppMediaViewerTargetType[],
     relayout?: boolean
   ) {
-    const current: AppMediaViewerTargetType = {element: undefined, peerId: message.peerId, mid: message.mid, message, index};
+    const current: AppMediaViewerTargetType = {
+      element: undefined,
+      peerId: message.peerId ?? NULL_PEER_ID,
+      mid: message.mid ?? message.id,
+      message,
+      index
+    };
     const key = this.getAlbumKey(current);
     const run: AppMediaViewerTargetType[] = [current];
     if(key) {
@@ -603,8 +645,9 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     const heightBefore = this.getBottomChromeHeight();
     cache.clear();
     items.forEach((item) => cache.set(item.key, item));
+    const currentItem = cache.get(this.getTargetKey(current));
     batch(() => {
-      this.albumThumbIndex[1](Math.max(0, items.indexOf(cache.get(this.getTargetKey(current)))));
+      this.albumThumbIndex[1](currentItem ? Math.max(0, items.indexOf(currentItem)) : 0);
       this.albumThumbItems[1](items.length > 1 ? items : []);
     });
 
@@ -626,9 +669,13 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       this.setDateExtra(count > 1 ? i18n('Of', [position, count]) : undefined);
     };
 
-    if(this.local || this.searchContext.useSearch === false) {
+    if(this.local || this.searchContext?.useSearch === false) {
       const {previous, next} = this.listLoader;
       render({position: previous.length + 1, count: previous.length + 1 + next.length});
+      return;
+    }
+
+    if(!target) {
       return;
     }
 
@@ -646,7 +693,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }
 
   private onAlbumThumbSelect = (index: number) => {
-    if(this.setMoverPromise) {
+    if(this.setMoverPromise || this.isOpeningFlight()) {
       return;
     }
 
@@ -678,13 +725,13 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }) {
     if(options.editLangKey) {
       this.btnMenuEditText.compareAndUpdate({key: options.editLangKey});
-      this.buttons.edit.setAttribute('aria-label', I18n.format(options.editLangKey, true));
+      _i18n(this.buttons.edit, options.editLangKey, undefined, 'aria-label');
     }
 
     const copyLangKey: LangPackKey = options.copyFrame ? 'MediaViewer.Context.CopyFrame' : 'MediaViewer.Context.Copy';
     if(this.btnMenuCopyText.key !== copyLangKey) {
       this.btnMenuCopyText.compareAndUpdate({key: copyLangKey});
-      this.buttons.copy.setAttribute('aria-label', I18n.format(copyLangKey, true));
+      _i18n(this.buttons.copy, copyLangKey, undefined, 'aria-label');
     }
 
     this.canShareAtTime = !(options.cantShareAtTime ?? true);
@@ -729,7 +776,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }: {
     message: MyMessage,
     index?: number,
-    target?: HTMLElement,
+    target?: HTMLElement | null,
     fromRight?: number,
     reverse?: boolean,
     prevTargets?: AppMediaViewerTargetType[],
@@ -739,31 +786,33 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     if(this.setMoverPromise) return this.setMoverPromise;
     if(this.isAskedTooLate()) return Promise.resolve();
 
-    const mid = message.mid;
-    const fromId = (message as Message.message).fwd_from && !message.fromId ? getFwdFromName((message as Message.message).fwd_from) : message.fromId;
+    const mid = message.mid ?? message.id;
+    const peerId = message.peerId ?? NULL_PEER_ID;
+    const fwdFrom = (message as Message.message).fwd_from;
+    const fromId = (fwdFrom && !message.fromId ? getFwdFromName(fwdFrom) : message.fromId) ?? NULL_PEER_ID;
     const media = getMediaFromMessageOrRich(message, index);
 
     const isSponsored = !!(message as Message.message).pFlags.sponsored || !message.fromId;
     const noAuthor = isSponsored;
     const isServiceMessage = message._ === 'messageService';
-    const isChatPhotoEdit = isChatPhotoMessage(message) && message.peerId.isAnyChat();
-    const isCurrentChatPhoto = isChatPhotoEdit && isPeerCurrentPhoto(message.peerId, (media as MyPhoto)?.id);
+    const isChatPhotoEdit = isChatPhotoMessage(message) && peerId.isAnyChat();
+    const isCurrentChatPhoto = isChatPhotoEdit && media?._ === 'photo' && isPeerCurrentPhoto(peerId, media.id);
 
     // "edit" replaces the message with the result, so it needs the composer of the very chat it lives in (onEditClick)
     const canOpenEditor = !this.local &&
       !isSponsored &&
       canEditMessageMediaWithEditor(message as Message.message) &&
-      hotReloadGuard.appImManager.chat?.peerId === message.peerId &&
+      hotReloadGuard.appImManager.chat?.peerId === peerId &&
       !!hotReloadGuard.appImManager.chat.input?.messageInput;
 
     // conservative state first: no worker-proxy permission checks before the first animation frame; the controls reconcile when the checks settle
     this.deleteAsChatPhoto = false;
     this.setMessageActionVisibility({cantForward: true, cantCopy: true, cantDownload: true, cantDelete: true, cantEdit: true});
     const canChangeInfo = isChatPhotoEdit ?
-      this.managers.appChatsManager.hasRights(message.peerId.toChatId(), 'change_info') :
+      this.managers.appChatsManager.hasRights(peerId.toChatId(), 'change_info') :
       Promise.resolve(false);
     const permissionsPromise = Promise.all([
-      this.managers.appPeersManager.noForwards(message.peerId),
+      this.managers.appPeersManager.noForwards(peerId),
       isServiceMessage || noAuthor ? Promise.resolve(false) : this.managers.appMessagesManager.canForward(message),
       isCurrentChatPhoto ?
         canChangeInfo :
@@ -773,7 +822,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     ]);
 
     this.removeTimestamps();
-    this.setCaption(message);
 
     // before the base class sizes the media: the strip takes room under it
     this.setAlbumThumbs(
@@ -798,10 +846,14 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       mediaTimestamp: mediaTimestamp ?? sharedAt,
       noAuthor
     });
-    this.target.mid = mid;
-    this.target.peerId = message.peerId;
-    this.target.message = message;
-    this.target.index = index;
+    if(this.target) {
+      this.target.mid = mid;
+      this.target.peerId = peerId;
+      this.target.message = message;
+      this.target.index = index;
+    }
+    // after _openMedia has created the incoming mover so TranslatableMessage binds to the incoming slide's middleware
+    this.setCaption(message);
 
     if(!noAuthor) {
       this.setPositionCounter();
@@ -816,7 +868,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       const cantDelete = !canDelete;
       this.deleteAsChatPhoto = isCurrentChatPhoto && !cantDelete;
       const photoActions = isChatPhotoEdit && (media as MyPhoto)?._ === 'photo' ? getPeerProfilePhotoActions({
-        peerId: message.peerId,
+        peerId,
         photoId: (media as MyPhoto).id,
         canChangeInfo: canChangeChatInfo
       }) : undefined;
@@ -857,6 +909,6 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
   }
 
   public static isMediaCompatibleForDocumentViewer(media: MyPhoto | MyDocument) {
-    return (media._ === 'photo' || MEDIA_MIME_TYPES_SUPPORTED.has(media.mime_type) && media.size <= MAX_FILE_SAVE_SIZE);
+    return (media._ === 'photo' || !!media.mime_type && MEDIA_MIME_TYPES_SUPPORTED.has(media.mime_type) && media.size !== undefined && media.size <= MAX_FILE_SAVE_SIZE);
   }
 }

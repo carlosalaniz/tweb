@@ -30,7 +30,7 @@ function wrapAmount(amount: string | number, currency: string) {
   }
 }
 
-let resolving: string;
+let resolving: string | undefined;
 
 /**
  * Who owns a collectible and when and for how much it was bought, as tdesktop's CollectibleInfoBox.
@@ -75,11 +75,13 @@ export default async function showCollectibleInfoPopup(options: Collectible & {
   owner.element.classList.add(styles.owner);
   await Promise.all(owner.promises);
 
-  const formatted = username ? '@' + username : formatUserPhone(phone);
+  const formatted = username ? '@' + username : formatUserPhone(phone ?? '');
   const copy = (link: boolean) => {
     if(phone) copyPhoneNumber(formatted);
-    else if(link) copyTmeLink(username);
-    else copyUsername(username);
+    else if(username) {
+      if(link) copyTmeLink(username);
+      else copyUsername(username);
+    }
   };
 
   const fiat = info.amount && info.currency ? wrapAmount(info.amount, info.currency) : undefined;

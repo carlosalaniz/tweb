@@ -27,7 +27,7 @@ export type CardGemHoldOptions = {
 };
 
 export class CardGemHold {
-  private pull: GemPull;
+  private pull?: GemPull;
   private center: Vec2;
   private pressed = false;
   private claimedClick: MouseEvent;
@@ -97,6 +97,7 @@ export class CardGemHold {
     const canvas = this.lensCanvas ??= document.createElement('canvas');
     canvas.width = canvas.height = Math.round(side * pr);
     const ctx = canvas.getContext('2d');
+    if(!ctx) return;
     ctx.setTransform(pr, 0, 0, pr, 0, 0);
     ctx.clearRect(0, 0, side, side);
     ctx.textBaseline = 'alphabetic';

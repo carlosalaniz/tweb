@@ -69,7 +69,7 @@ let handedOffKey = IS_WORKER ? undefined : readEncryptionKeyHandoff();
 export function takeEncryptionKeyHandoff() {
   const handedOff = handedOffKey;
   handedOffKey = undefined;
-  let base64Key: string;
+  let base64Key: string | undefined;
   try {
     base64Key = handedOff?.siteStarts === countSiteStarts() ? handedOff.base64Key : undefined;
   } catch(err) {}

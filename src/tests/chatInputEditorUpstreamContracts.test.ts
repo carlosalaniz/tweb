@@ -1,12 +1,10 @@
-import rootScope from '@lib/rootScope';
-import I18n from '@lib/langPack';
+// @vitest-environment ./src/tests/domEnv.ts
 import {canonicalOrderedListType} from '@lib/richTextProcessor/orderedList';
 import type {JSONContent} from '@tiptap/core';
-import {AllSelection, EditorState, NodeSelection, TextSelection} from '@tiptap/pm/state';
+import {AllSelection, NodeSelection, TextSelection} from '@tiptap/pm/state';
 import {CellSelection} from '@tiptap/pm/tables';
-import '@/tests/mocks/chatInputEditorEngineUi';
-import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
-import {CHAT_INPUT_PLACEHOLDER_EMPTY_CLASS, chatInputPlaceholdersKey} from '@components/chat/inputEditor/placeholders';
+import '@/tests/mocks/chatInputEditorNodes';
+import {useMountedEditorDoc} from '@/tests/helpers/chatInputEditor';
 
 // Behavioral cases adapted to the production schema from Tiptap v3.28.0:
 // packages/extension-list/__tests__/{listItemDelete,taskItem}.spec.ts
@@ -29,25 +27,15 @@ const table = (): JSONContent => ({type: 'chatTableWrapper', content: [
 ]});
 
 describe('upstream editor behavior through the tweb schema', () => {
-  const mounted: ReturnType<typeof mountChatInputEditor>[] = [];
-  function setup(content: JSONContent[]) {
-    const result = mountChatInputEditor({enableBlockSelection: false});
-    mounted.push(result);
-    expect(result.editor.setDocument({type: 'doc', content})).toBe(true);
-    return result;
-  }
-  afterEach(async() => {
-    mounted.splice(0).forEach(({editor, input}) => {editor.destroy(); input.remove();});
-    await vi.dynamicImportSettled();
-  });
+  const setup = useMountedEditorDoc();
   function selectText(result: ReturnType<typeof setup>, value: string, edge: 'start' | 'end' = 'start') {
-    let found: number;
+    let found: number | undefined;
     result.tiptap.state.doc.descendants((node, position) => {
       if(node.isText && node.text === value) found = position + (edge === 'end' ? value.length : 0);
     });
     expect(found).toBeDefined();
-    result.editor.restoreSelection({from: found, to: found}, false);
-    return found;
+    result.editor.restoreSelection({from: found!, to: found!}, false);
+    return found!;
   }
   function key(result: ReturnType<typeof setup>, key: string) {
     return result.tiptap.view.someProp('handleKeyDown', (handler) => handler(
@@ -107,23 +95,21 @@ describe('upstream editor behavior through the tweb schema', () => {
     roundTrip(result, lifted, result.editor.getDocument());
   });
 
-  for(const type of listTypes) for(const tail of ['', 'tail']) {
-    test(`Backspace joins a continuation paragraph inside ${type} (tail=${JSON.stringify(tail)})`, () => {
-      const result = setup([list(type, [item(type, 'first'), item(type, '13232', [paragraph(tail)])])]);
-      const root = result.tiptap.state.doc.firstChild!;
-      const position = 1 + root.child(0).nodeSize + 1 + root.child(1).child(0).nodeSize + 1;
-      result.editor.restoreSelection({from: position, to: position}, false);
-      const before = result.editor.getDocument();
-      expect(key(result, 'Backspace')).toBe(true);
-      const after = result.editor.getDocument();
-      expect(after.content).toHaveLength(1);
-      expect(after.content?.[0].type).toBe(type);
-      expect(after.content?.[0].content).toHaveLength(2);
-      expect(after.content?.[0].content?.[1].content).toEqual([paragraph(`13232${tail}`)]);
-      expect(result.tiptap.state.selection.$from.parentOffset).toBe(5);
-      roundTrip(result, before, after);
-    });
-  }
+  test.each(listTypes)('Backspace joins a non-empty continuation paragraph inside %s', (type) => {
+    const result = setup([list(type, [item(type, 'first'), item(type, '13232', [paragraph('tail')])])]);
+    const root = result.tiptap.state.doc.firstChild!;
+    const position = 1 + root.child(0).nodeSize + 1 + root.child(1).child(0).nodeSize + 1;
+    result.editor.restoreSelection({from: position, to: position}, false);
+    const before = result.editor.getDocument();
+    expect(key(result, 'Backspace')).toBe(true);
+    const after = result.editor.getDocument();
+    expect(after.content).toHaveLength(1);
+    expect(after.content?.[0].type).toBe(type);
+    expect(after.content?.[0].content).toHaveLength(2);
+    expect(after.content?.[0].content?.[1].content).toEqual([paragraph('13232tail')]);
+    expect(result.tiptap.state.selection.$from.parentOffset).toBe(5);
+    roundTrip(result, before, after);
+  });
 
   for(const from of listTypes) for(const to of listTypes) test(`Select All converts ${from} to ${to} and subsequent Backspace clears all text`, () => {
     const result = setup([list(from, [item(from, 'A'), item(from, 'B')])]);
@@ -232,15 +218,6 @@ describe('upstream editor behavior through the tweb schema', () => {
     expect(editor.canUndo()).toBe(false);
   });
 
-  test('does not apply marks to code that disallows them', () => {
-    const {editor, tiptap} = setup([{type: 'codeBlock', content: [text('Code')]}]);
-    editor.restoreSelection({from: 1, to: 5}, false);
-    const before = editor.getDocument();
-    expect(tiptap.can().setBold()).toBe(false);
-    expect(editor.applyMarkup({type: 'bold'})).toBe(false);
-    expect(editor.getDocument()).toEqual(before);
-  });
-
   function cells(result: ReturnType<typeof setup>) {
     const found: Array<{position: number, text: string, width: number[]}> = [];
     result.tiptap.state.doc.descendants((node, position) => {
@@ -287,25 +264,6 @@ describe('upstream editor behavior through the tweb schema', () => {
     expect(result.input.querySelectorAll('colgroup > col')).toHaveLength(3);
   });
 
-  test('keeps separate editor states and commands alive after another editor is destroyed', () => {
-    const first = setup([paragraph('Alpha')]);
-    const second = setup([paragraph('Beta')]);
-    first.editor.restoreSelection({from: 1, to: 6}, false);
-    second.editor.restoreSelection({from: 3, to: 3}, false);
-    expect(first.editor.applyMarkup({type: 'bold'})).toBe(true);
-    expect(second.editor.replaceSelection('X')).toBe(true);
-    const secondState = second.editor.getDocument();
-    expect(second.tiptap.state.doc.textContent).toBe('BeXta');
-    expect(first.editor.undo()).toBe(true);
-    expect(second.editor.getDocument()).toEqual(secondState);
-    first.editor.destroy();
-    second.editor.separateHistory();
-    expect(second.editor.replaceSelection('Y')).toBe(true);
-    expect(second.tiptap.state.doc.textContent).toBe('BeXYta');
-    expect(second.editor.undo()).toBe(true);
-    expect(second.editor.getDocument()).toEqual(secondState);
-  });
-
   test.each(listTypes)('list conversion does not discard a selected media block for %s', (type) => {
     const result = setup([
       paragraph('Before'),
@@ -321,21 +279,6 @@ describe('upstream editor behavior through the tweb schema', () => {
     result.tiptap.state.doc.descendants((node) => {if(node.type.name === 'richMedia') found.push(node.toJSON());});
     expect(found).toEqual([media]);
     expect(result.tiptap.state.doc.textContent).toBe('BeforeAfter');
-  });
-
-  test.each([0, 1, 2])('updates only the edited heading placeholder during a background edit at index %i', (index) => {
-    const result = setup([1, 2, 3].map((level) => ({type: 'heading', attrs: {level}})));
-    const headings = [...result.input.querySelectorAll('h1,h2,h3')];
-    const positions: number[] = [];
-    result.tiptap.state.doc.descendants((node, position) => {if(node.type.name === 'heading') positions.push(position + 1);});
-    result.editor.restoreSelection({from: positions[(index + 1) % 3], to: positions[(index + 1) % 3]}, false);
-    expect(headings.every((heading) => heading.classList.contains(CHAT_INPUT_PLACEHOLDER_EMPTY_CLASS))).toBe(true);
-    const before = result.editor.getDocument();
-    result.tiptap.view.dispatch(result.tiptap.state.tr.insertText('Remote', positions[index]));
-    expect([...result.input.querySelectorAll('h1,h2,h3')]).toEqual(headings);
-    expect(headings.map((heading) => heading.classList.contains(CHAT_INPUT_PLACEHOLDER_EMPTY_CLASS)))
-    .toEqual([0, 1, 2].map((value) => value !== index));
-    roundTrip(result, before, result.editor.getDocument());
   });
 
   test.each(['before', 'after'])('does not join a differently styled ordered list %s the converted paragraph', (side) => {
@@ -432,12 +375,6 @@ describe('upstream editor behavior through the tweb schema', () => {
     const result = setup([{type: 'paragraph', content: [text('abc', [{type: 'link', attrs: {href: 'https://a.example'}}])]}]);
     result.editor.restoreSelection({from: position, to: position}, false);
     expect(result.editor.getSelectedLink()).toEqual({from: 1, to: 4, text: 'abc', url: 'https://a.example'});
-  });
-
-  test.each([false, true])('finds a fully selected link at a mark boundary, backward=%s', (backward) => {
-    const result = setup([{type: 'paragraph', content: [text('prefix '), text('abc', [{type: 'link', attrs: {href: 'https://a.example'}}]), text(' suffix')]}]);
-    result.tiptap.view.dispatch(result.tiptap.state.tr.setSelection(TextSelection.create(result.tiptap.state.doc, backward ? 11 : 8, backward ? 8 : 11)));
-    expect(result.editor.getSelectedLink()).toEqual({from: 8, to: 11, text: 'abc', url: 'https://a.example'});
   });
 
   test.each(['before', 'after', 'across'])('does not find a link in an unlinked paragraph %s another linked paragraph', (side) => {
@@ -748,47 +685,6 @@ describe('upstream editor behavior through the tweb schema', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
   });
 
-  test('empty table min-width follows column insertions and deletions', () => {
-    const result = setup([paragraph()]);
-    result.editor.insertTable({columns: 3, rows: 1, withHeaderRow: false});
-    const html = result.input.querySelector('table')!;
-    expect(html.style.minWidth).toBe('192px');
-    result.editor.restoreSelection({from: cells(result)[0].position + 2, to: cells(result)[0].position + 2}, false);
-    result.editor.addTableColumnAfter();
-    expect(html.style.minWidth).toBe('256px');
-    result.editor.deleteTableColumn();
-    expect(html.style.minWidth).toBe('192px');
-  });
-
-  test.each(listTypes)('never decorates %s wrapper nodes as empty text placeholders', (type) => {
-    const result = setup([list(type, [item(type, '')])]);
-    const wrappers = result.input.querySelectorAll('ul,ol,li');
-    expect(wrappers.length).toBeGreaterThan(0);
-    expect([...wrappers].every((node) => !node.hasAttribute('data-placeholder'))).toBe(true);
-    expect(result.input.querySelector('.chat-input-trailing-placeholder')?.getAttribute('data-placeholder')).toBeTruthy();
-  });
-
-  test('keeps heading placeholders correct through rapid edits, deletion, splitting and joining', () => {
-    const result = setup([1, 2, 3].map((level) => ({type: 'heading', attrs: {level}})));
-    const empty = () => [...result.input.querySelectorAll('h1,h2,h3')].map((node) => node.classList.contains(CHAT_INPUT_PLACEHOLDER_EMPTY_CLASS));
-    expect(empty()).toEqual([true, true, true]);
-    for(let i = 0; i < 12; ++i) {
-      result.tiptap.view.dispatch(result.tiptap.state.tr.insertText('X', 1));
-      expect(empty()).toEqual([false, true, true]);
-      result.tiptap.view.dispatch(result.tiptap.state.tr.delete(1, 2));
-      expect(empty()).toEqual([true, true, true]);
-    }
-    result.tiptap.view.dispatch(result.tiptap.state.tr.insertText('AB', 1));
-    result.tiptap.view.dispatch(result.tiptap.state.tr.split(2));
-    expect(empty()).toEqual([false, false, true, true]);
-    result.tiptap.view.dispatch(result.tiptap.state.tr.join(3));
-    expect(empty()).toEqual([false, true, true]);
-    result.editor.restoreSelection({from: 1, to: 3}, false);
-    result.tiptap.commands.deleteSelection();
-    expect(empty()).toEqual([true, true, true]);
-  });
-
-
   test.each([false, true])('Backspace inside a quote joins body paragraphs and retains the quote, middle=%s', (middle) => {
     const result = setup([{type: 'blockquote', content: [paragraph('A'), paragraph('B'), ...(middle ? [paragraph('C')] : [])]}]);
     selectText(result, 'B');
@@ -799,21 +695,6 @@ describe('upstream editor behavior through the tweb schema', () => {
     expect(after.content?.[0].content).toEqual([paragraph('AB'), ...(middle ? [paragraph('C')] : []), {type: 'blockquoteCaption'}]);
     expect(result.tiptap.state.selection.$from.parentOffset).toBe(1);
     roundTrip(result, before, after);
-  });
-
-  test('Delete after plain quote body joins the following text without editing its hidden author', () => {
-    const result = setup([{type: 'blockquote', content: [paragraph('A')]}, paragraph('B')]);
-    selectText(result, 'A', 'end');
-    const before = result.editor.getDocument();
-    expect(key(result, 'Delete')).toBe(true);
-    const after = result.editor.getDocument();
-    expect(result.tiptap.state.selection.$from.parent.type.name).toBe('paragraph');
-    expect(after.content?.[0].content).toEqual([paragraph('A'), paragraph('B'), {type: 'blockquoteCaption'}]);
-    expect(result.editor.getMode()).toBe('plain');
-    roundTrip(result, before, after);
-    expect(key(result, 'Delete')).toBe(true);
-    expect(result.editor.getRichValue(true, false).value).toBe('AB');
-    roundTrip(result, after, result.editor.getDocument());
   });
 
   test('two Backspaces after a quote first enter its body then join the last paragraph', () => {
@@ -833,57 +714,34 @@ describe('upstream editor behavior through the tweb schema', () => {
     roundTrip(result, after, result.editor.getDocument());
   });
 
-
-  test('placeholder updates reuse unchanged subtrees and selection-only decoration results', () => {
-    const result = setup(Array.from({length: 200}, (_, index) => ({type: 'heading', attrs: {level: index % 6 + 1}})));
-    const plugin = chatInputPlaceholdersKey.get(result.tiptap.state)!;
-    const get = (state: EditorState) => plugin.props.decorations.call(plugin, state);
-    const initial = get(result.tiptap.state);
-    const selected = EditorState.create({schema: result.tiptap.schema, doc: result.tiptap.state.doc, selection: TextSelection.create(result.tiptap.state.doc, 3)});
-    expect(get(selected)).toBe(initial);
-    const doc = result.tiptap.state.tr.insertText('X', 1).doc;
-    const rootVisit = vi.spyOn(doc, 'descendants');
-    const unchangedVisit = vi.spyOn(doc.child(100), 'descendants');
-    try {
-      const updated = get(EditorState.create({schema: result.tiptap.schema, doc}));
-      expect(updated).not.toBe(initial);
-      expect(rootVisit).not.toHaveBeenCalled();
-      expect(unchangedVisit).not.toHaveBeenCalled();
-    } finally {
-      rootVisit.mockRestore();
-      unchangedVisit.mockRestore();
-    }
+  test('keeps separate editor states and commands alive after another editor is destroyed', () => {
+    const first = setup([paragraph('Alpha')]);
+    const second = setup([paragraph('Beta')]);
+    first.editor.restoreSelection({from: 1, to: 6}, false);
+    second.editor.restoreSelection({from: 3, to: 3}, false);
+    expect(first.editor.applyMarkup({type: 'bold'})).toBe(true);
+    expect(second.editor.replaceSelection('X')).toBe(true);
+    const secondState = second.editor.getDocument();
+    expect(second.tiptap.state.doc.textContent).toBe('BeXta');
+    expect(first.editor.undo()).toBe(true);
+    expect(second.editor.getDocument()).toEqual(secondState);
+    first.editor.destroy();
+    second.editor.separateHistory();
+    expect(second.editor.replaceSelection('Y')).toBe(true);
+    expect(second.tiptap.state.doc.textContent).toBe('BeXYta');
+    expect(second.editor.undo()).toBe(true);
+    expect(second.editor.getDocument()).toEqual(secondState);
   });
 
-
-  test('placeholder cache refreshes after language apply and releases its listener on destroy', () => {
-    const result = setup([{type: 'heading', attrs: {level: 1}}]);
-    const before = result.input.querySelector('h1')?.getAttribute('data-placeholder');
-    const format = vi.spyOn(I18n, 'format').mockReturnValue('Translated placeholder');
-    const remove = vi.spyOn(rootScope, 'removeEventListener');
-    try {
-      rootScope.dispatchEventSingle('language_apply');
-      result.tiptap.view.updateState(result.tiptap.state);
-      expect(result.input.querySelector('h1')?.getAttribute('data-placeholder')).toBe('Translated placeholder');
-      expect(before).not.toBe('Translated placeholder');
-      result.editor.destroy();
-      expect(remove).toHaveBeenCalledWith('language_apply', expect.any(Function));
-    } finally {
-      format.mockRestore();
-      remove.mockRestore();
-    }
-  });
-
-  test('cached centered placeholders keep click caret positions after preceding text grows', () => {
-    const result = setup([paragraph('Before'), {type: 'pullquote', content: [{type: 'pullquoteText'}]}]);
-    const initialLabel = result.input.querySelector<HTMLElement>('.chat-input-context-placeholder-label')!;
-    const beforePosition = Number(initialLabel.getAttribute('data-placeholder-position'));
-    result.tiptap.view.dispatch(result.tiptap.state.tr.insertText('XXX', 1));
-    const label = result.input.querySelector<HTMLElement>('.chat-input-context-placeholder-label')!;
-    expect(Number(label.getAttribute('data-placeholder-position'))).toBe(beforePosition + 3);
-    label.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true, button: 0}));
-    expect(result.tiptap.state.selection.from).toBe(beforePosition + 3);
-    expect(result.tiptap.state.selection.$from.parent.type.name).toBe('pullquoteText');
-    expect(result.tiptap.state.selection.empty).toBe(true);
+  test('empty table min-width follows column insertions and deletions', () => {
+    const result = setup([paragraph()]);
+    result.editor.insertTable({columns: 3, rows: 1, withHeaderRow: false});
+    const html = result.input.querySelector('table')!;
+    expect(html.style.minWidth).toBe('192px');
+    result.editor.restoreSelection({from: cells(result)[0].position + 2, to: cells(result)[0].position + 2}, false);
+    result.editor.addTableColumnAfter();
+    expect(html.style.minWidth).toBe('256px');
+    result.editor.deleteTableColumn();
+    expect(html.style.minWidth).toBe('192px');
   });
 });

@@ -32,7 +32,7 @@ type ReactionPack = {
   title: string
 };
 
-async function getReactionPack(managers: AppManagers, reaction: Reaction): Promise<ReactionPack> {
+async function getReactionPack(managers: AppManagers, reaction: Reaction): Promise<ReactionPack | undefined> {
   if(reaction._ !== 'reactionCustomEmoji') {
     return;
   }
@@ -45,6 +45,10 @@ async function getReactionPack(managers: AppManagers, reaction: Reaction): Promi
   }
 
   const stickerSet = await managers.appStickersManager.getStickerSet(input);
+  if(!stickerSet) {
+    return;
+  }
+
   return {
     input,
     title: stickerSet.set.title
@@ -68,8 +72,12 @@ export default async function createReactionContextMenu({
 }) {
   const context = reactionsElement.getContext();
   const reaction = reactionElement.reactionCount.reaction;
+  if(context.peerId === undefined || context.mid === undefined) {
+    return;
+  }
+
   const message = await managers.appMessagesManager.getMessageByPeer(context.peerId, context.mid) as Message.message | Message.messageService;
-  if(!middleware() || !message) {
+  if(!middleware() || !message || message.peerId === undefined || message.mid === undefined) {
     return;
   }
 
@@ -127,7 +135,7 @@ export default async function createReactionContextMenu({
     participantButtons.push({button, peerReaction, peerId});
   });
 
-  if(reactionsList?.count > visiblePeerReactions.length) {
+  if(reactionsList && reactionsList.count > visiblePeerReactions.length) {
     buttons.push({
       icon: 'reactions',
       text: 'ShowAllReactions',
@@ -138,7 +146,7 @@ export default async function createReactionContextMenu({
     });
   }
 
-  let reactionPackButton: ButtonMenuItemOptions;
+  let reactionPackButton: ButtonMenuItemOptions | undefined;
   let resolveReactionPackButton = false;
   if(reaction._ === 'reactionCustomEmoji') {
     if(buttons.length) {
@@ -195,26 +203,34 @@ export default async function createReactionContextMenu({
   const element = await ButtonMenu({buttons, listenerSetter});
   element.classList.add('contextmenu', 'reaction-context-menu');
 
-  if(resolveReactionPackButton) {
+  if(resolveReactionPackButton && reactionPackButton) {
+    const packButton = reactionPackButton;
     void reactionPackPromise.then((reactionPack) => {
       if(!middleware()) {
         return;
       }
 
       if(!reactionPack) {
-        reactionPackButton.element.remove();
-        (reactionPackButton.separator as HTMLElement).remove();
+        packButton.element?.remove();
+        (packButton.separator as HTMLElement)?.remove();
         return;
       }
 
-      replaceContent(
-        reactionPackButton.textElement,
-        i18n('MessageContainsReactionPack', [wrapEmojiText(reactionPack.title)])
-      );
+      if(packButton.textElement) {
+        replaceContent(
+          packButton.textElement,
+          i18n('MessageContainsReactionPack', [wrapEmojiText(reactionPack.title)])
+        );
+      }
     });
   }
 
   participantButtons.forEach(({button, peerReaction, peerId}) => {
+    const buttonElement = button.element;
+    if(!buttonElement) {
+      return;
+    }
+
     const openPeer = (e: Event) => {
       cancelEvent(e);
       contextMenuController.close();
@@ -223,11 +239,11 @@ export default async function createReactionContextMenu({
         stack: chat.appImManager.getStackFromElement(reactionElement)
       });
     };
-    button.element.tabIndex = 0;
-    button.element.setAttribute('role', 'button');
-    listenerSetter.add(button.element)('click', openPeer);
-    listenerSetter.add(button.element)('keydown', (e: KeyboardEvent) => {
-      if(e.target === button.element && (e.key === 'Enter' || e.key === ' ')) {
+    buttonElement.tabIndex = 0;
+    buttonElement.setAttribute('role', 'button');
+    listenerSetter.add(buttonElement)('click', openPeer);
+    listenerSetter.add(buttonElement)('keydown', (e: KeyboardEvent) => {
+      if(e.target === buttonElement && (e.key === 'Enter' || e.key === ' ')) {
         openPeer(e);
       }
     });
@@ -252,7 +268,7 @@ export default async function createReactionContextMenu({
       setTimeout(() => contextMenuController.close(), 0);
     };
     attachContextMenuListener({
-      element: button.element,
+      element: buttonElement,
       callback: onDelete,
       listenerSetter
     });
@@ -260,9 +276,9 @@ export default async function createReactionContextMenu({
     if(!IS_TOUCH_SUPPORTED) {
       const deleteButton = ButtonIcon('close', {noRipple: true});
       deleteButton.classList.add('reaction-context-menu-delete');
-      deleteButton.setAttribute('aria-label', i18n('DeleteReaction').textContent);
+      deleteButton.setAttribute('aria-label', i18n('DeleteReaction').textContent || '');
       attachClickEvent(deleteButton, onDelete, {listenerSetter});
-      button.element.append(deleteButton);
+      buttonElement.append(deleteButton);
     }
   });
 

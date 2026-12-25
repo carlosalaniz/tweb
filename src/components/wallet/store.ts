@@ -12,7 +12,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import WalletSession, {WalletDeviceMode, WalletParkedState} from '@lib/wallet/walletSession';
 import WalletStream, {normalizeWalletHash, WalletStreamEvent} from '@lib/wallet/stream';
-import {isSameWalletAddress, isWalletPendingExpired, mergeWalletPending, WalletHistoryCache, WalletPendingTransfer} from '@lib/wallet/historyCache';
+import {isSameWalletAddress, isWalletPendingExpired, mergeWalletPending, WalletPendingTransfer} from '@lib/wallet/historyCache';
 import {absNanos, compareNanos} from '@components/wallet/format';
 import {readWalletCurrency, writeWalletCurrency} from '@components/wallet/fiat';
 import {waitWalletSendSettled} from '@components/wallet/sendAnimation';
@@ -97,7 +97,7 @@ export function createWalletStore() {
   const shownFriendlyAddress = createMemo(() => friendlyOf(shownStatus()));
   const statusKnown = deferredPromise<void>();
   const statusConfirmed = deferredPromise<void>();
-  let cacheToRecheck: {history: boolean, nfts: boolean};
+  let cacheToRecheck: {history: boolean, nfts: boolean} | undefined;
 
   let offset = '';
   let historyDate = 0;
@@ -129,7 +129,7 @@ export function createWalletStore() {
 
   const visibleTransactions = createMemo(() => transactions().filter((transaction) => !isHidden(transaction)));
   const hiddenCount = createMemo(() => transactions().length - visibleTransactions().length);
-  const listedHashes = () => new Set(transactions().map((transaction) => normalizeWalletHash(transaction.tx_hash)));
+  const listedHashes = () => new Set(transactions().map((transaction) => normalizeWalletHash(transaction.tx_hash || '')));
   const shownTransactions = createMemo(() => {
     const list = visibleTransactions(), rows = streamRows();
     if(!rows.length) return list;
@@ -242,7 +242,7 @@ export function createWalletStore() {
   let listsRestore: Promise<void>, listsRestored = false;
   const restoreLists = async(address: string) => {
     const epoch = walletEpoch;
-    const cache = await managers.appWalletManager.getHistoryCache(address).catch((): WalletHistoryCache => undefined);
+    const cache = await managers.appWalletManager.getHistoryCache(address).catch((): undefined => undefined);
     listsRestored = true;
     if(disposed) return;
     if(!cache || epoch !== walletEpoch) {
@@ -269,6 +269,7 @@ export function createWalletStore() {
   };
 
   const recheckCache = () => {
+    if(!cacheToRecheck) return;
     const {history, nfts} = cacheToRecheck;
     cacheToRecheck = undefined;
     loadLists();
@@ -331,7 +332,7 @@ export function createWalletStore() {
     batch(() => {
       setTransactions(list);
       if(streamRows().length) {
-        const listed = new Set(list.map((transaction) => normalizeWalletHash(transaction.tx_hash)));
+        const listed = new Set(list.map((transaction) => normalizeWalletHash(transaction.tx_hash || '')));
         setStreamRows((rows) => {
           const kept = rows.filter((row) => !listed.has(row.hash));
           return kept.length === rows.length ? rows : kept;
@@ -425,8 +426,8 @@ export function createWalletStore() {
   let nftsOffset = '';
   let nftsEpoch = 0;
   let nftsFailedAt = 0;
-  let nftsRefreshTimer: number;
-  let nftsRefreshing: string;
+  let nftsRefreshTimer: number | undefined;
+  let nftsRefreshing: string | undefined;
 
   const sameNft = (a: WalletNftItem, b: WalletNftItem) => {
     const url = (item: WalletNftItem, key: 'image' | 'image_small' | 'lottie') => item[key]?.url;
@@ -440,7 +441,7 @@ export function createWalletStore() {
       a.attributes?.length === b.attributes?.length;
   };
 
-  const applyNftsPage = (items: WalletNftItem[], next: string, from: string) => {
+  const applyNftsPage = (items: WalletNftItem[], next: string | undefined, from: string) => {
     const known = new Map(nftItems().map((item) => [item.address, item]));
     const page = new Map<string, WalletNftItem>();
     for(const item of items) {
@@ -516,7 +517,7 @@ export function createWalletStore() {
   const addPending = (transfer: WalletPendingTransfer) => {
     setPending((list) => [transfer, ...list]);
     managers.appWalletManager.addPendingTransfer(historyAddress, transfer).catch(noop);
-    setTimeout(() => checkPending(), sentTransactions.has(transfer.msgHash) ? 0 : 1000);
+    setTimeout(() => checkPending(), transfer.msgHash && sentTransactions.has(transfer.msgHash) ? 0 : 1000);
   };
 
   const updatePending = (id: string, patch: Partial<Omit<WalletPendingTransfer, 'id'>>) => {
@@ -552,7 +553,7 @@ export function createWalletStore() {
   };
 
   const syncPending = async(epoch: number) => {
-    const remote = await managers.appWalletManager.getPendingTransfers(historyAddress).catch((): WalletPendingTransfer[] => undefined);
+    const remote = await managers.appWalletManager.getPendingTransfers(historyAddress).catch((): undefined => undefined);
     if(remote && !disposed && epoch === walletEpoch) adoptPending(remote);
   };
 
@@ -562,7 +563,7 @@ export function createWalletStore() {
    * A sent transfer is shown as "Sending" until the server finds the transaction its message made. The receipt
    * is the external message hash, not the transaction hash, so only the server can match them.
    */
-  let checkingPending: Promise<void>;
+  let checkingPending: Promise<void> | undefined;
   const checkPending = (): Promise<void> => {
     const promise = checkingPending = (checkingPending || Promise.resolve()).then(checkPendingOnce).finally(() => {
       if(checkingPending === promise) checkingPending = undefined;
@@ -578,14 +579,16 @@ export function createWalletStore() {
     pending().filter((transfer) => isWalletPendingExpired(transfer, now)).forEach((transfer) => removePending(transfer.id));
     const transfers = pending().filter((transfer) => transfer.msgHash && !transfer.failed);
     for(const transfer of transfers) {
+      const msgHash = transfer.msgHash;
+      if(!msgHash) continue;
       try {
-        const sent = sentTransactions.get(transfer.msgHash);
-        const result = sent ? {transactions: [sent]} : await managers.appWalletManager.getTransactionsByMsgHash([transfer.msgHash]);
+        const sent = sentTransactions.get(msgHash);
+        const result = sent ? {transactions: [sent]} : await managers.appWalletManager.getTransactionsByMsgHash([msgHash]);
         if(disposed || epoch !== walletEpoch) return;
         const found = result.transactions.filter((transaction) => !transaction.pFlags.incoming && !transaction.pFlags.key_change);
         if(found.length) {
           // * the row plays its ending (stars, the gem into the icon) before the transaction takes its place
-          sentTransactions.delete(transfer.msgHash);
+          sentTransactions.delete(msgHash);
           settledTransfers.set(transfer.id, found[0].id);
           await waitWalletSendSettled(transfer.id);
           if(disposed || epoch !== walletEpoch) return;
@@ -614,11 +617,9 @@ export function createWalletStore() {
       const verdict = getUnknownTransferVerdict(transfer.id, snapshot, transfer.gasless);
       if(verdict === 'failed') {
         updatePending(transfer.id, {failed: true});
-        if(transfer.draftRandomId) {
-          managers.appMessagesManager.failGramTransferDraft(
-            transfer.draftRandomId,
-            getGramTransferFailure(snapshot.phase, transfer.gasless)
-          );
+        const failure = snapshot && getGramTransferFailure(snapshot.phase, transfer.gasless);
+        if(transfer.draftRandomId && failure) {
+          managers.appMessagesManager.failGramTransferDraft(transfer.draftRandomId, failure);
         }
       } else if(verdict === 'done') {
         await refreshHead();
@@ -687,7 +688,7 @@ export function createWalletStore() {
   const addStreamRows = (traceId: string, incoming: WalletTransaction[]) => {
     const listed = listedHashes(), known = new Set(streamRows().map((row) => row.hash));
     const fresh = incoming
-    .map((transaction): WalletStreamRow => ({hash: normalizeWalletHash(transaction.tx_hash), traceId, transaction, date: Date.now()}))
+    .map((transaction): WalletStreamRow => ({hash: normalizeWalletHash(transaction.tx_hash || ''), traceId, transaction, date: Date.now()}))
     .filter((row) => row.hash && !listed.has(row.hash) && !known.has(row.hash));
     if(fresh.length) setStreamRows((rows) => [...fresh, ...rows]);
   };

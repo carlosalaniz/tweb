@@ -1,7 +1,7 @@
 import type {MessageEntity} from '@layer';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 
-const covered = (text: string, entities: MessageEntity[]) => entities.map(({offset, length}) => text.slice(offset, offset + length));
+const covered = (text: string, entities: MessageEntity[]) => entities.map(({offset, length}) => text.slice(offset!, offset! + length!));
 
 function fix(text: string, ...entities: [MessageEntity['_'], number, number][]) {
   const objects = entities.map(([_, offset, length]) => ({_, offset, length}) as MessageEntity);
@@ -40,7 +40,7 @@ describe('fixEmoji', () => {
     const startedAt = performance.now();
     const fixed = fixEmoji(text, objects);
     expect(performance.now() - startedAt).toBeLessThan(1000);
-    expect(objects.every(({offset, length}) => fixed.slice(offset, offset + length) === 'x')).toBe(true);
+    expect(objects.every(({offset, length}) => fixed.slice(offset!, offset! + length!) === 'x')).toBe(true);
   });
 });
 

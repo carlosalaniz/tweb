@@ -16,27 +16,26 @@ export default function roundRect(
     height *= dpr;
   }
 
-  if(typeof(radius) === 'number') {
-    if(dpr) radius *= dpr;
-    radius = {tl: radius, tr: radius, br: radius, bl: radius};
-  } else {
-    const defaultRadius = {tl: 0, tr: 0, br: 0, bl: 0};
-    for(const side in defaultRadius) {
-      // @ts-ignore
-      radius[side] = radius[side] ? (dpr ? radius[side] * dpr : radius[side]) : defaultRadius[side];
-    }
-  }
+  const scale = dpr || 1;
+  const r = typeof(radius) === 'number' ?
+    {tl: radius * scale, tr: radius * scale, br: radius * scale, bl: radius * scale} :
+    {
+      tl: (radius.tl || 0) * scale,
+      tr: (radius.tr || 0) * scale,
+      br: (radius.br || 0) * scale,
+      bl: (radius.bl || 0) * scale
+    };
 
   ctx.beginPath();
-  ctx.moveTo(x + radius.tl, y);
-  ctx.lineTo(x + width - radius.tr, y);
-  ctx.quadraticCurveTo(x + width, y, x + width, y + radius.tr);
-  ctx.lineTo(x + width, y + height - radius.br);
-  ctx.quadraticCurveTo(x + width, y + height, x + width - radius.br, y + height);
-  ctx.lineTo(x + radius.bl, y + height);
-  ctx.quadraticCurveTo(x, y + height, x, y + height - radius.bl);
-  ctx.lineTo(x, y + radius.tl);
-  ctx.quadraticCurveTo(x, y, x + radius.tl, y);
+  ctx.moveTo(x + r.tl, y);
+  ctx.lineTo(x + width - r.tr, y);
+  ctx.quadraticCurveTo(x + width, y, x + width, y + r.tr);
+  ctx.lineTo(x + width, y + height - r.br);
+  ctx.quadraticCurveTo(x + width, y + height, x + width - r.br, y + height);
+  ctx.lineTo(x + r.bl, y + height);
+  ctx.quadraticCurveTo(x, y + height, x, y + height - r.bl);
+  ctx.lineTo(x, y + r.tl);
+  ctx.quadraticCurveTo(x, y, x + r.tl, y);
   ctx.closePath();
 
   if(fill) {

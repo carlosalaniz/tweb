@@ -8,6 +8,7 @@ import type {
   PageCaption,
   PageListItem,
   PageListOrderedItem,
+  PageTableRow,
   RichText,
   TextWithEntities
 } from '@layer';
@@ -17,6 +18,7 @@ import {isDecimalOrderedListType, orderedListValues} from '@lib/richTextProcesso
 import hasRichTextContent from '@lib/richTextProcessor/hasRichTextContent';
 import {getRichTextFlatText, joinRichTexts} from '@lib/richMessage';
 import clamp from '@helpers/number/clamp';
+import {isRichTextButtonLink} from '@lib/richTextProcessor/richTextButtons';
 
 export const RICH_QUOTE_MAX_FRAGMENTS = 32;
 export const RICH_QUOTE_SEPARATOR = '\n';
@@ -48,12 +50,13 @@ export const getRichQuoteNodeId = (path: number[], part: string) => path.join('.
 
 // what is taken whole or not at all: math, a custom emoji, a date, a change of a text, a button (and a picture, which
 // reads nothing)
+// * a link-styled button is text of its paragraph, selected and quoted in part as any other; a pill is whole
 const isAtom = (text: RichText) => text._ === 'textImage' ||
   text._ === 'textMath' ||
   text._ === 'textCustomEmoji' ||
   text._ === 'textDate' ||
   text._ === 'textDiff' ||
-  text._ === 'textButton';
+  (text._ === 'textButton' && !isRichTextButtonLink(text));
 
 export type RichQuoteTextMapper = (text: RichText, id: string, code?: boolean) => RichText | undefined;
 
@@ -63,7 +66,7 @@ export type RichQuoteTextsOptions = {
 };
 
 const paragraphBlock = (text: RichText): PageBlock => ({_: 'pageBlockParagraph', text});
-const ownLine = (text: RichText | undefined): PageBlock[] => hasRichTextContent(text) ? [paragraphBlock(text)] : [];
+const ownLine = (text: RichText | undefined): PageBlock[] => text && hasRichTextContent(text) ? [paragraphBlock(text)] : [];
 const SPACE_RICH_TEXT: RichText = {_: 'textPlain', text: ' '};
 
 const countOrderedListValues = (block: PageBlock.pageBlockOrderedList) => [
@@ -76,7 +79,7 @@ function numberOrderedListItems(
   values: number[]
 ): PageBlock.pageBlockOrderedList {
   const step = block.pFlags.reversed ? -1 : 1;
-  let next: number;
+  let next: number | undefined;
   const kept = items.flatMap((item, index) => {
     if(!item) return [];
     const {value: _value, ...rest} = item;
@@ -105,7 +108,7 @@ export function mapRichQuoteTexts(blocks: PageBlock[], map: RichQuoteTextMapper,
   let reading = 0;
   const mapBlocks = (blocks: PageBlock[], prefix: number[]): PageBlock[] => (blocks || []).flatMap((block, index): PageBlock[] => {
     const path = [...prefix, index];
-    const mapText = (text: RichText, part: string, code?: boolean, at = path) => {
+    const mapText = (text: RichText | undefined, part: string, code?: boolean, at = path) => {
       const mapped = text ? map(text, getRichQuoteNodeId(at, part), code) : undefined;
       if(hasRichTextContent(mapped)) ++reading;
       return mapped;
@@ -146,7 +149,7 @@ export function mapRichQuoteTexts(blocks: PageBlock[], map: RichQuoteTextMapper,
       case 'pageBlockPullquote': {
         const text = mapText(block.text, 'text');
         const caption = mapText(block.caption, 'caption');
-        if(!hasRichTextContent(text)) return ownLine(caption);
+        if(!text || !hasRichTextContent(text)) return ownLine(caption);
         return [{...block, text, caption: caption || EMPTY_RICH_TEXT}];
       }
       case 'pageBlockBlockquoteBlocks': {
@@ -176,12 +179,12 @@ export function mapRichQuoteTexts(blocks: PageBlock[], map: RichQuoteTextMapper,
       }
       case 'pageBlockTable': {
         const title = mapText(block.title, 'title');
-        const rows = block.rows.map((row, rowIndex) => {
+        const rows = block.rows.map((row, rowIndex): PageTableRow | undefined => {
           const texts = row.cells.map((cell, cellIndex) => mapText(cell.text, `cell:${rowIndex},${cellIndex}`));
           return texts.some(Boolean) ?
             {...row, cells: row.cells.map((cell, cellIndex) => ({...cell, text: texts[cellIndex] || EMPTY_RICH_TEXT}))} :
             undefined;
-        }).filter(Boolean);
+        }).filter((row): row is PageTableRow => !!row);
         if(rows.length) return [{...block, title: title || EMPTY_RICH_TEXT, rows}];
         return ownLine(title);
       }
@@ -233,7 +236,7 @@ export function getRichQuoteNodes(blocks: PageBlock[]): RichQuoteNode[] {
   return nodes;
 }
 
-const getWrapped = (text: RichText): RichText => {
+const getWrapped = (text: RichText): RichText | undefined => {
   return !isAtom(text) && text._ !== 'textPlain' && text._ !== 'textConcat' && 'text' in text ? text.text : undefined;
 };
 
@@ -247,13 +250,13 @@ export function sliceRichText(text: RichText, from: number, to: number): RichTex
       return (start === end ? from <= start && start < to : start < to && end > from) ? text : undefined;
     }
 
-    let sliced: RichText;
+    let sliced: RichText | undefined;
     if(text._ === 'textPlain') {
       position += text.text.length;
       const [lower, upper] = [Math.max(from, start) - start, Math.min(to, position) - start];
       if(lower < upper) sliced = {_: 'textPlain', text: text.text.slice(lower, upper)};
     } else if(text._ === 'textConcat') {
-      const texts = text.texts.map(slice).filter(Boolean);
+      const texts = text.texts.map(slice).filter((part): part is RichText => !!part);
       if(texts.length) sliced = {_: 'textConcat', texts};
     } else {
       const wrapped = getWrapped(text);
@@ -303,7 +306,7 @@ export function normalizeRichQuoteFragment(text: RichText): RichText | undefined
       return label ? {_: 'textPlain', text: label} : undefined;
     }
     case 'textConcat': {
-      const texts = text.texts.map(normalizeRichQuoteFragment).filter(Boolean);
+      const texts = text.texts.map(normalizeRichQuoteFragment).filter((part): part is RichText => !!part);
       return texts.length ? {_: 'textConcat', texts} : undefined;
     }
     default: {
@@ -415,20 +418,20 @@ export function sliceRichQuoteBlocks(
     }
 
     inside = id !== endId;
-    const sliced = range.to > range.from && sliceRichText(text, range.from, range.to);
+    const sliced = range.to > range.from ? sliceRichText(text, range.from, range.to) : undefined;
     return sliced && normalizeRichQuoteFragment(sliced);
   }, {copy: true});
 }
 
 /** Where a selection that took `runs` begins and ends: the first text's lowest offset, the last one's highest. What is drawn first is not always first in the message (a table cell spanning rows comes after the cells of its last row) */
 export function getRichQuoteSelectionBoundaries(runs: {index: number, from: number, to: number}[]) {
-  let start: RichQuoteBoundary, end: RichQuoteBoundary;
+  let start: RichQuoteBoundary | undefined, end: RichQuoteBoundary | undefined;
   for(const {index, from, to} of runs) {
     if(!start || isBefore({index, offset: from}, start)) start = {index, offset: from};
     if(!end || isBefore(end, {index, offset: to})) end = {index, offset: to};
   }
 
-  return start && {start, end};
+  return start && end ? {start, end} : undefined;
 }
 
 export function getRichQuoteTextWithEntities(fragments: RichText[]): TextWithEntities {

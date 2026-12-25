@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /*
  * The AI translate plugin end to end against a stand-in ChatInput that
  * mirrors the real one's shape (see contracts.ts) — in particular that core's
@@ -20,7 +21,9 @@ const mocks = vi.hoisted(() => ({
   gatherContext: vi.fn(async(): Promise<any[]> => [{sender: 'Ann', text: 'hi'}]),
   confirmationPopup: vi.fn(() => Promise.resolve()),
   openSettingsTab: vi.fn(),
-  toastNew: vi.fn()
+  toastNew: vi.fn(),
+  /** Formatting the composer holds beside the plain text. */
+  entities: [] as any[]
 }));
 
 vi.mock('@lib/rootScope', () => ({default: {managers: {appStateManager: {setByKey: mocks.setByKey}}}}));
@@ -34,7 +37,7 @@ vi.mock('@/plugins/aiTranslate/settingsTab', () => ({AiTranslateSettingsTab: cla
 vi.mock('@/plugins/aiTranslate/contextGatherer', () => ({gatherContext: mocks.gatherContext}));
 vi.mock('@/plugins/aiTranslate/translateService', () => ({translateText: mocks.translateText}));
 vi.mock('@helpers/dom/getRichValueWithCaret', () => ({
-  default: (el: HTMLElement) => ({value: el.textContent, entities: [] as any[], caretPos: -1})
+  default: (el: HTMLElement) => ({value: el.textContent, entities: mocks.entities, caretPos: -1})
 }));
 vi.mock('@lib/tinyld/detect', () => ({default: vi.fn(async() => 'ru')}));
 
@@ -44,7 +47,7 @@ vi.mock('@components/chat/input', async() => {
 
   class FakeChatInput {
     public listenerSetter = new ListenerSetter();
-    public chat = {peerId: 100 as PeerId, threadId: undefined as number};
+    public chat = {peerId: 100 as PeerId, threadId: undefined as number | undefined};
     public managers = {};
     public chatInput = document.createElement('div');
     public messageInput = document.createElement('div');
@@ -84,8 +87,11 @@ vi.mock('@components/chat/input', async() => {
       return !this.messageInput.textContent.trim();
     }
 
-    public setInputValue(value: string) {
-      this.messageInput.textContent = value;
+    public restored: unknown;
+
+    public setInputValue(value: string | {text: string}) {
+      if(typeof(value) !== 'string') this.restored = value;
+      this.messageInput.textContent = typeof(value) === 'string' ? value : value.text;
     }
 
     public updateSendBtn() {}
@@ -123,6 +129,7 @@ function configure(values: Partial<typeof AI_TRANSLATE_DEFAULTS>) {
 describe('aiTranslate plugin', () => {
   beforeEach(async() => {
     vi.clearAllMocks();
+    mocks.entities = [];
     mocks.translateText.mockResolvedValue('hola');
     configure({});
     await installPlugins([aiTranslatePlugin]);
@@ -158,7 +165,7 @@ describe('aiTranslate plugin', () => {
   describe('composer', () => {
     test('adds a translate button that follows the input being empty', () => {
       const input = newInput();
-      const button = getTranslateButton(input);
+      const button = getTranslateButton(input)!;
       expect(button.parentElement).toBe(input.btnSendContainer);
       expect(button.classList.contains('hide')).toBe(true);
 
@@ -211,7 +218,7 @@ describe('aiTranslate plugin', () => {
     });
 
     test('switching chats mid-translation restores the text and does not send', async() => {
-      let resolve: (v: string) => void;
+      let resolve!: (v: string) => void;
       mocks.translateText.mockReturnValue(new Promise((r) => resolve = r));
       const input = newInput();
       input.messageInput.textContent = 'hello';
@@ -228,7 +235,7 @@ describe('aiTranslate plugin', () => {
     });
 
     test('shows a translating overlay while in flight, and removes it after', async() => {
-      let resolve: (v: string) => void;
+      let resolve!: (v: string) => void;
       mocks.translateText.mockReturnValue(new Promise((r) => resolve = r));
       configure({autoSend: false});
       const input = newInput();
@@ -259,6 +266,22 @@ describe('aiTranslate plugin', () => {
       expect(input.btnSend.classList.contains('hide')).toBe(false);
     });
 
+    test('spoilers, code and links typed as Markdown reach the translator, and survive a failure', async() => {
+      // what the composer holds once `||a `b`|| [c](https://d.e)` has been typed
+      mocks.entities = [
+        {_: 'messageEntityCode', offset: 2, length: 1},
+        {_: 'messageEntitySpoiler', offset: 0, length: 3},
+        {_: 'messageEntityTextUrl', offset: 4, length: 1, url: 'https://d.e'}
+      ];
+      mocks.translateText.mockRejectedValue(new Error('EMPTY_RESPONSE'));
+      const input = newInput();
+      input.messageInput.textContent = 'a b c';
+      await translateAndSend(input);
+
+      expect(mocks.translateText.mock.calls[0][0].text).toBe('||a `b`|| [c](https://d.e)');
+      expect((input as any).restored).toEqual({_: 'textWithEntities', text: 'a b c', entities: mocks.entities});
+    });
+
     test('unconfigured: points at settings and never calls the model', async() => {
       configure({apiKey: ''});
       const input = newInput();
@@ -271,7 +294,7 @@ describe('aiTranslate plugin', () => {
     });
 
     test('a second trigger while one is in flight is ignored', async() => {
-      let resolve: (v: string) => void;
+      let resolve!: (v: string) => void;
       mocks.translateText.mockReturnValue(new Promise((r) => resolve = r));
       const input = newInput();
       input.messageInput.textContent = 'hello';

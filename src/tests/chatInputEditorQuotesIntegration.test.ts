@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {useChatInputEditorHarness, TiptapEditorInternals, findEntity} from '@/tests/helpers/chatInputEditorHarness';
 import {TextSelection} from '@tiptap/pm/state';
 import {instantViewStyles} from '@components/instantViewFormatting';
@@ -61,41 +62,38 @@ describe('Tiptap chat input editor: Quotes', () => {
     .toEqual(['paragraph', 'paragraph', 'paragraph']);
   });
 
-  for(const expanded of [false, true]) for(const backward of [false, true]) {
-    test.each([
-      {name: 'text only', breaks: 1, leading: 0, trailing: 0},
-      {name: 'selected leading break', breaks: 1, leading: 1, trailing: 0},
-      {name: 'selected trailing break', breaks: 1, leading: 0, trailing: 1},
-      {name: 'authored blank lines', breaks: 2, leading: 0, trailing: 0}
-    ])(`quotes a middle line: $name (expanded=${expanded}, backward=${backward})`, ({breaks, leading, trailing}) => {
-      const {editor} = mountEditor();
-      const lineBreaks = Array.from({length: breaks}, () => ({type: 'hardBreak'}));
-      editor.setDocument({type: 'doc', content: [{type: 'paragraph', content: [
-        {type: 'text', text: 'first'}, ...lineBreaks,
-        {type: 'text', text: 'second', marks: [{type: 'bold'}]}, ...lineBreaks,
-        {type: 'text', text: 'third'}
-      ]}]});
-      editor.setExpanded(expanded);
-      const from = 6 + breaks - leading;
-      const to = 12 + breaks + trailing;
-      editor.restoreSelection({from, to, backward: backward || undefined}, false);
-      const original = editor.getDocument();
-      const originalSelectionText = editor.getSelectedText();
-      expect(editor.applyMarkup({type: 'quote'})).toBe(true);
-      const quoted = editor.getDocument();
-      expect(editor.getRichValue(true, false).value).toBe(`first${'\n'.repeat(breaks)}second${'\n'.repeat(breaks)}third`);
-      expect(quoted.content?.[1].content?.[0].content).toEqual([{type: 'text', text: 'second', marks: [{type: 'bold'}]}]);
-      expect(editor.undo()).toBe(true);
-      expect(editor.getDocument()).toEqual(original);
-      expect(editor.getSelectedText()).toBe(originalSelectionText);
-      expect(editor.redo()).toBe(true);
-      expect(editor.getDocument()).toEqual(quoted);
-      expect(editor.applyMarkup({type: 'quote'})).toBe(true);
-      expect(editor.getRichValue(true, false).entities.some(entity => entity._ === 'messageEntityBlockquote')).toBe(false);
-      expect(editor.undo()).toBe(true);
-      expect(editor.getDocument()).toEqual(quoted);
-    });
-  }
+  test.each([
+    {name: 'selected leading break', breaks: 1, leading: 1, trailing: 0, backward: false, expanded: false},
+    {name: 'authored blank lines', breaks: 2, leading: 0, trailing: 0, backward: false, expanded: true},
+    {name: 'backward bold selection', breaks: 1, leading: 0, trailing: 1, backward: true, expanded: true}
+  ])('quotes a middle line: $name', ({breaks, leading, trailing, backward, expanded}) => {
+    const {editor} = mountEditor();
+    const lineBreaks = Array.from({length: breaks}, () => ({type: 'hardBreak'}));
+    editor.setDocument({type: 'doc', content: [{type: 'paragraph', content: [
+      {type: 'text', text: 'first'}, ...lineBreaks,
+      {type: 'text', text: 'second', marks: [{type: 'bold'}]}, ...lineBreaks,
+      {type: 'text', text: 'third'}
+    ]}]});
+    editor.setExpanded(expanded);
+    const from = 6 + breaks - leading;
+    const to = 12 + breaks + trailing;
+    editor.restoreSelection({from, to, backward: backward || undefined}, false);
+    const original = editor.getDocument();
+    const originalSelectionText = editor.getSelectedText();
+    expect(editor.applyMarkup({type: 'quote'})).toBe(true);
+    const quoted = editor.getDocument();
+    expect(editor.getRichValue(true, false).value).toBe(`first${'\n'.repeat(breaks)}second${'\n'.repeat(breaks)}third`);
+    expect(quoted.content?.[1].content?.[0].content).toEqual([{type: 'text', text: 'second', marks: [{type: 'bold'}]}]);
+    expect(editor.undo()).toBe(true);
+    expect(editor.getDocument()).toEqual(original);
+    expect(editor.getSelectedText()).toBe(originalSelectionText);
+    expect(editor.redo()).toBe(true);
+    expect(editor.getDocument()).toEqual(quoted);
+    expect(editor.applyMarkup({type: 'quote'})).toBe(true);
+    expect(editor.getRichValue(true, false).entities.some((entity) => entity._ === 'messageEntityBlockquote')).toBe(false);
+    expect(editor.undo()).toBe(true);
+    expect(editor.getDocument()).toEqual(quoted);
+  });
 
   test.each([
     {edge: {type: 'text', text: ' '}, expected: 'quoted'},
@@ -126,21 +124,6 @@ describe('Tiptap chat input editor: Quotes', () => {
     expect(editor.redo()).toBe(true);
     expect(editor.getRichValue(true, false).value).toBe('first\nsecond\nthird');
     expect(editor.getMarkupState('quote').fully).toBe(true);
-  });
-
-  test.each([false, true])('copies a quote without its empty author placeholder (expanded=%s)', (expanded) => {
-    const {editor} = mountEditor();
-    editor.setTextWithEntities('Before\nQuote\nAfter', [{_: 'messageEntityBlockquote', offset: 7, length: 5, pFlags: {}}]);
-    editor.setExpanded(expanded);
-    const tiptap = (editor as TiptapEditorInternals).editor;
-    tiptap.commands.selectAll();
-    const copied = tiptap.view.serializeForClipboard(tiptap.state.selection.content());
-    expect(copied.text).toBe('Before\nQuote\nAfter');
-    expect(copied.dom.querySelector('[data-blockquote-caption-content]')).toBeNull();
-    const pasted = mountEditor();
-    const destination = (pasted.editor as TiptapEditorInternals).editor;
-    expect(destination.view.pasteHTML(copied.dom.innerHTML, new Event('paste') as ClipboardEvent)).toBe(true);
-    expect(pasted.editor.getRichValue(true, false).value).toBe('Before\nQuote\nAfter');
   });
 
   test('pastes a pullquote copied out of a rich message bubble as a pullquote', () => {

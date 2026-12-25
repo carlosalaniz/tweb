@@ -12,7 +12,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getPeerProfilePhotoActions, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
 import noop from '@helpers/noop';
 
-type AppMediaViewerAvatarTargetType = {element: HTMLElement, photoId: Photo.photo['id'], photo?: Photo.photo};
+type AppMediaViewerAvatarTargetType = {element?: HTMLElement | null, photoId: Photo.photo['id'], photo?: Photo.photo};
 export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete', AppMediaViewerAvatarTargetType> {
   public peerId: PeerId;
   protected btnMenuDelete: ButtonMenuItemOptionsVerifiable;
@@ -95,16 +95,20 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
   };
 
   onDownloadClick = () => {
+    const photo = this.target?.photo;
+    if(!photo) return;
     appDownloadManager.downloadToDisc({
-      media: this.target.photo,
+      media: photo,
       queueId: this.getDownloadQueueId()
     });
   };
 
   onDeleteClick = async() => {
     const managers = bindManagersToSession(this.managers);
+    const target = this.target;
+    if(!target) return;
     const peerId = this.peerId;
-    const photoId = this.target.photoId;
+    const photoId = target.photoId;
     try {
       await confirmationPopup({
         titleLangKey: 'Delete',
@@ -153,7 +157,7 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
   }: {
     photoId: Photo.photo['id'],
     photo?: Photo.photo,
-    target?: HTMLElement,
+    target?: HTMLElement | null,
     fromRight?: number,
     prevTargets?: AppMediaViewerAvatarTargetType[],
     nextTargets?: AppMediaViewerAvatarTargetType[]
@@ -201,8 +205,10 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
       settled.then(releaseMove, releaseMove);
     }
 
-    this.target.photoId = photo.id;
-    this.target.photo = photo;
+    if(this.target) {
+      this.target.photoId = photo.id;
+      this.target.photo = photo;
+    }
 
     this.videoAvatarCleanup?.();
     this.videoAvatarCleanup = undefined;

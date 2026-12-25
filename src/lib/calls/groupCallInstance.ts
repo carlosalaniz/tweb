@@ -174,7 +174,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private _id: GroupCallId;
   public chatId: ChatId;
   public connections: {[k in GroupCallConnectionType]?: GroupCallConnectionInstance};
-  public groupCall: GroupCall;
+  public groupCall?: GroupCall;
   public participant: GroupCallParticipant;
   // Who a legacy video chat shows us as when not the account: a channel we speak as. Every main join and rejoin asks for it.
   public joinAsPeerId?: PeerId;
@@ -219,8 +219,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   /** The cameras and screencasts each participant's last roster row carried — what `syncParticipantPins` unpins when they stop. */
   private participantVideoSources: Map<PeerId, GroupCallOutputSource[]>;
   private dispatchPinnedThrottled: () => void;
-  private startVideoSharingPromise: Promise<void>;
-  private startScreenSharingPromise: Promise<void>;
+  private startVideoSharingPromise: Promise<void> | undefined;
+  private startScreenSharingPromise: Promise<void> | undefined;
   private startScreenSharingPromiseGeneration = 0;
   private videoSharingGeneration = 0;
   private screenSharingGeneration = 0;
@@ -229,8 +229,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private presentationLeavePromises = new WeakMap<GroupCallConnectionInstance, Promise<void>>();
   private pendingPresentationLeaves = new Set<GroupCallConnectionInstance>();
   private presentationTransitionTail = createSerializedQueue();
-  private presentationRecoveryPromise: Promise<void>;
-  private adminMediaTeardownPromise: Promise<void>;
+  private presentationRecoveryPromise: Promise<void> | undefined;
+  private adminMediaTeardownPromise: Promise<void> | undefined;
   private adminMediaTeardownGeneration = 0;
   private adminMediaBlocked = false;
   private selfParticipantRevision = 0;
@@ -619,7 +619,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
 
     ([0, 1] as const).forEach((subChainId) => {
       const offset = offsets[subChainId];
-      if(Number.isSafeInteger(offset) && offset >= 0) {
+      if(typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0) {
         this.e2eChainOffsets[subChainId] = offset;
       }
     });
@@ -656,7 +656,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   public advanceE2eChainOffsets(offsets: Partial<{0: number; 1: number}>): void {
     ([0, 1] as const).forEach((subChainId) => {
       const offset = offsets[subChainId];
-      if(!Number.isSafeInteger(offset) || offset < this.e2eChainOffsets[subChainId]) return;
+      if(typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < this.e2eChainOffsets[subChainId]) return;
       this.e2eChainOffsets[subChainId] = offset;
       const pending = this.e2eChainPending[subChainId];
       for(const pendingOffset of pending.keys()) {
@@ -856,12 +856,14 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   private changeRejoinMedia(kind: keyof CallMedia): Promise<void> {
+    const rejoin = this.conferenceRejoin;
+    if(!rejoin) return Promise.resolve();
     // * the last row said we may not speak: the button raises a hand there, and nothing unmutes
-    if(kind === 'muted' && this.conferenceRejoin.muted && this.participant && !this.participant.pFlags.can_self_unmute) {
+    if(kind === 'muted' && rejoin.muted && this.participant && !this.participant.pFlags.can_self_unmute) {
       return Promise.resolve();
     }
 
-    this.conferenceRejoin[kind] = !this.conferenceRejoin[kind];
+    rejoin[kind] = !rejoin[kind];
     this.dispatchEvent('state', this.state);
     this.checkRejoinMedia();
     return Promise.resolve();
@@ -869,6 +871,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
 
   private checkRejoinMedia(): void {
     const rejoin = this.conferenceRejoin;
+    if(!rejoin) return;
     const {captured} = rejoin;
     if(captured && (captured.muted !== rejoin.muted || captured.video !== rejoin.video)) {
       rejoin.captured = undefined;
@@ -1785,7 +1788,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // at once; anything else once the worker verifies the stream as the new owner's — until then a frame
   // may still be the previous owner's.
   private setEntryOwner(entry: ConferenceEntry, peerId: PeerId) {
-    this.description.setEntryPeerId(entry, peerId);
+    this.description?.setEntryPeerId(entry, peerId);
     // * an answer for a handoff another one has replaced since says nothing about the current owner
     const handoff = (this.entryHandoffs.get(entry) ?? 0) + 1;
     this.entryHandoffs.set(entry, handoff);
@@ -2324,12 +2327,12 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   // * none for a call that never joined: it has no transport yet
-  public get streamManager(): StreamManager {
+  public get streamManager(): StreamManager | undefined {
     return this.connections.main?.streamManager;
   }
 
-  public get description(): localConferenceDescription {
-    return this.connections.main.description;
+  public get description(): localConferenceDescription | undefined {
+    return this.connections.main?.description;
   }
 
   public pinSource(source: GroupCallOutputSource) {
@@ -2431,11 +2434,17 @@ export default class GroupCallInstance extends CallInstanceBase<{
 
   private async changeOtherParticipantMuted(peerId: PeerId, muted?: boolean): Promise<void> {
     const participant = await this.getParticipantByPeerId(peerId);
+    if(!participant) {
+      return;
+    }
     await this.editParticipant(participant, {muted});
   }
 
   private async changeSelfMuted(muted?: boolean): Promise<void> {
     const participant = await this.getParticipantByPeerId(NULL_PEER_ID);
+    if(!participant) {
+      return;
+    }
     if(participant.pFlags.can_self_unmute) {
       muted = muted === undefined ? !participant.pFlags.muted : muted;
     }
@@ -2496,7 +2505,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   /** What a participant's camera or screencast is pinned, and its element looked up, by. */
-  public getParticipantVideoSource(participant: GroupCallParticipant, type: 'video' | 'presentation'): GroupCallOutputSource {
+  public getParticipantVideoSource(participant: GroupCallParticipant, type: 'video' | 'presentation'): GroupCallOutputSource | undefined {
     if(participant.pFlags.self) {
       const connectionType: GroupCallConnectionType = type === 'video' ? 'main' : 'presentation';
       return connectionType;
@@ -2516,7 +2525,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     const sources = participant.pFlags.left ? [] : types
     .filter((type) => participant[type])
     .map((type) => this.getParticipantVideoSource(participant, type))
-    .filter((source) => source !== undefined);
+    .filter((source): source is GroupCallOutputSource => source !== undefined);
 
     this.participantVideoSources.get(peerId)?.forEach((source) => {
       if(!sources.includes(source)) {
@@ -2546,6 +2555,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
 
   public getVideoElementFromParticipantByType(participant: GroupCallParticipant, type: 'video' | 'presentation') {
     const source = this.getParticipantVideoSource(participant, type);
+    if(source === undefined) return;
     const element = this.getElement(source) as HTMLVideoElement;
     if(!element) return;
 
@@ -3024,6 +3034,9 @@ export default class GroupCallInstance extends CallInstanceBase<{
       }
       if(!stream.getVideoTracks()[0]) throw new Error('Camera capture did not provide a video track');
       connectionInstance = this.connections.main;
+      if(!connectionInstance) {
+        throw new Error('Camera sharing requires an active main connection');
+      }
       await connectionInstance.addInputVideoStream(stream);
       await connectionInstance.requestNegotiation();
 
@@ -3100,7 +3113,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   ) {
     ++this.videoSharingGeneration;
     const connectionInstance = this.connections.main;
-    const track = connectionInstance.streamManager.inputStream.getVideoTracks()[0];
+    const track = connectionInstance?.streamManager.inputStream.getVideoTracks()[0];
     const shouldPublishStopped = forceParticipantUpdate || !!track || !!this.participant?.video;
     if(!shouldPublishStopped) {
       return;
@@ -3110,7 +3123,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     // it synchronously so `isSharingVideo` flips at once (a fast follow-up toggle would otherwise call stopVideoSharing again) and
     // `appendToConference` clears the sender (`findIndex` → -1) instead of replacing it with the stopped track (a frozen frame
     // remotely). removeTrack is idempotent.
-    if(track) await this.removeInputTracks(connectionInstance, [track]);
+    if(connectionInstance && track) await this.removeInputTracks(connectionInstance, [track]);
 
     // An authoritative unmute can supersede an admin teardown while the sender replacement above is in flight, and the user may
     // have started a newer camera track by then: never let the old transaction publish `videoStopped` after it.
@@ -3173,7 +3186,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     const presentationCleanup = this.stopScreenSharing();
     for(const type in this.connections) {
       const connection = this.connections[type as GroupCallConnectionType];
-      connection.closeConnectionAndStream(!rejoin);
+      connection?.closeConnectionAndStream(!rejoin);
     }
 
     this.dispatchEvent('state', this.state);
@@ -3200,7 +3213,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     if(!rejoin) {
       let d: Parameters<AppGroupCallsManager['hangUp']>[1];
       try {
-        d = discard || (/* this.joined ?  */this.connections.main.sources.audio.source/*  : undefined */);
+        d = discard || (/* this.joined ?  */this.connections.main?.sources.audio?.source ?? 0/*  : undefined */);
       } catch(err) {
         d = 0;
       }
@@ -3295,20 +3308,22 @@ export default class GroupCallInstance extends CallInstanceBase<{
     const source = super.tryAddTrack(options);
 
     if(options.type === 'output') {
-      const entry = description.getEntryBySource(+source);
-      const lifecycleGeneration = this.lifecycleGeneration;
-      void this.getParticipantByPeerId(entry.peerId).then((participant) => {
-        if(lifecycleGeneration !== this.lifecycleGeneration ||
-           this.isClosing ||
-           this.connections.main?.description !== description) {
-          return;
-        }
-        if(participant) {
-          rootScope.dispatchEventOfAccount(this.accountNumber, 'group_call_participant', {groupCallId: this.id, participant});
-        }
-      }).catch((err) => {
-        this.log.warn('output track participant hydration failed', err);
-      });
+      const entry = description?.getEntryBySource(+source);
+      if(entry) {
+        const lifecycleGeneration = this.lifecycleGeneration;
+        void this.getParticipantByPeerId(entry.peerId).then((participant) => {
+          if(lifecycleGeneration !== this.lifecycleGeneration ||
+             this.isClosing ||
+             this.connections.main?.description !== description) {
+            return;
+          }
+          if(participant) {
+            rootScope.dispatchEventOfAccount(this.accountNumber, 'group_call_participant', {groupCallId: this.id, participant});
+          }
+        }).catch((err) => {
+          this.log.warn('output track participant hydration failed', err);
+        });
+      }
     }
 
     return source;
@@ -3359,7 +3374,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
       if(isUpdatingMeInCurrentCall) {
         if(options.videoStopped !== undefined) {
           if(options.videoStopped) delete participant.video;
-          else participant.video = generateSelfVideo(this.connections.main.sources.video);
+          else participant.video = generateSelfVideo(this.connections.main?.sources.video);
         }
 
         this.dispatchEvent('state', this.state);
@@ -3398,6 +3413,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     // the replacement takes the roster from the cache once it is in (replayCachedParticipants)
     if(this.conferenceRejoin) return;
     const connectionInstance = this.connections.main;
+    if(!connectionInstance) return;
     const {connection, description} = connectionInstance;
 
     const peerId = getPeerId(participant.peer);
@@ -3649,7 +3665,9 @@ export default class GroupCallInstance extends CallInstanceBase<{
       description.setEntrySource(entry, ssrc.sourceGroups || ssrc.source);
       description.setEntryPeerId(entry, peerId);
 
-      ssrc.type === 'video' && entry.setEndpoint(ssrc.endpoint);
+      if(ssrc.type === 'video' && ssrc.endpoint !== undefined) {
+        entry.setEndpoint(ssrc.endpoint);
+      }
       if(ANSWER_SERVER_OFFERS) {
         // The receiver comes from the server's offer, and its transforms with it (negotiateRemoteOffer).
         entry.setDirection('recvonly');

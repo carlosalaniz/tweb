@@ -8,6 +8,18 @@ import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import ListenerSetter from '@helpers/listenerSetter';
 import loseWebGLContext from '@helpers/canvas/loseWebGLContext';
 import type {RestorableCanvas} from '@helpers/canvas/onCanvasRestored';
+import {
+  compileSpoilerShaders,
+  createSpoilerBuffers,
+  DotRendererShaderURLs,
+  drawSpoilerParticles,
+  linkSpoilerProgram,
+  SHADER_FETCH_TIMEOUT,
+  SPOILER_SHADER_URLS
+} from '@components/dotRendererProgram';
+
+export {SPOILER_SHADER_URLS};
+export type {DotRendererShaderURLs};
 
 export type DotRendererConfig = {
   particlesCount: number,
@@ -24,14 +36,6 @@ export type DotRendererConfig = {
   timeScale: number,
   color: number
 };
-
-export type DotRendererShaderURLs = {
-  vertex: string,
-  fragment: string
-};
-
-// * a same-origin shader is a few KB; anything slower than this is a stalled request, not a slow one
-const SHADER_FETCH_TIMEOUT = 15000;
 
 export function getDefaultParticlesCount(width: number, height: number) {
   return clamp(width * height / (500 * 500) * 1000 * (IS_MOBILE ? 5 : 10), 500, 10000);
@@ -87,27 +91,27 @@ export default class DotRendererCore {
 
   private context: WebGL2RenderingContext;
   private reset: boolean;
-  private buffer: WebGLBuffer[];
+  private buffer: WebGLBuffer[] | null = null;
   private bufferParticlesCount: number;
-  private program: WebGLProgram;
-  private timeHandle: WebGLUniformLocation;
-  private deltaTimeHandle: WebGLUniformLocation;
-  private sizeHandle: WebGLUniformLocation;
-  private resetHandle: WebGLUniformLocation;
-  private radiusHandle: WebGLUniformLocation;
-  private seedHandle: WebGLUniformLocation;
-  private noiseScaleHandle: WebGLUniformLocation;
-  private noiseSpeedHandle: WebGLUniformLocation;
-  private dampingMultHandle: WebGLUniformLocation;
-  private velocityMultHandle: WebGLUniformLocation;
-  private forceMultHandle: WebGLUniformLocation;
-  private longevityHandle: WebGLUniformLocation;
-  private maxVelocityHandle: WebGLUniformLocation;
-  private noiseMovementHandle: WebGLUniformLocation;
-  private colorHandle: WebGLUniformLocation;
+  private program: WebGLProgram | null = null;
+  private timeHandle: WebGLUniformLocation | null;
+  private deltaTimeHandle: WebGLUniformLocation | null;
+  private sizeHandle: WebGLUniformLocation | null;
+  private resetHandle: WebGLUniformLocation | null;
+  private radiusHandle: WebGLUniformLocation | null;
+  private seedHandle: WebGLUniformLocation | null;
+  private noiseScaleHandle: WebGLUniformLocation | null;
+  private noiseSpeedHandle: WebGLUniformLocation | null;
+  private dampingMultHandle: WebGLUniformLocation | null;
+  private velocityMultHandle: WebGLUniformLocation | null;
+  private forceMultHandle: WebGLUniformLocation | null;
+  private longevityHandle: WebGLUniformLocation | null;
+  private maxVelocityHandle: WebGLUniformLocation | null;
+  private noiseMovementHandle: WebGLUniformLocation | null;
+  private colorHandle: WebGLUniformLocation | null;
   private time: number;
   private bufferIndex: number;
-  private initPromise: MaybePromise<boolean>;
+  private initPromise?: MaybePromise<boolean>;
   public onRestored: () => void;
   private initOnRestore: boolean;
   private destroyed: boolean;
@@ -156,8 +160,8 @@ export default class DotRendererCore {
 
     this.inited = false;
     this.initPromise = undefined;
-    this.buffer = undefined;
-    this.program = undefined;
+    this.buffer = null;
+    this.program = null;
     callbackify(this.init(), (inited) => inited && this.onRestored?.());
   };
 
@@ -178,12 +182,8 @@ export default class DotRendererCore {
       this.context.deleteBuffer(this.buffer[1]);
     }
 
-    this.buffer = [];
-    for(let i = 0; i < 2; ++i) {
-      this.buffer[i] = this.context.createBuffer();
-      this.context.bindBuffer(this.context.ARRAY_BUFFER, this.buffer[i]);
-      this.context.bufferData(this.context.ARRAY_BUFFER, (this.bufferParticlesCount = Math.ceil(this.config.particlesCount)) * 6 * 4, this.context.DYNAMIC_DRAW);
-    }
+    this.bufferParticlesCount = Math.ceil(this.config.particlesCount);
+    this.buffer = createSpoilerBuffers(this.context, this.bufferParticlesCount);
   }
 
   private getShaderText(url: string) {
@@ -191,7 +191,7 @@ export default class DotRendererCore {
     return DotRendererCore.shaderTexts[url] ??=
       fetch(url, {signal: AbortSignal.timeout(SHADER_FETCH_TIMEOUT)})
       .then((response) => response.text())
-      .then((text) => DotRendererCore.shaderTexts[url] = text + '\n//' + Math.random())
+      .then((text) => DotRendererCore.shaderTexts[url] = text)
       .catch((err) => {
         if(DotRendererCore.shaderTexts[url] instanceof Promise) {
           delete DotRendererCore.shaderTexts[url];
@@ -199,17 +199,6 @@ export default class DotRendererCore {
 
         throw err;
       });
-  }
-
-  private compileShader(type: number, shaderText: string) {
-    const gl = this.context;
-    const shader = gl.createShader(type);
-    gl.shaderSource(shader, shaderText);
-    gl.compileShader(shader);
-    if(!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-      throw 'compile shader error:\n' + gl.getShaderInfoLog(shader);
-    }
-    return shader;
   }
 
   private compileShaders() {
@@ -221,10 +210,11 @@ export default class DotRendererCore {
       const gl = this.context;
       if(!gl || this.destroyed) return;
       if(gl.isContextLost()) return 'lost' as const;
-      return [
-        this.compileShader(gl.VERTEX_SHADER, vertex),
-        this.compileShader(gl.FRAGMENT_SHADER, fragment)
-      ] as const;
+      const shaders = compileSpoilerShaders(gl, vertex, fragment);
+      if(!shaders) {
+        return gl.isContextLost() ? 'lost' as const : undefined;
+      }
+      return shaders;
     });
   }
 
@@ -244,6 +234,11 @@ export default class DotRendererCore {
     if(this.bufferParticlesCount < config.particlesCount) {
       this.genBuffer();
       this.reset = true;
+    }
+
+    const buffer = this.buffer;
+    if(!buffer) {
+      return;
     }
 
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -273,29 +268,7 @@ export default class DotRendererCore {
       ((config.color >> 8) & 0xff) / 0xff,
       (config.color & 0xff) / 0xff
     );
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer[this.bufferIndex]);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 8);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 24, 16);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 24, 20);
-    gl.enableVertexAttribArray(3);
-    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, this.buffer[1 - this.bufferIndex]);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 24, 0);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 24, 8);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 24, 16);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(3, 1, gl.FLOAT, false, 24, 20);
-    gl.enableVertexAttribArray(3);
-    gl.beginTransformFeedback(gl.POINTS);
-    gl.drawArrays(gl.POINTS, 0, config.particlesCount);
-    gl.endTransformFeedback();
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, null);
+    drawSpoilerParticles(gl, buffer[this.bufferIndex], buffer[1 - this.bufferIndex], config.particlesCount);
 
     this.bufferIndex = 1 - this.bufferIndex;
   }
@@ -304,17 +277,10 @@ export default class DotRendererCore {
     this.genBuffer();
 
     const gl = this.context;
-
-    const program = this.program = gl.createProgram();
-    gl.attachShader(program, vertexShader);
-    gl.attachShader(program, fragmentShader);
-    gl.transformFeedbackVaryings(program, ['outPosition', 'outVelocity', 'outTime', 'outDuration'], gl.INTERLEAVED_ATTRIBS);
-    gl.linkProgram(program);
-    if(!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-      throw 'program link error:\n' + gl.getProgramInfoLog(program);
+    const program = this.program = linkSpoilerProgram(gl, vertexShader, fragmentShader);
+    if(!program) {
+      return false;
     }
-    gl.deleteShader(vertexShader);
-    gl.deleteShader(fragmentShader);
 
     this.timeHandle = gl.getUniformLocation(program, 'time');
     this.deltaTimeHandle = gl.getUniformLocation(program, 'deltaTime');
@@ -341,6 +307,7 @@ export default class DotRendererCore {
     this.reset = true;
     this.inited = true;
     this.lastDrawTime = Date.now();
+    return true;
   }
 
   public init() {
@@ -362,7 +329,10 @@ export default class DotRendererCore {
         return false;
       }
 
-      this._init(...shaders);
+      if(!this._init(...shaders)) {
+        if(this.context?.isContextLost()) this.initOnRestore = true;
+        return false;
+      }
       return true;
     });
 

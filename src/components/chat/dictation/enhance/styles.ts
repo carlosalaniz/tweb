@@ -6,10 +6,10 @@
 
 import type {AiComposeTone, TextWithEntities} from '@layer';
 import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
-import getAiComposeToneKey from '@appManagers/utils/aiTones/getAiComposeToneKey';
+import getAiComposeToneKey, {findAiComposeToneByKey} from '@appManagers/utils/aiTones/getAiComposeToneKey';
 import RECOGNIZED_SPEECH_TONE from '@appManagers/utils/aiTones/recognizedSpeechTone';
-import I18n from '@lib/langPack';
-import type {LangPackKey} from '@lib/langPack';
+import {languageNameKey} from '@components/chat/dictation/languageNameKey';
+import I18n, {i18n} from '@lib/langPack';
 
 export type EnhanceStyle = {
   kind: 'enhance'
@@ -37,8 +37,14 @@ export function isSameEnhanceStyle(a: EnhanceStyle, b: EnhanceStyle) {
 }
 
 export function getEnhanceLanguageName(lang: string) {
-  const key = `Language.${lang}` as LangPackKey;
+  const key = languageNameKey(lang);
   return I18n.strings.has(key) ? I18n.format(key, true) : lang;
+}
+
+/** The same, as an element that follows a change of the interface's language */
+export function getEnhanceLanguageNameElement(lang: string) {
+  const key = languageNameKey(lang);
+  return I18n.strings.has(key) ? i18n(key) : lang;
 }
 
 export function getEnhanceStyleTitle(style: EnhanceStyle) {
@@ -61,7 +67,7 @@ export function getEnhanceStyleOfRequest(request: ComposeMessageWithAiArgs, tone
   const {toneNameOrId, translateTo, defaultTone} = request;
   if(translateTo) return toneNameOrId || defaultTone ? undefined : {kind: 'translate', lang: translateTo};
   if(toneNameOrId) {
-    const tone = (tones || []).find((tone) => getAiComposeToneKey(tone) === toneNameOrId);
+    const tone = findAiComposeToneByKey(tones || [], toneNameOrId);
     return tone ? {kind: 'tone', tone} : undefined;
   }
 

@@ -6,7 +6,7 @@ function assertEntitiesInBounds(text: string, entities: MessageEntity[]) {
   for(const entity of entities) {
     expect(entity.offset, `offset >= 0 for ${entity._}`).toBeGreaterThanOrEqual(0);
     expect(entity.length, `length >= 0 for ${entity._}`).toBeGreaterThanOrEqual(0);
-    expect(entity.offset + entity.length, `offset+length <= text.length for ${entity._}`).toBeLessThanOrEqual(text.length);
+    expect(entity.offset! + entity.length!, `offset+length <= text.length for ${entity._}`).toBeLessThanOrEqual(text.length);
   }
 }
 
@@ -24,8 +24,8 @@ describe('trimRichText', () => {
     assertEntitiesInBounds(text, entities);
     const bold = entities.find((e) => e._ === 'messageEntityBold');
     expect(bold).toBeTruthy();
-    expect(bold.offset).toEqual(3);
-    expect(bold.length).toEqual(1);
+    expect(bold!.offset).toEqual(3);
+    expect(bold!.length).toEqual(1);
   });
 
   test('entity fully in range is left unchanged', () => {

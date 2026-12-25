@@ -1,8 +1,8 @@
 export default class CustomEmojiElement extends HTMLElement {
   public placeholder?: HTMLImageElement;
 
-  public get docId() {
-    return this.dataset.docId;
+  public get docId(): string {
+    return this.dataset.docId!;
   }
 
   public set docId(value: string) {

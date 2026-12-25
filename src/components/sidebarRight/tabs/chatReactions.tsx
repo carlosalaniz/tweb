@@ -1,4 +1,4 @@
-import {Component, createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show} from 'solid-js';
+import {Accessor, Component, createEffect, createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show} from 'solid-js';
 import {Portal} from 'solid-js/web';
 import clamp from '@helpers/number/clamp';
 import {cleanEmoji} from '@lib/richTextProcessor/fixEmoji';
@@ -182,20 +182,24 @@ const ChatReactionsTab: Component = () => {
   });
   const hasChannelChanges = () => {
     const payload = channelPayload();
-    return !!payload && !savePayloadsEqual(payload, confirmed());
+    const initial = confirmed();
+    return !!payload && !!initial && !savePayloadsEqual(payload, initial);
   };
   const requiredLevel = () => {
     const draft = channelDraft();
     return draft ? getRequiredBoostLevel(draft) : 0;
   };
-  const needsBoosts = () => boostLevel() !== undefined && requiredLevel() > boostLevel();
+  const needsBoosts = () => {
+    const level = boostLevel();
+    return level !== undefined && requiredLevel() > level;
+  };
 
   const refreshBoostLevel = () => {
     return managers.appBoostsManager.getBoostsStatus(peerId).then((status) => {
       const level = status.level ?? 0;
       setBoostLevel(level);
       return level;
-    }, (err): number => {
+    }, (err): number | undefined => {
       console.error('chat reactions: boosts status', err);
       return undefined;
     });
@@ -227,7 +231,12 @@ const ChatReactionsTab: Component = () => {
   let field: ChatReactionsFieldApi;
 
   const onFieldEdit = (tokens: PickedEmoji[], caret: number) => {
-    const result = editChannelField(channelDraft(), tokens, caret, {
+    const draft = channelDraft();
+    if(!draft) {
+      return caret;
+    }
+
+    const result = editChannelField(draft, tokens, caret, {
       catalog: catalogItems(),
       activeEmoticons: activeEmoticons(),
       paidShown: paidShown(),
@@ -251,7 +260,8 @@ const ChatReactionsTab: Component = () => {
     picker?.dropdown.toggle(false);
     try {
       const required = requiredLevel();
-      if(required && required > await refreshBoostLevel()) {
+      const level = required ? await refreshBoostLevel() : undefined;
+      if(required && level !== undefined && required > level) {
         if(isAlive()) openReactionsBoosts(true);
         return false;
       }
@@ -292,14 +302,17 @@ const ChatReactionsTab: Component = () => {
   });
 
   const togglePaid = (paid: boolean) => {
-    changeChannelDraft(setChannelPaid(channelDraft(), paid));
+    const draft = channelDraft();
+    if(draft) {
+      changeChannelDraft(setChannelPaid(draft, paid));
+    }
   };
 
   let fieldElement: HTMLElement;
-  let picker: {dropdown: EmoticonsDropdown, emojiTab: EmojiTab, closing?: boolean};
+  let picker: {dropdown: EmoticonsDropdown, emojiTab: EmojiTab, closing?: boolean} | undefined;
 
   const selectedCustomDocIds = () => (channelDraft()?.reactions || []).filter((reaction) => reaction._ === 'reactionCustomEmoji').map((reaction) => reaction.document_id);
-  const pickerDocIds = () => (channelDraft()?.reactions || []).map((reaction) => reactionToDocId(reaction, catalogItems())).filter(Boolean);
+  const pickerDocIds = () => (channelDraft()?.reactions || []).map((reaction) => reactionToDocId(reaction, catalogItems())).filter((docId): docId is DocId => !!docId);
 
   createEffect(() => {
     const docIds = pickerDocIds();
@@ -348,7 +361,7 @@ const ChatReactionsTab: Component = () => {
       return;
     }
 
-    const activeDocIds = activeCatalog().map((reaction) => reaction.select_animation?.id).filter(Boolean);
+    const activeDocIds = activeCatalog().map((reaction) => reaction.select_animation?.id).filter((docId): docId is DocId => !!docId);
     // Keep selected custom reactions in the picker so touch users can remove them even if their packs are unavailable.
     const getMainDocIds = () => [...activeDocIds, ...selectedCustomDocIds()];
     const emojiTab = new EmojiTab({
@@ -370,7 +383,7 @@ const ChatReactionsTab: Component = () => {
             const emoticon = cleanEmoji(emoji.emoji);
             const docId = active.has(emoticon) && items.find((item) => item.emoticon === emoticon)?.docId;
             return docId ? {emoji: emoji.emoji, docId} : undefined;
-          }).filter(Boolean)
+          }).filter((emoji): emoji is AppEmoji => !!emoji)
         };
       },
       onClick: onPick
@@ -398,7 +411,7 @@ const ChatReactionsTab: Component = () => {
     bindDisposablePicker(dropdown, {
       returnFocusTo: fieldElement,
       onClose: () => {
-        picker.closing = true;
+        if(picker) picker.closing = true;
       },
       onClosed: () => {
         picker = undefined;
@@ -437,7 +450,7 @@ const ChatReactionsTab: Component = () => {
       }
 
       const full = chatFull._ === 'communityFull' ? undefined : chatFull as ChatFull.channelFull | ChatFull.chatFull;
-      const available: ChatReactions = full?.available_reactions;
+      const available: ChatReactions | undefined = full?.available_reactions;
       setCatalog(reactions);
       setActiveCatalog(activeReactions);
       setAppConfig(config);
@@ -480,7 +493,7 @@ const ChatReactionsTab: Component = () => {
     );
   };
 
-  const GroupScreen = () => (
+  const GroupScreen = (props: {draft: Accessor<GroupReactionsDraft>}) => (
     <>
       <Section name="AvailableReactions" caption={getGroupCaption()}>
         <form>
@@ -489,10 +502,10 @@ const ChatReactionsTab: Component = () => {
               <Row.RadioField>
                 <RadioFieldTsx
                   class="disable-hover"
-                  checked={groupDraft().mode === mode}
+                  checked={props.draft().mode === mode}
                   name={radioName}
                   value={mode}
-                  onChange={(checked) => checked && changeGroupDraft(setGroupMode(groupDraft(), mode, activeEmoticons()))}
+                  onChange={(checked) => checked && changeGroupDraft(setGroupMode(props.draft(), mode, activeEmoticons()))}
                 />
               </Row.RadioField>
               <Row.Title>{i18n(langPackKey)}</Row.Title>
@@ -500,7 +513,7 @@ const ChatReactionsTab: Component = () => {
           )}</For>
         </form>
       </Section>
-      <Show when={groupDraft().mode === 'some'}>
+      <Show when={props.draft().mode === 'some'}>
         <Section name="OnlyAllowThisReactions">
           <For each={activeCatalog()}>{(availableReaction) => {
             const reaction = availableReactionToReaction(availableReaction);
@@ -509,9 +522,9 @@ const ChatReactionsTab: Component = () => {
                 <Row.CheckboxFieldToggle>
                   <CheckboxFieldTsx
                     class="disable-hover"
-                    checked={hasReaction(groupDraft().reactions, reaction)}
+                    checked={hasReaction(props.draft().reactions, reaction)}
                     toggle
-                    onChange={(checked) => changeGroupDraft(toggleGroupReaction(groupDraft(), reaction, checked))}
+                    onChange={(checked) => changeGroupDraft(toggleGroupReaction(props.draft(), reaction, checked))}
                   />
                 </Row.CheckboxFieldToggle>
                 <Row.Title>{availableReaction.title}</Row.Title>
@@ -524,7 +537,7 @@ const ChatReactionsTab: Component = () => {
     </>
   );
 
-  const ChannelScreen = () => (
+  const ChannelScreen = (props: {draft: Accessor<ChannelReactionsDraft>}) => (
     <>
       <Portal mount={tab.header}>
         <SaveButton hasChanges={hasChannelChanges()} saving={saving()} onClick={() => saveChannel(true)} />
@@ -535,17 +548,17 @@ const ChatReactionsTab: Component = () => {
           <Row.CheckboxFieldToggle>
             <CheckboxFieldTsx
               class="disable-hover"
-              checked={channelDraft().enabled}
+              checked={props.draft().enabled}
               toggle
               disabled={saving()}
-              onChange={(enabled) => changeChannelDraft(setChannelEnabled(channelDraft(), enabled, activeEmoticons()))}
+              onChange={(enabled) => changeChannelDraft(setChannelEnabled(props.draft(), enabled, activeEmoticons()))}
             />
           </Row.CheckboxFieldToggle>
           <Row.Title>{i18n('AllowReactions')}</Row.Title>
         </Row>
       </Section>
 
-      <Show when={channelDraft().enabled}>
+      <Show when={props.draft().enabled}>
         <Section
           name="AvailableReactions"
           caption={(
@@ -579,11 +592,11 @@ const ChatReactionsTab: Component = () => {
             textLeft={i18n('MaximumReactionsHeader')}
             textRight={(value) => <>{value}</>}
             step={1}
-            value={channelDraft().limit}
+            value={props.draft().limit}
             minValue={1}
             maxValue={getUniqMax()}
             disabled={saving()}
-            onChange={(value) => changeChannelDraft(setChannelLimit(channelDraft(), Math.round(value)))}
+            onChange={(value) => changeChannelDraft(setChannelLimit(props.draft(), Math.round(value)))}
           />
         </Section>
 
@@ -593,7 +606,7 @@ const ChatReactionsTab: Component = () => {
               <Row.CheckboxFieldToggle>
                 <CheckboxFieldTsx
                   class="disable-hover"
-                  checked={channelDraft().paid}
+                  checked={props.draft().paid}
                   toggle
                   disabled={saving()}
                   onChange={togglePaid}
@@ -609,8 +622,17 @@ const ChatReactionsTab: Component = () => {
 
   return (
     <Show when={loaded()}>
-      <Show when={isBroadcast()} fallback={<GroupScreen />}>
-        <ChannelScreen />
+      <Show
+        when={isBroadcast()}
+        fallback={(
+          <Show when={groupDraft()}>
+            {(draft) => <GroupScreen draft={draft} />}
+          </Show>
+        )}
+      >
+        <Show when={channelDraft()}>
+          {(draft) => <ChannelScreen draft={draft} />}
+        </Show>
       </Show>
     </Show>
   );

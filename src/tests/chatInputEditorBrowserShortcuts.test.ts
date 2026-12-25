@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Editor} from '@tiptap/core';
 import '@/tests/mocks/chatInputEditorNodes';
 import {appleEnv} from '@/tests/mocks/userAgent';

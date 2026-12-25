@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
@@ -104,7 +105,7 @@ describe('a shared folder\'s link, its chats saved', () => {
     stubBrowserGlobals();
     const {default: SharedFolder} = await import('@components/sidebarLeft/tabs/sharedFolder');
     dispose = render(() => <SharedFolder />, document.createElement('div'));
-    (mocks.tab.header as HTMLElement).querySelector<HTMLElement>('.btn-confirm').click();
+    (mocks.tab.header as HTMLElement).querySelector<HTMLElement>('.btn-confirm')!.click();
 
     expect(editExportedInvite).toHaveBeenCalledWith(FILTER_ID, URL, CHANNEL_PEER_IDS);
   });

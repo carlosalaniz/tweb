@@ -33,9 +33,9 @@ export function getGiftDetails(data: PremiumPromoData) {
     return;
   }
 
-  let fromPeerId: PeerId;
+  let fromPeerId: PeerId | undefined;
   if(gift._ === 'payments.checkedGiftCode') {
-    fromPeerId = getPeerId(gift.from_id) || data.peerId;
+    fromPeerId = (gift.from_id && getPeerId(gift.from_id)) || data.peerId;
   } else {
     fromPeerId = data.isOut ? rootScope.myId : data.peerId;
   }
@@ -125,6 +125,7 @@ function PremiumFeatures(props: {
   return (
     <For each={props.order}>{(type, index) => {
       const feature = props.features.find((item) => item.feature === type);
+      if(!feature) return;
       const color = PREMIUM_FEATURES_COLORS[index()] ?? lastItem(PREMIUM_FEATURES_COLORS);
       return (
         <RowTsx clickable={() => props.onSelect(feature.feature)}>
@@ -172,7 +173,7 @@ function HeaderImage(props: {data: PremiumPromoData, active?: boolean}) {
       class="popup-premium-header-image-container is-emoji-status"
       ref={(div) => {
         rootScope.managers.appEmojiManager.getCustomEmojiDocument(emojiStatusId).then((doc) => {
-          if(!props.data.middleware()) return;
+          if(!props.data.middleware() || !doc) return;
 
           wrapSticker({
             doc,
@@ -218,15 +219,14 @@ function Heading(props: {
         return;
       }
 
-      setTitle(i18n(
+      setTitle(
         fromPeerId ?
-          'TelegramPremiumUserGiftedPremiumDialogTitleWithPlural' :
-          'TelegramPremiumUserGiftedPremiumDialogTitleWithPluralSomeone',
-        [
-          fromPeerId && await wrapPeerTitle({...wrapTitleOptions, peerId: fromPeerId}),
-          giftText
-        ].filter(Boolean)
-      ));
+          i18n('TelegramPremiumUserGiftedPremiumDialogTitleWithPlural', [
+            await wrapPeerTitle({...wrapTitleOptions, peerId: fromPeerId}),
+            giftText
+          ]) :
+          i18n('TelegramPremiumUserGiftedPremiumDialogTitleWithPluralSomeone', [giftText])
+      );
 
       if(gift._ === 'messageActionGiftPremium') {
         setDescription(i18n('TelegramPremiumUserGiftedPremiumDialogSubtitle'));
@@ -259,11 +259,12 @@ function Heading(props: {
         managers.appEmojiManager.getCustomEmojiDocument(props.data.emojiStatusId)
       ]);
 
-      if(doc.stickerSetInput) {
-        const stickerset = await managers.appStickersManager.getStickerSet(doc.stickerSetInput);
+      const stickerSetInput = doc?.stickerSetInput;
+      const stickerset = stickerSetInput ? await managers.appStickersManager.getStickerSet(stickerSetInput) : null;
+      if(stickerSetInput && stickerset) {
         setTitle(i18n('TelegramPremiumPeerTitleEmojiStatus', [
           peerTitle,
-          anchorCallback(() => showStickersPopup(doc.stickerSetInput, true)),
+          anchorCallback(() => showStickersPopup(stickerSetInput, true)),
           stickerset.set.title
         ]));
       } else {

@@ -3,6 +3,7 @@ import {HistoryItem, useMediaEditorContext} from '@components/mediaEditor/contex
 import {ResizableLayerProps, TextLayerInfo, TextRenderingInfoLine} from '@components/mediaEditor/types';
 import {fontInfoMap, getContrastColor} from '@components/mediaEditor/utils';
 import createElementFromMarkup from '@helpers/createElementFromMarkup';
+import createTextBackgroundPath from '@helpers/createTextBackgroundPath';
 import track from '@helpers/solid/track';
 import I18n, {i18n} from '@lib/langPack';
 import {batch, createEffect, createMemo, on, onCleanup, onMount} from 'solid-js';
@@ -10,18 +11,20 @@ import {modifyMutable, reconcile} from 'solid-js/store';
 
 
 export default function TextLayerContent(props: ResizableLayerProps) {
-  const {editorState, mediaState, actions} = useMediaEditorContext();
+  const {editorState, mediaState, actions} = useMediaEditorContext()!;
 
-  if(!props.layer.textInfo) return;
+  const _textInfo = props.layer.textInfo;
+  if(!_textInfo) return;
+  const textInfo = _textInfo;
 
   const onFocus = () => {
     batch(() => {
       editorState.selectedResizableLayer = props.layer.id;
-      modifyMutable(editorState.currentTextLayerInfo, reconcile(props.layer.textInfo));
+      modifyMutable(editorState.currentTextLayerInfo, reconcile(textInfo));
     });
   };
 
-  const fontInfo = () => fontInfoMap[props.layer.textInfo.font];
+  const fontInfo = () => fontInfoMap[textInfo.font];
 
   function deleteThisLayer() {
     const layers = mediaState.resizableLayers;
@@ -59,18 +62,20 @@ export default function TextLayerContent(props: ResizableLayerProps) {
       // Firefox cursor reset
       const child = contentEditable.children[0];
       const range = contentEditable.ownerDocument.createRange();
-      const sel = contentEditable.ownerDocument.defaultView.getSelection();
+      const sel = contentEditable.ownerDocument.defaultView?.getSelection();
 
       range.setStart(child, 0);
       range.collapse(true);
 
-      sel.removeAllRanges();
-      sel.addRange(range);
+      if(sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
     }
 
     // Firefox puts the cursor outside the inner divs and messes up everything
-    const selection = contentEditable.ownerDocument.defaultView.getSelection();
-    if(selection.rangeCount > 0) {
+    const selection = contentEditable.ownerDocument.defaultView?.getSelection();
+    if(selection && selection.rangeCount > 0) {
       const range = selection.getRangeAt(0);
       if(range.startContainer === contentEditable && range.startOffset === 0) {
         const innerDiv = contentEditable.children[0];
@@ -84,11 +89,11 @@ export default function TextLayerContent(props: ResizableLayerProps) {
     }
 
     container.querySelector('.media-editor__text-layer-background')?.remove();
-    const lines = getLinesRenderingInfo(contentEditable, props.layer.textInfo.alignment);
+    const lines = getLinesRenderingInfo(contentEditable, textInfo.alignment);
     const path = createTextBackgroundPath(lines);
 
-    if(props.layer.textInfo.style === 'background') updateBackgroundStyle(container, path.join(' '), props.layer.textInfo);
-    if(props.layer.textInfo.style === 'outline') updateOutlineStyle(container, contentEditable, props.layer.textInfo);
+    if(textInfo.style === 'background') updateBackgroundStyle(container, path.join(' '), textInfo);
+    if(textInfo.style === 'outline') updateOutlineStyle(container, contentEditable, textInfo);
 
     props.layer.textRenderingInfo =  {
       width: container.clientWidth,
@@ -101,13 +106,14 @@ export default function TextLayerContent(props: ResizableLayerProps) {
   function selectAll() {
     const range = contentEditable.ownerDocument.createRange();
     range.selectNodeContents(contentEditable.children[0]);
-    const selection = contentEditable.ownerDocument.defaultView.getSelection();
+    const selection = contentEditable.ownerDocument.defaultView?.getSelection();
+    if(!selection) return;
     selection.removeAllRanges();
     selection.addRange(range);
   }
 
   createEffect(() => {
-    track(() => ({...props.layer.textInfo}));
+    track(() => ({...textInfo}));
     updateBackground();
   });
 
@@ -131,7 +137,7 @@ export default function TextLayerContent(props: ResizableLayerProps) {
   createEffect(
     on(() => ({...editorState.currentTextLayerInfo}), () => {
       if(editorState.selectedResizableLayer !== props.layer.id) return;
-      modifyMutable(props.layer.textInfo, reconcile(editorState.currentTextLayerInfo));
+      modifyMutable(textInfo, reconcile(editorState.currentTextLayerInfo));
     })
   );
 
@@ -141,12 +147,12 @@ export default function TextLayerContent(props: ResizableLayerProps) {
     });
   });
 
-  let container: HTMLDivElement;
-  let contentEditable: HTMLDivElement;
+  let container!: HTMLDivElement;
+  let contentEditable!: HTMLDivElement;
 
   const color = () => {
-    if(props.layer.textInfo.style === 'normal') return props.layer.textInfo.color;
-    return getContrastColor(props.layer.textInfo.color);
+    if(textInfo.style === 'normal') return textInfo.color;
+    return getContrastColor(textInfo.color);
   };
 
   const intialContent = (() => {
@@ -160,14 +166,14 @@ export default function TextLayerContent(props: ResizableLayerProps) {
       ref={container}
       class="media-editor__text-layer"
       classList={{
-        'media-editor__text-layer--with-bg': props.layer.textInfo.style === 'background'
+        'media-editor__text-layer--with-bg': textInfo.style === 'background'
       }}
       style={{
         'color': color(),
-        'font-size': props.layer.textInfo.size + 'px',
+        'font-size': textInfo.size + 'px',
         'font-family': fontInfo().fontFamily,
         'font-weight': fontInfo().fontWeight,
-        '--align-items': flexAlignMap[props.layer.textInfo.alignment]
+        '--align-items': flexAlignMap[textInfo.alignment]
       }}
     >
       {/* * translate="no": the typed text is read back out of this element and baked into the image */}
@@ -214,65 +220,6 @@ function getLinesRenderingInfo(linesContainer: HTMLDivElement, alignment: string
   });
 }
 
-function createTextBackgroundPath(lines: TextRenderingInfoLine[]) {
-  const first = lines[0];
-
-  const rounding = first.height * 0.3;
-
-  const arcParams = (r: number, s: number = 1) => [r, r, 0, 0, s];
-
-  const path = [];
-  path.push('M', first.left, rounding);
-
-  path.push('A', ...arcParams(rounding), first.left + rounding, 0);
-  path.push('L', first.right - rounding, 0);
-  path.push('A', ...arcParams(rounding), first.right, rounding);
-
-  let prevPosition = first;
-  let prevY = first.height;
-
-  for(let i = 1; i < lines.length; i++) {
-    const position = lines[i];
-
-    const diffSign = position.right > prevPosition.right ? 1 : -1;
-    const diff = Math.min(Math.abs((position.right - prevPosition.right) / 2), rounding) * diffSign;
-    const currentRounding = Math.abs(diff);
-
-    path.push('L', prevPosition.right, prevY - currentRounding);
-    path.push('A', ...arcParams(currentRounding, diffSign === 1 ? 0 : 1), prevPosition.right + diff, prevY);
-    path.push('L', position.right - diff, prevY);
-    path.push('A', ...arcParams(currentRounding, diffSign === 1 ? 1 : 0), position.right, prevY + currentRounding);
-
-    prevY += position.height;
-    prevPosition = position;
-  }
-
-  path.push('L', prevPosition.right, prevY - rounding);
-  path.push('A', ...arcParams(rounding), prevPosition.right - rounding, prevY);
-  path.push('L', prevPosition.left + rounding, prevY);
-  path.push('A', ...arcParams(rounding), prevPosition.left, prevY - rounding);
-
-  const last = lines[lines.length - 1];
-  prevY -= last.height;
-  for(let i = lines.length - 2; i >= 0; i--) {
-    const position = lines[i];
-
-    const diffSign = position.left > prevPosition.left ? 1 : -1;
-    const diff = Math.min(Math.abs((position.left - prevPosition.left) / 2), rounding) * diffSign;
-    const currentRounding = Math.abs(diff);
-
-    path.push('L', prevPosition.left, prevY + currentRounding);
-    path.push('A', ...arcParams(currentRounding, diffSign !== 1 ? 0 : 1), prevPosition.left + diff, prevY);
-    path.push('L', position.left - diff, prevY);
-    path.push('A', ...arcParams(currentRounding, diffSign !== 1 ? 1 : 0), position.left, prevY - currentRounding);
-
-    prevY -= position.height;
-    prevPosition = position;
-  }
-
-  return path;
-}
-
 function updateBackgroundStyle(container: HTMLDivElement, path: string, info: TextLayerInfo) {
   const svg = createElementFromMarkup(`
     <svg width="${container.clientWidth}" height="${container.clientHeight}" viewBox="0 0 ${container.clientWidth} ${container.clientHeight}">
@@ -304,7 +251,7 @@ function updateOutlineStyle(container: HTMLDivElement, contentEditable: HTMLDivE
       </div>
     `);
     // the line is text anyone could have typed or pasted: written into the markup, it would be markup
-    svg.querySelector('text').textContent = div.innerText;
+    svg.querySelector('text')!.textContent = div.innerText;
     div.prepend(svg);
   }
 

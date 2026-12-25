@@ -1,5 +1,6 @@
 import type {Chat, User} from '@layer';
 import {i18n} from '@lib/langPack';
+import getBotStatusLangKey from '@appManagers/utils/users/getBotStatusLangKey';
 
 type CommunityPeer = Chat | User;
 
@@ -11,7 +12,7 @@ export function getCommunityPeerParticipantsCount(peer?: CommunityPeer) {
 
 export function getCommunityPeerSubtitle(peer?: CommunityPeer) {
   if(peer?._ === 'user' && peer.pFlags.bot) {
-    return i18n('Bot');
+    return i18n(getBotStatusLangKey(peer));
   }
 
   const participantsCount = getCommunityPeerParticipantsCount(peer);

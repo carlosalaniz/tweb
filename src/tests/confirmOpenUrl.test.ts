@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import confirmOpenUrl from '@components/popups/confirmOpenUrl';
 
@@ -86,7 +87,7 @@ describe('the question before a link opens', () => {
     document.body.append(address);
     open();
     expect(clicked).toHaveBeenCalledTimes(1);
-    expect(address.parentElement.querySelector('a')).toBeNull();
+    expect(address.parentElement!.querySelector('a')).toBeNull();
     address.remove();
   });
 });

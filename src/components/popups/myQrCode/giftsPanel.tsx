@@ -47,7 +47,7 @@ function GiftTile(props: {
   renderer: SuperStickerRenderer,
   onClick: () => void
 }) {
-  let sticker: HTMLDivElement;
+  let sticker!: HTMLDivElement;
   const attributes = props.item.collectibleAttributes;
   onMount(() => {
     // the thumb, and the sticker itself once the tile is in sight (as the profile's grid of gifts has them): the renderer
@@ -65,12 +65,14 @@ function GiftTile(props: {
       onClick={props.onClick}
     >
       <Show when={attributes}>
-        <StarGiftBackdrop
-          class={styles.giftBackdrop}
-          small
-          backdrop={attributes.backdrop}
-          patternEmoji={attributes.pattern.document as MyDocument}
-        />
+        {(attrs) => (
+          <StarGiftBackdrop
+            class={styles.giftBackdrop}
+            small
+            backdrop={attrs().backdrop}
+            patternEmoji={attrs().pattern.document as MyDocument}
+          />
+        )}
       </Show>
       <div ref={sticker} class={styles.giftSticker} />
     </button>
@@ -78,7 +80,7 @@ function GiftTile(props: {
 }
 
 function GiftsEmpty(props: {managers: AppManagers, isSelf: boolean, onBrowse?: () => void}) {
-  let dog: HTMLDivElement;
+  let dog!: HTMLDivElement;
   const [dogShown, setDogShown] = createSignal(false);
   const helper = getMiddleware();
   onCleanup(() => helper.destroy());
@@ -116,7 +118,7 @@ function GiftsEmpty(props: {managers: AppManagers, isSelf: boolean, onBrowse?: (
       <div class={styles.giftsEmptyTitle}>{i18n('QRCode.NoGiftsTitle')}</div>
       <div class={styles.giftsEmptyInfo}>{i18n(props.isSelf ? 'QRCode.NoGiftsInfo' : 'QRCode.ChatNoCollectibles')}</div>
       <Show when={props.onBrowse}>
-        <button type="button" class={styles.giftsBrowse} onClick={() => props.onBrowse()}>
+        <button type="button" class={styles.giftsBrowse} onClick={() => props.onBrowse?.()}>
           {i18n('QRCode.BrowseGifts')}
         </button>
       </Show>
@@ -160,8 +162,8 @@ export function GiftsPanel(props: {
 
   createEffect(() => props.onLayout?.({count: items().length, done: done()}));
 
-  let scrollable: HTMLDivElement;
-  let grid: HTMLDivElement;
+  let scrollable!: HTMLDivElement;
+  let grid!: HTMLDivElement;
   let renderer: SuperStickerRenderer;
 
   const loadNext = () => {

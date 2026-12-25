@@ -39,11 +39,10 @@ test.describe('a pack of custom emoji added', () => {
     await expect(page.locator('.emoji-dropdown.active')).toBeVisible();
     // * a real click: the tabs listen through attachClickEvent, which ignores el.click()
     await page.locator('.emoji-dropdown .emoji-tabs-stickers').first().click();
+    await expect(page.locator('.emoji-dropdown .emoji-tabs-stickers.active')).toBeVisible();
 
-    const hasCategory = (id: string) => page.evaluate(async(id) => {
-      const path = '/src/components/emoticonsDropdown/tabs/stickers.ts';
-      const StickersTab = (await import(/* @vite-ignore */ path)).default;
-      const tab = (window as any).emoticonsDropdown.getTab(StickersTab);
+    const hasCategory = (id: string) => page.evaluate((id) => {
+      const tab = (window as any).emoticonsDropdown.tab;
       return tab?.mounted ? !!tab.categories[id] : undefined;
     }, id);
     await expect.poll(() => hasCategory(sets.stickers.id), {message: 'the panel is up', timeout: 30_000}).toBe(false);
@@ -63,11 +62,9 @@ test.describe('a pack of custom emoji added', () => {
   });
 
   test('stays out of the sticker sets of Settings', async({page}) => {
-    await page.evaluate(async() => {
-      const path = '/src/components/solidJsTabs/tabs.ts';
-      const {AppStickersAndEmojiTab} = await import(/* @vite-ignore */ path);
-      (window as any).appSidebarLeft.createTab(AppStickersAndEmojiTab).open();
-    });
+    await page.locator('#column-left .sidebar-tools-button').click();
+    await page.locator('.btn-menu-item', {hasText: 'Settings'}).first().click();
+    await page.locator('.sidebar-slider-item.active .row', {hasText: 'Stickers and Emoji'}).first().click();
 
     const row = (id: string) => page.locator(`.stickers-emoji-container .row-sortable[data-id="${id}"]`);
     await expect(page.locator('.stickers-emoji-container')).toBeVisible({timeout: 30_000});

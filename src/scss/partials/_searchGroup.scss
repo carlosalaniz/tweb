@@ -23,6 +23,21 @@
     }
   }
 
+  // "@username, 11 subscribers": what follows the username gives way first. One line cut as a whole loses its far end,
+  // which right to left is the username's beginning
+  &-username-line {
+    display: flex;
+
+    > span {
+      @include text-overflow();
+
+      &:first-child {
+        flex-shrink: 0;
+        max-width: 100%;
+      }
+    }
+  }
+
   &-with-scroll {
     .search-group-content {
       margin-inline: 0;

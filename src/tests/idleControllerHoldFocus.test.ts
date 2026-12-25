@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {IdleController} from '@helpers/idleController';
 import settled from '@/tests/helpers/settled';
 

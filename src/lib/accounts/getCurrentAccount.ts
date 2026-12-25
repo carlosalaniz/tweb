@@ -7,8 +7,8 @@ export type AccountSession = {
   readonly ended: boolean
 };
 
-let current: ActiveAccountNumber;
-let session: {accountNumber: ActiveAccountNumber, ended: boolean};
+let current: ActiveAccountNumber | undefined;
+let session: {accountNumber: ActiveAccountNumber, ended: boolean} | undefined;
 
 // Read the URL only at startup. An in-place account switch updates the current account before it updates the URL.
 export const getCurrentAccount = () => current ??= getCurrentAccountFromURL(window.location.href);
@@ -31,7 +31,7 @@ export function setCurrentAccount(accountNumber: ActiveAccountNumber) {
   current = accountNumber;
 }
 
-let switchingTo: ActiveAccountNumber;
+let switchingTo: ActiveAccountNumber | undefined;
 
 /** What a session that is over or being switched away from would open would stand over the next account, so it is not opened. */
 export function isSessionLeaving(session: AccountSession) {
@@ -43,6 +43,6 @@ export function getAccountSwitchingTo() {
   return switchingTo;
 }
 
-export function setAccountSwitchingTo(accountNumber: ActiveAccountNumber) {
+export function setAccountSwitchingTo(accountNumber?: ActiveAccountNumber) {
   switchingTo = accountNumber;
 }

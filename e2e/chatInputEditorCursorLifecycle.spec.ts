@@ -221,11 +221,11 @@ test('keeps the caret of a run of spaces inside the field, the page unscrolled',
   await settleNativeSelection(page);
 
   const state = await page.evaluate(() => {
-    const editor = document.getElementById('editor');
-    const caret = getSelection().getRangeAt(0).getBoundingClientRect();
+    const editor = document.getElementById('editor')!;
+    const caret = getSelection()!.getRangeAt(0).getBoundingClientRect();
     const box = editor.getBoundingClientRect();
     const scrolled = [...document.querySelectorAll('*')].filter((element) => element.scrollLeft).map((element) => element.tagName);
-    return {caretRight: caret.right, boxRight: box.right, scrolled, scrollX: window.scrollX, text: editor.textContent.length};
+    return {caretRight: caret.right, boxRight: box.right, scrolled, scrollX: window.scrollX, text: editor.textContent!.length};
   });
   expect(state.text).toBe(405);
   expect(state.caretRight).toBeLessThanOrEqual(state.boxRight + 1);
@@ -1124,3 +1124,87 @@ test('an empty composer takes no line break, whichever key makes one', async({pa
   await settleNativeSelection(page);
   expect((await blocks(page)).map(({text}) => text)).toEqual(['line', '']);
 });
+
+async function beginUpload(page: Page, action?: 'add' | 'replace') {
+  if(action) {
+    expect(await page.evaluate((url) => window.chatInputEditorHarness.insertTestPhoto(url), CHAT_INPUT_EDITOR_TEST_MEDIA_URL)).toBe(true);
+    await page.evaluate(() => window.chatInputEditorHarness.setDocument(window.chatInputEditorHarness.document()));
+    expect(await page.evaluate(() => window.chatInputEditorHarness.setNodeSelection('richMedia'))).toBe(true);
+  }
+  const before = await page.evaluate(() => window.chatInputEditorHarness.document());
+  const id = await page.evaluate((action) => window.chatInputEditorHarness.beginManagedUpload(action), action);
+  expect(id).toBeTruthy();
+  await settleNativeSelection(page);
+  return {before, id: id!};
+}
+
+for(const action of [undefined, 'add', 'replace'] as const) {
+  test(`${action || 'insert'} upload survives Undo, background completion and Redo`, async({page}) => {
+    const {before, id} = await beginUpload(page, action);
+    await page.keyboard.press('ControlOrMeta+z');
+    await settleNativeSelection(page);
+    expect(await page.evaluate(() => window.chatInputEditorHarness.document())).toEqual(before);
+    expect(await page.evaluate((id) => window.chatInputEditorHarness.hasManagedUpload(id), id)).toBe(true);
+    expect(await page.evaluate((id) => window.chatInputEditorHarness.completeManagedUpload(id), id)).toBe(true);
+    expect(await page.evaluate(() => window.chatInputEditorHarness.document())).toEqual(before);
+
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await settleNativeSelection(page);
+    expect(await page.evaluate((id) => window.chatInputEditorHarness.hasManagedUpload(id), id)).toBe(false);
+    const completed = await page.evaluate(() => window.chatInputEditorHarness.document());
+    expect(completed).not.toEqual(before);
+    expect(completed.content?.[0].attrs?.uploadId).toBe('');
+    await page.keyboard.press('ControlOrMeta+z');
+    await settleNativeSelection(page);
+    expect(await page.evaluate(() => window.chatInputEditorHarness.document())).toEqual(before);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await settleNativeSelection(page);
+    expect(await page.evaluate(() => window.chatInputEditorHarness.document())).toEqual(completed);
+  });
+
+  test(`${action || 'insert'} upload completion preserves native media selection`, async({page}) => {
+    const {id} = await beginUpload(page, action);
+    expect(await page.evaluate(() => window.chatInputEditorHarness.setNodeSelection('richMedia'))).toBe(true);
+    expect(await page.evaluate((id) => window.chatInputEditorHarness.completeManagedUpload(id), id)).toBe(true);
+    await settleNativeSelection(page);
+    expect((await page.evaluate(() => window.chatInputEditorHarness.selection())).type).toBe('node');
+    await expect(page.locator('.chat-input-rich-media.ProseMirror-selectednode')).toHaveCount(1);
+  });
+}
+
+for(const backward of [false, true]) {
+  test(`upload completion keeps a cross-caption native range with backward=${backward}`, async({page}) => {
+    await page.evaluate(() => window.chatInputEditorHarness.setDocument({
+      type: 'doc', content: [{type: 'paragraph', content: [{type: 'text', text: 'Before'}]}]
+    }));
+    expect(await page.evaluate(() => window.chatInputEditorHarness.setCaretInNode('paragraph', 0, 'end'))).toBe(true);
+    const {id} = await beginUpload(page);
+    expect(await page.evaluate(() => window.chatInputEditorHarness.setCaretInNode('richMedia'))).toBe(true);
+    await page.keyboard.insertText('Caption');
+    const mediaPosition = (await page.evaluate(() => window.chatInputEditorHarness.nodePositions('richMedia')))[0];
+    expect(await page.evaluate(({to, backward}) => window.chatInputEditorHarness.setTextSelection(1, to, backward), {
+      to: mediaPosition + 4, backward
+    })).toBe(true);
+    await settleNativeSelection(page);
+    const before = await page.evaluate(() => ({
+      model: window.chatInputEditorHarness.selection(),
+      // Firefox includes whitespace from non-editable progress SVGs in
+      // Selection.toString(). Check editor text and the native endpoints instead.
+      text: window.chatInputEditorHarness.selectedText(),
+      anchorText: window.getSelection()?.anchorNode?.textContent,
+      focusText: window.getSelection()?.focusNode?.textContent,
+      anchor: window.getSelection()?.anchorOffset,
+      focus: window.getSelection()?.focusOffset
+    }));
+    expect(await page.evaluate((id) => window.chatInputEditorHarness.completeManagedUpload(id), id)).toBe(true);
+    await settleNativeSelection(page);
+    expect(await page.evaluate(() => ({
+      model: window.chatInputEditorHarness.selection(),
+      text: window.chatInputEditorHarness.selectedText(),
+      anchorText: window.getSelection()?.anchorNode?.textContent,
+      focusText: window.getSelection()?.focusNode?.textContent,
+      anchor: window.getSelection()?.anchorOffset,
+      focus: window.getSelection()?.focusOffset
+    }))).toEqual(before);
+  });
+}

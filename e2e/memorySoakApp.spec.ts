@@ -30,7 +30,7 @@ const allowed = (base: number, floor: number, share: number) => Math.max(floor, 
 
 const test = base.extend<{barePage: BarePage}>({
   barePage: async({browser, baseURL, viewport, userAgent}, use) => {
-    const page = await BarePage.open(browser, {baseURL, viewport, userAgent});
+    const page = await BarePage.open(browser, {baseURL: baseURL!, viewport: viewport!, userAgent});
     await use(page);
     await page.close();
   }
@@ -93,8 +93,8 @@ test.describe('memory over a long session', () => {
       await testInfo.attach('memory.json', {path, contentType: 'application/json'});
     }
 
-    const first = checkpoints.find((checkpoint) => checkpoint.label === 'round 1');
-    const last = checkpoints.find((checkpoint) => checkpoint.label === `round ${ROUNDS}`);
+    const first = checkpoints.find((checkpoint) => checkpoint.label === 'round 1')!;
+    const last = checkpoints.find((checkpoint) => checkpoint.label === `round ${ROUNDS}`)!;
     const growth = (read: (checkpoint: MemoryCheckpoint) => number) => read(last) - read(first);
 
     for(const kind of Object.keys(first.heaps)) {
@@ -119,7 +119,7 @@ test.describe('memory over a long session', () => {
       // Slack, since messages arrive meanwhile and the software raster's cache of decoded images (`cc`) grows a round's worth
       // every round (old decodes stay unlocked until Chromium discards them) - but it is discardable shared memory,
       // which the private footprint leaves out.
-      expect.soft(growth((checkpoint) => checkpoint.process.footprint), 'the renderer\'s footprint kept growing')
+      expect.soft(growth((checkpoint) => checkpoint.process!.footprint), 'the renderer\'s footprint kept growing')
       .toBeLessThanOrEqual(allowed(first.process.footprint, 40 * MB, 0.15));
     }
 

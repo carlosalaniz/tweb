@@ -1,9 +1,33 @@
 // The test runners' side of the machine-wide queue for heavy test runs (how it works and why: scripts/test-queue.sh).
 import type {FullConfig} from '@playwright/test';
-import {execFileSync, spawn} from 'child_process';
+import {execFileSync, spawn, type ChildProcess} from 'child_process';
 import {existsSync} from 'fs';
 import os from 'os';
 import path from 'path';
+import pause from '../src/helpers/schedulers/pause';
+
+export type DeferredWebServer = {
+  args: string[],
+  url: string,
+  env?: Record<string, string>,
+  reuseExistingServer?: boolean,
+  timeout?: number,
+  // Estimated server RAM (MiB) reserved in test-queue backfill before the deferred server starts.
+  memoryMb?: number
+};
+
+const DEFAULT_SERVER_TIMEOUT = 120_000;
+
+export function viteServer(
+  configFile: string,
+  extraArgs: string[],
+  options: Omit<DeferredWebServer, 'args'>
+): DeferredWebServer {
+  return {
+    args: ['scripts/run-with-parent.mjs', 'node_modules/vite/bin/vite.js', '--config', configFile, ...extraArgs],
+    ...options
+  };
+}
 
 const SCRIPT = path.resolve('scripts/test-queue.sh');
 
@@ -99,7 +123,7 @@ function parseArgs(args: string[], spec: ArgSpec) {
 }
 
 // `playwright test` itself, not its UI, watch or test-server modes: those run globalSetup again and again
-function playwrightTestRun() {
+export function playwrightTestRun() {
   return process.argv[2] === 'test' && !process.env.PWTEST_WATCH &&
     !process.argv.some((arg) => PLAYWRIGHT_UI_FLAGS.some((flag) => arg === flag || arg.startsWith(flag + '=')));
 }
@@ -114,7 +138,7 @@ function toCount(workers: number | string) {
 // Waits for `need` workers and returns how many the run got — or nothing, when it runs without the queue. A run of
 // few enough workers may start beside the budget while the machine is idle, unless `mayBackfill` is false; a
 // `partial` one starts on the workers free, fewer than `need` if it has to.
-function take(label: string, need: number, mayBackfill = true, partial = false) {
+function take(label: string, need: number, mayBackfill = true, partial = false, extraMemMb = 0) {
   // Taken once per process tree: a second ticket of a run that already holds its workers would wait for them
   // forever.
   if(process.env.TWEB_TEST_QUEUE_HELD) return;
@@ -123,20 +147,21 @@ function take(label: string, need: number, mayBackfill = true, partial = false) 
   const env = {
     ...process.env,
     ...(!mayBackfill && {TWEB_TEST_QUEUE_BACKFILL: '0'}),
+    ...(extraMemMb > 0 && {TWEB_TEST_QUEUE_EXTRA_MEM: String(extraMemMb)}),
     TWEB_TEST_QUEUE_PARTIAL: partial ? '1' : ''
   };
   const holder = spawn('bash', [SCRIPT, 'hold', id, String(process.pid), String(need), label], {detached: true, stdio: 'ignore', env});
   holder.on('error', () => {}); // the wait below gives up on a holder that never came up
   holder.unref();
   try {
-    const out = execFileSync('bash', [SCRIPT, 'wait', id, String(process.pid)], {stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8'});
+    const out = execFileSync('bash', [SCRIPT, 'wait', id, String(process.pid)], {stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', env});
     process.env.TWEB_TEST_QUEUE_HELD = id;
     return Number(out.trim()) || undefined;
   } catch(err) {
     // The ticket goes with its holder (detached, so its own process group): left waiting at the head of the
     // queue, it would hold up every run behind it.
     try {
-      process.kill(-holder.pid);
+      if(holder.pid) process.kill(-holder.pid);
     } catch{}
     // Ctrl-C or a kill that reached the wait is meant for the whole run
     const signal = (err as {signal?: string}).signal;
@@ -151,23 +176,159 @@ export function playwrightWorkers(workers: number | string): number | string {
 }
 
 // narrowed to some files or tests, with no worker count of its own
+export function parsePlaywrightArgs(args: string[]) {
+  return parseArgs(args, PLAYWRIGHT_ARGS);
+}
+
 export function isPartialPlaywrightRun(args: string[]) {
-  const {filters, flags} = parseArgs(args, PLAYWRIGHT_ARGS);
+  const {filters, flags} = parsePlaywrightArgs(args);
   return !PLAYWRIGHT_WORKER_FLAGS.some((flag) => flags.has(flag)) &&
     (filters.length > 0 || PLAYWRIGHT_NARROWING_FLAGS.some((flag) => flags.has(flag)));
 }
 
-export default function waitForTestQueue(config: FullConfig) {
-  if(!playwrightTestRun() || !enabled()) return;
-  const label = path.basename(config.configFile || 'playwright.config.ts').replace(/^playwright\.|\.?config\.[cm]?[jt]s$/g, '') || 'e2e';
-  const partial = isPartialPlaywrightRun(process.argv.slice(3));
-  // all the workers it runs — as many slots as Playwright makes of a fraction: the queue cuts them to the budget,
-  // and tells a small run by them
-  const granted = take(label, Math.ceil(config.workers), true, partial);
-  if(!granted) return;
-  // the dispatcher reads them only once the tests are loaded, after globalSetup
-  if(partial) config.workers = granted;
-  return giveBackUnused(config, process.env.TWEB_TEST_QUEUE_HELD);
+async function probeUrl(url: string): Promise<'ready' | 'occupied' | 'down'> {
+  try {
+    const res = await fetch(url, {signal: AbortSignal.timeout(2000)});
+    return res.status >= 200 && res.status < 400 ? 'ready' : 'occupied';
+  } catch{
+    return 'down';
+  }
+}
+
+function terminateAlive(children: ChildProcess[]) {
+  const alive = children.filter((child) => child.exitCode === null && child.signalCode === null);
+  for(const child of alive) {
+    try {
+      child.kill('SIGTERM');
+    } catch{}
+  }
+  return alive;
+}
+
+async function stopChildren(children: ChildProcess[]) {
+  const alive = terminateAlive(children);
+  if(!alive.length) return;
+  const deadline = Date.now() + 3000;
+  while(Date.now() < deadline && alive.some((child) => child.exitCode === null && child.signalCode === null)) {
+    await pause(100);
+  }
+  for(const child of alive) {
+    if(child.exitCode === null && child.signalCode === null) {
+      try {
+        child.kill('SIGKILL');
+      } catch{}
+    }
+  }
+}
+
+// Started here rather than via Playwright's `webServer` so runs waiting in test-queue do not hold
+// gigabytes of idle Vite bundle servers for minutes before their turn arrives.
+export async function startDeferredWebServers(servers: DeferredWebServer[], cwd = process.cwd()) {
+  if(!servers?.length) return;
+  const children: ChildProcess[] = [];
+  const onExit = () => {
+    terminateAlive(children);
+  };
+  const stopAll = () => {
+    process.off('exit', onExit);
+    return stopChildren(children);
+  };
+  process.once('exit', onExit);
+
+  try {
+    // Preflight every server before spawning any so one occupied port never races another spawn.
+    const toStart: DeferredWebServer[] = [];
+    await Promise.all(servers.map(async(server) => {
+      const status = await probeUrl(server.url);
+      if(status === 'ready' && server.reuseExistingServer) return;
+      if(status !== 'down') {
+        throw new Error(`${server.url} is already in use; stop the existing server or set reuseExistingServer`);
+      }
+      toStart.push(server);
+    }));
+
+    await Promise.all(toStart.map(async(server) => {
+      const timeout = server.timeout ?? DEFAULT_SERVER_TIMEOUT;
+      const child = spawn(process.execPath, server.args, {
+        cwd,
+        env: {...process.env, TWEB_PARENT_PID: String(process.pid), ...server.env},
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      children.push(child);
+      let spawnError: Error | undefined;
+      child.once('error', (err) => {
+        spawnError = err;
+      });
+      let stderrTail = '';
+      let ready = false;
+      const append = (chunk: Buffer) => {
+        if(!ready) stderrTail = (stderrTail + chunk.toString('utf8')).slice(-4000);
+      };
+      child.stdout?.on('data', append);
+      child.stderr?.on('data', (chunk: Buffer) => {
+        append(chunk);
+        if(ready) process.stderr.write(chunk);
+      });
+
+      const deadline = Date.now() + timeout;
+      while(Date.now() < deadline) {
+        if(spawnError) {
+          throw new Error(`deferred webServer failed to start for ${server.url}: ${spawnError.message}`);
+        }
+        if(child.exitCode !== null || child.signalCode !== null) {
+          throw new Error(`deferred webServer exited early (${child.exitCode ?? child.signalCode}) for ${server.url}:\n${stderrTail.trim()}`);
+        }
+        if(await probeUrl(server.url) === 'ready') {
+          ready = true;
+          return;
+        }
+        await pause(250);
+      }
+      throw new Error(`deferred webServer timed out after ${timeout}ms waiting for ${server.url}:\n${stderrTail.trim()}`);
+    }));
+  } catch(err) {
+    await stopAll();
+    throw err;
+  }
+
+  return stopAll;
+}
+
+export default async function waitForTestQueue(config: FullConfig) {
+  const servers = (config.metadata as {deferredWebServers?: DeferredWebServer[]} | undefined)?.deferredWebServers;
+  const extraMemMb = (servers ?? []).reduce((sum, server) => sum + (server.memoryMb ?? 0), 0);
+  let queueTeardown: (() => void) | undefined;
+  if(playwrightTestRun() && enabled()) {
+    const label = path.basename(config.configFile || 'playwright.config.ts').replace(/^playwright\.|\.?config\.[cm]?[jt]s$/g, '') || 'e2e';
+    const partial = isPartialPlaywrightRun(process.argv.slice(3));
+    // all the workers it runs — as many slots as Playwright makes of a fraction: the queue cuts them to the budget,
+    // and tells a small run by them
+    const granted = take(label, Math.ceil(config.workers), true, partial, extraMemMb);
+    if(granted) {
+      // the dispatcher reads them only once the tests are loaded, after globalSetup
+      if(partial) config.workers = granted;
+      if(process.env.TWEB_TEST_QUEUE_HELD) {
+        queueTeardown = giveBackUnused(config, process.env.TWEB_TEST_QUEUE_HELD);
+      }
+    }
+  }
+
+  const serverCwd = config.configFile ? path.dirname(config.configFile) : process.cwd();
+  let serversTeardown: (() => Promise<void>) | undefined;
+  try {
+    serversTeardown = servers?.length ? await startDeferredWebServers(servers, serverCwd) : undefined;
+  } catch(err) {
+    queueTeardown?.();
+    throw err;
+  }
+  if(!queueTeardown && !serversTeardown) return;
+  return async() => {
+    try {
+      await serversTeardown?.();
+    } finally {
+      queueTeardown?.();
+    }
+  };
 }
 
 function shrinkTicket(id: string, workers: number) {

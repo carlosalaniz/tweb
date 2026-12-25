@@ -18,24 +18,24 @@ export class AppMessagesIdsManager {
       return messageId;
     }
 
-    messageId = getServerMessageId(messageId);
+    messageId = getServerMessageId(messageId)!;
     const localStart = MESSAGE_ID_OFFSET;
 
     return localStart + messageId;
   }
 
   public incrementMessageId(messageId: number, increment: number) {
-    return this.generateMessageId(getServerMessageId(messageId) + increment, isLegacyMessageId(messageId) ? 0 : 1);
+    return this.generateMessageId(getServerMessageId(messageId)! + increment, isLegacyMessageId(messageId) ? 0 : 1);
   }
 
   public getMessageIdInfo(mid: number, channelId?: ChatId) {
-    const messageId = getServerMessageId(mid);
+    const messageId = getServerMessageId(mid)!;
     return {messageId, channelId: mid === messageId ? undefined : channelId};
   }
 
   public splitMessageIdsByChannels(mids: number[], _channelId?: ChatId) {
-    const out: Array<[ChatId, {mids: number[], messageIds: number[]}]> = [];
-    let prevItem: typeof out[0];
+    const out: Array<[ChatId | undefined, {mids: number[], messageIds: number[]}]> = [];
+    let prevItem: typeof out[0] | undefined;
     for(let i = 0, length = mids.length; i < length; ++i) {
       const mid = mids[i];
       const {messageId, channelId} = this.getMessageIdInfo(mid, _channelId);

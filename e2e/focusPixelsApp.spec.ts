@@ -1,6 +1,4 @@
 import {expect, test} from '@playwright/test';
-import {mkdir, writeFile} from 'node:fs/promises';
-import {dirname} from 'node:path';
 import {createSweepRecorder} from './focusPixels.helpers';
 import {clickVisible} from './accessibility.helpers';
 import {tabOntoChatListSearch} from './chatList.helpers';

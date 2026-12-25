@@ -6,8 +6,7 @@ export const USE_NATIVE_SCROLL = /* IS_APPLE ||  */IS_MOBILE/*  || true */;
 
 const STATIC_OVERLAY_SCROLL = IS_MOBILE ||
   (!IS_CHROMIUM && (!IS_SAFARI || IS_MOBILE_SAFARI)) ||
-  CHROMIUM_VERSION < 113 ||
-  CHROMIUM_VERSION >= 145;
+  (CHROMIUM_VERSION !== undefined && (CHROMIUM_VERSION < 113 || CHROMIUM_VERSION >= 145));
 
 export const IS_OVERLAY_SCROLL_SUPPORTED = createMemo(() => STATIC_OVERLAY_SCROLL && scrollbarWidth() === 0);
 export const USE_CUSTOM_SCROLL = createMemo(() => !USE_NATIVE_SCROLL && !IS_OVERLAY_SCROLL_SUPPORTED());

@@ -22,7 +22,7 @@ function EmojiTonePickerButton(props: {
   renderEmoji: EmojiTonePickerProps['renderEmoji'],
   onSelect: EmojiTonePickerProps['onSelect']
 }) {
-  let button: HTMLButtonElement;
+  let button!: HTMLButtonElement;
   const emojiElement = props.renderEmoji(props.emoji);
   emojiElement.classList.add('emoji-tone-picker-emoji');
 
@@ -95,8 +95,8 @@ export default function showEmojiTonePicker({
   cancelEvent(event);
 
   const overlayRoot = getOverlayRoot();
-  const doc = overlayRoot.ownerDocument;
-  let container: HTMLDivElement;
+  const win = overlayRoot.ownerDocument.defaultView ?? window;
+  let container!: HTMLDivElement;
   const dispose = createRoot((dispose) => {
     <Portal mount={overlayRoot}>
       <EmojiTonePicker
@@ -110,15 +110,15 @@ export default function showEmojiTonePicker({
 
     return dispose;
   });
-  let cleanupTimeout: number;
+  let cleanupTimeout: number | undefined;
 
   return {
     show: (target: HTMLElement) => {
       const overlayRect = overlayRoot.getBoundingClientRect();
       const targetRect = target.getBoundingClientRect();
       const menuRect = container.getBoundingClientRect();
-      const viewWidth = overlayRect.width || doc.defaultView.innerWidth;
-      const viewHeight = overlayRect.height || doc.defaultView.innerHeight;
+      const viewWidth = overlayRect.width || win.innerWidth;
+      const viewHeight = overlayRect.height || win.innerHeight;
       const margin = 8;
       const left = clamp(
         targetRect.left - overlayRect.left + (targetRect.width - menuRect.width) / 2,
@@ -142,7 +142,7 @@ export default function showEmojiTonePicker({
       }
 
       container.classList.remove('is-visible');
-      cleanupTimeout = doc.defaultView.setTimeout(() => {
+      cleanupTimeout = win.setTimeout(() => {
         dispose();
       }, 200);
     }

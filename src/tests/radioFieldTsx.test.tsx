@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -49,7 +50,7 @@ import RadioFormTsx from '@components/radioFormTsx';
 import Row from '@components/rowTsx';
 
 describe('RadioFieldTsx', () => {
-  let dispose: () => void;
+  let dispose: (() => void) | undefined;
 
   afterEach(() => {
     dispose?.();
@@ -123,7 +124,7 @@ describe('RadioFieldTsx', () => {
   });
 
   it('keeps the control accessible without owning a caption', () => {
-    const [ariaLabel, setAriaLabel] = createSignal('Correct answer');
+    const [ariaLabel, setAriaLabel] = createSignal<string | undefined>('Correct answer');
 
     dispose = render(() => (
       <Row>

@@ -36,7 +36,7 @@ export type DeleteMegagroupContext = {
 
 export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext) {
   const byPeers = ctx.fields.reduce((acc, field) => {
-    if(field.peerId === undefined || field.action === 'deleteOptions' || !field.checkboxField.checked) {
+    if(field.peerId === undefined || field.action === 'deleteOptions' || !field.checkboxField?.checked) {
       return acc;
     }
 
@@ -49,38 +49,48 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
     return acc;
   }, new Map<PeerId, Set<DeleteAction>>());
 
-  const mids = ctx.messages.length ?
+  const mids = (ctx.messages.length ?
     ctx.messages.map(({mid}) => mid) :
-    [ctx.reaction.message.mid];
-  const peerId = ctx.reaction?.message.peerId ?? ctx.messages[0].peerId;
+    (ctx.reaction ? [ctx.reaction.message.mid] : [])).filter((mid): mid is number => mid !== undefined);
+  const peerId = ctx.reaction?.message.peerId ?? ctx.messages[0]?.peerId;
+  if(peerId === undefined) {
+    return false;
+  }
+
   const deleteOriginReactions = !!ctx.reaction &&
     byPeers.get(ctx.reaction.participantPeerId)?.has('deleteReactions');
   const {restricting, managers} = ctx;
   for(const [fromId, actions] of byPeers) {
     if(actions.has('communityBan')) {
       const communityId = await getCommunityId(managers, peerId);
-      if(!communityId || !await ctx.banFromCommunity(communityId, fromId)) {
+      if(!communityId || !ctx.banFromCommunity || !await ctx.banFromCommunity(communityId, fromId)) {
         return false;
       }
     }
 
     const promises: Promise<any>[] = [];
     if(actions.has('ban') && restricting) {
-      const rights = ctx.chatPermissions.takeOut();
-      promises.push(managers.appChatsManager.editBanned(peerId.toChatId(), fromId, rights));
+      if(ctx.chatPermissions) {
+        const rights = ctx.chatPermissions.takeOut();
+        promises.push(managers.appChatsManager.editBanned(peerId.toChatId(), fromId, rights));
+      }
     } else if(actions.has('ban')) {
       promises.push(managers.appChatsManager.kickFromChannel(peerId.toChatId(), fromId));
     }
 
     if(actions.has('report')) {
       if(ctx.reaction && ctx.reportReaction && fromId === ctx.reaction.participantPeerId) {
-        promises.push(managers.appReactionsManager.reportParticipantReaction({
-          peerId,
-          mid: ctx.reaction.message.mid,
-          participantPeerId: fromId
-        }));
+        if(ctx.reaction.message.mid !== undefined) {
+          promises.push(managers.appReactionsManager.reportParticipantReaction({
+            peerId,
+            mid: ctx.reaction.message.mid,
+            participantPeerId: fromId
+          }));
+        }
       } else {
-        const fromMids = ctx.messages.length ? ctx.messages.filter((message) => message.fromId === fromId).map(({mid}) => mid) : mids;
+        const fromMids = ctx.messages.length ?
+          ctx.messages.filter((message) => message.fromId === fromId).map(({mid}) => mid).filter((mid): mid is number => mid !== undefined) :
+          mids;
         promises.push(managers.appMessagesManager.reportSpamMessages(peerId, fromId, fromMids));
       }
     }
@@ -101,7 +111,7 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
     }
   }
 
-  if(ctx.reaction && !deleteOriginReactions) {
+  if(ctx.reaction && !deleteOriginReactions && ctx.reaction.message.mid !== undefined) {
     managers.appReactionsManager.deleteParticipantReaction({
       peerId,
       mid: ctx.reaction.message.mid,

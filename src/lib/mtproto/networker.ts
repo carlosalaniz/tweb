@@ -92,11 +92,11 @@ type InitConnectionParams = {
 };
 
 /** Whether a transport brings the answer in the response to `send` (HTTP), instead of a read loop of its own: a socket's `send` returns nothing (MTTransport), so what an HTTP send is followed up with (response body, long poll, offline state) belongs to the transport that took the bytes */
-function isHTTPTransport(transport: MTTransport) {
+function isHTTPTransport(transport: MTTransport | undefined) {
   return !import.meta.env.VITE_MTPROTO_HAS_WS || transport instanceof HTTP;
 }
 
-const TEST_RESEND_RPC: string = undefined;
+const TEST_RESEND_RPC: string | undefined = undefined;
 let TESTING_RESENDING_RPC = !!TEST_RESEND_RPC;
 const TEST_NO_ACKS = false;
 const TEST_HTTP_DROPPING_REQUESTS = import.meta.env.VITE_MTPROTO_HAS_HTTP && false;
@@ -179,14 +179,14 @@ export default class MTPNetworker {
   private nextReqTimeout: number;
   private nextReq: number = 0;
 
-  private longPollInterval: number;
-  private longPollPending: number;
+  private longPollInterval: number | undefined;
+  private longPollPending: number | undefined;
   private checkConnectionRetryAt: number;
-  private checkConnectionTimeout: number;
+  private checkConnectionTimeout: number | undefined;
   private checkConnectionPeriod = 0;
   private sleepAfter: number;
   private offline = false;
-  private sendingLongPoll: boolean;
+  private sendingLongPoll: boolean | undefined;
 
   private seqNo: number;
   private prevSessionId: Uint8Array;
@@ -210,15 +210,15 @@ export default class MTPNetworker {
 
   public activeRequests = 0;
 
-  public onDrain: () => void;
-  private onDrainTimeout: number;
+  public onDrain?: () => void;
+  private onDrainTimeout: number | undefined;
 
-  public transport: MTTransport;
+  public transport: MTTransport | undefined;
 
-  private pingDelayDisconnectDeferred: CancellablePromise<string>;
+  private pingDelayDisconnectDeferred: CancellablePromise<string> | undefined;
   private lastPingTime: number;
   private lastPingStartTime: number;
-  private lastPingDelayDisconnectId: string;
+  private lastPingDelayDisconnectId: string | undefined;
 
   private delays: typeof delays[keyof typeof delays];
 
@@ -289,19 +289,20 @@ export default class MTPNetworker {
 
     delete this.sentMessages[sentMessageId];
 
-    if(sentMessage.container) {
+    if(sentMessage.container && sentMessage.inner) {
+      const inner = sentMessage.inner;
       let deleted = false;
-      forEachReverse(sentMessage.inner, (innerSentMessageId, idx) => {
+      forEachReverse(inner, (innerSentMessageId, idx) => {
         const innerSentMessage = this.updateSentMessage(innerSentMessageId);
         if(!innerSentMessage) {
-          sentMessage.inner.splice(idx, 1);
+          inner.splice(idx, 1);
           deleted = true;
         } else {
-          sentMessage.inner[idx] = innerSentMessage.msg_id;
+          inner[idx] = innerSentMessage.msg_id;
         }
       });
 
-      if(deleted && !sentMessage.inner.length) {
+      if(deleted && !inner.length) {
         log('deleted container', sentMessage);
         return;
       }
@@ -328,6 +329,9 @@ export default class MTPNetworker {
     return seqNo;
   }
 
+  public wrapMtpCall(method: string, params: any, options: MTMessageOptions & {notContentRelated?: false}): CancellablePromise<void>;
+  public wrapMtpCall(method: string, params: any, options: MTMessageOptions & {noResponse: true}): CancellablePromise<void>;
+  public wrapMtpCall(method: string, params: any, options: MTMessageOptions): CancellablePromise<void> | undefined;
   public wrapMtpCall(method: string, params: any, options: MTMessageOptions) {
     const serializer = new TLSerialization({mtproto: true});
 
@@ -568,7 +572,7 @@ export default class MTPNetworker {
     this.log('switching to temporary auth key', bytesToHex(authKey.id), authKey.expiresAt);
 
     this.authKey = authKey;
-    this.serverSalt = authKey.serverSalt;
+    this.serverSalt = authKey.serverSalt ?? new Uint8Array(8);
     this.connectionInited = false;
     this.updateSession();
 
@@ -618,7 +622,7 @@ export default class MTPNetworker {
       this.isStopped()
     ) return;
 
-    const deferred = this.pingDelayDisconnectDeferred = deferredPromise();
+    const deferred = this.pingDelayDisconnectDeferred = deferredPromise<string>();
     const delays = this.delays;
     const pingMaxTime = this.delays.pingMaxTime;
     const lastPingTime = Math.min(this.lastPingTime ?? 0, pingMaxTime);
@@ -901,8 +905,11 @@ export default class MTPNetworker {
     });
   }
 
+  private pushMessage(message: MTMessage, options: MTMessageOptions & {notContentRelated?: false}): CancellablePromise<void>;
+  private pushMessage(message: MTMessage, options: MTMessageOptions & {noResponse: true}): CancellablePromise<void>;
+  private pushMessage(message: MTMessage, options: MTMessageOptions): CancellablePromise<void> | undefined;
   private pushMessage(message: MTMessage, options: MTMessageOptions) {
-    let promise: CancellablePromise<void>;
+    let promise: CancellablePromise<void> | undefined;
     if(!options.notContentRelated || options.noResponse) {
       promise = deferredPromise();
     }
@@ -963,7 +970,7 @@ export default class MTPNetworker {
       this.onDrainTimeout = ctx.setTimeout(() => {
         this.onDrainTimeout = undefined;
         this.log('drain');
-        this.onDrain();
+        this.onDrain?.();
       }, DRAIN_TIMEOUT);
     }
   }
@@ -1013,8 +1020,10 @@ export default class MTPNetworker {
 
     const value = delay ? Date.now() + delay : 0;
     if(sentMessage.container) {
-      for(const innerMsgId of sentMessage.inner) {
-        this.pushResend(innerMsgId, delay);
+      if(sentMessage.inner) {
+        for(const innerMsgId of sentMessage.inner) {
+          this.pushResend(innerMsgId, delay);
+        }
       }
 
       log('deleting container', messageId);
@@ -1057,10 +1066,7 @@ export default class MTPNetworker {
     }
 
     let lengthOverflow = false;
-    let hasApiCall: boolean, hasHttpWait: boolean;
-    if(import.meta.env.VITE_MTPROTO_HAS_HTTP) {
-      hasApiCall = hasHttpWait = false;
-    }
+    let hasApiCall = false, hasHttpWait = false;
 
     if(this.pendingAcks.length) {
       const ackMsgIds = this.pendingAcks.splice(0, Math.min(8192, this.pendingAcks.length));
@@ -1090,7 +1096,7 @@ export default class MTPNetworker {
         msg_ids: msgIds
       }, options);
 
-      const sentMessage = this.sentMessages[options.messageId];
+      const sentMessage = this.sentMessages[options.messageId!];
       msgIds.forEach((msgId) => {
         this.sentResendReq.set(msgId, sentMessage);
       });
@@ -1106,8 +1112,8 @@ export default class MTPNetworker {
       }
     }
 
-    let outMessage: MTMessage;
-    const messages: typeof outMessage[] = [];
+    let outMessage: MTMessage | undefined;
+    const messages: MTMessage[] = [];
 
     let messagesByteLen = 0;
 
@@ -1156,9 +1162,9 @@ export default class MTPNetworker {
             max_wait: 3000
           }, options);
 
-          const message = this.sentMessages[options.messageId];
+          const message = this.sentMessages[options.messageId!];
           messages.push(message);
-          delete this.pendingMessages[message.msg_id]
+          delete this.pendingMessages[message.msg_id];
           log('appended http_wait', message.msg_id);
         }
       }
@@ -1169,7 +1175,7 @@ export default class MTPNetworker {
       return;
     }
 
-    let noResponseMessages: MTMessage[];
+    let noResponseMessages: MTMessage[] | undefined;
     if(import.meta.env.VITE_MTPROTO_HAS_HTTP) {
       noResponseMessages = messages.filter((message) => message.noResponse);
     }
@@ -1180,6 +1186,7 @@ export default class MTPNetworker {
 
       this.sentMessages[outMessage.msg_id] = container.message;
     } else {
+      outMessage = messages[0];
       this.sentMessages[outMessage.msg_id] = outMessage;
     }
 
@@ -1218,8 +1225,8 @@ export default class MTPNetworker {
     const innerMessages = messages.map((message, i) => {
       container.storeLong(message.msg_id, 'CONTAINER[' + i + '][msg_id]');
       container.storeInt(message.seq_no, 'CONTAINER[' + i + '][seq_no]');
-      container.storeInt(message.body.length, 'CONTAINER[' + i + '][bytes]');
-      container.storeRawBytes(message.body, 'CONTAINER[' + i + '][body]');
+      container.storeInt(message.body!.length, 'CONTAINER[' + i + '][bytes]');
+      container.storeRawBytes(message.body!, 'CONTAINER[' + i + '][body]');
       return message.msg_id;
     });
 
@@ -1286,7 +1293,8 @@ export default class MTPNetworker {
   private async getEncryptedOutput(message: MTMessage, v1?: boolean) {
     // * taken before anything is awaited: the key may be switched meanwhile
     const authKey = v1 ? this.permAuthKey : this.authKey;
-    const messageLength = message.body.length;
+    const body = message.body!;
+    const messageLength = body.length;
     const data = new TLSerialization({
       startMaxLength: messageLength + 2048
     });
@@ -1303,7 +1311,7 @@ export default class MTPNetworker {
     data.storeInt(message.seq_no, 'seq_no');
 
     data.storeInt(messageLength, 'message_data_length');
-    data.storeRawBytes(message.body, 'message_data');
+    data.storeRawBytes(body, 'message_data');
 
     let paddingLength = (16 - (data.getOffset() % 16)) + 16 * (1 + nextRandomUint(8) % 5);
     if(v1) {
@@ -1620,7 +1628,7 @@ export default class MTPNetworker {
       this.performScheduledRequest();
     };
 
-    let perf: number;
+    let perf: number | undefined;
     if(delay !== undefined) {
       perf = performance.now();
       if(this.nextReqTimeout) {
@@ -1643,7 +1651,7 @@ export default class MTPNetworker {
 
     this.pendingAcks.push(msgId);
 
-    let delay: number;
+    let delay: number | undefined;
 
     if(import.meta.env.VITE_MTPROTO_HAS_HTTP) {
       if(isHTTPTransport(this.transport)) {
@@ -1657,8 +1665,8 @@ export default class MTPNetworker {
   private processResentReqMessage(messageId: MTLong) {
     const resendRequestMessage = this.sentResendReq.get(messageId);
     if(resendRequestMessage) {
-      resendRequestMessage.resending.delete(messageId);
-      if(!resendRequestMessage.resending.size) {
+      resendRequestMessage.resending?.delete(messageId);
+      if(!resendRequestMessage.resending?.size) {
         delete this.sentMessages[resendRequestMessage.msg_id];
       }
 
@@ -1704,7 +1712,7 @@ export default class MTPNetworker {
     }
 
     if(message.container) {
-      if(message.inner.some((innerMsgId) => sentMessages[innerMsgId])) {
+      if(message.inner?.some((innerMsgId) => sentMessages[innerMsgId])) {
         return true;
       }
 
@@ -1832,7 +1840,7 @@ export default class MTPNetworker {
         this.lastServerMessages.add(messageId);
         if(this.lastServerMessages.size > 100) {
           const first = this.lastServerMessages.values().next().value;
-          this.lastServerMessages.delete(first);
+          if(first !== undefined) this.lastServerMessages.delete(first);
         }
 
         this.processMessage(message.body, message.msg_id, sessionId);
@@ -1915,7 +1923,7 @@ export default class MTPNetworker {
 
       case 'rpc_result': {
         if(TEST_RESEND_RPC && message.result._ === TEST_RESEND_RPC && TESTING_RESENDING_RPC) {
-          TESTING_RESENDING_RPC = undefined;
+          TESTING_RESENDING_RPC = false;
           this.reqResend(messageId);
           break;
         }

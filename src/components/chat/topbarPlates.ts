@@ -41,7 +41,17 @@ export function createTopbarPlates(
   const removeFee = createChatRemoveFeePlate(topbar, chat, managers);
   const sponsored = createChatSponsoredPlate(topbar, chat, managers);
 
-  const all = [requests, actions, automation, live, groupCall, translation, removeFee, sponsored].filter(Boolean);
+  const candidates: (TopbarPlateController | undefined)[] = [
+    requests,
+    actions,
+    automation,
+    live,
+    groupCall,
+    translation,
+    removeFee,
+    sponsored
+  ];
+  const all = candidates.filter((plate): plate is TopbarPlateController => !!plate);
 
   return {
     requests,

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputEditorNodes';
 import attachPlainMessageEditor from '@components/chat/inputEditor/plainField';
 import {isSendShortcutLeft} from '@helpers/dom/isSendShortcutPressed';

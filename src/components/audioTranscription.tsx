@@ -249,14 +249,14 @@ export default function createAudioTranscription(options: {
   });
 
   // Drop a stored transcript lookup that misses because another tab can write the transcript without notifying this row.
-  let storedLookup: {message: Message.message, text: Promise<string>};
+  let storedLookup: {message: Message.message, text: Promise<string | undefined>} | undefined;
   const getStoredText = (message: Message.message, managers: AppManagers) => {
     if(storedLookup?.message === message) return storedLookup.text;
-    const lookup: typeof storedLookup = {
+    const lookup: NonNullable<typeof storedLookup> = {
       message,
       text: import('@lib/dictation/messageTranscription')
       .then(({getStoredLocalTranscription}) => getStoredLocalTranscription(message, managers))
-      .then((stored) => stored?.text, (err): string => {
+      .then((stored) => stored?.text, (err): string | undefined => {
         console.error('a kept transcription could not be read', err);
         return undefined;
       })
@@ -308,8 +308,8 @@ export default function createAudioTranscription(options: {
     const answersBefore = answersShown;
     if(state.status !== 'transcribed') setState('status', 'loading');
     isAsking = true;
-    let message: Message.message, route: TranscriptionRoute, storedText: string;
-    let transcription: typeof import('@lib/dictation/messageTranscription');
+    let message: Message.message | undefined, route: TranscriptionRoute | undefined, storedText: string | undefined;
+    let transcription: typeof import('@lib/dictation/messageTranscription') | undefined;
     try {
       [message, transcription] = await Promise.all([whenSent(getMessage()), import('@lib/dictation/messageTranscription')]);
       if(message) storedText = await getStoredText(message, managers);
@@ -323,7 +323,7 @@ export default function createAudioTranscription(options: {
       return;
     }
 
-    if(!options.middleware() || !message || !route) {
+    if(!options.middleware() || !message || !route || !transcription) {
       change(() => answersShown === answersBefore && setState({status: 'idle', pending: false}));
       return;
     }
@@ -342,7 +342,7 @@ export default function createAudioTranscription(options: {
     // a scheduled message's id may equal a history message's: only the final answer of its own request (its transcription id) settles it
     managers.appMessagesManager.transcribeAudio(message, true).then(
       (result) => ({text: result.text}),
-      (): {text: string} => undefined
+      (): {text: string} | undefined => undefined
     ).then((update) => {
       if(!update) return settleUnanswered();
       if(!options.middleware()) return;

@@ -379,7 +379,7 @@ function createKeyFrameRecovery(transformer: {sendKeyFrameRequest?: () => Promis
       interval = Math.min(interval * 2, KEYFRAME_REQUEST_MAX_INTERVAL_MS);
     }
     lastRequestAt = now;
-    Promise.resolve().then(() => transformer.sendKeyFrameRequest()).catch(noop);
+    Promise.resolve().then(() => transformer.sendKeyFrameRequest?.()).catch(noop);
   };
   return {
     onDropped: () => {

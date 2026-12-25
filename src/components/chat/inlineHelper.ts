@@ -37,7 +37,7 @@ export default class InlineHelper extends AutocompleteHelper {
   private lazyLoadQueue: LazyLoadQueue;
   private gifsMasonry: GifsMasonry;
   private superStickerRenderer: SuperStickerRenderer;
-  private onChangeScreen: () => void;
+  private onChangeScreen: (() => void) | undefined;
   public checkQuery: ReturnType<typeof debounce<InlineHelper['_checkQuery']>>;
 
   constructor(
@@ -55,13 +55,16 @@ export default class InlineHelper extends AutocompleteHelper {
         if(!target) return false; // can happen when there is only button
         if(this.chat.input.isEphemeralComposerMode()) return false;
         const {peerId, botId, queryId} = this.list.dataset;
+        const resultId = (target as HTMLElement).dataset.resultId;
+        if(resultId === undefined) return true;
+        if(peerId === undefined || botId === undefined || queryId === undefined) return false;
         const {input} = this.chat;
         if(!input.handOffForQuickSend()) return false;
         // * read after the hand-off, which moves the turn on: a dictation started while the send waits (its
         // * confirmation, the schedule) owns the draft, and the send leaves it be
         const dictationTurn = input.getDictationTurn();
         return input.getReadyToSend(() => {
-          const queryAndResultIds = generateQId(queryId, (target as HTMLElement).dataset.resultId);
+          const queryAndResultIds = generateQId(queryId, resultId);
           const sendingParams = this.chat.getMessageSendingParams();
           input.whenSendingConfirmed(() => {
             const clearDraft = !input.isDictationNewerThan(dictationTurn);
@@ -123,7 +126,7 @@ export default class InlineHelper extends AutocompleteHelper {
 
       if(this.init) {
         this.init();
-        this.init = null;
+        this.init = undefined;
       }
 
       this.container.classList.add('cant-send');
@@ -140,7 +143,7 @@ export default class InlineHelper extends AutocompleteHelper {
 
       if(this.init) {
         this.init();
-        this.init = null;
+        this.init = undefined;
       }
 
       const list = this.list.cloneNode() as HTMLElement;
@@ -148,7 +151,7 @@ export default class InlineHelper extends AutocompleteHelper {
       list.dataset.botId = '' + botId;
       list.dataset.queryId = '' + botResults.query_id;
 
-      const gifsMasonry = new GifsMasonry(null, ANIMATION_GROUP, this.scrollable, false);
+      const gifsMasonry = new GifsMasonry(list, ANIMATION_GROUP, this.scrollable, false);
 
       this.lazyLoadQueue.clear();
       this.superStickerRenderer.clear();
@@ -177,16 +180,16 @@ export default class InlineHelper extends AutocompleteHelper {
         if(!isGallery || widget) {
           if(preview) {
             preview.classList.add('empty');
-            setInnerHTML(preview, wrapEmojiText([...item.title.trim()][0]));
+            setInnerHTML(preview, wrapEmojiText([...(item.title || '').trim()][0] || ''));
           }
 
           const title = document.createElement('div');
           title.classList.add('inline-helper-result-title');
-          setInnerHTML(title, wrapEmojiText(item.title));
+          setInnerHTML(title, wrapEmojiText(item.title || ''));
 
           const description = document.createElement('div');
           description.classList.add('inline-helper-result-description');
-          setInnerHTML(description, wrapRichText(item.description, {
+          setInnerHTML(description, wrapRichText(item.description || '', {
             noCommands: true,
             noLinks: true
           }));
@@ -212,7 +215,8 @@ export default class InlineHelper extends AutocompleteHelper {
         if(widget) continue;
 
         if(item._ === 'botInlineResult') {
-          if(item.thumb && item.thumb.mime_type.indexOf('image/') === 0) {
+          const {thumb} = item;
+          if(thumb && thumb.mime_type?.indexOf('image/') === 0) {
             let mediaContainer: HTMLElement;
             if(preview) {
               mediaContainer = document.createElement('div');
@@ -231,11 +235,11 @@ export default class InlineHelper extends AutocompleteHelper {
                   dcId: 4,
                   location: {
                     _: 'inputWebFileLocation',
-                    access_hash: (item.thumb as WebDocument.webDocument).access_hash,
-                    url: item.thumb.url
+                    access_hash: (thumb as WebDocument.webDocument).access_hash,
+                    url: thumb.url
                   },
-                  size: item.thumb.size,
-                  mimeType: item.thumb.mime_type
+                  size: thumb.size,
+                  mimeType: thumb.mime_type
                 }).then((blob) => {
                   const image = new Image();
                   image.classList.add('media-photo');
@@ -292,6 +296,10 @@ export default class InlineHelper extends AutocompleteHelper {
         this.container.classList.toggle('is-gallery', isGallery && !hasWidgets);
 
         const parent = this.list.parentElement;
+        if(!parent) {
+          gifsMasonry.clear();
+          return;
+        }
         parent.textContent = '';
         const switchTo = botResults.switch_pm || botResults.switch_webview;
         if(switchTo) {
@@ -373,7 +381,7 @@ export default class InlineHelper extends AutocompleteHelper {
     }), div));
   }
 
-  public init() {
+  public init?() {
     this.list = document.createElement('div');
     this.list.classList.add('inline-helper-results');
 
@@ -387,7 +395,7 @@ export default class InlineHelper extends AutocompleteHelper {
       managers: this.managers
     });
 
-    const span = i18n(POSTING_NOT_ALLOWED_MAP['send_inline']);
+    const span = i18n(POSTING_NOT_ALLOWED_MAP['send_inline']!);
     span.classList.add('inline-helper-cant-send');
     this.container.append(span);
   }

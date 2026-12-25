@@ -24,6 +24,7 @@ export async function seedLocalStories(page: Page, options: LocalStoriesOptions)
     canvas.width = 640;
     canvas.height = 960;
     const painter = canvas.getContext('2d');
+    if(!painter) throw new Error('2d context unavailable');
     painter.fillStyle = '#234b73';
     painter.fillRect(0, 0, canvas.width, canvas.height);
     const localPhoto = {...fixtures.photo, id: photoId, pFlags: {...fixtures.photo.pFlags, ...photoFlags}, sizes: [{_: 'photoSize', type: 'x', w: 640, h: 960, size: 1000}]};

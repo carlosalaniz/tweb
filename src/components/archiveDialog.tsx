@@ -85,8 +85,8 @@ const ArchiveDialog = defineSolidElement({
                 <>
                   <PeerTitleItem
                     dialog={dialog}
-                    cachedIsUnread={cachedDialogUnread[dialog.peerId]}
-                    onIsUnreadChange={isUnread => setCachedDialogUnread(dialog.peerId, isUnread)}
+                    cachedIsUnread={cachedDialogUnread[dialog.peerId!]}
+                    onIsUnreadChange={isUnread => setCachedDialogUnread(dialog.peerId!, isUnread)}
                   />
                   {index() !== sortedDialogs().length - 1 && ', '}
                 </>
@@ -159,15 +159,15 @@ function useArchivedDialogsState() {
   const [dialogs, setDialogs] = createSignal<Dialog.dialog[]>([]);
 
   const isReady = createMemo(() => fetchedDialogs.state === 'ready');
-  const fetchedDialogsLength = createMemo(() => isReady() ? fetchedDialogs().dialogs.length : 0);
-  const isEnd = createMemo(() => isReady() && fetchedDialogs().isEnd);
+  const fetchedDialogsLength = createMemo(() => fetchedDialogs.state === 'ready' ? fetchedDialogs().dialogs.length : 0);
+  const isEnd = createMemo(() => fetchedDialogs.state === 'ready' && fetchedDialogs().isEnd);
 
   const sortedDialogs = createMemo(() => dialogs()
   .filter((dialog) => {
-    const communityId = getLinkedCommunityId(peers[dialog.peerId]);
-    return !isCollapsedCommunity(peers[communityId?.toPeerId(true)]);
+    const communityId = dialog.peerId !== undefined ? getLinkedCommunityId(peers[dialog.peerId]) : undefined;
+    return communityId === undefined || !isCollapsedCommunity(peers[communityId.toPeerId(true)]);
   })
-  .sort((a, b) => getArchivedDialogIndex(b) - getArchivedDialogIndex(a)));
+  .sort((a, b) => (getArchivedDialogIndex(b) ?? 0) - (getArchivedDialogIndex(a) ?? 0)));
 
   createComputed(() => {
     if(fetchedDialogs.state === 'ready') {
@@ -229,12 +229,12 @@ function useDialogEvents({sortedDialogs, setDialogs, isEnd}: UseDialogEventsArgs
     if(!isArchivedDialog(dialog)) return false;
 
     const last = lastItem(sortedDialogs());
-    const isEmptyList = !last;
+    if(!last) return true;
 
     const bottomIndex = getArchivedDialogIndex(last);
     const dialogIndex = getArchivedDialogIndex(dialog);
 
-    return isEmptyList || dialogIndex >= bottomIndex || isEnd();
+    return (dialogIndex !== undefined && bottomIndex !== undefined && dialogIndex >= bottomIndex) || isEnd();
   };
 
   const addDialog = (dialog: Dialog.dialog) => setDialogs(prev => [
@@ -253,12 +253,13 @@ function useDialogEvents({sortedDialogs, setDialogs, isEnd}: UseDialogEventsArgs
   };
 
   listenerSetter.add(rootScope)('dialog_flush', ({dialog}) => {
+    if(!dialog) return;
     updateDialog(dialog);
   });
 
   listenerSetter.add(rootScope)('dialogs_multiupdate', (dialogs) => {
     for(const [, {dialog}] of dialogs) {
-      if(!isDialog(dialog)) continue;
+      if(!dialog || !isDialog(dialog)) continue;
       updateDialog(dialog);
     }
   });
@@ -354,19 +355,22 @@ function useStoriesSegments(storiesContextValue: StoriesContextValue) {
       return;
     }
 
-    const newStoriesSegments = storiesSegmentsByPeerIds().map(({segments}) => {
+    const newStoriesSegments: StoriesSegments = [];
+    for(const {segments} of storiesSegmentsByPeerIds()) {
       const segment =
-        segments.find(segment => segment.type === 'close') ||
-        segments.find(segment => segment.type === 'unread') ||
-        segments[0];
+        segments?.find(segment => segment.type === 'close') ||
+        segments?.find(segment => segment.type === 'unread') ||
+        segments?.[0];
 
-      return {
-        ...segment,
-        length: 1
-      };
-    }).filter(Boolean);
+      if(segment) {
+        newStoriesSegments.push({
+          ...segment,
+          length: 1
+        });
+      }
+    }
 
-    setStoriesSegments(newStoriesSegments);
+    setStoriesSegments(newStoriesSegments.length ? newStoriesSegments : undefined);
   });
 
   return storiesSegments;
@@ -381,7 +385,8 @@ function useOpenArchiveStories(storiesContextValue: StoriesContextValue) {
   const cloneCurrentPeers = () => structuredClone(unwrap(stories.peers));
 
   createEffect(() => {
-    if(!viewerTarget()) return;
+    const target = viewerTarget();
+    if(!target) return;
 
     const onExit = () => {
       setViewerTarget(undefined);
@@ -389,14 +394,14 @@ function useOpenArchiveStories(storiesContextValue: StoriesContextValue) {
 
     hotReloadGuard.createStoriesViewerWithProvider({
       onExit,
-      target: viewerTarget
+      target: () => target
     }, {
       peers: cloneCurrentPeers(),
       archive: true
     });
   });
 
-  return (target: HTMLElement) => {
+  return (target: HTMLElement | undefined) => {
     if(!canOpenStories()) return;
     setViewerTarget(target);
   };
@@ -419,17 +424,17 @@ function PeerTitleItem(props: {
     }
   });
 
-  return <PeerTitleTsx class={props.cachedIsUnread ? styles.unreadPeerTitle : undefined} peerId={props.dialog.peerId} limitSymbols={limitSymbols} />
+  return <PeerTitleTsx class={props.cachedIsUnread ? styles.unreadPeerTitle : undefined} peerId={props.dialog.peerId!} limitSymbols={limitSymbols} />
 };
 
 
 function ArchiveAvatar(props: {
-  storiesSegments: StoriesSegments;
+  storiesSegments?: StoriesSegments;
   ref: Ref<HTMLDivElement>;
 }) {
   const {StoriesSegments} = useHotReloadGuard();
 
-  const hasStories = createMemo(() => props.storiesSegments?.length > 0);
+  const hasStories = createMemo(() => !!props.storiesSegments?.length);
 
   const {setStoriesSegments, storyDimensions, storiesCircle} = StoriesSegments({
     size: 54,
@@ -440,6 +445,11 @@ function ArchiveAvatar(props: {
     setStoriesSegments(props.storiesSegments);
   });
 
+  const padding = () => {
+    const dims = storyDimensions();
+    return dims ? (dims.size - dims.willBeSize) / 2 + 'px' : undefined;
+  };
+
   return (
     <div
       class={`${styles.Media} row-media row-media-bigger dialog-avatar`}
@@ -448,7 +458,7 @@ function ArchiveAvatar(props: {
         [styles.hasStories]: hasStories()
       }}
       style={{
-        'padding': storyDimensions() ? (storyDimensions().size - storyDimensions().willBeSize) / 2 + 'px' : undefined
+        'padding': padding()
       }}
       ref={props.ref}
     >

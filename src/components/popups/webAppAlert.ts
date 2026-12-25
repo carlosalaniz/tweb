@@ -2,7 +2,7 @@ import type {TelegramWebViewEventMap} from '@types';
 import type {LangPackKey} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
-import showPeerPopup, {PopupPeerOptions} from '@components/popups/peer';
+import showPeerPopup, {PopupPeerButton} from '@components/popups/peer';
 
 type WebAppPopupButton = TelegramWebViewEventMap['web_app_open_popup']['buttons'][0];
 
@@ -22,7 +22,7 @@ const BUTTON_LANG_KEYS: {[type in WebAppPopupButton['type']]?: LangPackKey} = {
 export default async function showWebAppAlert(options: TelegramWebViewEventMap['web_app_open_popup'] & {
   botPeerId: PeerId,
   isGone?: () => boolean
-}): Promise<{buttonId?: string}> {
+}): Promise<{buttonId?: string} | undefined> {
   const {botPeerId, title, message, buttons} = options;
   const botTitle = await wrapPeerTitle({peerId: botPeerId});
   if(options.isGone?.()) {
@@ -38,7 +38,7 @@ export default async function showWebAppAlert(options: TelegramWebViewEventMap['
   }
 
   return new Promise((resolve) => {
-    let buttonId: string;
+    let buttonId: string | undefined;
     showPeerPopup('popup-confirmation', {
       onClose: () => resolve(buttonId !== undefined ? {buttonId} : {}),
       peerId: botPeerId,
@@ -46,7 +46,7 @@ export default async function showWebAppAlert(options: TelegramWebViewEventMap['
       description,
       buttons: buttons.map(({type, text, id}) => {
         const langKey = BUTTON_LANG_KEYS[type];
-        const button: PopupPeerOptions['buttons'][0] = {
+        const button: PopupPeerButton = {
           langKey,
           text: !langKey ? wrapEmojiText(text) : undefined,
           isCancel: true,

@@ -1,10 +1,11 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {JSX} from 'solid-js';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import createChatAutomationPlate from '@components/chat/chatAutomation';
-import {AppProfileManager} from '@appManagers/appProfileManager';
-import {PeerSettings, Update} from '@layer';
+import {makePeerSettingsManager} from '@/tests/helpers/profileManager';
+import {PeerSettings} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   setHidden: vi.fn(),
@@ -91,7 +92,7 @@ describe('chat automation peer settings refresh', () => {
   it('does not refresh stale peer settings while removing the bot from the chat', async() => {
     const peerId = (30 as UserId).toPeerId(false);
     const refreshPeerSettings = vi.fn().mockResolvedValue(undefined);
-    let resolveDisable: (value: boolean) => void;
+    let resolveDisable!: (value: boolean) => void;
     const disablePromise = new Promise<boolean>((resolve) => resolveDisable = resolve);
     const plate = createChatAutomationPlate(
       {setFloating: vi.fn()} as any,
@@ -157,44 +158,7 @@ describe('chat automation peer settings refresh', () => {
       pFlags: {business_bot_can_reply: true},
       business_bot_id: 10
     };
-    const dispatchEvent = vi.fn();
-    let updateListeners: Partial<Record<Update['_'], (update: Update) => void>>;
-    const processLocalUpdate = vi.fn((update: Update.updatePeerSettings) => {
-      updateListeners.updatePeerSettings(update);
-    });
-    const invokeApiSingleProcess = vi.fn(async(request: any) => {
-      return request.processResult({
-        _: 'messages.peerSettings',
-        settings,
-        chats: [],
-        users: []
-      });
-    });
-    const manager = new AppProfileManager();
-
-    Object.assign(manager as any, {
-      apiManager: {invokeApiSingleProcess},
-      apiUpdatesManager: {
-        addMultipleEventsListeners: (listeners: typeof updateListeners) => updateListeners = listeners,
-        processLocalUpdate
-      },
-      appChatsManager: {saveApiChats: vi.fn()},
-      appPeersManager: {
-        getInputPeerById: vi.fn(() => ({_: 'inputPeerUser'})),
-        getOutputPeer: vi.fn(() => ({_: 'peerUser', user_id: 30})),
-        getPeerId: vi.fn(() => peerId),
-        isMonoforum: vi.fn(() => false)
-      },
-      appStateManager: {
-        getState: vi.fn().mockResolvedValue({botCommands: {}})
-      },
-      appUsersManager: {saveApiUsers: vi.fn()},
-      rootScope: {
-        addEventListener: vi.fn(),
-        dispatchEvent
-      }
-    });
-    await (manager as any).after();
+    const {manager, dispatchEvent, invokeApiSingleProcess, processLocalUpdate} = await makePeerSettingsManager(peerId, settings);
 
     await manager.refreshPeerSettings(peerId);
 

@@ -22,6 +22,7 @@ import {toFriendlyTonAddress} from '@lib/wallet/tonAddress';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import classNames from '@helpers/string/classNames';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import Modes from '@config/modes';
 import styles from '@components/wallet/tonConnect/tonConnect.module.scss';
 
@@ -100,14 +101,14 @@ export function getTonConnectPreviewItems(request: TransferRequest, walletAddres
   });
 }
 
-function friendlyShort(address: string) {
+function friendlyShort(address?: string) {
   if(!address) return '';
   return shortAddress((address.includes(':') ? toFriendlyTonAddress(address, true) : undefined) || address);
 }
 
 export default function showTonConnectRequestPopup(options: TonConnectRequestPopupOptions) {
   const [show, setShow] = createSignal(false);
-  let close: () => void;
+  let close: (() => void) | undefined;
   createPopup(() => {
     const request = options.request;
     const name = options.info?.name;
@@ -146,7 +147,10 @@ export default function showTonConnectRequestPopup(options: TonConnectRequestPop
       onCleanup(() => clearTimeout(timeout));
     }
 
-    const traceOk = () => !!preview() && preview().emulation.traceSucceeded && !preview().emulation.isIncomplete;
+    const traceOk = () => {
+      const value = preview();
+      return !!value && value.emulation.traceSucceeded && !value.emulation.isIncomplete;
+    };
     const canConfirm = () => request.kind === 'signData' ? readToEnd() : traceOk();
 
     const nameText = () => <span dir="auto">{name}</span> as HTMLElement;
@@ -172,7 +176,7 @@ export default function showTonConnectRequestPopup(options: TonConnectRequestPop
               <MediaHeader.Sticker size={64} element={<TonConnectAppIcon icon={options.info?.icon} name={name} size={64} />} />
               <MediaHeader.Title tag="h2" size={20}>{title()}</MediaHeader.Title>
               <Show when={options.info?.domain}>
-                <MediaHeader.Subtitle class={styles.domain}><span dir="ltr">{options.info.domain}</span></MediaHeader.Subtitle>
+                <MediaHeader.Subtitle class={styles.domain}><span dir="ltr">{options.info?.domain}</span></MediaHeader.Subtitle>
               </Show>
             </MediaHeader>
             <Show
@@ -238,16 +242,16 @@ function TransferContent(props: {
     if(props.previewFailed) return i18n('Wallet.Request.FeeFailed');
     const nanos = fee();
     if(nanos === undefined) return i18n('Wallet.Request.FeeLoading');
-    const grams = formatGramsCut(nanos, 5) + ' GRAM';
+    const grams = wrapLeftToRight(formatGramsCut(nanos, 5) + ' GRAM');
     return props.fiatPerGram ?
-      i18n('WalletFeeAmountWithCurrency', [grams, formatFiat(nanos, props.fiatPerGram, props.currency, 4)]) :
+      i18n('WalletFeeAmountWithCurrency', [grams, wrapLeftToRight(formatFiat(nanos, props.fiatPerGram, props.currency, 4))]) :
       i18n('WalletFeeAmount', [grams]);
   };
 
   return (
     <>
       <MediaHeader class={styles.amountHeader}>
-        <div class={styles.amount} style={{'--amount-ems': amountEms.toFixed(2)}} aria-label={formatGrams(total) + ' GRAM'}>
+        <div class={styles.amount} dir="ltr" style={{'--amount-ems': amountEms.toFixed(2)}} aria-label={formatGrams(total) + ' GRAM'}>
           <span>{whole}<Show when={fraction}><span class={styles.amountFraction}>.{fraction}</span></Show></span>
           <span class={styles.amountSuffix}>GRAM</span>
         </div>
@@ -271,11 +275,13 @@ function TransferContent(props: {
                 {!item.succeeded && <span class={styles.actionFailed}>{' · '}{i18n('WalletFailed')}</span>}
               </Row.Subtitle>
               <Show when={item.amount}>
-                <Row.RightContent>
-                  <span class={classNames(styles.actionAmount, item.direction === 'incoming' && styles.actionIncoming)} dir="ltr">
-                    {(item.direction === 'incoming' ? '+' : item.direction === 'outgoing' ? '–' : '') + formatGramsCut(item.amount, 3)}
-                  </span>
-                </Row.RightContent>
+                {(amount) => (
+                  <Row.RightContent>
+                    <span class={classNames(styles.actionAmount, item.direction === 'incoming' && styles.actionIncoming)} dir="ltr">
+                      {(item.direction === 'incoming' ? '+' : item.direction === 'outgoing' ? '–' : '') + formatGramsCut(amount(), 3)}
+                    </span>
+                  </Row.RightContent>
+                )}
               </Show>
             </Row>
           )}
@@ -295,9 +301,9 @@ function TransferContent(props: {
 }
 
 function SignDataContent(props: {request: SignDataRequest, onReadToEnd: () => void}) {
-  let data: HTMLDivElement;
+  let data: HTMLDivElement | undefined;
   const checkEnd = () => {
-    if(data.scrollTop + data.clientHeight >= data.scrollHeight - 2) {
+    if(data && data.scrollTop + data.clientHeight >= data.scrollHeight - 2) {
       props.onReadToEnd();
     }
   };
@@ -317,7 +323,7 @@ function SignDataContent(props: {request: SignDataRequest, onReadToEnd: () => vo
     >
       <div class={styles.dataTitle}>{i18n('WalletSigningData')}</div>
       <div
-        ref={data}
+        ref={(el) => data = el}
         class={styles.data}
         role="region"
         aria-label={I18n.format('WalletSigningData', true)}

@@ -1,6 +1,6 @@
 import {getRenderedAttributes, mergeAttributes} from '@tiptap/core';
 import CodeBlock from '@tiptap/extension-code-block';
-import {type AutoCodeHighlight, CodeLanguageAliases, highlightCode, highlightCodeAuto} from '@/codeLanguages';
+import {type CodeLanguage, CodeLanguageAliases, highlightCode, resolveCodeLanguage} from '@/codeLanguages';
 import makeIcon from '@components/icon';
 import {instantViewStyles} from '@components/instantViewFormatting';
 import {toastNew} from '@components/toast';
@@ -10,21 +10,51 @@ import {
   getDisplayedAutoCodeBlockLanguage,
   withDetectedCodeBlockLanguage
 } from '@components/chat/inputEditor/codeLanguage';
-import callbackify from '@helpers/callbackify';
+import clamp from '@helpers/number/clamp';
+import getCommonPrefixLength from '@helpers/string/commonPrefixLength';
 import {createCodeHeaderButton} from '@helpers/dom/codeBlockClick';
 import copyFromElement from '@helpers/dom/copyFromElement';
 import exceptKeys from '@helpers/object/exceptKeys';
 import classNames from '@helpers/string/classNames';
 import I18n from '@lib/langPack';
+import CoalescedRefresh from '@appManagers/utils/coalescedRefresh';
 import {setElementAttributes} from '@components/chat/inputEditor/extensions/nodeViewHelpers';
-
-const CODE_HIGHLIGHT_CACHE_LIMIT = 64;
 
 const CODE_AUTO_DETECTION_DELAY = 400;
 
-type CodeHighlightResult = AutoCodeHighlight | string;
+/**
+ * Writes `after` over the highlighted text of `element` in place, its tokens kept around the edit, until the worker
+ * highlights it anew: set as plain text, a long block loses its colours for a few frames on every key.
+ */
+function patchHighlightedText(element: HTMLElement, after: string) {
+  const before = element.textContent ?? '';
+  const start = getCommonPrefixLength(before, after);
+  const shortest = Math.min(before.length, after.length);
+  let end = 0;
+  while(end < shortest - start && before[before.length - 1 - end] === after[after.length - 1 - end]) ++end;
+  const removeTo = before.length - end;
+  let insert: string | undefined = after.slice(start, after.length - end);
 
-const codeHighlightCache = new Map<string, MaybePromise<CodeHighlightResult | undefined>>();
+  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for(let node = walker.nextNode() as Text | null, offset = 0; node && offset <= removeTo; node = walker.nextNode() as Text | null) {
+    const {length} = node;
+    const from = clamp(start - offset, 0, length);
+    const to = clamp(removeTo - offset, 0, length);
+    // * typed at the end of a token, the text goes on in its colour
+    if(insert !== undefined && start <= offset + length) {
+      node.replaceData(from, to - from, insert);
+      insert = undefined;
+    } else if(from < to) {
+      node.deleteData(from, to - from);
+    }
+
+    offset += length;
+  }
+
+  if(insert !== undefined) {
+    element.textContent = after;
+  }
+}
 
 export const ChatCodeBlock = CodeBlock.extend({
   // Take the code-block keys before StarterKit's default keymap handles them.
@@ -85,7 +115,7 @@ export const ChatCodeBlock = CodeBlock.extend({
       const picker = document.createElement('button');
       const pickerLabel = document.createElement('span');
       const pickerArrow = makeIcon('down', 'inline-icon', 'inline-icon-right');
-      const copyButton = createCodeHeaderButton('copy_alt', 'code-header-copy');
+      const copyButton = createCodeHeaderButton('copy_alt', 'code-header-copy', 'Copy');
       const content = document.createElement('div');
       const highlightedContent = document.createElement('code');
       const contentDOM = document.createElement('code');
@@ -105,7 +135,6 @@ export const ChatCodeBlock = CodeBlock.extend({
       );
       picker.append(pickerLabel, pickerArrow);
       copyButton.contentEditable = 'false';
-      copyButton.setAttribute('aria-label', I18n.format('Copy', true));
       copyButton.addEventListener('mousedown', (event) => {
         if(event.button !== 0) return;
         event.preventDefault();
@@ -127,7 +156,12 @@ export const ChatCodeBlock = CodeBlock.extend({
       pre.append(header, content);
       dom.append(pre);
       let highlightGeneration = 0;
+      // * the edit the highlighted layer shows a highlight of: an edit that gets none shows its text plain
+      let highlightedGeneration = 0;
       let autoHighlightTimeout = 0;
+      // * one highlight on its way at a time, and the newest edit's waiting: one for every key would keep the worker on
+      // * versions of the block nobody sees any more
+      const highlights = new CoalescedRefresh<true>();
       let destroyed = false;
 
       const applyDetectedLanguage = (language: string, source: string) => {
@@ -162,8 +196,7 @@ export const ChatCodeBlock = CodeBlock.extend({
       const renderHighlight = () => {
         const generation = ++highlightGeneration;
         window.clearTimeout(autoHighlightTimeout);
-        const language = `${node.attrs.language || ''}`.toLowerCase();
-        const languageName = CodeLanguageAliases[language];
+        const language = `${node.attrs.language || ''}`;
         const source = node.textContent;
         const auto = !language;
         const detectedLanguage = auto ?
@@ -172,7 +205,8 @@ export const ChatCodeBlock = CodeBlock.extend({
         const currentDetectedLanguage = auto ?
           getDetectedCodeBlockLanguage(node.attrs, source) :
           '';
-        const highlighted = (auto || !!languageName) && import.meta.env.MODE !== 'test';
+        const knownLanguage = resolveCodeLanguage(language);
+        const highlighted = (auto || !!knownLanguage) && import.meta.env.MODE !== 'test';
         contentDOM.classList.toggle('chat-input-code-editable-highlighted', highlighted);
         highlightedContent.hidden = !highlighted;
         if(!highlighted) {
@@ -180,44 +214,43 @@ export const ChatCodeBlock = CodeBlock.extend({
           return;
         }
 
-        highlightedContent.textContent = source;
-        if(!source.trim()) return;
+        const blank = !source.trim();
+        if(highlightedContent.childElementCount && !blank) {
+          patchHighlightedText(highlightedContent, source);
+        } else {
+          highlightedContent.textContent = source;
+        }
 
-        const applyHighlight = (detect: boolean, knownLanguage?: string) => {
-          if(destroyed || generation !== highlightGeneration) return;
+        if(blank) return;
 
-          const cacheKey = `${detect ? 'auto' : knownLanguage}\0${source}`;
-          let result = codeHighlightCache.get(cacheKey);
-          if(!result) {
-            result = detect ?
-              highlightCodeAuto(source) :
-              highlightCode(source, knownLanguage);
-            codeHighlightCache.set(cacheKey, result);
-            if(codeHighlightCache.size > CODE_HIGHLIGHT_CACHE_LIMIT) {
-              codeHighlightCache.delete(codeHighlightCache.keys().next().value);
+        const isCurrent = () => !destroyed && generation === highlightGeneration;
+        // * without `codeLanguage` the language is detected (Auto)
+        const applyHighlight = (codeLanguage?: CodeLanguage) => {
+          if(!isCurrent()) return;
+          void highlights.run(true, async() => {
+            if(!isCurrent()) return;
+            const highlight = await highlightCode(source, codeLanguage);
+            if(!isCurrent()) return;
+            if(highlight) {
+              highlightedContent.innerHTML = highlight.html;
+              highlightedGeneration = generation;
+              if(!codeLanguage) applyDetectedLanguage(highlight.language, source);
+            } else if(highlightedGeneration !== generation) {
+              highlightedContent.textContent = source;
             }
-          }
-
-          if(!result) return;
-          callbackify(result, (highlight) => {
-            if(destroyed || generation !== highlightGeneration || !highlight) return;
-            const html = typeof(highlight) === 'string' ? highlight : highlight.html;
-            highlightedContent.innerHTML = html;
-            if(detect && typeof(highlight) !== 'string') {
-              applyDetectedLanguage(highlight.language, source);
-            }
-          });
+          }, true);
         };
 
         if(!auto) {
-          applyHighlight(false, languageName);
+          applyHighlight(knownLanguage);
           return;
         }
 
-        if(detectedLanguage) applyHighlight(false, detectedLanguage);
+        const detectedCodeLanguage = detectedLanguage && resolveCodeLanguage(detectedLanguage);
+        if(detectedCodeLanguage) applyHighlight(detectedCodeLanguage);
         if(currentDetectedLanguage) return;
         autoHighlightTimeout = window.setTimeout(
-          () => applyHighlight(true),
+          () => applyHighlight(),
           CODE_AUTO_DETECTION_DELAY
         );
       };
@@ -260,6 +293,7 @@ export const ChatCodeBlock = CodeBlock.extend({
           destroyed = true;
           ++highlightGeneration;
           window.clearTimeout(autoHighlightTimeout);
+          highlights.clear();
         }
       };
     };

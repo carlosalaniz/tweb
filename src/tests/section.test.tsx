@@ -1,8 +1,9 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import Section from '@components/section';
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -39,8 +40,8 @@ describe('Section', () => {
       </Section>
     ), mount);
 
-    const caption = mount.querySelector('[data-testid="caption"]');
-    const content = mount.querySelector('[data-testid="content"]');
+    const caption = mount.querySelector('[data-testid="caption"]')!;
+    const content = mount.querySelector('[data-testid="content"]')!;
     expect(caption.compareDocumentPosition(content) & Node.DOCUMENT_POSITION_FOLLOWING)
     .toBeTruthy();
   });
@@ -53,9 +54,9 @@ describe('Section', () => {
       <Section caption="RemovedUsers" noContent />
     ), mount);
 
-    const section = mount.firstElementChild;
+    const section = mount.firstElementChild!;
     expect(section.childElementCount).toBe(1);
-    expect(section.firstElementChild.classList.contains(
+    expect(section.firstElementChild!.classList.contains(
       'sidebar-left-section-caption'
     )).toBe(true);
   });

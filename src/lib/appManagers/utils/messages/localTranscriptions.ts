@@ -44,7 +44,7 @@ type DeletionMarksOnDisk = {user: PeerId, at: Record<string, number>, scopes?: S
 export const TRANSCRIPTIONS_CUTOFFS_KEY = 'cutoffs';
 type ChannelCutoffsOnDisk = {user: PeerId, at: Record<string, number>};
 
-const isCutOffBy = (peerId: PeerId, maxId: number) => (_peerId: PeerId, mid: number) => _peerId === peerId && getServerMessageId(mid) <= maxId;
+const isCutOffBy = (peerId: PeerId, maxId: number) => (_peerId: PeerId, mid: number) => _peerId === peerId && getServerMessageId(mid)! <= maxId;
 
 // An unknown or edited message may still be shown with audio in another worker, so its deletion may need a tombstone.
 const holdsNoTranscription = (message: Message | undefined) => {
@@ -69,7 +69,7 @@ export type LocalTranscriptionsRecords = Record<FullMid, StoredTranscription> & 
 type StoredKey = keyof LocalTranscriptionsRecords & string;
 
 export interface LocalTranscriptionsStorage {
-  get<K extends StoredKey>(key: K, useCache?: boolean, strict?: boolean): Promise<LocalTranscriptionsRecords[K]>;
+  get<K extends StoredKey>(key: K, useCache?: boolean, strict?: boolean): Promise<LocalTranscriptionsRecords[K] | undefined>;
   set(obj: Partial<LocalTranscriptionsRecords>): Promise<unknown>;
   delete(key: FullMid | IndexKey): Promise<unknown>;
   getAllKeys(strict?: boolean): Promise<IDBValidKey[]>;
@@ -106,7 +106,7 @@ export default class LocalTranscriptions {
   private unsettled = new UnsettledWrites(MAX_UNSETTLED_WRITES);
   private marks = new Map<PeerId, DeletionMarks>();
   private seenCleared: number;
-  private pendingReads = new Map<PeerId, Map<FullMid, CancellablePromise<StoredTranscription>>>();
+  private pendingReads = new Map<PeerId, Map<FullMid, CancellablePromise<StoredTranscription | undefined>>>();
 
   constructor(
     private storage: LocalTranscriptionsStorage,
@@ -166,7 +166,7 @@ export default class LocalTranscriptions {
 
   public async get(peerId: PeerId, mid: number): Promise<LocalTranscription | undefined> {
     const userId = this.context.getUser();
-    const stored = await this.read(userId, makeFullMid(peerId, mid)).catch((): StoredTranscription => undefined);
+    const stored = await this.read(userId, makeFullMid(peerId, mid)).catch(() => undefined);
     if(!stored || !this.canKeep(userId, peerId, mid, Infinity, stored.message)) return;
     const {message, startedAt, ...transcription} = stored;
     return transcription;
@@ -175,7 +175,7 @@ export default class LocalTranscriptions {
   private read(userId: PeerId, key: FullMid) {
     let batch = this.pendingReads.get(userId);
     if(!batch) {
-      const round: Map<FullMid, CancellablePromise<StoredTranscription>> = batch = new Map();
+      const round: Map<FullMid, CancellablePromise<StoredTranscription | undefined>> = batch = new Map();
       this.pendingReads.set(userId, round);
       const close = () => {
         if(this.pendingReads.get(userId) === round) this.pendingReads.delete(userId);
@@ -188,8 +188,8 @@ export default class LocalTranscriptions {
         // from the disk: another worker may have written or deleted it since; where that cannot be told, none is served
         await this.storage.reloadIfChangedElsewhere(true);
         const values = await Promise.all(keys.map((key) => this.readDisk(key)));
-        const stale = await this.findTakenOnDisk(userId, keys.filter((_, idx) => values[idx]), values.filter(Boolean));
-        keys.forEach((key, idx) => round.get(key).resolve(stale.includes(key) ? undefined : values[idx]));
+        const stale = await this.findTakenOnDisk(userId, keys.filter((_, idx) => values[idx]), values.filter((value): value is StoredTranscription => Boolean(value)));
+        keys.forEach((key, idx) => round.get(key)?.resolve(stale.includes(key) ? undefined : values[idx]));
         if(stale.length) this.purgeTaken(stale);
       }, () => this.unsettled.length ? 'exclusive' : 'shared').then(() => {
         round.forEach((deferred) => deferred.resolve(undefined));
@@ -248,10 +248,10 @@ export default class LocalTranscriptions {
     return this.isDeletedIn(await this.readDisk(TRANSCRIPTIONS_DELETED_KEY), userId, peerId, mid, startedAt, scope);
   }
 
-  private isDeletedIn(marks: DeletionMarksOnDisk, userId: PeerId, peerId: PeerId, mid: number, startedAt: number, scope?: MessageScope) {
+  private isDeletedIn(marks: DeletionMarksOnDisk | undefined, userId: PeerId, peerId: PeerId, mid: number, startedAt: number, scope?: MessageScope) {
     if(!marks || marks.user !== userId) return false;
     const onDisk = marks.at;
-    const serverId = getServerMessageId(mid);
+    const serverId = getServerMessageId(mid)!;
     return onDisk[makeFullMid(peerId, mid)] !== undefined ||
       (!this.context.isChannel(peerId) && onDisk[`legacy_${mid}`] !== undefined) ||
       startedAt <= (onDisk[`peer_${peerId}`] ?? -Infinity) ||
@@ -283,7 +283,7 @@ export default class LocalTranscriptions {
 
   private async isCutOffOnDisk(userId: PeerId, peerId: PeerId, mid: number) {
     if(!this.context.isChannel(peerId)) return false;
-    return getServerMessageId(mid) <= await this.getChannelCutoffOnDisk(peerId, userId);
+    return getServerMessageId(mid)! <= await this.getChannelCutoffOnDisk(peerId, userId);
   }
 
   private async findTakenOnDisk(userId: PeerId, keys: FullMid[], values: StoredTranscription[]) {
@@ -296,7 +296,7 @@ export default class LocalTranscriptions {
       const {peerId, mid} = splitFullMid(key);
       const {startedAt = 0, message} = values[idx];
       return this.isDeletedIn(marks, userId, peerId, mid, startedAt, message) ||
-        (this.context.isChannel(peerId) && getServerMessageId(mid) <= (cutoffs[peerId] ?? 0));
+        (this.context.isChannel(peerId) && getServerMessageId(mid)! <= (cutoffs[peerId] ?? 0));
     });
   }
 
@@ -306,7 +306,7 @@ export default class LocalTranscriptions {
       await this.storage.reloadIfChangedElsewhere(true);
       const values = await Promise.all(keys.map((key) => this.readDisk(key)));
       const kept = keys.filter((_, idx) => values[idx]);
-      await this.deleteRecords(await this.findTakenOnDisk(userId, kept, values.filter(Boolean)));
+      await this.deleteRecords(await this.findTakenOnDisk(userId, kept, values.filter((value): value is StoredTranscription => Boolean(value))));
     }, 'deletion');
   }
 
@@ -380,8 +380,11 @@ export default class LocalTranscriptions {
   private async deleteByKeys<T>(items: T[], getKey: (item: T) => Promise<FullMid | undefined>, mayHold: Set<T>, getMark: (item: T) => string) {
     await this.storage.reloadIfChangedElsewhere(true);
     const keys = await Promise.all(items.map(getKey));
-    const kept = new Set(await this.findKept([...new Set(keys.filter(Boolean))]));
-    const marked = items.filter((item, i) => mayHold.has(item) || kept.has(keys[i]));
+    const kept = new Set(await this.findKept([...new Set(keys.filter((key): key is FullMid => !!key))]));
+    const marked = items.filter((item, i) => {
+      const key = keys[i];
+      return mayHold.has(item) || (key !== undefined && kept.has(key));
+    });
     if(!marked.length) return;
     // Mark deletions even when the disk has no transcript yet because another worker may still be transcribing the message.
     await this.markDeletedOnDisk(marked.map(getMark));
@@ -416,7 +419,7 @@ export default class LocalTranscriptions {
   public deletePeer(peerId: PeerId, maxId?: number) {
     this.getMarks().deletions.clearPeer(peerId, maxId);
     return this.deleteWhere(
-      (_peerId, mid) => _peerId === peerId && (maxId === undefined || getServerMessageId(mid) <= maxId),
+      (_peerId, mid) => _peerId === peerId && (maxId === undefined || getServerMessageId(mid)! <= maxId),
       [maxId === undefined ? `peer_${peerId}` : `upto_${peerId}_${maxId}`]
     );
   }

@@ -54,7 +54,7 @@ const EditProfileTab = () => {
 
   return (
     <Show when={data()}>
-      <EditProfileForm data={data()} connectedBot={payload.connectedBot} />
+      {(d) => <EditProfileForm data={d()} connectedBot={payload.connectedBot} />}
     </Show>
   );
 };
@@ -90,7 +90,7 @@ const EditProfileForm = (props: {
   let firstNameInputField: InputField;
   let lastNameInputField: InputField;
   let bioInputField: InputField;
-  let usernameInputField: UsernameInputField;
+  let usernameInputField!: UsernameInputField;
 
   const trackInputField = (field: InputField) => {
     inputFields.push(field);
@@ -477,7 +477,7 @@ const UsernameSection = (props: {
     props.editPeer.handleChange();
     const error = inputField.error;
     const isPurchase = error?.type === 'USERNAME_PURCHASE_AVAILABLE';
-    props.onPurchaseUsernameChange(isPurchase ? inputField.value : undefined);
+    props.onPurchaseUsernameChange(isPurchase ? inputField.value : '');
   };
 
   const inputField = new UsernameInputField({

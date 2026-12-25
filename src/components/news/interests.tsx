@@ -18,9 +18,9 @@ const SAVE_DELAY = 1000;
 
 const [shared, setShared] = createRoot(() => createSignal<{interests?: NewsInterestsState, chosen?: ReadonlySet<number>}>({}));
 
-let pending: {managers: AppManagers, ids: number[], onSaved?: () => void};
+let pending: {managers: AppManagers, ids: number[], onSaved?: () => void} | undefined;
 // Serialize saves across account switches so an older request cannot overwrite later picks on the server.
-let saving: Promise<void>, epoch = 0;
+let saving: Promise<void> | undefined, epoch = 0;
 
 const save = () => {
   const picks = pending;
@@ -40,7 +40,7 @@ const save = () => {
       }));
       picks.onSaved?.();
     } else if(!pending) {
-      setShared((state) => ({...state, chosen: undefined as ReadonlySet<number>}));
+      setShared((state) => ({...state, chosen: undefined}));
       toastNew({langPackKey: 'News.Interests.Error'});
     }
 

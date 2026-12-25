@@ -54,7 +54,7 @@ export default function showWebAppPreparedMessagePopup(options: {
       peerType: ['dialogs', 'contacts'],
       filterPeerTypeBy: (peer) => canSharePreparedMessageTo(peer, botId, peerTypes),
       chatRightsActions: ['send_inline']
-    }).catch(() => undefined as PeerId);
+    }).catch(() => undefined);
 
     if(!chosenPeerId) {
       return false;
@@ -86,10 +86,10 @@ export default function showWebAppPreparedMessagePopup(options: {
     const result = message.result;
     const sendMessage = result.send_message
 
-    let text: string
-    let entities: MessageEntity[]
-    let attachmentDiv: HTMLDivElement
-    let contentDiv: HTMLDivElement
+    let text: string | undefined;
+    let entities: MessageEntity[] | undefined;
+    let attachmentDiv: HTMLDivElement | undefined;
+    let contentDiv: HTMLDivElement | undefined;
     let bubbleClass = css.bubble;
     const bubbleContainerStyle: Record<string, string> = {};
 
@@ -103,7 +103,7 @@ export default function showWebAppPreparedMessagePopup(options: {
     }
 
     // A prepared message can carry a link preview independently of its text. The server builds it from the supplied URL.
-    let linkPreview: HTMLElement;
+    let linkPreview: HTMLElement | undefined;
     if(sendMessage._ === 'botInlineMessageMediaWebPage' && sendMessage.url) {
       const {url} = sendMessage;
       const link = document.createElement('span');
@@ -113,7 +113,7 @@ export default function showWebAppPreparedMessagePopup(options: {
     }
 
     const wrapText = () => {
-      const fragment = wrapRichText(text, {entities});
+      const fragment = wrapRichText(text ?? '', {entities});
       if(linkPreview) {
         if((sendMessage as BotInlineMessage.botInlineMessageMediaWebPage).pFlags.invert_media) fragment.prepend(linkPreview);
         else fragment.append(linkPreview);
@@ -133,118 +133,118 @@ export default function showWebAppPreparedMessagePopup(options: {
       } else {
         bubbleClass += ' has-plain-media-tail';
       }
-    }
 
-    if(result._ === 'botInlineMediaResult') {
-      if(result.type === 'photo' && result.photo) {
+      if(result._ === 'botInlineMediaResult') {
+        if(result.type === 'photo' && result.photo) {
+          bubbleClass += ' photo';
+
+          wrapPhoto({
+            photo: result.photo as MyPhoto,
+            container: attachmentDiv,
+            withTail: true,
+            isOut: true,
+            middleware: middleware
+          })
+        } else if(result.document) {
+          const doc = result.document as MyDocument;
+
+          if(result.type === 'sticker') {
+            justMedia = true
+            bubbleClass += ' sticker';
+
+            if(doc.animated) {
+              bubbleClass += 'sticker-animated'
+            }
+
+            const boxSize = doc.animated ? mediaSizes.active.animatedSticker : mediaSizes.active.staticSticker;
+
+            setAttachmentSize({
+              photo: doc,
+              element: attachmentDiv,
+              boxWidth: boxSize.width,
+              boxHeight: boxSize.height
+            });
+            bubbleContainerStyle['min-width'] = boxSize.width + 'px';
+            bubbleContainerStyle['min-height'] = boxSize.height + 'px';
+
+            wrapSticker({
+              doc,
+              div: attachmentDiv,
+              middleware: middleware,
+              play: true,
+              liteModeKey: 'stickers_chat',
+              loop: true,
+              withThumb: true,
+              isOut: true
+            })
+          } else if(result.type === 'video') {
+            const isRound = doc.type === 'round';
+            justMedia = isRound
+            bubbleClass += isRound ? ' round' : ' video';
+
+            wrapVideo({
+              doc,
+              message: {
+                _: 'message',
+                media: {
+                  _: 'messageMediaDocument',
+                  document: doc
+                }
+              } as Message.message,
+              container: attachmentDiv,
+              middleware: middleware,
+              boxWidth: mediaSizes.active.regular.width,
+              boxHeight: mediaSizes.active.regular.height,
+              isOut: true
+            })
+          } else {
+            bubbleClass += ' document-message is-single-document';
+            const container = document.createElement('div');
+            container.classList.add('document-container');
+            const wrapper = document.createElement('div');
+            wrapper.classList.add('document-wrapper');
+
+            container.append(wrapper);
+            contentDiv = container
+
+            const [appSettings] = useAppSettings();
+            wrapDocument({
+              message: {
+                _: 'message',
+                pFlags: {is_outgoing: true},
+                media: {
+                  _: 'messageMediaDocument',
+                  document: doc
+                }
+              } as Message.message,
+              middleware: middleware,
+              sizeType: 'documentName',
+              fontSize: appSettings.messagesTextSize,
+              canTranscribeVoice: false,
+              isOut: true
+            }).then((div) => {
+              wrapper.append(div);
+
+              if(text || linkPreview) {
+                const message = document.createElement('div');
+                message.classList.add('document-message');
+                message.append(wrapText());
+                wrapper.append(message);
+              }
+            });
+          }
+        }
+      } else if(result._ === 'botInlineResult' && result.thumb && result.thumb.mime_type?.indexOf('image/') === 0) {
         bubbleClass += ' photo';
 
         wrapPhoto({
-          photo: result.photo as MyPhoto,
+          photo: result.thumb,
           container: attachmentDiv,
           withTail: true,
           isOut: true,
           middleware: middleware
         })
-      } else if(result.document) {
-        const doc = result.document as MyDocument;
-
-        if(result.type === 'sticker') {
-          justMedia = true
-          bubbleClass += ' sticker';
-
-          if(doc.animated) {
-            bubbleClass += 'sticker-animated'
-          }
-
-          const boxSize = doc.animated ? mediaSizes.active.animatedSticker : mediaSizes.active.staticSticker;
-
-          setAttachmentSize({
-            photo: doc,
-            element: attachmentDiv,
-            boxWidth: boxSize.width,
-            boxHeight: boxSize.height
-          });
-          bubbleContainerStyle['min-width'] = boxSize.width + 'px';
-          bubbleContainerStyle['min-height'] = boxSize.height + 'px';
-
-          wrapSticker({
-            doc,
-            div: attachmentDiv,
-            middleware: middleware,
-            play: true,
-            liteModeKey: 'stickers_chat',
-            loop: true,
-            withThumb: true,
-            isOut: true
-          })
-        } else if(result.type === 'video') {
-          const isRound = doc.type === 'round';
-          justMedia = isRound
-          bubbleClass += isRound ? ' round' : ' video';
-
-          wrapVideo({
-            doc,
-            message: {
-              _: 'message',
-              media: {
-                _: 'messageMediaDocument',
-                document: doc
-              }
-            } as Message.message,
-            container: attachmentDiv,
-            middleware: middleware,
-            boxWidth: mediaSizes.active.regular.width,
-            boxHeight: mediaSizes.active.regular.height,
-            isOut: true
-          })
-        } else {
-          bubbleClass += ' document-message is-single-document';
-          const container = document.createElement('div');
-          container.classList.add('document-container');
-          const wrapper = document.createElement('div');
-          wrapper.classList.add('document-wrapper');
-
-          container.append(wrapper);
-          contentDiv = container
-
-          const [appSettings] = useAppSettings();
-          wrapDocument({
-            message: {
-              _: 'message',
-              pFlags: {is_outgoing: true},
-              media: {
-                _: 'messageMediaDocument',
-                document: doc
-              }
-            } as Message.message,
-            middleware: middleware,
-            sizeType: 'documentName',
-            fontSize: appSettings.messagesTextSize,
-            canTranscribeVoice: false,
-            isOut: true
-          }).then((div) => {
-            wrapper.append(div);
-
-            if(text || linkPreview) {
-              const message = document.createElement('div');
-              message.classList.add('document-message');
-              message.append(wrapText());
-              wrapper.append(message);
-            }
-          });
-        }
       }
-    } else if(result._ === 'botInlineResult' && result.thumb && result.thumb.mime_type.indexOf('image/') === 0) {
-      bubbleClass += ' photo';
-
-      wrapPhoto({
-        photo: result.thumb,
-        container: attachmentDiv,
-        withTail: true,
-        isOut: true,
-        middleware: middleware
-      })
     }
 
     return (

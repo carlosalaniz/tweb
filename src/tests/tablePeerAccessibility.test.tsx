@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/helpers/a11yLayer';
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, test, vi} from 'vitest';
@@ -22,7 +23,7 @@ vi.mock('@components/peerTitleTsx', () => ({
 
 import {TablePeer} from '@components/table';
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   dispose = undefined;

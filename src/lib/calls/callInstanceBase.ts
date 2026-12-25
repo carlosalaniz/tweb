@@ -65,7 +65,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   // Played inside the gesture that starts the call (fixSafariAudio). WebKit lifts its autoplay restriction per element, so a group call hands this element to its first remote audio track.
   protected audio: HTMLAudioElement;
   private playbackBlockedElements = new Set<HTMLMediaElement>();
-  private unbindPlaybackRetry: (() => void)[];
+  private unbindPlaybackRetry: (() => void)[] | undefined;
   private observedOutputAudioTracks = new WeakSet<MediaStreamTrack>();
   private remoteAudioTargets = new WeakMap<MediaStreamTrack, {element: HTMLMediaElement, stream: MediaStream}>();
   // The on-screen tiles are clones of the per-source video elements; tracked so a new stream for the source reaches them wherever they are rendered, Document PiP included.
@@ -106,11 +106,11 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   }
 
   public get isSharingAudio() {
-    return !!this.streamManager.hasInputTrackKind('audio');
+    return !!this.streamManager?.hasInputTrackKind('audio');
   }
 
   public get isSharingVideo() {
-    return !!this.streamManager.hasInputTrackKind('video');
+    return !!this.streamManager?.hasInputTrackKind('video');
   }
 
   public abstract get isMuted(): boolean;
@@ -177,13 +177,13 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     return this.elements.get('' + endpoint);
   }
 
-  public abstract get streamManager(): StreamManager;
+  public abstract get streamManager(): StreamManager | undefined;
 
   public getInputAudioTrack(): MediaStreamTrack | undefined {
     return this.streamManager?.inputStream?.getAudioTracks()[0];
   }
 
-  public abstract get description(): LocalConferenceDescription;
+  public abstract get description(): LocalConferenceDescription | undefined;
   public abstract toggleMuted(): Promise<void>;
 
   protected bindAccount() {
@@ -250,7 +250,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     const isVideo = track.kind === 'video';
 
     if(isOutput) {
-      streamManager.addTrack(stream, track, type);
+      streamManager?.addTrack(stream, track, type);
     }
 
     if(!isVideo) {
@@ -494,7 +494,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   }
 
   public setMuted(muted?: boolean) {
-    const tracks = new Set<MediaStreamTrack>(this.streamManager.inputStream.getAudioTracks());
+    const tracks = new Set<MediaStreamTrack>(this.streamManager?.inputStream?.getAudioTracks());
     this.pendingInputAudioTracks.forEach((track) => tracks.add(track));
     tracks.forEach((track) => {
       if(track?.kind === 'audio') {
@@ -722,9 +722,9 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     return this.replaceInputDevice({
       kind: 'audio',
       constraints: {audio: getAudioConstraints(deviceId)},
-      getOldTrack: () => this.streamManager.inputStream.getAudioTracks()[0],
+      getOldTrack: () => this.streamManager?.inputStream?.getAudioTracks()[0],
       commit: (newStream, _newTrack, oldTrack) => {
-        this.streamManager.replaceInputAudio(newStream, oldTrack);
+        this.streamManager?.replaceInputAudio(newStream, oldTrack);
         stopTrack(oldTrack);
       }
     });
@@ -761,10 +761,10 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     return this.replaceInputDevice({
       kind: 'video',
       constraints: {video: getVideoConstraints(deviceId)},
-      getOldTrack: () => this.streamManager.inputStream.getVideoTracks()[0],
+      getOldTrack: () => this.streamManager?.inputStream?.getVideoTracks()[0],
       commit: (newStream, newTrack, oldTrack) => {
-        this.streamManager.removeTrack(oldTrack);
-        this.streamManager.addTrack(newStream, newTrack, 'input');
+        this.streamManager?.removeTrack(oldTrack);
+        this.streamManager?.addTrack(newStream, newTrack, 'input');
         this.swapLocalVideoTrack(oldTrack, newTrack);
         stopTrack(oldTrack);
       }
@@ -778,13 +778,13 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   ): MaybePromise<void>;
 
   protected async onInputStream(stream: MediaStream): Promise<void> {
-    if(!this.isClosing) {
+    const {streamManager, description} = this;
+    if(!this.isClosing && streamManager) {
       const videoTracks = stream.getVideoTracks();
       if(videoTracks.length) {
         this.saveInputVideoStream(stream, 'main');
       }
 
-      const {streamManager, description} = this;
       streamManager.addStream(stream, 'input');
 
       try {

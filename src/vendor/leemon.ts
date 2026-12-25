@@ -266,7 +266,7 @@ export function millerRabinInt(x: number[], b: number): Bool {
  * @returns {(0 | 1)}
  */
 export function millerRabin(x: number[], b: number[]): Bool {
-  var i, j, k, s
+  var i, j, k, s = 0
 
   if (mr_x1.length !== x.length) {
     mr_x1 = dup(x)
@@ -1288,7 +1288,7 @@ export function int2bigInt(t: number, bits: number, minSize: number): number[] {
 export function str2bigInt(
   s: string,
   base: number,
-  minSize?: number,
+  minSize = 0,
 ): number[] {
   var d, i, x, y, kk
   var k = s.length

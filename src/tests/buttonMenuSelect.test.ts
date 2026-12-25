@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createRoot} from 'solid-js';
 import {createButtonMenuSelect} from '@components/buttonMenuSelect';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
@@ -30,7 +31,7 @@ describe('button menu select', () => {
     const trigger = document.createElement('button');
     document.body.append(trigger);
     const onValueChange = vi.fn();
-    let dispose: () => void;
+    let dispose!: () => void;
     const select = createRoot((disposeRoot) => {
       dispose = disposeRoot;
       return createButtonMenuSelect<string>({
@@ -47,9 +48,9 @@ describe('button menu select', () => {
     });
 
     await select.open(trigger);
-    const menu = document.querySelector<HTMLElement>('.test-button-menu-select');
-    const input = menu.querySelector<HTMLInputElement>('.btn-menu-item-input');
-    const scrollable = menu.querySelector<HTMLElement>('.btn-menu-search-scrollable');
+    const menu = document.querySelector<HTMLElement>('.test-button-menu-select')!;
+    const input = menu.querySelector<HTMLInputElement>('.btn-menu-item-input')!;
+    const scrollable = menu.querySelector<HTMLElement>('.btn-menu-search-scrollable')!;
     expect(menu.classList.contains('active')).toBe(true);
     expect(scrollable.style.height).toBe('74px');
 
@@ -81,7 +82,7 @@ describe('button menu select', () => {
       Modes.a11y = a11y;
       const trigger = document.createElement('button');
       document.body.append(trigger);
-      let dispose: () => void;
+      let dispose!: () => void;
       const select = createRoot((disposeRoot) => {
         dispose = disposeRoot;
         return createButtonMenuSelect<string>({
@@ -115,7 +116,7 @@ describe('button menu select', () => {
     const {frames: animationFrames} = queueAnimationFrames();
     const trigger = document.createElement('button');
     document.body.append(trigger);
-    let dispose: () => void;
+    let dispose!: () => void;
     const select = createRoot((disposeRoot) => {
       dispose = disposeRoot;
       return createButtonMenuSelect<string>({
@@ -131,7 +132,7 @@ describe('button menu select', () => {
 
     const opening = select.open(trigger);
     dispose();
-    while(animationFrames.length) animationFrames.shift()(0);
+    while(animationFrames.length) animationFrames.shift()!(0);
     await opening;
 
     expect(document.querySelector('.btn-menu-select')).toBeNull();
@@ -145,7 +146,7 @@ describe('button menu select', () => {
     const trigger = document.createElement('button');
     document.body.append(trigger);
     const onValueChange = vi.fn();
-    let dispose: () => void;
+    let dispose!: () => void;
     const select = createRoot((disposeRoot) => {
       dispose = disposeRoot;
       return createButtonMenuSelect<string>({
@@ -162,9 +163,9 @@ describe('button menu select', () => {
     });
 
     await select.open(trigger);
-    const menu = document.querySelector<HTMLElement>('.btn-menu-select');
-    const input = menu.querySelector<HTMLInputElement>('.btn-menu-item-input');
-    const scrollable = menu.querySelector<HTMLElement>('.btn-menu-search-scrollable');
+    const menu = document.querySelector<HTMLElement>('.btn-menu-select')!;
+    const input = menu.querySelector<HTMLInputElement>('.btn-menu-item-input')!;
+    const scrollable = menu.querySelector<HTMLElement>('.btn-menu-search-scrollable')!;
     input.value = 'missing-language';
     input.dispatchEvent(new InputEvent('input', {bubbles: true}));
 
@@ -204,7 +205,7 @@ describe('button menu select', () => {
     const {innerHeight} = window;
     const rect = {top: innerHeight - 60, bottom: innerHeight - 20, left: 100, right: 200, width: 100, height: 40, x: 100, y: innerHeight - 60};
     vi.spyOn(trigger, 'getBoundingClientRect').mockReturnValue({...rect, toJSON: () => rect} as DOMRect);
-    let dispose: () => void;
+    let dispose!: () => void;
     const select = createRoot((disposeRoot) => {
       dispose = disposeRoot;
       return createButtonMenuSelect<string>({
@@ -222,7 +223,7 @@ describe('button menu select', () => {
     });
 
     await select.open(trigger);
-    const menu = document.querySelector<HTMLElement>('.test-constrained-select');
+    const menu = document.querySelector<HTMLElement>('.test-constrained-select')!;
     expect(parseFloat(menu.style.maxHeight)).toBe(rect.top - 8 - 16);
     expect(parseFloat(menu.style.top)).toBe(rect.top - 8 - 200);
     dispose();

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 import ListenerSetter from '@helpers/listenerSetter';
 import EventListenerBase from '@helpers/eventListenerBase';
@@ -84,7 +85,7 @@ describe('listener setter', () => {
       return new WeakRef(tree);
     };
     const ref = mount();
-    ref.deref().remove();
+    ref.deref()!.remove();
 
     expect(await isCollected(ref)).toBe(true);
     const node = document.createElement('div');

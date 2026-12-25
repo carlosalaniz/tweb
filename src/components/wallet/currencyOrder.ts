@@ -17,7 +17,7 @@ const REGION_CURRENCIES: {[region: string]: string} = Object.fromEntries([
     'UZ:UZS VE:VES VN:VND YE:YER ZA:ZAR ZM:ZMW').split(' ').map((pair) => pair.split(':'))
 ]);
 
-function currencyOfRegion(region: string) {
+function currencyOfRegion(region?: string) {
   return region && REGION_CURRENCIES[region.trim().toUpperCase()];
 }
 
@@ -36,7 +36,7 @@ export function getWalletCurrencyHints(
 ) {
   const available = new Set(codes);
   const first: string[] = [];
-  const add = (code: string) => {
+  const add = (code?: string) => {
     if(code && available.has(code) && !first.includes(code)) first.push(code);
   };
 

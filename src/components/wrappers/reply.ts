@@ -29,7 +29,7 @@ export type WrapReplyOptions = WrapPinnedContainerOptions & {
 
 export default function wrapReply(options: WrapReplyOptions) {
   const replyContainer = new ReplyContainer('reply');
-  const fillPromise = replyContainer.fill(options);
+  const fillPromise = replyContainer.fill!(options);
 
   replyContainer.container.classList.add('quote-like', 'quote-like-hoverable', 'quote-like-border');
   setDirection(replyContainer.container);

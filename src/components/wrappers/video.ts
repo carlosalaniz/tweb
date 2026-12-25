@@ -1,10 +1,11 @@
 import {IS_SAFARI} from '@environment/userAgent';
 import {IS_H265_SUPPORTED} from '@environment/videoSupport';
 import {animateSingle} from '@helpers/animation';
-import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
+import deferredPromise from '@helpers/cancellablePromise';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
-import {hasMediaSpoiler} from '@components/wrappers/mediaSpoiler';
+import makeMediaPreviewsAccessible, {makeGridMediaAccessible} from '@helpers/dom/mediaPreviewAccessibility';
+import {canUseInlineVideo, hasMediaSpoiler} from '@components/wrappers/mediaSpoiler';
 import createVideo from '@helpers/dom/createVideo';
 import handleVideoLeak from '@helpers/dom/handleVideoLeak';
 import isInDOM from '@helpers/dom/isInDOM';
@@ -15,7 +16,7 @@ import getMediaThumbIfNeeded from '@helpers/getStrippedThumbIfNeeded';
 import liteMode from '@helpers/liteMode';
 import makeError from '@helpers/makeError';
 import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
-import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
+import {Middleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import onMediaLoad, {shouldIgnoreVideoError} from '@helpers/onMediaLoad';
 import {pinObjectURL} from '@helpers/objectUrl';
@@ -33,7 +34,7 @@ import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
 import rootScope from '@lib/rootScope';
 import {ThumbCache} from '@lib/storages/thumbs';
 import animationIntersector, {AnimationItemGroup} from '@components/animationIntersector';
-import appMediaPlaybackController, {AppMediaPlaybackController, MediaSearchContext} from '@components/appMediaPlaybackController';
+import appMediaPlaybackController, {MediaSearchContext} from '@components/appMediaPlaybackController';
 import {DeferredMediaElement, findMediaTargets} from '@components/audio';
 import Button, {replaceButtonIcon} from '@components/button';
 import Icon from '@components/icon';
@@ -41,11 +42,9 @@ import {createProgressRing, getProgressRingCircumference} from '@components/prog
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import ProgressivePreloader from '@components/preloader';
 import wrapPhoto from '@components/wrappers/photo';
-import SuperIntersectionObserver, {IntersectionCallback} from '@helpers/dom/superIntersectionObserver';
-import VideoPlayer from '@lib/mediaPlayer';
-import debounce from '@helpers/schedulers/debounce';
-import {isFullScreen} from '@helpers/dom/fullScreen';
-import overlayCounter from '@helpers/overlayCounter';
+import attachInlineVideo, {clearPreviewButton, createInlineVideo} from '@components/wrappers/inlineVideo';
+import {isInlineVideoEnabled} from '@config/inlineVideo';
+import Modes from '@config/modes';
 import {ChatAutoDownloadSettings} from '@hooks/useAutoDownloadSettings';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotListen} from '@helpers/hotModule';
@@ -53,10 +52,9 @@ import ListenerSetter from '@helpers/listenerSetter';
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 const MAX_VIDEO_AUTOPLAY_SIZE = 50 * 1024 * 1024;
-export const USE_VIDEO_OBSERVER = false;
 
 export function canAutoplayDocument(doc: MyDocument) {
-  return (doc.type !== 'video' || doc.size <= MAX_VIDEO_AUTOPLAY_SIZE) &&
+  return (doc.type !== 'video' || (doc.size !== undefined && doc.size <= MAX_VIDEO_AUTOPLAY_SIZE)) &&
     (doc.type === 'gif' ? liteMode.isAvailable('gif') : liteMode.isAvailable('video'));
 }
 
@@ -67,9 +65,7 @@ hotListen(import.meta.hot, mediaSizes, 'changeScreen', (from: ScreenSize, to: Sc
   }
 });
 
-let turnedObserverOn = false;
-
-export default async function wrapVideo({doc, altDoc, container, message, boxWidth, boxHeight, fillBox, withTail, isOut, middleware, lazyLoadQueue, noInfo, group, onlyPreview, noPreview, withoutPreloader, loadPromises, noPlayButton, playMarkOnly, photoSize, videoSize, searchContext, autoDownload, managers = rootScope.managers, noAutoplayAttribute, ignoreStreaming, canAutoplay, useBlur, observer, setShowControlsOn, uploadingFileName, onGlobalMedia, onLoad, withPreview, hlsStreaming, streamablePreloader}: {
+export default async function wrapVideo({doc, altDoc, container, message, boxWidth, boxHeight, fillBox, withTail, isOut, middleware, lazyLoadQueue, noInfo, group, onlyPreview, noPreview, withoutPreloader, loadPromises, noPlayButton, playMarkOnly, photoSize, videoSize, searchContext, autoDownload, managers = rootScope.managers, noAutoplayAttribute, ignoreStreaming, canAutoplay, useBlur, inlinePlayer, uploadingFileName, onGlobalMedia, withPreview, hlsStreaming, streamablePreloader}: {
   doc: MyDocument,
   altDoc?: MyDocument,
   container?: HTMLElement,
@@ -99,11 +95,9 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   ignoreStreaming?: boolean,
   canAutoplay?: boolean,
   useBlur?: boolean | number,
-  observer?: SuperIntersectionObserver,
-  setShowControlsOn?: HTMLElement,
+  inlinePlayer?: {host?: HTMLElement, news: boolean, getRichMessage?: () => Message.message},
   uploadingFileName?: string,
   onGlobalMedia?: (media: HTMLMediaElement) => void,
-  onLoad?: () => void,
   hlsStreaming?: boolean,
   streamablePreloader?: boolean
 }) {
@@ -119,15 +113,19 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   }
 
   const autoDownloadSize = autoDownload?.video;
-  let noAutoDownload = autoDownloadSize === 0;
+  let noAutoDownload: boolean | undefined = autoDownloadSize === 0;
   const isGroupedItem = !(boxWidth && boxHeight);
   uploadingFileName ??= message?.uploadingFileName?.[0];
   // Round notes loop their muted preview during upload, as in the official clients. Regular videos wait for the transfer.
   const suppressAutoplayWhileUploading = !!uploadingFileName && doc.type !== 'round';
   canAutoplay ??= (doc.type !== 'video' || !isGroupedItem) && canAutoplayDocument(doc);
-  let spanTime: HTMLElement, spanPlay: HTMLElement;
+  let spanTime: HTMLElement | undefined, spanPlay: HTMLElement | undefined;
+  let detachPlay: (() => void) | undefined;
 
-  let willObserveSound = false, myMiddlewareHelper: MiddlewareHelper, originalMiddleware: Middleware;
+  const inline = inlinePlayer && isInlineVideoEnabled(inlinePlayer.news) && doc.type === 'video' && !noInfo && !onlyPreview && !noPlayButton ?
+    inlinePlayer.host || container : undefined;
+  const manualInline = !!(inline && (!canAutoplay || noAutoDownload));
+  const showMutedIcon = () => spanTime?.append(Icon('nosound_filled', 'video-time-icon'));
   if(!noInfo && container) {
     spanTime = document.createElement('span');
     spanTime.classList.add('video-time');
@@ -135,18 +133,11 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
     let needPlayButton = false;
     if(doc.type !== 'gif') {
-      spanTime.innerText = toHHMMSS(doc.duration, false);
+      spanTime.innerText = toHHMMSS(doc.duration ?? 0, false);
 
       if(!noPlayButton && doc.type !== 'round') {
         if(canAutoplay && !noAutoDownload) {
-          if(observer && USE_VIDEO_OBSERVER) {
-            willObserveSound = true;
-            originalMiddleware = middleware;
-            myMiddlewareHelper = getMiddleware();
-            middleware = myMiddlewareHelper.get();
-          }
-
-          spanTime.append(Icon('nosound_filled', 'video-time-icon'));
+          showMutedIcon();
         } else {
           needPlayButton = true;
         }
@@ -162,13 +153,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
     if(needPlayButton) {
       const className = 'btn-circle video-play position-center';
-      if(playMarkOnly) {
+      if(playMarkOnly && !manualInline) {
         spanPlay = document.createElement('span');
         spanPlay.className = className + ' text-center';
         spanPlay.setAttribute('aria-hidden', 'true');
         replaceButtonIcon(spanPlay, 'largeplay_filled', false);
       } else {
-        spanPlay = Button(className, {icon: 'largeplay_filled', noRipple: true});
+        spanPlay = Button(className, {icon: 'largeplay_filled', noRipple: true, ariaLabel: 'Play'});
       }
 
       container.append(spanPlay);
@@ -207,12 +198,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     return res;
   }
 
-  let preloader: ProgressivePreloader; // it must be here, otherwise will get error before initialization in round onPlay
+  let preloader: ProgressivePreloader | undefined; // it must be here, otherwise will get error before initialization in round onPlay
 
-  const video = createVideo({middleware, pip: willObserveSound});
+  const source = inline && createInlineVideo(middleware, doc);
+  const video = source ? source.video : createVideo({middleware, pinSrc: true});
   video.classList.add('media-video');
   video.muted = true;
-  if(doc.type === 'round') {
+  if(doc.type === 'round' && message) {
     const divRound = document.createElement('div');
     divRound.classList.add('media-round', 'z-depth-1');
     divRound.dataset.mid = '' + message.mid;
@@ -252,9 +244,10 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
     const canvas = document.createElement('canvas');
     canvas.classList.add('video-round-canvas');
-    canvas.width = canvas.height = doc.w;
+    canvas.width = canvas.height = doc.w ?? 0;
 
-    divRound.prepend(canvas, spanTime);
+    if(spanTime) divRound.prepend(canvas, spanTime);
+    else divRound.prepend(canvas);
     divRound.append(video);
     container?.append(divRound);
 
@@ -280,7 +273,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       };
 
       const onFrame = () => {
-        ctx.drawImage(globalVideo, 0, 0);
+        ctx?.drawImage(globalVideo, 0, 0);
 
         setProgress(globalVideo.currentTime / globalVideo.duration);
 
@@ -305,7 +298,9 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
         drawIfPaused();
 
-        spanTime.firstChild.nodeValue = toHHMMSS(globalVideo.duration - globalVideo.currentTime, false);
+        if(spanTime?.firstChild) {
+          spanTime.firstChild.nodeValue = toHHMMSS(globalVideo.duration - globalVideo.currentTime, false);
+        }
       };
 
       const throttledTimeUpdate = throttle(() => {
@@ -316,7 +311,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       const setIsPaused = (paused: boolean) => {
         divRound.classList.toggle('is-paused', paused);
         if(paused) {
-          spanTime.append(noSoundIcon);
+          spanTime?.append(noSoundIcon);
         } else {
           noSoundIcon.remove();
         }
@@ -346,7 +341,9 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         setIsPaused(true);
 
         setCurrentTime(video, 0);
-        spanTime.firstChild.nodeValue = toHHMMSS(globalVideo.duration, false);
+        if(spanTime?.firstChild) {
+          spanTime.firstChild.nodeValue = toHHMMSS(globalVideo.duration, false);
+        }
 
         if(globalVideo.currentTime) {
           setCurrentTime(globalVideo, 0);
@@ -379,8 +376,10 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
             inputFilter: {_: 'inputMessagesFilterEmpty'},
             useSearch: false
           })) {
-            const [prev, next] = !hadSearchContext ? [] : findMediaTargets(divRound, message.mid);
-            appMediaPlaybackController.setTargets({peerId: message.peerId, mid: message.mid}, prev, next);
+            if(message.peerId !== undefined && message.mid !== undefined) {
+              const [prev, next] = !hadSearchContext ? [] : findMediaTargets(divRound, message.mid);
+              appMediaPlaybackController.setTargets({peerId: message.peerId, mid: message.mid}, prev, next);
+            }
           }
 
           safePlay(globalVideo);
@@ -413,7 +412,8 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     video.autoplay = true;
   }
 
-  let photoRes: Awaited<ReturnType<typeof wrapPhoto>>;
+  let photoRes: Awaited<ReturnType<typeof wrapPhoto>> | undefined;
+  let picture: HTMLElement | undefined;
   if(message || onlyPreview || withPreview) {
     photoRes = await wrapPhoto({
       photo: doc,
@@ -430,19 +430,51 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       loadPromises,
       autoDownloadSize: autoDownload?.photo,
       size: photoSize,
+      onRenderFinish: inline && inline === container && !fillBox ? () => {
+        if(!middleware()) return;
+        // A fast stream may already have taken the viewer action before its poster arrived.
+        if(video.getAttribute('role') === 'button') {
+          photoRes?.images.full?.setAttribute('role', 'presentation');
+          return;
+        }
+        if(hasMediaSpoiler(container)) return;
+        makeMediaPreviewsAccessible(container);
+        const poster = container.querySelector<HTMLImageElement>('img.media-photo[role="button"]');
+        if(poster) poster.alt = poster.getAttribute('aria-label') ?? '';
+      } : undefined,
       managers,
       useBlur,
-      canHaveVideoPlayer: willObserveSound,
       uploadingFileName
     });
 
     res.thumb = photoRes;
 
-    if((!canAutoplay && doc.type !== 'gif') || onlyPreview) {
-      if(!canAutoplay && doc.type === 'video' && container && !photoRes.images.thumb && !photoRes.images.full) {
-        container.classList.add('video-no-thumbnail');
+    if(inline && inlinePlayer) {
+      inline.classList.add('media-video-mini');
+      if(!inlinePlayer.news) inline.classList.add('media-video-compact');
+      middleware.onClean(() => inline.classList.remove('media-video-mini', 'media-video-compact'));
+      if(inline === container && !photoRes.images.thumb && !photoRes.images.full && (manualInline || fillBox)) {
+        // A video without a thumbnail still needs a viewer target beside Play, before the video can be appended.
+        picture = document.createElement('div');
+        picture.className = 'media-poster';
+        container.prepend(picture);
+      } else if(fillBox && photoRes.aspecter) {
+        // The fitted frame is one action. Its blurred background and the posters it swaps in aren't separate previews.
+        container?.querySelectorAll('.media-photo').forEach((poster) => poster.setAttribute('role', 'presentation'));
+        photoRes.images.full?.setAttribute('role', 'presentation');
+        picture = photoRes.aspecter;
       }
+      if(picture) {
+        clearPreviewButton(inline);
+        makeGridMediaAccessible(picture, doc);
+      }
+    }
 
+    if((!canAutoplay || manualInline) && doc.type === 'video' && container && !photoRes.images.thumb && !photoRes.images.full) {
+      container.classList.add('video-no-thumbnail');
+    }
+
+    if((!canAutoplay && doc.type !== 'gif' && !manualInline) || onlyPreview) {
       if(uploadingFileName && container && !onlyPreview) {
         preloader = new ProgressivePreloader({
           attachMethod: 'prepend',
@@ -457,10 +489,12 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     }
 
     if(withTail) {
-      const foreignObject = (photoRes.images.thumb || photoRes.images.full).parentElement;
-      video.width = +foreignObject.getAttributeNS(null, 'width');
-      video.height = +foreignObject.getAttributeNS(null, 'height');
-      foreignObject.append(video);
+      const foreignObject = (photoRes.images.thumb || photoRes.images.full)?.parentElement;
+      if(foreignObject) {
+        video.width = +(foreignObject.getAttributeNS(null, 'width') ?? 0);
+        video.height = +(foreignObject.getAttributeNS(null, 'height') ?? 0);
+        foreignObject.append(video);
+      }
     }
   } else if(!noPreview) {
     const gotThumb = getMediaThumbIfNeeded({
@@ -496,20 +530,19 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
   // ! do not append before load or will get `URL safety check` error
   const appendVideo = () => {
-    (photoRes?.aspecter || container).append(video);
+    (photoRes?.aspecter || container)?.append(video);
   };
 
   if(!video.parentElement && container && video.poster) {
     appendVideo();
   }
 
-  let cacheContext: ThumbCache, altCacheContext: ThumbCache;
+  let cacheContext: ThumbCache = apiManagerProxy.getCacheContext(doc, videoSize?.type);
+  let altCacheContext: ThumbCache | undefined = altDoc ? apiManagerProxy.getCacheContext(altDoc, videoSize?.type) : undefined;
   const getCacheContext = () => {
     cacheContext = apiManagerProxy.getCacheContext(doc, videoSize?.type);
     altDoc && (altCacheContext = apiManagerProxy.getCacheContext(altDoc, videoSize?.type));
   };
-
-  getCacheContext();
 
   if(uploadingFileName) {
     preloader = new ProgressivePreloader({
@@ -517,11 +550,11 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       isUpload: true
     });
     preloader.attachPromise(appDownloadManager.getUpload(uploadingFileName));
-    preloader.attach(container, false);
+    if(container) preloader.attach(container, false);
     noAutoDownload = undefined;
 
     // The bubble survives send completion, so lift the temporary autoplay suppression when the upload finishes.
-    if(!noAutoplayAttribute && suppressAutoplayWhileUploading) {
+    if(!noAutoplayAttribute && suppressAutoplayWhileUploading && !manualInline) {
       appDownloadManager.getUpload(uploadingFileName).then(() => {
         if(middleware && !middleware()) return;
         video.autoplay = true;
@@ -530,6 +563,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     }
   } else if(!cacheContext.downloaded && !supportsStreaming && !withoutPreloader) {
     preloader = new ProgressivePreloader({
+      tryAgainOnFail: !manualInline,
       attachMethod: 'prepend'
     });
   } else if(supportsStreaming && !withoutPreloader) {
@@ -540,13 +574,16 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     });
   }
 
-  const renderDeferred = deferredPromise<void>();
+  let renderDeferred = deferredPromise<void>();
+  const postEvents = inline && new AbortController();
+  if(postEvents) middleware.onClean(() => postEvents.abort());
   video.addEventListener('error', (e) => {
     if(shouldIgnoreVideoError(e)) {
       return;
     }
 
-    if(video.error.code !== 4) {
+    controls?.onError();
+    if(video.error && video.error.code !== 4) {
       console.error('Error ' + video.error.code + '; details: ' + video.error.message);
     }
 
@@ -554,30 +591,32 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       preloader.detach();
     }
 
-    if(!renderDeferred.isFulfilled) {
-      renderDeferred.resolve();
-    }
-  }, {once: true});
+    renderDeferred.resolve();
+  }, {once: !inline, signal: postEvents?.signal});
 
   if(doc.type === 'video' && spanTime) {
+    const _spanTime = spanTime;
     const onTimeUpdate = () => {
       if(!video.duration) {
         return;
       }
 
-      spanTime.firstChild.nodeValue = toHHMMSS(video.duration - video.currentTime, false);
+      if(_spanTime.firstChild) {
+        _spanTime.firstChild.nodeValue = toHHMMSS(video.duration - video.currentTime, false);
+      }
     };
 
     const throttledTimeUpdate = throttle(() => {
       fastRaf(onTimeUpdate);
     }, 1e3, false);
 
-    video.addEventListener('timeupdate', throttledTimeUpdate);
+    video.addEventListener('timeupdate', throttledTimeUpdate, {signal: postEvents?.signal});
 
-    if(spanPlay) {
+    if(spanPlay && !manualInline) {
+      const _spanPlay = spanPlay;
       video.addEventListener('timeupdate', () => {
-        sequentialDom.mutateElement(spanPlay, () => {
-          spanPlay.remove();
+        sequentialDom.mutateElement(_spanPlay, () => {
+          _spanPlay.remove();
         });
       }, {once: true});
     }
@@ -589,138 +628,23 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     video.autoplay = true;
   }
 
-  // * before `load`, which calls this once the video has loaded: a video from the cache loads while
-  // * the thumb is still awaited below, and found it not yet made
-  const attachSoundObserver = willObserveSound ? () => {
-    video.mini = true;
-    video.pause();
-    const onIntersection: IntersectionCallback = (entry) => {
-      if(!entry.isIntersecting) {
-        destroyPlayer();
-      }
-    };
-
-    container.classList.add('media-video-container', 'media-video-mini');
-    observer.observe(video, onIntersection);
-
-    const destroyPlayer = () => {
-      debouncedDestroy.clearTimeout();
-      if(
-        !videoPlayer ||
-        !middleware() ||
-        isFullScreen() ||
-        videoPlayer.inPip
-      ) {
-        return;
-      }
-
-      videoPlayer.unmount();
-      videoPlayer.cleanup();
-      videoPlayer = undefined;
-      setShowControlsOn.classList.remove('show-controls');
-    };
-
-    const debouncedDestroy = debounce(destroyPlayer, 1000, false, true);
-
-    let videoPlayer: VideoPlayer, releasePromise: CancellablePromise<void>;
-    container.onMiniVideoMouseMove = (e: MouseEvent) => {
-      if(videoPlayer) {
-        return;
-      }
-
-      const toggleReleasePromise = (active: boolean) => {
-        if(active) releasePromise = deferredPromise();
-        else releasePromise?.resolve();
-      };
-
-      const onLock = (active: boolean) => {
-        if(ignoreNextEvents && ignoreNextEvents--) {
-          return;
-        }
-
-        const animationItem = animationIntersector.getAnimations(video)[0];
-        animationIntersector.toggleItemLock(animationItem, active);
-        toggleReleasePromise(active);
-      };
-
-      let ignoreNextEvents = 0;
-      videoPlayer = new VideoPlayer({
-        video,
-        container,
-        duration: doc.duration,
-        streamable: true,
-        listenKeyboardEvents: 'fullscreen',
-        useGlobalVolume: 'no-init',
-        onVolumeChange: (type) => {
-          const noVolume = !video.volume || video.muted;
-          let newValue: boolean;
-          if(noVolume) {
-            newValue = turnedObserverOn = false;
-          } else if(type === 'click') {
-            newValue = turnedObserverOn = true;
-          }
-
-          if(newValue !== turnedObserverOn && newValue !== undefined) {
-            appMediaPlaybackController.dispatchEvent('toggleVideoAutoplaySound', newValue);
-          }
-        },
-        onFullScreen: (active) => {
-          onLock(active);
-          overlayCounter.isDarkOverlayActive = active;
-        },
-        onFullScreenToPip: () => {
-          ignoreNextEvents = 2;
-        },
-        onPip: onLock
-      });
-
-      videoPlayer.volumeSelector.setVolume({muted: !turnedObserverOn, volume: video.volume});
-
-      videoPlayer.addEventListener('toggleControls', (show) => {
-        setShowControlsOn.classList.toggle('show-controls', show);
-        if(show) {
-          debouncedDestroy.clearTimeout();
-        } else {
-          debouncedDestroy();
-        }
-      });
-    };
-
-    const onAutoplaySound = (enabled: boolean) => {
-      if(videoPlayer) {
-        return;
-      }
-
-      appMediaPlaybackController.applySharedVolume(video);
-    };
-
-    const onPlaybackMediaParams = (params: ReturnType<AppMediaPlaybackController['getPlaybackParams']>) => {
-      if(videoPlayer) {
-        return;
-      }
-
-      appMediaPlaybackController.applySharedVolume(video);
-      video.muted = turnedObserverOn ? params.muted : true;
-      video.playbackRate = params.playbackRate;
-    };
-
-    appMediaPlaybackController.addEventListener('toggleVideoAutoplaySound', onAutoplaySound);
-    appMediaPlaybackController.addEventListener('playbackParams', onPlaybackMediaParams);
-
-    middleware.onClean(() => {
-      observer.unobserve(video, onIntersection);
-      delete container.onMiniVideoMouseMove;
-      appMediaPlaybackController.removeEventListener('toggleVideoAutoplaySound', onAutoplaySound);
-      appMediaPlaybackController.removeEventListener('playbackParams', onPlaybackMediaParams);
+  const observeVideo = () => {
+    if(group) animationIntersector.addAnimation({
+      animation: video,
+      group,
+      observeElement: video,
+      type: 'video',
+      onHidden: controls?.onHidden
     });
-
-    originalMiddleware.onClean(async() => {
-      await releasePromise;
-      myMiddlewareHelper.destroy();
-    });
-  } : undefined;
-
-  let loadPhotoThumbFunc = noAutoDownload && photoRes?.preloader?.loadFunc;
+  };
+  const controls = inline && inlinePlayer && source && spanTime ? attachInlineVideo({
+    video, host: inline, middleware, spanTime, doc, getMessage: inlinePlayer.getRichMessage ?? (() => message!), observeVideo,
+    manual: manualInline,
+    picture,
+    silent: source.silent,
+    toggleOnClick: inlinePlayer.news
+  }) : undefined;
+  let loadPhotoThumbFunc = noAutoDownload ? photoRes?.preloader?.loadFunc : undefined;
   const load = async() => {
     if(preloader && noAutoDownload && !withoutPreloader) {
       preloader.construct();
@@ -738,24 +662,24 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
           thumb: videoSize
         });
 
-        if(preloader) {
+        if(preloader && container) {
           preloader.attach(container, false, promise);
         }
       } else if(supportsStreaming) {
         if(noAutoDownload) {
           loadPromise = Promise.reject(makeError('NO_AUTO_DOWNLOAD'));
-        } else if(!cacheContext.downloaded && preloader) {
-          preloader.attach(container, false, null);
+        } else if(!cacheContext.downloaded && preloader && container) {
+          preloader.attach(container, false);
           video.addEventListener(IS_SAFARI ? 'timeupdate' : 'canplay', () => {
-            preloader.detach();
-          }, {once: true});
+            preloader?.detach();
+          }, {once: true, signal: postEvents?.signal});
         }
       }
     }
 
     if(!noAutoDownload && loadPhotoThumbFunc) {
       loadPhotoThumbFunc();
-      loadPhotoThumbFunc = null;
+      loadPhotoThumbFunc = undefined;
     }
 
     noAutoDownload = undefined;
@@ -766,7 +690,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         return;
       }
 
-      if(doc.type === 'round') {
+      if(doc.type === 'round' && message && message.peerId !== undefined && message.mid !== undefined) {
         appMediaPlaybackController.resolveWaitingForLoadMedia(message.peerId, message.mid, message.pFlags.is_scheduled);
       }
 
@@ -784,18 +708,14 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         renderDeferred.reject(err);
       };
       const onMediaLoadPromise = onMediaLoad(video);
-      const videoLeakPromise = handleVideoLeak(video, onMediaLoadPromise);
-      videoLeakPromise.catch(onError);
+      const videoLeakPromise = handleVideoLeak(video, onMediaLoadPromise).catch(onError);
       onMediaLoadPromise.then(() => {
-        if(group) {
-          animationIntersector.addAnimation({
-            animation: video,
-            group,
-            observeElement: video,
-            type: 'video',
-            locked: willObserveSound
-          });
+        if(!middleware()) {
+          renderDeferred.resolve();
+          return;
         }
+
+        observeVideo();
 
         if(preloader && !uploadingFileName) {
           preloader.detach();
@@ -815,33 +735,41 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
           renderDeferred.resolve();
         }
 
-        onLoad?.();
-        attachSoundObserver?.();
-      }, onError);
-
-      // Looping can resolve the URL again after the worker's cache has evicted it.
-      const keepURL = (url: string) => {
-        middleware.onClean(pinObjectURL(url));
-        return url;
-      };
+        if(inline) {
+          const restoreFocus = Modes.a11y && spanPlay?.matches(':focus-visible');
+          if(manualInline) {
+            detachPlay?.();
+            spanPlay?.remove();
+            if(spanTime) {
+              spanTime.classList.remove('is-error');
+              spanTime.querySelector('.video-time-icon')?.remove();
+            }
+            showMutedIcon();
+          }
+          controls?.onReady();
+          if(restoreFocus) inline.querySelector<HTMLElement>('.toggle')?.focus({preventScroll: true});
+        }
+      }, noop);
 
       if(altDoc && altCacheContext) {
+        const lifetime = source?.middleware || middleware;
         const sources = [
           {context: cacheContext, type: 'video/mp4; codecs="hev1"', width: doc.w},
           {context: altCacheContext, type: 'video/mp4; codecs="avc1.64001E"', width: altDoc.w}
         ].map(({context, type, width}) => {
           const source = document.createElement('source');
-          source.src = keepURL(context.url);
-          source.width = width;
+          lifetime.onClean(pinObjectURL(context.url));
+          source.src = context.url;
+          source.width = width ?? 0;
           return source;
         });
 
         video.append(...sources);
         video.load();
       } else {
-        renderImageFromUrl(video, keepURL(hlsStreaming && supportsStreaming ? getDocumentURL(doc, {supportsHlsStreaming: true}) : cacheContext.url));
+        renderImageFromUrl(video, hlsStreaming && supportsStreaming ? getDocumentURL(doc, {supportsHlsStreaming: true}) : cacheContext.url);
       }
-    }, noop);
+    }, controls?.onError ?? noop);
 
     return {download: loadPromise, render: Promise.all([loadPromise, renderDeferred])};
   };
@@ -852,8 +780,37 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
   container && ((container as any).preloader = preloader);
 
-  if(doc.type === 'gif' && !canAutoplay) {
-    if(!playMarkOnly) {
+  if(manualInline && inline && inlinePlayer && controls && spanPlay) {
+    const _spanPlay = spanPlay;
+    if(!picture) clearPreviewButton(inline);
+    if(inline !== container) {
+      inline.append(_spanPlay);
+      middleware.onClean(() => _spanPlay.remove());
+      if(container) makeGridMediaAccessible(container, doc);
+    }
+    _spanPlay.classList.add('inline-video-play');
+    if(!Modes.a11y) _spanPlay.tabIndex = -1;
+    const play = (e: MouseEvent) => {
+      if(!canUseInlineVideo(inline)) return;
+      cancelEvent(e);
+      if(_spanPlay.ariaBusy === 'true') {
+        if(inlinePlayer.news) controls.togglePending();
+        return;
+      }
+      _spanPlay.ariaBusy = 'true';
+      noAutoDownload = false;
+      video.autoplay = true;
+      if(renderDeferred.isFulfilled || renderDeferred.isRejected) renderDeferred = deferredPromise<void>();
+      load().then(({render}) => render).finally(() => _spanPlay.ariaBusy = 'false').catch(noop);
+    };
+    const trigger = inlinePlayer.news ? inline : _spanPlay;
+    trigger.addEventListener('click', play);
+    detachPlay = () => trigger.removeEventListener('click', play);
+    middleware.onClean(detachPlay);
+    _spanPlay.addEventListener('mousedown', (e) => e.stopPropagation());
+    res.loadPromise = photoRes?.loadPromises.full ?? Promise.resolve();
+  } else if(doc.type === 'gif' && !canAutoplay) {
+    if(!playMarkOnly && container) {
       const detach = attachClickEvent(container, (e) => {
         if(hasMediaSpoiler(container)) return;
         detach();
@@ -864,7 +821,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       }, {capture: true});
     }
   } else {
-    res.loadPromise = !lazyLoadQueue ?
+    res.loadPromise = !lazyLoadQueue || !container ?
       (await load()).render :
       (lazyLoadQueue.push({div: container, load: () => load().then(({render}) => render)}), Promise.resolve());
   }

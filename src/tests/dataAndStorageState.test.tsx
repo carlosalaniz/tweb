@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {unwrap} from 'solid-js/store';
@@ -143,7 +144,7 @@ import DataAndStorage from '@components/sidebarLeft/tabs/dataAndStorage';
 
 describe('DataAndStorage automatic download state', () => {
   let container: HTMLDivElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -162,7 +163,7 @@ describe('DataAndStorage automatic download state', () => {
   it('uses appSettings as the single source for the toggle and dependent rows', () => {
     dispose = render(() => <DataAndStorage />, container);
 
-    const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    const input = container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
     const rows = [...container.querySelectorAll('.row')];
     expect(input.checked).toBe(true);
     expect(rows.slice(1, 4).every((row) => !row.classList.contains('is-disabled'))).toBe(true);
@@ -182,12 +183,12 @@ describe('DataAndStorage automatic download state', () => {
     mocks.setAppSettings('autoDownloadNew', 'pFlags', 'disabled', true);
     mocks.setAppSettings('autoDownload', 'photo', 'contacts', false);
 
-    container.querySelector<HTMLButtonElement>('[data-text="ResetAutomaticMediaDownload"]').click();
+    container.querySelector<HTMLButtonElement>('[data-text="ResetAutomaticMediaDownload"]')!.click();
     await vi.waitFor(() => expect(mocks.confirmationPopup).toHaveBeenCalledOnce());
 
     expect(unwrap(mocks.appSettings.autoDownload)).toEqual(SETTINGS_INIT.autoDownload);
     expect(unwrap(mocks.appSettings.autoDownloadNew)).toEqual(SETTINGS_INIT.autoDownloadNew);
-    expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]').checked)
+    expect(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked)
     .toBe(!SETTINGS_INIT.autoDownloadNew.pFlags.disabled);
   });
 });

@@ -36,8 +36,9 @@ const useFoldersStore = createRoot(() => {
   const getFolderIndex = (folderId: number) => folderItems.findIndex((item) => item.id === folderId);
   const selectedFolderIndex = createMemo(() => getFolderIndex(selectedFolderId()));
 
-  let setSelectedFolderId: (index: number, dontAnimate?: boolean) => any;
-  const [onClick, setOnClick] = createSignal<typeof setSelectedFolderId>();
+  type FolderClickHandler = (index: number, dontAnimate?: boolean) => any;
+  let setSelectedFolderId: FolderClickHandler | undefined;
+  const [onClick, setOnClick] = createSignal<FolderClickHandler>();
 
   createEffect(() => {
     setSelectedFolderId = onClick();
@@ -52,7 +53,7 @@ const useFoldersStore = createRoot(() => {
     }
 
     setJoinedFolderId(undefined);
-    untrack(() => setSelectedFolderId(index));
+    untrack(() => setSelectedFolderId?.(index));
   });
 
   const forgetJoinedFolder = (folderId: number) => {
@@ -70,7 +71,7 @@ const useFoldersStore = createRoot(() => {
     return mark;
   };
 
-  const isLatestMark = (folderId: number, mark: number) => marks.get(folderId) === mark;
+  const isLatestMark = (folderId: number, mark: number | undefined) => marks.get(folderId) === mark;
 
   // Keep slots for folders whose reads are pending so the server's order survives out-of-order replies.
   let order: number[] = [];
@@ -150,7 +151,7 @@ const useFoldersStore = createRoot(() => {
     setFolderItems(items);
 
     if(untrack(selectedFolderId) === filterId) {
-      setSelectedFolderId(0);
+      setSelectedFolderId?.(0);
     }
   }
 
@@ -286,7 +287,7 @@ const useFoldersStore = createRoot(() => {
       const folderId = untrack(selectedFolderId);
       const isFolderAvailable = await rootScope.managers.filtersStorage.isFilterIdAvailable(folderId);
       if(!isFolderAvailable && untrack(selectedFolderId) === folderId) {
-        setSelectedFolderId(FOLDER_ID_ALL);
+        setSelectedFolderId?.(FOLDER_ID_ALL);
       }
     });
   }

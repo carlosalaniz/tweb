@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {redoNoScroll, history, undoNoScroll} from '@tiptap/pm/history';
 import {Fragment, Schema} from '@tiptap/pm/model';
 import {AllSelection, EditorState, NodeSelection, TextSelection, type Transaction} from '@tiptap/pm/state';

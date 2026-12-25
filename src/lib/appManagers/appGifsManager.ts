@@ -10,7 +10,7 @@ import OptimisticListChanges from '@appManagers/utils/optimisticListChanges';
 const GIF_SEARCH_USERNAME = 'gif';
 
 export default class AppGifsManager extends AppManager {
-  private gifs: MaybePromise<Document.document[]>;
+  private gifs: MaybePromise<Document.document[]> | undefined;
   private gifsChanges = new OptimisticListChanges<Document.document>();
 
   protected after() {
@@ -50,7 +50,7 @@ export default class AppGifsManager extends AppManager {
     const referenceContext: ReferenceContext = {type: 'savedGifs'};
     const gifs = res.gifs.map((doc) => {
       return this.appDocsManager.saveDoc(doc, referenceContext);
-    }).filter(Boolean);
+    }).filter((doc): doc is Document.document => Boolean(doc));
     return gifs;
   }
 
@@ -72,7 +72,7 @@ export default class AppGifsManager extends AppManager {
     return {documents, nextOffset: next_offset};
   }
 
-  private async unshiftGif(docId: DocId, unsave?: boolean) {
+  private async unshiftGif(docId: DocId, unsave = false) {
     const [limit, gifs] = await Promise.all([
       this.apiManager.getLimit('gifs'),
       this.getGifs()
@@ -98,7 +98,7 @@ export default class AppGifsManager extends AppManager {
     this.gifsChanges.answer(change);
   }
 
-  public async saveGif(docId: DocId, unsave?: boolean) {
+  public async saveGif(docId: DocId, unsave = false) {
     const {doc, change, limitReached} = await this.unshiftGif(docId, unsave);
     this.rootScope.dispatchEvent('gif_updated', {saved: !unsave, document: doc, limitReached});
 

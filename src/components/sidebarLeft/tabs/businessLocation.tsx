@@ -33,7 +33,7 @@ const BusinessLocationTab = () => {
   const promiseCollector = usePromiseCollector();
 
   const loadPromise = Promise.resolve(tab.payload.userFull).then((userFull) => ({
-    location: userFull?.business_location as BusinessLocation.businessLocation
+    location: userFull?.business_location as BusinessLocation.businessLocation | undefined
   }));
   promiseCollector.collect(loadPromise);
 
@@ -49,7 +49,7 @@ const BusinessLocationTab = () => {
         <MediaHeader.Subtitle>{i18n('BusinessLocationInfo')}</MediaHeader.Subtitle>
       </MediaHeader>
       <Show when={data()}>
-        <BusinessLocationForm location={data().location} />
+        {(d) => <BusinessLocationForm location={d().location} />}
       </Show>
     </>
   );
@@ -58,7 +58,7 @@ const BusinessLocationTab = () => {
 export default BusinessLocationTab;
 
 const BusinessLocationForm = (props: {
-  location: BusinessLocation.businessLocation
+  location?: BusinessLocation.businessLocation
 }) => {
   const [tab] = useSuperTab<AppBusinessLocationTabType>();
 
@@ -68,7 +68,7 @@ const BusinessLocationForm = (props: {
     undefined;
 
   const [address, setAddress] = createSignal(savedAddress);
-  const [geoPoint, setGeoPoint] = createSignal<GeoPoint.geoPoint>(savedGeoPoint);
+  const [geoPoint, setGeoPoint] = createSignal<GeoPoint.geoPoint | undefined>(savedGeoPoint);
   const [saving, setSaving] = createSignal(false);
 
   const trimmedAddress = () => address().trim();

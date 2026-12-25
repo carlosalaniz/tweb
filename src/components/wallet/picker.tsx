@@ -36,7 +36,7 @@ export default function WalletPicker(props: {
   const wallet = useWallet();
   const middlewareHelper = getMiddleware();
   let selector: AppSelectPeers;
-  let firstRender: () => void;
+  let firstRender!: () => void;
   wallet.router.holdEntrance(new Promise<void>((resolve) => firstRender = resolve));
 
   const container = document.createElement('div');

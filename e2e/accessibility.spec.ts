@@ -1,7 +1,7 @@
 import {createAxeBuilder, expectNoA11yViolations, setIncreasedContrast, settleForMeasurement} from './accessibility.helpers';
 import {Page, expect} from '@playwright/test';
 import {test} from './workerContext';
-import {openStory, preparePopupSandbox, takeStoryPart} from './popupSandbox.helpers';
+import {closeStory, openStory, preparePopupSandbox, selectSweepStories, takeStoryPart} from './popupSandbox.helpers';
 import {writeFile} from 'node:fs/promises';
 
 async function waitForAuthScreen(page: Page) {
@@ -36,8 +36,9 @@ test.describe(() => {
 });
 
 const ALL_THEMES = ['day', 'night', 'light', 'tinted'];
+const FULL_THEMES = !!(process.env.A11Y_ALL_THEMES || process.env.CI);
 const THEMES = process.env.A11Y_THEMES?.split(',').filter(Boolean) ||
-  (process.env.A11Y_ALL_THEMES || process.env.CI ? ALL_THEMES : ALL_THEMES.slice(0, 1));
+  (FULL_THEMES ? ALL_THEMES : ALL_THEMES.slice(0, 1));
 const PARTS = Number(process.env.A11Y_STORY_PARTS) || 8;
 
 for(const theme of THEMES) for(let part = 0; part < PARTS; ++part) test(`popup stories expose named dialogs and accessible controls (${theme}, increased contrast, part ${part + 1}/${PARTS})`, async({page}, testInfo) => {
@@ -47,7 +48,9 @@ for(const theme of THEMES) for(let part = 0; part < PARTS; ++part) test(`popup s
   await page.getByRole('combobox', {name: 'Theme', exact: true}).selectOption(theme);
   const allStories = await page.evaluate(() => window.popupSandbox.list());
   const requestedStories = process.env.A11Y_STORIES?.split(',').filter(Boolean);
-  const wantedStories = requestedStories ? allStories.filter(({id}) => requestedStories.includes(id)) : allStories;
+  const wantedStories = requestedStories ?
+    allStories.filter(({id}) => requestedStories.includes(id)) :
+    (theme === 'day' || FULL_THEMES ? allStories : selectSweepStories(allStories));
   if(requestedStories) expect(wantedStories.map(({id}) => id).sort()).toEqual([...new Set(requestedStories)].sort());
   const stories = takeStoryPart(wantedStories, part, PARTS);
   const failures: object[] = [];
@@ -76,13 +79,8 @@ for(const theme of THEMES) for(let part = 0; part < PARTS; ++part) test(`popup s
         }))});
       }
     }
-    await page.evaluate(() => window.popupSandbox.closePopups());
-    // A closed popup leaves the DOM 250ms later, and the next story must not open before that.
-    if(story.surface) {
-      await page.waitForTimeout(400);
-    } else {
-      await page.waitForFunction(() => !document.querySelector('.popup'), null, {polling: 50, timeout: 5_000})
-      .catch(() => failures.push({story: story.id, error: 'the popup was still in the DOM 5s after closing'}));
+    if(!(await closeStory(page, story, {timeout: 5_000}))) {
+      failures.push({story: story.id, error: 'the popup was still in the DOM 5s after closing'});
     }
     await writeFile(testInfo.outputPath('progress.json'), JSON.stringify({completed: ++completed, total: stories.length, last: story.id, failures}, null, 2));
   }

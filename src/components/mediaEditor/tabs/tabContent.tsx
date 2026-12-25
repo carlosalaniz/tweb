@@ -1,4 +1,4 @@
-import {Accessor, createContext, createEffect, createRoot, createSignal, getOwner, JSX, onCleanup, onMount} from 'solid-js';
+import {Accessor, createContext, createEffect, createRoot, createSignal, getOwner, JSX, onCleanup, onMount, useContext} from 'solid-js';
 
 import {doubleRaf} from '@helpers/schedulers';
 import Scrollable from '@components/scrollable';
@@ -14,17 +14,23 @@ import {
 } from '@components/mediaEditor/tabs/tabs';
 
 type TabContentContextValue = {
-  container: Accessor<HTMLDivElement>;
+  container: Accessor<HTMLDivElement | undefined>;
   scrollAmount: Accessor<number>;
 };
 export const TabContentContext = createContext<TabContentContextValue>();
+
+export function useTabContentContext() {
+  const ctx = useContext(TabContentContext);
+  if(!ctx) throw new Error('TabContentContext not provided');
+  return ctx;
+}
 
 export default function TabContent(props: {
   tabs: Record<string, () => JSX.Element>;
   onContainer: (el: HTMLDivElement) => void;
   onScroll: () => void;
 }) {
-  const {editorState} = useMediaEditorContext();
+  const {editorState} = useMediaEditorContext()!;
 
   const [container, setContainer] = createSignal<HTMLDivElement>();
   const [scrollAmount, setScrollAmount] = createSignal(0);
@@ -82,13 +88,13 @@ export default function TabContent(props: {
 
     if(toRight) {
       cls(newElement, 'add', 'go-right');
-      container().append(newElement);
+      container()?.append(newElement);
       await doubleRaf();
       cls(oldElement, 'add', 'go-left');
       cls(newElement, 'remove', 'go-right');
     } else {
       cls(newElement, 'add', 'go-left');
-      container().append(newElement);
+      container()?.append(newElement);
       await doubleRaf();
       cls(oldElement, 'add', 'go-right');
       cls(newElement, 'remove', 'go-left');

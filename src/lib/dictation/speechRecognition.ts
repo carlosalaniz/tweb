@@ -113,7 +113,7 @@ export async function installSpeechRecognition(lang: string) {
 
 /** Each language is asked about (Chrome answers all of them in a few ms): nothing lists them, and the servers answer "available" to any tag, made-up ones too. */
 export async function getSpeechLanguages() {
-  const known = [...new Set(Languages.map(([lang]) => canonicalLanguageTag(lang)).filter(Boolean))];
+  const known = [...new Set(Languages.map(([lang]) => canonicalLanguageTag(lang)).filter((tag): tag is string => Boolean(tag)))];
   const {onDevice, server} = await getSpeechLanguagesAvailability(known);
   const distinct = (langs: string[]) => langs.filter((lang) => lang.includes('-') || !langs.some((other) => other.startsWith(lang + '-')));
   return {onDevice: distinct(onDevice), server: distinct(server)};
@@ -136,7 +136,7 @@ function canonicalLanguageTag(tag: string) {
 }
 
 export function getSpeechLanguageCandidates(interfaceLang: string, browserLangs: readonly string[]) {
-  const browser = browserLangs.map(canonicalLanguageTag).filter(Boolean);
+  const browser = browserLangs.map(canonicalLanguageTag).filter((tag): tag is string => Boolean(tag));
   const base = (tag: string) => tag.split('-')[0];
   const regional = (tag: string) => tag.includes('-') ?
     tag :
@@ -160,6 +160,7 @@ export function startSpeechRecognition({lang, onGoogleServers, track, onUpdate, 
   onEnd: (error?: string) => void
 }): DictationSession {
   const Recognition = getLocalSpeechRecognition();
+  if(!Recognition) throw new Error('SpeechRecognition is not available');
   const recognition = new Recognition();
   recognition.lang = lang;
   recognition.processLocally = !onGoogleServers;

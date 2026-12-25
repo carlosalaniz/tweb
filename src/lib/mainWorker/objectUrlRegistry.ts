@@ -179,7 +179,7 @@ export class ObjectUrlRegistry {
   private unpin(source: MessageEventSource, url: string) {
     const pins = this.pinsBySource.get(source);
     const count = pins?.get(url);
-    if(!count) {
+    if(!pins || !count) {
       return;
     }
 

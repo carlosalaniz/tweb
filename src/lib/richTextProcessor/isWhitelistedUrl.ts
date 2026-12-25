@@ -4,8 +4,8 @@ import {appState} from '@stores/appState';
 import {matchUrlHost} from '@lib/richTextProcessor/matchTelegramUrlHost';
 
 /** A host listed itself only: a subdomain of a listed host is not covered. */
-export default function isWhitelistedUrl(url: string, domains: string[]) {
-  if(!domains?.length) {
+export default function isWhitelistedUrl(url: string, domains?: string[]) {
+  if(!domains || !domains.length) {
     return false;
   }
 

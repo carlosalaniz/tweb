@@ -8,19 +8,25 @@ export type Point = {x: number, y: number};
 
 /**
  * The newest message in the chat list with a photo a peek or the media viewer can show - in a chat
- * with at least `photos` of them - a small GIF (no side over 320 px), or a rich message whose page has
- * a photo or a video
+ * with at least `photos` of them - a small GIF (no side over 320 px), a large one (a side of 1000 px or more), a
+ * link preview with a video that has no thumbnail, or a rich message whose page has a photo or a video
  */
-export async function findMessage(page: Page, kind: 'photo' | 'gif' | 'rich', {photos = 1}: {photos?: number} = {}) {
+export async function findMessage(page: Page, kind: 'photo' | 'gif' | 'largeGif' | 'bareVideo' | 'rich', {photos = 1}: {photos?: number} = {}) {
   return page.evaluate(async({kind, photos, limit}) => {
     const managers = (window as any).appImManager.managers;
+    const isWithin = ({w, h}: {w: number, h: number}, min: number, max: number) => {
+      const longSide = Math.max(w, h);
+      return longSide >= min && longSide <= max;
+    };
     const {dialogs} = await managers.dialogsStorage.getDialogs({filterId: 0, limit});
     for(const {peerId} of dialogs) {
       const result = await managers.appMessagesManager.getHistory({
         peerId,
         ...(kind === 'rich' ?
           {limit: 50} :
-          {inputFilter: {_: kind === 'gif' ? 'inputMessagesFilterGif' : 'inputMessagesFilterPhotos'}, limit: 10})
+          kind === 'bareVideo' ?
+            {inputFilter: {_: 'inputMessagesFilterUrl'}, limit: 50} :
+            {inputFilter: {_: kind === 'photo' ? 'inputMessagesFilterPhotos' : 'inputMessagesFilterGif'}, limit: 10})
       }).catch((): undefined => undefined);
       if(kind === 'photo' && (result?.count ?? result?.history.length) < photos) continue;
       for(const mid of result?.history || []) {
@@ -30,9 +36,11 @@ export async function findMessage(page: Page, kind: 'photo' | 'gif' | 'rich', {p
         const found = kind === 'photo' ?
           media?._ === 'messageMediaPhoto' && !media.pFlags.spoiler && !media.ttl_seconds &&
             Math.max(...media.photo.sizes.map((size: {w?: number}) => size.w || 0)) >= 320 :
-          kind === 'gif' ?
+          kind === 'bareVideo' ?
+            media?.webpage?.document?.type === 'video' && !media.webpage.document.thumbs :
+          kind !== 'rich' ?
             media?._ === 'messageMediaDocument' && media.document?.type === 'gif' && !media.pFlags.spoiler &&
-              Math.max(media.document.w, media.document.h) <= 320 :
+              (kind === 'gif' ? isWithin(media.document, 0, 320) : isWithin(media.document, 1000, Infinity)) :
             message?.rich_message && /pageBlock(Photo|Video)/.test(JSON.stringify(message.rich_message));
         if(found) {
           return {peerId, mid};
@@ -58,9 +66,9 @@ export async function openMessage(page: Page, {peerId, mid}: {peerId: number, mi
   }, args, {timeout: 60_000});
   await page.waitForTimeout(1500);
   const findMedia = ({selector, mediaSelector, scroll}: typeof args & {scroll?: boolean}) => {
-    const element = document.querySelector(selector);
+    const element = document.querySelector(selector)!;
     const bubble = element.closest('.bubble') || element;
-    const media = element.matches(mediaSelector) ? element : bubble.querySelector(mediaSelector);
+    const media = element.matches(mediaSelector) ? element : bubble.querySelector(mediaSelector)!;
     if(scroll) media.scrollIntoView({block: 'center'});
     const rect = media.getBoundingClientRect();
     return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2};

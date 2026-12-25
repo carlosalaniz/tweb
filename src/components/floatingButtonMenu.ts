@@ -1,9 +1,8 @@
 import contextMenuController from '@helpers/contextMenuController';
 import Modes from '@config/modes';
-import {getOverlayRoot} from '@helpers/appWindow';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isKeyboardClick} from '@helpers/dom/clickEvent';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
-import {FloatingMenuDirection, positionFloatingMenu} from '@helpers/positionMenu';
+import {FloatingMenuDirection, getMenuMountTarget, positionFloatingMenu} from '@helpers/positionMenu';
 import {doubleRaf} from '@helpers/schedulers';
 
 export type FloatingButtonMenuDirection = FloatingMenuDirection;
@@ -15,7 +14,7 @@ export type AttachFloatingButtonMenuOptions = {
   level: number;
   offset?: [number, number];
   createMenu: () => HTMLElement | Promise<HTMLElement>;
-  canOpen?: () => boolean;
+  canOpen?: (event: Event) => boolean;
   onClose?: () => void;
 };
 
@@ -34,16 +33,16 @@ export default function attachFloatingButtonMenu({
   let hovered = false;
   let requestId = 0;
 
-  const listener = (event?: Event): void => void (async() => {
-    const activatedWithKeyboard = event?.type === 'keydown' ||
-      (event?.type === 'click' && (event as MouseEvent).detail === 0);
+  const listener = (event: Event): void => void (async() => {
+    const activatedWithKeyboard = event.type === 'keydown' || isKeyboardClick(event);
     hovered = true;
-    if(opened || !canOpen()) return;
+    if(opened && activatedWithKeyboard) contextMenuController.focusAdditionalMenu(element);
+    if(opened || !canOpen(event)) return;
     const currentRequestId = ++requestId;
 
     const triggerBcr = element.getBoundingClientRect();
 
-    let menu: HTMLElement;
+    let menu: HTMLElement | undefined;
     try {
       menu = await createMenu();
     } catch{}
@@ -53,7 +52,7 @@ export default function attachFloatingButtonMenu({
       opened ||
       currentRequestId !== requestId ||
       (!hovered && !activatedWithKeyboard) ||
-      !canOpen() ||
+      !canOpen(event) ||
       !contextMenuController.isOpened()
     ) {
       return;
@@ -66,7 +65,7 @@ export default function attachFloatingButtonMenu({
       onCloseArg?.();
     };
 
-    getOverlayRoot().append(menu);
+    getMenuMountTarget(element).append(menu);
 
     positionFloatingMenu(triggerBcr, menu, direction, offset);
 

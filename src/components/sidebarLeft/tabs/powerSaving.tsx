@@ -81,9 +81,12 @@ const PowerSaving = () => {
       }
     }, {listenerSetter: tab.listenerSetter});
 
-    const animationsField = fields.find((field) => field.key === 'animations');
-    const motionField = fields.find((field) => field.key === 'motion');
-    const isMotionHeld = () => !animationsField.checkboxField.checked || liteMode.isMotionHeldBySystem();
+    const animationsField = fields.find((field) => field.key === 'animations')!;
+    const motionField = fields.find((field) => field.key === 'motion')!;
+    const animationsCheckbox = animationsField.checkboxField!;
+    const motionCheckbox = motionField.checkboxField!;
+    const motionRow = motionField.row!;
+    const isMotionHeld = () => !animationsCheckbox.checked || liteMode.isMotionHeldBySystem();
 
     const updateDisability = (values: StateSettings['liteMode']) => {
       fields.forEach((field) => {
@@ -96,13 +99,13 @@ const PowerSaving = () => {
           checkboxFields.setNestedCounter(field, disable ? 0 : undefined);
         }
 
-        field.checkboxField.input.classList.toggle('is-fake-disabled', disable);
-        field.row.toggleDisability(disable);
+        field.checkboxField!.input.classList.toggle('is-fake-disabled', disable);
+        field.row!.toggleDisability(disable);
       });
 
       const motionHeld = isMotionHeld();
-      motionField.checkboxField.input.disabled = motionHeld;
-      motionField.checkboxField.setValueSilently(!motionHeld && !values.motion);
+      motionCheckbox.input.disabled = motionHeld;
+      motionCheckbox.setValueSilently(!motionHeld && !values.motion);
     };
 
     // * a change made while an earlier one waits is the later word: the earlier write must not land after it
@@ -111,9 +114,10 @@ const PowerSaving = () => {
       const change = ++lastChange;
       const values: StateSettings['liteMode'] = {} as any;
       fields.forEach((field) => {
-        const checked = field.checkboxField.checked;
+        const checkboxField = field.checkboxField!;
+        const checked = checkboxField.checked;
         values[field.key] = field.key === 'all' ? checked : (
-          field === motionField && field.checkboxField.input.disabled ? appSettings.liteMode.motion : !checked
+          field === motionField && checkboxField.input.disabled ? appSettings.liteMode.motion : !checked
         );
       });
 
@@ -131,7 +135,7 @@ const PowerSaving = () => {
     updateDisability(appSettings.liteMode);
 
     createEffect(on(useReducedMotion(), () => {
-      motionField.row.container.querySelector('.row-subtitle')?.replaceChildren(i18n(motionInfoKey()));
+      motionRow.container.querySelector('.row-subtitle')?.replaceChildren(i18n(motionInfoKey()));
       updateDisability(appSettings.liteMode);
     }, {defer: true}));
   });

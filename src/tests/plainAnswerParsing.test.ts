@@ -25,7 +25,7 @@ function answerPlain(body: Uint8Array) {
   packet.storeRawBytes(body);
   const answer = packet.getBytes(true);
 
-  const authorizer = new Authorizer({timeManager: new TimeManager(), dcConfigurator: undefined});
+  const authorizer = new Authorizer({timeManager: new TimeManager(), dcConfigurator: undefined as any});
   const transport = {send: async() => answer} as any;
   return (authorizer as any).sendPlainRequest(transport, new Uint8Array(20)) as Promise<TLDeserialization<string>>;
 }

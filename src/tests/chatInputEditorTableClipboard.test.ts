@@ -1,5 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Editor, JSONContent} from '@tiptap/core';
-import {Fragment, Schema, type Node as ProseMirrorNode} from '@tiptap/pm/model';
+import {Fragment, Schema, Slice, type Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {CellSelection, TableMap} from '@tiptap/pm/tables';
 import '@/tests/mocks/chatInputEditorTableUi';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
@@ -8,6 +9,7 @@ import {
   normalizeChatTableClipboardHTML,
   parseChatTableClipboardRows,
   parseChatTableClipboardText,
+  replaceChatTableClipboardEmojiNodes,
   serializeChatTableClipboardText,
   TABLE_CLIPBOARD_CELL_TEXT_LIMIT,
   TABLE_CLIPBOARD_TITLE_HTML_ATTRIBUTE
@@ -41,6 +43,22 @@ const schema = new Schema({
       toDOM: () => ['p', 0]
     },
     text: {group: 'inline'},
+    customEmoji: {
+      atom: true,
+      attrs: {
+        documentId: {default: ''},
+        emoji: {default: ''}
+      },
+      group: 'inline',
+      inline: true,
+      toDOM: (node) => [
+        'span',
+        {
+          'data-doc-id': node.attrs.documentId,
+          'data-sticker-emoji': node.attrs.emoji
+        }
+      ]
+    },
     hardBreak: {
       group: 'inline',
       inline: true,
@@ -332,6 +350,51 @@ describe('chat input table clipboard', () => {
       'Before\nStats\nA\tB1\nB2\nC\tD\nAfter'
     );
   });
+
+  test('serializes custom emoji in a semantic table as its Unicode fallback', () => {
+    const wrapper = schema.nodeFromJSON({
+      type: CHAT_TABLE_WRAPPER_NODE_NAME,
+      content: [{
+        type: CHAT_TABLE_TITLE_NODE_NAME,
+        content: [
+          {type: 'text', text: 'Mood '},
+          {
+            type: 'customEmoji',
+            attrs: {documentId: '101', emoji: '🦊'}
+          }
+        ]
+      }, {
+        type: 'table',
+        content: [{
+          type: 'tableRow',
+          content: [{
+            type: 'tableCell',
+            content: [{
+              type: 'paragraph',
+              content: [
+                {type: 'text', text: 'Result '},
+                {
+                  type: 'customEmoji',
+                  attrs: {documentId: '202', emoji: '🧪'}
+                }
+              ]
+            }]
+          }]
+        }]
+      }]
+    });
+    const copied = replaceChatTableClipboardEmojiNodes(
+      new Slice(Fragment.from(wrapper), 0, 0)
+    );
+    const serializer = buildChatTableClipboardSerializer(schema);
+    const container = document.createElement('div');
+    container.append(serializer.serializeNode(copied.content.firstChild!, {document}));
+
+    const table = container.querySelector('table')!;
+    expect(table.querySelector('caption')?.textContent).toBe('Mood 🦊');
+    expect(table.querySelector('td')?.textContent).toBe('Result 🧪');
+    expect(table.querySelector('[data-doc-id], [data-sticker-emoji], span, img')).toBeNull();
+  });
 });
 
 function integratedTableDocument(): JSONContent {
@@ -508,27 +571,28 @@ describe('chat input table clipboard integration', () => {
 
   const pastedTable = (tiptap: Editor, html: string) => {
     expect(tiptap.view.pasteHTML(html)).toBe(true);
-    let table: ProseMirrorNode;
+    let table: ProseMirrorNode | undefined;
     tiptap.state.doc.descendants((node) => {
       if(node.type.name === 'table') table = node;
       return !table;
     });
-    return table;
+    expect(table).toBeDefined();
+    return table!;
   };
 
   test('a pasted cell spans no more columns than a table gets', () => {
     const {tiptap} = mountEditor();
     const table = pastedTable(tiptap, '<table><tr><th colspan="500">A</th></tr><tr><td rowspan="1000000">B</td></tr></table>');
-    expect(table.firstChild.firstChild.attrs).toMatchObject({colspan: 100, rowspan: 1});
+    expect(table.firstChild!.firstChild!.attrs).toMatchObject({colspan: 100, rowspan: 1});
     expect(TableMap.get(table).width).toBe(100);
-    table.lastChild.forEach((cell) => expect(cell.attrs).toMatchObject({colspan: 1, rowspan: 1}));
+    table.lastChild!.forEach((cell) => expect(cell.attrs).toMatchObject({colspan: 1, rowspan: 1}));
   });
 
   test('a pasted cell\'s span that is no whole number of columns or rows is one', () => {
     const {tiptap} = mountEditor();
     const table = pastedTable(tiptap, '<table><tr><td colspan="0">A</td><td colspan="-2" rowspan="x">B</td><td colspan="2.5">C</td></tr></table>');
     const spans: unknown[] = [];
-    table.firstChild.forEach((cell) => spans.push([cell.attrs.colspan, cell.attrs.rowspan]));
+    table.firstChild!.forEach((cell) => spans.push([cell.attrs.colspan, cell.attrs.rowspan]));
     expect(spans).toEqual([[1, 1], [1, 1], [2, 1]]);
   });
 

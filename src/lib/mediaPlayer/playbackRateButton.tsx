@@ -5,10 +5,12 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import Icon from '@components/icon';
+import {canUseInlineVideo} from '@components/wrappers/mediaSpoiler';
 import {getPlaybackRateMenuButton} from '@components/playbackRateButton';
 
 type PlaybackRateButtonProps = {
   skin: string;
+  media?: HTMLMediaElement;
   onMenuToggle: (open: boolean) => void;
 };
 
@@ -41,7 +43,8 @@ const geometricFontMap: Record<string, Icon> = {
 };
 
 function PlaybackRateButton(props: InternalPlaybackRateButtonProps) {
-  const [selectedRate, setSelectedRate] = createSignal<number>(appMediaPlaybackController.playbackRate || 1);
+  const player = props.media || appMediaPlaybackController;
+  const [selectedRate, setSelectedRate] = createSignal<number>(player.playbackRate || 1);
 
   const controls: PlaybackRateButtonControls = {
     setPlayBackRate: setSelectedRate,
@@ -52,7 +55,7 @@ function PlaybackRateButton(props: InternalPlaybackRateButtonProps) {
       } else {
         setSelectedRate(Math.min(MAX_RATE, Math.round(newValue - 0.01)));
       }
-      appMediaPlaybackController.playbackRate = selectedRate();
+      player.playbackRate = selectedRate();
     },
     isMenuOpen: () => {
       return playbackRateButton.classList.contains('menu-open');
@@ -63,8 +66,9 @@ function PlaybackRateButton(props: InternalPlaybackRateButtonProps) {
 
   const buttons: ButtonMenuItemOptionsVerifiable[] = rates.map((rate) => ({
     ...getPlaybackRateMenuButton(rate),
+    chosen: () => selectedRate() === rate,
     onClick: () => {
-      appMediaPlaybackController.playbackRate = rate;
+      player.playbackRate = rate;
       setSelectedRate(rate);
     }
   }));
@@ -96,6 +100,12 @@ function PlaybackRateButton(props: InternalPlaybackRateButtonProps) {
 
   const playbackRateButton = ButtonMenuToggle({
     icon: `mediaspeed_empty ${props.skin}__button`,
+    canOpen: () => {
+      if(!playbackRateButton.isConnected) return false;
+      const host = props.media && playbackRateButton.closest<HTMLElement>('.media-video-mini');
+      return !host || canUseInlineVideo(host);
+    },
+    buttonOptions: {ariaLabel: 'AccDescr.PlaybackSpeed'},
     buttons,
     direction: 'top-left',
     onOpen: () => {

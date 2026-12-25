@@ -71,8 +71,8 @@ type Press = {
   releaseRipple?: () => void
 };
 
-let press: Press;
-let hovered: HTMLElement, hoverTarget: HTMLElement, hoverDragged: boolean;
+let press: Press | undefined;
+let hovered: HTMLElement | undefined, hoverTarget: HTMLElement | null | undefined, hoverDragged: boolean;
 const plates: Map<HTMLElement, Plate> = new Map();
 
 /**
@@ -81,8 +81,8 @@ const plates: Map<HTMLElement, Plate> = new Map();
  * waits); hovered, such a one is still the link the pointer is in, its underline held back by the stylesheet while it is
  * disabled
  */
-function getPressableLink(target: EventTarget, now?: boolean) {
-  const link = (target as Element).closest?.<HTMLElement>(LINK_SELECTOR);
+function getPressableLink(target: EventTarget | null | undefined, now?: boolean) {
+  const link = (target as Element | null | undefined)?.closest?.<HTMLElement>(LINK_SELECTOR);
   if(!link) {
     return;
   }
@@ -100,7 +100,7 @@ function getPressableLink(target: EventTarget, now?: boolean) {
     return;
   }
 
-  const inline = link.ownerDocument.defaultView.getComputedStyle(link).display === 'inline';
+  const inline = link.ownerDocument.defaultView?.getComputedStyle(link).display === 'inline';
   // a name (PeerTitle `link`) or a marked element is a link however it is laid out: beside its
   // rank, with its icons
   if(!inline && !link.classList.contains('peer-title') && !marked) {
@@ -121,7 +121,7 @@ export function isUnderHiddenSpoiler(link: HTMLElement) {
 
   const container = link.closest('.spoilers-container');
   const overlay = container?.querySelector('.message-spoiler-overlay__canvas');
-  if(overlay) {
+  if(container && overlay) {
     return !overlay.classList.contains('message-spoiler-overlay__canvas--hidden') ||
       !container.classList.contains('can-show-spoiler-text');
   }
@@ -181,7 +181,7 @@ function layoutPlate(plate: Plate) {
   return !!shape;
 }
 
-function measurePlate(plate: Plate): PlateShape {
+function measurePlate(plate: Plate): PlateShape | undefined {
   const {link, inline, container} = plate;
   const lines = Array.from(link.getClientRects()).filter((rect) => rect.width && rect.height);
   if(!lines.length) {
@@ -190,7 +190,11 @@ function measurePlate(plate: Plate): PlateShape {
 
   // how far a plate reaches past its line, in the link's own font: the container's padding says
   // (a box laid out as one, a name beside its rank, is as tall as its plate already)
-  const style = link.ownerDocument.defaultView.getComputedStyle(container);
+  const view = link.ownerDocument.defaultView;
+  if(!view) {
+    return;
+  }
+  const style = view.getComputedStyle(container);
   const bleedX = parseFloat(style.paddingLeft) || 0;
   const bleedY = inline ? parseFloat(style.paddingTop) || 0 : 0;
   const radius = parseFloat(style.borderTopLeftRadius) || 0;
@@ -231,7 +235,7 @@ function measurePlate(plate: Plate): PlateShape {
   };
 }
 
-function applyPlate(plate: Plate, shape: PlateShape) {
+function applyPlate(plate: Plate, shape: PlateShape | undefined) {
   const {style} = plate.container;
   plate.laidOut = true;
   if(!shape) {
@@ -254,6 +258,9 @@ function applyPlate(plate: Plate, shape: PlateShape) {
  */
 function getClipRect(link: HTMLElement) {
   const view = link.ownerDocument.defaultView;
+  if(!view) {
+    return;
+  }
   for(let element = link.parentElement; element; element = element.parentElement) {
     const style = view.getComputedStyle(element);
     // (an inline box does not clip, whatever its overflow says)
@@ -316,8 +323,10 @@ function release(tap: boolean) {
   }
 
   current.releaseRipple?.();
-  current.plate.pressed = false;
-  updatePlate(current.plate);
+  if(current.plate) {
+    current.plate.pressed = false;
+    updatePlate(current.plate);
+  }
 }
 
 function onPointerDown(e: PointerEvent) {
@@ -342,7 +351,7 @@ function onPointerDown(e: PointerEvent) {
 }
 
 function onPointerMove(e: PointerEvent) {
-  if(press?.pointerId === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > MOVE_SLOP) {
+  if(press && press.pointerId === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > MOVE_SLOP) {
     release(false);
   }
 }
@@ -358,7 +367,7 @@ function onPointerEnd(e: PointerEvent) {
   }
 }
 
-function setHovered(link: HTMLElement) {
+function setHovered(link: HTMLElement | undefined) {
   hovered?.classList.remove(HOVERED_CLASS);
   hovered = link;
   link?.classList.add(HOVERED_CLASS);
@@ -369,7 +378,7 @@ function onPointerOver(e: PointerEvent) {
     return;
   }
 
-  const link = (e.target as Element).closest?.<HTMLElement>(LINK_SELECTOR);
+  const link = (e.target as Element | null)?.closest?.<HTMLElement>(LINK_SELECTOR);
   if(link === hoverTarget) {
     return;
   }

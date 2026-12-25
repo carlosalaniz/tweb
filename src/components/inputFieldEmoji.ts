@@ -26,6 +26,7 @@ export class InputFieldEmoji extends InputField {
 
     const {button, dispose} = createEmojiDropdownButton({
       inputField: this,
+      animationGroup: undefined,
       class: classNames(
         styles.EmojiButton,
         this.options.withLinebreaks && styles.multiline

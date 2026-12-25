@@ -46,6 +46,9 @@ export function createDialogsStorage(managers: Record<string, Record<string, any
       saveDraft: (): any => undefined,
       addMissedDialogs: () => {}
     },
+    aiTonesManager: {
+      applyDraftChatStyle: () => {}
+    },
     appNotificationsManager: {
       savePeerSettings: () => {}
     },
@@ -135,7 +138,7 @@ export function createAllChatsStorage() {
     storage.saveDialog({dialog: dialog as any, keepPlace: options.keepPlace});
     return dialog;
   };
-  const order = (folderId: number = FOLDER_ID_ALL) => storage.getFolderDialogs(folderId, false).map((dialog) => +dialog.peerId);
+  const order = (folderId: number = FOLDER_ID_ALL) => storage.getFolderDialogs(folderId, false).map((dialog) => +dialog.peerId!);
 
   return {storage, dates, save, order};
 }

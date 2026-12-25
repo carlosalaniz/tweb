@@ -14,7 +14,8 @@ import {
   TINYASR_FRAME_DOCUMENT,
   TINYASR_FRAME_TIMEOUT
 } from '@lib/dictation/tinyasr/engineFrameDocument';
-import type {PageToWorker, WorkerToPage} from '@lib/dictation/tinyasr/protocol';
+import {initialFileBeam, type PageToWorker, type TinyAsrBeam, type WorkerToPage} from '@lib/dictation/tinyasr/protocol';
+import {accuracyLevelForBeam} from '@lib/dictation/tinyasr/accuracy';
 import {logger} from '@lib/logger';
 
 /** One engine worker for every dictation: it ends a minute after the last one (its model is tens of MB), at once when the page is hidden or the account switched. Threaded builds need a cross-origin isolated realm, which the app's page is not (the header would cut cross-site requests off their cookies), so the worker starts in a hidden isolated frame (engineFrameDocument.ts); where the frame does not say it is isolated within TINYASR_FRAME_TIMEOUT, or fails, the page starts the worker itself for good. */
@@ -24,6 +25,14 @@ export {TINYASR_FRAME_TIMEOUT};
 const log = logger('TINYASR');
 
 let frameFailed = false;
+let lastAutoBeam: TinyAsrBeam;
+
+// Until the first recognition there is no measured level. Don't start a worker
+// just to open settings; use the starting tier of the build we'd try first.
+export function getAutomaticAccuracy() {
+  const threads = self.crossOriginIsolated || shouldTryEngineFrame() ? navigator.hardwareConcurrency : 1;
+  return accuracyLevelForBeam(lastAutoBeam ?? initialFileBeam(threads));
+}
 
 function shouldTryEngineFrame() {
   return !frameFailed && !self.crossOriginIsolated && typeof(HTMLIFrameElement) !== 'undefined' &&
@@ -32,10 +41,10 @@ function shouldTryEngineFrame() {
 
 export class TinyAsrEngineWorker extends EventTarget {
   private host: 'pending' | 'frame' | 'page' = 'pending';
-  private worker: Worker;
-  private port: MessagePort;
-  private control: MessagePort;
-  private frame: HTMLIFrameElement;
+  private worker: Worker | undefined;
+  private port: MessagePort | undefined;
+  private control: MessagePort | undefined;
+  private frame: HTMLIFrameElement | undefined;
   private frameTimeout: number;
   private waiting: [PageToWorker, Transferable[]][] = [];
   private ended = false;
@@ -100,6 +109,10 @@ export class TinyAsrEngineWorker extends EventTarget {
     control.port1.onmessage = (event: MessageEvent<EngineFrameToPage>) => this.onFrameMessage(event.data);
     frame.addEventListener('load', () => {
       if(this.ended || this.host !== 'pending') return;
+      if(!frame.contentWindow) {
+        this.fallBack('no contentWindow');
+        return;
+      }
       frame.contentWindow.postMessage({
         type: TINYASR_FRAME_CONNECT,
         url: makeWorkerURL(TINYASR_WORKER_URL).href,
@@ -132,6 +145,7 @@ export class TinyAsrEngineWorker extends EventTarget {
     }
 
     clearTimeout(this.frameTimeout);
+    if(!this.port) return;
     this.host = 'frame';
     this.forward(this.port);
     this.port.start();
@@ -162,7 +176,7 @@ type Engine = {
   busySince?: number
 };
 
-let current: Engine;
+let current: Engine | undefined;
 let lastId = 0;
 
 function onPageHidden() {
@@ -207,7 +221,9 @@ export function acquireEngine(): TinyAsrEngine {
       terminate(engine);
     });
     engine.worker.addEventListener('message', (event) => {
-      engine.busySince = (event as MessageEvent<WorkerToPage>).data?.type === 'busy' ? Date.now() : undefined;
+      const message = (event as MessageEvent<WorkerToPage>).data;
+      engine.busySince = message?.type === 'busy' ? Date.now() : undefined;
+      if(message && 'autoBeam' in message && message.autoBeam) lastAutoBeam = message.autoBeam;
     });
     document.addEventListener('visibilitychange', onPageHidden);
     window.addEventListener('pagehide', terminateIfIdle);

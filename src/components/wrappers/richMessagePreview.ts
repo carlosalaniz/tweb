@@ -21,7 +21,7 @@ export default function getRichMessagePreview(richMessage: RichMessage, maxLengt
   return preview;
 }
 
-export function getRichMessagePreviewMedia(richMessage: RichMessage): MessageMedia.messageMediaPhoto | MessageMedia.messageMediaDocument {
+export function getRichMessagePreviewMedia(richMessage?: RichMessage): MessageMedia.messageMediaPhoto | MessageMedia.messageMediaDocument | undefined {
   const media = getRichMessageMedia(richMessage);
   return media?._ === 'messageMediaDocument' && !(media.document as MyDocument).thumbs?.length ? undefined : media;
 }
@@ -159,7 +159,7 @@ function appendRichText(preview: Preview, richText: RichText, style?: 'messageEn
   // one line: a line break is a space there, the same length, so no entity moves
   preview.text += text.replace(/\n/g, ' ');
   for(const entity of entities || []) {
-    preview.entities.push({...entity, offset: entity.offset + offset});
+    preview.entities.push({...entity, offset: (entity.offset ?? 0) + offset});
   }
 
   if(style) {
@@ -176,7 +176,7 @@ function appendIcon(preview: Preview, icon: Icon, text: string) {
   preview.text += text;
 }
 
-function appendCheckbox(preview: Preview, checked: boolean) {
+function appendCheckbox(preview: Preview, checked?: boolean) {
   appendIcon(preview, checked ? 'checkboxon' : 'checkboxempty', checked ? '✅' : '☑️');
   appendText(preview, ' ');
 }
@@ -186,9 +186,11 @@ function trim(preview: Preview) {
   preview.text = preview.text.trim();
   const end = preview.text.length;
   preview.entities = preview.entities.map((entity): MessageEntity => {
-    const offset = Math.max(0, entity.offset - start);
-    return {...entity, offset, length: Math.min(end, entity.offset + entity.length - start) - offset};
-  }).filter((entity) => entity.length > 0);
+    const entityOffset = entity.offset ?? 0;
+    const entityLength = entity.length ?? 0;
+    const offset = Math.max(0, entityOffset - start);
+    return {...entity, offset, length: Math.min(end, entityOffset + entityLength - start) - offset};
+  }).filter((entity) => (entity.length ?? 0) > 0);
 }
 
 function truncate(preview: Preview, maxLength: number) {
@@ -198,8 +200,12 @@ function truncate(preview: Preview, maxLength: number) {
 
   let end = maxLength;
   for(const entity of preview.entities) {
-    if(entity._ === 'messageEntityIcon' && entity.offset < end && entity.offset + entity.length > end) {
-      end = entity.offset;
+    if(entity._ === 'messageEntityIcon') {
+      const entityOffset = entity.offset ?? 0;
+      const entityLength = entity.length ?? 0;
+      if(entityOffset < end && entityOffset + entityLength > end) {
+        end = entityOffset;
+      }
     }
   }
 

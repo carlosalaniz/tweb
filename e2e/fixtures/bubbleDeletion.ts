@@ -21,8 +21,8 @@ export function mountBubbleDeletionHarness(messages: BubbleDeletionMessage[]) {
   wrap.style.cssText = 'position:fixed;inset:0;width:650px;height:600px;z-index:99999;--chat-width:650px;--chat-bubbles-padding:0px;--chat-padding-top:72px;--chat-padding-bottom:64px';
   wrap.innerHTML = '<div class="bubbles" style="inset:0"><div class="scrollable scrollable-y bubbles-scrollable" style="position:absolute;inset:0;overflow:auto"><div class="bubbles-padding bubbles-padding-top" style="height:72px"></div><div class="bubbles-inner"><div class="bubbles-date-group"><div></div><div></div><div></div></div></div><div class="bubbles-padding bubbles-padding-bottom" style="height:64px"></div></div><div class="bubbles-remover-container"><div class="bubbles-inner bubbles-remover"></div></div></div>';
   document.body.append(wrap);
-  const container = wrap.querySelector<HTMLElement>('.bubbles-scrollable');
-  const inner = container.querySelector<HTMLElement>('.bubbles-inner');
+  const container = wrap.querySelector<HTMLElement>('.bubbles-scrollable')!;
+  const inner = container.querySelector<HTMLElement>('.bubbles-inner')!;
   inner.style.setProperty('--bubbles-padding-height', '136px');
   const dateContainer = {container: inner.querySelector('.bubbles-date-group'), groupsLength: 0};
   const middleware = getMiddleware();
@@ -38,7 +38,7 @@ export function mountBubbleDeletionHarness(messages: BubbleDeletionMessage[]) {
     scrollSizeProperty: 'scrollHeight',
     onSizeChange() {}
   });
-  const remover = wrap.querySelector<HTMLElement>('.bubbles-remover');
+  const remover = wrap.querySelector<HTMLElement>('.bubbles-remover')!;
   const bubbles = chat.bubbles = Object.assign(Object.create(ChatBubbles.prototype), {
     chat,
     scrollable,

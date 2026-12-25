@@ -33,12 +33,15 @@ export const AddOption = (props: {
   isPending?: boolean;
 }) => {
   const contextProps = usePollMessageContentProps();
+  if(!contextProps) {
+    throw new Error('AddOption must be rendered inside PollMessageContentPropsContext');
+  }
 
   const chatRights = useChatRights({
-    peerId: () => contextProps.message.peerId,
+    peerId: () => contextProps.message.peerId ?? contextProps.peerId,
     rights: () => ['send_photos', 'send_stickers', 'send_gifs', 'send_videos'],
     getRight: (key) => contextProps.canSend(key)
-  })
+  });
 
   const [canEncodeVideoResource] = createResource(() => supportsVideoEncoding());
   const canEncodeVideo = () =>
@@ -71,7 +74,10 @@ export const AddOption = (props: {
   onCleanup(() => inputFieldEditor.destroy());
 
   inputField.input.classList.add(styles.inputFieldInput);
-  inputField.placeholder.classList.add(...[styles.inputFieldPlaceholder, contextProps.isOutgoing ? styles.outgoing : null].filter(Boolean));
+  inputField.placeholder.classList.add(styles.inputFieldPlaceholder);
+  if(contextProps.isOutgoing) {
+    inputField.placeholder.classList.add(styles.outgoing);
+  }
 
   const deactivate = () => {
     if(!props.value) {

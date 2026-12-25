@@ -252,7 +252,7 @@ const EditContact: Component = () => {
                     clickable={() => {
                       showBirthdayPopup({
                         suggestForPeer: peerId,
-                        onSave: (it) => suggestUserBirthday(userId, it)
+                        onSave: (it) => it ? suggestUserBirthday(userId, it) : false
                       });
                     }}
                   >
@@ -345,7 +345,7 @@ const EditContact: Component = () => {
           userId,
           nameInputField.value,
           lastNameInputField.value,
-          (await tab.managers.appUsersManager.getUser(userId)).phone,
+          (await tab.managers.appUsersManager.getUser(userId)).phone || '',
           sharePhoneSignal?.[0]()
         );
 

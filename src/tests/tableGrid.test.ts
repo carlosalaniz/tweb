@@ -13,7 +13,7 @@ function slotGrid(rows: {cells: Cell[]}[], maxColumns = Number.MAX_SAFE_INTEGER)
   const covered = new Set<string>();
   let width = 0;
   let conflict = false;
-  const span = (value: number) => {
+  const span = (value?: number) => {
     if(value === undefined) return 1;
     if(Number.isInteger(value) && value > 0) return value;
     conflict = true;

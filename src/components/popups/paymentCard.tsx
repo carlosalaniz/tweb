@@ -1,5 +1,6 @@
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import cardFormattingPatterns from '@helpers/cards/cardFormattingPatterns';
+import type {PatternFunction} from '@helpers/cards/patternCharacters';
 import {detectUnifiedCardBrand} from '@helpers/cards/cardBrands';
 import formatInputValueByPattern from '@helpers/cards/formatInputValueByPattern';
 import getSmartGlocalTokenizeUrl from '@helpers/cards/getSmartGlocalTokenizeUrl';
@@ -26,13 +27,13 @@ import {toast, toastNew} from '@components/toast';
 
 export type PaymentCardDetails = {
   cardNumber: string;
-  cardholderName: string;
+  cardholderName?: string;
   expiryFull: string;
   expiryMonth: string;
   expiryYear: string;
   cvc: string;
-  country: string;
-  zip: string;
+  country?: string;
+  zip?: string;
   save?: boolean;
 };
 
@@ -49,7 +50,7 @@ export class InputFieldCorrected extends InputField {
   private lastTransformed: ReturnType<typeof formatInputValueByPattern>;
 
   constructor(public options: InputFieldOptions & {
-    formatMethod: typeof cardFormattingPatterns['cardNumber'],
+    formatMethod: PatternFunction,
     validateMethod?: typeof validateCardNumber,
     errorKeys?: {[code: string]: LangPackKey},
     optional?: boolean,
@@ -113,15 +114,15 @@ export class InputFieldCorrected extends InputField {
     t: any = {},
     justReturn?: boolean
   ) {
-    let result: ReturnType<InputFieldCorrected['options']['validateMethod']>;
+    let result: ReturnType<NonNullable<InputFieldCorrected['options']['validateMethod']>>;
     if(this.options.validateMethod) {
-      result = this.options.validateMethod?.(value, t);
+      result = this.options.validateMethod(value, t);
     } else {
       result = validateAnyIncomplete(this.lastTransformed, value, t);
     }
 
     if(result?.code) {
-      const langPackKey: LangPackKey = this.options.errorKeys?.[result.code];
+      const langPackKey = this.options.errorKeys?.[result.code];
       !justReturn && this.setState(InputState.Error, langPackKey);
       return false;
     }
@@ -170,7 +171,7 @@ export function handleInputFieldsOnChange(inputFields: (CountryInputField | Inpu
 }
 
 export function createCountryZipFields(country?: boolean, zip?: boolean) {
-  let countryInputField: CountryInputField, postcodeInputField: InputFieldCorrected;
+  let countryInputField: CountryInputField | undefined, postcodeInputField: InputFieldCorrected | undefined;
   if(country || zip) {
     if(country) countryInputField = new CountryInputField({
       noPhoneCodes: true,
@@ -180,18 +181,19 @@ export function createCountryZipFields(country?: boolean, zip?: boolean) {
       required: true,
       autocomplete: 'country'
     });
-    if(zip) postcodeInputField = new InputFieldCorrected({
-      label: 'PaymentShippingZipPlaceholder',
-      plainText: true,
-      inputMode: 'numeric',
-      autocomplete: 'postal-code',
-      formatMethod: (/* ...args */) => {
-        const {country} = countryInputField.getSelected();
-        const iso2 = country?.iso2;
-        return cardFormattingPatterns.postalCodeFromCountry(iso2 && iso2.toUpperCase());
-      }
-    });
-    if(zip) keepInputLeftToRight(postcodeInputField);
+    if(zip) {
+      postcodeInputField = new InputFieldCorrected({
+        label: 'PaymentShippingZipPlaceholder',
+        plainText: true,
+        inputMode: 'numeric',
+        autocomplete: 'postal-code',
+        formatMethod: (/* ...args */) => {
+          const iso2 = countryInputField?.getSelected().country?.iso2;
+          return cardFormattingPatterns.postalCodeFromCountry(iso2 ? iso2.toUpperCase() : '');
+        }
+      });
+      keepInputLeftToRight(postcodeInputField);
+    }
   }
 
   return {countryInputField, postcodeInputField};
@@ -229,22 +231,22 @@ export default function showPaymentCardPopup(options: {
   const {paymentForm, user, savedCard, method} = options;
   const [show, setShow] = createSignal(false);
   const [payDisabled, setPayDisabled] = createSignal(true);
-  const isNative = NATIVE_SUPPORTED(paymentForm, method);
-  let onPay: () => Promise<void>;
+  const isNative = NATIVE_SUPPORTED(paymentForm, method) && !!paymentForm.native_params;
+  let onPay: (() => Promise<void>) | undefined;
   let Content: Component;
-  let focusField: HTMLElement;
+  let focusField: HTMLElement | undefined;
 
   // * an answer that comes to a closed popup — a card tokenized, a provider's page submitting — is not the user's
   // * choice any more: closing it is how they take it back
   let closed = false;
 
-  let telegramWebView: TelegramWebView;
+  let telegramWebView: TelegramWebView | undefined;
   if(!isNative) {
-    telegramWebView = createVerificationIframe({
+    const webView = telegramWebView = createVerificationIframe({
       url: method?.url || paymentForm.url
     });
 
-    telegramWebView.addEventListener('payment_form_submit', (data) => {
+    webView.addEventListener('payment_form_submit', (data) => {
       const title = typeof(data?.title) === 'string' ? limitSymbols(data.title, PAGE_TITLE_MAX_LENGTH) : '';
       if(closed || !title || !isObject(data.credentials)) {
         return;
@@ -272,14 +274,14 @@ export default function showPaymentCardPopup(options: {
       }
     });
 
-    Content = () => telegramWebView.iframe;
+    Content = () => webView.iframe;
     setShow(true);
   }
 
   if(isNative) {
-    const nativeParams: PaymentsNativeParams = JSON.parse(paymentForm.native_params.data);
+    const nativeParams: PaymentsNativeParams = JSON.parse(paymentForm.native_params!.data);
 
-    let lastBrand: string, brandIconTempId = 0, lastBrandImg: HTMLImageElement;
+    let lastBrand: string | undefined, brandIconTempId = 0, lastBrandImg: HTMLImageElement | undefined;
     const setBrandIcon = (brand: string) => {
       if(lastBrand === brand) {
         return;
@@ -331,7 +333,7 @@ export default function showPaymentCardPopup(options: {
       }
     });
 
-    let nameInputField: InputField;
+    let nameInputField: InputField | undefined;
     if(nativeParams.need_cardholder_name) nameInputField = new InputField({
       label: 'Checkout.NewCard.CardholderNamePlaceholder',
       maxLength: 255,
@@ -339,14 +341,14 @@ export default function showPaymentCardPopup(options: {
       autocomplete: 'cc-name'
     });
 
-    const formatted = formatPhoneNumber(user.phone);
+    const formatted = formatPhoneNumber(user.phone || '');
     const expireInputField = new InputFieldCorrected({
       label: 'SecureId.Identity.Placeholder.ExpiryDate',
       plainText: true,
       inputMode: 'numeric',
       autocomplete: 'cc-exp',
       formatMethod: cardFormattingPatterns.cardExpiry,
-      validateMethod: formatted.country.iso2 === 'RU' ? (str, options) => {
+      validateMethod: formatted.country?.iso2 === 'RU' ? (str, options) => {
         return validateCardExpiry(str, {
           ...(options || {}),
           date: new Date(2022, 0, 1)
@@ -387,7 +389,7 @@ export default function showPaymentCardPopup(options: {
       expireInputField,
       cvcInputField,
       nameInputField
-    ].filter(Boolean);
+    ].filter((field): field is InputFieldCorrected | InputField => !!field);
     switchFocusOrder.forEach((inputField) => {
       const onKeyDown = (e: KeyboardEvent) => {
         if(!inputField.value && e.key === 'Backspace') {
@@ -456,7 +458,8 @@ export default function showPaymentCardPopup(options: {
         <Show when={hasBilling}>
           <Section name="PaymentInfo.Billing.Title">
             <div class="popup-payment-input-fields">
-              {[countryInputField, postcodeInputField].filter(Boolean).map((i) => i.container)}
+              {countryInputField?.container}
+              {postcodeInputField?.container}
               <SaveRow />
             </div>
           </Section>
@@ -489,8 +492,8 @@ export default function showPaymentCardPopup(options: {
         }
       };
 
-      const nativeProvider: PaymentsNativeProvider = paymentForm.native_provider as any;
-      let out: PaymentsCredentialsToken;
+      const nativeProvider = paymentForm.native_provider as PaymentsNativeProvider;
+      let out: PaymentsCredentialsToken | undefined;
       if(nativeProvider === 'stripe') {
         // The card goes in the body: a query string is what servers and proxies on the way log.
         // A field the provider did not ask for is left out rather than sent as 'undefined'.
@@ -521,8 +524,8 @@ export default function showPaymentCardPopup(options: {
         });
 
         if(!json.id) {
-          const {type, code, message} = json.error || {} as typeof json.error;
-          const field = ({
+          const {type, code, message} = json.error || {} as Partial<NonNullable<typeof json.error>>;
+          const field = code ? ({
             invalid_number: cardInputField,
             incorrect_number: cardInputField,
             invalid_expiry_month: expireInputField,
@@ -530,7 +533,7 @@ export default function showPaymentCardPopup(options: {
             expired_card: expireInputField,
             invalid_cvc: cvcInputField,
             incorrect_cvc: cvcInputField
-          } as {[code: string]: InputFieldCorrected})[code];
+          } as {[code: string]: InputFieldCorrected})[code] : undefined;
           field?.setError(field === cardInputField ? 'PaymentCard.Error.Invalid' : undefined);
           if(type === 'card_error' && message) toast(message);
           else toastNew({langPackKey: 'Error.AnError'});
@@ -563,7 +566,7 @@ export default function showPaymentCardPopup(options: {
           headers: {
             'Accept': 'application/json',
             'Content-Type': 'application/json',
-            'X-PUBLIC-TOKEN': nativeParams.public_token
+            ...(nativeParams.public_token ? {'X-PUBLIC-TOKEN': nativeParams.public_token} : {})
           },
           body: JSON.stringify(params)
         });
@@ -577,7 +580,7 @@ export default function showPaymentCardPopup(options: {
         out = {type: 'card', token};
       }
 
-      if(closed) {
+      if(closed || !out) {
         return;
       }
 
@@ -591,7 +594,7 @@ export default function showPaymentCardPopup(options: {
       cvcInputField,
       countryInputField,
       postcodeInputField
-    ] as const).filter(Boolean);
+    ] as const).filter((field): field is CountryInputField | InputField | InputFieldCorrected => !!field);
     handleInputFieldsOnChange(inputFields, (valid) => {
       setPayDisabled(!valid);
     });
@@ -600,9 +603,9 @@ export default function showPaymentCardPopup(options: {
       cardInputField.value = savedCard.cardNumber;
       expireInputField.value = savedCard.expiryFull;
       cvcInputField.value = savedCard.cvc;
-      nameInputField && (nameInputField.value = savedCard.cardholderName);
-      countryInputField && (countryInputField.value = savedCard.country);
-      postcodeInputField && (postcodeInputField.value = savedCard.zip);
+      nameInputField && (nameInputField.value = savedCard.cardholderName ?? '');
+      countryInputField && (countryInputField.value = savedCard.country ?? '');
+      postcodeInputField && (postcodeInputField.value = savedCard.zip ?? '');
     }
 
     setShow(true);

@@ -8,8 +8,8 @@ function isInsideQuoteAllowed(currentType: MessageEntity['_'], newEntity: Messag
   return currentType === 'messageEntityBlockquote' && newEntity._ === 'messageEntityTimestamp';
 }
 
-function isQuoteException(newEntity: MessageEntity, singleType: MessageEntity['_']) {
-  return newEntity._ === 'messageEntityBlockquote' && PASS_SINGLE_CONFLICTING_ENTITIES_WITH_QUOTE.has(singleType);
+function isQuoteException(newEntity: MessageEntity, singleType: MessageEntity['_'] | undefined) {
+  return newEntity._ === 'messageEntityBlockquote' && singleType !== undefined && PASS_SINGLE_CONFLICTING_ENTITIES_WITH_QUOTE.has(singleType);
 }
 
 function isConflictingType(currentType: MessageEntity['_'], newEntity: MessageEntity, quoteException: boolean) {
@@ -33,10 +33,10 @@ export default function findConflictingEntity(
     });
   }
 
-  let singleStart = -1, singleEnd = -1, singleType: MessageEntity['_'];
+  let singleStart = -1, singleEnd = -1, singleType: MessageEntity['_'] | undefined;
   return currentEntities.find((currentEntity) => {
     const {offset, length} = currentEntity;
-    if(SINGLE_ENTITIES.has(currentEntity._)) {
+    if(SINGLE_ENTITIES.has(currentEntity._) && offset !== undefined && length !== undefined) {
       singleStart = offset;
       singleEnd = singleStart + length;
       singleType = currentEntity._;
@@ -44,7 +44,7 @@ export default function findConflictingEntity(
 
     const quoteException = isQuoteException(newEntity, singleType);
 
-    if(singleStart !== -1) {
+    if(singleStart !== -1 && newEntity.offset !== undefined) {
       if(
         newEntity.offset >= singleStart &&
         newEntity.offset < singleEnd &&
@@ -59,6 +59,15 @@ export default function findConflictingEntity(
       return false;
     }
 
+    if(
+      offset === undefined ||
+      length === undefined ||
+      newEntity.offset === undefined ||
+      newEntity.length === undefined
+    ) {
+      return false;
+    }
+
     const isConflictingOffset = newEntity.offset >= offset &&
       (newEntity.length + newEntity.offset) <= (length + offset);
 
@@ -67,10 +76,15 @@ export default function findConflictingEntity(
 }
 
 type EntityReach = {offsets: number[], furthestEnds: number[]};
+type PositionedEntity = MessageEntity & {offset: number, length: number};
+
+function hasSpan(entity: MessageEntity): entity is PositionedEntity {
+  return typeof(entity.offset) === 'number' && typeof(entity.length) === 'number' && Number.isFinite(entity.offset + entity.length);
+}
 
 function createEntityReach(entities: MessageEntity[]): EntityReach {
   // * one without a length conflicts with nothing in `findConflictingEntity` either
-  const sorted = entities.filter((entity) => Number.isFinite(entity.offset + entity.length))
+  const sorted = entities.filter(hasSpan)
   .sort((a, b) => a.offset - b.offset);
   const offsets: number[] = new Array(sorted.length);
   const furthestEnds: number[] = new Array(sorted.length);
@@ -93,7 +107,7 @@ function hasEntitySpanning(reach: EntityReach, start: number, orAtStart: boolean
 
 /** `findConflictingEntity` for many new entities against the same current ones, each in logarithmic time: a message's entities can be thousands */
 export function createEntityConflictCheck(currentEntities: MessageEntity[]) {
-  let all: EntityReach, singles: EntityReach;
+  let all: EntityReach | undefined, singles: EntityReach | undefined;
   const byNewType = new Map<MessageEntity['_'], EntityReach>();
 
   return (newEntity: MessageEntity) => {
@@ -102,16 +116,21 @@ export function createEntityConflictCheck(currentEntities: MessageEntity[]) {
       return !!findConflictingEntity(currentEntities, newEntity);
     }
 
-    const start = newEntity.offset, end = newEntity.offset + newEntity.length;
+    const start = newEntity.offset;
+    if(start === undefined) return false;
     if(SINGLE_ENTITIES.has(newEntity._)) {
+      if(newEntity.length === undefined) return false;
       all ??= createEntityReach(currentEntities);
-      return hasEntitySpanning(all, end, false, start, false);
+      return hasEntitySpanning(all, start + newEntity.length, false, start, false);
     }
 
     if(!PASS_SINGLE_CONFLICTING_ENTITIES.has(newEntity._)) {
       singles ??= createEntityReach(currentEntities.filter((entity) => SINGLE_ENTITIES.has(entity._)));
       if(hasEntitySpanning(singles, start, true, start, false)) return true;
     }
+
+    if(newEntity.length === undefined) return false;
+    const end = start + newEntity.length;
 
     let conflicting = byNewType.get(newEntity._);
     if(!conflicting) {

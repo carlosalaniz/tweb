@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, afterEach, describe, expect, test, vi} from 'vitest';
 import Scrollable from '@components/scrollable';
 import ScrollableRefiller from '@helpers/scrollableRefiller';

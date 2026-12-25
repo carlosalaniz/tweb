@@ -16,7 +16,7 @@ export type PatternCharacter = {
   consumed: number
 };
 
-export type PatternFunction = (str: string) => ((str: string) => PatternCharacter)[];
+export type PatternFunction = (str: string) => ((str: string) => PatternCharacter)[] | null | undefined;
 
 function makeOptionalCharacter(result: string, consumed: number): PatternCharacter {
   return {type: 'optional', result, consumed};
@@ -37,7 +37,7 @@ function wrapCharacterRegExpFactory(regExp: RegExp, optional?: boolean) {
     const makeCharacter = optional ? makeOptionalCharacter : makeRequiredCharacter;
     if(match) {
       const result = match[0];
-      return makeCharacter(result, match.index + result.length);
+      return makeCharacter(result, (match.index ?? 0) + result.length);
     }
 
     return makeCharacter('', str.length);

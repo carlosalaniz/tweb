@@ -1,23 +1,36 @@
 import {getFormatter, yTickFormatter} from '@lib/tchart/utils';
-import {TChartAnimationProperty, TChartState, TChartUnitOptions} from '@lib/tchart/types';
+import {TChartAnimationProperty, TChartUnitOptions} from '@lib/tchart/types';
+
+type TChartAxisYOProp = `${'oyt' | 'oy'}_${number}`;
+type TChartAxisYYProp = `${'yyt' | 'yy'}_${number}`;
+
+type TChartAxisYAnimatedState = {
+  id: string | number,
+  numLeft?: number,
+  strLeft?: string,
+  numRight?: number,
+  strRight?: string,
+  [key: TChartAxisYOProp | TChartAxisYYProp]: number
+};
 
 export type TChartAxisYItem = {
-  animated?: boolean,
+  animated?: false,
+  numLeft: number,
+  strLeft: string,
+  numRight: number,
+  strRight: string,
+  newTo?: number,
+  y: number
+} | {
+  animated: true,
   numLeft?: number,
   strLeft: string,
   numRight?: number,
   strRight: string,
   newTo?: number,
-  oProp?: `${'oyt' | 'oy'}_${number}`,
-  yProp?: `${'yyt' | 'yy'}_${number}`,
-  y?: number,
-  state?: {
-    id: string | number,
-    numLeft?: number,
-    strLeft?: string,
-    numRight?: number,
-    strRight?: string
-  } & {[key in TChartAxisYItem['oProp'] | TChartAxisYItem['yProp']]: number}
+  oProp: TChartAxisYOProp,
+  yProp: TChartAxisYYProp,
+  state: TChartAxisYAnimatedState
 };
 
 export default class TAxisY {
@@ -58,7 +71,7 @@ export default class TAxisY {
     this.forceUpdate = enabled;
   }
 
-  deleteItem = (state: TChartState) => {
+  deleteItem = (state: TChartAxisYAnimatedState) => {
     delete this.items[state.id];
   };
 
@@ -159,7 +172,7 @@ export default class TAxisY {
 
       if(baseData.needAnimation) {
         const oldFrom = dims.t + dims.h - pBottom - (numReal - baseData.y1) * baseData.yScaleEnd;
-        const oldTo = dims.t + dims.h - pBottom - (this.items[i][numName] - baseData.y1) * baseData.yScaleEnd;
+        const oldTo = dims.t + dims.h - pBottom - (this.items[i][numName]! - baseData.y1) * baseData.yScaleEnd;
         const newFrom = dims.t + dims.h - pBottom - (numReal - state[y1Name]) * baseData.yScaleCur;
         const newTo = dims.t + dims.h - pBottom - (numReal - baseData.y1) * baseData.yScaleEnd;
 
@@ -175,34 +188,37 @@ export default class TAxisY {
           startedAtLeastOne = true;
 
           this.uuid++;
+          const fadeOutOProp: TChartAxisYOProp = `oyt_${this.uuid}`;
+          const fadeOutYProp: TChartAxisYYProp = `yyt_${this.uuid}`;
+          const fadeOutState: TChartAxisYAnimatedState = {
+            id: `t_${this.uuid}`
+          };
+          fadeOutState[fadeOutOProp] = 1;
+          fadeOutState[fadeOutYProp] = oldFrom;
           item = {
             animated: true,
             strLeft: this.items[i].strLeft,
             strRight: this.items[i].strRight,
-            oProp: `oyt_${this.uuid}`,
-            yProp: `yyt_${this.uuid}`,
-            state: {
-              id: `t_${this.uuid}`
-            }
+            oProp: fadeOutOProp,
+            yProp: fadeOutYProp,
+            state: fadeOutState
           };
-          item.state[item.oProp] = 1;
-          item.state[item.yProp] = oldFrom;
-          this.items[item.state.id] = item;
+          this.items[fadeOutState.id] = item;
 
           animator.add([{
-            prop: item.oProp,
-            state: item.state,
+            prop: fadeOutOProp,
+            state: fadeOutState,
             end: 0,
             duration: this.noAnimation ? 0 : 200,
             tween: 'linear',
             group: {top: true}
           }, {
-            prop: item.yProp,
-            state: item.state,
+            prop: fadeOutYProp,
+            state: fadeOutState,
             end: oldTo,
             duration: this.noAnimation ? 0 : (!this.forceUpdate ? 500 : 333),
             fixed: !this.forceUpdate,
-            tween: !this.forceUpdate ? 'exp' : null,
+            tween: !this.forceUpdate ? 'exp' : undefined,
             speed: 0.18,
             group: {top: true},
             cbEnd: this.deleteItem
@@ -211,48 +227,51 @@ export default class TAxisY {
           delete this.items[i];
 
           this.uuid++;
+          const fadeInOProp: TChartAxisYOProp = `oy_${i}`;
+          const fadeInYProp: TChartAxisYYProp = `yy_${i}`;
+          const fadeInState: TChartAxisYAnimatedState = {
+            id: i,
+            numLeft: numRealLeft,
+            strLeft: numDisplayLeftStr,
+            numRight: numRealRight,
+            strRight: numDisplayRightStr
+          };
+          fadeInState[fadeInOProp] = 0;
+          fadeInState[fadeInYProp] = newFrom;
           item = {
             animated: true,
             strLeft: numDisplayLeftStr,
             strRight: numDisplayRightStr,
-            oProp: `oy_${i}`,
-            yProp: `yy_${i}`,
-            state: {
-              id: i,
-              numLeft: numRealLeft,
-              strLeft: numDisplayLeftStr,
-              numRight: numRealRight,
-              strRight: numDisplayRightStr
-            }
-          }
-          item.state[item.oProp] = 0;
-          item.state[item.yProp] = newFrom;
-          this.items[item.state.id] = item;
+            oProp: fadeInOProp,
+            yProp: fadeInYProp,
+            state: fadeInState
+          };
+          this.items[fadeInState.id] = item;
 
-          const props: TChartAnimationProperty<typeof item['state']>[] = [{
-            prop: item.oProp,
-            state: item.state,
+          const props: TChartAnimationProperty<TChartAxisYAnimatedState>[] = [{
+            prop: fadeInOProp,
+            state: fadeInState,
             end: 1,
             duration: this.noAnimation ? 0 : 200,
             tween: 'linear',
             group: {top: true}
           }, {
-            prop: item.yProp,
-            state: item.state,
+            prop: fadeInYProp,
+            state: fadeInState,
             end: newTo,
             duration: this.noAnimation ? 0 : (!this.forceUpdate ? 500 : 333),
             fixed: !this.forceUpdate,
-            tween: !this.forceUpdate ? 'exp' : null,
+            tween: !this.forceUpdate ? 'exp' : undefined,
             speed: 0.18,
             group: {top: true},
             cbEnd: (state) => {
               this.items[state.id] = {
-                numLeft: state.numLeft,
-                strLeft: state.strLeft,
-                numRight: state.numRight,
-                strRight: state.strRight,
+                numLeft: state.numLeft!,
+                strLeft: state.strLeft!,
+                numRight: state.numRight!,
+                strRight: state.strRight!,
                 y: state[`yy_${state.id as number}`]
-              }
+              };
 
               clearTimeout(this.animationEndTimeout);
               this.animationEndTimeout = window.setTimeout(() => {
@@ -264,15 +283,16 @@ export default class TAxisY {
           animator.add(props);
         }
       } else {
-        if(this.items[i] && this.items[i].animated) {
-          this.items[i].numLeft = numRealLeft;
-          this.items[i].strLeft = numDisplayLeftStr;
-          this.items[i].numRight = numRealRight;
-          this.items[i].strRight = numDisplayRightStr;
-          this.items[i].state.numLeft = numRealLeft;
-          this.items[i].state.strLeft = numDisplayLeftStr;
-          this.items[i].state.numRight = numRealRight;
-          this.items[i].state.strRight = numDisplayRightStr;
+        const existingItem = this.items[i];
+        if(existingItem && existingItem.animated) {
+          existingItem.numLeft = numRealLeft;
+          existingItem.strLeft = numDisplayLeftStr;
+          existingItem.numRight = numRealRight;
+          existingItem.strRight = numDisplayRightStr;
+          existingItem.state.numLeft = numRealLeft;
+          existingItem.state.strLeft = numDisplayLeftStr;
+          existingItem.state.numRight = numRealRight;
+          existingItem.state.strRight = numDisplayRightStr;
         } else {
           this.items[i] = {
             numLeft: numRealLeft,

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/popups/premium', () => ({default: {show: vi.fn()}}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
@@ -46,9 +47,9 @@ describe('rich message posting choice', () => {
         {langKey: 'RichMessage.RemoveFormatting', isSecondary: true}
       ]
     });
-    expect(options.buttons[1]).toBe(options.button);
+    expect(options.buttons?.[1]).toBe(options.button);
 
-    options.buttons[0].callback(new MouseEvent('click'));
+    options.buttons![0].callback!(new MouseEvent('click'));
     expect(dependencies.showPremium).toHaveBeenCalledOnce();
     expect(lang['RichMessage.PremiumRequired.Title']).toBe('Remove Formatting?');
     expect(lang['RichMessage.PremiumRequired.Text']).toBe(

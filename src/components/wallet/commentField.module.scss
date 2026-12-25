@@ -4,6 +4,8 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+@use "../../scss/mixins" as *;
+
 // A transfer's comment field: the byte counter and the lock stand at its end in the interface's direction, over room
 // the text leaves them. The text box takes its own direction from what is typed (dir="auto"), so that room is kept
 // on a physical side — the interface's end — not on the text's.
@@ -32,12 +34,7 @@
   :global(.input-field-input) {
     max-height: 7.5rem;
     overflow-y: auto;
-    padding-right: calc(var(--padding-horizontal) - var(--border-width) + var(--comment-end));
-
-    :global(.is-rtl) & {
-      padding-right: calc(var(--padding-horizontal) - var(--border-width));
-      padding-left: calc(var(--padding-horizontal) - var(--border-width) + var(--comment-end));
-    }
+    @include input-field-ui-end-padding(calc(var(--padding-horizontal) - var(--border-width) + var(--comment-end)), $global: true);
   }
 }
 

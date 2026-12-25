@@ -8,8 +8,10 @@ import A11yButton from '@components/a11yButton';
 
 
 export default function FinishButton(props: {onClick: () => void}) {
-  let container: HTMLElement;
-  const {canFinish} = useMediaEditorContext();
+  let container!: HTMLElement;
+  const context = useMediaEditorContext();
+  if(!context) throw new Error('MediaEditorContext is not available');
+  const {canFinish} = context;
 
   onMount(() => {
     ripple(container);

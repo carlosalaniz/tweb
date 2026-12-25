@@ -47,13 +47,14 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
 
   public scrollable: Scrollable;
   protected mounted = false;
+  protected inited?: boolean;
   protected menuOnClickResult: ReturnType<typeof EmoticonsDropdown['menuOnClick']>;
 
   public tabId: number;
 
   protected postponedEvents: {cb: AnyFunction, args: any[]}[];
 
-  public getContainerSize: Category['getContainerSize'];
+  public getContainerSize?: Category['getContainerSize'];
 
   public middlewareHelper: MiddlewareHelper;
   private disposeSearch: () => void;
@@ -64,7 +65,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
   // * returning the results directly (not a promise) renders them without a repaint gap
   protected searchFetcher?: (value: string) => MaybePromise<T>;
   protected groupFetcher?: (group: EmojiGroup) => MaybePromise<T>;
-  protected processSearchResult?: (result: {data: T, searching: boolean, grouping: boolean}) => Promise<HTMLElement>;
+  protected processSearchResult?: (result: {data: T | undefined, searching: boolean, grouping: boolean}) => Promise<HTMLElement | undefined>;
   protected searchNoLoader: boolean;
   protected searchPlaceholder?: LangPackKey;
   protected searchType: Parameters<typeof EmoticonsSearch>[0]['type'];
@@ -140,6 +141,11 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
   }
 
   private createSearch() {
+    const {searchFetcher, groupFetcher, processSearchResult} = this;
+    if(!searchFetcher || !processSearchResult) {
+      return;
+    }
+
     const searchContainer = document.createElement('div');
     searchContainer.classList.add('emoticons-search-container');
     if(!this.noMenu) searchContainer.classList.add('emoticons-will-move-down');
@@ -152,15 +158,15 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
       const searching = createMemo(() => !!query());
 
       const [loadedData, setLoadedData] = createSignal<T>();
-      const [data] = createResource(query, this.searchFetcher);
-      const [groupData] = this.groupFetcher ? createResource(group, this.groupFetcher) : [];
+      const [data] = createResource(query, searchFetcher);
+      const [groupData] = groupFetcher ? createResource(group, groupFetcher) : [];
       const [element] = createResource(() => {
         return {
           data: loadedData(),
           grouping: !!untrack(group),
           searching: untrack(searching)
         };
-      }, this.processSearchResult);
+      }, processSearchResult);
 
       const loading = this.searchNoLoader ? undefined : createMemo(() => searching() && element.loading);
       const shouldMoveSearch = createMemo(() => focused() || searching() || !!group());
@@ -178,7 +184,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
 
       createEffect(() => {
         const useData = group() ? groupData : data;
-        if(useData.loading) {
+        if(!useData || useData.loading) {
           return;
         }
 
@@ -198,7 +204,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
         loading,
         onValue: setQuery,
         onFocusChange: setFocused,
-        onGroup: this.groupFetcher ? setGroup : undefined,
+        onGroup: groupFetcher ? setGroup : undefined,
         categoryColor: 'primary-text-color'
       });
     }, searchContainer);
@@ -235,10 +241,10 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
     const categoryId = id ?? '' + stickerSet?.id;
     const category: Category = new StickersTabCategory({
       id: categoryId,
-      title,
+      title: title!,
       overflowElement: this.content,
       getContainerSize: () => {
-        let width: number, height: number;
+        let width: number, height = 0;
         if(this.getContainerSize) {
           const size = this.getContainerSize();
           width = size.width;
@@ -346,7 +352,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
 
     const category = this.createCategory({
       stickerSet: hasId ? {id} as any : undefined,
-      title: title && i18n(title),
+      title: title ? i18n(title) : undefined,
       isLocal: true,
       noMenuTab,
       styles

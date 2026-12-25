@@ -1,4 +1,4 @@
-import {test, expect, type Page} from '@playwright/test';
+import {test, expect, type BrowserContext, type Page} from '@playwright/test';
 import type {CancellablePromise} from '../src/helpers/cancellablePromise';
 import makeAnimatedCustomEmoji from '../src/tests/mocks/customEmojiDocument';
 import {
@@ -10,6 +10,7 @@ import {
   unhandledRejections
 } from './lottie.helpers';
 import {WITHOUT_TELEGRAM} from './siteWorkers.helpers';
+import {openClientPip} from './clientPip.helpers';
 
 /*
  * A player's canvases stand where it was made: another place handed the same player is left empty, and a renderer taking
@@ -48,7 +49,8 @@ type SharedPlayersHarness = {
   countPlayers: () => number,
   countCanvases: (id: string) => number,
   settle: () => void,
-  sweep: () => void
+  sweep: () => void,
+  reset: () => Promise<void>
 };
 
 declare global {
@@ -135,7 +137,7 @@ async function setUp(page: Page, url: string) {
 
     appDownloadManager.downloadMedia = () => fetch(stickerUrl).then((response) => response.blob());
     const {default: deferredPromise} = await w.e2eImport('/src/helpers/cancellablePromise.ts');
-    let documentsHeld: CancellablePromise<void>;
+    let documentsHeld: CancellablePromise<void> | undefined;
     const getDocuments = async(docIds: DocId[]) => {
       await documentsHeld;
       return docIds.map((docId) => docId === doc.id ? doc : undefined);
@@ -147,13 +149,16 @@ async function setUp(page: Page, url: string) {
     });
 
     const places = new Map<string, {host: HTMLElement, kind: PlaceKind, renderer?: any, middlewareHelper: any}>();
+    const outOfSightNodes: HTMLElement[] = [];
     const deferredLoads: VoidFunction[] = [];
     const lazyLoadQueues: {[turn in LoadTurn]: any} = {
       now: false,
       deferred: {push: ({load}: {load: VoidFunction}) => deferredLoads.push(load)},
       renderer: undefined
     };
-    let heldPlayer: CancellablePromise<void>;
+    const origLoadAnimationWorker = w.lottieLoader.loadAnimationWorker;
+    const basePlayers = Object.keys(w.lottieLoader.players).length;
+    let heldPlayer: CancellablePromise<void> | undefined;
     const sharedPlayersHarness: SharedPlayersHarness = {
       place: (id, kind) => {
         const host = document.createElement('div');
@@ -172,7 +177,7 @@ async function setUp(page: Page, url: string) {
         places.set(id, {host, kind, middlewareHelper, renderer});
       },
       draw: async(id, what, turn = 'now') => {
-        const {host, kind, renderer, middlewareHelper} = places.get(id);
+        const {host, kind, renderer, middlewareHelper} = places.get(id)!;
         if(kind === 'cell') {
           const cell = document.createElement('div');
           cell.style.cssText = `width:${size}px;height:${size}px;position:relative;`;
@@ -212,7 +217,7 @@ async function setUp(page: Page, url: string) {
       },
       loadDeferred: () => deferredLoads.splice(0).forEach((load) => load()),
       remove: (id) => {
-        const {host, middlewareHelper} = places.get(id);
+        const {host, middlewareHelper} = places.get(id)!;
         host.remove();
         middlewareHelper.destroy();
         places.delete(id);
@@ -230,19 +235,19 @@ async function setUp(page: Page, url: string) {
           return player;
         };
       },
-      letHeldPlayerGo: () => heldPlayer.resolve(),
+      letHeldPlayerGo: () => heldPlayer!.resolve(),
       holdDocuments: () => {
         documentsHeld = deferredPromise();
       },
       letDocumentsGo: () => {
-        documentsHeld.resolve();
+        documentsHeld?.resolve();
         documentsHeld = undefined;
       },
       clearDrawn: (id) => {
-        places.get(id).host.querySelectorAll<any>('custom-emoji-element').forEach((element) => element.clear());
+        places.get(id)!.host.querySelectorAll<any>('custom-emoji-element').forEach((element) => element.clear());
       },
       putBack: async(id, turn = 'now') => {
-        const {renderer} = places.get(id);
+        const {renderer} = places.get(id)!;
         const customEmojis = new Map();
         renderer.customEmojis.forEach((elements: Set<any>, docId: DocId) => {
           customEmojis.set(docId, new Set(elements));
@@ -254,18 +259,54 @@ async function setUp(page: Page, url: string) {
         const div = document.createElement('div');
         div.style.cssText = `position:fixed;left:0;top:-${size * 100}px;width:${size}px;height:${size}px;`;
         document.body.append(div);
+        outOfSightNodes.push(div);
         CustomEmojiRendererElement.globalLazyLoadQueue.push({div, load: () => Promise.resolve()});
       },
       countPlayers: () => Object.keys(w.lottieLoader.players).length,
-      countCanvases: (id) => places.get(id).host.querySelectorAll('custom-emoji-element canvas').length,
+      countCanvases: (id) => places.get(id)!.host.querySelectorAll('custom-emoji-element canvas').length,
       settle: () => {
         places.forEach(({renderer, kind}) => kind === 'editor' && renderer.setDimensionsFromRect());
       },
-      sweep: () => animationIntersector.checkAnimations2(false)
+      sweep: () => animationIntersector.checkAnimations2(false),
+      reset: async() => {
+        w.lottieLoader.loadAnimationWorker = origLoadAnimationWorker;
+        if(documentsHeld) {
+          documentsHeld.resolve();
+          documentsHeld = undefined;
+        }
+        if(heldPlayer) {
+          heldPlayer.resolve();
+          heldPlayer = undefined;
+        }
+        deferredLoads.length = 0;
+        for(const id of [...places.keys()]) {
+          sharedPlayersHarness.remove(id);
+        }
+        outOfSightNodes.splice(0).forEach((div) => div.remove());
+        animationIntersector.checkAnimations2(false);
+        const deadline = Date.now() + 3000;
+        while(Object.keys(w.lottieLoader.players).length > basePlayers && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        w.unhandledRejections.length = 0;
+      }
     };
     window.sharedPlayersHarness = sharedPlayersHarness;
   }, {size: SIZE, stickerUrl: STICKER.url, doc: EMOJI, zIndex: SCREENSHOT_HOST_Z_INDEX, background: BACKGROUND});
 }
+
+test('emoji keep playing on return from a closed PiP to a tab that stayed visible', async({page, browserName}) => {
+  test.skip(browserName !== 'chromium', 'Document Picture-in-Picture requires Chromium');
+  await setUp(page, '/');
+  await placeAndPlay(page, [['first', 'page']], 'emoji');
+  const pip = await openClientPip(page);
+  await expect(pip.locator('#first')).toBeVisible();
+  expect(await page.evaluate(() => document.hidden)).toBe(false);
+  await page.evaluate(() => window.documentPictureInPicture!.window!.close());
+  await page.bringToFront();
+  await page.mouse.move(150, 150);
+  await expectPlays(page, 'first', 'the emoji after the PiP window closed');
+});
 
 const PAIRS: {kind: PlaceKind, what: Drawn, title: string}[] = [
   {kind: 'page', what: 'stars', title: 'the Stars of the reactions standing in the page'},
@@ -277,10 +318,28 @@ const PAIRS: {kind: PlaceKind, what: Drawn, title: string}[] = [
 // Chromium draws on canvases handed over to a worker; Safari and Firefox draw every frame in the page.
 for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn in the page', url: '/?noOffscreenCanvas=1'}]) {
   test.describe(mode, () => {
-    test.beforeEach(({page}) => setUp(page, url));
+    let context: BrowserContext;
+    let page: Page;
+
+    test.beforeAll(async({browser}, testInfo) => {
+      testInfo.setTimeout(120_000);
+      context = await browser.newContext({viewport: {width: 480, height: 480}});
+      page = await context.newPage();
+      await setUp(page, url);
+    });
+
+    test.afterEach(async() => {
+      if(page && !page.isClosed()) {
+        await harness(page, 'reset');
+      }
+    });
+
+    test.afterAll(async() => {
+      await context?.close();
+    });
 
     for(const {kind, what, title} of PAIRS) {
-      test(`${title}: two places of one size both play it, and one plays on when the other goes`, async({page}) => {
+      test(`${title}: two places of one size both play it, and one plays on when the other goes`, async() => {
         await placeAndPlay(page, [['first', kind], ['second', kind]], what);
 
         await harness(page, 'remove', 'first');
@@ -290,7 +349,7 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
     }
 
     for(const {kind, what, title} of PAIRS.filter(({kind}) => kind !== 'cell')) {
-      test(`${title}: a place that goes while they load leaves no error behind`, async({page}) => {
+      test(`${title}: a place that goes while they load leaves no error behind`, async() => {
         await page.evaluate(() => (window as any).unhandledRejections.length = 0);
         await removeWhileItLoads(page, kind, what, 'asked');
 
@@ -298,7 +357,7 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
         expect(await unhandledRejections(page)).toEqual([]);
       });
 
-      test(`${title}: a place that goes once their player is made leaves no player behind`, async({page}) => {
+      test(`${title}: a place that goes once their player is made leaves no player behind`, async() => {
         const before = await harness(page, 'countPlayers');
         await removeWhileItLoads(page, kind, what, 'made');
 
@@ -308,7 +367,7 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
     }
 
     for(const {kind, what, title} of PAIRS.filter(({kind}) => kind === 'editor')) {
-      test(`${title}: an editor that went while their player was on its way leaves it to another that drew them since`, async({page}) => {
+      test(`${title}: an editor that went while their player was on its way leaves it to another that drew them since`, async() => {
         await removeWhileItLoads(page, kind, what, 'made', true);
         await harness(page, 'place', 'second', kind);
         await page.waitForTimeout(RELEASED_AFTER);
@@ -321,7 +380,7 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
       });
     }
 
-    test('the Stars of the reactions standing in the page, let go before their turn to load, are given nothing', async({page}) => {
+    test('the Stars of the reactions standing in the page, let go before their turn to load, are given nothing', async() => {
       const before = await harness(page, 'countPlayers');
       await harness(page, 'place', 'first', 'page');
       await harness(page, 'draw', 'first', 'stars', 'deferred');
@@ -339,7 +398,7 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
       {meanwhile: true, turn: 'renderer', title: 'while their document is looked up, in the renderer\'s own queue behind emoji out of sight'}
     ];
     for(const {meanwhile, turn, title} of PUT_BACK) {
-      test(`the Stars of the reactions standing in the page, put back as they were ${title}: one canvas and one player each`, async({page}) => {
+      test(`the Stars of the reactions standing in the page, put back as they were ${title}: one canvas and one player each`, async() => {
         const before = await harness(page, 'countPlayers');
         if(meanwhile) {
           if(turn === 'renderer') await harness(page, 'waitOutOfSight');
@@ -364,7 +423,7 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
     }
 
     for(const cellFirst of [true, false]) {
-      test(`a sticker set preview plays beside an editor that draws the same emoji at its size, and on once it goes (${cellFirst ? 'the preview first' : 'the editor first'})`, async({page}) => {
+      test(`a sticker set preview plays beside an editor that draws the same emoji at its size, and on once it goes (${cellFirst ? 'the preview first' : 'the editor first'})`, async() => {
         const places: [string, PlaceKind][] = [['cell', 'cell'], ['editor', 'editor']];
         await placeAndPlay(page, cellFirst ? places : places.reverse(), 'emoji');
 

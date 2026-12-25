@@ -99,11 +99,12 @@ export default function AlbumThumbs(props: {
   const onClick = (e: MouseEvent) => {
     e.stopPropagation();
     const button = (e.target as HTMLElement).closest<HTMLElement>('[data-index]');
-    if(!button) {
+    const indexStr = button?.dataset.index;
+    if(indexStr === undefined) {
       return;
     }
 
-    const index = +button.dataset.index;
+    const index = +indexStr;
     if(index !== props.current()) {
       props.onSelect(index);
     }
@@ -124,7 +125,7 @@ export default function AlbumThumbs(props: {
         <div class={styles.track}>
           <For each={visible()}>
             {(item) => {
-              const index = () => indexes().get(item);
+              const index = () => indexes().get(item) ?? -1;
               const isCurrent = () => index() === props.current();
               // * an image sent as a file is drawn as a photo
               const isVideo = item.media._ === 'document' && (

@@ -1065,6 +1065,11 @@
   word-break: break-word;
 }
 
+// * the names in a plate's sentence wrap with it (the topbar keeps its own titles on one line)
+.topbar .pinned-actions-text .peer-title {
+  white-space: normal;
+}
+
 .pinned-remove-fee {
   --container-height: var(--pinned-fee-height);
 

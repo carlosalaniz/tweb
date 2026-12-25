@@ -11,7 +11,7 @@ function isWidgetRenderingEnabledHere() {
   }
 }
 
-const isWidgetRenderingEnabledBy = (appConfig: MTAppConfig) => !appConfig?.web_widgets_disabled && isWidgetRenderingEnabledHere();
+export const isWidgetRenderingEnabledBy = (appConfig?: MTAppConfig) => !appConfig?.web_widgets_disabled && isWidgetRenderingEnabledHere();
 
 export function isWidgetRenderingEnabled() {
   const appConfig = apiManagerProxy.getAppConfig();

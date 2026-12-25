@@ -100,7 +100,7 @@ function served(id: number, action: Partial<MessageAction.messageActionGramTrans
 }
 
 function receive(context: ReturnType<typeof makeManager>, message: Message.messageService) {
-  context.storage.set(message.mid, message);
+  context.storage.set(message.mid!, message);
   return context.manager.checkPendingMessage(message);
 }
 

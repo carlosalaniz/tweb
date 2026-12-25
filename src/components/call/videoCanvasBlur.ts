@@ -21,6 +21,7 @@ export default function callVideoCanvasBlur(video: HTMLVideoElement, options: {
   canvas.height = size;
 
   const ctx = canvas.getContext('2d', {alpha: false});
+  if(!ctx) return canvas;
   const setFilter = () => ctx.filter = 'blur(2px)';
   setFilter();
   const renderFrame = () => {

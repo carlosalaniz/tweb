@@ -127,12 +127,11 @@ class StoriesContextMenu {
           return;
         }
 
-        if(this.init) {
+        if(!this.element) {
           this.init();
-          this.init = null;
         }
 
-        let item: HTMLElement;
+        let item: HTMLElement | undefined;
         try {
           item = findUpClassName(e.target, 'search-super-item');
         } catch(e) {}
@@ -146,15 +145,25 @@ class StoriesContextMenu {
         if(!('touches' in e)) e.cancelBubble = true;
 
         const r = async() => {
+          const {peerId: rawPeerId, mid: rawMid} = item.dataset;
+          if(rawPeerId === undefined || rawMid === undefined) {
+            return;
+          }
+
           this.target = item;
-          this.peerId = item.dataset.peerId.toPeerId();
-          this.mid = +item.dataset.mid;
-          this.isSelected = selection?.isMidSelected(this.peerId, this.mid);
-          this.storyItem = await rootScope.managers.appStoriesManager.getStoryById(this.peerId, this.mid);
+          this.peerId = rawPeerId.toPeerId();
+          this.mid = +rawMid;
+          this.isSelected = !!selection?.isMidSelected(this.peerId, this.mid);
+          const storyItem = await rootScope.managers.appStoriesManager.getStoryById(this.peerId, this.mid);
+          if(!storyItem) {
+            return;
+          }
+
+          this.storyItem = storyItem;
 
           const f = await Promise.all(this.buttons.map(async(button) => {
             const good = await verifyMenuItem(button);
-            button.element.classList.toggle('hide', !good);
+            button.element?.classList.toggle('hide', !good);
             return good;
           }));
 
@@ -193,7 +202,7 @@ class StoriesContextMenu {
       icon: 'archive',
       text: 'Archive',
       onClick: () => managers.appStoriesManager.togglePinned(this.peerId, [this.storyItem.id], false).then(() => toastStoryPinnedToProfile(managers, this.peerId, false)),
-      verify: () => !this.state.albumId && this.storyItem?.pFlags.pinned && managers.appStoriesManager.hasRights(this.peerId, this.storyItem.id, 'pin')
+      verify: () => !this.state.albumId && !!this.storyItem?.pFlags.pinned && managers.appStoriesManager.hasRights(this.peerId, this.storyItem.id, 'pin')
     }, {
       icon: 'unarchive',
       text: 'Unarchive',
@@ -204,7 +213,7 @@ class StoriesContextMenu {
       text: 'ChatList.Context.Pin',
       onClick: () => managers.appStoriesManager.togglePinnedToTop(this.peerId, [this.storyItem.id], true).catch((err: ApiError) => {
         if(err.type === 'STORY_ID_TOO_MANY') {
-          toastNew({langPackKey: 'StoriesPinLimit', langPackArguments: [+err.message]});
+          toastNew({langPackKey: 'StoriesPinLimit', langPackArguments: [Number(err.message)]});
         }
       }),
       verify: () => !this.state.albumId && this.state.pinned && this.storyItem?.pinnedIndex === undefined && managers.appStoriesManager.hasRights(this.peerId, this.storyItem.id, 'pin')
@@ -216,12 +225,12 @@ class StoriesContextMenu {
     }, {
       icon: 'menu',
       text: 'Stories.Reorder',
-      onClick: () => this.reorder.start(),
+      onClick: () => this.reorder?.start(),
       verify: () => !!this.reorder && this.state.canEdit && this.reorder.canMoveStories()
     }, createAddToAlbumSubmenuTrigger({
       getPeerId: () => this.peerId,
       getStoryIds: getSelectedIds,
-      getAlbums: () => this.state.peer?.albums,
+      getAlbums: () => this.state.peer?.albums ?? [],
       verify: () => !this.state.albumId && !!(this.state.peer?.albums?.length) && hasRightsOnSelected('edit'),
       listenerSetter: this.listenerSetter
     }), {
@@ -229,8 +238,9 @@ class StoriesContextMenu {
       text: 'Stories.Albums.RemoveFromAlbum',
       onClick: () => {
         const albumId = this.state.albumId;
-        const storyIds = getSelectedIds()
-        if(this.selection.isSelecting) this.selection.cancelSelection();
+        if(albumId === undefined) return;
+        const storyIds = getSelectedIds();
+        if(this.selection?.isSelecting) this.selection.cancelSelection();
         rootScope.managers.appStoriesManager.updateAlbum(this.peerId, albumId, {deleteStories: storyIds}).then(() => {
           toastNew({langPackKey: 'Stories.Albums.Removed', langPackArguments: [storyIds.length]});
         }).catch(() => {
@@ -275,18 +285,18 @@ class StoriesContextMenu {
     }, {
       icon: 'select',
       text: 'Message.Context.Select',
-      onClick: () => this.selection.toggleByElement(this.target),
+      onClick: () => this.selection?.toggleByElement(this.target),
       verify: () => !!this.selection && !this.isSelected && this.state.canEdit
     }, {
       icon: 'select',
       text: 'Message.Context.Selection.Clear',
-      onClick: () => this.selection.cancelSelection(),
+      onClick: () => this.selection?.cancelSelection(),
       verify: () => !!this.selection && this.isSelected
     }, {
       icon: 'delete',
       className: 'danger',
       text: 'Delete',
-      onClick: () => this.selection.onDeleteStoriesClick([this.storyItem.id], this.peerId),
+      onClick: () => this.selection?.onDeleteStoriesClick([this.storyItem.id], this.peerId),
       verify: () => managers.appStoriesManager.hasRights(this.peerId, this.storyItem.id, 'delete')
     }];
 
@@ -398,7 +408,7 @@ function StoriesAlbums(props: {
               icon: 'menu',
               text: 'Stories.Reorder',
               verify: () => !!reorder && stories.canEdit,
-              onClick: () => reorder.start()
+              onClick: () => reorder?.start()
             },
             {
               icon: 'delete',
@@ -498,8 +508,9 @@ function StoriesGrid(props: {
     };
 
     const target = createMemo(() => {
-      const storyId = stories.peer.stories[stories.peer.index].id;
-      return items.get(storyId);
+      const index = stories.peer?.index;
+      const storyId = index !== undefined ? stories.peer.stories[index]?.id : undefined;
+      return storyId !== undefined ? items.get(storyId) : undefined;
     });
 
     untrack(() => {
@@ -577,7 +588,7 @@ function StoriesGrid(props: {
       }
     });
 
-    let archiveIcon: HTMLElement;
+    let archiveIcon: HTMLElement | undefined;
     createEffect(() => {
       if(props.archive && !(storyItem as StoryItem.storyItem).pFlags.pinned) {
         archiveIcon ??= Icon('hide', 'grid-item-archived');
@@ -669,7 +680,7 @@ function StoriesGrid(props: {
 
   // Give every album a new element identity so AnimationList can animate the old and new grids separately.
   const albumContent = createMemo(() => {
-    stories.albumId;
+    const albumId = stories.albumId;
     return untrack(() => (
       <div class="stories-album-content">
         <Switch>
@@ -678,7 +689,7 @@ function StoriesGrid(props: {
               <PreloaderTsx />
             </div>
           </Match>
-          <Match when={isEmpty() && stories.albumId !== undefined}>
+          <Match when={isEmpty() && albumId !== undefined}>
             <div class="grid-album-placeholder">
               <LottieAnimation
                 lottieLoader={lottieLoader}
@@ -690,20 +701,20 @@ function StoriesGrid(props: {
               <ButtonTsx
                 class="btn-primary btn-color-primary btn-control"
                 text="Stories.Albums.AddToAlbum"
-                onClick={() => openAddToAlbumPopup(props.peerId, stories.albumId)}
+                onClick={() => albumId !== undefined && openAddToAlbumPopup(props.peerId, albumId)}
               />
             </div>
           </Match>
           <Match when={true}>
             <div
-              ref={(list) => reorder && stories.albumId !== undefined && attachReorder({
+              ref={(list) => reorder && albumId !== undefined && attachReorder({
                 list,
                 axis: 'grid',
                 scrollable: props.scrollable,
                 active: reorder.active,
                 key: 'mid',
                 // Bind the album id at render time so a delayed drop still reorders the album where the drag began.
-                onMove: reorder.moveStories.bind(null, stories.albumId)
+                onMove: reorder.moveStories.bind(null, albumId)
               })}
               class="grid"
               classList={{two: stories.peer.stories.length === 2, one: stories.peer.stories.length === 1}}
@@ -732,7 +743,7 @@ function StoriesGrid(props: {
 function StoriesSelectionToolbar(props: {
   selection: StoriesSelection,
   albumId?: number,
-  peerId?: PeerId,
+  peerId: PeerId,
   pinned?: boolean,
   mount?: HTMLElement,
   reorder?: StoriesReorder
@@ -744,7 +755,7 @@ function StoriesSelectionToolbar(props: {
   }, false);
 
   const reorderContent = (
-    <ReorderBarContent titleKey="Stories.Reorder" onDone={() => props.reorder.stop()} />
+    <ReorderBarContent titleKey="Stories.Reorder" onDone={() => props.reorder?.stop()} />
   );
 
   const selectionContent = (
@@ -764,10 +775,11 @@ function StoriesSelectionToolbar(props: {
           class="search-super-selection-remove btn-icon"
           aria-label={I18n.format('Stories.Albums.RemoveFromAlbum', true)}
           onClick={() => {
+            const albumId = props.albumId;
             const mids = props.selection.selectedMids.get(props.peerId);
-            if(mids?.size) {
+            if(mids?.size && albumId !== undefined) {
               const count = mids.size;
-              rootScope.managers.appStoriesManager.updateAlbum(props.peerId, props.albumId, {deleteStories: [...mids]}).then(() => {
+              rootScope.managers.appStoriesManager.updateAlbum(props.peerId, albumId, {deleteStories: [...mids]}).then(() => {
                 toastNew({langPackKey: 'Stories.Albums.Removed', langPackArguments: [count]});
               }).catch(() => {
                 toastNew({langPackKey: 'Error.AnError'});
@@ -945,7 +957,7 @@ export function StoriesProfileList(props: {
           }}
           peerId={props.peerId}
           selection={selection}
-          pinned={props.pinned}
+          pinned={!!props.pinned}
           archive={props.archive}
           reorder={reorder}
           onSetAlbumAnimated={(fn) => setAlbumAnimated = fn}
@@ -955,7 +967,7 @@ export function StoriesProfileList(props: {
             selection={selection}
             albumId={state.albumId}
             peerId={props.peerId}
-            pinned={props.pinned}
+            pinned={!!props.pinned}
             mount={props.selectionMount}
             reorder={reorder}
           />

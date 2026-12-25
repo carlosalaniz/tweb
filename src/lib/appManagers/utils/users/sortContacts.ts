@@ -43,7 +43,7 @@ function compareKeys(a: string, b: string) {
 export default function sortContacts(
   peerIds: PeerId[],
   mode: ContactsSortMode,
-  getUser: (userId: UserId) => User.user
+  getUser: (userId: UserId) => User.user | undefined
 ): {peerIds: PeerId[], sections?: string[]} {
   const keys: Map<PeerId, string> = new Map();
   for(const peerId of peerIds) {
@@ -51,11 +51,11 @@ export default function sortContacts(
     keys.set(peerId, getNameSortKey(user ? getUserSortName(user) : ''));
   }
 
-  const byName = peerIds.slice().sort((a, b) => compareKeys(keys.get(a), keys.get(b)));
+  const byName = peerIds.slice().sort((a, b) => compareKeys(keys.get(a)!, keys.get(b)!));
   if(mode === 'name') {
     const lettered: PeerId[] = [], sections: string[] = [], nonLettered: PeerId[] = [];
     for(const peerId of byName) {
-      const section = getNameSortSection(keys.get(peerId));
+      const section = getNameSortSection(keys.get(peerId)!);
       if(section === NON_LETTER_SECTION) {
         nonLettered.push(peerId);
       } else {
@@ -76,6 +76,6 @@ export default function sortContacts(
   }
 
   return {
-    peerIds: byName.sort((a, b) => statuses.get(b) - statuses.get(a))
+    peerIds: byName.sort((a, b) => statuses.get(b)! - statuses.get(a)!)
   };
 }

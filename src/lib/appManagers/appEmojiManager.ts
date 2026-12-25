@@ -61,10 +61,10 @@ export class AppEmojiManager extends AppManager {
   private emojiVariants: {[emoji: string]: EmojiSkinTone};
   private getEmojiVariantsPromise: Promise<AppEmojiManager['emojiVariants']>;
 
-  private getCustomEmojiDocumentsPromise: Promise<any>;
-  private getCustomEmojiDocumentPromises: Map<DocId, CancellablePromise<MyDocument>> = new Map();
+  private getCustomEmojiDocumentsPromise: Promise<any> | undefined;
+  private getCustomEmojiDocumentPromises: Map<DocId, CancellablePromise<MyDocument | undefined>> = new Map();
 
-  private emojiGroups: {[type in EmojiGroupType]?: MaybePromise<{group: EmojiGroup, document: MyDocument}[]>} = {};
+  private emojiGroups: {[type in EmojiGroupType]?: MaybePromise<{group: EmojiGroup, document: MyDocument | undefined}[]>} = {};
 
   public getEmojiKeywords(langCode: string = App.langPackCode) {
     const promise = this.getKeywordsPromises[langCode];
@@ -73,16 +73,17 @@ export class AppEmojiManager extends AppManager {
     }
 
     const storageKey: any = 'emojiKeywords_' + langCode;
-    return this.getKeywordsPromises[langCode] = this.appStateManager.storage.get(storageKey).then((pack: EmojiLangPack) => {
+    return this.getKeywordsPromises[langCode] = this.appStateManager.storage.get(storageKey).then((storedPack: EmojiLangPack | undefined) => {
       // * one of an older format is fetched whole once more - and is what there is, should that fail
-      let older: EmojiLangPack;
-      if(isObject(pack) && pack.format !== EMOJI_LANG_PACK_FORMAT) {
-        older = pack;
-        pack = undefined;
-      }
-
-      if(!isObject(pack)) {
-        pack = {} as any;
+      let older: EmojiLangPack | undefined;
+      let pack: EmojiLangPack;
+      if(isObject<EmojiLangPack>(storedPack) && storedPack.format !== EMOJI_LANG_PACK_FORMAT) {
+        older = storedPack;
+        pack = {} as EmojiLangPack;
+      } else if(isObject<EmojiLangPack>(storedPack)) {
+        pack = storedPack;
+      } else {
+        pack = {} as EmojiLangPack;
       }
 
       validateInitObject(EMOJI_LANG_PACK, pack);
@@ -186,7 +187,7 @@ export class AppEmojiManager extends AppManager {
       emojis = filterUnique(flatten(Array.from(set)));
       emojis.length = Math.min(40, emojis.length);
     } else {
-      emojis = this.recent.native.concat(AppEmojiManager.POPULAR_EMOJI).slice(0, RECENT_MAX_LENGTH);
+      emojis = (this.recent.native || []).concat(AppEmojiManager.POPULAR_EMOJI).slice(0, RECENT_MAX_LENGTH);
       emojis = filterUnique(emojis);
     }
 
@@ -294,7 +295,7 @@ export class AppEmojiManager extends AppManager {
     return this.modifyRecentEmoji(emoji, false);
   }
 
-  public getCustomEmojiDocuments(docIds: DocId[]): Promise<MyDocument[]> {
+  public getCustomEmojiDocuments(docIds: DocId[]): Promise<(MyDocument | undefined)[]> {
     if(!docIds.length) return Promise.resolve([]);
     return this.apiManager.invokeApi('messages.getCustomEmojiDocuments', {document_id: docIds}).then((documents) => {
       return documents.map((doc) => {
@@ -332,11 +333,11 @@ export class AppEmojiManager extends AppManager {
         const ids = allIds.splice(0, 100);
         const promise = this.getCustomEmojiDocuments(ids).then((docs) => {
           // by id: the answer is not bound to the order asked, and an unknown id is answered with nothing, or it would be asked again forever
-          const byId = new Map(docs.filter(Boolean).map((doc) => ['' + doc.id, doc]));
+          const byId = new Map(docs.filter((doc): doc is MyDocument => Boolean(doc)).map((doc) => ['' + doc.id, doc]));
           ids.forEach((docId) => {
             const deferred = this.getCustomEmojiDocumentPromises.get(docId);
             this.getCustomEmojiDocumentPromises.delete(docId);
-            deferred.resolve(byId.get('' + docId));
+            deferred?.resolve(byId.get('' + docId));
           });
         });
 
@@ -361,7 +362,7 @@ export class AppEmojiManager extends AppManager {
       return doc;
     }
 
-    promise = deferredPromise();
+    promise = deferredPromise<MyDocument | undefined>();
     this.getCustomEmojiDocumentPromises.set(id, promise);
 
     this.setDebouncedGetCustomEmojiDocuments();

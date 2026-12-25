@@ -122,14 +122,15 @@ export default async function showBoostsViaGiftsPopup(
     const count = createMemo(() => starsPrize()?.users ?? subscriptionsCount());
     const boosts = createMemo(() => starsPrize()?.boosts ?? count() * (appConfig.giveaway_boosts_per_premium ?? 1));
 
-    let range: RangeStepsSelector<number>;
-    if(!isPrepaid()) {
-      range = new RangeStepsSelector({
+    let range: RangeStepsSelector<number> | undefined;
+    if(!prepaidGiveaway) {
+      const _range = range = new RangeStepsSelector({
         ariaLabel: 'BoostsViaGifts.Quantity',
         generateStep: (value) => ['' + value, value],
         onValue: (value) => {
           if(stars()) {
-            setStarsWinner(starsOption().winners.find((winner) => winner.users === value));
+            const winner = starsOption().winners.find((winner) => winner.users === value);
+            if(winner) setStarsWinner(winner);
           } else {
             setSubscriptionsCount(value);
           }
@@ -141,7 +142,7 @@ export default async function showBoostsViaGiftsPopup(
       createEffect(() => {
         if(stars()) {
           const stepValues = starsOption().winners.map((winner) => winner.users);
-          const steps = range.generateSteps(stepValues);
+          const steps = _range.generateSteps(stepValues);
           const winner = untrack(starsWinner);
           let index = stepValues.findIndex((v) => v >= winner.users);
           if(index === -1) {
@@ -149,14 +150,14 @@ export default async function showBoostsViaGiftsPopup(
           } else if(stepValues[index] !== winner.users) {
             index = Math.max(0, index - 1);
           }
-          range.setSteps(steps, index);
+          _range.setSteps(steps, index);
           return;
         }
 
         const stepValues = [1, 3, 5, 7, 10, 25, 50, 100].filter((v) => premiumGiftCodeOptions.some((o) => o.users === v));
-        const steps = range.generateSteps(stepValues);
+        const steps = _range.generateSteps(stepValues);
         const focusValue = untrack(subscriptionsCount);
-        range.setSteps(steps, Math.max(0, stepValues.indexOf(focusValue)));
+        _range.setSteps(steps, Math.max(0, stepValues.indexOf(focusValue)));
       });
     } else {
       setSubscriptionsCount(prepaidGiveaway.quantity);
@@ -167,7 +168,7 @@ export default async function showBoostsViaGiftsPopup(
       asRadio: true
     };
 
-    let expirationRow: HTMLElement;
+    let expirationRow!: HTMLElement;
     const onExpirationClick = () => {
       const now = tsNow(true);
       const minTimeDate = new Date(now * 1000);
@@ -241,7 +242,7 @@ export default async function showBoostsViaGiftsPopup(
           initial: specificPeerIds()
         });
 
-        popup.selector.setLimit(subscribersLimit, () => {
+        popup.selector?.setLimit(subscribersLimit, () => {
           toastNew({langPackKey: 'Giveaway.MaximumSubscribers', langPackArguments: [subscribersLimit]});
         });
       });
@@ -289,7 +290,7 @@ export default async function showBoostsViaGiftsPopup(
       hotReloadGuard.showPremiumPopup();
     });
 
-    let lastOptionIndex: number;
+    let lastOptionIndex: number | undefined;
     createEffect(() => {
       const _count = subscriptionsCount();
       const periods = new Map<number, PremiumGiftCodeOption>();
@@ -347,19 +348,24 @@ export default async function showBoostsViaGiftsPopup(
         onCloseAfterTimeout: () => toggle()
       });
 
-      popup.selector.setLimit(channelsLimit, () => {
+      const selector = popup.selector;
+      if(!selector) {
+        return;
+      }
+
+      selector.setLimit(channelsLimit, () => {
         toastNew({langPackKey: 'BoostingSelectUpToWarningChannelsPlural', langPackArguments: [channelsLimit]});
       });
 
-      const _add = popup.selector.add.bind(popup.selector);
-      let ignorePrivatePeerId: PeerId;
-      popup.selector.add = (options) => {
+      const _add = selector.add.bind(selector);
+      let ignorePrivatePeerId: PeerId | undefined;
+      selector.add = (options) => {
         const peerId = options.key.toPeerId();
         const chat = apiManagerProxy.getChat(peerId.toChatId());
         if(
           !getPeerActiveUsernames(chat)[0] &&
           ignorePrivatePeerId !== peerId &&
-          popup.selector.getSelected().length < channelsLimit
+          (popup.selector?.getSelected().length ?? 0) < channelsLimit
         ) {
           confirmationPopup({
             titleLangKey: 'BoostingGiveawayPrivateChannel',
@@ -368,6 +374,7 @@ export default async function showBoostsViaGiftsPopup(
               langKey: 'Add'
             }
           }).then(() => {
+            if(!popup.selector) return;
             ignorePrivatePeerId = peerId;
             popup.selector.add({key: peerId});
             popup.selector.toggleElementCheckboxByKey(peerId, true);
@@ -381,9 +388,10 @@ export default async function showBoostsViaGiftsPopup(
     }, {listenerSetter: listenerSetter});
 
     const getCountriesSubtitle = () => {
+      const countries$ = countries();
       return (
         <span class="primary is-flex">
-          {i18n(countries() ? 'BoostingFromCountriesCount' : 'BoostingFromAllCountries', [countries()?.length])} {createNextIcon()}
+          {countries$ ? i18n('BoostingFromCountriesCount', [countries$.length]) : i18n('BoostingFromAllCountries')} {createNextIcon()}
         </span>
       ) as HTMLElement;
     };
@@ -471,7 +479,7 @@ export default async function showBoostsViaGiftsPopup(
             </form>
           </Section>
         )}
-        {!isPrepaid() && (
+        {range && (
           <Section
             name={stars() ? 'BoostingStarsQuantityPrizes' : 'BoostsViaGifts.Quantity'}
             nameRight={!stars() && <BoostsBadge boosts={boosts()} />}
@@ -485,7 +493,7 @@ export default async function showBoostsViaGiftsPopup(
             const peerTitle = new PeerTitle();
             peerTitle.update({peerId: channelPeerId});
             peerTitle.element.classList.add('text-bold');
-            let subtitleElement: HTMLSpanElement;
+            let subtitleElement!: HTMLSpanElement;
             (
               <span ref={subtitleElement}>
                 {idx() === 0 && i18n('BoostsViaGifts.ChannelSubscription', [boosts()])}
@@ -557,21 +565,35 @@ export default async function showBoostsViaGiftsPopup(
       </div>
     );
 
+    const getAdditionalPrizesCaptionArgs = (): FormatterArguments | undefined => {
+      if(!additionalPrizes()) return undefined;
+      const prize = additionalPrize();
+      if(stars()) {
+        const starsPrize$ = starsPrize();
+        if(!starsPrize$) return undefined;
+        return [
+          i18n(
+            prize ? 'BoostsViaGifts.AdditionalStarsPrizesDetailedWith' : 'BoostsViaGifts.AdditionalStarsPrizesDetailed',
+            [starsPrize$.stars, count(), prize].filter(Boolean)
+          )
+        ];
+      }
+
+      const option$ = option();
+      if(!option$) return undefined;
+      return [
+        i18n(
+          prize ? 'BoostsViaGifts.AdditionalPrizesDetailedWith' : 'BoostsViaGifts.AdditionalPrizesDetailed',
+          [subscriptionsCount(), prize, formatMonthsDuration(option$.months, true)].filter(Boolean)
+        )
+      ];
+    };
+
     const notSpecific2 = (
       <>
         <Section
           caption={additionalPrizes() ? 'BoostsViaGifts.AdditionalPrizesSubtitle' : (stars() ? 'BoostingStarsGiveawayAdditionPrizeHint' : 'BoostsViaGifts.AdditionalPrizesSubtitleOff')}
-          captionArgs={additionalPrizes() ? (stars () ? [
-            i18n(
-              additionalPrize() ? 'BoostsViaGifts.AdditionalStarsPrizesDetailedWith' : 'BoostsViaGifts.AdditionalStarsPrizesDetailed',
-              [starsPrize().stars, count(), additionalPrize()].filter(Boolean)
-            )
-          ] : [
-            i18n(
-              additionalPrize() ? 'BoostsViaGifts.AdditionalPrizesDetailedWith' : 'BoostsViaGifts.AdditionalPrizesDetailed',
-              [subscriptionsCount(), additionalPrize(), formatMonthsDuration(option().months, true)].filter(Boolean)
-            )
-          ]) : undefined}
+          captionArgs={getAdditionalPrizesCaptionArgs()}
         >
           <RowTsx>
             <RowTsx.CheckboxFieldToggle>
@@ -615,7 +637,7 @@ export default async function showBoostsViaGiftsPopup(
           {/* 24 px of room above and below the star */}
           <MediaHeader.Sticker size={168} element={() => <Star3D kind={stars() ? 'stars' : 'premium'} size={120} />} />
           <MediaHeader.Title size={20}>{i18n('BoostsViaGifts.Title')}</MediaHeader.Title>
-          <MediaHeader.Subtitle>{i18n(isPrepaid() && prepaidGiveaway._ === 'prepaidGiveaway' ? 'BoostingGetMoreBoosts' : 'BoostingGetMoreBoosts2')}</MediaHeader.Subtitle>
+          <MediaHeader.Subtitle>{i18n(prepaidGiveaway?._ === 'prepaidGiveaway' ? 'BoostingGetMoreBoosts' : 'BoostingGetMoreBoosts2')}</MediaHeader.Subtitle>
         </MediaHeader>
         <Section>
           {isPrepaid() && prepaidRowContainer}
@@ -652,15 +674,25 @@ export default async function showBoostsViaGiftsPopup(
       };
 
       if(stars()) {
+        const prize = starsPrize();
+        if(!prize) {
+          throw new Error('Missing stars giveaway prize');
+        }
+
         return {
           ...common,
-          ...pickKeys(starsPrize(), ['stars', 'users', 'currency', 'amount']),
+          ...pickKeys(prize, ['stars', 'users', 'currency', 'amount']),
           _: 'inputStorePaymentStarsGiveaway'
         };
       }
 
+      const option$ = option();
+      if(!option$) {
+        throw new Error('Missing premium gift code option');
+      }
+
       return {
-        ...option(),
+        ...option$,
         ...common,
         _: 'inputStorePaymentPremiumGiveaway'
       };
@@ -668,7 +700,11 @@ export default async function showBoostsViaGiftsPopup(
 
     const createSpecificStoreInput = async(): Promise<InputStorePaymentPurpose> => {
       const managers = bindManagersToSession(rootScope.managers);
-      const {amount, currency} = option();
+      const option$ = option();
+      if(!option$) {
+        throw new Error('Missing premium gift code option');
+      }
+      const {amount, currency} = option$;
       const users = await Promise.all(specificPeerIds().map((peerId) => managers.appUsersManager.getUserInput(peerId.toUserId())));
       return {
         _: 'inputStorePaymentPremiumGiftCode',
@@ -679,7 +715,7 @@ export default async function showBoostsViaGiftsPopup(
       };
     };
 
-    const continueWithPrepaid = async(purpose: InputStorePaymentPurpose) => {
+    const continueWithPrepaid = async(prepaid: PrepaidGiveaway, purpose: InputStorePaymentPurpose) => {
       const managers = bindManagersToSession(rootScope.managers);
       await confirmationPopup({
         titleLangKey: 'BoostingStartGiveawayConfirmTitle',
@@ -689,20 +725,30 @@ export default async function showBoostsViaGiftsPopup(
 
       return managers.appPaymentsManager.launchPrepaidGiveaway(
         peerId,
-        prepaidGiveaway.id,
+        prepaid.id,
         purpose
       );
     };
 
     const continueWithCreating = async(purpose: InputStorePaymentPurpose) => {
-      const inputInvoice: InputInvoice = purpose._ === 'inputStorePaymentStarsGiveaway' ? {
-        _: 'inputInvoiceStars',
-        purpose
-      } : {
-        _: 'inputInvoicePremiumGiftCode',
-        purpose,
-        option: option()
-      };
+      let inputInvoice: InputInvoice;
+      if(purpose._ === 'inputStorePaymentStarsGiveaway') {
+        inputInvoice = {
+          _: 'inputInvoiceStars',
+          purpose
+        };
+      } else {
+        const option$ = option();
+        if(!option$) {
+          throw new Error('Missing premium gift code option');
+        }
+
+        inputInvoice = {
+          _: 'inputInvoicePremiumGiftCode',
+          purpose,
+          option: option$
+        };
+      }
 
       const popup = await createPaymentPopup({inputInvoice});
       await new Promise<void>((resolve, reject) => {
@@ -747,8 +793,8 @@ export default async function showBoostsViaGiftsPopup(
                   giveaway: createGiveawayStoreInput,
                   specific: createSpecificStoreInput
                 })();
-                const promise = isPrepaid() ?
-                  continueWithPrepaid(purpose) :
+                const promise = prepaidGiveaway ?
+                  continueWithPrepaid(prepaidGiveaway, purpose) :
                   continueWithCreating(purpose);
 
                 await promise;

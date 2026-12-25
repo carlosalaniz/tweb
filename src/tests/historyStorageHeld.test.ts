@@ -6,7 +6,7 @@ let id = 0;
 const makeKey = () => `history_${++id}` as HistoryStorageKey;
 
 function hold(key: HistoryStorageKey) {
-  return createRoot((dispose) => ({storage: useHistoryStorage(key), dispose}));
+  return createRoot((dispose) => ({storage: useHistoryStorage(key)!, dispose}));
 }
 
 function update(key: HistoryStorageKey, readOutboxMaxId: number) {

@@ -16,7 +16,7 @@ type CurrentToast = {
   closeOnPeerChange: boolean
 };
 
-let current: CurrentToast;
+let current: CurrentToast | undefined;
 let isListenerSet = false;
 
 /** Mounted on `.chat`, not inside `.bubbles`: that transformed stacking context would trap the toast below the topbar. */
@@ -74,4 +74,9 @@ export default function showChatToast(options: {
   }
 
   return {hide: close};
+}
+
+/** The `hide` of the toast shown now, which a toast that waits for its own takes for its identity */
+export function shownChatToast() {
+  return current?.hide;
 }

@@ -87,7 +87,7 @@ describe('AppPrivacyManager ignored restriction reasons', () => {
   });
 
   test('the switch waits for the server, then holds without waiting for the app config', async() => {
-    let answer: (value: boolean) => void;
+    let answer!: (value: boolean) => void;
     const {manager, state} = makeManager({
       sensitiveEnabled: false,
       appConfigReasons: [],
@@ -108,7 +108,7 @@ describe('AppPrivacyManager ignored restriction reasons', () => {
   });
 
   test('a late answer to a request sent before an accepted switch does not undo it', async() => {
-    let answerOld: (value: AccountContentSettings) => void;
+    let answerOld!: (value: AccountContentSettings) => void;
     let calls = 0;
     const {manager, state} = makeManager({
       sensitiveEnabled: false,
@@ -149,8 +149,8 @@ describe('AppPrivacyManager ignored restriction reasons', () => {
   });
 
   test('an old answer settling with the switch in one turn does not land in the cache over it', async() => {
-    let answerOld: (value: AccountContentSettings) => void;
-    let accept: (value: boolean) => void;
+    let answerOld!: (value: AccountContentSettings) => void;
+    let accept!: (value: boolean) => void;
     let calls = 0;
     const {manager, state} = makeManager({
       sensitiveEnabled: false,
@@ -218,7 +218,7 @@ describe('a sensitive mark, as tdesktop and Android read it', () => {
   test('leaves a real restriction its own text', () => {
     const both = message(reason('sensitive'), reason('copyright'));
     expect(isMessageRestricted(both)).toBe(true);
-    expect(getMessageRestrictionReason(both).text).toBe('copyright text');
+    expect(getMessageRestrictionReason(both)?.text).toBe('copyright text');
   });
 
   test.each([

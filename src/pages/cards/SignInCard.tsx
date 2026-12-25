@@ -72,7 +72,7 @@ export default function SignInCard(_props: {spec: Spec}) {
           !country ||
           !code || (
           lastCountrySelected !== country &&
-            lastCountryCodeSelected.country_code !== code.country_code
+            lastCountryCodeSelected?.country_code !== code.country_code
         )
       )) {
         overriding = true;
@@ -155,7 +155,7 @@ export default function SignInCard(_props: {spec: Spec}) {
       const dcs = new Set([1, 2, 3, 4, 5]);
       const done: number[] = [nearestDcResult.this_dc];
 
-      let promise: Promise<any>;
+      let promise: Promise<any> | undefined;
       if(nearestDcResult.nearest_dc !== nearestDcResult.this_dc) {
         promise = managers.apiManager.getNetworkerVoid(nearestDcResult.nearest_dc).then(() => {
           done.push(nearestDcResult.nearest_dc);

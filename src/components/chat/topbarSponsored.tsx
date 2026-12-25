@@ -69,6 +69,7 @@ function SponsoredPlateBody(props: {
 
   const photo = () => {
     const m = message();
+    if(!m) return undefined;
     if(m.photo) return m.photo as MyPhoto;
     if(m.media && m.media._ === 'messageMediaPhoto') return m.media.photo as MyPhoto;
     return undefined;
@@ -76,62 +77,68 @@ function SponsoredPlateBody(props: {
 
   return (
     <Show when={message()}>
-      <RippleElement
-        component="div"
-        class={/* @once */ classNames(styles.container, 'quote-like-hoverable', 'overflow-hidden')}
-        onClick={() => hotReloadGuard.appImManager.onSponsoredMessageClick(message())}
-        ref={(el) => {
-          createContextMenu({
-            listenTo: el,
-            buttons: getSponsoredMessageButtons({
-              message: message(),
-              handleReportAd: () => {
-                showAdReport(message(), () => props.setHidden(false));
-              },
-              handleCopy: () => {
-                copyTextToClipboard(message().message);
-              }
-            }),
-            // * the menu lives as long as this element, which goes with every next message: one
-            // * middleware for the plate's whole life kept each old menu and its element on destroy
-            middleware: createMiddleware().get()
-          });
-        }}
-      >
-        <Show when={photo()}>
-          <div class={/* @once */ classNames(styles.photoWrap, 'disable-hover')}>
-            <PhotoTsx
-              class={/* @once */ styles.photo}
-              photo={photo()}
-              boxWidth={32}
-              boxHeight={32}
-              withoutPreloader
-            />
-          </div>
-        </Show>
-        <div class={/* @once */ classNames(styles.content, 'disable-hover')}>
-          {/* a native button only with the keyboard layer: it is inline-block, keeps its own line height and takes the focus on click */}
-          <A11yButton
-            class="text-bold"
-            style={Modes.a11y ? {color: 'inherit', 'text-align': 'inherit'} : undefined}
+      {(m) => (
+        <>
+          <RippleElement
+            component="div"
+            class={/* @once */ classNames(styles.container, 'quote-like-hoverable', 'overflow-hidden')}
+            onClick={() => hotReloadGuard.appImManager.onSponsoredMessageClick(m())}
+            ref={(el) => {
+              createContextMenu({
+                listenTo: el,
+                buttons: getSponsoredMessageButtons({
+                  message: m(),
+                  handleReportAd: () => {
+                    showAdReport(m(), () => props.setHidden(false));
+                  },
+                  handleCopy: () => {
+                    copyTextToClipboard(m().message);
+                  }
+                }),
+                // * the menu lives as long as this element, which goes with every next message: one
+                // * middleware for the plate's whole life kept each old menu and its element on destroy
+                middleware: createMiddleware().get()
+              });
+            }}
           >
-            <I18nTsx class="primary" key="SponsoredMessageAd" />
-            {' '}
-            <span dir="auto">{wrapEmojiText(message().title)}</span>
-          </A11yButton>
-          <div class="pre-wrap" dir="auto">
-            {wrapRichText(message().message, {entities: message().entities})}
-          </div>
-        </div>
-      </RippleElement>
-      <Button.Icon
-        icon="close"
-        aria-label={I18n.format('Premium.Boarding.NoAds.Action', true)}
-        onClick={(e) => {
-          e.stopPropagation();
-          hotReloadGuard.showPremiumPopup({feature: 'no_ads'});
-        }}
-      />
+            <Show when={photo()}>
+              {(p) => (
+                <div class={/* @once */ classNames(styles.photoWrap, 'disable-hover')}>
+                  <PhotoTsx
+                    class={/* @once */ styles.photo}
+                    photo={p()}
+                    boxWidth={32}
+                    boxHeight={32}
+                    withoutPreloader
+                  />
+                </div>
+              )}
+            </Show>
+            <div class={/* @once */ classNames(styles.content, 'disable-hover')}>
+              {/* a native button only with the keyboard layer: it is inline-block, keeps its own line height and takes the focus on click */}
+              <A11yButton
+                class="text-bold"
+                style={Modes.a11y ? {color: 'inherit', 'text-align': 'inherit'} : undefined}
+              >
+                <I18nTsx class="primary" key="SponsoredMessageAd" />
+                {' '}
+                <span dir="auto">{wrapEmojiText(m().title)}</span>
+              </A11yButton>
+              <div class="pre-wrap" dir="auto">
+                {wrapRichText(m().message, {entities: m().entities})}
+              </div>
+            </div>
+          </RippleElement>
+          <Button.Icon
+            icon="close"
+            aria-label={I18n.format('Premium.Boarding.NoAds.Action', true)}
+            onClick={(e) => {
+              e.stopPropagation();
+              hotReloadGuard.showPremiumPopup({feature: 'no_ads'});
+            }}
+          />
+        </>
+      )}
     </Show>
   );
 }

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {setAppWindow} from '@helpers/appWindow';
 import attachFieldMotion from '@components/popups/myQrCode/fieldMotion';

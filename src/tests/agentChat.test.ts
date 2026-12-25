@@ -4,7 +4,7 @@ import {ChatType} from '@components/chat/chatType';
 import {isAgentBotPeer, isBubblelessChat} from '@components/chat/agent/agentChat';
 
 const settings = vi.hoisted(() => ({bubbleMode: true as boolean}));
-const appConfig = vi.hoisted(() => ({agent_bot_ids: undefined as (number | string)[]}));
+const appConfig = vi.hoisted(() => ({agent_bot_ids: undefined as (number | string)[] | undefined}));
 vi.mock('@stores/appSettings', () => ({appSettings: settings}));
 vi.mock('@stores/appState', () => ({useAppConfig: () => appConfig}));
 

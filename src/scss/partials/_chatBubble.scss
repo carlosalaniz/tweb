@@ -982,6 +982,16 @@
       & ~ .video-play {
         display: none;
       }
+
+      // Keep focus on the busy button until the player can take it.
+      :where(.a11y) & ~ .inline-video-play:focus-visible {
+        display: flex;
+        background: none;
+
+        .button-icon {
+          visibility: hidden;
+        }
+      }
     }
 
     &.no-background {
@@ -1880,11 +1890,6 @@
 
   .video-time {
     @include video-time;
-    opacity: 1;
-
-    @include animation-level(1) {
-      transition: opacity var(--transition-standard-in);
-    }
 
     &-icon {
       @include video-time-icon;
@@ -1901,39 +1906,16 @@
     }
   }
 
-  &.show-controls {
-    .video-time {
-      opacity: 0;
-    }
-  }
-
   &.show-controls .time.is-floating {
-    opacity: 0;
+    @include hidden-floating-time;
   }
 
   .ckin__fullscreen {
     border: none !important;
 
-    .media-photo {
-      display: none;
-    }
-
     .media-container-aspecter {
       width: 100% !important;
       height: 100% !important;
-    }
-  }
-
-  .video-to-viewer {
-    color: #fff;
-    position: absolute;
-    top: .125rem;
-    inset-inline-end: .125rem;
-    z-index: 2;
-    background-color: var(--message-time-background);
-
-    @include hover() {
-      background-color: rgba(0, 0, 0, .6);
     }
   }
 
@@ -3416,9 +3398,6 @@
 
     display: block;
     text-align: center;
-    text-wrap: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 }
 
