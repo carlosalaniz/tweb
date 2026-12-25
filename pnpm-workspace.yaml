@@ -37,6 +37,10 @@ overrides:
   # @babel/cli has (keep the two in step), whose lack of a default export
   # patches/typed-scss-modules.patch works around
   'typed-scss-modules>glob': 14.0.7
+  # The first domutils with the fixes of GHSA-42h4-gpjh-8xhf and the five reported with it: htmlparser2 10, which
+  # linkedom is still on, asks for domutils 3, which gets none. 4.1.1 and up bring entities 9, whose decode tables
+  # the widget sandbox's build does not know yet (src/vendor/widget-sandbox/scripts/sandbox-build.ts)
+  domutils: 4.1.0
   # pdfjs-dist renders through it only under Node; the app runs pdf.js in the browser
   '@napi-rs/canvas': '-'
 
@@ -96,7 +100,12 @@ minimumReleaseAgeExclude:
 # description's encoding instead of ISO-8859-1. The patch fixes the module build that `import` resolves
 # to; a mediabunny upgrade means checking upstream for the fixes and re-applying them (`pnpm patch
 # mediabunny`), and src/tests/audioTags.test.ts reads such tags through the shipped build.
+#
+# parse5 8.1 parses the entities with the same entities 9 (see domutils above), so the widget sandbox stays on 8.0.1
+# with the fix of GHSA-wp8c-jm64-5g84 taken from 8.1.1: two low surrogates in a row threw. `pnpm audit` goes by the
+# version and still names it; src/tests/widgetSandboxHtmlTree.test.ts checks the installed one.
 patchedDependencies:
   mediabunny: patches/mediabunny.patch
+  parse5@8.0.1: patches/parse5.patch
   temml: patches/temml.patch
   typed-scss-modules: patches/typed-scss-modules.patch

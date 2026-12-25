@@ -394,33 +394,6 @@ function pdfjsLicensesPlugin(): Plugin {
   };
 }
 
-// Vite's preload helper waits for a lazy chunk's CSS in listeners made inside `__vitePreload`, whose closures hold the caller's scope:
-// the first popup, tab or menu to load each stylesheet stayed in memory with its DOM (~4k nodes). The wait moves into a function whose listeners hold only the link and its URL.
-function preloadHelperCssWaitPlugin(): Plugin {
-  const waitRe = /new Promise\(\(res, rej\) => \{\s*link\.addEventListener\("load", res\);\s*link\.addEventListener\("error", \(\) => rej\([^;]*?\)\);\s*\}\)/;
-  return {
-    name: 'preload-helper-css-wait',
-    apply: 'build',
-    transform(code, id) {
-      if(!id.includes('vite/preload-helper')) return;
-      if(!waitRe.test(code)) {
-        throw new Error('preload-helper-css-wait: the CSS wait in Vite\'s preload helper changed, update the plugin');
-      }
-
-      return {
-        code: code.replace(waitRe, '__waitForPreloadedCss(link, dep)') + `
-function __waitForPreloadedCss(link, dep) {
-  return new Promise((res, rej) => {
-    link.addEventListener("load", res);
-    link.addEventListener("error", () => rej(new Error(\`Unable to preload CSS for \${dep}\`)));
-  });
-}`,
-        map: null
-      };
-    }
-  };
-}
-
 // No unit test inspects compiled CSS rules; stubbing styles under Vitest skips Dart Sass across hundreds of files.
 function vitestCssStubPlugin(): Plugin {
   return {
@@ -634,7 +607,6 @@ export default defineConfig({
     handlebarsPlugin as any,
     inlineScriptsPlugin(rootDir),
     compileHintsPlugin(),
-    preloadHelperCssWaitPlugin(),
     bootChunkPlugin(),
     pdfjsLicensesPlugin(),
     USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,

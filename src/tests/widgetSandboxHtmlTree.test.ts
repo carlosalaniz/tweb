@@ -43,6 +43,10 @@ describe.each([
     expect(parse({html: '<circle r="1"/>', context: 'g', svg: true})).toEqual([['circle', 1, ['r', '1'], []]]);
   });
 
+  it('keeps two low surrogates in a row, which a widget\'s script can write', () => {
+    expect(parse({html: '\udc00\udc00', context: 'div'})).toEqual(['\udc00\udc00']);
+  });
+
   it('leaves HTML past 16 KB to the shim, where the CPU and memory limits stop it', () => {
     const flat = '<p>a</p>'.repeat(2048);
     expect(flat.length).toBe(16 * 1024);
