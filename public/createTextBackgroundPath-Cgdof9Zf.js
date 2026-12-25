@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+function e(e,t=e[0].height*.3){let n=e[0],r=[`M`,n.left,t],i=(e,t,n,i=1)=>{r.push(`A`,e,e,0,0,i,t,n)},a=(e,n,a,o)=>{let s=Math.min(Math.abs(n-e)/2,t),c=Math.sign(n-e)*s,l=n>e==o>0;r.push(`L`,e,a-o*s),i(s,e+c,a,+!l),r.push(`L`,n-c,a),i(s,n,a+o*s,+!!l)};i(t,n.left+t,0),r.push(`L`,n.right-t,0),i(t,n.right,t);let o=n.height;for(let t=1;t<e.length;t++)a(e[t-1].right,e[t].right,o,1),o+=e[t].height;let s=e[e.length-1];r.push(`L`,s.right,o-t),i(t,s.right-t,o),r.push(`L`,s.left+t,o),i(t,s.left,o-t);for(let t=e.length-1;t>0;t--)o-=e[t].height,a(e[t].left,e[t-1].left,o,-1);return r}export{e as t};
+//# sourceMappingURL=createTextBackgroundPath-Cgdof9Zf.js.map
