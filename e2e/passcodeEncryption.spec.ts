@@ -14,7 +14,7 @@ const PASSCODE = '1234';
 
 const lockScreen = (page: Page) => page.getByRole('textbox', {name: 'Enter your passcode'});
 const keptInTheClear = (page: Page) => page.evaluate((authKey) => {
-  return Object.keys(localStorage).filter((key) => localStorage.getItem(key).includes(authKey)).sort();
+  return Object.keys(localStorage).filter((key) => localStorage.getItem(key)?.includes(authKey)).sort();
 }, AUTH_KEY);
 
 const sendOwnUser = (page: Page) => page.evaluate((userId) => (window as any).rootScope.managers.appUsersManager.saveApiUsers([
@@ -101,7 +101,7 @@ const holdAccountsDatabase = (reader: Page) => reader.evaluate(() => new Promise
 const letGo = (reader: Page) => reader.evaluate(() => (window as any).letGo());
 
 const passcodeChange = (reader: Page, state: 'pending' | 'held') => reader.evaluate(async(state) => {
-  const locks = (await navigator.locks.query())[state];
+  const locks = (await navigator.locks.query())[state] ?? [];
   return locks.some((lock) => lock.name === (window as any).site.passcodeLock && lock.mode === 'exclusive');
 }, state);
 
@@ -158,7 +158,7 @@ test('a tab of another URL stops when the passcode is turned on, and writes no a
   await sendOwnUser(first);
   await sendOwnUser(second);
   await second.addInitScript((authKey) => {
-    (window as any).keptAtStart = Object.keys(localStorage).filter((key) => localStorage.getItem(key).includes(authKey));
+    (window as any).keptAtStart = Object.keys(localStorage).filter((key) => localStorage.getItem(key)?.includes(authKey));
   }, AUTH_KEY);
 
   await turnPasscodeOn(first);

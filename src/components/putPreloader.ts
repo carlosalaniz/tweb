@@ -2,7 +2,9 @@ import {MOUNT_CLASS_TO} from '@config/debug';
 import classNames from '@helpers/string/classNames';
 import {_tgico} from '@helpers/tgico';
 
-export function putPreloader(elem: Element, returnDiv = false): HTMLElement {
+export function putPreloader(elem: Element | undefined, returnDiv: true): HTMLElement;
+export function putPreloader(elem: Element, returnDiv?: boolean): HTMLElement;
+export function putPreloader(elem?: Element, returnDiv = false): HTMLElement {
   const html = `
   <svg xmlns="http://www.w3.org/2000/svg" class="preloader-circular" viewBox="25 25 50 50">
   <circle class="preloader-path" cx="50" cy="50" r="20" fill="none" stroke-miterlimit="10"/>
@@ -20,8 +22,8 @@ export function putPreloader(elem: Element, returnDiv = false): HTMLElement {
     return div;
   }
 
-  elem.insertAdjacentHTML('beforeend', html);
-  return elem.lastElementChild as HTMLElement;
+  elem!.insertAdjacentHTML('beforeend', html);
+  return elem!.lastElementChild as HTMLElement;
 }
 
 MOUNT_CLASS_TO.putPreloader = putPreloader;

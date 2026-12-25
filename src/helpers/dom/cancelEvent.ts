@@ -9,15 +9,13 @@ export default function cancelEvent(event?: Event) {
   event ||= window.event;
   if(event) {
     // 'input' event will have cancelable=false, but we still need to preventDefault
-
-    // @ts-ignore
-    event = event.originalEvent || event;
+    const ev = (event as Event & {originalEvent?: Event}).originalEvent || event;
 
     try {
-      if(event.stopPropagation) event.stopPropagation();
-      if(event.preventDefault) event.preventDefault();
-      event.returnValue = false;
-      event.cancelBubble = true;
+      if(ev.stopPropagation) ev.stopPropagation();
+      if(ev.preventDefault) ev.preventDefault();
+      ev.returnValue = false;
+      ev.cancelBubble = true;
     } catch(err) {}
   }
 

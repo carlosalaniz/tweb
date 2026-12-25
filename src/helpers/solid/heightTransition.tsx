@@ -1,3 +1,4 @@
+import Modes from '@config/modes';
 import {animate} from '@helpers/animation';
 import {keyframesAtLevel} from '@helpers/reducedKeyframes';
 import {createComputed, createSignal, ParentProps} from 'solid-js';
@@ -62,6 +63,8 @@ export const HeightTransition = (props: ParentProps<HeightTransitionProps>) => {
       }}
 
       onExit={async(el, done) => {
+        // * on its way out: Tab no longer reaches what is in it
+        if(Modes.a11y) (el as HTMLElement).inert = true;
         animate(() => {
           animateAtLevel(el, [
             {height: `${el.scrollHeight}px`, opacity: 1},

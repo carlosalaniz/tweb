@@ -17,7 +17,24 @@ export const CTL_BYTES = 64;
 // Spin before sleeping because the next parallel step usually arrives within microseconds.
 export const THREAD_SPIN = 2000;
 
-export function claimTasks(ctl: Int32Array, n: number, task: number, ctx: number, run: (task: number, ctx: number, i: number) => void) {
+type ThreadTask = (task: number, ctx: number, i: number) => void;
+
+export type ThreadPool = {memory: WebAssembly.Memory, threads: number, terminate: () => void};
+
+export function threadExports(instance: WebAssembly.Instance) {
+  const ex = instance.exports;
+  const task = ex.tinyasr_web_task || ex.tinylid_web_task;
+  if(typeof task !== 'function') throw new Error('missing WebAssembly thread entry point');
+  return {
+    task: task as ThreadTask,
+    alloc: (ex.tinyasr_alloc || ex.tinylid_alloc) as (n: number) => number,
+    stack: ex.__stack_pointer as WebAssembly.Global,
+    tlsSize: (ex.__tls_size as WebAssembly.Global).value as number,
+    initTls: ex.__wasm_init_tls as (tls: number) => void
+  };
+}
+
+export function claimTasks(ctl: Int32Array, n: number, task: number, ctx: number, run: ThreadTask) {
   for(;;) {
     const i = Atomics.add(ctl, CTL_NEXT, 1);
     if(i >= n) break;

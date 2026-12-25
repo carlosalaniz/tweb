@@ -12,8 +12,8 @@ import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowInt
  * scroll.
  */
 export default function watchListEnd(options: {
-  root: Accessor<HTMLElement>,
-  end: Accessor<HTMLElement>,
+  root: Accessor<HTMLElement | undefined>,
+  end: Accessor<HTMLElement | undefined>,
   canLoad: Accessor<boolean>,
   loadMore: () => void,
   margin: number

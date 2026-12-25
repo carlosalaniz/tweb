@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputEditorNodes';
 import type {PageBlock, RichText} from '@layer';
 import {useMountedChatInputEditors} from '@/tests/helpers/chatInputEditor';
@@ -142,7 +143,7 @@ test.each<[string, RichText]>([
   ['no link', PART]
 ])('a target in a pasted details title, with %s, stays its marker', (_, title) => {
   const doc = richMessageToTiptap(richMessage([details(title)]));
-  expect(doc.content[0].content[0].content).toEqual([
+  expect(doc.content?.[0]?.content?.[0]?.content).toEqual([
     {type: 'inlineRichAnchor', attrs: {name: 'part'}},
     {type: 'text', text: 'Part'}
   ]);

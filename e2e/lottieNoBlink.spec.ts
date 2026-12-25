@@ -39,7 +39,8 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
 
   await page.evaluate(async({url, zIndex}) => {
     const w = window as any;
-    const [, setAppSettings] = w.useAppSettings();
+    const {useAppSettings} = await w.e2eImport('/src/stores/appSettings.ts');
+    const [, setAppSettings] = useAppSettings();
     setAppSettings('liteMode', {all: false, animations: true});
 
     const container = document.createElement('div');
@@ -47,7 +48,8 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
     container.style.cssText = `position:fixed;inset:0;background:rgb(255,0,255);z-index:${zIndex};`;
     document.body.append(container);
 
-    const appearance = w.createStickerAppearance({container, thumbKey: 'blink-' + Math.random()});
+    const {default: createStickerAppearance} = await w.e2eImport('/src/components/wrappers/stickerAppearance.ts');
+    const appearance = createStickerAppearance({container, thumbKey: 'blink-' + Math.random()});
     const c = document.createElement('canvas');
     c.width = c.height = 8;
     const cx = c.getContext('2d')!;
@@ -97,14 +99,7 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
   return {blinked, timeline: rle.join(' ')};
 }
 
-test.beforeEach(async({page}) => {
-  await openLottiePage(page);
-  await page.waitForFunction(
-    () => typeof (window as any).createStickerAppearance === 'function' && typeof (window as any).useAppSettings === 'function',
-    null,
-    {timeout: 30_000}
-  );
-});
+test.beforeEach(({page}) => openLottiePage(page));
 
 test(`no blank flash, ${REPS}× handovers: ${CUBIGATOR}`, async({page}) => {
   const blinks: string[] = [];

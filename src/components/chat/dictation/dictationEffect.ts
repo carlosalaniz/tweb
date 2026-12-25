@@ -30,14 +30,14 @@ export type DictationEffectOptions = {
  * scroll moves them along.
  */
 export default class DictationEffect {
-  private glow: DictationGlow;
-  private text: DictationTextEffect;
-  private written: DictationWrite;
-  private reader: (start: number, end: number) => Range[];
+  private glow: DictationGlow | undefined;
+  private text: DictationTextEffect | undefined;
+  private written: DictationWrite | undefined;
+  private reader: ((start: number, end: number) => Range[]) | undefined;
   private active = false;
   private held = false;
-  private unlisten: () => void;
-  private level: number;
+  private unlisten: (() => void) | undefined;
+  private level: number | undefined;
 
   constructor(private options: DictationEffectOptions) {}
 
@@ -147,7 +147,7 @@ export default class DictationEffect {
   private listen() {
     if(this.unlisten) return;
     const {input} = this.options;
-    let width: number;
+    let width: number | undefined;
     // * the Stop's controls going and Enhance coming change the field's width right as the sweep is to cross it: the
     // * sweep goes on, on the text as it lies then
     const unobserve = observeResize(input, (entry) => {

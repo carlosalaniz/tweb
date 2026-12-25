@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import type {ButtonType, Chat, ChatAdminRights, RequestPeerType} from '@layer';

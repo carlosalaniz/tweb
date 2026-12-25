@@ -2,7 +2,7 @@ import {createRenderEffect, on, onCleanup} from 'solid-js';
 
 // a render effect: the classes are on the element before it goes into the document, so none of
 // its transitions runs from the bare element as it appears (see `Passthrough`)
-export function attachClassName(element: HTMLElement, accessor: () => string) {
+export function attachClassName(element: HTMLElement, accessor: () => string | undefined) {
   // only the tokens that changed: what else puts classes on the element keeps them
   createRenderEffect(on(accessor, (value, prev) => {
     const tokens = value ? value.split(' ').filter(Boolean) : [];

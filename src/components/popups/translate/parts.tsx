@@ -21,7 +21,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 type TranslationResult =
   {type: 'text', value: TextWithEntities} |
-  {type: 'rich', value: RichMessage};
+  {type: 'rich', value: RichMessage, mid: number};
 
 const ResultSkeleton = (props: {height?: number}) => {
   return (
@@ -43,32 +43,36 @@ export const Result = (props: {
 }) => {
   const {rootScope, wrapRichText} = useHotReloadGuard();
 
-  const [translation] = createResource<TranslationResult, TranslatableLanguageISO>(
+  const [translation] = createResource<TranslationResult | undefined, TranslatableLanguageISO>(
     () => props.language,
     async(lang) => {
       const managers = bindManagersToSession(rootScope.managers);
       if(props.message?.rich_message) {
-        return {
-          type: 'rich',
-          value: await managers.appTranslationsManager.translateRichMessage({
-            peerId: props.message.peerId,
-            mid: props.message.mid,
-            lang
-          })
-        };
+        const {peerId, mid} = props.message;
+        if(peerId === undefined || mid === undefined) return;
+        const value = await managers.appTranslationsManager.translateRichMessage({
+          peerId,
+          mid,
+          lang
+        });
+        return value ? {type: 'rich', value, mid} : undefined;
       }
 
-      return {
-        type: 'text',
-        value: await managers.appTranslationsManager.translateText({
-          ...(props.message ? {peerId: props.message.peerId, mid: props.message.mid} : {text: props.textWithEntities}),
-          lang
-        })
-      };
+      let params: Parameters<typeof managers.appTranslationsManager.translateText>[0];
+      if(props.message && props.message.peerId !== undefined && props.message.mid !== undefined) {
+        params = {peerId: props.message.peerId, mid: props.message.mid, lang};
+      } else if(props.textWithEntities) {
+        params = {text: props.textWithEntities, lang};
+      } else {
+        return;
+      }
+
+      const value = await managers.appTranslationsManager.translateText(params);
+      return value ? {type: 'text', value} : undefined;
     }
   );
 
-  let scrollableRef: HTMLDivElement, scrollableContextRef: ScrollableContextValue;
+  let scrollableRef: HTMLDivElement | undefined, scrollableContextRef: ScrollableContextValue | undefined;
   const [skeletonHeight, setSkeletonHeight] = createSignal<number>();
 
   createEffect(() => {
@@ -137,7 +141,7 @@ export const Result = (props: {
                   >
                     {translated.type === 'rich' ? (
                       <InstantViewBlocks
-                        webPageId={props.message.mid}
+                        webPageId={translated.mid}
                         page={richMessageToPage(translated.value)}
                         openNewPage={(page) => {
                           hotReloadGuard.openInstantViewInAppBrowser({

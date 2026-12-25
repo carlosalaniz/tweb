@@ -59,7 +59,7 @@ export function getStoredWidgetHeights(accountNumber: number): StoredWidgetHeigh
 }
 
 export function forgetWidgetHeights(filter: (key: string) => boolean) {
-  let forgotten: string;
+  let forgotten: string | undefined;
   mapDeleteWhere(heights, (key) => filter(key) && !!(forgotten = key));
   if(forgotten) listeners.forEach((listener) => listener(forgotten));
 }

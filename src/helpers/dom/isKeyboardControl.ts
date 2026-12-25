@@ -8,11 +8,12 @@ export default function isKeyboardControl(element: HTMLElement) {
 }
 
 /** Keys a composer that takes what is typed anywhere (a chat's, a story's) leaves where they are: a
- * bare Control or Meta, which begins a shortcut, and copying (Ctrl+C, Cmd+C, and Ctrl+Insert on
+ * modifier on its own, and copying (Ctrl+C, Cmd+C, and Ctrl+Insert on
  * Windows and Linux), which copies what is selected on the page — focusing the field first would
- * drop that selection. */
+ * drop that selection. Shift is not left: it begins typing, and the Enter that follows it has to find the field
+ * focused — handed over from the page, it breaks the line twice, once as the copy the field gets and once by itself. */
 export function keepsKeyFromComposer(event: KeyboardEvent) {
-  return event.key === 'Control' || event.key === 'Meta' ||
+  return (isModifierKey(event) && event.key !== 'Shift') ||
     (event.code === 'KeyC' && (event.ctrlKey || event.metaKey)) ||
     (event.key === 'Insert' && event.ctrlKey);
 }

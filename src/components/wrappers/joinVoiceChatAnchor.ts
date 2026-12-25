@@ -7,7 +7,7 @@ import wrapUrl from '@lib/richTextProcessor/wrapUrl';
  */
 const joinVoiceChatAnchors: WeakSet<Element> = new WeakSet();
 
-export function isJoinVoiceChatAnchor(element: Element) {
+export function isJoinVoiceChatAnchor(element: Element | null | undefined) {
   return !!element && joinVoiceChatAnchors.has(element);
 }
 
@@ -17,7 +17,7 @@ export default function wrapJoinVoiceChatAnchor(message: Message.messageService)
     | MessageAction.messageActionGroupCall;
 
   const call = (action as MessageAction.messageActionInviteToGroupCall).call as InputGroupCall.inputGroupCall;
-  if(!call || call._ !== 'inputGroupCall') {
+  if(!call || call._ !== 'inputGroupCall' || message.peerId === undefined) {
     return document.createElement('span');
   }
 

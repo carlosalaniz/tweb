@@ -1,4 +1,5 @@
-import '@/tests/mocks/chatInputIntegrationUi';
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/appImManagerUi';
 import {AppImManager} from '@lib/appImManager';
 import Modes from '@config/modes';
 

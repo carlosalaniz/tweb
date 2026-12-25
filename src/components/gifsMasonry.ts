@@ -13,7 +13,7 @@ import positionElementByIndex from '@helpers/dom/positionElementByIndex';
 
 export default class GifsMasonry {
   public lazyLoadQueue: LazyLoadQueueRepeat2;
-  private scrollPromise: CancellablePromise<void> = Promise.resolve();
+  private scrollPromise: CancellablePromise<void>;
   private timeout: number = 0;
   private managers: ReadingManagers;
   private middlewareHelper: MiddlewareHelper;
@@ -28,6 +28,8 @@ export default class GifsMasonry {
     this.managers = rootScope.managers;
     this.middlewareHelper = getMiddleware();
     this.map = new Map();
+    this.scrollPromise = deferredPromise<void>();
+    this.scrollPromise.resolve();
 
     this.lazyLoadQueue = new LazyLoadQueueRepeat2(undefined, ({target, visible}) => {
       if(visible) {
@@ -75,20 +77,29 @@ export default class GifsMasonry {
       return;
     }
 
+    const docId = div.dataset.docId;
+    if(!docId) {
+      return;
+    }
+
     const load = () => {
-      const docId = div.dataset.docId;
       const promise = Promise.all([this.managers.appDocsManager.getDoc(docId), this.scrollPromise]).then(async([doc]) => {
         if(!this.lazyLoadQueue.intersector.isVisible(div)) {
           this.processInvisibleDiv(div);
           return;
         }
 
-        div.middlewareHelper.clean();
-        const middleware = div.middlewareHelper.get().create().get();
+        const middlewareHelper = div.middlewareHelper;
+        if(!middlewareHelper) {
+          return;
+        }
+
+        middlewareHelper.clean();
+        const middleware = middlewareHelper.get().create().get();
         const res = await wrapVideo({
           doc,
           container: div as HTMLDivElement,
-          lazyLoadQueue: null,
+          lazyLoadQueue: undefined,
           group: this.group,
           noInfo: true,
           noPreview: true,
@@ -136,7 +147,7 @@ export default class GifsMasonry {
         return;
       }
 
-      div.middlewareHelper.clean();
+      div.middlewareHelper?.clean();
     });
   };
 
@@ -154,7 +165,9 @@ export default class GifsMasonry {
     this.addBatch(docs);
     for(let i = 0, length = docs.length; i < length; ++i) {
       const element = this.map.get(docs[i].id);
-      positionElementByIndex(element, this.element, i);
+      if(element) {
+        positionElementByIndex(element, this.element, i);
+      }
     }
   }
 
@@ -176,7 +189,7 @@ export default class GifsMasonry {
     wrapVideo({
       doc,
       container: div as HTMLDivElement,
-      lazyLoadQueue: null,
+      lazyLoadQueue: undefined,
       noInfo: true,
       onlyPreview: true,
       middleware: div.middlewareHelper.get()
@@ -187,7 +200,7 @@ export default class GifsMasonry {
     const div = this.map.get(docId);
     if(div) {
       div.remove();
-      div.middlewareHelper.destroy();
+      div.middlewareHelper?.destroy();
       this.map.delete(docId);
     }
   }

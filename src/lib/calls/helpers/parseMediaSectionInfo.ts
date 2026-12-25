@@ -16,12 +16,14 @@ export default function parseMediaSectionInfo(sdp: SDP, channel: SDPMediaSection
 
   if(!clientInfo.fingerprint) { // support Firefox
     const line = sdp.session.lines.find((line) => line.parsed?.key === 'fingerprint');
-    clientInfo.fingerprint = line.parsed.value;
+    if(line?.parsed) {
+      clientInfo.fingerprint = line.parsed.value;
+    }
   }
 
   const telegramSourceGroups = parseSourceGroups(clientInfo['ssrc-group']);
   const [hash, fingerprint] = clientInfo.fingerprint.split(' ', 2);
-  const ssrc = clientInfo.ssrc && toTelegramSource(+clientInfo.ssrc.split(' ', 1)[0]);
+  const ssrc = clientInfo.ssrc ? toTelegramSource(+clientInfo.ssrc.split(' ', 1)[0]) : undefined;
 
   return {
     raw: clientInfo,

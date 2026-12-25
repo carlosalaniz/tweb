@@ -1,12 +1,11 @@
 import {AutoHeight} from '@components/autoHeight';
-import {useContext} from 'solid-js';
 import styles from './bodyContent.module.scss';
-import {AiEditorPopupContext, useAiEditorRequest} from './context';
+import {useAiEditorPopupContext, useAiEditorRequest} from './context';
 import {Divider, Original, Result, useTransitionGroupWhenMeasured} from './parts';
 
 
 export const FixTab = (props: {isAppearing: boolean}) => {
-  const context = useContext(AiEditorPopupContext);
+  const context = useAiEditorPopupContext();
   const {text: originalText} = context;
 
   const {Wrapper, onMeasured} = useTransitionGroupWhenMeasured();

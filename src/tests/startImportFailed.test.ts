@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const RELOADED_AT_KEY = 'tweb_start_reloaded_at';
@@ -48,7 +49,7 @@ describe('a start whose import fails', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledWith(false);
     expect(popups).toEqual([]);
-    expect(Date.now() - +window.sessionStorage.getItem(RELOADED_AT_KEY)).toBeLessThan(1000);
+    expect(Date.now() - +window.sessionStorage.getItem(RELOADED_AT_KEY)!).toBeLessThan(1000);
   });
 
   it('asks for a reload instead when it failed again within minutes of the last one, and reloads on a click', async() => {

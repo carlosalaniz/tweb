@@ -1,4 +1,4 @@
-import ButtonMenu, {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
+import ButtonMenu, {ButtonMenuItemOptions, ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import filterAsync from '@helpers/array/filterAsync';
 import contextMenuController from '@helpers/contextMenuController';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -42,7 +42,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   getTrigger
 }: {
   buttons: T[],
-  findElement?: (e: MouseEvent | TouchEvent) => HTMLElement,
+  findElement?: (e: MouseEvent | TouchEvent) => HTMLElement | null | undefined,
   listenTo: HTMLElement,
   appendTo?: HTMLElement,
   resolveAppendTo?: () => HTMLElement,
@@ -69,7 +69,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
     listenTo.setAttribute('aria-expanded', 'false');
   }
   const instances = new Set<ContextMenuInstance>();
-  let element: HTMLElement;
+  let element: HTMLElement | undefined;
   let destroyed = false;
   let openGeneration = 0;
   const isOpen = () => !!element?.classList.contains('active');
@@ -186,9 +186,9 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
 
   const init = async(isCurrent: () => boolean): Promise<ContextMenuInstance | undefined> => {
     buttons.forEach((button) => button.element = undefined);
-    const f = filterButtons || ((buttons: T[]) => filterAsync(buttons, verifyMenuItem));
-
-    const filteredButtons = await f(buttons);
+    const filteredButtons: ButtonMenuItemOptions[] = filterButtons ?
+      await filterButtons(buttons) :
+      (await filterAsync<ButtonMenuItemOptionsVerifiable>(buttons, verifyMenuItem)).filter((button): button is ButtonMenuItemOptionsVerifiable => !!button);
     if(!isCurrent() || !filteredButtons.length) {
       return;
     }

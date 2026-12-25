@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import type {MessageEntity, PaymentsBankCardData} from '@layer';
 
@@ -25,8 +26,8 @@ const mocks = vi.hoisted(() => {
     copyTextToClipboard: vi.fn(),
     toastNew: vi.fn(),
     openUrl: vi.fn(),
-    menuOptions: undefined as {link: HTMLElement, buttons: any[], onClose?: () => void},
-    menu: undefined as HTMLElement
+    menuOptions: undefined as {link: HTMLElement, buttons: any[], onClose?: () => void} | undefined,
+    menu: undefined as HTMLElement | undefined
   };
 });
 
@@ -37,7 +38,7 @@ vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@helpers/dom/openTextLinkMenu', async() => {
   const {ButtonMenuSync} = await import('@components/buttonMenu');
   return {
-    default: (options: typeof mocks.menuOptions) => {
+    default: (options: NonNullable<typeof mocks.menuOptions>) => {
       mocks.menuOptions = options;
       const menu = mocks.menu = ButtonMenuSync({buttons: options.buttons});
       menu.classList.add('active');
@@ -75,7 +76,7 @@ function flush() {
 }
 
 function menuTexts() {
-  return Array.from(mocks.menu.querySelectorAll('.btn-menu-item-text')).map((item) => item.textContent);
+  return Array.from(mocks.menu!.querySelectorAll('.btn-menu-item-text')).map((item) => item.textContent);
 }
 
 afterEach(() => {
@@ -87,6 +88,7 @@ describe('bank card entity', () => {
   test('is a left-to-right link to its menu, held back with the other links', () => {
     const link = wrapCard();
     expect(link).not.toBeNull();
+    if(!link) throw new Error('Expected bank card link');
     expect(link.textContent).toBe(NUMBER);
     expect(link.dataset.bankCard).toBe(NUMBER);
     expect(link.dir).toBe('ltr');
@@ -106,7 +108,7 @@ describe('bank card entity', () => {
 describe('bank card menu', () => {
   let link: HTMLAnchorElement;
   beforeEach(() => {
-    link = wrapCard();
+    link = wrapCard()!;
   });
 
   test('copies at once, then lists where to look the card up and who issued it', async() => {
@@ -122,15 +124,15 @@ describe('bank card menu', () => {
 
     openBankCardMenu(link, new MouseEvent('click'));
     expect(mocks.getBankCardData).toHaveBeenCalledWith(NUMBER);
-    expect(mocks.menuOptions.link).toBe(link);
+    expect(mocks.menuOptions!.link).toBe(link);
     expect(menuTexts()).toEqual(['CopyCardNumber', 'Loading']);
 
     await flush();
-    expect(mocks.menu.querySelector('.is-static')).toBeNull();
+    expect(mocks.menu!.querySelector('.is-static')).toBeNull();
     expect(menuTexts().slice(1)).toEqual(['Open A', 'Open B', 'Test Bank']);
-    expect(mocks.menu.querySelectorAll('hr')).toHaveLength(2);
+    expect(mocks.menu!.querySelectorAll('hr')).toHaveLength(2);
 
-    const items = mocks.menu.querySelectorAll<HTMLElement>('.btn-menu-item');
+    const items = mocks.menu!.querySelectorAll<HTMLElement>('.btn-menu-item');
     simulateClickEvent(items[2]);
     expect(mocks.openUrl).toHaveBeenCalledWith('https://bank.example/b', true);
 
@@ -144,10 +146,10 @@ describe('bank card menu', () => {
     openBankCardMenu(link, new MouseEvent('click'));
     await flush();
 
-    const statics = mocks.menu.querySelectorAll('.btn-menu-item.is-static');
+    const statics = mocks.menu!.querySelectorAll('.btn-menu-item.is-static');
     expect(statics).toHaveLength(1);
     expect(statics[0].textContent).toBe('Error.AnError');
-    expect(mocks.menu.querySelectorAll('hr')).toHaveLength(1);
+    expect(mocks.menu!.querySelectorAll('hr')).toHaveLength(1);
   });
 
   test('drops the line under the copy when the server knows nothing', async() => {
@@ -155,8 +157,8 @@ describe('bank card menu', () => {
     openBankCardMenu(link, new MouseEvent('click'));
     await flush();
 
-    expect(mocks.menu.querySelectorAll('.btn-menu-item')).toHaveLength(1);
-    expect(mocks.menu.querySelector('hr')).toBeNull();
+    expect(mocks.menu!.querySelectorAll('.btn-menu-item')).toHaveLength(1);
+    expect(mocks.menu!.querySelector('hr')).toBeNull();
   });
 
   test('leaves a closed menu alone', async() => {
@@ -166,10 +168,10 @@ describe('bank card menu', () => {
       open_urls: []
     });
     openBankCardMenu(link, new MouseEvent('click'));
-    mocks.menuOptions.onClose();
+    mocks.menuOptions!.onClose!();
     await flush();
 
-    expect(mocks.menu.querySelectorAll('.btn-menu-item.is-static')).toHaveLength(1);
+    expect(mocks.menu!.querySelectorAll('.btn-menu-item.is-static')).toHaveLength(1);
   });
 });
 

@@ -6,7 +6,7 @@ import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAcco
  * whose session-bound managers drop the answer (`MIDDLEWARE`): that says nothing. So does one of the `managers`' session
  * that is on its way out, whose error comes before the managers drop anything
  */
-export default function toastError(err: ApiError, label: string, managers?: object) {
+export default function toastError(err: ApiError | undefined, label: string, managers?: object) {
   if(err?.type === 'MIDDLEWARE' || managers && isSessionLeaving(getManagersSession(managers))) {
     return;
   }

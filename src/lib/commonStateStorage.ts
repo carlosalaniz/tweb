@@ -38,7 +38,7 @@ export const ALL_SETTINGS = '';
 export type SettingsChange = {
   keys: string[],
   // Written only where what is stored is still what was read: another thread may have written it since.
-  from?: {settings: StateSettings}
+  from?: {settings: StateSettings | undefined}
 };
 
 const isSettingsKeyUnder = (key: string, under: string) => {
@@ -55,7 +55,7 @@ export function setSettingsChange<T>(changes: Map<string, T>, key: string, value
   changes.set(key, value);
 }
 
-const getSettingsKey = (settings: StateSettings, key: string) => {
+const getSettingsKey = (settings: StateSettings | undefined, key: string) => {
   return key === ALL_SETTINGS ? settings : getDeepProperty(settings, key);
 };
 
@@ -98,7 +98,7 @@ class CommonStateStorage extends AppStorage<AppStorageValue, CommonDatabase> {
     super(getCommonDatabaseState(), 'session');
   }
 
-  private turningPasscodeTo: boolean;
+  private turningPasscodeTo: boolean | undefined;
 
   private changedSettings = new Map<string, {value: any, from?: {value: any}}>();
 
@@ -180,8 +180,8 @@ class CommonStateStorage extends AppStorage<AppStorageValue, CommonDatabase> {
           return;
         }
 
-        const enabled = turningTo ?? stored?.passcode?.enabled;
-        if(!!enabled !== !!settings.passcode?.enabled) {
+        const enabled = !!(turningTo ?? stored?.passcode?.enabled);
+        if(enabled !== !!settings.passcode?.enabled) {
           settings = {...settings, passcode: {...settings.passcode, enabled}};
         }
 
@@ -203,7 +203,7 @@ export function listenSettingsWrittenElsewhere(listener: (written: SettingsWritt
 }
 
 /** A starting thread may have heard of none of it: what the start writes of these it writes where they are still as read, so it gives way there. */
-export async function readSettingsWrittenSince(read: StateSettings): Promise<SettingsWritten> {
+export async function readSettingsWrittenSince(read: StateSettings | undefined): Promise<SettingsWritten> {
   const stored = await commonStateStorage.get('settings', false);
   if(!stored || !commonStateStorage.isAvailable()) {
     return [];
@@ -266,11 +266,17 @@ export function modifyPendingNotifications(accountNumber: ActiveAccountNumber, m
     const updated: PendingNotifications = {...pending, [accountNumber]: newKeys};
     const count: PendingNotificationsCount = {};
     for(const key in updated) {
-      count[+key as ActiveAccountNumber] = updated[+key as ActiveAccountNumber].length;
+      const account = +key as ActiveAccountNumber;
+      const accountKeys = updated[account];
+      if(accountKeys) {
+        count[account] = accountKeys.length;
+      }
     }
 
     await commonStateStorage.set({
-      pendingNotifications: await DeferredIsUsingPasscode.isUsingPasscode() ? await EncryptedStorageLayer.encrypt(updated) : updated,
+      pendingNotifications: await DeferredIsUsingPasscode.isUsingPasscode() ?
+        (await EncryptedStorageLayer.encrypt(updated)) ?? {} :
+        updated,
       pendingNotificationsCount: count
     });
     return true;

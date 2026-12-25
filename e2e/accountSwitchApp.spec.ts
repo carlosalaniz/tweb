@@ -1,4 +1,5 @@
 import {expect, Page, test} from '@playwright/test';
+import {hasSourceModules} from './sourceModules.helpers';
 
 /*
  * Needs an authorized preview with TWO accounts; skips otherwise rather than reporting a pass it never made:
@@ -26,9 +27,7 @@ test.describe('switching accounts', () => {
 
     await page.goto('/');
     await waitForChatList(page);
-
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
+    await skipWithoutSecondAccount(page);
 
     await page.evaluate(() => (window as any).__sameDocument = true);
 
@@ -85,8 +84,7 @@ test.describe('switching accounts in a call', () => {
     };
 
     const caller = await open(1);
-    const accounts = await caller.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
+    await skipWithoutSecondAccount(caller);
     const callee = await open(2);
 
     const callerId = await caller.evaluate(() => (window as any).rootScope.myId);
@@ -136,20 +134,18 @@ test.describe('switching accounts over open screens', () => {
 
   test.use({viewport: {width: 1280, height: 800}});
 
-  test('a settings popup saves to the account it was edited on', async({page}) => {
+  test.beforeEach(async({page}) => {
     test.setTimeout(5 * 60_000);
+    await openFirstAccount(page);
+  });
 
+  test('a settings popup saves to the account it was edited on', async({page}) => {
     // the save goes out as the tab is destroyed: whichever account the call names is the one it reaches
-    await recordManagerCalls(page, 'appNotificationsManager.setContactSignUpNotification');
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
+    await recordManagerCallsNow(page, 'appNotificationsManager.setContactSignUpNotification');
 
     const enabled = await page.evaluate(() => (window as any).rootScope.managers.appNotificationsManager.getContactSignUpNotification());
     try {
-      await page.evaluate(() => document.getElementById('column-left').classList.add('is-collapsed'));
+      await page.evaluate(() => document.getElementById('column-left')!.classList.add('is-collapsed'));
       await page.locator('#column-left .sidebar-tools-button').click();
       await page.locator('.btn-menu-item', {hasText: 'Settings'}).first().click();
       await expect(page.locator('.popup:has(.sidebar-slider)')).toBeVisible();
@@ -167,17 +163,10 @@ test.describe('switching accounts over open screens', () => {
   });
 
   test('the emoji panel and the OS media panel start over for the new account', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
     const errors: string[] = [];
     page.on('console', (message) => {
       if(message.type() === 'error' && /listener error/.test(message.text())) errors.push(message.text());
     });
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
 
     const openSaved = async() => {
       await page.evaluate(() => (window as any).appImManager.setInnerPeer({peerId: (window as any).rootScope.myId}));
@@ -213,15 +202,9 @@ test.describe('switching accounts over open screens', () => {
   });
 
   test('a notification clicked while a switch is under way still opens its chat', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
     const myId = await page.evaluate(() => (window as any).rootScope.myId);
     const peerId = await page.evaluate(() => {
-      return document.querySelector<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]').dataset.peerId.toPeerId();
+      return document.querySelector<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]')!.dataset.peerId!.toPeerId();
     });
 
     await page.evaluate((peerId) => {
@@ -238,9 +221,7 @@ test.describe('switching accounts over open screens', () => {
   });
 
   test('a voice recording still asking for the microphone lets it go', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.addInitScript(() => {
+    await page.evaluate(() => {
       const w = window as any;
       w.__streams = [];
       const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -251,11 +232,6 @@ test.describe('switching accounts over open screens', () => {
         return stream;
       };
     });
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
 
     await page.evaluate(() => (window as any).appImManager.setInnerPeer({peerId: (window as any).rootScope.myId}));
     await expect(page.locator('.chat.active .btn-send')).toBeVisible();
@@ -275,13 +251,6 @@ test.describe('switching accounts over open screens', () => {
   });
 
   test('the media editor finishing when a switch comes leaves nothing on the screen', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
-
     await page.evaluate(() => (window as any).appImManager.setInnerPeer({peerId: (window as any).rootScope.myId}));
     await expect(page.locator('.chat.active .btn-send')).toBeVisible();
 
@@ -289,7 +258,7 @@ test.describe('switching accounts over open screens', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 320;
       canvas.height = 240;
-      canvas.getContext('2d').fillRect(0, 0, 320, 240);
+      canvas.getContext('2d')!.fillRect(0, 0, 320, 240);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     const chooser = page.waitForEvent('filechooser');
@@ -317,13 +286,6 @@ test.describe('switching accounts over open screens', () => {
   });
 
   test('the media editor closed before its picture renders takes the picture it flew in on along', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
-
     await page.evaluate(() => (window as any).appImManager.setInnerPeer({peerId: (window as any).rootScope.myId}));
     await expect(page.locator('.chat.active .btn-send')).toBeVisible();
 
@@ -331,7 +293,7 @@ test.describe('switching accounts over open screens', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 2400;
       canvas.height = 1800;
-      canvas.getContext('2d').fillRect(0, 0, 2400, 1800);
+      canvas.getContext('2d')!.fillRect(0, 0, 2400, 1800);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     const chooser = page.waitForEvent('filechooser');
@@ -355,19 +317,13 @@ test.describe('switching accounts over open screens', () => {
   });
 
   test('the media viewer goes even mid-step', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
     await page.waitForTimeout(2000);
 
     const found = await page.evaluate(async() => {
       const w = window as any;
       const rows = [...document.querySelectorAll<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]')].slice(0, 20);
       for(const row of rows) {
-        const peerId = row.dataset.peerId.toPeerId();
+        const peerId = row.dataset.peerId!.toPeerId();
         const history = await w.rootScope.managers.appMessagesManager.getHistory({
           peerId,
           inputFilter: {_: 'inputMessagesFilterPhotos'},
@@ -377,6 +333,7 @@ test.describe('switching accounts over open screens', () => {
       }
     });
     test.skip(!found, 'account 1 has no chat with photos to page through');
+    if(!found) return;
 
     await page.evaluate(({peerId, mid}) => (window as any).appImManager.setInnerPeer({peerId, lastMsgId: mid}), found);
     await page.locator(`.chat.active .bubble[data-mid="${found.mid}"] .media-photo`).first().click();
@@ -392,12 +349,6 @@ test.describe('switching accounts over open screens', () => {
   });
 
   test('the stories viewer still waiting for its first story goes with the switch', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
     const peerId = await page.evaluate(async() => {
       const all = await (window as any).rootScope.managers.appStoriesManager.getAllStories(false).catch((): undefined => undefined);
       const peer = all?.peer_stories?.find((peerStories: any) => peerStories.stories?.length)?.peer;
@@ -428,6 +379,11 @@ test.describe('switching accounts while the browser is asked', () => {
 
   test.use({viewport: {width: 1280, height: 800}, permissions: ['geolocation'], geolocation: {latitude: 52.52, longitude: 13.4}});
 
+  test.beforeEach(async({page}) => {
+    test.setTimeout(5 * 60_000);
+    await openFirstAccount(page);
+  });
+
   const catchWrites = async(page: Page, ...methods: string[]) => {
     const notSent: string[] = [];
     page.on('console', (message) => {
@@ -436,43 +392,30 @@ test.describe('switching accounts while the browser is asked', () => {
       }
     });
 
-    await page.addInitScript((methods) => {
+    await page.evaluate((methods) => {
       const w = window as any;
       w.__caught = [];
       const getCurrentPosition = navigator.geolocation.getCurrentPosition.bind(navigator.geolocation);
       navigator.geolocation.getCurrentPosition = (resolve, reject, options) => {
         setTimeout(() => getCurrentPosition(resolve, reject, options), 2500);
       };
-      const interval = setInterval(() => {
-        if(!w.apiManagerProxy) return;
-        clearInterval(interval);
-        if(w.apiManagerProxy.__caught) return;
-        w.apiManagerProxy.__caught = true;
-        const invoke = w.apiManagerProxy.invoke.bind(w.apiManagerProxy);
-        w.apiManagerProxy.invoke = (type: string, payload: any, ...rest: any[]) => {
-          if(type === 'manager' && methods.includes(payload?.method)) {
-            w.__caught.push(payload.accountNumber);
-            return new Promise(() => {});
-          }
+      if(w.apiManagerProxy.__caught) return;
+      w.apiManagerProxy.__caught = true;
+      const invoke = w.apiManagerProxy.invoke.bind(w.apiManagerProxy);
+      w.apiManagerProxy.invoke = (type: string, payload: any, ...rest: any[]) => {
+        if(type === 'manager' && methods.includes(payload?.method)) {
+          w.__caught.push(payload.accountNumber);
+          return new Promise(() => {});
+        }
 
-          return invoke(type, payload, ...rest);
-        };
-      }, 5);
+        return invoke(type, payload, ...rest);
+      };
     }, methods);
     return notSent;
   };
 
-  const open = async(page: Page) => {
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
-  };
-
   test('a location asked for by a bot is not sent once the tab is on another account', async({page}) => {
-    test.setTimeout(5 * 60_000);
     const notSent = await catchWrites(page, 'sendOther');
-    await open(page);
 
     await page.evaluate(() => {
       void (window as any).appImManager.requestLocation({peerId: (window as any).rootScope.myId});
@@ -485,9 +428,7 @@ test.describe('switching accounts while the browser is asked', () => {
   });
 
   test('a wallpaper picked as the switch comes is uploaded to neither account', async({page}) => {
-    test.setTimeout(5 * 60_000);
     const notSent = await catchWrites(page, 'prepareWallPaperUpload');
-    await open(page);
 
     await page.locator('#column-left .sidebar-tools-button').click();
     await page.locator('.btn-menu-item', {hasText: 'Settings'}).first().click();
@@ -503,7 +444,7 @@ test.describe('switching accounts while the browser is asked', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 640;
       canvas.height = 480;
-      canvas.getContext('2d').fillRect(0, 0, 640, 480);
+      canvas.getContext('2d')!.fillRect(0, 0, 640, 480);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     await fileChooser.setFiles({name: 'wall.png', mimeType: 'image/png', buffer: png});
@@ -512,9 +453,7 @@ test.describe('switching accounts while the browser is asked', () => {
   });
 
   test('a public photo picked as the switch comes opens no editor over the next account and sets nothing', async({page}) => {
-    test.setTimeout(5 * 60_000);
     await catchWrites(page, 'uploadProfilePhoto', 'setPrivacy');
-    await open(page);
 
     await page.locator('#column-left .sidebar-tools-button').click();
     await page.locator('.btn-menu-item', {hasText: 'Settings'}).first().click();
@@ -530,7 +469,7 @@ test.describe('switching accounts while the browser is asked', () => {
       const canvas = document.createElement('canvas');
       canvas.width = 640;
       canvas.height = 640;
-      canvas.getContext('2d').fillRect(0, 0, 640, 640);
+      canvas.getContext('2d')!.fillRect(0, 0, 640, 640);
       return canvas.toDataURL('image/png').split(',')[1];
     }), 'base64');
     const editorNotOpened = page.waitForEvent('console', {
@@ -549,37 +488,40 @@ test.describe('switching accounts while a screen waits for its data', () => {
 
   test.use({viewport: {width: 1280, height: 800}});
 
-  test('an avatar viewer still asking about its photo does not open over the next account', async({page}) => {
+  test.beforeEach(async({page}) => {
     test.setTimeout(5 * 60_000);
+    await recordManagerCalls(page, 'appPromoManager.getContactBirthdays');
+    await openFirstAccount(page);
+  });
 
+  test('an avatar viewer still asking about its photo does not open over the next account', async({page}) => {
     await holdManagerCallsUntilTheSwitch(page);
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
     await page.waitForTimeout(2000);
 
     const peerId = await page.evaluate(async() => {
       const w = window as any;
       const rows = [...document.querySelectorAll<HTMLElement>('#folders-container .chatlist-chat[data-peer-id]')].slice(0, 30);
       for(const row of rows) {
-        const peerId = row.dataset.peerId.toPeerId();
+        const peerId = row.dataset.peerId!.toPeerId();
         if(!peerId.isUser() || peerId === w.rootScope.myId) continue;
         const photo = await w.rootScope.managers.appProfileManager.getFullPhoto(peerId).catch((): undefined => undefined);
         if(photo?._ === 'photo') {
-          w.__avatarPhoto = photo;
           return peerId;
         }
       }
     });
     test.skip(!peerId, 'account 1 has no chat with someone with a profile photo');
 
-    // a string: the module is the app's own, as the dev server serves it
-    await page.evaluate(`(async() => {
-      const {default: AppMediaViewerAvatar} = await import('/src/components/mediaViewer/avatar.ts');
-      window.__hold = 'appUsersManager.getUser';
-      new AppMediaViewerAvatar(${peerId}).openMedia({photoId: window.__avatarPhoto.id, photo: window.__avatarPhoto});
-    })()`);
+    await page.evaluate((peerId) => (window as any).appImManager.setInnerPeer({peerId}), peerId);
+    await page.locator('#column-center .chat-info').first().click();
+    const avatar = page.locator('#column-right .profile-avatars-container').first();
+    await expect(avatar.locator('img').first()).toBeVisible({timeout: 30_000});
+    if(await page.locator('#column-right .is-collapsed').count()) {
+      await avatar.click({position: {x: 10, y: 10}});
+      await expect(page.locator('#column-right .is-collapsed')).toHaveCount(0);
+    }
+    await page.evaluate(() => (window as any).__hold = 'appUsersManager.getUser');
+    await avatar.click();
     await expect.poll(() => page.evaluate(() => (window as any).__held.length)).toBeGreaterThan(0);
 
     await page.evaluate(() => (window as any).switchAccount(2));
@@ -589,13 +531,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
   });
 
   test('a voice message\'s sender read as the switch comes is not named in the OS media panel', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
     await holdManagerCallsUntilTheSwitch(page);
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
 
     await page.evaluate(() => {
       const w = window as any;
@@ -622,13 +558,6 @@ test.describe('switching accounts while a screen waits for its data', () => {
   });
 
   test('files still read as the switch comes are attached to no chat of the next account', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
-
     const openSaved = async() => {
       await page.evaluate(() => (window as any).appImManager.setInnerPeer({peerId: (window as any).rootScope.myId}));
       await expect(page.locator('.chat.active .btn-send')).toBeVisible();
@@ -639,7 +568,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
       const w = window as any;
       w.__getAsEntry = DataTransferItem.prototype.webkitGetAsEntry;
       DataTransferItem.prototype.webkitGetAsEntry = function(this: DataTransferItem) {
-        const file = this.getAsFile();
+        const file = this.getAsFile()!;
         return {
           isDirectory: true,
           createReader: () => ({readEntries: (callback: (entries: File[]) => void) => w.__finishReading = () => callback([file])})
@@ -648,7 +577,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
 
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 64;
-      canvas.getContext('2d').fillRect(0, 0, 64, 64);
+      canvas.getContext('2d')!.fillRect(0, 0, 64, 64);
       const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (char) => char.charCodeAt(0));
       const data = new DataTransfer();
       data.items.add(new File([bytes], 'folder.png', {type: 'image/png'}));
@@ -669,38 +598,26 @@ test.describe('switching accounts while a screen waits for its data', () => {
   });
 
   test('a switch back queued behind the running one keeps the session it leaves leaving', async({page}) => {
-    test.setTimeout(5 * 60_000);
+    test.skip(!await hasSourceModules(page), 'needs a dev preview with source modules');
 
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
-
-    // a string: the module is the app's own, as the dev server serves it
-    const leaving = await page.evaluate(`(async() => {
-      const {getAccountSession, isSessionLeaving} = await import('/src/lib/accounts/getCurrentAccount.ts');
+    const leaving = await page.evaluate(async() => {
+      const {getAccountSession, isSessionLeaving} = await window.__e2eLoadModule!('/src/lib/accounts/getCurrentAccount.ts');
       const session = getAccountSession();
-      const there = window.switchAccount(2);
-      const back = window.switchAccount(1);
+      const there = (window as any).switchAccount(2);
+      const back = (window as any).switchAccount(1);
       // * what account 1 still asks to open now would stand over account 2
       const leaving = isSessionLeaving(session);
       await there;
       const leavingAfter = isSessionLeaving(session);
       await back;
       return {leaving, leavingAfter};
-    })()`);
+    });
     expect(leaving, 'account 1 looked like staying while it was being left').toEqual({leaving: true, leavingAfter: true});
     await waitForChatList(page);
   });
 
   test('a forum asked for twice as the switch comes opens on neither account', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
     await holdManagerCallsUntilTheSwitch(page);
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
     await page.waitForTimeout(2000);
 
     const peerId = await page.evaluate(async() => {
@@ -712,6 +629,7 @@ test.describe('switching accounts while a screen waits for its data', () => {
       .find((peerId) => !peerId.isUser() && w.apiManagerProxy.getChat(peerId.toChatId())?.pFlags?.forum);
     });
     test.skip(!peerId, 'account 1 is in no forum');
+    if(!peerId) return;
 
     await page.evaluate((peerId) => {
       const w = window as any;
@@ -755,13 +673,6 @@ test.describe('switching accounts while a screen waits for its data', () => {
   });
 
   test('the tab knows who the new account is as soon as it takes the account\'s events', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
-
     const userId = await page.evaluate(async() => (await (window as any).AccountController.get(2)).userId);
     await page.evaluate(() => {
       const w = window as any;
@@ -776,13 +687,6 @@ test.describe('switching accounts while a screen waits for its data', () => {
   });
 
   test('the birthday suggestions ask the new account for its contacts\' birthdays', async({page}) => {
-    test.setTimeout(5 * 60_000);
-
-    await recordManagerCalls(page, 'appPromoManager.getContactBirthdays');
-    await page.goto('/?account=1');
-    await waitForChatList(page);
-    const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
-    test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
     const asked = await page.waitForFunction(() => {
       return (window as any).__calls['appPromoManager.getContactBirthdays'].includes(1);
     }, null, {timeout: 15_000}).then(() => true, () => false);
@@ -822,7 +726,7 @@ test.describe('adding an account', () => {
 
     const readApp = () => page.evaluate(() => {
       const w = window as any;
-      const page = document.getElementById('page-chats');
+      const page = document.getElementById('page-chats')!;
       const opened: HTMLElement = w.__chatOpened;
       return {
         sameDocument: !!w.__sameDocument,
@@ -875,26 +779,48 @@ test.describe('adding an account', () => {
   });
 });
 
-function recordManagerCalls(page: Page, key: string) {
-  return page.addInitScript((key) => {
-    const w = window as any;
-    w.__calls ??= {};
-    w.__calls[key] = [];
-    const interval = setInterval(() => {
-      if(!w.apiManagerProxy) return;
-      clearInterval(interval);
-      if(w.apiManagerProxy.__recording) return;
-      w.apiManagerProxy.__recording = true;
-      const invoke = w.apiManagerProxy.invoke.bind(w.apiManagerProxy);
-      w.apiManagerProxy.invoke = (type: string, payload: any, ...rest: any[]) => {
-        if(type === 'manager') {
-          w.__calls[`${payload?.name}.${payload?.method}`]?.push(payload.accountNumber);
-        }
+async function skipWithoutSecondAccount(page: Page) {
+  const accounts = await page.evaluate(() => (window as any).AccountController.getTotalAccounts());
+  test.skip(accounts < 2, 'the preview has one account - start it with TWEB_SECOND_SEED');
+}
 
-        return invoke(type, payload, ...rest);
-      };
+async function openFirstAccount(page: Page) {
+  await page.goto('/?account=1');
+  await waitForChatList(page);
+  await skipWithoutSecondAccount(page);
+}
+
+function installManagerCallRecorder({key, waitForProxy}: {key: string, waitForProxy: boolean}) {
+  const w = window as any;
+  w.__calls ??= {};
+  w.__calls[key] = [];
+  const attach = () => {
+    if(!w.apiManagerProxy) return false;
+    if(w.apiManagerProxy.__recording) return true;
+    w.apiManagerProxy.__recording = true;
+    const invoke = w.apiManagerProxy.invoke.bind(w.apiManagerProxy);
+    w.apiManagerProxy.invoke = (type: string, payload: any, ...rest: any[]) => {
+      if(type === 'manager') {
+        w.__calls[`${payload?.name}.${payload?.method}`]?.push(payload.accountNumber);
+      }
+
+      return invoke(type, payload, ...rest);
+    };
+    return true;
+  };
+  if(!attach() && waitForProxy) {
+    const interval = setInterval(() => {
+      if(attach()) clearInterval(interval);
     }, 5);
-  }, key);
+  }
+}
+
+function recordManagerCalls(page: Page, key: string) {
+  return page.addInitScript(installManagerCallRecorder, {key, waitForProxy: true});
+}
+
+function recordManagerCallsNow(page: Page, key: string) {
+  return page.evaluate(installManagerCallRecorder, {key, waitForProxy: false});
 }
 
 function readManagerCalls(page: Page, key: string): Promise<number[]> {
@@ -908,36 +834,32 @@ function readManagerCalls(page: Page, key: string): Promise<number[]> {
  * is held: the next account's screens make the same calls.
  */
 function holdManagerCallsUntilTheSwitch(page: Page) {
-  return page.addInitScript(() => {
+  return page.evaluate(() => {
     const w = window as any;
     w.__held = [];
-    const interval = setInterval(() => {
-      if(!w.apiManagerProxy || !w.appMediaPlaybackController) return;
-      clearInterval(interval);
-      if(w.apiManagerProxy.__holding) return;
-      w.apiManagerProxy.__holding = true;
-      const invoke = w.apiManagerProxy.invoke.bind(w.apiManagerProxy);
-      w.apiManagerProxy.invoke = (type: string, payload: any, ...rest: any[]) => {
-        if(type === 'manager' && w.__hold === `${payload?.name}.${payload?.method}`) {
-          if(w.__holdPastTheSwitch) w.__hold = undefined;
-          return new Promise((resolve) => w.__held.push(resolve)).then(() => invoke(type, payload, ...rest));
-        }
+    if(w.apiManagerProxy.__holding) return;
+    w.apiManagerProxy.__holding = true;
+    const invoke = w.apiManagerProxy.invoke.bind(w.apiManagerProxy);
+    w.apiManagerProxy.invoke = (type: string, payload: any, ...rest: any[]) => {
+      if(type === 'manager' && w.__hold === `${payload?.name}.${payload?.method}`) {
+        if(w.__holdPastTheSwitch) w.__hold = undefined;
+        return new Promise((resolve) => w.__held.push(resolve)).then(() => invoke(type, payload, ...rest));
+      }
 
-        return invoke(type, payload, ...rest);
-      };
+      return invoke(type, payload, ...rest);
+    };
 
-      w.__releaseHeld = () => {
-        w.__hold = undefined;
-        w.__held.splice(0).forEach((resolve: () => void) => resolve());
-      };
+    w.__releaseHeld = () => {
+      w.__hold = undefined;
+      w.__held.splice(0).forEach((resolve: () => void) => resolve());
+    };
 
-      const controller = w.appMediaPlaybackController;
-      const reset = controller.resetForAccountSwitch.bind(controller);
-      controller.resetForAccountSwitch = () => {
-        reset();
-        if(!w.__holdPastTheSwitch) setTimeout(w.__releaseHeld, 0);
-      };
-    }, 5);
+    const controller = w.appMediaPlaybackController;
+    const reset = controller.resetForAccountSwitch.bind(controller);
+    controller.resetForAccountSwitch = () => {
+      reset();
+      if(!w.__holdPastTheSwitch) setTimeout(w.__releaseHeld, 0);
+    };
   });
 }
 
@@ -978,7 +900,7 @@ async function readAccount(page: Page) {
   return page.evaluate(async() => {
     const w = window as any;
     const elements = [...document.querySelectorAll<HTMLElement>('#folders-container .chatlist-chat')];
-    const rows = elements.map((row) => row.dataset.peerId).filter(Boolean);
+    const rows = elements.map((row) => row.dataset.peerId).filter((peerId): peerId is string => !!peerId);
     const texts = elements.slice(0, 8).map((row) => {
       return row.dataset.peerId ?
         row.querySelector('.peer-title')?.textContent :

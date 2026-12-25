@@ -2,6 +2,7 @@ import '@helpers/peerIdPolyfill';
 import {ApiUpdatesManager} from '@appManagers/apiUpdatesManager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {logger, LogTypes} from '@lib/logger';
+import {TimeManager} from '@lib/mtproto/timeManager';
 import {Message, Peer, Update, Updates} from '@layer';
 
 export default function createUpdatesManager() {
@@ -17,6 +18,28 @@ export default function createUpdatesManager() {
   Object.assign(manager.updatesState, {pts: 1, seq: 1, date: 1});
 
   return {manager, saved};
+}
+
+/** An updates manager whose differences the server answers through `invokeApi` and whose updates go to `dispatchEvent`; channel 50 is the one asked about */
+export function createDifferenceManager(invokeApi: (...args: any[]) => any, appMessagesManager: object, dispatchEvent: (...args: any[]) => any = vi.fn()) {
+  const manager = new ApiUpdatesManager() as any;
+  Object.assign(manager, {
+    log: logger('UPDATES', LogTypes.None),
+    apiManager: {invokeApi},
+    appUsersManager: {saveApiUsers: vi.fn()},
+    appChatsManager: {
+      saveApiChatsOfUpdates: vi.fn(),
+      getChannelInput: () => ({_: 'inputChannel', channel_id: 50, access_hash: '1'})
+    },
+    dialogsStorage: {applyResponseTopics: vi.fn()},
+    appMessagesManager,
+    rootScope: {dispatchEvent: vi.fn()},
+    timeManager: new TimeManager(),
+    dispatchEvent
+  });
+  Object.assign(manager.updatesState, {pts: 1, seq: 1, date: 1});
+
+  return manager;
 }
 
 export function push(manager: any, update: Update) {

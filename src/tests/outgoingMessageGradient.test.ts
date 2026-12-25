@@ -102,7 +102,7 @@ describe('outgoing message gradient', () => {
 
     test(`the text is read all over the freeform gradient, at every phase and between them (${base})`, () => {
       for(const colors of themes) {
-        const gradient = getOutgoingMessageGradient(colors, true, textColor);
+        const gradient = getOutgoingMessageGradient(colors, true, textColor)!;
         const worst = freeformPainted(gradient).reduce((min, color) => Math.min(min, contrast(color, textColor)), Infinity);
         expect(worst, colors.map((color) => color.toString(16)).join(',')).toBeGreaterThanOrEqual(READABLE);
       }
@@ -110,7 +110,7 @@ describe('outgoing message gradient', () => {
 
     test.skipIf(relativeLuminance(textColor) > .5)(`a colour of the bubbles' own is read all over the freeform gradient (${base})`, () => {
       for(const colors of themes) {
-        const gradient = getOutgoingMessageGradient(colors, true, textColor);
+        const gradient = getOutgoingMessageGradient(colors, true, textColor)!;
         const accent = hexToRgb(keepReadableOnOutgoingMessageGradient(rgbaToHexa(gradient.colors[0]), gradient));
         const label = colors.map((color) => color.toString(16)).join(',');
         const all = freeformPainted(gradient);
@@ -121,7 +121,7 @@ describe('outgoing message gradient', () => {
 
     test.skipIf(relativeLuminance(textColor) <= .5)(`the text is read on a reaction's tint all over the freeform gradient (${base})`, () => {
       for(const colors of themes) {
-        const gradient = getOutgoingMessageGradient(colors, true, textColor);
+        const gradient = getOutgoingMessageGradient(colors, true, textColor)!;
         expect(worstOn(freeformPainted(gradient), textColor, true), colors.map((color) => color.toString(16)).join(',')).toBeGreaterThanOrEqual(READABLE);
       }
     });
@@ -132,15 +132,15 @@ describe('outgoing message gradient', () => {
     const near = (color: ColorRgb, expected: ColorRgb) => color.forEach((value, channel) => {
       expect(Math.abs(value - expected[channel]), `${rgbaToHexa(color)} vs ${rgbaToHexa(expected)}`).toBeLessThanOrEqual(1);
     });
-    near(getOutgoingMessageGradient([0xfff3d5, 0xfffddd], false, text).solid, [255, 248, 217]);
-    near(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6, 0xecf6bd, 0xddf6c2], true, text).solid, [230, 245, 196]);
+    near(getOutgoingMessageGradient([0xfff3d5, 0xfffddd], false, text)!.solid, [255, 248, 217]);
+    near(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6, 0xecf6bd, 0xddf6c2], true, text)!.solid, [230, 245, 196]);
   });
 
   test('only three colours or four that move are freeform', () => {
     const text = hexToRgb('#000000');
-    expect(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6, 0xecf6bd], true, text).freeform).toBeDefined();
-    expect(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6, 0xecf6bd], false, text).freeform).toBeUndefined();
-    expect(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6], true, text).freeform).toBeUndefined();
+    expect(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6, 0xecf6bd], true, text)!.freeform).toBeDefined();
+    expect(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6, 0xecf6bd], false, text)!.freeform).toBeUndefined();
+    expect(getOutgoingMessageGradient([0xe2f5dc, 0xecf2b6], true, text)!.freeform).toBeUndefined();
     expect(getOutgoingMessageGradient([0xe2f5dc, 0xe2f5dc, 0xe2f5dc], true, text)).toBeUndefined();
   });
 

@@ -31,7 +31,7 @@ export default class RepliesElement extends HTMLElement {
 
   public message: Message.message;
   public type: 'footer' | 'beside';
-  public loadPromises: Promise<any>[];
+  public loadPromises?: Promise<any>[];
   public lazyLoadQueue: LazyLoadQueue;
   public stackedAvatars: StackedAvatars;
   public text: I18n.IntlElement;
@@ -59,10 +59,7 @@ export default class RepliesElement extends HTMLElement {
       I18n.format('ViewInChat', true));
 
     if(this.type === 'footer') {
-      let leftPart: HTMLElement;
-      if(this.firstElementChild) {
-        leftPart = this.firstElementChild as HTMLElement;
-      }
+      let leftPart: HTMLElement | null = this.firstElementChild as HTMLElement | null;
 
       if(replies?.recent_repliers) {
         if(leftPart && !leftPart.classList.contains('replies-footer-avatars')) {
@@ -145,7 +142,7 @@ export default class RepliesElement extends HTMLElement {
       this.prepend(Icon('commentssticker_filled'));
     }
 
-    if(replies && !this.updated && !this.message.pFlags.is_outgoing) {
+    if(replies && !this.updated && !this.message.pFlags.is_outgoing && this.message.peerId !== undefined && this.message.mid !== undefined) {
       this.managers.appMessagesManager.subscribeRepliesThread(this.message.peerId, this.message.mid);
       this.managers.appMessagesManager.updateMessage(this.message.peerId, this.message.mid, 'replies_updated');
       this.updated = true;

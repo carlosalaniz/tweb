@@ -34,7 +34,9 @@ function byHand(
   const asked = new Map<number, (time?: number) => void>();
   let lastId = 0;
   vi.spyOn(target, ask as 'setTimeout').mockImplementation(((callback: () => void) => (asked.set(++lastId, callback), lastId)) as any);
-  vi.spyOn(target, callOff as 'clearTimeout').mockImplementation((id: number) => void asked.delete(id));
+  vi.spyOn(target, callOff as 'clearTimeout').mockImplementation((id?: number) => {
+    if(id !== undefined) asked.delete(id);
+  });
   const run = (time = 0) => {
     const callbacks = [...asked.values()];
     asked.clear();

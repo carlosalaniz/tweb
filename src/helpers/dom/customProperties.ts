@@ -6,8 +6,8 @@ export type CustomProperty = string;
 
 export class CustomProperties {
   private cache: {[k in CustomProperty]?: [string, string]};
-  private computedStyle: CSSStyleDeclaration;
-  private nightComputedStyle: CSSStyleDeclaration;
+  private computedStyle: CSSStyleDeclaration | undefined;
+  private nightComputedStyle: CSSStyleDeclaration | undefined;
   private nightElement: HTMLElement;
 
   constructor() {
@@ -39,10 +39,10 @@ export class CustomProperties {
       return values[index];
     }
 
-    this.computedStyle ??= window.getComputedStyle(document.documentElement);
-    this.nightComputedStyle ??= window.getComputedStyle(this.nightElement);
+    const computedStyle = this.computedStyle ??= window.getComputedStyle(document.documentElement);
+    const nightComputedStyle = this.nightComputedStyle ??= window.getComputedStyle(this.nightElement);
 
-    const value = (night ? this.nightComputedStyle : this.computedStyle).getPropertyValue('--' + name).trim();
+    const value = (night ? nightComputedStyle : computedStyle).getPropertyValue('--' + name).trim();
     return this.setPropertyCache(name, value, night);
   }
 
@@ -61,7 +61,7 @@ export class CustomProperties {
 
   public getPropertyAsSize(name: CustomProperty) {
     const value = this.getProperty(name);
-    let size: number;
+    let size: number | undefined;
 
     if(value[value.length - 1] === '%') {
 

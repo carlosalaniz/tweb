@@ -19,7 +19,7 @@ type TT = {
     token: string
   }},
   languages: {[lang: string]: number},
-  language: TranslatableLanguageISO,
+  language: TranslatableLanguageISO | undefined,
   total: number,
   totalForeign: number,
   isFull?: boolean
@@ -42,16 +42,16 @@ export type MessageTranslationTextSource = {
 let state: T, setState: SetStoreFunction<T>, myLanguages: Accessor<Set<TranslatableLanguageISO>>;
 const processingMessages = new Map<string, ProcessingMessage>();
 const [resets, setResets] = createSignal(0);
-let _createStore = () => {
+let _createStore: (() => void) | undefined = () => {
   _createStore = undefined;
   [state, setState] = createStore({});
 
   createRoot(() => {
     const [appSettings] = useAppSettings();
     myLanguages = createMemo(() => {
-      const myLanguages = new Set(
-        getDoNotTranslateLanguages(appSettings.translations.doNotTranslate).concat(I18n.langCodeNormalized())
-      );
+      const myLanguages = new Set(getDoNotTranslateLanguages(appSettings.translations.doNotTranslate));
+      const langCode = I18n.langCodeNormalized();
+      if(langCode) myLanguages.add(langCode);
 
       return myLanguages;
     });
@@ -149,7 +149,7 @@ export function resetPeerLanguage(peerId: PeerId) {
     }
   }
   batch(() => {
-    setState(peerId, undefined);
+    setState({[peerId]: undefined});
     setResets((count) => count + 1);
   });
 }
@@ -158,7 +158,7 @@ function resetPeerLanguages() {
   processingMessages.clear();
   batch(() => {
     for(const peerId of untrack(() => Object.keys(state))) {
-      setState(+peerId as PeerId, undefined);
+      setState({[+peerId as PeerId]: undefined});
     }
     setResets((count) => count + 1);
   });
@@ -215,7 +215,7 @@ function updatePeerLanguage(peerId: PeerId) {
   if(!current) return;
 
   let language = current.language;
-  let count = current.languages[language] || 0;
+  let count = language !== undefined ? current.languages[language] || 0 : 0;
   for(const lang in current.languages) {
     const nextCount = current.languages[lang] || 0;
     if(nextCount > count) {
@@ -239,8 +239,8 @@ function removeMessageLanguage(peerId: PeerId, mid: number) {
   const languageCount = current.languages[language] || 0;
   const isForeign = !myLanguages().has(language);
   batch(() => {
-    setState(peerId, 'messages', mid, undefined);
-    setState(peerId, 'languages', language, languageCount > 1 ? languageCount - 1 : undefined);
+    setState(peerId, 'messages', {[mid]: undefined});
+    setState(peerId, 'languages', {[language]: languageCount > 1 ? languageCount - 1 : undefined});
     setState(peerId, 'total', Math.max(0, current.total - 1));
     if(isForeign) {
       setState(peerId, 'totalForeign', Math.max(0, current.totalForeign - 1));

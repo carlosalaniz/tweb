@@ -58,12 +58,14 @@ export type BootSnapshotRecord = BootSnapshotFit & {
   html: string
 };
 
-export type BootSnapshotEnv = BootSnapshotFit & {
+export type BootSnapshotEnv = Omit<BootSnapshotFit, 'scheme' | 'background'> & {
+  scheme?: ColorScheme,
+  background?: string,
   hash: boolean
 };
 
-export function checkBootSnapshot(record: BootSnapshotRecord, env: BootSnapshotEnv) {
-  if(!isObject(record) || record.format !== SNAPSHOT_FORMAT ||
+export function checkBootSnapshot(record: BootSnapshotRecord | undefined, env: BootSnapshotEnv) {
+  if(!isObject<BootSnapshotRecord>(record) || record.format !== SNAPSHOT_FORMAT ||
     typeof(record.html) !== 'string' || record.html.length > MAX_SNAPSHOT_HTML) return 'format';
   if(!env.version) return 'unknown';
   if(record.version !== env.version) return 'version';
@@ -219,6 +221,7 @@ export function markPasscode() {
 export async function isPasscodeChanging() {
   try {
     const {held, pending} = await navigator.locks.query();
+    if(!held || !pending) return true;
     return [...held, ...pending].some(({name, mode}) => {
       return mode === 'exclusive' && (name === BOOT_SNAPSHOT_LOCK || name === PASSCODE_CHANGE_LOCK);
     });
@@ -237,7 +240,7 @@ export function whileNoPasscodeChange<T>(task: () => T | Promise<T>, wait?: bool
 }
 
 /** Either lock held alone as the page starts is no word on the setting: `onHeldOff` is called and the setting is read once they are free. The mark is set by what turns the passcode on, never by the wait alone */
-export async function settleBootSnapshotPasscode(readIsUsingPasscode: () => Promise<boolean>, onHeldOff?: () => void) {
+export async function settleBootSnapshotPasscode(readIsUsingPasscode: () => Promise<boolean | undefined>, onHeldOff?: () => void) {
   const read = async() => {
     const isUsingPasscode = await readIsUsingPasscode();
     // * while it is still held off: a tab turning it on marks it first
@@ -248,7 +251,7 @@ export async function settleBootSnapshotPasscode(readIsUsingPasscode: () => Prom
     return {isUsingPasscode};
   };
 
-  let isUsingPasscode: boolean;
+  let isUsingPasscode: boolean | undefined;
   try {
     let result = await whileNoPasscodeChange(read);
     if(!result) {
@@ -264,7 +267,7 @@ export async function settleBootSnapshotPasscode(readIsUsingPasscode: () => Prom
   return false;
 }
 
-export function settleBootSnapshotOnStart(readIsUsingPasscode: () => Promise<boolean>, api: Pick<BootSnapshotApi, 'remove'> | undefined = getBootSnapshotApi()) {
+export function settleBootSnapshotOnStart(readIsUsingPasscode: () => Promise<boolean | undefined>, api: Pick<BootSnapshotApi, 'remove'> | undefined = getBootSnapshotApi()) {
   const remove = () => api?.remove('passcode');
   return settleBootSnapshotPasscode(readIsUsingPasscode, remove).then((canStay) => {
     canStay || remove();

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {Schema} from '@tiptap/pm/model';
 import {history, undo} from '@tiptap/pm/history';
 import {EditorState, TextSelection, type Transaction} from '@tiptap/pm/state';

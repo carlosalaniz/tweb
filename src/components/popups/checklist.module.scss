@@ -1,4 +1,4 @@
-@use "../../scss/variables.scss" as *;
+@use "../../scss/mixins" as *;
 
 .popup {
   --popup-width: 23rem;
@@ -22,7 +22,7 @@
 
   :global(.input-field-input) {
     border-bottom: 1px solid transparent;
-    padding-inline-end: 3rem;
+    @include input-field-ui-end-padding(3rem, $global: true);
 
     &:hover {
       border-bottom-color: var(--input-search-border-color);

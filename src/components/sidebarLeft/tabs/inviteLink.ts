@@ -18,10 +18,10 @@ export class InviteLink {
   public textElement: HTMLDivElement;
   public button: HTMLButtonElement;
   public buttonText: HTMLSpanElement;
-  public onButtonClick: () => void;
+  public onButtonClick?: () => void;
 
   public url: string;
-  private whole: boolean;
+  private whole?: boolean;
 
   constructor({
     buttons,
@@ -59,7 +59,7 @@ export class InviteLink {
     const text = this.textElement = document.createElement('div');
     text.classList.add('invite-link-text');
 
-    let rightButton: HTMLElement;
+    let rightButton: HTMLElement | undefined;
     if(buttons) {
       rightButton = ButtonMenuToggle({
         buttons,
@@ -100,10 +100,7 @@ export class InviteLink {
 
     if(url) this.setUrl(url);
     ripple(link);
-    link.append(...[
-      text,
-      rightButton
-    ].filter(Boolean));
+    link.append(...(rightButton ? [text, rightButton] : [text]));
 
     linkContainer.append(link, buttonsElement || '');
 

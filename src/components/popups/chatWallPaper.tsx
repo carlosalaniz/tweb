@@ -40,7 +40,7 @@ export async function resetChatWallPaper(peerId: PeerId, managers: AppManagers, 
   return true;
 }
 
-function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull, managers: AppManagers, onApplied?: () => void}) {
+function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull | undefined, managers: AppManagers, onApplied?: () => void}) {
   const context = usePopupContext();
   const {peerId, managers} = props;
   const listenerSetter = new ListenerSetter();
@@ -57,7 +57,7 @@ function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull, managers: A
     getWallPaperKey(own) === getWallPaperKey(resetPaper) &&
     !isSameWallPaper(own, resetPaper);
 
-  let resetTile: HTMLElement;
+  let resetTile: HTMLElement | undefined;
   const onReset = async() => {
     if(!own || (resetPaper && isSameWallPaper(own, resetPaper))) {
       context.hide();
@@ -88,7 +88,7 @@ function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull, managers: A
       return wallPaperGrid.add(wallPaper, true, label);
     };
 
-    resetTile = resetPaper && add(resetPaper, I18n.format('Reset', true))?.container;
+    resetTile = resetPaper ? add(resetPaper, I18n.format('Reset', true))?.container : undefined;
     // A wallpaper with the reset tile's ID can have different colours, blur or dimming. It needs its own tile so Reset can drop those settings.
     if(ownVariesReset) keys.delete(getWallPaperKey(own));
     if(own) add(own);
@@ -145,8 +145,8 @@ export default async function showChatWallPaperPopup(options: {
   const session = getManagersSession(managers);
   const wallPapersPromise = ChatBackgroundStore.getCachedWallPapers() ?
     undefined :
-    managers.appThemesManager.getWallPapers().catch((): WallPaper[] => undefined);
-  const fullPeer = await managers.appProfileManager.getProfileByPeerId(options.peerId).catch((): UserFull => undefined);
+    managers.appThemesManager.getWallPapers().catch(() => undefined);
+  const fullPeer = await managers.appProfileManager.getProfileByPeerId(options.peerId).catch(() => undefined);
   const wallPapers = await wallPapersPromise;
   // setCachedWallPapers tags the list with the account shown at write time. Check the session before caching the reply.
   if(isSessionLeaving(session)) {
@@ -166,7 +166,7 @@ export default async function showChatWallPaperPopup(options: {
       </PopupElement.Header>
       <PopupElement.Body>
         <PopupElement.Scrollable>
-          <Picker {...options} fullPeer={fullPeer as UserFull.userFull} managers={managers} />
+          <Picker {...options} fullPeer={fullPeer as UserFull.userFull | undefined} managers={managers} />
         </PopupElement.Scrollable>
       </PopupElement.Body>
     </PopupElement>

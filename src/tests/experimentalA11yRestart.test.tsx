@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {JSX} from 'solid-js';
 import {render} from 'solid-js/web';
@@ -8,7 +9,7 @@ const STORAGE_KEY = 'experimental_flags';
 
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
-  save: undefined as {hasChanges: boolean, onClick: () => void},
+  save: undefined as {hasChanges: boolean, onClick: () => void} | undefined,
   popups: [] as Array<{options: any, confirm: () => void, cancel: () => void}>,
   reloadEveryTab: vi.fn(),
   reload: vi.fn()
@@ -104,16 +105,16 @@ async function mount(options: {kept?: string[], a11y?: boolean} = {}) {
   const dispose = render(() => <ExperimentalTab />, root);
 
   const rows = Array.from(root.querySelectorAll<HTMLElement>('.row'));
-  const row = rows.find((row) => row.querySelector('.row-title')?.textContent === 'Experimental.A11y');
-  const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  const other = rows.find((row) => row.querySelector('.row-title')?.textContent === 'Experimental.Debug')
-  .querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const row = rows.find((row) => row.querySelector('.row-title')?.textContent === 'Experimental.A11y')!;
+  const input = row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const other = rows.find((row) => row.querySelector('.row-title')?.textContent === 'Experimental.Debug')!
+  .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 
   return {
     input,
     other,
     kept: () => [...modes.getKeptFlags()],
-    hasChanges: () => mocks.save.hasChanges,
+    hasChanges: () => mocks.save!.hasChanges,
     dispose: () => {
       dispose();
       root.remove();
@@ -123,7 +124,7 @@ async function mount(options: {kept?: string[], a11y?: boolean} = {}) {
 }
 
 describe('Settings → Experimental: the keyboard and screen-reader switch', () => {
-  let mounted: Awaited<ReturnType<typeof mount>>;
+  let mounted: Awaited<ReturnType<typeof mount>> | undefined;
 
   beforeEach(() => {
     mocks.popups.length = 0;

@@ -27,13 +27,13 @@ const PollLinkEditorPopup = (props: PollLinkEditorPopupProps) => {
 
   const Inner = () => {
     const popupContext = usePopupContext();
-    let inputField: InputField;
+    let inputField: InputField | undefined;
 
     createEffect(() => {
-      if(!popupContext.shown()) return;
+      if(!popupContext?.shown()) return;
 
       doubleRaf().then(() => {
-        if(inputField.input.isConnected) inputField.input.focus();
+        if(inputField?.input.isConnected) inputField.input.focus();
       });
     });
 
@@ -141,14 +141,14 @@ const PollLinkPreviewPopup = (props: PollLinkPreviewPopupProps) => {
   const Inner = () => {
     const popupContext = usePopupContext();
     const listenerSetter = new ListenerSetter();
-    let openButton: HTMLButtonElement;
+    let openButton!: HTMLButtonElement;
     onCleanup(() => listenerSetter.removeAll());
 
     createEffect(() => {
-      if(!popupContext.shown()) return;
+      if(!popupContext?.shown()) return;
 
       doubleRaf().then(() => {
-        if(openButton.isConnected) openButton.focus();
+        if(openButton?.isConnected) openButton.focus();
       });
     });
 
@@ -170,16 +170,18 @@ const PollLinkPreviewPopup = (props: PollLinkPreviewPopupProps) => {
           {inviteLink.container}
           <Show when={webPage()} keyed>
             {(page) => (
-              <Show when={hasRichWebPagePreview(page)}>
-                <PollLinkWebPagePreview
-                  class={styles.webPagePreview}
-                  media={preview()}
-                  message={props.message}
-                  onClose={(restoreTriggerFocus = true) => {
-                    shouldRestoreTriggerFocus = restoreTriggerFocus;
-                    popupContext.hide();
-                  }}
-                />
+              <Show when={hasRichWebPagePreview(page) ? preview() : undefined}>
+                {(media) => (
+                  <PollLinkWebPagePreview
+                    class={styles.webPagePreview}
+                    media={media()}
+                    message={props.message}
+                    onClose={(restoreTriggerFocus = true) => {
+                      shouldRestoreTriggerFocus = restoreTriggerFocus;
+                      popupContext?.hide();
+                    }}
+                  />
+                )}
               </Show>
             )}
           </Show>

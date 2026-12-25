@@ -19,16 +19,16 @@ const ArchivedTab: Component = () => {
   const filterId: REAL_FOLDER_ID = FOLDER_ID_ARCHIVE;
   const wasFilterId = hotReloadGuard.appDialogsManager.filterId;
 
-  let disposeStories: () => void;
-  let resizeStoriesContainer: () => void;
-  let autonomousDialogList: AutonomousDialogList;
+  let disposeStories: (() => void) | undefined;
+  let resizeStoriesContainer: (() => void) | undefined;
+  let autonomousDialogList: AutonomousDialogList | undefined;
 
   const renderStories = () => {
     disposeStories = render(() => {
       return StoriesList({
         foldInto: tab.title,
         setScrolledOn: tab.container,
-        getScrollable: () => autonomousDialogList.scrollable.container,
+        getScrollable: () => autonomousDialogList!.scrollable.container,
         listenWheelOn: tab.content,
         archive: true,
         offsetX: -64,
@@ -36,6 +36,7 @@ const ArchivedTab: Component = () => {
           resizeStoriesContainer = callback;
         },
         onExpand: () => {
+          if(!autonomousDialogList) return;
           const container = autonomousDialogList.scrollable.container;
           tab.container.classList.add('scrolled-start');
           fastSmoothScrollToStart(container, 'y');
@@ -71,7 +72,7 @@ const ArchivedTab: Component = () => {
     disposeStories?.();
     disposeStories = undefined;
     resizeStoriesContainer = undefined;
-    autonomousDialogList.destroy();
+    autonomousDialogList?.destroy();
     autonomousDialogList = undefined;
   };
 
@@ -85,7 +86,7 @@ const ArchivedTab: Component = () => {
 
   if(!hotReloadGuard.appDialogsManager.xds[filterId]) {
     const {ul, scrollable} = hotReloadGuard.appDialogsManager.l({
-      title: undefined,
+      title: {_: 'textWithEntities', text: '', entities: []},
       id: filterId,
       localId: FOLDER_ID_ARCHIVE
     });

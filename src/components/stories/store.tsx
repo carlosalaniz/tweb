@@ -69,7 +69,7 @@ export type StoriesContextState = {
   serverNow: number,
   peers: StoriesContextPeerState[],
   peer: StoriesContextPeerState,
-  getNearestStory: (next: boolean, loop?: boolean, offsetIndex?: number, offsetPeer?: StoriesContextPeerState, offsetStoryIndex?: number) => ChangeStoryParams,
+  getNearestStory: (next: boolean, loop?: boolean, offsetIndex?: number, offsetPeer?: StoriesContextPeerState, offsetStoryIndex?: number) => ChangeStoryParams | undefined,
   getNearestStories: (next: boolean, count: number, loop?: boolean) => ChangeStoryParams[],
   albumId: number | undefined,
   loaded: boolean,
@@ -89,7 +89,7 @@ export type StoriesContextActions = {
   next: NextPrevStory,
   goToNearestStorySafe: (next: boolean) => void,
   goToNearestStory: (next: boolean) => void,
-  set: (story: ChangeStoryParams) => void,
+  set: (story?: ChangeStoryParams) => void,
   viewerReady: (ready: boolean) => void,
   resetIndexes: () => void,
   toggleMute: () => void,
@@ -142,7 +142,7 @@ hotListen(import.meta.hot, rootScope, 'stories_position', onPosition);
  * with "My Story" wherever the server happened to put it. Read the worker's snapshot once, and
  * never over an event that already came in: that one is newer than the snapshot.
  */
-let globalPositionsPromise: Promise<void>;
+let globalPositionsPromise: Promise<void> | undefined;
 const loadGlobalPositions = () => globalPositionsPromise ??= rootScope.managers.appStoriesManager.getListPositions()
 .then((positions) => {
   for(const peerId in positions) {
@@ -179,16 +179,16 @@ export const createStoriesStore = (props: {
     _offsetIndex?: number,
     _offsetPeer?: StoriesContextPeerState,
     _offsetStoryIndex?: number
-  ): ChangeStoryParams => {
+  ): ChangeStoryParams | undefined => {
     // * these are resolved in the body, not as parameter defaults: the production minifier
     // * binds a closure variable read from a parameter default to the wrong symbol
     const offsetIndex = _offsetIndex ?? state.index;
     const offsetPeer = _offsetPeer ?? state.peers[offsetIndex];
-    const offsetStoryIndex = _offsetStoryIndex ?? offsetPeer?.index;
-
     if(!offsetPeer) {
       return;
     }
+
+    const offsetStoryIndex = _offsetStoryIndex ?? offsetPeer.index ?? 0;
 
     const offset = next ? 1 : -1;
     const newStoryIndex = offsetStoryIndex + offset;
@@ -255,8 +255,8 @@ export const createStoriesStore = (props: {
     storyDuration: 0,
     width: 0,
     height: 0,
-    pinned: props.pinned,
-    archive: props.archive,
+    pinned: !!props.pinned,
+    archive: !!props.archive,
     stealthMode: {_: 'storiesStealthMode'},
     get serverNow() {
       return getServerTime();
@@ -275,9 +275,9 @@ export const createStoriesStore = (props: {
     seeking: false
   };
 
-  let loadState: string;
-  let loadPromise: Promise<boolean>;
-  let changeTimeout: number;
+  let loadState: string | undefined;
+  let loadPromise: Promise<boolean> | undefined;
+  let changeTimeout: number | undefined;
   // * plain closure state: a `Set` is not wrappable, so keeping it in the store only pretends to be reactive
   const freezedSorting = new Set<StoriesSortingFreezeType>();
   const bufferingOwners = new Set<object>();
@@ -315,7 +315,7 @@ export const createStoriesStore = (props: {
       ...getNearestStories(true, 3, false),
       ...getNearestStories(false, 3, false)
     ].forEach((params) => {
-      const storyItem = params.peer.stories[params.index];
+      const storyItem = params.index !== undefined ? params.peer.stories[params.index] : undefined;
       if(storyItem?._ === 'storyItemSkipped') {
         rootScope.managers.appStoriesManager.getStoryById(params.peer.peerId, storyItem.id);
       }
@@ -340,7 +340,7 @@ export const createStoriesStore = (props: {
         return true;
       }
 
-      searchOffset = nextOffset;
+      searchOffset = nextOffset ?? '';
       const loaded = !nextOffset;
       const peers = reload ? [] : state.peers.slice();
       const keys = new Set(peers.map((peer) => `${peer.peerId}_${peer.stories[0].id}`));
@@ -378,7 +378,7 @@ export const createStoriesStore = (props: {
           const offsetId = peer?.stories.length && !reload ? peer.stories[peer.stories.length - 1].id : 0;
           const loadCount = 30;
           let promise: ReturnType<AppStoriesManager['getPinnedStories']> | ReturnType<AppStoriesManager['getStoriesArchive']> | ReturnType<AppStoriesManager['getAlbumStories']>;
-          let albumsPromise: ReturnType<AppStoriesManager['getAlbums']>;
+          let albumsPromise: Promise<StoryAlbum[]> | undefined;
           if(albumId !== undefined) {
             promise = rootScope.managers.appStoriesManager.getAlbumStories(peerId, albumId, loadCount, offsetId);
             albumsPromise = !offsetId ? rootScope.managers.appStoriesManager.getAlbums(peerId) : undefined;
@@ -499,7 +499,7 @@ export const createStoriesStore = (props: {
     pause: (hideInterface) => {
       playWhenUncovered = false;
       setState({paused: true, playAfterGesture: !!hideInterface && !state.paused});
-      actions.toggleInterface(hideInterface);
+      actions.toggleInterface(!!hideInterface);
     },
 
     play: (storyDuration = state.storyDuration) => {
@@ -1069,7 +1069,7 @@ export const createStoriesStore = (props: {
     addPeerStories([peerStories]);
   };
 
-  const onStoryNew = ({peerId, story, cacheType, maxReadId}: BroadcastEvents['story_new']) => {
+  const onStoryNew = ({peerId, story, cacheType, maxReadId}: Omit<BroadcastEvents['story_new'], 'maxReadId'> & {maxReadId?: number}) => {
     if(!canAddPeer(peerId)) {
       return;
     }
@@ -1104,7 +1104,7 @@ export const createStoriesStore = (props: {
     }
 
     batch(() => {
-      let insertedAt: number;
+      let insertedAt: number | undefined;
       setState('peers', peerIndex, 'stories', (stories) => {
         stories = stories.slice();
         insertedAt = insertStory(stories, story, false, cacheType);
@@ -1112,7 +1112,9 @@ export const createStoriesStore = (props: {
       });
 
       setState('peers', peerIndex, 'count', (count) => count + 1);
-      shiftStoryIndex(peerIndex, insertedAt, 1);
+      if(insertedAt !== undefined) {
+        shiftStoryIndex(peerIndex, insertedAt, 1);
+      }
     });
   };
 
@@ -1288,4 +1290,10 @@ export const StoriesProvider: ParentComponent<Parameters<typeof createStoriesSto
   );
 }
 
-export const useStories = () => useContext(StoriesContext);
+export const useStories = () => {
+  const context = useContext(StoriesContext);
+  if(!context) {
+    throw new Error('StoriesContext is not provided');
+  }
+  return context;
+};

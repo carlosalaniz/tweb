@@ -1,5 +1,5 @@
-import {createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
-import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
+import {createEffect, createMemo, createResource, createSignal, For, on, onCleanup, onMount, Show, untrack} from 'solid-js';
+import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 
 import Chat from '@components/chat/chat';
 import SelectorSearch from '@components/selectorSearch';
@@ -38,7 +38,7 @@ type Track = {
 };
 
 function trackSearchText(doc: MyDocument | undefined, fallbackTitle?: string, fallbackPerformer?: string) {
-  const titles = getAudioTitles(doc);
+  const titles = doc ? getAudioTitles(doc) : undefined;
   return [
     titles?.title || fallbackTitle,
     titles?.performer || fallbackPerformer
@@ -49,7 +49,7 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
   const {chat} = options;
 
   function Inner() {
-    const context = useContext(PopupContext);
+    const context = usePopupContext();
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
 

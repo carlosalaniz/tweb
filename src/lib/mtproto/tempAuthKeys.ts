@@ -32,16 +32,16 @@ export type TempAuthKeysOptions = {
   createTransport: () => MTTransport,
   authTemp: (transport: MTTransport, expiresIn: number) => Promise<{authKey?: MTAuthKey, serverSalt?: Uint8Array}>,
   createNetworker: (options: {authKey: MTAuthKey, permAuthKey: MTAuthKey}) => MTPNetworker,
-  load?: () => Promise<StoredTempAuthKey>,
-  store?: (stored: StoredTempAuthKey) => void,
+  load?: () => Promise<StoredTempAuthKey | undefined>,
+  store?: (stored: StoredTempAuthKey | undefined) => void,
   // a binding refused as unreadable: whether the server still knows the permanent key - a forgotten one is made anew, and handed over by `setPermAuthKey`
   checkPermAuthKey?: (permAuthKey: MTAuthKey) => Promise<void>
 };
 
 // Each key is negotiated, bound and introduced in its own session before any networker can use it.
 export default class TempAuthKeys {
-  private authKey: MTAuthKey;
-  private making: Promise<void>;
+  private authKey: MTAuthKey | undefined;
+  private making: Promise<void> | undefined;
   private networkers: Set<MTPNetworker> = new Set();
   private failures = 0;
   private restored: boolean;
@@ -63,8 +63,8 @@ export default class TempAuthKeys {
     this.options.permAuthKey = permAuthKey;
   }
 
-  public isUsable(authKey: MTAuthKey) {
-    return !!authKey && !authKey.invalid && this.options.timeManager.getServerTime() < authKey.expiresAt;
+  public isUsable(authKey: MTAuthKey | undefined): authKey is MTAuthKey {
+    return !!authKey && !authKey.invalid && authKey.expiresAt !== undefined && this.options.timeManager.getServerTime() < authKey.expiresAt;
   }
 
   public getAuthKey() {
@@ -78,7 +78,7 @@ export default class TempAuthKeys {
     });
   }
 
-  public invalidate(authKey: MTAuthKey) {
+  public invalidate(authKey: MTAuthKey | undefined) {
     if(!authKey || authKey.invalid) {
       return;
     }
@@ -136,12 +136,14 @@ export default class TempAuthKeys {
         const authKey = await this.makeOne(permAuthKey);
         this.failures = 0;
         this.adopt(authKey);
-        this.options.store?.({
-          key: bytesToHex(authKey.key),
-          salt: bytesToHex(authKey.serverSalt),
-          expiresAt: authKey.expiresAt,
-          permKeyId: bytesToHex(permAuthKey.id)
-        });
+        if(this.options.store && authKey.serverSalt && authKey.expiresAt !== undefined) {
+          this.options.store({
+            key: bytesToHex(authKey.key),
+            salt: bytesToHex(authKey.serverSalt),
+            expiresAt: authKey.expiresAt,
+            permKeyId: bytesToHex(permAuthKey.id)
+          });
+        }
         return;
       } catch(err) {
         // refused as unreadable: what every binding to a permanent key the server has forgotten gets (tdlib checks the key then, tdesktop drops it). One made anew is bound to at once
@@ -168,10 +170,13 @@ export default class TempAuthKeys {
   private async makeOne(permAuthKey: MTAuthKey) {
     const {options} = this;
     const transport = options.createTransport();
-    let networker: MTPNetworker;
+    let networker: MTPNetworker | undefined;
 
     const make = async() => {
       const {authKey, serverSalt} = await options.authTemp(transport, TEMP_AUTH_KEY_EXPIRES_IN);
+      if(!authKey) {
+        throw makeError('NETWORK_BAD_RESPONSE', 'AUTH_KEY_EMPTY');
+      }
       authKey.serverSalt = serverSalt;
       networker = options.createNetworker({authKey, permAuthKey});
       networker.changeTransport(transport);

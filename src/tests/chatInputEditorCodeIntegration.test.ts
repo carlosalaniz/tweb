@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {useChatInputEditorHarness, TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
 import {TextSelection} from '@tiptap/pm/state';
 import createChatInputEditor from '@components/chat/inputEditor';
@@ -154,9 +155,9 @@ describe('Tiptap chat input editor: Code', () => {
     picker?.click();
     expect(onCodeBlockLanguagePicker).toHaveBeenCalledWith(picker);
     expect(editor.captureSelection()).toEqual(outsideCodeSelection);
-    expect(editor.getCodeBlockLanguage(picker)).toBe('');
+    expect(editor.getCodeBlockLanguage(picker!)).toBe('');
 
-    expect(editor.setCodeBlockLanguage('typescript', picker)).toBe(true);
+    expect(editor.setCodeBlockLanguage('typescript', picker!)).toBe(true);
     expect(editor.captureSelection()).toEqual(outsideCodeSelection);
     picker = input.querySelector<HTMLButtonElement>('[data-code-language-picker]');
     expect(languageLabel()).toBe('TypeScript');
@@ -178,7 +179,7 @@ describe('Tiptap chat input editor: Code', () => {
     expect(tiptap.getHTML()).not.toContain('Auto');
     expect(tiptap.getHTML()).not.toContain('data-code-language-picker');
 
-    expect(editor.setCodeBlockLanguage('', picker)).toBe(true);
+    expect(editor.setCodeBlockLanguage('', picker!)).toBe(true);
     expect(languageLabel()).toBe(
       I18n.format('Chat.Input.Editor.CodeLanguage.Auto', true)
     );
@@ -231,7 +232,7 @@ describe('Tiptap chat input editor: Code', () => {
   });
 
   test('keeps an insertion target valid after code detection', async() => {
-    const detector = await import('@/codeLanguageDetector');
+    const detector = await import('@/codeHighlighter');
     vi.spyOn(detector, 'default').mockResolvedValue('javascript');
     const {editor} = mountEditor();
     editor.setDocument({

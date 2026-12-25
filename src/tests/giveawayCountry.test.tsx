@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
@@ -53,7 +54,7 @@ describe('Giveaway bubble', () => {
       countries_iso2: ['PL', 'ZZ']
     };
 
-    let element: HTMLElement;
+    let element: HTMLElement | undefined;
     let error: unknown;
     try {
       element = Giveaway({giveaway, loadPromises: []}) as HTMLElement;
@@ -64,7 +65,7 @@ describe('Giveaway bubble', () => {
     expect(error).toBeUndefined();
     expect(logged).not.toHaveBeenCalled();
 
-    const countries = Array.from(element.querySelectorAll('.bubble-giveaway-country')).map((el) => el.textContent);
+    const countries = Array.from(element!.querySelectorAll('.bubble-giveaway-country')).map((el) => el.textContent);
     expect(countries).toHaveLength(2);
     expect(countries[0]).toContain('Poland');
     expect(countries[1]).toBe('ZZ');

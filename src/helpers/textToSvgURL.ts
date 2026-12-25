@@ -4,8 +4,8 @@ export default function textToSvgURL(text: string) {
   // * because iOS Safari doesn't want to eat objectURL
   return new Promise<string>((resolve) => {
     const reader = new FileReader();
-    reader.onload = (e) => {
-      resolve(e.target.result as string);
+    reader.onload = () => {
+      resolve(reader.result as string);
     };
     reader.readAsDataURL(blob);
   });

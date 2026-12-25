@@ -307,8 +307,8 @@ export const ChatInputPlaceholders = Extension.create({
 
   addProseMirrorPlugins() {
     const candidates = new WeakMap<ProseMirrorNode, PlaceholderCandidate[]>();
-    let lastDocument: ProseMirrorNode;
-    let lastDecorations: DecorationSet;
+    let lastDocument: ProseMirrorNode | undefined;
+    let lastDecorations: DecorationSet | undefined;
     const collect = (block: ProseMirrorNode) => {
       const cached = candidates.get(block);
       if(cached) return cached;
@@ -320,7 +320,7 @@ export const ChatInputPlaceholders = Extension.create({
         }
         return name !== CHAT_TABLE_TITLE_NODE_NAME;
       };
-      if(add(block, 0)) block.descendants((node, position, parent) => add(node, position + 1, parent));
+      if(add(block, 0)) block.descendants((node, position, parent) => add(node, position + 1, parent || undefined));
       candidates.set(block, result);
       return result;
     };

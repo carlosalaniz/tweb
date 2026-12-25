@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import ChatInput from '@components/chat/input';
 import createChatInputEditor from '@components/chat/inputEditor';
@@ -68,7 +69,7 @@ function previewHost() {
     editMessage: undefined as undefined,
     noWebPage: false,
     lastUrl: '',
-    getWebPagePromise: undefined as Promise<unknown>,
+    getWebPagePromise: undefined as Promise<unknown> | undefined,
     willSendWebPage: null as unknown,
     managers: {appWebPagesManager: {getWebPage}},
     chat: {canSend: async() => true},

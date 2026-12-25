@@ -28,7 +28,7 @@ export default function createStickerAppearance({container, thumbKey, middleware
 }) {
   let disposed = false;
   let mediaArrived = false;
-  let underlay: HTMLElement;
+  let underlay: HTMLElement | undefined;
   const previous: HTMLElement[] = [];
 
   middleware?.onClean(() => {
@@ -80,7 +80,7 @@ export default function createStickerAppearance({container, thumbKey, middleware
     if(disposed || mediaArrived) return;
 
     mediaArrived = true;
-    const lower = [...previous, underlay].filter(Boolean);
+    const lower = underlay ? [...previous, underlay] : previous.slice();
     const top = lower[lower.length - 1];
     underlay = undefined;
     previous.length = 0;

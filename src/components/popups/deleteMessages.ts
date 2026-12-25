@@ -1,6 +1,6 @@
 import rootScope from '@lib/rootScope';
 import {addCancelButton} from './indexTsx';
-import showPeerPopup, {PopupPeerButtonCallbackCheckboxes, PopupPeerOptions} from '@components/popups/peer';
+import showPeerPopup, {PopupPeerButton, PopupPeerButtonCallbackCheckboxes, PopupPeerOptions} from '@components/popups/peer';
 import {ChatType} from '@components/chat/chatType';
 import {i18n, LangPackKey} from '@lib/langPack';
 import hasRights from '@appManagers/utils/chats/hasRights';
@@ -40,7 +40,7 @@ export default async function showDeleteMessagesPopup(
   const isEphemeral = type === ChatType.Welcome ||
     (!!messages.length && messages.every(isEphemeralMessage));
   const isMegagroup = await managers.appPeersManager.isMegagroup(peerId);
-  if(!isEphemeral && isMegagroup && !messages.some((message) => message.pFlags.out)) {
+  if(!isEphemeral && isMegagroup && !messages.some((message) => message?.pFlags?.out)) {
     const participants = await managers.appProfileManager.getParticipants({
       id: peerId.toChatId(),
       filter: {_: 'channelParticipantsAdmins'},
@@ -48,12 +48,13 @@ export default async function showDeleteMessagesPopup(
     });
 
     const foundAdmin = messages.some((message) => {
-      return participants.participants.some((participant) => getParticipantPeerId(participant) === message.fromId);
+      return !!message && participants.participants.some((participant) => getParticipantPeerId(participant) === message.fromId);
     });
 
-    if(!foundAdmin) {
+    const moderateMessages = messages.filter((message): message is Message.message | Message.messageService => !!message);
+    if(!foundAdmin && moderateMessages.length) {
       showDeleteMegagroupMessagesPopup({
-        messages,
+        messages: moderateMessages,
         onConfirm
       });
       return;
@@ -62,7 +63,7 @@ export default async function showDeleteMessagesPopup(
 
   const callback = (
     e: MouseEvent,
-    checked: PopupPeerButtonCallbackCheckboxes,
+    checked?: PopupPeerButtonCallbackCheckboxes,
     revoke?: boolean
   ) => {
     onConfirm?.();
@@ -71,7 +72,7 @@ export default async function showDeleteMessagesPopup(
     } else if(type === ChatType.Welcome) {
       managers.appMessagesManager.deleteWelcomeMessages(peerId, mids);
     } else {
-      const needRevoke = !!checked.size || revoke;
+      const needRevoke = !!checked?.size || revoke;
       if(peerId.isUser() && needRevoke && canRevoke.length !== mids.length) {
         managers.appMessagesManager.deleteMessages(peerId, canRevoke, true);
         managers.appMessagesManager.deleteMessages(peerId, mids.filter((mid) => !canRevoke.includes(mid)), false);
@@ -81,13 +82,13 @@ export default async function showDeleteMessagesPopup(
     }
   };
 
-  const buttons: PopupPeerOptions['buttons'] = [{
+  const buttons: PopupPeerButton[] = [{
     langKey: 'Delete',
     isDanger: true,
     callback
   }];
   const checkboxes: PopupPeerOptions['checkboxes'] = [];
-  let title: LangPackKey, titleArgs: any[], description: LangPackKey, descriptionArgs: any[];
+  let title: LangPackKey, titleArgs: any[] | undefined, description: LangPackKey, descriptionArgs: any[] | undefined;
   const isSingleMessage = mids.length === 1;
   if(isSingleMessage) {
     title = 'DeleteSingleMessagesTitle';
@@ -146,7 +147,7 @@ export default async function showDeleteMessagesPopup(
     if(chat._ === 'chat') {
       canRevoke = _hasRights ? canRevoke : canRevoke.filter((mid, idx) => {
         const message = messages[idx];
-        return message.fromId === rootScope.myId;
+        return message?.fromId === rootScope.myId;
       });
 
       if(canRevoke.length) {
@@ -164,7 +165,7 @@ export default async function showDeleteMessagesPopup(
         }
       }
     } else {
-      let foundGiveaway: MessageMedia.messageMediaGiveaway;
+      let foundGiveaway: MessageMedia.messageMediaGiveaway | undefined;
       messages.find((message) => {
         return message &&
           (message as Message.message).media?._ === 'messageMediaGiveaway' &&

@@ -16,8 +16,8 @@ export default class LazyLoadQueueBase {
   protected queue: Array<LazyLoadElementBase> = [];
   protected inProcess: Set<LazyLoadElementBase> = new Set();
 
-  protected lockPromise: Promise<void> = null;
-  protected unlockResolve: () => void = null;
+  protected lockPromise: Promise<void> | null = null;
+  protected unlockResolve: (() => void) | null = null;
 
   protected log = logger('LL', LogTypes.Error);
   protected processQueue: () => void;
@@ -114,7 +114,7 @@ export default class LazyLoadQueueBase {
         break;
       }
 
-      item = null;
+      item = undefined;
     } while(this.inProcess.size < this.parallelLimit && this.queue.length);
   }
 

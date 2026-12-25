@@ -1,3 +1,4 @@
+import makeError from '@helpers/makeError';
 import {Middleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
@@ -14,14 +15,16 @@ export async function loadEmojiStill({docId, middleware, emojiSize, onCacheStatu
   emojiSize: number,
   onCacheStatus?: (cached: boolean) => void
 }) {
-  let doc: MyDocument;
-  if(typeof docId  === 'object') {
+  let doc: MyDocument | undefined;
+  if(typeof docId === 'object') {
     doc = docId;
   } else {
     const result = await rootScope.managers.acknowledged.appEmojiManager.getCustomEmojiDocument(docId);
     if(!result.cached) onCacheStatus?.(false);
     doc = await result.result;
   }
+
+  if(!doc) throw makeError('NO_DOC');
 
   const d = document.createElement('div');
   return wrapSticker({
@@ -36,8 +39,8 @@ export async function loadEmojiStill({docId, middleware, emojiSize, onCacheStatu
     exportLoad: 2,
     useCache: false
   }).then(({load, downloaded}) => {
-    onCacheStatus?.(downloaded);
-    return load();
+    onCacheStatus?.(!!downloaded);
+    return load!();
   }).then((result) => {
     const image = (result as HTMLImageElement[])[0];
     if(!image.naturalWidth) {
@@ -76,6 +79,9 @@ export default async function wrapEmojiPattern({
     canvas.style.width = `${canvasWidth}px`;
     canvas.style.height = `${canvasHeight}px`;
     const ctx = canvas.getContext('2d');
+    if(!ctx) {
+      throw new Error('Canvas 2D context unavailable');
+    }
     const dpr = canvas.dpr = window.devicePixelRatio;
     canvas.width = canvasWidth * dpr;
     canvas.height = canvasHeight * dpr;
@@ -94,5 +100,5 @@ export default async function wrapEmojiPattern({
     onCanvasRestored([canvas], draw);
     if(container) container.prepend(canvas);
     return canvas;
-  }).catch(noop) as Promise<HTMLCanvasElement>;
+  }).catch(noop) as Promise<HTMLCanvasElement | undefined>;
 }

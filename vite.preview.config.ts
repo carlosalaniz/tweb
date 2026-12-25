@@ -2,7 +2,7 @@
 // The seed file is per preview (PREVIEW_SEED): two previews must never share an auth key, or using both logs both out. start-preview.sh mints each.
 
 import {loadEnv, mergeConfig} from 'vite';
-import {existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync} from 'fs';
+import {closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync} from 'fs';
 import {createHash} from 'crypto';
 import {basename, dirname, join, normalize, resolve} from 'path';
 import {execFileSync, spawn, ChildProcess} from 'child_process';
@@ -65,8 +65,8 @@ const BUILDING = '<!doctype html><meta http-equiv="refresh" content="3">' +
 
 // The built index.html in one read: serving it anew (a stat, then a read) could mix one build's length with the next one's bytes.
 // Whole, not just present: a bundle written before builds were moved in whole (publishBuild) may be truncated, a blank page with no way out; the closing tag means the write finished.
-function sendIndexHtml(res: any, dir: string) {
-  const html = readIfComplete(join(dir, 'index.html'));
+function sendIndexHtml(res: any, dir: string, forceBuilding = false) {
+  const html = forceBuilding ? undefined : readIfComplete(join(dir, 'index.html'));
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   if(!html) {
@@ -184,9 +184,33 @@ const seedScript = `(function(){
 
 // Module scope, not per-plugin-instance: Vite re-instantiates plugins on a config edit, and a per-instance builder would leave the old watcher running
 // next to the new one (two builds into one dir) and add an exit handler per restart.
-let builder: ChildProcess;
+let builder: ChildProcess | undefined;
+let builderIdleTimer: ReturnType<typeof setInterval> | undefined;
+let builderLastUsed = 0;
+let builderStoppedAt = 0;
+let ensureRemoteBuilder: (() => void) | undefined;
 let exitHandlersAttached = false;
-const stopBuilder = () => builder?.kill();
+const parsedBuilderIdleMs = Number(process.env.TWEB_PREVIEW_BUILDER_IDLE_MS);
+const BUILDER_IDLE_MS = process.env.TWEB_PREVIEW_BUILDER_IDLE_MS === '0' ?
+  0 :
+  (process.env.TWEB_PREVIEW_BUILDER_IDLE_MS && Number.isFinite(parsedBuilderIdleMs) && parsedBuilderIdleMs > 0 ?
+    parsedBuilderIdleMs :
+    30 * 60 * 1000);
+const touchRemoteActivity = () => {
+  builderLastUsed = Date.now();
+};
+const clearBuilderState = () => {
+  if(builderIdleTimer) {
+    clearInterval(builderIdleTimer);
+    builderIdleTimer = undefined;
+  }
+  const child = builder;
+  builder = undefined;
+  return child;
+};
+const stopBuilder = () => {
+  clearBuilderState()?.kill();
+};
 
 // A watched bundle (start-preview.sh --watch, for remote requests) reloads itself once a newer build lands. A build is named by what it holds (a hash of its file names
 // and index.html: a rebuild that changed nothing changes no name) and stamped with when it was made, in its index.html and, after every file is on disk, in preview-build.json.
@@ -260,8 +284,11 @@ function buildWaitMiddleware(dir: string) {
     const time = Number(params.get('time')) || 0;
     const started = Date.now();
     // the page is open and runs that build — one that was published: keep its
-    // files (pruneSupersededBuilds)
-    const seen = () => time && markBuildInUse(dir, time, params.get('keep') === '1');
+    // files (pruneSupersededBuilds) and wake/keep the remote builder alive
+    const seen = () => {
+      ensureRemoteBuilder?.();
+      if(time) markBuildInUse(dir, time, params.get('keep') === '1');
+    };
     seen();
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
@@ -345,23 +372,44 @@ function previewWatchedBundlePlugin() {
 function staticForRemotePlugin() {
   const enabled = !!process.env.TWEB_PREVIEW_STATIC_DIR;
 
-  // Lazy: a desktop-only session never pays for a build it will not look at. Once started, the watcher keeps the bundle in step with edits.
+  // Lazy: a desktop-only session never pays for a build it will not look at. Once started, the watcher keeps the bundle in step with edits
+  // and stops itself after BUILDER_IDLE_MS without remote traffic so forgotten previews do not hold gigabytes of swap for days.
   const startBuilder = () => {
+    touchRemoteActivity();
     if(builder) return;
     mkdirSync(dirname(staticDir), {recursive: true});
     const log = openSync(staticDir + '.build.log', 'a');
-    builder = spawn('pnpm', [
-      '--config.verify-deps-before-run=false', 'exec', 'vite', 'build',
-      '--config', 'vite.preview.config.ts', '--outDir', staticDir, '--watch'
-    ], {
-      cwd: __dirname,
-      // NODE_ENV: the dev server sets development, and a build inheriting that ships Solid's dev runtime and starts vite.config.ts's own lang and SCSS-types watchers.
-      env: {...process.env, NODE_ENV: 'production'},
-      stdio: ['ignore', log, log]
+    const viteBin = resolve(__dirname, 'node_modules/vite/bin/vite.js');
+    const runWithParent = resolve(__dirname, 'scripts/run-with-parent.mjs');
+    const buildArgs = ['build', '--config', 'vite.preview.config.ts', '--outDir', staticDir, '--watch'];
+    const useDirectVite = existsSync(viteBin) && existsSync(runWithParent);
+    const child = spawn(
+      useDirectVite ? process.execPath : 'pnpm',
+      useDirectVite ?
+        [runWithParent, viteBin, ...buildArgs] :
+        ['--config.verify-deps-before-run=false', 'exec', 'vite', ...buildArgs],
+      {
+        cwd: __dirname,
+        // NODE_ENV: the dev server sets development, and a build inheriting that ships Solid's dev runtime and starts vite.config.ts's own lang and SCSS-types watchers.
+        env: {...process.env, NODE_ENV: 'production', TWEB_PARENT_PID: String(process.pid)},
+        stdio: ['ignore', log, log]
+      }
+    );
+    closeSync(log);
+    builder = child;
+    child.on('exit', () => {
+      if(builder === child) clearBuilderState();
     });
-    builder.on('exit', () => {
-      builder = undefined;
-    });
+    if(BUILDER_IDLE_MS > 0 && !builderIdleTimer) {
+      builderIdleTimer = setInterval(() => {
+        if(builder && Date.now() - builderLastUsed >= BUILDER_IDLE_MS) {
+          console.log(`[preview] remote bundle idle for ${Math.round(BUILDER_IDLE_MS / 60000)}m, stopping builder`);
+          builderStoppedAt = Date.now();
+          stopBuilder();
+        }
+      }, 60 * 1000);
+      builderIdleTimer.unref();
+    }
   };
 
   return {
@@ -369,6 +417,7 @@ function staticForRemotePlugin() {
     apply: 'serve' as const,
     configureServer(server: any) {
       if(!enabled) return;
+      ensureRemoteBuilder = startBuilder;
 
       const serve = express.static(staticDir, {
         index: false,
@@ -393,12 +442,15 @@ function staticForRemotePlugin() {
           if(forced !== '1' && (forced === '0' || !viaProxy || remoteGetsDev)) return next();
           startBuilder();
           pruneSupersededBuilds();
-          return sendIndexHtml(res, staticDir);
+          const staleAfterIdle = builderStoppedAt > 0 && (readBuild(staticDir)?.time ?? 0) <= builderStoppedAt;
+          if(!staleAfterIdle) builderStoppedAt = 0;
+          return sendIndexHtml(res, staticDir, staleAfterIdle);
         }
 
         // Everything else: a file the build emitted wins when it exists. Hashed chunk names cannot collide with the dev server's /src/… or /@vite/… URLs.
         const rel = normalize(decodeURIComponent(path)).replace(/^(\.\.[/\\])+/, '');
         if(rel === '/' || !existsSync(join(staticDir, rel))) return next();
+        touchRemoteActivity();
         return serve(req, res, next);
       });
     }
@@ -479,7 +531,7 @@ async function listPreviews() {
     } catch{
       // an entry start-preview.sh is still writing, or has just removed
     }
-  }).filter(Boolean);
+  }).filter((preview): preview is NonNullable<typeof preview> => Boolean(preview));
 
   const up = await Promise.all(previews.map((preview) => portAnswers(preview.port)));
   return previews.map((preview, i) => ({...preview, up: up[i]}));
@@ -510,12 +562,34 @@ function previewSwitcherPlugin() {
     next();
   };
 
+  let lastActivityTouch = 0;
+  const recordPreviewActivity = (server: any) => {
+    return (_req: any, _res: any, next: any) => {
+      const now = Date.now();
+      if(now - lastActivityTouch >= 60 * 1000) {
+        lastActivityTouch = now;
+        const port = server.httpServer?.address()?.port ?? server.config?.server?.port ?? server.config?.preview?.port;
+        if(port) {
+          const entry = join(previewRegistry, String(port));
+          if(existsSync(entry)) {
+            try {
+              writeFileSync(join(entry, 'last-used'), String(Math.floor(now / 1000)) + '\n');
+            } catch{}
+          }
+        }
+      }
+      next();
+    };
+  };
+
   return {
     name: 'preview-switcher',
     configureServer(server: any) {
+      server.middlewares.use(recordPreviewActivity(server));
       server.middlewares.use(middleware);
     },
     configurePreviewServer(server: any) {
+      server.middlewares.use(recordPreviewActivity(server));
       server.middlewares.use(middleware);
     },
     transformIndexHtml(html: string) {
@@ -556,7 +630,7 @@ export default mergeConfig(baseConfig as any, {
         return {build: {sourcemap: false}};
       }
     }
-  }, {
+  }, previewSwitcherPlugin(), {
     // `vite preview` (--static) answers every asset with `Cache-Control: no-cache`: a phone reloading over the network would revalidate ~100 files one by one.
     name: 'preview-static-headers',
     configurePreviewServer(server: any) {
@@ -570,7 +644,7 @@ export default mergeConfig(baseConfig as any, {
         next();
       });
     }
-  }, previewSwitcherPlugin(), staticForRemotePlugin(), previewWatchedBundlePlugin(), {
+  }, staticForRemotePlugin(), previewWatchedBundlePlugin(), {
     name: 'preview-auth-seed',
     transformIndexHtml(html: string) {
       return {

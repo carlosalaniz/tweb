@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const WORKER_OFFSET = vi.hoisted(() => -3 * 3600);
 vi.mock('@lib/rootScope', async() => ({
   default: (await import('@/tests/helpers/storiesRootScope')).default({

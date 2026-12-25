@@ -3,19 +3,23 @@ import {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
 import Icon from '@components/icon';
 import {SVG_NS} from '@helpers/dom/namespaces';
 
+type ChatDragAndDropOptions = {
+  icon?: Icon,
+  header: LangPackKey,
+  headerArgs?: FormatterArguments,
+  subtitle?: LangPackKey,
+  onDrop: (e: DragEvent) => void
+};
+
 export default class ChatDragAndDrop {
   container: HTMLDivElement;
   svg: SVGSVGElement;
   outlineWrapper: HTMLDivElement;
   path: SVGPathElement;
+  private options?: ChatDragAndDropOptions;
 
-  constructor(appendTo: HTMLElement, private options: {
-    icon?: Icon,
-    header: LangPackKey,
-    headerArgs?: FormatterArguments,
-    subtitle?: LangPackKey,
-    onDrop: (e: DragEvent) => void
-  }) {
+  constructor(appendTo: HTMLElement, options: ChatDragAndDropOptions) {
+    this.options = options;
     this.container = document.createElement('div');
     this.container.classList.add('drop', 'z-depth-1');
 
@@ -28,7 +32,7 @@ export default class ChatDragAndDrop {
     this.path = document.createElementNS(SVG_NS, 'path');
     this.path.classList.add('drop-outline-path');
 
-    let dropIcon: HTMLElement;
+    let dropIcon: HTMLElement | undefined;
     if(options.icon) {
       dropIcon = document.createElement('div');
       dropIcon.classList.add('drop-icon', 'disable-hover');
@@ -40,7 +44,7 @@ export default class ChatDragAndDrop {
     dropHeader.classList.add('drop-header', 'disable-hover');
     dropHeader.append(i18n(options.header, options.headerArgs));
 
-    let dropSubtitle: HTMLElement;
+    let dropSubtitle: HTMLElement | undefined;
     if(options.subtitle) {
       dropSubtitle = document.createElement('div');
       dropSubtitle.classList.add('drop-subtitle', 'disable-hover');
@@ -50,7 +54,7 @@ export default class ChatDragAndDrop {
     this.svg.append(this.path);
     this.outlineWrapper.append(this.svg);
 
-    this.container.append(...[dropIcon, dropHeader, dropSubtitle, this.outlineWrapper].filter(Boolean));
+    this.container.append(...[dropIcon, dropHeader, dropSubtitle, this.outlineWrapper].filter((el): el is HTMLElement => !!el));
     appendTo.append(this.container);
 
     this.container.addEventListener('dragover', this.onDragOver);
@@ -67,7 +71,7 @@ export default class ChatDragAndDrop {
   };
 
   onDrop = (e: DragEvent) => {
-    this.options.onDrop(e);
+    this.options?.onDrop(e);
   };
 
   destroy() {

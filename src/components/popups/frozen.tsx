@@ -11,10 +11,12 @@ const TEST = false;
 export default function showFrozenPopup() {
   const appConfig = useAppConfig();
   const url = TEST ? 'https://t.me/telegram' : appConfig.freeze_appeal_url;
-  const untilDate = TEST ? Date.now() + 86400e3 : appConfig.freeze_until_date * 1000;
+  const untilDate = TEST ? Date.now() + 86400e3 : (appConfig.freeze_until_date ? appConfig.freeze_until_date * 1000 : 0);
 
   const onClick = () => {
-    hotReloadGuard.appImManager.openUrl(url);
+    if(url) {
+      hotReloadGuard.appImManager.openUrl(url);
+    }
   };
 
   const rows: FeatureRow[] = [

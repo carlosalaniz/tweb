@@ -30,7 +30,7 @@ export default function WalletCommentField(props: {
   const counterId = createUniqueId();
   const left = () => commentBytesLeft(props.value);
   const counting = () => left() <= COMMENT_WARN_BYTES;
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
   props.handleRef?.({
     refuse: () => {
       navigator.vibrate?.([12, 60, 10]);
@@ -68,17 +68,19 @@ export default function WalletCommentField(props: {
         </span>
       </Show>
       {/* * one button for both states: a toggle keeps its focus */}
-      <Show when={!!props.lock}>
-        <button
-          type="button"
-          class={classNames('btn-icon', styles.lock, props.lock.encrypted && styles.locked)}
-          aria-label={I18n.format('WalletMakeCommentPublic', true)}
-          aria-pressed={!props.lock.encrypted}
-          disabled={props.disabled}
-          onClick={() => props.lock.onToggle()}
-        >
-          <IconTsx icon={props.lock.encrypted ? 'lock' : 'lockoff'} />
-        </button>
+      <Show when={props.lock}>
+        {(lock) => (
+          <button
+            type="button"
+            class={classNames('btn-icon', styles.lock, lock().encrypted && styles.locked)}
+            aria-label={I18n.format('WalletMakeCommentPublic', true)}
+            aria-pressed={!lock().encrypted}
+            disabled={props.disabled}
+            onClick={() => lock().onToggle()}
+          >
+            <IconTsx icon={lock().encrypted ? 'lock' : 'lockoff'} />
+          </button>
+        )}
       </Show>
     </div>
   );

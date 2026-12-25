@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import fs from 'node:fs';
 import path from 'node:path';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -51,7 +52,7 @@ describe('the page\'s custom properties are reset on the shadow host', () => {
   const mount = () => {
     reads.length = 0;
     const real = window.getComputedStyle.bind(window);
-    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string) => {
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
       reads.push(el);
       return el.classList?.contains('page-parent') ? computed(pageVariables) : real(el, pseudo);
     });

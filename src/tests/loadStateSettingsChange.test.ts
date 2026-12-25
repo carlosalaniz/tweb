@@ -1,5 +1,5 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
-import {getAiSendStyleKey, keepAiSendStyle} from '@components/chat/aiSendStyles';
 import {SETTINGS_INIT} from '@config/state';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 
@@ -19,7 +19,7 @@ test('settings with nothing to fill in or move are not written', async() => {
 
 test('a setting the settings read lack is the one written, where it is still missing', async() => {
   const read = structuredClone(SETTINGS_INIT);
-  delete read.stickers.loop;
+  delete (read.stickers as Partial<typeof read.stickers>).loop;
   common.settings = structuredClone(read);
 
   const loaded = await load();
@@ -29,8 +29,8 @@ test('a setting the settings read lack is the one written, where it is still mis
 });
 
 test('what is moved out of the settings is written', async() => {
-  const key = getAiSendStyleKey(1 as PeerId, 42 as PeerId);
-  const read = {...structuredClone(SETTINGS_INIT), aiSendStyles: {[key]: keepAiSendStyle({customPrompt: 'Be formal'})}};
+  const key = '1:42';
+  const read = {...structuredClone(SETTINGS_INIT), aiSendStyles: {[key]: JSON.stringify({toneNameOrId: 'formal'})}};
   common.settings = structuredClone(read);
 
   const loaded = await load();

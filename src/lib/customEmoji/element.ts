@@ -4,18 +4,18 @@ import safePlay from '@helpers/dom/safePlay';
 import {MiddlewareHelper} from '@helpers/middleware';
 import {createCustomFiller} from '@lib/richTextProcessor/wrapRichText';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
-import {CustomEmojiRendererElement, SyncedPlayer} from '@lib/customEmoji/renderer';
+import {CustomEmojiRendererElement, scheduleEmojiPlayback, SyncedPlayer} from '@lib/customEmoji/renderer';
 
 const TAG_NAME = 'custom-emoji-element';
 
 export type CustomEmojiElements = Set<CustomEmojiElement>;
 
 export default class CustomEmojiElement extends HTMLElement {
-  public elements: CustomEmojiElements;
-  public renderer: CustomEmojiRendererElement;
-  public player: LottiePlayer | HTMLVideoElement;
+  public elements: CustomEmojiElements | undefined;
+  public renderer: CustomEmojiRendererElement | undefined;
+  public player: LottiePlayer | HTMLVideoElement | undefined;
   public paused: boolean;
-  public syncedPlayer: SyncedPlayer;
+  public syncedPlayer: SyncedPlayer | undefined;
   public clean: boolean;
   public lastChildWas: Node;
   public savedChildren: Node[];
@@ -23,6 +23,7 @@ export default class CustomEmojiElement extends HTMLElement {
   public middlewareHelper: MiddlewareHelper;
   public static: boolean;
   public readyPromise: CancellablePromise<void>;
+  private pausedByDetach: boolean;
 
   constructor() {
     super();
@@ -30,8 +31,8 @@ export default class CustomEmojiElement extends HTMLElement {
     this.classList.add('custom-emoji');
   }
 
-  public get docId() {
-    return this.dataset.docId;
+  public get docId(): string {
+    return this.dataset.docId!;
   }
 
   public set docId(docId: DocId) {
@@ -50,7 +51,7 @@ export default class CustomEmojiElement extends HTMLElement {
   }
 
   public connectedCallback() {
-    if(this.player) {
+    if(this.player && this.renderer) {
       animationIntersector.addAnimation({
         animation: this,
         group: this.renderer.animationGroup,
@@ -59,10 +60,13 @@ export default class CustomEmojiElement extends HTMLElement {
         type: 'emoji'
       });
 
-      // A same-frame reinsertion may not trigger a new intersection notification.
-      if(this.syncedPlayer?.video) {
+      // A same-frame reinsertion may not trigger a new intersection notification. A held group is checked again when it is let go.
+      // Only what the detachment paused: a copy moved within the DOM was paused by something else (an overlay), if at all.
+      if(this.pausedByDetach && !animationIntersector.isGroupHeld(this.renderer.animationGroup)) {
         animationIntersector.getAnimations(this).forEach((item) => animationIntersector.checkAnimation(item));
       }
+
+      this.pausedByDetach = false;
     }
   }
 
@@ -73,9 +77,12 @@ export default class CustomEmojiElement extends HTMLElement {
 
     if(this.renderer?.isSelectable) {
       this.clear();
-    } else if(this.syncedPlayer?.video) {
-      // The observer doesn't pause detached rows kept for reuse. They would keep the shared video decoding.
+    } else if(this.syncedPlayer) {
+      // The observer doesn't pause detached rows kept for reuse. They would keep the shared player running.
+      this.pausedByDetach = !this.paused;
       this.pause();
+      // Its canvas may stay, with nothing left playing on it to measure that this one is gone.
+      if(this.renderer?.isConnected) this.renderer.requestStill([this]);
     }
   }
 
@@ -136,7 +143,7 @@ export default class CustomEmojiElement extends HTMLElement {
     this.paused = true;
 
     if(this.player instanceof HTMLVideoElement && !this.syncedPlayer) {
-      this.renderer.lastPausedVideo = this.player;
+      if(this.renderer) this.renderer.lastPausedVideo = this.player;
       this.player.pause();
     }
 
@@ -146,6 +153,8 @@ export default class CustomEmojiElement extends HTMLElement {
       if(this.syncedPlayer.player && this.syncedPlayer.pausedElements.size === this.syncedPlayer.middlewares.size) {
         this.syncedPlayer.player.pause();
       }
+
+      scheduleEmojiPlayback();
     }
   }
 
@@ -158,7 +167,7 @@ export default class CustomEmojiElement extends HTMLElement {
 
     // Even seeking to the current time restarts decoding for every user of a shared video.
     if(this.player instanceof HTMLVideoElement && !this.syncedPlayer) {
-      this.player.currentTime = this.renderer.lastPausedVideo?.currentTime ?? this.player.currentTime;
+      this.player.currentTime = this.renderer?.lastPausedVideo?.currentTime ?? this.player.currentTime;
       safePlay(this.player);
     }
 
@@ -166,7 +175,8 @@ export default class CustomEmojiElement extends HTMLElement {
       this.syncedPlayer.pausedElements.delete(this);
 
       if(this.syncedPlayer.pausedElements.size !== this.syncedPlayer.middlewares.size) {
-        safePlay(this.player);
+        if(this.player) safePlay(this.player);
+        scheduleEmojiPlayback();
       }
     }
   }

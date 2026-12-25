@@ -5,7 +5,7 @@
 
 type Values = () => Record<string, unknown>;
 type MethodsInfo = Record<string, Record<string, [hash: string, deps: string[]]>>;
-type Holder = {versions?: Record<string, number>, url?: string, reason?: (name: string) => string};
+type Holder = {versions?: Record<string, number>, url: string, reason: (name: string) => string};
 type Entry = {source: string, deps?: Values, value: unknown} & Holder;
 type ClassEntry = {
   members: (string | symbol)[],
@@ -174,7 +174,7 @@ export function fingerprint(value: unknown, walk: Walk = newWalk(), budget?: {no
   const plain = Array.isArray(object) || object instanceof Map || object instanceof Set || isPlainObject(object);
   if(!plain) return 'object:' + idOf(object);
   const top = !budget;
-  if(top) {
+  if(!budget) {
     const known = walk.data.get(object);
     if(known !== undefined) return known;
     budget = {nodes: MAX_NODES};
@@ -192,7 +192,10 @@ export function fingerprint(value: unknown, walk: Walk = newWalk(), budget?: {no
   } else {
     out = '{' + Reflect.ownKeys(object).map((key) => {
       const descriptor = Object.getOwnPropertyDescriptor(object, key);
-      const item = 'value' in descriptor ? fingerprint(descriptor.value, walk, budget) : 'get:' + sourceOf(descriptor.get ?? descriptor.set);
+      const accessor = descriptor?.get ?? descriptor?.set;
+      const item = !descriptor ? 'undefined' :
+        'value' in descriptor ? fingerprint(descriptor.value, walk, budget) :
+        'get:' + (accessor ? sourceOf(accessor) : '');
       return String(key) + ':' + item;
     }).join(',') + '}';
   }
@@ -211,7 +214,8 @@ function functionFingerprint(fn: Function, walk: Walk): string {
   const reached = new Set<Function>([fn]);
   const stack = [fn];
   while(stack.length) {
-    const info = registry.functions.get(stack.pop());
+    const info = registry.functions.get(stack.pop()!);
+    if(!info) continue;
     parts.add('code:' + info.hash);
     let values: Record<string, unknown> = {};
     try {
@@ -220,8 +224,9 @@ function functionFingerprint(fn: Function, walk: Walk): string {
     // Include the dependency name in each edge so swapping two imports changes the fingerprint even when the reachable functions stay the same.
     for(const name of info.deps) {
       const value = values[name];
-      if(typeof(value) === 'function' && registry.functions.has(value) && !registry.families.has(value)) {
-        parts.add(info.hash + ':' + name + '->' + registry.functions.get(value).hash);
+      const valueInfo = typeof(value) === 'function' && !registry.families.has(value) ? registry.functions.get(value) : undefined;
+      if(typeof(value) === 'function' && valueInfo) {
+        parts.add(info.hash + ':' + name + '->' + valueInfo.hash);
         if(!reached.has(value)) {
           reached.add(value);
           stack.push(value);
@@ -372,7 +377,7 @@ export function keepImports(url: string, imports: Record<string, () => Promise<u
 }
 
 export function latestImport(url: string, specifier: string) {
-  return moduleOf(url).imports[specifier]();
+  return moduleOf(url).imports![specifier]();
 }
 
 export function endStatements(url: string, count: number) {
@@ -593,7 +598,7 @@ function codeOnly(source: string) {
 // cannot read it on an instance the first one made
 const usesPrivateNames = (cls: Function) => /(^|[^\w$])#[A-Za-z_$]/.test(codeOnly(sourceOf(cls)));
 
-function changedAncestor(original: Function, next: Function): Function {
+function changedAncestor(original: Function, next: Function): Function | undefined {
   let previous = Object.getPrototypeOf(original);
   let current = Object.getPrototypeOf(next);
   while(previous !== current) {
@@ -612,6 +617,7 @@ function copyMembers(target: object, source: object, skip: Set<string | symbol>,
   for(const key of Reflect.ownKeys(source)) {
     if(skip.has(key)) continue;
     const descriptor = Object.getOwnPropertyDescriptor(source, key);
+    if(!descriptor) continue;
     if(onlyCode && isStaticState(descriptor)) continue;
     if(descriptor.get && registry.sharedStateGetters.has(descriptor.get)) continue;
     Object.defineProperty(target, key, descriptor);
@@ -623,6 +629,7 @@ function shareStaticState(original: Function, next: Function, authoredBefore: (s
   for(const key of Reflect.ownKeys(original)) {
     if(SKIP_STATIC.has(key)) continue;
     const descriptor = Object.getOwnPropertyDescriptor(original, key);
+    if(!descriptor) continue;
     const setAtRuntime = 'value' in descriptor && !Object.prototype.hasOwnProperty.call(next, key) && !authoredBefore.includes(key);
     if(!isStaticState(descriptor) && !setAtRuntime) continue;
     const get = () => (original as any)[key];
@@ -648,7 +655,7 @@ function hasInstanceOfFamily(this: Function, instance: unknown) {
 function familyOf(cls: Function): Function[] {
   const family = registry.families.get(cls);
   if(!family) return [cls];
-  const later = family.later.map((ref) => ref.deref()).filter(Boolean);
+  const later = family.later.map((ref) => ref.deref()).filter((each): each is Function => !!each);
   if(later.length !== family.later.length) family.later = later.map((each) => new WeakRef(each));
   return [family.first, ...later];
 }
@@ -683,7 +690,7 @@ function subclassesOf(cls: Function) {
   for(const member of familyOf(cls)) {
     const list = registry.subclasses.get(member);
     if(!list) continue;
-    const alive = list.map((ref) => ref.deref()).filter(Boolean);
+    const alive = list.map((ref) => ref.deref()).filter((each): each is Function => !!each);
     if(alive.length !== list.length) registry.subclasses.set(member, alive.map((each) => new WeakRef(each)));
     alive.forEach((each) => out.add(each));
   }
@@ -808,14 +815,13 @@ export function keepClasses(
     }
   }
 
-  let firstMethods = false;
+  let firstMethods: ModuleState['methods'];
   if(methods) {
     if(module.methods) {
       module.methods.info = methods;
     } else {
       const reason = (dep: string) => `${dep} changed, and a method the live instances hold or were made by reads the previous one`;
-      module.methods = {info: methods, url, reason};
-      firstMethods = true;
+      firstMethods = module.methods = {info: methods, url, reason};
     }
   }
 
@@ -844,7 +850,7 @@ export function keepClasses(
       return;
     }
 
-    const entry = module.classEntries.get(original);
+    const entry = module.classEntries.get(original)!;
     // Solid hoists templates out of method bodies, so a markup-only edit can leave the method source unchanged.
     const markupChanged = changedMarkup(entry.markup ?? {}, markup?.[name] ?? {}, original, next);
     if(markupChanged !== undefined) {
@@ -856,7 +862,7 @@ export function keepClasses(
     entry.markup = markup?.[name];
     const staticCode = (cls: Function, key: string | symbol) => {
       const descriptor = Object.getOwnPropertyDescriptor(cls, key);
-      if(!descriptor || registry.sharedStateGetters.has(descriptor.get)) return;
+      if(!descriptor || (descriptor.get && registry.sharedStateGetters.has(descriptor.get))) return;
       if('value' in descriptor) return typeof(descriptor.value) === 'function' ? sourceOf(descriptor.value) : undefined;
       return 'get:' + (descriptor.get ? sourceOf(descriptor.get) : '') + ' set:' + (descriptor.set ? sourceOf(descriptor.set) : '');
     };
@@ -882,27 +888,30 @@ export function keepClasses(
     entry.members = nextMembers;
     entry.statics = nextStatics;
     entry.staticCode = statics?.[name];
-    const family = registry.families.get(original);
+    const family = familyFor(original);
     // Reload from a static reader here because its module may never re-run when the updated class's module accepts its own update.
-    const [reader, read] = family.readers?.entries().next().value ?? [];
+    const firstReader = family.readers?.entries().next().value;
     if(staticsChanged) {
       ++family.version;
-      if(reader) {
+      if(firstReader) {
+        const [reader, read] = firstReader;
         reloadPage(reader.url, reader.reason(read) + ' (its static methods)');
         return;
       }
-    } else if(reader && staticReads.size && previousValues && methodValues) {
+    } else if(firstReader && staticReads.size && previousValues && methodValues) {
+      const [reader, read] = firstReader;
       compareLater(reader.url, pickValues(previousValues, staticReads), pickValues(methodValues, staticReads), (dep) => `${reader.reason(read)} (its static methods read ${dep})`);
     }
   }
 
   if(firstMethods && methodValues) {
+    const methodsInfo = firstMethods.info;
     const names = new Set<string>();
-    for(const className in methods) {
+    for(const className in methodsInfo) {
       const cls = module.classes.get(className);
-      if(cls) liveMethods(cls, classes[className]).forEach((key) => ownEntry(methods[className], key)?.[1].forEach((dep) => names.add(dep)));
+      if(cls) liveMethods(cls, classes[className]).forEach((key) => ownEntry(methodsInfo[className], key)?.[1].forEach((dep) => names.add(dep)));
     }
-    if(names.size) snapshotLater(module.methods, pickValues(methodValues, names));
+    if(names.size) snapshotLater(firstMethods, pickValues(methodValues, names));
   }
 }
 

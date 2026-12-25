@@ -22,7 +22,7 @@ function sort(users: User.user[], mode: Parameters<typeof sortContacts>[1]) {
   const byId = new Map(users.map((user) => [user.id, user]));
   const result = sortContacts(users.map((user) => user.id.toPeerId()), mode, (userId) => byId.get(userId));
   return {
-    names: result.peerIds.map((peerId) => getUserSortName(byId.get(peerId.toUserId()))),
+    names: result.peerIds.map((peerId) => getUserSortName(byId.get(peerId.toUserId())!)),
     sections: result.sections
   };
 }

@@ -11,6 +11,7 @@ import {type AppBusinessHoursTab} from '@components/solidJsTabs/tabs';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {getWeekDays, ONE_DAY_MINUTES} from '@helpers/date';
+import noop from '@helpers/noop';
 import {GrowHeightReveal} from '@helpers/solid/animations';
 import OpeningHours from '@helpers/openingHours';
 import {getSystemTimezoneId, getTimezoneName} from '@helpers/timezones';
@@ -49,7 +50,7 @@ const BusinessHoursTab = () => {
     Promise.resolve(tab.payload.userFull),
     Promise.resolve(tab.payload.timezones)
   ]).then(([userFull, timezones]) => ({
-    workHours: userFull?.business_work_hours as BusinessWorkHours.businessWorkHours,
+    workHours: userFull?.business_work_hours,
     timezones: timezones || []
   }));
   promiseCollector.collect(loadPromise);
@@ -66,7 +67,7 @@ const BusinessHoursTab = () => {
         <MediaHeader.Subtitle>{i18n('BusinessHoursInfo')}</MediaHeader.Subtitle>
       </MediaHeader>
       <Show when={data()}>
-        <BusinessHoursForm workHours={data().workHours} timezones={data().timezones} />
+        {(data) => <BusinessHoursForm workHours={data().workHours} timezones={data().timezones} />}
       </Show>
     </>
   );
@@ -75,7 +76,7 @@ const BusinessHoursTab = () => {
 export default BusinessHoursTab;
 
 const BusinessHoursForm = (props: {
-  workHours: BusinessWorkHours.businessWorkHours,
+  workHours?: BusinessWorkHours.businessWorkHours,
   timezones: Timezone[]
 }) => {
   const [tab] = useSuperTab<AppBusinessHoursTabType>();
@@ -83,7 +84,7 @@ const BusinessHoursForm = (props: {
   const savedDays = props.workHours ?
     copyBusinessDays(OpeningHours.getDaysHours(props.workHours.weekly_open)) :
     undefined;
-  const savedTimezoneId = props.workHours?.timezone_id || getSystemTimezoneId(props.timezones);
+  const savedTimezoneId = props.workHours?.timezone_id || getSystemTimezoneId(props.timezones) || '';
 
   const [enabled, setEnabled] = createSignal(!!props.workHours);
   const [timezoneId, setTimezoneId] = createSignal(savedTimezoneId);
@@ -158,7 +159,7 @@ const BusinessHoursForm = (props: {
     setSaving(true);
 
     const weeklyOpen = OpeningHours.fromDaysHours(unwrap(days));
-    const workHours: BusinessWorkHours.businessWorkHours = enabled() && weeklyOpen.length ? {
+    const workHours: BusinessWorkHours.businessWorkHours | undefined = enabled() && weeklyOpen.length ? {
       _: 'businessWorkHours',
       pFlags: {},
       timezone_id: timezoneId(),
@@ -167,7 +168,7 @@ const BusinessHoursForm = (props: {
 
     try {
       await tab.managers.appBusinessManager.updateBusinessWorkHours(workHours);
-      tab.isConfirmationNeededOnClose = undefined;
+      tab.isConfirmationNeededOnClose = noop;
       if(close) tab.close();
       return true;
     } catch(err) {

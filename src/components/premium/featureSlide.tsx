@@ -28,9 +28,9 @@ export default function FeatureSlide(props: {
           style={{color: backColor()}}
           onClick={props.onBack}
         />
-        <Show when={feature().headerLangKey}>
-          <div class="popup-title" dir="auto">{i18n(feature().headerLangKey)}</div>
-        </Show>
+        <Show when={feature().headerLangKey}>{(headerLangKey) => (
+          <div class="popup-title" dir="auto">{i18n(headerLangKey())}</div>
+        )}</Show>
       </div>
       <FeaturesCarousel
         features={props.data.features}

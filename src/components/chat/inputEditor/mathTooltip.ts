@@ -19,7 +19,7 @@ type ActiveMathTooltip = {
   close: () => void
 };
 
-let activeMathTooltip: ActiveMathTooltip;
+let activeMathTooltip: ActiveMathTooltip | undefined;
 
 export default function attachChatInputMathTooltip(options: MathTooltipOptions) {
   let closeTooltip: () => void;
@@ -266,7 +266,7 @@ export default function attachChatInputMathTooltip(options: MathTooltipOptions) 
   options.anchor.addEventListener('click', onClick);
   return () => {
     options.anchor.removeEventListener('click', onClick);
-    if(activeMathTooltip?.anchor === options.anchor) {
+    if(activeMathTooltip && activeMathTooltip.anchor === options.anchor) {
       activeMathTooltip.close();
     }
   };

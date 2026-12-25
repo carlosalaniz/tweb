@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import makeUploadFileManager from '@/tests/helpers/uploadFileManager';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 import withTimeout from '@helpers/schedulers/withTimeout';
@@ -32,7 +33,7 @@ describe('ApiFileManager.upload', () => {
     const unhandled = await collectUnhandledRejections(async() => {
       const upload = manager.upload({file: new File(['text'], 'text.txt')});
       upload.catch(noop);
-      upload.cancel();
+      upload.cancel!();
       expect(await settled(upload)).toMatchObject({rejected: {type: 'UPLOAD_CANCELED'}});
     });
 

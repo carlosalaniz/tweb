@@ -20,7 +20,7 @@ export type PaintQrOptions = {
   QRCodeStylingCtor?: any;
 };
 
-let constructorPromise: Promise<any>;
+let constructorPromise: Promise<any> | undefined;
 export function loadQRCodeStyling(): Promise<any> {
   return constructorPromise ??= import('qr-code-styling' as any).then((module) => module.default, (err) => {
     constructorPromise = undefined;

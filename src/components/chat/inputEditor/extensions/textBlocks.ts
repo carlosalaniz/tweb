@@ -159,6 +159,7 @@ export const ChatParagraph = Node.create({
           if(
             $from.index(quoteDepth) === bodyCount - 1 &&
             $from.index(0) === state.doc.childCount - 2 &&
+            trailing &&
             isTrailingPlaceholderNode(trailing)
           ) {
             const transaction = closeHistory(state.tr).delete(

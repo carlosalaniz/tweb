@@ -7,7 +7,7 @@ import pause from '@helpers/schedulers/pause';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import createFocusTrap, {FocusTrap} from '@helpers/dom/focusTrap';
 
-import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
+import {getEnabledMenuItems, getMenuSearchField, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 import {onAppWindowChange} from '@helpers/appWindow';
 import Modes from '@config/modes';
@@ -18,15 +18,15 @@ const BTN_MENU_OPEN_CLASS_NAME = 'has-open-btn-menu';
 type AdditionalMenuItem = {
   level: number,
   element: HTMLElement,
-  triggerElement: HTMLElement,
-  close: () => void,
-}
+  triggerElement?: HTMLElement,
+  close: () => void
+};
 
 class ContextMenuController extends OverlayClickHandler {
   protected additionalMenus: AdditionalMenuItem[] = [];
-  protected menuOpenTarget: HTMLElement;
-  protected focusTrap: FocusTrap;
-  protected focusedMenu: HTMLElement;
+  protected menuOpenTarget?: HTMLElement;
+  protected focusTrap?: FocusTrap;
+  protected focusedMenu?: HTMLElement;
   protected onEscape = (event: KeyboardEvent) => {
     if(this.focusedMenu && this.focusedMenu !== this.element) {
       cancelEvent(event);
@@ -57,6 +57,9 @@ class ContextMenuController extends OverlayClickHandler {
       return;
     }
 
+    // Leave editing keys to a submenu's search field, including the arrow toward the parent.
+    if((e.target as HTMLElement).tagName === 'INPUT' &&
+      e.key !== 'ArrowUp' && e.key !== 'ArrowDown' && e.target === getMenuSearchField(menu)) return;
 
     // * back toward the parent menu, which a submenu opens away from along the line
     if(e.key === getInlineArrowKeys().previous && menu !== this.element) {
@@ -133,7 +136,7 @@ class ContextMenuController extends OverlayClickHandler {
   }
 
   public isInMenuOpenedFrom(target: Node, opener: HTMLElement | ((openTarget: HTMLElement) => boolean)) {
-    if(!target || !this.isOpenedFrom(opener)) return false;
+    if(!target || !this.isOpenedFrom(opener) || !this.element) return false;
     return this.element.contains(target) ||
       (!!this.overlay?.isConnected && this.overlay === target) ||
       this.additionalMenus.some(({element}) => element.contains(target));
@@ -166,12 +169,17 @@ class ContextMenuController extends OverlayClickHandler {
   }
 
   private onMouseMove = (e: MouseEvent) => {
-    const allMenus = [
+    const element = this.element;
+    if(!element) {
+      return;
+    }
+
+    const allMenus: AdditionalMenuItem[] = [
       ...[...this.additionalMenus].reverse(),
       {
         triggerElement: undefined,
         level: 0,
-        element: this.element,
+        element,
         close: () => this.close()
       }
     ];
@@ -285,11 +293,11 @@ class ContextMenuController extends OverlayClickHandler {
 
     super.open(element);
 
-    this.element.classList.add('active', 'was-open');
+    element.classList.add('active', 'was-open');
     // * what the page shows while a menu is open (the columns' resize handles go) reads this, rather
     // * than an `html:has(.btn-menu.active)` the browser searched the document for on every restyle
-    this.element.ownerDocument.documentElement.classList.add(BTN_MENU_OPEN_CLASS_NAME);
-    this.menuOpenTarget = triggerElement ?? this.element.parentElement;
+    element.ownerDocument.documentElement.classList.add(BTN_MENU_OPEN_CLASS_NAME);
+    this.menuOpenTarget = triggerElement ?? element.parentElement ?? undefined;
     this.menuOpenTarget?.classList.add('menu-open');
 
     if(onClose) {
@@ -307,6 +315,12 @@ class ContextMenuController extends OverlayClickHandler {
     if(activateFocus) {
       this.activateFocus(element, initialFocus);
     }
+  }
+
+  /** Takes the keyboard into a submenu a pointer has opened: opening one that way leaves the focus in its parent. */
+  public focusAdditionalMenu(triggerElement: HTMLElement) {
+    const item = this.additionalMenus.find((item) => item.triggerElement === triggerElement);
+    if(item && item.element !== this.focusedMenu) this.activateFocus(item.element);
   }
 
   public addAdditionalMenu(
@@ -337,8 +351,10 @@ class ContextMenuController extends OverlayClickHandler {
     }
     element.classList.add('active', 'was-open');
 
-    if(activateFocus) {
-      this.activateFocus(element);
+    // The parent trap would pull focus out of a submenu's search field even on a pointer click.
+    const search = Modes.a11y && getMenuSearchField(element);
+    if(activateFocus || search) {
+      this.activateFocus(element, search || undefined);
     }
   }
 }

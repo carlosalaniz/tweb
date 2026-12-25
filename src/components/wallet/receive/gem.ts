@@ -40,11 +40,11 @@ export class WalletQrGem {
   private held = false;
   private grip = 0;
   private gripFrom = 0;
-  private holdChange: number = null;
-  private dropStart: number = null;
-  private drag: GemPull;
-  private code: {canvas: HTMLCanvasElement, center: Vec2, side: number};
-  private lensCanvas: HTMLCanvasElement;
+  private holdChange: number | null = null;
+  private dropStart: number | null = null;
+  private drag: GemPull | undefined;
+  private code: {canvas: HTMLCanvasElement, center: Vec2, side: number} | undefined;
+  private lensCanvas: HTMLCanvasElement | undefined;
   private lensDirty = true;
   private lens: GemLensSource;
   private stillDrawn = false;
@@ -175,18 +175,21 @@ export class WalletQrGem {
   }
 
   private updateLens() {
-    const grown = this.grip > 0.002 && !!this.code && this.canvasSide === GEM_EXPANDED_CANVAS;
+    const code = this.code;
+    const grown = this.grip > 0.002 && !!code && this.canvasSide === GEM_EXPANDED_CANVAS;
     const half = GEM_EXPANDED_CANVAS / 2;
-    if(grown && this.lensDirty) {
+    if(grown && code && this.lensDirty) {
       this.lensDirty = false;
       const pr = pixelRatio();
       const canvas = this.lensCanvas ??= document.createElement('canvas');
       canvas.width = canvas.height = Math.round(GEM_EXPANDED_CANVAS * pr);
       const ctx = canvas.getContext('2d');
-      ctx.setTransform(pr, 0, 0, pr, 0, 0);
-      const {canvas: code, center, side} = this.code;
-      ctx.drawImage(code, 0, 0, code.width, code.height, half - center[0], half - center[1], side, side);
-      this.lens.changed();
+      if(ctx) {
+        ctx.setTransform(pr, 0, 0, pr, 0, 0);
+        const {canvas: codeCanvas, center, side} = code;
+        ctx.drawImage(codeCanvas, 0, 0, codeCanvas.width, codeCanvas.height, half - center[0], half - center[1], side, side);
+        this.lens.changed();
+      }
     }
 
     this.lens.update(grown ? this.lensCanvas : undefined, [half, half], this.gem.style.widthPoints, this.grip, LENS_OPACITY);

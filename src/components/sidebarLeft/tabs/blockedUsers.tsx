@@ -59,7 +59,7 @@ const BlockedUsers = () => {
 
   onMount(() => {
     tab.container.classList.add('blocked-users-container');
-    captionEl.parentElement.prepend(captionEl);
+    captionEl.parentElement?.prepend(captionEl);
     tab.scrollable.container.classList.add('chatlist-container');
 
     const btnAdd = ButtonCorner({icon: 'add', className: 'is-visible', ariaLabel: 'Add'});
@@ -80,10 +80,11 @@ const BlockedUsers = () => {
       add(peerId, true);
     }
 
-    let target: HTMLElement;
+    let target: HTMLElement | null = null;
     const onUnblock = () => {
-      const peerId = target.dataset.peerId.toPeerId();
-      tab.managers.appUsersManager.toggleBlock(peerId, false);
+      const rawPeerId = target?.dataset.peerId;
+      if(!rawPeerId) return;
+      tab.managers.appUsersManager.toggleBlock(rawPeerId.toPeerId(), false);
     };
 
     const element = menuElement = ButtonMenuSync({

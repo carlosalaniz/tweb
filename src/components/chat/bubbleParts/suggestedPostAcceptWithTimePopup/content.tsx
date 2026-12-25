@@ -2,7 +2,7 @@ import {createSignal, Match, Switch} from 'solid-js';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {Message} from '@layer';
-import {SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
+import {NULL_PEER_ID, SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
 import rootScope from '@lib/rootScope';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
@@ -36,11 +36,13 @@ const SuggestedPostAcceptWithTimePopupContent = defineSolidElement({
     const onFinish = () => {
       if(isFinishing) return;
       isFinishing = true;
-      rootScope.managers.monoforumDialogsStorage.toggleSuggestedPostApproval({
-        parentPeerId: props.peerId,
-        messageId: props.message.mid,
-        scheduleTimestamp: publishTimestamp()
-      });
+      if(props.message.mid !== undefined) {
+        rootScope.managers.monoforumDialogsStorage.toggleSuggestedPostApproval({
+          parentPeerId: props.peerId,
+          messageId: props.message.mid,
+          scheduleTimestamp: publishTimestamp()
+        });
+      }
       props.onFinish();
     };
 
@@ -50,20 +52,22 @@ const SuggestedPostAcceptWithTimePopupContent = defineSolidElement({
       <div class={styles.Description}>
         <Switch>
           <Match when={props.offeredStars}>
-            <I18nTsx
-              key='SuggestedPosts.AcceptOfferDescription.ForAdminPaid'
-              args={[
-                <PeerTitleTsx peerId={props.message.fromId} />,
-                <I18nTsx key='Stars' args={[numberThousandSplitterForStars(props.offeredStars * commission())]} />,
-                formattedCommission(),
-                SUGGESTED_POST_WAIT_FOR_REWARD_HOURS + ''
-              ]}
-            />
+            {(offeredStars) => (
+              <I18nTsx
+                key='SuggestedPosts.AcceptOfferDescription.ForAdminPaid'
+                args={[
+                  <PeerTitleTsx peerId={props.message.fromId ?? NULL_PEER_ID} />,
+                  <I18nTsx key='Stars' args={[numberThousandSplitterForStars(offeredStars() * commission())]} />,
+                  formattedCommission(),
+                  SUGGESTED_POST_WAIT_FOR_REWARD_HOURS + ''
+                ]}
+              />
+            )}
           </Match>
           <Match when>
             <I18nTsx
               key='SuggestedPosts.AcceptOfferDescription.ForAdmin'
-              args={[<PeerTitleTsx peerId={props.message.fromId} />]}
+              args={[<PeerTitleTsx peerId={props.message.fromId ?? NULL_PEER_ID} />]}
             />
           </Match>
         </Switch>
@@ -73,7 +77,7 @@ const SuggestedPostAcceptWithTimePopupContent = defineSolidElement({
 
       <PublishTimeField
         noTimeLangKey='SuggestedPosts.PublishingTime.PublishNow'
-        value={publishTimestamp()}
+        value={publishTimestamp() ?? 0}
         onChange={setPublishTimestamp}
       />
 

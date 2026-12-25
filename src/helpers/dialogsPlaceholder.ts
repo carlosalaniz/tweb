@@ -14,14 +14,14 @@ import mediaSizes from '@helpers/mediaSizes';
 
 export default class DialogsPlaceholder {
   private canvas: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
+  private ctx: CanvasRenderingContext2D | null;
   private shimmer: Shimmer;
   private tempId: number;
-  private detachTime: number;
+  private detachTime: number | undefined;
   private looping: boolean;
   // * out of sight (a tab not shown, the shared media of a profile not opened) the shimmer holds
   // * still: it redrew the whole canvas every frame, seen or not
-  private observer: ReturnType<typeof createAppWindowIntersectionObserver>;
+  private observer?: ReturnType<typeof createAppWindowIntersectionObserver>;
   private inView = true;
   private held: boolean;
 
@@ -42,12 +42,12 @@ export default class DialogsPlaceholder {
   private generatedValues: {
     firstLineWidth: number,
     secondLineWidth: number,
-    statusWidth: number
+    statusWidth?: number
   }[];
 
   private getRectFrom: () => Pick<DOMRectEditable, 'width' | 'height'>;
-  private onRemove: () => void;
-  private blockScrollable: Scrollable;
+  private onRemove?: () => void;
+  private blockScrollable?: Scrollable;
 
   private night: boolean;
   private noSecondLine: boolean;
@@ -65,7 +65,7 @@ export default class DialogsPlaceholder {
     night: boolean
   }> = {}) {
     this.shimmer = new Shimmer();
-    this.shimmer.night = this.night = sizes.night;
+    this.shimmer.night = this.night = !!sizes.night;
     this.tempId = 0;
     this.canvas = document.createElement('canvas');
     // * disable-hover: the skeleton fades out over the rows that came in, and a press there is theirs - a click
@@ -84,7 +84,7 @@ export default class DialogsPlaceholder {
     this.lineBorderRadius = 6;
     this.lineMarginVertical = sizes.lineMarginVertical ?? 8;
     this.statusWidth = sizes.statusWidth ?? 24;
-    this.noSecondLine = sizes.noSecondLine;
+    this.noSecondLine = !!sizes.noSecondLine;
   }
 
   public attach({container, rect, getRectFrom, onRemove, blockScrollable}: {
@@ -99,7 +99,8 @@ export default class DialogsPlaceholder {
     this.detachTime = undefined;
     this.onRemove = onRemove;
     this.getRectFrom = typeof(getRectFrom) === 'function' ? getRectFrom : (getRectFrom || container).getBoundingClientRect.bind(getRectFrom || container);
-    if(this.blockScrollable = blockScrollable) {
+    this.blockScrollable = blockScrollable;
+    if(blockScrollable) {
       blockScrollable.container.style.overflowY = 'hidden';
     }
 
@@ -180,7 +181,7 @@ export default class DialogsPlaceholder {
       availableLength
     } = this;
 
-    if(!detachTime) {
+    if(!detachTime || !ctx) {
       return;
     } else if(!liteMode.isAvailable('animations')) {
       this.remove();
@@ -257,7 +258,7 @@ export default class DialogsPlaceholder {
 
     shimmer.settings({
       canvas,
-      fillStyle: pattern
+      fillStyle: pattern ?? undefined
     });
 
     const middleware = () => {
@@ -328,7 +329,10 @@ export default class DialogsPlaceholder {
 
     const patternCanvas = document.createElement('canvas');
     const patternContext = patternCanvas.getContext('2d');
-    const dpr = canvas.dpr;
+    if(!ctx || !patternContext) {
+      return null;
+    }
+    const dpr = canvas.dpr ?? 1;
     patternCanvas.dpr = dpr;
     patternCanvas.width = canvas.width;
     patternCanvas.height = canvas.height;
@@ -371,7 +375,7 @@ export default class DialogsPlaceholder {
     } = generatedValues;
 
     const {canvas} = ctx;
-    const {dpr} = canvas;
+    const dpr = canvas.dpr ?? 1;
     y /= dpr;
 
     const {

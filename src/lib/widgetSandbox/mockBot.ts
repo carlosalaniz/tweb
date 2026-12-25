@@ -142,7 +142,7 @@ const BOTS: Record<string, Bot> = {
       // a real bot finds the transaction by its message hash, waits for it to be final and checks the sender, the amount and the order
       const item = SHOP_ITEMS.find(([, amount]) => amount === call.transaction.messages[0]?.amount)?.[0] ?? '?';
       const paid = [...(parse(state.chatData, {}).paid ?? []), item].slice(-5);
-      return {result: JSON.stringify({paid: item, hash: msgHash.slice(0, 8), from: wallet.address.slice(0, 8)}), chatData: JSON.stringify({paid})};
+      return {result: JSON.stringify({paid: item, hash: msgHash?.slice(0, 8), from: wallet?.address.slice(0, 8)}), chatData: JSON.stringify({paid})};
     }
   },
   gram: {
@@ -376,7 +376,7 @@ function botOf(html: string): Bot {
 
 export function mockWidgetContext(kind = mockMessageKind(), wallet = mockWalletMode() !== 'none'): WidgetContext {
   const context = WIDGET_MESSAGE_KINDS[kind];
-  return {...context, viewer: viewerFromList(VIEWER), ...(wallet && {wallet: true})};
+  return {...context, viewer: viewerFromList(VIEWER) ?? undefined, ...(wallet && {wallet: true})};
 }
 
 const sharedStates = new Map<string, {publicData: string | null, widgets: Set<() => void>}>();
@@ -435,7 +435,9 @@ export function createMockWidget(widget: string, html: string) {
       const reply = work();
       applyEdit(reply);
       const {repeat} = reply;
-      for(let i = 1; i < (repeat?.times ?? 0); ++i) setTimeout(() => applyEdit(repeat.edit()), i * repeat.every * 1000);
+      if(repeat) {
+        for(let i = 1; i < repeat.times; ++i) setTimeout(() => applyEdit(repeat.edit()), i * repeat.every * 1000);
+      }
 
       settle(JSON.stringify(reply.result ?? null));
       resolve({result: reply.result ?? null});

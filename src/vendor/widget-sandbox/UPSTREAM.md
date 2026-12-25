@@ -56,6 +56,19 @@ and takes the gradient's pictures away from its pieces, so the chat's piece leav
 spoiler) takes the bubble's own; `theme.ts` reads it as the bubble's `--message-background-color`. A selection is the
 row's highlight under the bubble, as for any message.
 
+The bot's profile page: the framework's side of it is `origin/bot-profile`'s fcb001d (not in a release yet), merged into
+this tree file by file over v0.6.5 (`git merge-file`, base v0.6.5, theirs bot-profile): `profile.json`,
+`scripts/profile-build.ts`, `host/css-sanitizer.ts`, `host/widget-host.ts` (tweb's `onBeforeResize` kept in the size
+report, which now takes the place's height), `renderer/core.ts`, `sandbox/globals.ts`, `sandbox/index.ts`,
+`shared/profile-tables.ts`, `shared/protocol.ts`, `shared/reference.ts`, `shared/sdk-policy.ts`; its one line of
+`host/worker.ts` (`deviceSafeArea`) went into `host/glue.ts`. The page itself is tweb's
+(`components/botProfileWidget/page.tsx`): `context.surface = 'profile'`, the column's height as `viewportHeight`, the
+device's safe area 0 (a desktop window has no cutouts), the bot's name and the page's action as the content safe area.
+The next release that carries fcb001d replaces these files with its own. One fix of tweb's on top, for upstream:
+`setViewportHeight` applied the new floor and ceiling only at the renderer's next size report, which content of a
+fixed height never sends — the page stayed at the old viewport's height; it now applies them to the last reported
+content height (`WidgetHost.applyHeight`).
+
 v0.5.0's wallet: tweb has no Gram Wallet yet, so it passes no `context.wallet` (`TelegramWidget.wallet` stays null) and
 no `onWallet`, and the framework refuses a request for the wallet. The server's side is not on production either: the
 schema of layer 233 the server publishes has `query_type` (`widgetQueryTypeData` with `with_wallet`, …) in

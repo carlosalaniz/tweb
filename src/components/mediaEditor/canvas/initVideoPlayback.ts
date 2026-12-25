@@ -14,11 +14,11 @@ type Args = {
 };
 
 export default function initVideoPlayback({gl, drawAdjustedImage}: Args) {
-  const {editorState, mediaState, actions} = useMediaEditorContext();
+  const {editorState, mediaState, actions} = useMediaEditorContext()!;
   const {renderingPayload} = editorState;
-  const video = renderingPayload.media.video;
+  const video = renderingPayload?.media.video;
 
-  if(!video) return;
+  if(!renderingPayload || !video) return;
 
   // We don't want this 'seeked' event to be fired when generating the final result
   let pendingSeek = false;
@@ -83,19 +83,19 @@ export default function initVideoPlayback({gl, drawAdjustedImage}: Args) {
     if(!editorState.isPlaying) return;
 
     let
-      frameCallbackId: number,
+      frameCallbackId: number | undefined,
       playing = true,
       skip = 0
     ;
 
-    function frameCallback() {
+    const frameCallback = () => {
       gl.bindTexture(gl.TEXTURE_2D, renderingPayload.texture);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
 
       drawAdjustedImage();
 
       frameCallbackId = video.requestVideoFrameCallback(() => frameCallback());
-    }
+    };
 
     const timeout = self.setTimeout(() => {
       if(mediaState.currentVideoTime >= mediaState.videoCropStart + mediaState.videoCropLength)
@@ -125,7 +125,7 @@ export default function initVideoPlayback({gl, drawAdjustedImage}: Args) {
     onCleanup(() => {
       playing = false;
       self.clearTimeout(timeout);
-      video.cancelVideoFrameCallback(frameCallbackId);
+      if(frameCallbackId !== undefined) video.cancelVideoFrameCallback(frameCallbackId);
       video.pause();
     });
   });

@@ -22,6 +22,7 @@ export default async function spawnAnimatedPreview({
   previewBlob
 }: SpawnAnimatedPreviewOptions) {
   const {editorState: {currentTab, imageCanvas}} = context;
+  if(!imageCanvas) return;
 
   const isCropping = currentTab === 'crop';
 

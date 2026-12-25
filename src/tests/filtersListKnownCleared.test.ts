@@ -15,7 +15,7 @@ describe('whether the folder list is known, when the folders are dropped', () =>
       invokeApiSingle: vi.fn(() => Promise.resolve({
         _: 'messages.dialogFilters',
         pFlags: {},
-        filters: [makeDialogFilter(2, undefined), {_: 'dialogFilterDefault'}]
+        filters: [makeDialogFilter(2, undefined as unknown as number), {_: 'dialogFilterDefault'}]
       }))
     };
 

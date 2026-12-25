@@ -1,5 +1,7 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {PageToWorker, TinyAsrStartOptions, WorkerToPage} from '@lib/dictation/tinyasr/protocol';
 import type {TinyAsrEvent} from '@lib/dictation/tinyasr/events';
+import {ACCURACY_KEY} from '@lib/dictation/tinyasr/accuracy';
 
 const capture = vi.hoisted(() => ({
   flush: vi.fn(),
@@ -7,7 +9,7 @@ const capture = vi.hoisted(() => ({
   pause: vi.fn(),
   resume: vi.fn(),
   start: vi.fn(),
-  onBacklog: undefined as () => void
+  onBacklog: undefined as (() => void) | undefined
 }));
 
 vi.mock('@environment/webAssemblySimdSupport', () => ({default: true}));
@@ -31,7 +33,7 @@ vi.mock('@lib/rootScope', () => {
         listeners.set(callback, listener);
         target.addEventListener(name, listener);
       },
-      removeEventListener: (name: string, callback: () => void) => target.removeEventListener(name, listeners.get(callback)),
+      removeEventListener: (name: string, callback: () => void) => target.removeEventListener(name, listeners.get(callback) ?? null),
       dispatchEvent: (name: string) => target.dispatchEvent(new Event(name))
     }
   };
@@ -82,7 +84,7 @@ const installedLines = (lines: string[], older: string[] = []) => Object.fromEnt
   return [line, {documentId: older.includes(line) ? 'older' : '' + ALL_LINES.indexOf(line), key: line, bytes: 1, gzip: true, languages: []}];
 }));
 setTinyAsrCatalog(LIST, 6);
-import {TINYASR_IDLE_TIMEOUT, TinyAsrEngineWorker} from '@lib/dictation/tinyasr/engineClient';
+import {getAutomaticAccuracy, TINYASR_IDLE_TIMEOUT, TinyAsrEngineWorker} from '@lib/dictation/tinyasr/engineClient';
 import rootScope from '@lib/rootScope';
 
 function makeCallbacks() {
@@ -171,7 +173,7 @@ async function startWithEvictedLid(download: () => Promise<void>) {
 }
 
 async function startWaitingForModels() {
-  let modelsCame: () => void;
+  let modelsCame!: () => void;
   const callbacks = makeCallbacks();
   const session = await startTinyAsr({
     track: new FakeTrack() as unknown as MediaStreamTrack,
@@ -248,7 +250,7 @@ describe('tinyasr dictation', () => {
         throw new DOMException('blocked', 'SecurityError');
       }
     });
-    let engine: TinyAsrEngineWorker;
+    let engine!: TinyAsrEngineWorker;
     expect(() => engine = new TinyAsrEngineWorker()).not.toThrow();
     const onError = vi.fn();
     engine.addEventListener('error', onError);
@@ -304,7 +306,7 @@ describe('tinyasr dictation', () => {
   });
 
   test('stop: once the capture has taken the last audio the microphone may go, while the final decode goes on', async() => {
-    let flushed: () => void;
+    let flushed!: () => void;
     capture.flush.mockImplementation(() => new Promise<void>((resolve) => flushed = resolve));
     const {session, callbacks, track, events, id} = await started();
     session.stop();
@@ -321,7 +323,7 @@ describe('tinyasr dictation', () => {
   });
 
   test('aborted before the capture had the rest: nothing said of it', async() => {
-    let flushed: () => void;
+    let flushed!: () => void;
     capture.flush.mockImplementation(() => new Promise<void>((resolve) => flushed = resolve));
     const {session, callbacks} = await started();
     session.stop();
@@ -515,7 +517,7 @@ describe('tinyasr dictation', () => {
     ['an engine error', (id: number) => worker().reply({type: 'error', id, error: 'engine', message: 'broken'})],
     ['the worker breaking', () => worker().dispatchEvent(new Event('error'))]
   ])('%s after the worker said it is ready, while the capture still connects: the start fails, nothing listens', async(_, fail) => {
-    let connected: (value: unknown) => void;
+    let connected!: (value: unknown) => void;
     capture.start.mockImplementationOnce(() => new Promise((resolve) => connected = resolve));
     const {promise, callbacks} = starting();
     await flush();
@@ -556,10 +558,10 @@ describe('tinyasr dictation', () => {
 
   test('the engine minutes behind the microphone: told once, while listening', async() => {
     const {session, callbacks} = await started();
-    capture.onBacklog();
+    capture.onBacklog!();
     expect(callbacks.onBacklog).toHaveBeenCalledTimes(1);
     session.stop();
-    capture.onBacklog();
+    capture.onBacklog!();
     expect(callbacks.onBacklog).toHaveBeenCalledTimes(1);
   });
 
@@ -633,14 +635,14 @@ describe('tinyasr dictation', () => {
   });
 
   test('tinylid\'s model evicted: the session starts at once in the planned language, tinylid joins once it is taken again', async() => {
-    let downloaded: () => void;
+    let downloaded!: () => void;
     const {callbacks, id} = await startWithEvictedLid(() => new Promise<void>((resolve) => downloaded = resolve));
     expect(capture.start).toHaveBeenCalledTimes(1);
     expect(callbacks.onStart).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(downloadFile).mock.lastCall[0]).toMatchObject({id: 'tinylid'});
+    expect(vi.mocked(downloadFile).mock.lastCall![0]).toMatchObject({id: 'tinylid'});
     expect(sentOf('start')).toHaveLength(1);
     expect(startMessage()).toMatchObject({lidPending: true, options: {modelId: 'en-ru-uk', languages: ['en', 'pt']}});
-    expect(startMessage().options.lid.modelIds).toEqual(expect.arrayContaining(['en-ru-uk', 'en-es-it-pt']));
+    expect(startMessage().options.lid!.modelIds).toEqual(expect.arrayContaining(['en-ru-uk', 'en-es-it-pt']));
     expect(sentOf('lidArrived')).toEqual([]);
 
     downloaded();
@@ -651,7 +653,7 @@ describe('tinyasr dictation', () => {
   });
 
   test('tinylid\'s model evicted and not taken again: the session goes on without language detection', async() => {
-    let failed: (err: Error) => void;
+    let failed!: (err: Error) => void;
     const {callbacks, id} = await startWithEvictedLid(() => new Promise<void>((_, reject) => failed = reject));
     failed(new Error('network'));
     await flush();
@@ -662,7 +664,7 @@ describe('tinyasr dictation', () => {
   });
 
   test('tinylid\'s model evicted: a clear while the session read what is on the device undoes its download too', async() => {
-    let clearedAt: number;
+    let clearedAt!: number;
     vi.mocked(getInstalledFiles).mockImplementation(async() => {
       const installed = installedLines(['en-ru-uk', 'en-es-it-pt', 'silero-vad']);
       clearedAt = getTinyAsrStoreGeneration();
@@ -674,9 +676,9 @@ describe('tinyasr dictation', () => {
       languages: ['en', 'pt'],
       lid: {modelIds: ['en-ru-uk', 'en-es-it-pt'], candidates: ['en', 'pt']}
     });
-    const [file, , options] = vi.mocked(downloadFile).mock.lastCall;
+    const [file, , options] = vi.mocked(downloadFile).mock.lastCall!;
     expect(file).toMatchObject({id: 'tinylid'});
-    expect(options.since).toBeLessThan(clearedAt);
+    expect(options!.since).toBeLessThan(clearedAt);
   });
 
   test('several models: tinylid gets them, the other installed ones and what it may answer with; its verdict is told', async() => {
@@ -691,13 +693,16 @@ describe('tinyasr dictation', () => {
       candidates: ['en', 'ru', 'pt'],
       allowed: ['en', 'ru', 'pt', 'uz']
     });
+    const previous = getLastSpokenLanguage();
     worker().reply({type: 'language', id, lang: 'pt'});
     expect(callbacks.onLanguage).toHaveBeenCalledWith('pt');
+    expect(getLastSpokenLanguage()).toBe(previous);
+    worker().reply({type: 'finished', id, confirmedLanguage: 'pt'});
     expect(getLastSpokenLanguage()).toBe('pt');
   });
 
   test('tinylid\'s model of an older document: the session starts with it at once, the list\'s comes in the background', async() => {
-    let downloaded: () => void;
+    let downloaded!: () => void;
     vi.mocked(downloadFile).mockImplementationOnce(() => new Promise<void>((resolve) => downloaded = resolve));
     vi.mocked(getInstalledFiles).mockResolvedValue(installedLines(['en-ru-uk', 'en-es-it-pt', 'silero-vad', 'tinylid'], ['tinylid']));
     const {callbacks} = await started({
@@ -709,20 +714,20 @@ describe('tinyasr dictation', () => {
     await flush();
     expect(callbacks.onStart).toHaveBeenCalledTimes(1);
     expect(startMessage().lidPending).toBeFalsy();
-    expect(vi.mocked(downloadFile).mock.lastCall[0]).toMatchObject({id: 'tinylid', documentId: '1'});
+    expect(vi.mocked(downloadFile).mock.lastCall![0]).toMatchObject({id: 'tinylid', documentId: '1'});
     downloaded();
     await flush();
     expect(sentOf('lidArrived')).toEqual([]);
   });
 
-  test('one model of several languages, automatic: tinylid still tells them apart; picked by hand: the model alone', async() => {
+  test('one multilingual model: tinylid tells the languages apart, restricted to the selection when picked by hand', async() => {
     vi.mocked(getInstalledFiles).mockResolvedValue(installedLines(['en-ru-uk', 'silero-vad', 'tinylid']));
     const automatic = await started({modelId: 'en-ru-uk', languages: ['en', 'ru', 'uk'], lid: {modelIds: ['en-ru-uk'], candidates: ['en']}});
     expect(startMessage().options.lid).toEqual({modelIds: ['en-ru-uk'], candidates: ['en'], allowed: ['en', 'ru', 'uk']});
     automatic.session.abort();
 
     await started({modelId: 'en-ru-uk', languages: ['ru', 'uk'], lid: {modelIds: ['en-ru-uk'], candidates: ['ru', 'uk'], allowed: ['ru', 'uk']}});
-    expect(startMessage().options.lid).toBeUndefined();
+    expect(startMessage().options.lid!.allowed).toEqual(['ru', 'uk']);
   });
 });
 
@@ -809,7 +814,7 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
   });
 
   test('models on their way: the capture starts and the session is there at once; the engine starts once they come', async() => {
-    let modelsCame: () => void;
+    let modelsCame!: () => void;
     const modelReady = new Promise<void>((resolve) => modelsCame = resolve);
     const callbacks = makeCallbacks();
     const session = await startTinyAsr({
@@ -837,7 +842,7 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
   });
 
   test('the model still being chosen: the capture starts at once, the worker warms up, the engine starts in the plan once it comes', async() => {
-    let chosen: (plan: TinyAsrStartOptions) => void;
+    let chosen!: (plan: TinyAsrStartOptions) => void;
     const callbacks = makeCallbacks();
     const session = await startTinyAsr({
       track: new FakeTrack() as unknown as MediaStreamTrack,
@@ -905,7 +910,7 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
   });
 
   test('models that do not come end it as engine, with no engine started', async() => {
-    let failed: (err: Error) => void;
+    let failed!: (err: Error) => void;
     const callbacks = makeCallbacks();
     await startTinyAsr({
       track: new FakeTrack() as unknown as MediaStreamTrack,
@@ -922,7 +927,7 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
   });
 
   test('the worker breaking while the capture still connects (models on their way): the start fails, nothing is listening, the microphone and the files go', async() => {
-    let connected: (value: unknown) => void;
+    let connected!: (value: unknown) => void;
     capture.start.mockImplementationOnce(() => new Promise((resolve) => connected = resolve));
     const callbacks = makeCallbacks();
     const promise = startTinyAsr({
@@ -953,8 +958,8 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
   test('a language picked while the models are on their way: the session starts in it, the latest pick', async() => {
     const {session, callbacks, modelsCame} = await startWaitingForModels();
     open.push(session);
-    session.setLanguage({modelId: 'en-es-it-pt', languages: ['es']});
-    session.setLanguage({modelId: 'en-fa', languages: ['fa']});
+    session.setLanguage!({modelId: 'en-es-it-pt', languages: ['es']});
+    session.setLanguage!({modelId: 'en-fa', languages: ['fa']});
     expect(sentOf('setLanguage')).toEqual([]);
 
     modelsCame();
@@ -962,12 +967,12 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
     expect(sentOf('start')).toHaveLength(1);
     expect(startMessage().options).toEqual({modelId: 'en-fa', languages: ['fa'], lid: undefined});
 
-    session.setLanguage({modelId: 'en-ru-uk', languages: ['ru']});
+    session.setLanguage!({modelId: 'en-ru-uk', languages: ['ru']});
     expect(sentOf('setLanguage')).toEqual([{type: 'setLanguage', id: startMessage().id, modelId: 'en-ru-uk', languages: ['ru']}]);
   });
 
   test('a language picked while the first model is still downloading starts at once in its installed model; the download stalling or failing after is no longer the session\'s', async() => {
-    let downloadFailed: (error: Error) => void;
+    let downloadFailed!: (error: Error) => void;
     const callbacks = makeCallbacks();
     const session = await startTinyAsr({
       track: new FakeTrack() as unknown as MediaStreamTrack,
@@ -977,7 +982,7 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
       modelReady: new Promise<void>((_, reject) => downloadFailed = reject)
     }, callbacks);
     open.push(session);
-    session.setLanguage({modelId: 'en-fa', languages: ['fa']});
+    session.setLanguage!({modelId: 'en-fa', languages: ['fa']});
     await flush();
     expect(sentOf('start')).toHaveLength(1);
     expect(startMessage().options).toEqual({modelId: 'en-fa', languages: ['fa'], lid: undefined});
@@ -989,7 +994,7 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
   });
 
   test('a language plan whose decision fails after a language was picked: the picked one goes on', async() => {
-    let planFailed: (error: Error) => void;
+    let planFailed!: (error: Error) => void;
     const callbacks = makeCallbacks();
     const session = await startTinyAsr({
       track: new FakeTrack() as unknown as MediaStreamTrack,
@@ -997,7 +1002,7 @@ describe('tinyasr on a node of another graph, with models on their way, paused',
       plan: new Promise<TinyAsrStartOptions>((_, reject) => planFailed = reject)
     }, callbacks);
     open.push(session);
-    session.setLanguage({modelId: 'en-fa', languages: ['fa']});
+    session.setLanguage!({modelId: 'en-fa', languages: ['fa']});
     await flush();
     expect(startMessage().options).toEqual({modelId: 'en-fa', languages: ['fa'], lid: undefined});
     planFailed(new Error('no plan'));
@@ -1063,6 +1068,37 @@ describe('recorded files', () => {
     expect(filesHeld()).toBe(false);
   });
 
+  test('turning Automatic off can pick up the current level during recognition and after calibration', async() => {
+    const file = transcribeTinyAsrFile(pcm(), {languages: ['ru']});
+    await settle();
+    const {id} = fileMessages().pop()!;
+    worker().reply({type: 'busy', id, autoBeam: 1});
+    expect(getAutomaticAccuracy()).toBe('fast');
+    worker().reply({type: 'fileDone', id, language: 'ru', autoBeam: 4});
+    await file;
+    vi.advanceTimersByTime(TINYASR_IDLE_TIMEOUT);
+    expect(getAutomaticAccuracy()).toBe('thorough');
+  });
+
+  test('the same device preference reaches files and live dictation, and Automatic clears the override', async() => {
+    try {
+      for(const [level, beam] of [['balanced', 2], ['thorough', 4], ['fast', 1], ['auto', undefined]] as const) {
+        localStorage.setItem(ACCURACY_KEY, level);
+        const file = transcribeTinyAsrFile(pcm(), {languages: ['ru']});
+        await settle();
+        const run = fileMessages().pop()!;
+        expect(run.options.beam).toBe(beam);
+        replyFile(run.id, 'да', 'ru');
+        await file;
+        const {session} = await started();
+        expect(startMessage().options.beam).toBe(beam);
+        session.abort();
+      }
+    } finally {
+      localStorage.removeItem(ACCURACY_KEY);
+    }
+  });
+
   test('a live session whose capture throws as it is taken apart (the recorder took its node apart first) still lets the files go', async() => {
     const file = transcribeTinyAsrFile(pcm(), {languages: ['ru']});
     const {session} = await started();
@@ -1120,14 +1156,15 @@ describe('recorded files', () => {
     });
     await settle();
     const [run] = fileMessages();
-    expect(run.options.lid.modelIds).toEqual(expect.arrayContaining(['en-ru-uk', 'en-fa', 'uz']));
+    expect(run.options.lid!.modelIds).toEqual(expect.arrayContaining(['en-ru-uk', 'en-fa', 'uz']));
     replyFile(run.id, 'hi', 'en');
     await file;
   });
 
   test('one at a time, in the order asked; the words so far, then the text, its language and its timed words', async() => {
     const partials: string[] = [];
-    const first = transcribeTinyAsrFile(pcm(), {languages: ['ru'], onPartial: (text) => partials.push(text)});
+    const onWords = vi.fn();
+    const first = transcribeTinyAsrFile(pcm(), {languages: ['ru'], onPartial: (text) => partials.push(text), onWords});
     const second = transcribeTinyAsrFile(pcm(), {languages: ['en']});
     await settle();
     expect(fileMessages()).toHaveLength(1);
@@ -1136,7 +1173,9 @@ describe('recorded files', () => {
 
     const words = [{text: 'Привет,', start: 0.1, end: 0.5}, {text: 'мир.', start: 0.6, end: 0.9}];
     worker().reply({type: 'fileWords', id: message.id, words: [words[0]]});
+    expect(onWords.mock.calls[0][0]).toEqual([words[0]]);
     worker().reply({type: 'fileWords', id: message.id, words: [words[1]]});
+    expect(onWords.mock.calls[1][0]).toEqual([words[1]]);
     worker().reply({type: 'fileDone', id: message.id, language: 'ru'});
     await expect(first).resolves.toEqual({text: 'Привет, мир.', language: 'ru', words});
     expect(partials).toEqual(['Привет,', 'Привет, мир.']);
@@ -1150,13 +1189,19 @@ describe('recorded files', () => {
 
   test('a live session stops the file running; nothing starts while it runs; the file starts over after it', async() => {
     const partials: string[] = [];
-    const file = transcribeTinyAsrFile(pcm(), {languages: ['ru'], onPartial: (text) => partials.push(text)});
+    const attempts: AbortSignal[] = [];
+    const file = transcribeTinyAsrFile(pcm(), {
+      languages: ['ru'],
+      onPartial: (text) => partials.push(text),
+      onWords: (_, attempt) => attempts.push(attempt)
+    });
     const waiting = transcribeTinyAsrFile(pcm(), {languages: ['en']});
     await settle();
     const [firstRun] = fileMessages();
     worker().reply({type: 'fileWords', id: firstRun.id, words: [w('до')]});
 
     const {session} = await started();
+    expect(attempts[0].aborted).toBe(true);
     expect(worker().sent).toContainEqual({type: 'abort', id: firstRun.id});
     worker().reply({type: 'fileWords', id: firstRun.id, words: [w('поздно')]});
     await settle();
@@ -1173,6 +1218,8 @@ describe('recorded files', () => {
     replyFile(secondRun.id, 'снова', 'ru');
     await expect(file).resolves.toMatchObject({text: 'снова'});
     expect(partials).toEqual(['до', 'снова']);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1].aborted).toBe(false);
     expect(worker().sent).toContainEqual({type: 'fileRelease', key: firstRun.key});
 
     await settle();

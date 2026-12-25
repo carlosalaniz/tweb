@@ -1,6 +1,5 @@
 import type {Message, MessageMedia} from '@layer';
 import type {ChatType, WidgetContext, WidgetData, WidgetRequest, WidgetRequestAnswer} from 'widget-sandbox/host/widget-host';
-import type {AppManagers} from '@lib/managers';
 import {toastNew} from '@components/toast';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
@@ -23,32 +22,37 @@ export function getWidgetContext(message: Message.message, media: MessageMedia.m
   const {is_copy} = media.pFlags;
   // Scheduled messages and admin-log entries have no message ID the server accepts for widget queries in this chat.
   const can_query = historyEntry && media.pFlags.can_query, background_query = historyEntry && media.pFlags.background_query;
-  const self = can_query ? apiManagerProxy.getUser(rootScope.myId.toUserId()) : undefined;
   return {
     isCopy: !!is_copy,
     canQuery: !!can_query,
     backgroundQuery: !!background_query,
-    chatType: getWidgetChatType(message.peerId),
-    viewer: self && {
-      id: +self.id,
-      firstName: self.first_name,
-      lastName: self.last_name,
-      username: getPeerActiveUsernames(self)[0],
-      isPremium: !!self.pFlags.premium
-    }
+    chatType: message.peerId !== undefined ? getWidgetChatType(message.peerId) : undefined,
+    viewer: can_query ? getWidgetViewer() : undefined
   };
 }
 
-export function createWidgetRequestHandler(managers: AppManagers, peerId: PeerId, mid: number) {
+// what a widget's request to its bot is answered with, or the failure the SDK names for it
+export function createWidgetRequestHandler(ask: (data: string) => Promise<{result?: string}>) {
   return async({data}: WidgetRequest): Promise<WidgetRequestAnswer> => {
     try {
-      const answer = await managers.appWidgetsManager.getBotWidgetQueryAnswer(peerId, mid, data);
+      const answer = await ask(data);
       return {result: answer.result ?? null};
     } catch(err) {
       const type = (err as ApiError)?.type;
       // The widget SDK reserves TIMEOUT for WIDGET_RESPONSE_TIMEOUT. The client's own request deadline maps to FAILED.
       throw type === 'WIDGET_RESPONSE_TIMEOUT' ? 'TIMEOUT' : type?.startsWith('FLOOD_WAIT') ? 'RATE_LIMITED' : 'FAILED';
     }
+  };
+}
+
+export function getWidgetViewer(): WidgetContext['viewer'] {
+  const self = apiManagerProxy.getUser(rootScope.myId.toUserId());
+  return self && {
+    id: +self.id,
+    firstName: self.first_name,
+    lastName: self.last_name,
+    username: getPeerActiveUsernames(self)[0],
+    isPremium: !!self.pFlags.premium
   };
 }
 

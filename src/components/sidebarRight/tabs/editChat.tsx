@@ -5,6 +5,7 @@ import {
   createMemo,
   createResource,
   createSignal,
+  createUniqueId,
   on,
   onCleanup,
   Show
@@ -13,12 +14,17 @@ import {Portal} from 'solid-js/web';
 import {ChatRights} from '@appManagers/appChatsManager';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import getParticipantsCount from '@appManagers/utils/chats/getParticipantsCount';
+import getForumLayout, {ForumLayout} from '@appManagers/utils/chats/getForumLayout';
 import {isParticipantAdmin} from '@lib/appManagers/utils/chats/isParticipantAdmin';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
 import {saveChatAvatar} from '@components/communities/communityEditState';
 import Button from '@components/buttonTsx';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
+import RadioFormTsx, {RadioFormTsxValue} from '@components/radioFormTsx';
+import toastError from '@components/toastError';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
+import Modes from '@config/modes';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import Badge from '@components/badge';
 import {IconTsx} from '@components/iconTsx';
@@ -43,6 +49,12 @@ import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {appSettings} from '@stores/appSettings';
 import type {AppEditChatTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+
+const FORUM_LAYOUTS: RadioFormTsxValue<ForumLayout>[] = [
+  {value: 'tabs', langPackKey: 'TopicsLayoutTabs'},
+  {value: 'list', langPackKey: 'TopicsLayoutList'},
+  {value: 'sidebar', langPackKey: 'TopicsSidebar'}
+];
 
 const PERMISSION_FLAGS = [
   'send_stickers',
@@ -152,7 +164,7 @@ function EditChatForm(props: {
   const [signaturesBusy, setSignaturesBusy] = createSignal(false);
   const [historyBusy, setHistoryBusy] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
-  let uploadAvatar: AvatarEditPayload;
+  let uploadAvatar: AvatarEditPayload | undefined;
   let alive = true;
 
   const chatId = () => props.data.chatId;
@@ -192,8 +204,9 @@ function EditChatForm(props: {
     return isDirty() && !!title().trim() && !saving();
   });
   const showTopics = createMemo(() => {
+    const minParticipants = props.data.appConfig.forum_upgrade_participants_min;
     return canToggleForum() &&
-      ((channel()?.participants_count || 0) >= props.data.appConfig.forum_upgrade_participants_min || isForum()) &&
+      ((minParticipants !== undefined && (channel()?.participants_count || 0) >= minParticipants) || isForum()) &&
       !isBroadcast();
   });
   const showDiscussion = createMemo(() => {
@@ -223,7 +236,7 @@ function EditChatForm(props: {
       (isAdmin() && isChannel()) ||
       showTopics();
   });
-  const mainCaption = createMemo<LangPackKey>(() => {
+  const mainCaption = createMemo<LangPackKey | undefined>(() => {
     if(showTopics()) {
       return 'ForumToggleDescription';
     }
@@ -288,11 +301,11 @@ function EditChatForm(props: {
       I18n.format('PrivacySettingsController.Paid', true) :
       undefined;
 
-    return join([permissions, paid].filter(Boolean));
+    return join([permissions, paid].filter((part): part is string => !!part));
   });
   const administratorsCount = createMemo(() => {
     const participants = (chatFull() as ChatFull.chatFull).participants as ChatParticipants.chatParticipants;
-    let count: number;
+    let count: number | undefined;
     if(participants?._ === 'chatParticipants') {
       count = participants.participants.filter(isParticipantAdmin).length;
     } else {
@@ -372,7 +385,7 @@ function EditChatForm(props: {
     if(!canManageWelcomeMessages()) return;
     const peer = peerId();
     const mids = await tab.managers.appMessagesManager.getWelcomeMessages(peer);
-    let preview: string | DocumentFragment | HTMLElement;
+    let preview: string | DocumentFragment | HTMLElement | undefined;
     if(mids.length > 1) {
       preview = i18n('messages', [mids.length]);
     } else if(mids.length) {
@@ -440,11 +453,36 @@ function EditChatForm(props: {
     }
   };
 
+  const [forumLayout, setForumLayout] = createSignal(getForumLayout(chat()));
+  createEffect(() => setForumLayout(getForumLayout(chat())));
+  const forumLayoutTitleId = createUniqueId();
+  const changeForumLayout = async(layout: ForumLayout) => {
+    // * the radios are disabled while the choice is saved, which takes the focus off the one arrows moved it to
+    // * the tab's own document: it may be in a Document PiP window
+    const focused = tab.container.ownerDocument.activeElement as HTMLElement | null;
+    setForumLayout(layout);
+    setTopicsBusy(true);
+    try {
+      await tab.managers.appChatsManager.toggleForum(chatId(), true, layout);
+    } catch(error) {
+      // * the layout as the forum has it now: another session may have changed it meanwhile
+      setForumLayout(getForumLayout(chat()));
+      toastError(error as ApiError, 'forum layout error', tab.managers);
+    } finally {
+      setTopicsBusy(false);
+      if(Modes.a11y && focused) {
+        refocusIfLost(focused);
+      }
+    }
+  };
+
+  const autotranslationLevelMin = () => props.data.appConfig.channel_autotranslation_level_min ?? 3;
   const showAutotranslationLevelToast = () => {
+    const levelMin = autotranslationLevelMin();
     toastNew({
       langPackKey: 'ChannelAutotranslationLevelMin',
       langPackArguments: [
-        props.data.appConfig.channel_autotranslation_level_min,
+        levelMin,
         anchorCallback(() => {
           hideToast();
           openBoosts({
@@ -453,7 +491,7 @@ function EditChatForm(props: {
             reason: {
               titleLangKey: 'ChannelAutotranslation.BoostTitle',
               descriptionLangKey: 'ChannelAutotranslation.BoostDescription',
-              descriptionArgs: [props.data.appConfig.channel_autotranslation_level_min]
+              descriptionArgs: [levelMin]
             }
           });
         })
@@ -461,7 +499,7 @@ function EditChatForm(props: {
     });
   };
   const canToggleAutotranslation = () => {
-    return (channel()?.level ?? 0) >= props.data.appConfig.channel_autotranslation_level_min;
+    return (channel()?.level ?? 0) >= autotranslationLevelMin();
   };
   const toggleAutotranslation = async(value: boolean) => {
     if(!canToggleAutotranslation()) {
@@ -624,7 +662,7 @@ function EditChatForm(props: {
         </Portal>
       </Show>
 
-      <Section noDelimiter caption="PeerInfo.SetAboutDescription">
+      <Section noDelimiter caption={isBroadcast() ? 'Channel.DescriptionHolderDescrpiton' : 'PeerInfo.SetAboutDescription'}>
         <div class="input-wrapper">
           <InputFieldTsx
             label={isBroadcast() ? 'EnterChannelName' : 'CreateGroup.NameHolder'}
@@ -659,7 +697,8 @@ function EditChatForm(props: {
               <Row.Icon icon="lock_filled" />
               <Row.Title>{i18n(isBroadcast() ? 'ChannelType' : 'GroupType')}</Row.Title>
               <Row.Subtitle>{i18n((() => {
-                const isPublic = !!getPeerActiveUsernames(channel())[0];
+                const currentChannel = channel();
+                const isPublic = !!currentChannel && !!getPeerActiveUsernames(currentChannel)[0];
                 if(isBroadcast()) {
                   return isPublic ? 'TypePublic' : 'TypePrivate';
                 }
@@ -729,7 +768,7 @@ function EditChatForm(props: {
             <Row clickable={() => {
               tab.slider.createTab(hotReloadGuard.tabs.AppChatDiscussionTab).open({
                 chatId: chatId(),
-                linkedChatId: linkedChatId()
+                linkedChatId: linkedChatId() || 0
               });
             }}>
               <Row.Icon icon="bubble_filled" />
@@ -791,6 +830,18 @@ function EditChatForm(props: {
               <Row.Title>{i18n('Topics')}</Row.Title>
             </Row>
           </Show>
+        </Section>
+      </Show>
+
+      <Show when={showTopics() && isForum()}>
+        <Section name="TopicsLayout" caption="TopicsLayoutInfo" nameRef={(element) => element.id = forumLayoutTitleId}>
+          <RadioFormTsx
+            labelledBy={forumLayoutTitleId}
+            disabled={topicsBusy()}
+            selected={forumLayout()}
+            values={FORUM_LAYOUTS}
+            onChange={(layout) => void changeForumLayout(layout)}
+          />
         </Section>
       </Show>
 
@@ -927,7 +978,7 @@ function EditChatForm(props: {
           linkedCommunityId={linkedCommunityId()}
           communities={props.data.joinedCommunities}
           middleware={tab.middlewareHelper.get()}
-          caption="Community.Description"
+          caption={isBroadcast() ? 'Community.ChannelDescription' : 'Community.Description'}
           addIcon="newgroup_filled"
           addText={isBroadcast() ?
             'Community.AddChannel' :

@@ -47,7 +47,7 @@ export type ButtonMenuItemOptions = {
   text?: LangPackKey,
   textArgs?: FormatterArguments,
   regularText?: Parameters<typeof setInnerHTML>[1],
-  onClick: (e: MouseEvent | TouchEvent) => any,
+  onClick?: (e: MouseEvent | TouchEvent) => any,
   checkForClose?: () => boolean,
   element?: HTMLElement,
   textElement?: HTMLElement,
@@ -87,9 +87,8 @@ export function setButtonMenuItemLoading(
   element.classList.toggle('is-loading', loading);
   const preloader = iconElement.querySelector('.btn-menu-item-preloader');
   if(loading && !preloader) {
-    const newPreloader = putPreloader(undefined, true);
+    const newPreloader = putPreloader(iconElement, true);
     newPreloader.classList.add('btn-menu-item-preloader');
-    iconElement.append(newPreloader);
   } else if(!loading) {
     preloader?.remove();
   }
@@ -127,7 +126,7 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
   const el = document.createElement('div');
   const iconSplitted = icon?.split(' ');
   el.className = 'btn-menu-item rp-overflow' +
-    (iconSplitted?.length > 1 ? ' ' + iconSplitted.slice(1).join(' ') : '') +
+    (iconSplitted && iconSplitted.length > 1 ? ' ' + iconSplitted.slice(1).join(' ') : '') +
     (className ? ' ' + className : '') +
     (options.danger ? ' danger' : '');
 
@@ -195,9 +194,10 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
   textElement.classList.add('btn-menu-item-text');
   el.append(textElement);
 
-  if(options.chosen) {
+  const chosen = options.chosen;
+  if(chosen) {
     const disposeChecked = createRoot((dispose) => {
-      createEffect(() => el.setAttribute('aria-checked', '' + !!options.chosen()));
+      createEffect(() => el.setAttribute('aria-checked', '' + !!chosen()));
       return dispose;
     });
 
@@ -335,21 +335,22 @@ export function ButtonMenuSync({listenerSetter, buttons, radioGroups}: {
   if(radioGroups) {
     radioGroups.forEach((group) => {
       const elements = buttons.filter((button) => button.radioGroup === group.name);
+      if(!elements.length) return;
 
       const hr = document.createElement('hr');
       hr.setAttribute('role', 'separator');
-      elements[0].element.replaceWith(hr);
+      elements[0].element!.replaceWith(hr);
 
       const container = RadioForm(elements.map((e, idx) => {
-        const input = e.checkboxField.input;
+        const input = e.checkboxField!.input;
         input.type = 'radio';
         input.setAttribute('role', 'menuitemradio');
         input.name = group.name;
         input.value = '' + +(idx === group.checked);
         input.checked = idx === group.checked;
         return {
-          container: e.element,
-          input: e.checkboxField.input
+          container: e.element!,
+          input
         };
       }), group.onChange);
 
@@ -371,8 +372,9 @@ export function ButtonMenuSync({listenerSetter, buttons, radioGroups}: {
     const target = e.target as HTMLElement;
     const item = target.closest<HTMLElement>('.btn-menu-item');
     const button = item && buttons.find(({element}) => element === item);
+    if(!item || !button) return;
 
-    const radioInput = button?.checkboxField?.input;
+    const radioInput = button.checkboxField?.input;
     const inlineKeys = getInlineArrowKeys();
     const radioStep = e.key === 'ArrowDown' || e.key === inlineKeys.next ? 1 :
       (e.key === 'ArrowUp' || e.key === inlineKeys.previous ? -1 : 0);
@@ -393,16 +395,16 @@ export function ButtonMenuSync({listenerSetter, buttons, radioGroups}: {
       const next = group[(index + radioStep + group.length) % group.length];
       if(next && next !== button) {
         cancelEvent(e);
-        next.checkboxField.input.focus();
-        simulateClickEvent(next.element);
+        next.checkboxField?.input.focus();
+        if(next.element) simulateClickEvent(next.element);
       }
       return;
     }
 
     if(e.key !== 'Enter' && e.key !== ' ') return;
 
-    const isActionRow = target === item && !!button?.onClick && !button.checkboxField;
-    const isNativeChoice = target === button?.checkboxField?.input && !!button.onClick;
+    const isActionRow = target === item && !!button.onClick && !button.checkboxField;
+    const isNativeChoice = target === button.checkboxField?.input && !!button.onClick;
     if(!isActionRow && !isNativeChoice) return;
 
     cancelEvent(e);

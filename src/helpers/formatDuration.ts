@@ -14,7 +14,7 @@ export default function formatDuration(duration: number, showLast = 2) {
   }
 
   const d: {duration: number, type: DurationType}[] = [];
-  const p = [
+  const p: Array<{m: number, t: DurationType}> = [
     {m: 1, t: DurationType.Seconds},
     {m: 60, t: DurationType.Minutes},
     {m: 60, t: DurationType.Hours},
@@ -22,7 +22,7 @@ export default function formatDuration(duration: number, showLast = 2) {
     {m: 7, t: DurationType.Weeks},
     {m: 365 / 12 / 7, t: DurationType.Months},
     {m: 12, t: DurationType.Years}
-  ] as Array<{m?: number, t: DurationType}>
+  ];
   const s = 1;
   let t = s;
   p.forEach((o, idx) => {

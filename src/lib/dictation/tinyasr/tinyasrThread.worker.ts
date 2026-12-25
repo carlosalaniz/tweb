@@ -4,12 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import type {TinyAsrExports} from '@lib/dictation/tinyasr/wasm';
-import {claimTasks, CTL_CTX, CTL_DONE, CTL_N, CTL_STEP, CTL_TASK, type ThreadStart} from '@lib/dictation/tinyasr/threadControl';
-
-/** A helper thread of the engine worker (tinyasr's threaded build): the same module on the same shared memory. Nothing here may touch the dev server's hot updates. */
-
-type ThreadExports = Required<Pick<TinyAsrExports, '__stack_pointer' | '__wasm_init_tls' | 'tinyasr_web_task'>>;
+import {claimTasks, CTL_CTX, CTL_DONE, CTL_N, CTL_STEP, CTL_TASK, threadExports, type ThreadStart} from '@lib/dictation/tinyasr/threadControl';
 
 self.onmessage = (event: MessageEvent<ThreadStart>) => {
   const {module, memory, ctl, stackTop, tls, spin} = event.data;
@@ -22,9 +17,9 @@ self.onmessage = (event: MessageEvent<ThreadStart>) => {
       }
     }
   });
-  const exports = instance.exports as unknown as ThreadExports;
-  exports.__stack_pointer.value = stackTop;
-  exports.__wasm_init_tls(tls);
+  const {stack, initTls, task} = threadExports(instance);
+  stack.value = stackTop;
+  initTls(tls);
   self.postMessage('up');
 
   let seen = 0;
@@ -34,7 +29,7 @@ self.onmessage = (event: MessageEvent<ThreadStart>) => {
     }
 
     seen = Atomics.load(ctl, CTL_STEP);
-    claimTasks(ctl, ctl[CTL_N], ctl[CTL_TASK], ctl[CTL_CTX], exports.tinyasr_web_task);
+    claimTasks(ctl, ctl[CTL_N], ctl[CTL_TASK], ctl[CTL_CTX], task);
 
     Atomics.add(ctl, CTL_DONE, 1);
     Atomics.notify(ctl, CTL_DONE);

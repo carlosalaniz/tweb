@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import type SidebarSlider from '@components/slider';
@@ -60,7 +61,7 @@ describe('passcode lock screen', () => {
   const passcodeActions = {isMyPasscode: async(passcode: string) => passcode === PASSCODE};
   const submitOf = (tab: OpenedTab, actions = passcodeActions) => (passcode: string) =>
     (tab.payload as Parameters<InstanceType<typeof tabs.AppPasscodeEnterPasswordTab>['open']>[0])
-    .onSubmit(passcode, undefined, actions as any);
+    .onSubmit(passcode, undefined as any, actions as any);
 
   it('asks for the current passcode before the search opens the screen', async() => {
     setAppSettingsSilent('passcode', {enabled: true});
@@ -98,7 +99,7 @@ describe('passcode lock screen', () => {
     const opening = openSectionTab('AppPasscodeLockTab', slider, undefined);
     await vi.waitFor(() => expect(opened).toHaveLength(1));
 
-    let verified: (isCorrect: boolean) => void;
+    let verified!: (isCorrect: boolean) => void;
     const submitting = submitOf(opened[0], {isMyPasscode: () => new Promise<boolean>((resolve) => verified = resolve)})(PASSCODE);
     opened[0].close();
     verified(true);
@@ -147,7 +148,7 @@ describe('Two-Step Verification screen', () => {
     await vi.waitFor(() => expect(opened).toHaveLength(1));
 
     const screen = {} as InstanceType<typeof tabs.AppTwoStepVerificationTab>;
-    let screenOpen: VoidFunction;
+    let screenOpen!: VoidFunction;
     opened[0].payload.onPassed(new Promise<void>((resolve) => screenOpen = resolve).then(() => screen));
     opened[0].close();
     screenOpen();

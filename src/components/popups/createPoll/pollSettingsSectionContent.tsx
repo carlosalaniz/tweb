@@ -35,7 +35,7 @@ import {useCreatePollLimits} from './useCreatePollLimits';
 import {createFormFieldClickHandler, interactableClass, useSupportsMedia} from './utils';
 import smoothScrollBehavior from '@helpers/dom/smoothScrollBehavior';
 
-type BooleanSettingKey = FilterBooleanKeys<CreatePollStore>;
+type BooleanSettingKey = NonNullable<FilterBooleanKeys<CreatePollStore>>;
 
 const minEndTimeFromNowMinutes = 5;
 
@@ -97,8 +97,8 @@ export const PollSettingsSectionContent = (props: {
     return span;
   };
 
-  const handleSettingsFlag = <T extends BooleanSettingKey>(flag: T) => () => {
-    context.setStore(flag, prev => !prev);
+  const handleSettingsFlag = (flag: BooleanSettingKey) => () => {
+    context.setStore(flag, (prev) => !prev);
   };
 
   usePollDurationMenu({
@@ -352,7 +352,7 @@ const durationOptions = [
 
 type PollDurationMenuArgs = {
   open: Accessor<boolean>;
-  container: Accessor<HTMLElement>;
+  container: Accessor<HTMLElement | undefined>;
   onOptionClick: (duration: number) => void;
   onCustomTimestamp: (timestamp: number) => void;
   onClose?: () => void;
@@ -416,8 +416,14 @@ const usePollDurationMenu = (args: PollDurationMenuArgs) => {
 
     requestRAF(() => {
       if(isCleaned()) return;
+      const container = args.container();
+      if(!container) {
+        buttonMenu.remove();
+        args.onClose?.();
+        return;
+      }
 
-      positionFloatingMenu(args.container().getBoundingClientRect(), buttonMenu, 'top-end');
+      positionFloatingMenu(container.getBoundingClientRect(), buttonMenu, 'top-end');
       contextMenuController.openBtnMenu(buttonMenu, async() => {
         await pause(400);
         args.onClose?.();

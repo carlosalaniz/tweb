@@ -56,7 +56,11 @@ export class AppPhotosManager extends AppManager {
     }, {cacheSeconds: 60}).then((photosResult) => {
       this.appUsersManager.saveApiUsers(photosResult.users);
       const photoIds = photosResult.photos.map((photo, idx) => {
-        photosResult.photos[idx] = this.savePhoto(photo, {type: 'profilePhoto', peerId: userId.toPeerId()});
+        const saved = this.savePhoto(photo, {type: 'profilePhoto', peerId: userId.toPeerId()});
+        if(saved) {
+          photosResult.photos[idx] = saved;
+        }
+
         return photo.id;
       });
 

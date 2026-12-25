@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -160,13 +161,13 @@ describe('ButtonMenu keyboard accessibility', () => {
       buttons: [{checkboxField, regularText: 'Toggle', onClick}]
     });
     menu.classList.add('active');
-    const item = menu.querySelector<HTMLElement>('.btn-menu-item');
+    const item = menu.querySelector<HTMLElement>('.btn-menu-item')!;
 
     expect(item.getAttribute('role')).toBe('none');
     expect(item.tabIndex).toBe(-1);
     expect(checkboxField.input.tabIndex).toBe(0);
     expect(checkboxField.input.getAttribute('aria-labelledby'))
-      .toBe(item.querySelector('.btn-menu-item-text').id);
+      .toBe(item.querySelector('.btn-menu-item-text')!.id);
 
     expect(pressKey(checkboxField.input, ' ').defaultPrevented).toBe(true);
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -204,9 +205,9 @@ describe('ButtonMenu keyboard accessibility', () => {
     expect(inputs[0].tabIndex).toBe(0);
     expect(inputs[1].tabIndex).toBe(0);
     expect(inputs[0].getAttribute('aria-labelledby'))
-      .toBe(items[0].querySelector('.btn-menu-item-text').id);
+      .toBe(items[0].querySelector('.btn-menu-item-text')!.id);
     expect(inputs[1].getAttribute('aria-labelledby'))
-      .toBe(items[1].querySelector('.btn-menu-item-text').id);
+      .toBe(items[1].querySelector('.btn-menu-item-text')!.id);
 
     pressKey(inputs[1], 'Enter');
     expect(firstClick).not.toHaveBeenCalled();
@@ -248,7 +249,7 @@ describe('ButtonMenu choice of one shown by the items', () => {
 
   it('an item that is no choice stays a menuitem with no checked state', () => {
     const menu = ButtonMenuSync({buttons: [{regularText: 'Edit', onClick: vi.fn()}]});
-    const item = menu.querySelector<HTMLElement>('.btn-menu-item');
+    const item = menu.querySelector<HTMLElement>('.btn-menu-item')!;
     expect(item.getAttribute('role')).toBe('menuitem');
     expect(item.hasAttribute('aria-checked')).toBe(false);
   });

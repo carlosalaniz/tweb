@@ -28,13 +28,17 @@ export default async function gifToVideo(blob: Blob, onProgress?: (progress: num
 }> {
   const decoder = new ImageDecoder({data: await blob.arrayBuffer(), type: 'image/gif', preferAnimation: true});
 
-  let encoder: Awaited<ReturnType<typeof createMp4VideoEncoder>>['encoder'];
+  let encoder: Awaited<ReturnType<typeof createMp4VideoEncoder>>['encoder'] | undefined;
   let finalize: Awaited<ReturnType<typeof createMp4VideoEncoder>>['finalize'];
   let width: number, height: number;
   let duration = 0;
   try {
     await decoder.tracks.ready;
-    const frameCount = decoder.tracks.selectedTrack.frameCount;
+    const track = decoder.tracks.selectedTrack;
+    if(!track) {
+      throw new Error('GIF has no selected track');
+    }
+    const frameCount = track.frameCount;
 
     const {image: firstFrame} = await decoder.decode({frameIndex: 0});
     // * H.264 requires even dimensions
@@ -44,8 +48,13 @@ export default async function gifToVideo(blob: Blob, onProgress?: (progress: num
 
     const canvas = new OffscreenCanvas(width, height);
     const ctx = canvas.getContext('2d');
+    if(!ctx) {
+      throw new Error('Failed to get 2d context');
+    }
 
-    ({encoder, finalize} = await createMp4VideoEncoder({width, height}));
+    const created = await createMp4VideoEncoder({width, height});
+    encoder = created.encoder;
+    finalize = created.finalize;
 
     for(let i = 0; i < frameCount; ++i) {
       const {image} = await decoder.decode({frameIndex: i});

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import Slideshow from '@components/slideshow';

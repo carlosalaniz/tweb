@@ -38,7 +38,7 @@ function setup(posts: {channel: number[], group: number[]}, migrated = true) {
     rootScope: {dispatchEvent: vi.fn()}
   });
 
-  vi.spyOn(manager, 'requestHistory').mockImplementation(async({peerId, offsetId, addOffset = 0, limit}) => {
+  vi.spyOn(manager, 'requestHistory').mockImplementation(async({peerId, offsetId, addOffset = 0, limit = 0}) => {
     const isChannel = peerId === channelPeerId;
     const all = isChannel ? posts.channel.map(channelMid) : posts.group;
     let position = offsetId ? all.findIndex((mid) => mid < offsetId) : 0;
@@ -46,7 +46,7 @@ function setup(posts: {channel: number[], group: number[]}, migrated = true) {
     const start = Math.max(0, position + addOffset);
     const messages = all.slice(start, start + limit).map((mid) => {
       const message = {_: 'message', id: mid, mid, peerId, date: mid, message: '', pFlags: {}, media: {_: 'messageMediaPhoto', pFlags: {}}} as any as Message.message;
-      manager.setMessageToStorage(manager.getHistoryMessagesStorage(peerId), message);
+      manager.setMessageToStorage(manager.getHistoryMessagesStorage(peerId!), message);
       return message;
     });
 
@@ -125,7 +125,7 @@ describe('the media of a supergroup made of a group', () => {
     const {manager, photosStorage} = setup({channel: [30, 20], group: [9, 7, 5, 3]});
 
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, limit: 3});
-    photosStorage().count = undefined;
+    photosStorage().count = null;
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, limit: 20});
 
     expect(sliceValues(photosStorage().history)).toEqual([[channelMid(30), channelMid(20), 9, 7, 5, 3]]);

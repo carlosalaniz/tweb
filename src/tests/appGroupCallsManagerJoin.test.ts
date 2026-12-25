@@ -1491,7 +1491,8 @@ describe('AppGroupCallsManager participant rows', () => {
 
     manager.saveApiParticipant('rows', minRow(7, {pFlags: {muted: true}, volume: 10000}));
 
-    const cached = manager.getCachedParticipants('rows').get(7 as PeerId);
+    const cached = manager.getCachedParticipants('rows').get(7 as PeerId)!;
+    expect(cached).toBeDefined();
     expect(cached.pFlags.muted).toBe(true);
     expect(cached.pFlags.muted_by_you).toBe(true);
     expect(cached.pFlags.volume_by_admin).toBeUndefined();
@@ -1504,10 +1505,11 @@ describe('AppGroupCallsManager participant rows', () => {
     manager.saveApiParticipant('rows', fullRow(7, {pFlags: {volume_by_admin: true}, volume: 3000}));
 
     manager.saveApiParticipant('rows', minRow(7, {volume: 8000}));
-    expect(manager.getCachedParticipants('rows').get(7 as PeerId).volume).toBe(8000);
+    expect(manager.getCachedParticipants('rows').get(7 as PeerId)!.volume).toBe(8000);
 
     manager.saveApiParticipant('rows', fullRow(7));
-    const cached = manager.getCachedParticipants('rows').get(7 as PeerId);
+    const cached = manager.getCachedParticipants('rows').get(7 as PeerId)!;
+    expect(cached).toBeDefined();
     expect(cached.volume).toBeUndefined();
     expect(cached.pFlags.volume_by_admin).toBeUndefined();
     expect(cached.pFlags.muted_by_you).toBeUndefined();
@@ -1537,10 +1539,10 @@ describe('AppGroupCallsManager participant rows', () => {
     manager.saveApiParticipants('rows', [{...groupCallParticipant(8, 400, true), pFlags: {self: true, muted: true}}]);
 
     const cached = manager.getCachedParticipants('rows');
-    expect(cached.get(7 as PeerId).pFlags.self).toBeUndefined();
-    expect(cached.get(8 as PeerId).pFlags).toEqual({muted: true});
-    expect(cached.get(42 as PeerId).pFlags.self).toBe(true);
-    expect(cached.get((9).toPeerId(true)).pFlags.self).toBe(true);
+    expect(cached.get(7 as PeerId)!.pFlags.self).toBeUndefined();
+    expect(cached.get(8 as PeerId)!.pFlags).toEqual({muted: true});
+    expect(cached.get(42 as PeerId)!.pFlags.self).toBe(true);
+    expect(cached.get((9).toPeerId(true))!.pFlags.self).toBe(true);
     const dispatched = ((manager as any).rootScope.dispatchEvent as ReturnType<typeof vi.fn>).mock.calls
     .filter(([name]) => name === 'group_call_participant')
     .map(([, {participant}]) => [getPeerId(participant.peer), !!participant.pFlags.self]);

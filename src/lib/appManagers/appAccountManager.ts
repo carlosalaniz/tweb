@@ -79,16 +79,16 @@ export default class AppAccountManager extends AppManager {
   private unconfirmedAuthorizations: UnconfirmedAuthorization[] = [];
   private publishedUnconfirmedAuthorizations: UnconfirmedAuthorization[] = [];
   private currentAuthorizationDate = 0;
-  private authorizationsPromise: Promise<AccountAuthorizations>;
+  private authorizationsPromise: Promise<AccountAuthorizations> | undefined;
   private unconfirmedAuthorizationMutationVersion = 0;
   private unconfirmedAuthorizationClearVersion = 0;
   private unconfirmedAuthorizationMutations = new Map<string, UnconfirmedAuthorizationMutation>();
   private unconfirmedAuthorizationsLoaded: Promise<void>;
   private authorizationAutoconfirmPeriod = DEFAULT_AUTHORIZATION_AUTOCONFIRM_PERIOD;
   private authorizationAutoconfirmPeriodVersion = 0;
-  private authorizationExpirationTimeout: number;
+  private authorizationExpirationTimeout: number | undefined;
   private sessionUserFields: SessionUserFields;
-  private sessionAvatarPhotoId: string;
+  private sessionAvatarPhotoId: string | undefined;
   private accountTTLSaves = createSerializedQueue();
   private authorizationTTLSaves = createSerializedQueue();
 
@@ -159,7 +159,7 @@ export default class AppAccountManager extends AppManager {
   }
 
   private setAuthorizationAutoconfirmPeriod(period?: number, updateAuthorizations = true) {
-    const normalizedPeriod = normalizeAuthorizationAutoconfirmPeriod(period);
+    const normalizedPeriod = normalizeAuthorizationAutoconfirmPeriod(period) ?? DEFAULT_AUTHORIZATION_AUTOCONFIRM_PERIOD;
     if(this.authorizationAutoconfirmPeriod === normalizedPeriod) return;
 
     this.authorizationAutoconfirmPeriod = normalizedPeriod;
@@ -216,7 +216,7 @@ export default class AppAccountManager extends AppManager {
   }
 
   private setCurrentAuthorizationDate(date?: number) {
-    if(!(date > 0) || this.currentAuthorizationDate === date) return;
+    if(date === undefined || !(date > 0) || this.currentAuthorizationDate === date) return;
 
     this.currentAuthorizationDate = date;
     this.appStateManager.pushToState('currentAuthorizationDate', date);
@@ -332,10 +332,13 @@ export default class AppAccountManager extends AppManager {
       return;
     }
 
-    let avatarUri: string;
+    let avatarUri: string | undefined;
     if(photo) {
       try {
         const blob = await this.appAvatarsManager.downloadAvatar(peerId, photo, 'photo_small');
+        if(!blob) {
+          throw new Error('Failed to download avatar');
+        }
         avatarUri = await readBlobAsDataURL(blob);
       } catch(err) {
         if(this.sessionAvatarPhotoId === photoId) {
@@ -385,10 +388,11 @@ export default class AppAccountManager extends AppManager {
   }
 
   public async finishPasskeyLogin(credential: InputPasskeyCredential, fromDcId?: TrueDcId) {
-    const fromAuthKey = fromDcId ? await this.apiManager.getAuthKeyFromHex((await AccountController.get(this.getAccountNumber()))[`dc${fromDcId as TrueDcId}_auth_key`]) : undefined;
+    const fromAuthKeyHex = fromDcId ? (await AccountController.get(this.getAccountNumber()))[`dc${fromDcId}_auth_key`] : undefined;
+    const fromAuthKey = fromAuthKeyHex ? await this.apiManager.getAuthKeyFromHex(fromAuthKeyHex) : undefined;
     return this.apiManager.invokeApi('auth.finishPasskeyLogin', {
       credential,
-      ...(fromDcId ? {
+      ...(fromDcId && fromAuthKey ? {
         from_dc_id: fromDcId,
         from_auth_key_id: longFromBytes(fromAuthKey.id)
       } : {})

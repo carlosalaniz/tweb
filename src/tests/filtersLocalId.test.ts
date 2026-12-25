@@ -12,7 +12,7 @@ describe('FiltersStorage keeping the folders\' places', () => {
     await storage.getDialogFilters(true, {
       _: 'messages.dialogFilters',
       pFlags: {},
-      filters: [{_: 'dialogFilterDefault'}, makeDialogFilter(2, undefined), makeDialogFilter(3, undefined)]
+      filters: [{_: 'dialogFilterDefault'}, makeDialogFilter(2, undefined as unknown as number), makeDialogFilter(3, undefined as unknown as number)]
     });
 
     return storage as FiltersStorage;

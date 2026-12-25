@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@lib/langPack', () => ({default: {format: (key: string) => key}}));
 
 import makeMediaPreviewsAccessible from '@helpers/dom/mediaPreviewAccessibility';

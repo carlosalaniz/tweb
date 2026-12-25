@@ -74,7 +74,7 @@ function SavedMusicContent(props: {
           lazyLoadQueue,
           autoDownloadSize: 0,
           getSize: () => 320,
-          ...(playingDocId === doc.id && playingDetails.media && playingDetails.isSavedMusic ? {globalMedia: playingDetails.media} : {})
+          ...(playingDetails && playingDocId === doc.id && playingDetails.media && playingDetails.isSavedMusic ? {globalMedia: playingDetails.media} : {})
         }) as AudioElement;
         div.classList.add('audio-48', 'search-super-item');
         applySortable(div, props.sorting());
@@ -106,6 +106,7 @@ function SavedMusicContent(props: {
         clean: false,
         middleware
       });
+      if(message.peerId === undefined || message.mid === undefined) return;
       return {peerId: message.peerId, mid: message.mid};
     }
   });
@@ -144,7 +145,7 @@ function SavedMusicContent(props: {
         text: 'Forward',
         onClick: async() => {
           const msg = contextMenuTarget?.message;
-          if(!msg) return;
+          if(!msg || msg.peerId === undefined || msg.mid === undefined) return;
           await rootScope.managers.appMessagesManager.saveMessages([msg]);
           hotReloadGuard.showForwardPopup({[msg.peerId]: [msg.mid]});
         },
@@ -169,7 +170,7 @@ function SavedMusicContent(props: {
         onClick: async() => {
           const element = contextMenuTarget;
           const doc = getTargetDoc(element);
-          if(!doc || !await confirmRemoveFromProfileMusic()) {
+          if(!element || !doc || !await confirmRemoveFromProfileMusic()) {
             return;
           }
 
@@ -197,7 +198,10 @@ function SavedMusicContent(props: {
         scrollable: props.scrollable,
         onSort: (prevIdx, newIdx) => {
           const ids = Array.from(listEl.children).map((el) => el.getAttribute(DOC_ID_ATTRIBUTE));
-          rootScope.managers.appSavedMusicManager.reorderMusic(ids[newIdx], newIdx > 0 ? ids[newIdx - 1] : undefined);
+          const docId = ids[newIdx];
+          if(!docId) return;
+          const afterDocId = newIdx > 0 ? ids[newIdx - 1] ?? undefined : undefined;
+          rootScope.managers.appSavedMusicManager.reorderMusic(docId, afterDocId);
         }
       });
     }
@@ -343,8 +347,9 @@ export class SavedMusicListLoader extends ListLoader<MediaItem, Message.message>
   };
 
   private async createMessage(doc: MyDocument) {
-    const message = await createFakeAudioMessage({doc, peerId: this.peerId, mid: this.getFakeMid(doc.id), savedMusic: true});
-    this.messages.set(message.mid, message);
+    const mid = this.getFakeMid(doc.id);
+    const message = await createFakeAudioMessage({doc, peerId: this.peerId, mid, savedMusic: true});
+    this.messages.set(mid, message);
     return message;
   }
 
@@ -547,10 +552,14 @@ export class SavedMusicListLoader extends ListLoader<MediaItem, Message.message>
   }
 
   public setOptions(options: MediaListLoaderOptions) {
-    this.processItem = options.processItem;
+    if(options.processItem !== undefined) {
+      this.processItem = options.processItem;
+    }
     this.loadCount = options.loadCount ?? 50;
     this.loadWhenLeft = options.loadWhenLeft ?? 20;
-    this.onJump = options.onJump;
+    if(options.onJump !== undefined) {
+      this.onJump = options.onJump;
+    }
     this.onEmptied = options.onEmptied;
 
     const callerOnLoadedMore = options.onLoadedMore;

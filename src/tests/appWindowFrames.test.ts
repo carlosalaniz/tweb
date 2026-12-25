@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {setAppWindow} from '@helpers/appWindow';
 import {appFrame, doubleRaf, fastRaf, fastRafConventional} from '@helpers/schedulers';
@@ -30,7 +31,7 @@ describe('the app\'s own frames', () => {
 
   test('with the app in another window, that window draws them while the tab draws none', async() => {
     const {windows, draw, drawn, ask} = batches();
-    setAppWindow(windows.other);
+    setAppWindow(windows.other!);
 
     ask();
     const frames = doubleRaf();
@@ -47,12 +48,12 @@ describe('the app\'s own frames', () => {
     ['leaving a window for the tab', 'other', 'tab']
   ] as const)('the app %s while they wait, the window it went to draws them, once', (_, from, to) => {
     const {windows, draw, drawn, ask} = batches();
-    setAppWindow(windows[from]);
+    setAppWindow(windows[from]!);
     const frame = vi.fn();
     appFrame(frame);
     ask();
 
-    setAppWindow(windows[to]);
+    setAppWindow(windows[to]!);
     expect(draw[from].asked(), 'frames left asked of the window the app has left').toBe(0);
     draw[to]();
     expect(drawn, 'drawn by the window the app went to').toEqual(['fastRaf', 'fastRafConventional']);
@@ -66,7 +67,7 @@ describe('the app\'s own frames', () => {
     const {windows, draw} = batches();
 
     const frames = doubleRaf();
-    fastRaf(() => setAppWindow(windows.other));
+    fastRaf(() => setAppWindow(windows.other!));
     draw.tab();
     draw.tab();
     expect(await settled(frames), 'done after a frame of the tab the app has left').toBe(false);
@@ -80,7 +81,7 @@ describe('the app\'s own frames', () => {
 
     appFrame(frame)();
     const callOff = appFrame(frame);
-    setAppWindow(windows.other);
+    setAppWindow(windows.other!);
     callOff();
     draw.other();
     draw.tab();

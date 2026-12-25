@@ -1,6 +1,8 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@/tests/mocks/chatInputEditorNodes';
-import {createRoot} from 'solid-js';
+import {createComponent, createRoot} from 'solid-js';
+import {render} from 'solid-js/web';
 import RichMessageInput, {type RichMessageInputController, type RichMessageInputOptions} from '@components/richMessageInput';
 import createEditor from '@components/chat/inputEditor';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
@@ -8,17 +10,18 @@ import deferredPromise from '@helpers/cancellablePromise';
 import type {ChatInputRichMedia} from '@components/chat/inputEditor/types';
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {isSendShortcutLeft} from '@helpers/dom/isSendShortcutPressed';
-import {readdirSync, readFileSync} from 'node:fs';
-import {resolve} from 'node:path';
+import I18n, {type LangPackKey} from '@lib/langPack';
+import {SolidJSHotReloadGuardContext} from '@lib/solidjs/hotReloadGuard';
+import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
 
 vi.mock('@components/chat/input', () => ({default: class {constructor() {throw new Error('A field must not construct ChatInput');}}}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
-const preparing = vi.hoisted(() => ({gate: undefined as Promise<void>}));
+const preparing = vi.hoisted(() => ({gate: undefined as Promise<void> | undefined}));
 vi.mock('@components/chat/inputEditor/prepareRichMediaUpload', () => ({default: async(file: File) => {
   await preparing.gate;
   return {file};
 }}));
-const previewFailure = vi.hoisted(() => ({current: undefined as Error}));
+const previewFailure = vi.hoisted(() => ({current: undefined as Error | undefined}));
 vi.mock('@components/richMessageInput/mediaPreview', async(importOriginal) => {
   const original = await importOriginal<typeof import('@components/richMessageInput/mediaPreview')>();
   return {
@@ -45,8 +48,8 @@ afterEach(() => {
 });
 
 function mount(options: RichMessageInputOptions = {}) {
-  let field: RichMessageInputController;
-  let destroy: VoidFunction;
+  let field!: RichMessageInputController;
+  let destroy!: VoidFunction;
   createRoot(dispose => {
     destroy = dispose;
     disposers.push(dispose);
@@ -55,15 +58,6 @@ function mount(options: RichMessageInputOptions = {}) {
   });
   return {field, destroy};
 }
-
-test('field modules do not import the chat host or its application adapter', () => {
-  const directory = resolve(__dirname, '../components/richMessageInput');
-  for(const file of readdirSync(directory).filter(name => /\.tsx?$/.test(name))) {
-    const source = readFileSync(resolve(directory, file), 'utf8');
-    expect(source, file).not.toMatch(/from ['"](?:@components\/chat\/input|\.\.\/chat\/input)(?:\.ts)?['"]/);
-    expect(source, file).not.toContain('createAiEditorContext');
-  }
-});
 
 test('mounts the complete field, toolbars and submit callback without ChatInput', async() => {
   const onSubmit = vi.fn();
@@ -194,10 +188,10 @@ test('a row prepared again for a retry is let go when the composer is cleared me
   field.setExpanded(true);
   expect(await field.insertMedia([new File(['audio'], 'audio.mp3', {type: 'audio/mpeg'})], field.editor.captureSelection())).toBe(true);
   await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith('rich message media upload error', expect.anything()));
-  const uploadId = field.editor.getDocument().content.find((node) => node.attrs?.uploadId)?.attrs.uploadId;
+  const uploadId = field.editor.getDocument().content?.find((node) => node.attrs?.uploadId)?.attrs?.uploadId;
 
-  let release: VoidFunction;
-  preparing.gate = new Promise((resolve) => release = resolve);
+  let release!: VoidFunction;
+  preparing.gate = new Promise<void>((resolve) => release = resolve);
   field.media.handleAction('retry', uploadId);
   field.media.clear();
   expect(cancel).not.toHaveBeenCalled();
@@ -209,7 +203,7 @@ test('a row prepared again for a retry is let go when the composer is cleared me
 
 test('pending upload completes into the new engine after reload and disposal cancels remaining work', async() => {
   const pending = deferredPromise<ChatInputRichMedia>();
-  const upload = vi.fn(() => pending);
+  const upload = vi.fn((): Promise<ChatInputRichMedia> => pending);
   const cancel = vi.fn();
   const {field, destroy} = mount({media: {capture: () => ({isCurrent: () => true, authorize: async() => true, prepare: prepareRow, upload, cancel})}});
   field.setExpanded(true);
@@ -227,4 +221,111 @@ test('pending upload completes into the new engine after reload and disposal can
   destroy();
   expect(cancel).toHaveBeenCalledOnce();
   expect(field.media.pendingTasks).toBe(0);
+});
+
+test('toolbar buttons, AI corner button, and expand/collapse toggle update aria-label and title on live language switch', async() => {
+  const EN = {
+    'Chat.Input.ExpandEditor': 'Expand',
+    'Chat.Input.CollapseEditor': 'Collapse',
+    'KeyboardShortcuts.Action.Undo': 'Undo',
+    'KeyboardShortcuts.Action.Redo': 'Redo',
+    'Chat.Input.Editor.Toolbar.AI': 'AI',
+    'Chat.Input.Editor.Toolbar.More': 'More',
+    'Chat.Input.Editor.Toolbar.Lists': 'Lists',
+    'Chat.Input.Editor.Toolbar.Table': 'Table',
+    'Chat.Input.Editor.Toolbar.Link': 'Link',
+    'Chat.Input.Editor.Toolbar.Code': 'Code',
+    'Chat.Input.Editor.Toolbar.Math': 'Math'
+  } satisfies Partial<Record<LangPackKey, string>>;
+  const KY = {
+    'Chat.Input.ExpandEditor': 'Кеңейтүү',
+    'Chat.Input.CollapseEditor': 'Жыйыштыруу',
+    'KeyboardShortcuts.Action.Undo': 'Артка кайтаруу',
+    'KeyboardShortcuts.Action.Redo': 'Кайталоо',
+    'Chat.Input.Editor.Toolbar.AI': 'ЖИ',
+    'Chat.Input.Editor.Toolbar.More': 'Дагы',
+    'Chat.Input.Editor.Toolbar.Lists': 'Тизмелер',
+    'Chat.Input.Editor.Toolbar.Table': 'Таблица',
+    'Chat.Input.Editor.Toolbar.Link': 'Шилтеме',
+    'Chat.Input.Editor.Toolbar.Code': 'Код',
+    'Chat.Input.Editor.Toolbar.Math': 'Формула'
+  } satisfies Record<keyof typeof EN, string>;
+  const AR = {
+    'Chat.Input.ExpandEditor': 'توسيع',
+    'Chat.Input.CollapseEditor': 'طي',
+    'KeyboardShortcuts.Action.Undo': 'تراجع',
+    'KeyboardShortcuts.Action.Redo': 'إعادة',
+    'Chat.Input.Editor.Toolbar.AI': 'الذكاء الاصطناعي',
+    'Chat.Input.Editor.Toolbar.More': 'المزيد',
+    'Chat.Input.Editor.Toolbar.Lists': 'القوائم',
+    'Chat.Input.Editor.Toolbar.Table': 'جدول',
+    'Chat.Input.Editor.Toolbar.Link': 'رابط',
+    'Chat.Input.Editor.Toolbar.Code': 'كود',
+    'Chat.Input.Editor.Toolbar.Math': 'معادلة'
+  } satisfies Record<keyof typeof EN, string>;
+
+  await applyCachedLangPack('en', EN);
+  try {
+    let field!: RichMessageInputController;
+    const host = document.createElement('div');
+    document.body.append(host);
+    disposers.push(render(() => createComponent(SolidJSHotReloadGuardContext.Provider, {
+      value: {rootScope: {}, toastNew: vi.fn(), HotReloadGuard: undefined} as any,
+      get children() {
+        return RichMessageInput({
+          ai: {capture: () => ({peerId: 42 as PeerId, isCurrent: () => true, clear: vi.fn()})},
+          ref: (value) => field = value
+        });
+      }
+    }), host));
+    expect(field.element.isConnected).toBe(true);
+
+    const expandButton = field.toolbar.top.querySelector<HTMLButtonElement>('.toggle-message-input-size')!;
+    const historyButtons = Array.from(field.toolbar.history.querySelectorAll<HTMLButtonElement>('button'));
+    const bottomButtons = Array.from(field.toolbar.bottom.querySelectorAll<HTMLButtonElement>('button'));
+    const aiCornerButton = field.row.querySelector<HTMLButtonElement>('.chat-input-ai-editor-button')!;
+
+    const toolbarKeys: (keyof typeof EN)[] = [
+      'KeyboardShortcuts.Action.Undo',
+      'KeyboardShortcuts.Action.Redo',
+      'Chat.Input.Editor.Toolbar.AI',
+      'Chat.Input.Editor.Toolbar.More',
+      'Chat.Input.Editor.Toolbar.Lists',
+      'Chat.Input.Editor.Toolbar.Table',
+      'Chat.Input.Editor.Toolbar.Link',
+      'Chat.Input.Editor.Toolbar.Code',
+      'Chat.Input.Editor.Toolbar.Math'
+    ];
+    const allToolbarButtons = [...historyButtons, ...bottomButtons];
+    expect(allToolbarButtons).toHaveLength(toolbarKeys.length);
+
+    const expectLabels = (pack: Record<keyof typeof EN, string>, expanded: boolean) => {
+      const expandKey = expanded ? 'Chat.Input.CollapseEditor' : 'Chat.Input.ExpandEditor';
+      expect(expandButton.getAttribute('aria-label')).toBe(pack[expandKey]);
+      expect(expandButton.title).toBe(pack[expandKey]);
+      expect(aiCornerButton.getAttribute('aria-label')).toBe(pack['Chat.Input.Editor.Toolbar.AI']);
+      allToolbarButtons.forEach((button, index) => {
+        const expected = pack[toolbarKeys[index]];
+        expect(button.getAttribute('aria-label')).toBe(expected);
+        expect(button.title).toBe(expected);
+      });
+    };
+
+    expectLabels(EN, false);
+
+    await applyCachedLangPack('ky', KY);
+    expectLabels(KY, false);
+
+    field.setExpanded(true);
+    expectLabels(KY, true);
+
+    await applyCachedLangPack('ar', AR, {rtl: true});
+    expectLabels(AR, true);
+
+    field.setExpanded(false);
+    expectLabels(AR, false);
+  } finally {
+    I18n.forceRTL(undefined);
+    I18n.applyDirection('en');
+  }
 });

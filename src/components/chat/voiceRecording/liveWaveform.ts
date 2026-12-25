@@ -12,7 +12,7 @@ export interface LiveWaveformOptions {
 
 export default class LiveWaveform {
   public element: HTMLCanvasElement;
-  private ctx: CanvasRenderingContext2D;
+  private ctx: CanvasRenderingContext2D | null;
   private peaks: number[] = [];
   private maxPeak = 0.05;
   private capacity = 0;
@@ -140,6 +140,7 @@ export default class LiveWaveform {
     const h = this.cssHeight;
     if(!w || !h) return;
     const ctx = this.ctx;
+    if(!ctx) return;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
@@ -154,9 +155,10 @@ export default class LiveWaveform {
     const activeColor = computed.getPropertyValue(this.activeColorVar).trim() || computed.color;
     ctx.fillStyle = activeColor;
 
-    const hasProgress = this.progress != null;
-    const progressPx = hasProgress ?
-      startX + Math.max(0, Math.min(1, this.progress)) * totalWidth :
+    const progress = this.progress;
+    const hasProgress = progress != null;
+    const progressPx = progress != null ?
+      startX + Math.max(0, Math.min(1, progress)) * totalWidth :
       Infinity;
 
     for(let i = 0; i < this.peaks.length; ++i) {

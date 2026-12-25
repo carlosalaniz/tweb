@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import SendFlights, {SendFlight} from '@components/chat/sendFlights';
 
 vi.mock('@components/animationIntersector', () => ({default: {}}));
@@ -38,7 +39,7 @@ describe('overlapping send flights', () => {
   let container: HTMLElement;
   let flights: SendFlights;
   let operations: string[];
-  let animateDescriptor: PropertyDescriptor;
+  let animateDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -79,7 +80,7 @@ describe('overlapping send flights', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     if(animateDescriptor) Object.defineProperty(HTMLElement.prototype, 'animate', animateDescriptor);
-    else delete HTMLElement.prototype.animate;
+    else delete (HTMLElement.prototype as Partial<HTMLElement>).animate;
   });
 
   function add(top = 100, left = 40) {
@@ -92,7 +93,7 @@ describe('overlapping send flights', () => {
     const flight = new Flight(flights);
     flight.hold();
     flight.launch(bubble);
-    const animation = animations.get(flight.root.firstElementChild)[0];
+    const animation = animations.get(flight.root.firstElementChild!)![0];
     return {flight, bubble, rect, animation};
   }
 
@@ -105,7 +106,7 @@ describe('overlapping send flights', () => {
       // The LTR case simulates a resize before launch. The fixed-height RTL case moves without a ResizeObserver notification.
       if(direction === 'ltr') first.flight.measureFollow()?.();
       add();
-      const movement = animations.get(first.flight.root)[0];
+      const movement = animations.get(first.flight.root)![0];
       expect(movement.frames).toEqual([{transform: 'translate(0px, 0px)'}, {transform: 'translate(0px, -40px)'}]);
       expect(first.animation.frames[1].transform).toBe('translateY(100px)');
       expect(first.animation.currentTime).toBe(300);
@@ -113,7 +114,7 @@ describe('overlapping send flights', () => {
       movement.progress = .5;
       first.rect.top -= 40;
       add();
-      const next = animations.get(first.flight.root)[1];
+      const next = animations.get(first.flight.root)![1];
       expect(next.frames).toEqual([{transform: 'translate(0px, -20px)'}, {transform: 'translate(0px, -80px)'}]);
       expect(movement.cancel).toHaveBeenCalledOnce();
     });
@@ -124,7 +125,7 @@ describe('overlapping send flights', () => {
     first.animation.currentTime = 300;
     first.rect.top -= 40;
     add();
-    const movement = animations.get(first.flight.root)[0];
+    const movement = animations.get(first.flight.root)![0];
     movement.currentTime = 150;
     vi.advanceTimersByTime(300);
     expect(first.flight.done).not.toBe(true);
@@ -141,7 +142,7 @@ describe('overlapping send flights', () => {
     first.rect.top -= 40;
     second.rect.top -= 40;
     operations.length = 0;
-    flights.followOthers(undefined);
+    flights.followOthers(undefined as unknown as SendFlight);
     expect(operations).toEqual(['measure 40 100', 'measure 40 140', 'animate', 'animate']);
   });
 

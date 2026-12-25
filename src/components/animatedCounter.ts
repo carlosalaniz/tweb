@@ -31,11 +31,11 @@ export class AnimatedCounter {
   previousNumber = 0;
   previousText = '0';
   cancelClear: () => void;
-  private prepared: {text: string, flips: (() => void)[]};
+  private prepared: {text: string, flips: (() => void)[]} | undefined;
 
   prefix?: AnimatedCounterOptions['prefix'];
   reverse: AnimatedCounterOptions['reverse'];
-  duration: AnimatedCounterOptions['duration'];
+  duration: number;
   calculateWidth?: AnimatedCounterOptions['calculateWidth'];
 
   constructor(options: AnimatedCounterOptions) {
@@ -158,6 +158,10 @@ export class AnimatedCounter {
   }
 
   commit(noRaf?: boolean) {
+    if(!this.prepared) {
+      return;
+    }
+
     const {text, flips} = this.prepared;
     this.prepared = undefined;
 
@@ -174,7 +178,7 @@ export class AnimatedCounter {
 
   measureWidth() {
     const {calculateWidth} = this;
-    if(typeof(calculateWidth) !== 'boolean') {
+    if(typeof(calculateWidth) === 'function') {
       return calculateWidth((this.prefix || '') + this.previousText);
     }
 

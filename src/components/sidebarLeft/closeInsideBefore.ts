@@ -4,7 +4,7 @@ import {AccountSession, getAccountSession, isSessionLeaving} from '@lib/accounts
 
 // * one at a time: a close still waiting for its tab's answer, or for the save it asked for, would close what a newer
 // * action opened meanwhile - in its account's session: the next account's actions are not held by it
-let closingIn: AccountSession;
+let closingIn: AccountSession | undefined;
 
 export default async function closeInsideBefore(
   inside: Pick<AppSidebarLeft, 'hasTabsInNavigation' | 'closeEverythingInsideNaturally'>,

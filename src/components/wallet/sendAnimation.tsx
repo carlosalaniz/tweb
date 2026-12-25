@@ -8,6 +8,7 @@ import {createEffect, createRoot, on, onCleanup, onMount} from 'solid-js';
 import liteMode from '@helpers/liteMode';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
+import noop from '@helpers/noop';
 import {useWallet, WalletContextValue} from '@components/wallet/context';
 import {getWalletCardScroll} from '@components/wallet/cardScroll';
 import type {WalletPendingTransfer, WalletStore} from '@components/wallet/store';
@@ -65,19 +66,20 @@ const attached: Map<string, Attached> = new Map();
 
 export function WalletPendingRowDecor(props: {pending: WalletPendingTransfer}) {
   const wallet = useWallet();
-  let plate: HTMLDivElement, overlay: HTMLCanvasElement, gem: HTMLCanvasElement, badge: HTMLSpanElement;
+  let plate!: HTMLDivElement, overlay!: HTMLCanvasElement, gem!: HTMLCanvasElement, badge!: HTMLSpanElement;
 
   onMount(() => {
     const id = props.pending.id;
     const row = plate.parentElement;
+    if(!row) return;
     const parts: RowParts = {
       row,
       plate,
       overlay,
       gem,
       badge,
-      status: row.querySelector<HTMLElement>('[data-wallet-row-sending]'),
-      date: row.querySelector<HTMLElement>('[data-wallet-row-date]')
+      status: row.querySelector<HTMLElement>('[data-wallet-row-sending]') ?? undefined,
+      date: row.querySelector<HTMLElement>('[data-wallet-row-date]') ?? undefined
     };
     decors.set(id, parts);
     onCleanup(() => {
@@ -136,12 +138,12 @@ function getFlightState(wallet: WalletContextValue, parts: RowParts): FlightStat
   if(existing && !existing.disposed) return existing;
 
   const flow = new SendFlow({
-    list: parts.row.parentElement,
+    list: parts.row.parentElement || parts.row,
     // * the window is a fixed full-screen layer: the flying gem goes above its screens, not under them
     parent: parts.row.closest<HTMLElement>('.popup') || getOverlayRoot()
   });
 
-  const state: FlightState = {wallet, flow, detachFrame: undefined, disposeRoot: undefined, disposed: false};
+  const state: FlightState = {wallet, flow, detachFrame: noop, disposeRoot: noop, disposed: false};
   state.detachFrame = addWalletFrameClient({
     frame: (now) => {
       flow.frame(now);
@@ -219,17 +221,17 @@ function liftRow(parts: RowParts) {
   return {amountText, icon, hideIcon, restore, reduced};
 }
 
-function revealIcon(icon: HTMLElement) {
+function revealIcon(icon?: HTMLElement | null) {
   if(!icon) return;
   icon.style.opacity = icon.style.transform = '';
   icon.animate(ROW_GEM_ICON_POP, {duration: 450, easing: 'cubic-bezier(0.34, 1.9, 0.5, 1)', fill: 'backwards'});
 }
 
-const rowElements = (parts: RowParts, amountText: HTMLElement) => ({
+const rowElements = (parts: RowParts, amountText: HTMLElement | null) => ({
   shell: parts.row,
   row: parts.row,
   plate: parts.plate,
-  amountText,
+  amountText: amountText ?? undefined,
   overlay: parts.overlay,
   gemCanvas: parts.gem,
   badge: parts.badge,
@@ -272,13 +274,13 @@ function startPendingRow(wallet: WalletContextValue, pending: WalletPendingTrans
 function revealRow(parts: RowParts) {
   requestWalletFrame(() => {
     const scroller = parts?.row.closest<HTMLElement>('.' + walletStyles.content);
-    const scroll = getWalletCardScroll(scroller);
+    const scroll = scroller && getWalletCardScroll(scroller);
     if(scroll) scroll.reveal(parts.row);
     else if(scroller) scroller.scrollTop = 0;
   });
 }
 
-function trackRow(id: string, row: TransferRow, state: FlightState, cleanup: () => void) {
+function trackRow(id: string, row: TransferRow, state: FlightState | undefined, cleanup: () => void) {
   let resolveSettled: () => void;
   const settled = new Promise<void>((resolve) => resolveSettled = resolve);
   let released = false;

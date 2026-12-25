@@ -1,4 +1,4 @@
-import {StateSettings} from '@config/state';
+import {SavedBrushColor, StateSettings} from '@config/state';
 import getDeepProperty from '@helpers/object/getDeepProperty';
 import asyncThrottle from '@helpers/schedulers/asyncThrottle';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -8,6 +8,8 @@ import {ColoredBrushType} from './context';
 
 type Optional<T> = {hasValue: true; value: T} | {hasValue: false};
 type Validator<T> = (raw: any) => Optional<T>;
+
+type StoredValue = string | number | SavedBrushColor;
 
 export type StoredValueKey = keyof StateSettings['mediaEditor'] | ['colorByBrush', ColoredBrushType];
 
@@ -23,7 +25,7 @@ export const Optional = {
   none: <T = never>(): Optional<T> => ({hasValue: false})
 };
 
-export function createStoredValue<T>({key, defaultValue, validate, skipSaving = () => false}: CreateStoredValueArgs<T>) {
+export function createStoredValue<T extends StoredValue>({key, defaultValue, validate, skipSaving = () => false}: CreateStoredValueArgs<T>) {
   const {useAppSettings} = useHotReloadGuard();
 
   const [appSettings, setAppSettings] = useAppSettings();
@@ -44,10 +46,13 @@ export function createStoredValue<T>({key, defaultValue, validate, skipSaving = 
 
   const throttledSave = asyncThrottle(async() => {
     try {
+      const current: StoredValue = value();
       if(key instanceof Array) {
-        await setAppSettings('mediaEditor', ...key, value());
+        if(Array.isArray(current)) {
+          await setAppSettings('mediaEditor', ...key, current);
+        }
       } else {
-        await setAppSettings('mediaEditor', key, value());
+        await setAppSettings('mediaEditor', key, current);
       }
     } catch{ }
   }, 0);

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import prepareAlbum from '@components/prepareAlbum';
 
 describe('prepareAlbum corners', () => {

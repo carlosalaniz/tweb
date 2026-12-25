@@ -6,7 +6,7 @@
  */
 
 import {ReferenceContext} from '@lib/storages/references';
-import {MessageMedia, WebPage} from '@layer';
+import {Document, MessageMedia, Photo, WebPage} from '@layer';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
 import {AppManager} from '@appManagers/manager';
 import findAndSplice from '@helpers/array/findAndSplice';
@@ -95,12 +95,12 @@ export class AppWebPagesManager extends AppManager {
       );
     let isMediaUpdated = false;
 
-    mediaContext ??= {
-      type: 'webPage',
-      url: apiWebPage.url
-    };
-
     if(apiWebPage._ === 'webPage') {
+      mediaContext ??= {
+        type: 'webPage',
+        url: apiWebPage.url
+      };
+
       if(apiWebPage.photo?._ === 'photo') {
         apiWebPage.photo = this.appPhotosManager.savePhoto(apiWebPage.photo, mediaContext);
       } else {
@@ -131,16 +131,18 @@ export class AppWebPagesManager extends AppManager {
       for(const attribute of apiWebPage.attributes || []) {
         switch(attribute._) {
           case 'webPageAttributeStory': {
-            const cache = this.appStoriesManager.getPeerStoriesCache(this.appPeersManager.getPeerId(attribute.peer));
-            attribute.story = this.appStoriesManager.saveStoryItem(attribute.story, cache);
+            if(attribute.story) {
+              const cache = this.appStoriesManager.getPeerStoriesCache(this.appPeersManager.getPeerId(attribute.peer));
+              attribute.story = this.appStoriesManager.saveStoryItem(attribute.story, cache);
+            }
             break;
           }
           case 'webPageAttributeStickerSet': {
-            attribute.stickers = attribute.stickers.map((doc) => this.appDocsManager.saveDoc(doc, mediaContext)).filter(Boolean);
+            attribute.stickers = attribute.stickers.map((doc) => this.appDocsManager.saveDoc(doc, mediaContext)).filter((doc): doc is Document.document => !!doc);
             break;
           }
           case 'webPageAttributeStarGiftCollection': {
-            attribute.icons = attribute.icons.map((doc) => this.appDocsManager.saveDoc(doc, mediaContext)).filter(Boolean);
+            attribute.icons = attribute.icons.map((doc) => this.appDocsManager.saveDoc(doc, mediaContext)).filter((doc): doc is Document.document => !!doc);
             break;
           }
         }
@@ -150,20 +152,21 @@ export class AppWebPagesManager extends AppManager {
       if(cachedPage) {
         cachedPage.photos = cachedPage.photos?.map((photo) => {
           return this.appPhotosManager.savePhoto(photo, mediaContext);
-        }).filter(Boolean);
+        }).filter((photo): photo is Photo.photo => !!photo);
 
         cachedPage.documents = cachedPage.documents?.map((doc) => {
           return this.appDocsManager.saveDoc(doc, mediaContext);
-        }).filter(Boolean);
+        }).filter((doc): doc is Document.document => !!doc);
 
-        if(apiWebPage.photo) {
-          findAndSplice(cachedPage.photos, (photo) => photo.id === apiWebPage.photo.id);
-          cachedPage.photos.push(apiWebPage.photo);
+        const {photo, document} = apiWebPage;
+        if(photo) {
+          findAndSplice(cachedPage.photos, (p) => p.id === photo.id);
+          cachedPage.photos.push(photo);
         }
 
-        if(apiWebPage.document) {
-          findAndSplice(cachedPage.documents, (doc) => doc.id === apiWebPage.document.id);
-          cachedPage.documents.push(apiWebPage.document);
+        if(document) {
+          findAndSplice(cachedPage.documents, (doc) => doc.id === document.id);
+          cachedPage.documents.push(document);
         }
 
         cachedPage.blocks.forEach((block) => {
@@ -173,7 +176,7 @@ export class AppWebPagesManager extends AppManager {
         });
       }
 
-      if(!photoTypeSet.has(apiWebPage.type) &&
+      if((!apiWebPage.type || !photoTypeSet.has(apiWebPage.type)) &&
         !apiWebPage.description &&
         apiWebPage.photo) {
         apiWebPage.type = 'photo';
@@ -264,7 +267,10 @@ export class AppWebPagesManager extends AppManager {
 
     this.webPagePreviewCache.set(url, entry);
     if(this.webPagePreviewCache.size > WEB_PAGE_PREVIEW_CACHE_LIMIT) {
-      this.webPagePreviewCache.delete(this.webPagePreviewCache.keys().next().value);
+      const firstKey = this.webPagePreviewCache.keys().next().value;
+      if(firstKey !== undefined) {
+        this.webPagePreviewCache.delete(firstKey);
+      }
     }
 
     return promise;

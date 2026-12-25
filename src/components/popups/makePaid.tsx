@@ -16,8 +16,8 @@ export function InputStarsField(options: {
   middleware: Middleware,
   placeholder?: LangPackKey,
   label?: LangPackKey,
-  max: number,
-  onValue?: (stars: number) => void,
+  max?: number,
+  onValue?: (stars: number) => void
 }) {
   const inputField = new InputField({
     inputMode: 'numeric',
@@ -41,9 +41,9 @@ export function InputStarsField(options: {
   const onInput = () => {
     // * a number of 21 digits or more prints with an exponent ("1e+21"), whose digits are another number
     const number = +inputField.value;
-    const value = Number.isFinite(number) && number > options.max ? '' + options.max : '' + number;
+    const value = options.max !== undefined && Number.isFinite(number) && number > options.max ? '' + options.max : '' + number;
     let newValue = value.replace(/[^0-9]/g, '');
-    if(+newValue > options.max) {
+    if(options.max !== undefined && +newValue > options.max) {
       newValue = '' + options.max;
     }
     inputField.setValueSilently(newValue);

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, test, vi} from 'vitest';
 import {createMemo, createRoot} from 'solid-js';
 import {installLocalStrings} from '@/tests/helpers/localLangPack';

@@ -11,10 +11,10 @@ const CLIPBOARD_MIME_TYPE = 'image/png';
 
 export type CopyableMedia = MyPhoto | MyDocument;
 
-export function canCopyMediaToClipboard(media: CopyableMedia) {
+export function canCopyMediaToClipboard(media?: CopyableMedia | null) {
   if(!media || (
     media._ !== 'photo' &&
-    (media._ !== 'document' || !IMAGE_MIME_TYPES_SUPPORTED.has(media.mime_type))
+    (media._ !== 'document' || !media.mime_type || !IMAGE_MIME_TYPES_SUPPORTED.has(media.mime_type))
   )) {
     return false;
   }
@@ -26,10 +26,10 @@ export function canCopyMediaToClipboard(media: CopyableMedia) {
  * A video is copied as the frame it shows ("Copy Frame"), from its `<video>` (`copyVideoFrameToClipboard`);
  * an image the clipboard takes whole is not a video here, whatever its type says
  */
-export function canCopyVideoFrameToClipboard(media: CopyableMedia) {
+export function canCopyVideoFrameToClipboard(media?: CopyableMedia | null) {
   if(
     media?._ !== 'document' ||
-    IMAGE_MIME_TYPES_SUPPORTED.has(media.mime_type) ||
+    (media.mime_type && IMAGE_MIME_TYPES_SUPPORTED.has(media.mime_type)) ||
     (media.type !== 'video' && media.type !== 'gif' && !media.mime_type?.startsWith('video/'))
   ) {
     return false;
@@ -49,7 +49,11 @@ function drawToCanvas(source: CanvasImageSource, width: number, height: number) 
   const canvas = getAppWindow().document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  canvas.getContext('2d').drawImage(source, 0, 0, width, height);
+  const ctx = canvas.getContext('2d');
+  if(!ctx) {
+    throw new Error('Canvas 2d context is not available');
+  }
+  ctx.drawImage(source, 0, 0, width, height);
   return canvas;
 }
 
@@ -111,8 +115,8 @@ function writePngToClipboard(blobPromise: Promise<Blob>) {
   }
 }
 
-export default function copyMediaToClipboard(media: CopyableMedia) {
-  if(!canCopyMediaToClipboard(media)) {
+export default function copyMediaToClipboard(media?: CopyableMedia | null) {
+  if(!media || !canCopyMediaToClipboard(media)) {
     return Promise.reject(new Error('Media clipboard writing is not supported'));
   }
 
@@ -123,7 +127,7 @@ export default function copyMediaToClipboard(media: CopyableMedia) {
   );
 }
 
-export function copyVideoFrameToClipboard(video: HTMLVideoElement) {
+export function copyVideoFrameToClipboard(video?: HTMLVideoElement | null) {
   if(!video || video.readyState < video.HAVE_CURRENT_DATA || !video.videoWidth) {
     return Promise.reject(new Error('No video frame to copy'));
   }

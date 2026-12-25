@@ -102,6 +102,8 @@ export function isCryptoTopUp(provider: string) {
 export function walletProviderName(name: string) {
   const index = name ? name.search(/\p{L}/u) : -1;
   if(index < 0) return name;
-  const letter = String.fromCodePoint(name.codePointAt(index));
+  const codePoint = name.codePointAt(index);
+  if(codePoint === undefined) return name;
+  const letter = String.fromCodePoint(codePoint);
   return name.slice(0, index) + letter.toLocaleUpperCase() + name.slice(index + letter.length);
 }

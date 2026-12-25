@@ -46,7 +46,7 @@ function readStoreOwner(accountNumber: ActiveAccountNumber, storeName: BotStoreN
  */
 const BOT_STORES_CHANNEL = 'tweb-bot-stores';
 type BotStoresChannelEvents = {taken: {accountNumber: ActiveAccountNumber, storeName: BotStoreName, owner?: PeerId}};
-let botStoresTeller: BroadcastChannelWrapper<BotStoresChannelEvents>;
+let botStoresTeller: BroadcastChannelWrapper<BotStoresChannelEvents> | undefined;
 
 function tellBotStoreTaken(accountNumber: ActiveAccountNumber, storeName: BotStoreName, owner?: PeerId) {
   (botStoresTeller ??= createBroadcastChannelWrapper(BOT_STORES_CHANNEL)).emit('taken', {accountNumber, storeName, owner});
@@ -72,7 +72,7 @@ export class AppStoragesManager extends AppManager {
   private botStores: Partial<Record<BotStoreName, AppStorage<any, AccountDatabase>>> = {};
   private stickerSetsStore: AppStorage<Record<string, any>, AccountDatabase>;
   private botStoresSettled: Partial<Record<BotStoreName, Promise<boolean>>> = {};
-  private botStoresSettledWith: boolean;
+  private botStoresSettledWith: boolean | undefined;
   private botStoresSettledFor: PeerId;
   private botStoresReadFor: Partial<Record<BotStoreName, PeerId>> = {};
   private botStoresListener: BroadcastChannelWrapper<BotStoresChannelEvents>;
@@ -253,15 +253,19 @@ export class AppStoragesManager extends AppManager {
   private async readEncryptedOwner(storeName: BotStoreName) {
     await this.getBotStore(storeName).get(STORE_OWNER_KEY);
     const db = getDatabaseState(this._accountNumber);
-    const {encryptedName} = db.stores.find((store) => store.name === storeName);
+    const encryptedName = db.stores.find((store) => store.name === storeName)?.encryptedName;
+    if(!encryptedName) {
+      throw makeError('STORAGE_OFFLINE');
+    }
+
     const entries = await EncryptedStorageLayer.getInstance(db, encryptedName).getAllEntries();
-    return entries.find(([key]) => key === STORE_OWNER_KEY)?.[1] as PeerId;
+    return entries.find(([key]) => key === STORE_OWNER_KEY)?.[1] as PeerId | undefined;
   }
 
   /** Who is signed in to the slots, read with the passcode on as it is being turned off, before the slots are written back to where Web A sees them. Nothing while the slots cannot be read or the passcode state is unknown (the read would wait for good) */
-  public static async readSlotsBeforeDecrypting(): Promise<Slots> {
+  public static async readSlotsBeforeDecrypting(): Promise<Slots | undefined> {
     if(DeferredIsUsingPasscode.isUsingPasscodeUndeferred() === undefined) return;
-    return readSlots().catch((err): Slots => {
+    return readSlots().catch((err): Slots | undefined => {
       log.error('the slots were not read before the passcode went off', err);
       return undefined;
     });

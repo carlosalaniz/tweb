@@ -45,7 +45,7 @@ const SharedFolder: Component = () => {
   const elementMap: Map<PeerId, DialogElement> = new Map();
   const peersMap: Map<PeerId, Awaited<ReturnType<typeof tab.managers.appPeersManager.getPeer>>> = new Map();
 
-  const canSelectPeer = (peer: Chat | User) => {
+  const canSelectPeer = (peer?: Chat | User) => {
     if(!peer || !chatlistInvite) {
       return false;
     }
@@ -57,11 +57,12 @@ const SharedFolder: Component = () => {
     return !!getPeerActiveUsernames(peer).length || hasRights(peer as Chat.channel | Chat.chat, 'invite_links');
   };
 
-  const updateDescription = (length = chatlistInvite ? chatlistInvite.peers.length : undefined) => {
+  const updateDescription = (_length?: number) => {
     if(!chatlistInvite) {
       descriptionI18n.compareAndUpdate({key: 'SharedFolder.NoChats'});
       chatsTitleI18n.compareAndUpdate({key: 'SharedFolder.NoChats.Title'});
     } else {
+      const length = _length ?? chatlistInvite.peers.length;
       descriptionI18n.update({
         key: 'SharedFolder.Edit.Description',
         args: [
@@ -91,6 +92,10 @@ const SharedFolder: Component = () => {
 
   const getSubtitleForElement = (peerId: PeerId) => {
     const peer = peersMap.get(peerId);
+    if(!peer) {
+      return;
+    }
+
     if(peer._ === 'user') {
       return i18n(peer.pFlags.bot ? 'SharedFolder.Cant.ShareBots' : 'SharedFolder.Cant.ShareUsers');
     } else if(!canSelectPeer(peer)) {
@@ -138,7 +143,7 @@ const SharedFolder: Component = () => {
       }
     });
 
-    let linkSection: HTMLElement;
+    let linkSection: HTMLElement | undefined;
     if(chatlistInvite) {
       const inviteLink: InviteLink = new InviteLink({
         buttons: [{
@@ -197,7 +202,7 @@ const SharedFolder: Component = () => {
       const selectedPeers = chatlistPeers.map((peer) => getPeerId(peer));
       selector.addInitial(selectedPeers);
 
-      const combinedPeerIds = filterUnique(selectedPeers.concat(filter.includePeerIds));
+      const combinedPeerIds = filterUnique(selectedPeers.concat(filter.includePeerIds ?? []));
 
       promiseCollector.collect((async() => {
         const peers = await Promise.all(combinedPeerIds.map((peerId) => tab.managers.appPeersManager.getPeer(peerId)));
@@ -217,15 +222,14 @@ const SharedFolder: Component = () => {
 
           ratings.set(peer, rating);
         });
-        peers.sort((a, b) => ratings.get(b) - ratings.get(a));
-        await selector.renderResultsFunc(peers.map((peer) => peerIds.get(peer)));
+        peers.sort((a, b) => (ratings.get(b) ?? 0) - (ratings.get(a) ?? 0));
+        await selector.renderResultsFunc(peers.map((peer) => peerIds.get(peer)!));
 
         const _add = selector.add.bind(selector);
         selector.add = (options) => {
           const peerId = options.key.toPeerId();
-          const dialogElement = elementMap.get(peerId as PeerId);
-          const {container} = dialogElement;
-          if(container.classList.contains('cant-select')) {
+          const container = elementMap.get(peerId as PeerId)?.container;
+          if(container?.classList.contains('cant-select')) {
             let langPackKey: LangPackKey;
             if(peerId.isUser()) {
               langPackKey = 'SharedFolder.Toast.NoPrivate';
@@ -236,7 +240,7 @@ const SharedFolder: Component = () => {
 
             toastNew({langPackKey});
             shake(container);
-            return;
+            return false;
           }
 
           return _add(options);
@@ -246,7 +250,10 @@ const SharedFolder: Component = () => {
         selector.remove = (...args) => {
           const peerId = args[0].toPeerId();
           if(selector.selected.size <= 1) {
-            shake(elementMap.get(peerId).container);
+            const dialogElement = elementMap.get(peerId);
+            if(dialogElement) {
+              shake(dialogElement.container);
+            }
             return false;
           }
 
@@ -256,6 +263,7 @@ const SharedFolder: Component = () => {
     }
 
     attachClickEvent(confirmBtn, () => {
+      if(!chatlistInvite) return;
       const toggle = toggleDisability([confirmBtn], true);
       tab.managers.filtersStorage.editExportedInvite(
         filter.id,
@@ -273,8 +281,8 @@ const SharedFolder: Component = () => {
     selector.scrollable.prepend(...[
       stickerContainer,
       caption,
-      linkSection
-    ].filter(Boolean));
+      ...(linkSection ? [linkSection] : [])
+    ]);
 
     promiseCollector.collect(Promise.all([
       loadAnimationPromise = lottieLoader.loadAnimationFromURLManually('Folders_Shared').then(async(cb) => {

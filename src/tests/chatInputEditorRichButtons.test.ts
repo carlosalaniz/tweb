@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {useChatInputEditorHarness, tableDocument} from '@/tests/helpers/chatInputEditorHarness';
 import {richMessageToTiptap, tiptapToRichMessage} from '@components/chat/inputEditor/richMessage';
 import canSafelyEditRichMessage from '@components/chat/inputEditor/richMessageEditability';
@@ -216,7 +217,7 @@ describe('Tiptap chat input editor: layer 229 buttons', () => {
   test('keeps a compact table compact (layer 229)', () => {
     const {editor} = mountEditor();
     const document = tableDocument([['A', 'B'], ['1', '2']]);
-    const table = document.content[0];
+    const table = document.content![0];
     table.attrs = {...table.attrs, compact: true};
     editor.setDocument(document);
 

@@ -35,7 +35,7 @@ function trySave(storage: IDBStorage<any>) {
 function failNextOpen() {
   const request = {error: new DOMException('The connection was closed.', 'AbortError')} as IDBOpenDBRequest;
   return vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
-    setTimeout(() => request.onerror({target: request} as unknown as Event));
+    setTimeout(() => request.onerror!({target: request} as unknown as Event));
     return request;
   });
 }
@@ -89,13 +89,13 @@ test('an open given up and answered late does not hold the database', async() =>
   const {db, storage, connection} = await openSessionStore();
 
   const realOpen = indexedDB.open.bind(indexedDB);
-  let answerLate: () => void;
+  let answerLate: (() => void) | undefined;
   vi.spyOn(indexedDB, 'open').mockImplementationOnce((name: string, version?: number) => {
     const request = realOpen(name, version);
     const late = {} as IDBOpenDBRequest;
     request.onsuccess = (event) => answerLate = () => {
       Object.assign(late, {result: request.result});
-      late.onsuccess(event);
+      late.onsuccess!(event);
     };
     return late;
   });
@@ -103,7 +103,8 @@ test('an open given up and answered late does not hold the database', async() =>
   await pause(3500);
   await expectWritable(storage);
 
-  answerLate();
+  expect(answerLate).toBeDefined();
+  answerLate!();
   const deleted = IDB.deleteDatabaseByName(db.name).then(() => 'deleted');
   expect(await withTimeout(deleted, 500, 'blocked')).toBe('deleted');
 }, 10e3);

@@ -1,7 +1,16 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  appSettings: {callDevices: {speakerId: ''}},
+  appSettings: {
+    callDevices: {
+      cameraId: '',
+      microphoneId: '',
+      speakerId: ''
+    }
+  },
+  call: undefined as any,
+  setAppSettings: vi.fn(),
   safePlay: vi.fn()
 }));
 
@@ -9,10 +18,23 @@ vi.mock('@helpers/dom/safePlay', () => ({default: mocks.safePlay}));
 vi.mock('@lib/calls/helpers/getStreamCached', () => ({default: () => vi.fn()}));
 vi.mock('@lib/calls/localConferenceDescription', () => ({default: class LocalConferenceDescription {}}));
 vi.mock('@lib/calls/streamManager', () => ({default: class StreamManager {}}));
-vi.mock('@stores/appSettings', () => ({appSettings: mocks.appSettings}));
+vi.mock('@stores/appSettings', () => ({
+  appSettings: mocks.appSettings,
+  setAppSettings: mocks.setAppSettings
+}));
+vi.mock('@lib/calls/callsController', () => ({
+  default: {
+    get currentCall() {
+      return mocks.call;
+    }
+  }
+}));
+vi.mock('@lib/calls/groupCallsController', () => ({default: {groupCall: undefined}}));
 
 import {setAppWindow} from '@helpers/appWindow';
 import CallInstanceBase, {OutputAudioState, getOutputAudioElementKey} from '@lib/calls/callInstanceBase';
+import {changeCallDevice, recaptureCallMicrophone} from '@lib/calls/applyDeviceToActiveCall';
+import deferred from './helpers/deferred';
 
 class PlaybackCall extends CallInstanceBase<Record<never, never>> {
   public manager = {
@@ -33,8 +55,8 @@ class PlaybackCall extends CallInstanceBase<Record<never, never>> {
     return this.manager as any;
   }
 
-  public get description(): undefined {
-    return undefined;
+  public get description() {
+    return undefined as any;
   }
 
   public get isMuted() {
@@ -117,13 +139,13 @@ describe('remote call media playback', () => {
     expect(firstElement.isConnected).toBe(true);
 
     const assignments: unknown[] = [];
-    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject');
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!;
     Object.defineProperty(firstElement, 'srcObject', {
       configurable: true,
-      get: () => descriptor.get.call(firstElement),
+      get: () => descriptor.get!.call(firstElement),
       set: (value) => {
         assignments.push(value);
-        descriptor.set.call(firstElement, value);
+        descriptor.set!.call(firstElement, value);
       }
     });
     play.mockClear();
@@ -199,7 +221,7 @@ describe('remote call media playback', () => {
   ])('retries a refused playback on a gesture %s', async(_, getTarget) => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
     try {
       const call = new PlaybackCall();
       play.mockImplementationOnce(() => Promise.reject(new DOMException('blocked', 'NotAllowedError')));
@@ -226,7 +248,7 @@ describe('remote call media playback', () => {
   it('binds the gesture listeners once when blocked tracks come and go before a gesture', async() => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const pipWindow = frame.contentWindow;
+    const pipWindow = frame.contentWindow!;
     const call = new PlaybackCall();
     const track = new FakeTrack('audio');
     const other = new FakeTrack('audio');
@@ -314,7 +336,7 @@ describe('remote call media playback', () => {
     }
 
     expect(call.audioElement('remote-user').srcObject).toBe(streams.audio);
-    expect(call.getElement('camera-endpoint').srcObject).toBe(streams.video);
+    expect(call.getElement('camera-endpoint')!.srcObject).toBe(streams.video);
     expect(call.manager.addTrack).toHaveBeenCalledTimes(2);
 
     call.cleanup();
@@ -334,11 +356,11 @@ describe('remote call media playback', () => {
     const secondStream = makeStream('video-new', second);
     call.tryAddTrack({stream: secondStream, track: second as any, type: 'output', source: '5'});
 
-    expect(call.getElement('5').srcObject).toBe(secondStream);
+    expect(call.getElement('5')!.srcObject).toBe(secondStream);
     expect(clone.srcObject).toBe(secondStream);
 
     first.dispatchEvent(new Event('ended'));
-    expect(call.getElement('5').srcObject).toBe(secondStream);
+    expect(call.getElement('5')!.srcObject).toBe(secondStream);
     clone.remove();
     call.cleanup();
   });
@@ -436,7 +458,7 @@ describe('remote call media playback', () => {
     const first = new FakeTrack('video');
     const firstStream = makeStream('v1', first);
     call.tryAddTrack({stream: firstStream, track: first as any, type: 'output', source: '7'});
-    const element = call.getElement('7');
+    const element = call.getElement('7')!;
     const clone = call.clone('7');
 
     expect(call.releaseVideo('7', new FakeTrack('video') as any)).toBe(false);
@@ -455,5 +477,112 @@ describe('remote call media playback', () => {
     call.tryAddTrack({stream: thirdStream, track: third as any, type: 'output', source: '7'});
     expect(clone.srcObject).toBe(secondStream);
     call.cleanup();
+  });
+});
+
+describe('call device selection and microphone recapture', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.appSettings.callDevices.cameraId = '';
+    mocks.appSettings.callDevices.microphoneId = '';
+    mocks.appSettings.callDevices.speakerId = '';
+    mocks.setAppSettings.mockImplementation((_section, key: keyof typeof mocks.appSettings.callDevices, value: string) => {
+      mocks.appSettings.callDevices[key] = value;
+    });
+    mocks.call = undefined;
+  });
+
+  describe('transactional call device persistence', () => {
+    it('rolls the persisted speaker back when the live sink rejects', async() => {
+      mocks.appSettings.callDevices.speakerId = 'speaker-old';
+      const error = new Error('setSinkId rejected');
+      mocks.call = {setOutputDeviceId: vi.fn().mockRejectedValue(error)};
+
+      const change = changeCallDevice('speaker', 'speaker-new');
+      expect(mocks.appSettings.callDevices.speakerId).toBe('speaker-new');
+      await expect(change).rejects.toBe(error);
+      expect(mocks.appSettings.callDevices.speakerId).toBe('speaker-old');
+    });
+
+    it('does not let an older failure roll back a newer microphone selection', async() => {
+      const changeAResult = deferred<boolean>();
+      const changeBResult = deferred<boolean>();
+      mocks.call = {
+        setInputAudioDeviceId: vi.fn()
+        .mockReturnValueOnce(changeAResult.promise)
+        .mockReturnValueOnce(changeBResult.promise)
+      };
+
+      const changeA = changeCallDevice('microphone', 'mic-a');
+      const changeB = changeCallDevice('microphone', 'mic-b');
+      changeAResult.reject(new Error('mic-a disappeared'));
+      await expect(changeA).resolves.toBe(false);
+      expect(mocks.appSettings.callDevices.microphoneId).toBe('mic-b');
+
+      changeBResult.resolve(true);
+      await expect(changeB).resolves.toBe(true);
+      expect(mocks.appSettings.callDevices.microphoneId).toBe('mic-b');
+    });
+
+    it('keeps the cleared default after getStream recovers a missing camera', async() => {
+      mocks.call = {
+        setInputVideoDeviceId: vi.fn(async() => {
+          mocks.appSettings.callDevices.cameraId = '';
+          return true;
+        })
+      };
+
+      await expect(changeCallDevice('camera', 'missing-camera')).resolves.toBe(true);
+      expect(mocks.appSettings.callDevices.cameraId).toBe('');
+    });
+  });
+
+  describe('capturing the call microphone again', () => {
+    it('swaps the microphone of the call that sends the track, and only that', async() => {
+      const track = {} as MediaStreamTrack;
+      mocks.appSettings.callDevices.microphoneId = 'mic';
+      mocks.call = {getInputAudioTrack: () => ({}) as MediaStreamTrack, setInputAudioDeviceId: vi.fn().mockResolvedValue(true)};
+      expect(await recaptureCallMicrophone(track)).toBe(false);
+      expect(mocks.call.setInputAudioDeviceId).not.toHaveBeenCalled();
+
+      mocks.call.getInputAudioTrack = () => track;
+      expect(await recaptureCallMicrophone(track)).toBe(true);
+      expect(mocks.call.setInputAudioDeviceId).toHaveBeenCalledWith('mic');
+      expect(mocks.appSettings.callDevices.microphoneId).toBe('mic');
+
+      mocks.call = undefined;
+      expect(await recaptureCallMicrophone(track)).toBe(false);
+    });
+
+    it('leaves a microphone change under way alone', async() => {
+      const track = {} as MediaStreamTrack;
+      const picked = deferred<boolean>();
+      mocks.call = {getInputAudioTrack: () => track, setInputAudioDeviceId: vi.fn().mockReturnValue(picked.promise)};
+
+      const change = changeCallDevice('microphone', 'mic-new');
+      expect(await recaptureCallMicrophone(track)).toBe(false);
+      expect(mocks.call.setInputAudioDeviceId).toHaveBeenCalledTimes(1);
+
+      picked.resolve(true);
+      await expect(change).resolves.toBe(true);
+      expect(mocks.appSettings.callDevices.microphoneId).toBe('mic-new');
+    });
+
+    it('reports a recapture a newer change superseded', async() => {
+      const track = {} as MediaStreamTrack;
+      const recaptured = deferred<boolean>();
+      const picked = deferred<boolean>();
+      mocks.call = {
+        getInputAudioTrack: () => track,
+        setInputAudioDeviceId: vi.fn().mockReturnValueOnce(recaptured.promise).mockReturnValueOnce(picked.promise)
+      };
+
+      const recapture = recaptureCallMicrophone(track);
+      const change = changeCallDevice('microphone', 'mic-new');
+      recaptured.resolve(true);
+      picked.resolve(true);
+      await expect(recapture).resolves.toBe(false);
+      await expect(change).resolves.toBe(true);
+    });
   });
 });

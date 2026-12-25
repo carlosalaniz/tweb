@@ -30,7 +30,7 @@ function setup() {
     invalidateRichMessage: vi.fn(),
     getHistoryMessagesStorage: () => storage,
     forgetAnchoredEphemeralsAtMids: vi.fn(),
-    getMessageFromStorage: (): Message.message => undefined,
+    getMessageFromStorage: (): Message.message | undefined => undefined,
     releaseEditedMessageRichMedia: () => false,
     saveMessages: vi.fn(),
     handleEditedMessage: vi.fn(),

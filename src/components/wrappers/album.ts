@@ -17,7 +17,7 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
   messages?: Message.message[],
   media?: (Photo.photo | Document.document)[],
   attachmentDiv: HTMLElement,
-  middleware?: Middleware,
+  middleware: Middleware,
   lazyLoadQueue?: LazyLoadQueue,
   uploading?: boolean,
   isOut: boolean,
@@ -31,10 +31,10 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
   videoTimes?: HTMLElement[],
   uploadingFileName?: string[]
 }) {
-  const items: {size: PhotoSize.photoSize, media: Photo.photo | Document.document, message: Message.message}[] = [];
+  const items: {size: PhotoSize.photoSize, media: Photo.photo | Document.document, message?: Message.message}[] = [];
 
   // !lowest msgID will be the FIRST in album
-  for(const message of media || messages) {
+  for(const message of media || messages || []) {
     const isMessage = !!messages;
     const media = isMessage ? getMediaFromMessage(message as Message.message, true) : message;
 
@@ -84,7 +84,7 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
         middleware,
         size,
         loadPromises,
-        autoDownloadSize: autoDownload.photo,
+        autoDownloadSize: autoDownload?.photo,
         managers,
         uploadingFileName: uploadingFileName?.[idx]
       });
@@ -122,14 +122,14 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
         const itemHeight = +height.slice(0, -1) / 100 * containerHeight;
         const container = await wrapMediaSpoiler({
           media,
-          animationGroup,
+          animationGroup: animationGroup ?? '',
           middleware,
           width: itemWidth,
           height: itemHeight,
           sensitive
         });
 
-        if(!middleware()) {
+        if(!middleware() || !container) {
           return;
         }
 

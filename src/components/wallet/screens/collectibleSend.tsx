@@ -48,8 +48,8 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
   const [quote, setQuote] = createSignal<NftQuote>();
   const [knownFee, setKnownFee] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
-  let commentField: WalletCommentFieldHandle;
-  let revision = 0, timer: number, disposed = false;
+  let commentField: WalletCommentFieldHandle | undefined;
+  let revision = 0, timer: number | undefined, disposed = false;
 
   const draft = (): WalletNftDraft => ({recipient, nft, comment: comment().trim() || undefined});
 
@@ -88,10 +88,15 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
     return !!error && getWalletErrorLangKey(error) === 'Wallet.Error.Insufficient';
   });
 
-  const refusal = createMemo((): LangPackKey => {
+  const refusal = createMemo((): LangPackKey | undefined => {
     const error = quote()?.error;
     return error && !insufficient() ? getWalletErrorLangKey(error) : undefined;
   });
+
+  const fee = () => {
+    const quoted = quote();
+    return quoted ? quoted.fee ?? '' : undefined;
+  };
 
   const blocked = () => insufficient() || refusal() === 'Wallet.Collectible.NotOwned';
 
@@ -139,7 +144,7 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
 
         <Section>
           <WalletRecipientRow recipient={recipient} />
-          <WalletFeeRow fee={quote() ? quote().fee ?? '' : undefined} />
+          <WalletFeeRow fee={fee()} />
         </Section>
 
         <WalletCommentField
@@ -158,7 +163,9 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
           </div>
         </Show>
         <Show when={refusal()}>
-          <div class={classNames(styles.caption, styles.captionError)} role="alert">{i18n(refusal())}</div>
+          {(key) => (
+            <div class={classNames(styles.caption, styles.captionError)} role="alert">{i18n(key())}</div>
+          )}
         </Show>
       </div>
       <PopupElement.Footer>

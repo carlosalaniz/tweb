@@ -13,14 +13,14 @@ describe('createLoadableList', () => {
     };
 
     const [list] = createRoot(() => createLoadableList({loadMore}));
-    const first = list().loadMore();
-    const second = list().loadMore();
+    const first = list().loadMore!();
+    const second = list().loadMore!();
     expect(pages.length).toBe(1);
     expect(second).toBe(first);
 
     pages[0].resolve();
     await first;
-    list().loadMore();
+    list().loadMore!();
     expect(pages.length).toBe(2);
   });
 
@@ -35,8 +35,8 @@ describe('createLoadableList', () => {
       return value;
     });
 
-    list().loadMore();
-    list().loadMore();
+    list().loadMore!();
+    list().loadMore!();
     expect(calls).toBe(1);
   });
 
@@ -47,8 +47,8 @@ describe('createLoadableList', () => {
       return Promise.reject(new Error('page'));
     }}));
 
-    await expect(list().loadMore()).rejects.toThrow('page');
-    await expect(list().loadMore()).rejects.toThrow('page');
+    await expect(list().loadMore!()).rejects.toThrow('page');
+    await expect(list().loadMore!()).rejects.toThrow('page');
     expect(calls).toBe(2);
   });
 });

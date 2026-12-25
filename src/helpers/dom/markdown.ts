@@ -42,8 +42,8 @@ const FORMAT_KEYS: {[code: string]: MarkdownType} = {
 export function handleMarkdownShortcut(input: HTMLElement, e: KeyboardEvent) {
   const markdownType = FORMAT_KEYS[e.code];
   if(!markdownType || !isEditorShortcutModifier(e)) return;
-  const selection = input.ownerDocument.defaultView.getSelection();
-  if(isSelectionEmpty(selection)) return;
+  const selection = input.ownerDocument.defaultView?.getSelection();
+  if(!selection || isSelectionEmpty(selection)) return;
 
   if(markdownType === 'link') {
     // a field that declared no links leaves Ctrl+K to the browser

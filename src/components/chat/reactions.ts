@@ -100,20 +100,20 @@ export default class ReactionsElement extends HTMLElement {
   private isPlaceholder: boolean;
   private type: ReactionLayoutType;
   private sorted: ReactionElement[];
-  private onConnectCallback: () => void;
+  private onConnectCallback?: () => void;
   private managers: ReadingManagers;
   private middleware: Middleware;
   private middlewareHelpers: Map<ReactionElement, MiddlewareHelper>;
-  public customEmojiRenderer: CustomEmojiRendererElement;
-  private customEmojiRendererMiddlewareHelper: MiddlewareHelper;
-  private animationGroup: AnimationItemGroup;
-  private lazyLoadQueue: LazyLoadQueue;
-  private forceCounter: boolean;
+  public customEmojiRenderer?: CustomEmojiRendererElement;
+  private customEmojiRendererMiddlewareHelper?: MiddlewareHelper;
+  private animationGroup?: AnimationItemGroup;
+  private lazyLoadQueue?: LazyLoadQueue;
+  private forceCounter?: boolean;
   // * the bubble is raised for a paid reaction's effect by a class of its own (a `:has()` of it was
   // * searched through every bubble restyled): given when the effect starts or the strip is put into
   // * a bubble, whichever comes last
   private paidEffect: boolean;
-  private paidEffectBubble: HTMLElement;
+  private paidEffectBubble?: HTMLElement | null;
 
   constructor() {
     super();
@@ -162,9 +162,11 @@ export default class ReactionsElement extends HTMLElement {
     }
 
     const set = REACTIONS_ELEMENTS.get(this.key);
-    set.delete(this);
-    if(!set.size) {
-      REACTIONS_ELEMENTS.delete(this.key);
+    if(set) {
+      set.delete(this);
+      if(!set.size) {
+        REACTIONS_ELEMENTS.delete(this.key);
+      }
     }
   }
 
@@ -270,16 +272,18 @@ export default class ReactionsElement extends HTMLElement {
   }
 
   private shouldAddEmptyPaidReaction(counts: ReactionCount[]) {
+    const peerId = this.context.peerId;
     if(
       this.type !== ReactionLayoutType.Block ||
-      this.context.peerId.isUser() ||
+      !peerId ||
+      peerId.isUser() ||
       !counts.length ||
       counts.some((reactionCount) => reactionCount.reaction._ === 'reactionPaid')
     ) {
       return false;
     }
 
-    const available = getPaidReactionAvailable(this.managers, this.context.peerId);
+    const available = getPaidReactionAvailable(this.managers, peerId);
     if(available instanceof Promise) {
       available.then((value) => {
         if(value && this.middleware?.()) {
@@ -314,7 +318,7 @@ export default class ReactionsElement extends HTMLElement {
       const found = counts.some((reactionCount) => reactionsEqual(reactionCount.reaction, reaction));
       if(!found) {
         const middlewareHelper = this.middlewareHelpers.get(reactionElement);
-        middlewareHelper.destroy();
+        middlewareHelper?.destroy();
         this.middlewareHelpers.delete(reactionElement);
         arr.splice(idx, 1);
         reactionElement.remove();
@@ -323,14 +327,16 @@ export default class ReactionsElement extends HTMLElement {
 
     let animationShouldHaveDelay = false;
     const totalReactions = counts.reduce((acc, c) => acc + c.count, 0);
-    const canRenderAvatars = reactions &&
-      (!!reactions.pFlags.can_see_list || this.context.peerId.isUser()) &&
-      totalReactions < REACTIONS_DISPLAY_COUNTER_AT[this.type];
+    const displayCounterAt = REACTIONS_DISPLAY_COUNTER_AT[this.type];
+    const canRenderAvatars = !!reactions &&
+      (!!reactions.pFlags.can_see_list || !!this.context.peerId?.isUser()) &&
+      displayCounterAt !== undefined &&
+      totalReactions < displayCounterAt;
     const customEmojiElements: ReturnType<ReactionElement['render']>[] = new Array(counts.length);
-    let paidReactionElement: ReactionElement, pendingPaidReaction: PendingPaidReaction;
+    let paidReactionElement: ReactionElement | undefined, pendingPaidReaction: PendingPaidReaction | undefined;
     const created: Set<ReactionElement> = new Set();
     this.sorted = counts.map((reactionCount, idx, arr) => {
-      let reactionElement: ReactionElement = this.sorted.find((reactionElement) => reactionsEqual(reactionElement.reactionCount.reaction, reactionCount.reaction));
+      let reactionElement = this.sorted.find((reactionElement) => reactionsEqual(reactionElement.reactionCount.reaction, reactionCount.reaction));
       if(!reactionElement) {
         const middlewareHelper = this.middleware.create();
         reactionElement = ReactionElement.create();
@@ -342,13 +348,13 @@ export default class ReactionsElement extends HTMLElement {
       reactionElement.classList.toggle('is-last', idx === (arr.length - 1));
 
       const isPaidReaction = reactionCount.reaction._ === 'reactionPaid';
-      const pending = isPaidReaction && PENDING_PAID_REACTIONS.get(getPendingPaidReactionKey(this.context));
+      const pending = isPaidReaction ? PENDING_PAID_REACTIONS.get(getPendingPaidReactionKey(this.context)) : undefined;
       if(pending) {
         paidReactionElement = reactionElement;
         pendingPaidReaction = pending;
       }
 
-      const recentReactions = reactions.recent_reactions ?
+      const recentReactions = reactions?.recent_reactions ?
         reactions.recent_reactions.filter((reaction) => reactionsEqual(reaction.reaction, reactionCount.reaction)) :
         [];
       const wasUnread = reactionElement.isUnread;
@@ -364,7 +370,7 @@ export default class ReactionsElement extends HTMLElement {
       reactionElement.isUnread = isUnread;
       reactionElement.setIsChosen(
         isPaidReaction ?
-          !!pending || !!reactions.top_reactors?.some((reactor) => reactor.pFlags.my && reactor.count) :
+          !!pending || !!reactions?.top_reactors?.some((reactor) => reactor.pFlags.my && reactor.count) :
           undefined
       );
 
@@ -388,20 +394,21 @@ export default class ReactionsElement extends HTMLElement {
       queueMicrotask(() => this.launchFlight(created));
     }
 
-    if(pendingPaidReaction) {
-      const {width} = paidReactionElement.getBoundingClientRect();
-      paidReactionElement.style.setProperty('--width', width + 'px');
-      paidReactionElement.setPaidReactionCounter(pendingPaidReaction.count());
-      if(!paidReactionElement.classList.contains('effect-active')) {
-        paidReactionElement.classList.add('effect-active');
+    if(pendingPaidReaction && paidReactionElement) {
+      const paidEl = paidReactionElement;
+      const {width} = paidEl.getBoundingClientRect();
+      paidEl.style.setProperty('--width', width + 'px');
+      paidEl.setPaidReactionCounter(pendingPaidReaction.count());
+      if(!paidEl.classList.contains('effect-active')) {
+        paidEl.classList.add('effect-active');
         this.paidEffect = true;
         this.syncPaidEffectBubble();
         pendingPaidReaction.abortController.signal.addEventListener('abort', () => {
           this.paidEffect = false;
           this.syncPaidEffectBubble();
-          paidReactionElement.classList.remove('effect-active');
-          paidReactionElement.querySelectorAll('.reaction-sticker-activate').forEach((it) => it.remove());
-          paidReactionElement.destroyPaidReactionCounter();
+          paidEl.classList.remove('effect-active');
+          paidEl.querySelectorAll('.reaction-sticker-activate').forEach((it) => it.remove());
+          paidEl.destroyPaidReactionCounter();
         });
       }
     }
@@ -418,7 +425,7 @@ export default class ReactionsElement extends HTMLElement {
 
       if(!map.size) {
         if(this.customEmojiRenderer) {
-          this.customEmojiRendererMiddlewareHelper.destroy();
+          this.customEmojiRendererMiddlewareHelper?.destroy();
           this.customEmojiRenderer.remove();
           this.customEmojiRenderer =
             this.customEmojiRendererMiddlewareHelper =
@@ -451,11 +458,12 @@ export default class ReactionsElement extends HTMLElement {
     });
 
     if(!this.isPlaceholder && changedResults?.length) {
+      const results = changedResults;
       if(this.isConnected) {
-        this.handleChangedResults(changedResults, waitPromise, animationShouldHaveDelay);
+        this.handleChangedResults(results, waitPromise, animationShouldHaveDelay);
       } else {
         this.onConnectCallback = () => {
-          this.handleChangedResults(changedResults, waitPromise, animationShouldHaveDelay);
+          this.handleChangedResults(results, waitPromise, animationShouldHaveDelay);
         };
       }
     }
@@ -512,7 +520,9 @@ export default class ReactionsElement extends HTMLElement {
     const flown = changedResults.filter((reactionCount) => getElement(reactionCount)?.flight);
     if(isShown()) flown.forEach((reactionCount) => {
       const element = getElement(reactionCount);
-      element.fireAroundAnimation(element.flight.hit, element.flight.landed);
+      if(element?.flight) {
+        element.fireAroundAnimation(element.flight.hit, element.flight.landed);
+      }
     });
 
     if(!isShown()) return;

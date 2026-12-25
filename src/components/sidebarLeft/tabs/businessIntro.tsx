@@ -40,7 +40,7 @@ const BusinessIntroTab = () => {
   const promiseCollector = usePromiseCollector();
 
   const loadPromise = Promise.resolve(tab.payload.userFull).then((userFull) => ({
-    intro: userFull?.business_intro as BusinessIntro.businessIntro
+    intro: userFull?.business_intro as BusinessIntro.businessIntro | undefined
   }));
   promiseCollector.collect(loadPromise);
 
@@ -48,7 +48,7 @@ const BusinessIntroTab = () => {
 
   return (
     <Show when={data()}>
-      <BusinessIntroForm intro={data().intro} />
+      {(d) => <BusinessIntroForm intro={d().intro} />}
     </Show>
   );
 };
@@ -83,14 +83,16 @@ function BusinessIntroPreview(props: {
             <div class="service-msg">
               {lines()}
               <Show when={props.sticker}>
-                <StickerTsx
-                  sticker={props.sticker}
-                  width={PREVIEW_STICKER_SIZE}
-                  height={PREVIEW_STICKER_SIZE}
-                  class={EMPTY_PLACEHOLDER_CLASS + '-sticker'}
-                  ref={(element) => element.classList.add(EMPTY_PLACEHOLDER_CLASS + '-line')}
-                  extraOptions={{play: true, loop: true, withThumb: true, liteModeKey: 'stickers_chat'}}
-                />
+                {(sticker) => (
+                  <StickerTsx
+                    sticker={sticker()}
+                    width={PREVIEW_STICKER_SIZE}
+                    height={PREVIEW_STICKER_SIZE}
+                    class={EMPTY_PLACEHOLDER_CLASS + '-sticker'}
+                    ref={(element) => element.classList.add(EMPTY_PLACEHOLDER_CLASS + '-line')}
+                    extraOptions={{play: true, loop: true, withThumb: true, liteModeKey: 'stickers_chat'}}
+                  />
+                )}
               </Show>
             </div>
           </div>
@@ -101,7 +103,7 @@ function BusinessIntroPreview(props: {
 }
 
 const BusinessIntroForm = (props: {
-  intro: BusinessIntro.businessIntro
+  intro?: BusinessIntro.businessIntro
 }) => {
   const [tab] = useSuperTab<AppBusinessIntroTabType>();
   const managers = tab.managers;
@@ -112,13 +114,13 @@ const BusinessIntroForm = (props: {
 
   const savedTitle = props.intro?.title || '';
   const savedDescription = props.intro?.description || '';
-  const savedSticker = props.intro?.sticker as MyDocument;
+  const savedSticker = props.intro?.sticker as MyDocument | undefined;
 
   const [title, setTitle] = createSignal(savedTitle);
   const [description, setDescription] = createSignal(savedDescription);
-  const [sticker, setSticker] = createSignal<MyDocument>(savedSticker);
+  const [sticker, setSticker] = createSignal<MyDocument | undefined>(savedSticker);
   const [saving, setSaving] = createSignal(false);
-  const [randomSticker] = createResource(() => managers.appStickersManager.getGreetingSticker().catch((): MyDocument => undefined));
+  const [randomSticker] = createResource(() => managers.appStickersManager.getGreetingSticker().catch((): MyDocument | undefined => undefined));
 
   let titleField: InputField, descriptionField: InputField;
   const isTitleTooLong = () => textLength(title()) > titleMaxLength;
@@ -226,17 +228,22 @@ const BusinessIntroForm = (props: {
         >
           <Row.Icon icon="stickers" />
           <Row.Title
-            titleRight={sticker() ? (
-              <StickerTsx
-                sticker={sticker()}
-                width={ROW_STICKER_SIZE}
-                height={ROW_STICKER_SIZE}
-                autoStyle
-                extraOptions={{play: false}}
-              />
-            ) : (
-              <span class="primary">{i18n('BusinessIntroStickerRandom')}</span>
-            )}
+            titleRight={
+              <Show
+                when={sticker()}
+                fallback={<span class="primary">{i18n('BusinessIntroStickerRandom')}</span>}
+              >
+                {(currentSticker) => (
+                  <StickerTsx
+                    sticker={currentSticker()}
+                    width={ROW_STICKER_SIZE}
+                    height={ROW_STICKER_SIZE}
+                    autoStyle
+                    extraOptions={{play: false}}
+                  />
+                )}
+              </Show>
+            }
           >
             {i18n('BusinessIntroSticker')}
           </Row.Title>

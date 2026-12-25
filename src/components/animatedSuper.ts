@@ -43,7 +43,7 @@ export class AnimatedSuper {
   rows: {[index: string]: {element: HTMLElement, middleware: MiddlewareHelper, timeout?: number, new?: true}} = {};
   cancelClear: () => void;
 
-  duration: AnimatedSuperOptions['duration'];
+  duration: number;
   constructor(options?: AnimatedSuperOptions) {
     this.duration = options?.duration ?? AnimatedSuper.DEFAULT_DURATION;
     this.container = document.createElement('div');

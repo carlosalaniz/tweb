@@ -58,8 +58,8 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export default async function showDeleteMegagroupMessagesPopup(options: PopupDeleteMegagroupMessagesOptions) {
-  const reaction = 'reaction' in options ? options.reaction : undefined;
-  const messages = 'messages' in options ? options.messages : [];
+  const reaction = options.reaction;
+  const messages = options.messages ?? [];
   const managers = bindManagersToSession(rootScope.managers);
   const middlewareHelper = getMiddleware();
   const middleware = middlewareHelper.get();
@@ -71,7 +71,7 @@ export default async function showDeleteMegagroupMessagesPopup(options: PopupDel
   );
 
   const ctx: DeleteMegagroupContext = {
-    fields: undefined,
+    fields: [],
     messages,
     reaction,
     managers,
@@ -97,10 +97,14 @@ function updateReactionTitle() {
   setTitle(i18n(key));
 }
 
-  const fromPeerIds = reaction ?
+  const fromPeerIds: PeerId[] = reaction ?
     [reaction.participantPeerId] :
-    filterUnique(messages.map(({fromId}) => fromId));
-  const peerId = reaction?.message.peerId ?? messages[0].peerId;
+    filterUnique(messages.map(({fromId}) => fromId).filter((id): id is PeerId => id !== undefined));
+  const peerId = reaction?.message.peerId ?? messages[0]?.peerId;
+  if(peerId === undefined) {
+    middlewareHelper.destroy();
+    return;
+  }
 
   const stackedAvatars = new StackedAvatars({
     middleware: middleware,
@@ -228,14 +232,16 @@ function updateReactionTitle() {
       const deleteOptionsField: DeleteCheckboxFieldsField = useDeleteOptions ? {
         action: 'deleteOptions',
         text: 'DeleteAllFrom',
-        textArgs: [deletePeerTitle],
+        textArgs: deletePeerTitle ? [deletePeerTitle] : undefined,
         nested,
         name: join('deleteOptions'),
         nestedRightButtonIcon: false
       } : nested[0];
       if(useDeleteOptions) {
         deleteOptionsField.setNestedCounter = (count) => {
-          deleteOptionsField.nestedCounter.textContent = `${count}/${nested.length}`;
+          if(deleteOptionsField.nestedCounter) {
+            deleteOptionsField.nestedCounter.textContent = `${count}/${nested.length}`;
+          }
         };
       }
 
@@ -298,10 +304,10 @@ function updateReactionTitle() {
   const createdFields = fields.map((field) => {
     const created = checkboxFields.createField(field);
     return created?.nodes;
-  }).filter(Boolean);
+  }).filter((nodes): nodes is HTMLElement[] => !!nodes);
 
   const hasBanAction = fields.some((field) => field.action === 'ban');
-  let chatPermissionsContainer: HTMLElement;
+  let chatPermissionsContainer: HTMLElement | undefined;
   if(hasBanAction) {
     chatPermissionsContainer = document.createElement('div');
     ctx.chatPermissions = new ChatPermissions({
@@ -322,12 +328,14 @@ function updateReactionTitle() {
 
     onAnyChange = () => {
       const peerIds = fields
-      .filter((field) => field.action === 'ban' && field.checkboxField.checked && field.peerId)
+      .filter((field): field is DeleteCheckboxFieldsField & {peerId: PeerId} => {
+        return field.action === 'ban' && !!field.checkboxField?.checked && !!field.peerId;
+      })
       .map(({peerId}) => peerId);
       setBanning(peerIds);
       setCommunityBanning(fields.some((field) => {
         return field.action === 'communityBan' &&
-          field.checkboxField.checked;
+          !!field.checkboxField?.checked;
       }));
     };
 
@@ -342,10 +350,11 @@ function updateReactionTitle() {
         return;
       }
 
-      const field = fields.find((field) => field.action === 'ban' && (isSinglePeer ? true : !field.peerId));
-      const i18nElement = I18n.weakMap.get(field.row.title.firstElementChild as HTMLElement) as I18n.IntlElement;
       ctx.restricting = !collapsed();
-      i18nElement.compareAndUpdate({
+      const field = fields.find((field) => field.action === 'ban' && (isSinglePeer ? true : !field.peerId));
+      const titleElement = field?.row?.title?.firstElementChild as HTMLElement | null | undefined;
+      const i18nElement = titleElement && I18n.weakMap.get(titleElement) as I18n.IntlElement | undefined;
+      i18nElement?.compareAndUpdate({
         key: collapsed() ?
           (isSinglePeer ? 'DeleteBan' : 'DeleteBanUsers') :
           (isSinglePeer ? 'DeleteRestrict' : 'DeleteRestrictUsers')
@@ -353,16 +362,17 @@ function updateReactionTitle() {
     });
 
     createEffect(() => {
-      if(!collapsed()) {
+      const scrollable = scrollableRef();
+      if(!collapsed() && scrollable) {
         const duration = 300;
         const startTime = Date.now();
-        const scrollPosition = scrollableRef().container.scrollTop + scrollableRef().container.clientHeight;
-        const scrollHeight = scrollableRef().container.scrollHeight;
+        const scrollPosition = scrollable.container.scrollTop + scrollable.container.clientHeight;
+        const scrollHeight = scrollable.container.scrollHeight;
         const path = 712 + scrollHeight - scrollPosition;
         animate(() => {
           const progress = Math.min((Date.now() - startTime) / duration, 1);
           const newScrollPosition = scrollPosition + path * progress;
-          scrollableRef().container.scrollTop = newScrollPosition;
+          scrollable.container.scrollTop = newScrollPosition;
           return progress < 1;
         });
       }
@@ -376,19 +386,20 @@ function updateReactionTitle() {
           </Section>
         }
         <Show when={
-          communityBanning() &&
-          moderateOptions.communityChatsCount
-        }>
+          communityBanning() ?
+            moderateOptions.communityChatsCount :
+            undefined
+        }>{(count) => (
           <Section noShadow noDelimiter>
             <Row>
               <Row.Subtitle>
                 {i18n('Community.BanFromCommunityInfo', [
-                  moderateOptions.communityChatsCount
+                  count()
                 ])}
               </Row.Subtitle>
             </Row>
           </Section>
-        </Show>
+        )}</Show>
         {hasBanAction && <>
           <div
             class={`${className}-permissions`}

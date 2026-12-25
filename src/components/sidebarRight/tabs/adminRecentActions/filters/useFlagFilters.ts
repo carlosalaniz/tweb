@@ -45,10 +45,11 @@ export function useFlagFilters({channelId, isBroadcast}: UseFlagFiltersArgs) {
   );
 
   const notShowingAdmins = createMemo(() => {
-    if(!adminsResource()) return null;
+    const admins = adminsResource();
+    if(!admins) return null;
 
     const length = adminIds().length;
-    const count = adminsResource().count || length;
+    const count = admins.count || length;
     return count - length > 0 ? count - length : null;
   });
 

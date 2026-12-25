@@ -8,7 +8,7 @@
 import deepEqual from '@helpers/object/deepEqual';
 import isObject from '@helpers/object/isObject';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
-import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
+import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticipant, ChannelsCreateChannel, ChannelsGetAdminLog, ChannelsGetAdminedPublicChannels, ChannelsSendAsPeers, ChannelsToggleForum, Chat, ChatAdminRights, ChatBannedRights, ChatFull, ChatInvite, ChatParticipant, ChatPhoto, ChatReactions, EmojiStatus, InputChannel, InputChatPhoto, InputFile, InputPeer, InputUser, MessagesChats, Photo, MessagesChatInviteJoinResult, MessagesSponsoredMessages, MissingInvitee, Peer, SponsoredMessage, SponsoredPeer, StickerSet, Update, Updates} from '@layer';
 import {AppManager} from '@appManagers/manager';
 import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
@@ -32,6 +32,7 @@ import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import isChannelInNews from '@appManagers/utils/chats/isChannelInNews';
 import KeyedQueue from '@appManagers/utils/keyedQueue';
+import type {ForumLayout} from '@appManagers/utils/chats/getForumLayout';
 
 export type Channel = Chat.channel;
 export type ChatAvailableReactionsOptions = {
@@ -57,12 +58,12 @@ const TEST_SPONSORED = false;
 const MOVE_HOLD_TIME = 15e3;
 const JUST_SEEN_TIME = 10e3;
 
-const isInNewsFeed = (chat: Chat) => chat?._ === 'channel' && !!chat.pFlags.broadcast && (!chat.pFlags.left || !!chat.pFlags.in_news);
+const isInNewsFeed = (chat?: Chat) => chat?._ === 'channel' && !!chat.pFlags.broadcast && (!chat.pFlags.left || !!chat.pFlags.in_news);
 
 export type MySponsoredPeer = Omit<SponsoredPeer, 'peer'> & {peer: PeerId};
 
 export type AdminLog = ChannelAdminLogEvent.channelAdminLogEvent;
-export type AdminLogFilterFlags = ChannelsGetAdminLog['events_filter']['pFlags'];
+export type AdminLogFilterFlags = NonNullable<ChannelsGetAdminLog['events_filter']>['pFlags'];
 
 type FetchAdminLogsArgs = {
   channelId: ChatId;
@@ -89,15 +90,15 @@ export class AppChatsManager extends AppManager {
   private movedMembership: Map<ChatId, {left: boolean, inNews: boolean, until: number, at: number, confirming?: boolean}> = new Map();
   private movingToNews = new Map<ChatId, boolean>();
   private savingUpdates = false;
-  private savingUpdatesDate: number;
+  private savingUpdatesDate: number | undefined;
   // Serialize moves, joins and leaves per channel across all views, including their preflight reads.
   private moves = new KeyedQueue<ChatId>();
-  private firstSeenClear: number;
+  private firstSeenClear: number | undefined;
 
   private recommendations: {[chatId: ChatId]: MaybePromise<MessagesChats>};
   private fullPaidMessagesStars: Map<ChatId, number> = new Map();
   // * asked once a session, a failed answer included
-  private messageAuthors: Map<string, Promise<PeerId>> = new Map();
+  private messageAuthors: Map<string, Promise<PeerId | undefined>> = new Map();
   private reactionsSaves: {[chatId: ChatId]: {sent: number, applied: {reactions: number, limit: number, paid: number}, values: ChatAvailableReactionsOptions & {reactions?: ChatReactions}}} = {};
 
   // * a status set for a time is not taken off by the server when it runs out
@@ -282,6 +283,10 @@ export class AppChatsManager extends AppManager {
       if(chat.linked_community_id) {
         chat.linked_community_id = chat.linked_community_id.toChatId();
       }
+
+      if(chat.pinned_msg_id) {
+        chat.pinned_msg_id = this.appMessagesIdsManager.generateMessageId(chat.pinned_msg_id, chat.id);
+      }
     }
 
     if(chat._ === 'channel' &&
@@ -291,8 +296,8 @@ export class AppChatsManager extends AppManager {
       chat.participants_count = (oldChat as Chat.channel).participants_count;
     }
 
-    if((chat as Chat.channel).photo?._ === 'chatPhotoEmpty') {
-      delete (chat as Chat.channel).photo;
+    if('photo' in chat && chat.photo?._ === 'chatPhotoEmpty') {
+      delete (chat as {photo?: ChatPhoto}).photo;
     }
 
     const changedUsername = this.appUsersManager.setUsernameToCache(chat, oldChat);
@@ -326,18 +331,19 @@ export class AppChatsManager extends AppManager {
       // The hold uses local receipt time, not the server's move time. Recheck after expiry in case an update
       // from another device fell inside that interval.
       const moved = this.movedMembership.get(chat.id);
+      const savingUpdatesDate = this.savingUpdatesDate;
       // Difference responses have no timestamp and may predate the move.
-      const olderThanMove = moved && (this.savingUpdatesDate === undefined || this.savingUpdatesDate <= moved.at);
+      const olderThanMove = moved && (savingUpdatesDate === undefined || savingUpdatesDate <= moved.at);
       const agrees = moved && !!(chat as Chat.channel).pFlags.left === moved.left &&
         !!(chat as Chat.channel).pFlags.in_news === moved.inNews;
       if(this.savingUpdates && olderThanMove && !agrees) this.confirmAfterHold(chat.id);
       // A newer update replaces the held value but not the deadline: stale responses can still arrive.
-      if(moved && Date.now() <= moved.until && this.savingUpdates && !olderThanMove && !agrees) {
+      if(moved && Date.now() <= moved.until && this.savingUpdates && savingUpdatesDate !== undefined && !olderThanMove && !agrees) {
         this.movedMembership.set(chat.id, {
           ...moved,
           left: !!(chat as Chat.channel).pFlags.left,
           inNews: !!(chat as Chat.channel).pFlags.in_news,
-          at: this.savingUpdatesDate
+          at: savingUpdatesDate
         });
       } else {
         this.keepMovedMembership(chat);
@@ -515,8 +521,8 @@ export class AppChatsManager extends AppManager {
       return false;
     }
 
-    const channelFull = this.appProfileManager.getCachedFullChat(id) as ChatFull.channelFull;
-    return (channelFull.boosts_applied || 0) >= channelFull.boosts_unrestrict;
+    const channelFull = this.appProfileManager.getCachedFullChat(id) as ChatFull.channelFull | undefined;
+    return !!channelFull?.boosts_unrestrict && (channelFull.boosts_applied || 0) >= channelFull.boosts_unrestrict;
   }
 
   public editChatDefaultBannedRights(id: ChatId, banned_rights: ChatBannedRights) {
@@ -609,11 +615,11 @@ export class AppChatsManager extends AppManager {
     if(!promise) {
       promise = this.apiManager.invokeApi('channels.getMessageAuthor', {
         channel: this.getChannelInput(chatId),
-        id: getServerMessageId(mid)
+        id: getServerMessageId(mid) ?? 0
       }).then((user) => {
         this.appUsersManager.saveApiUser(user);
         return user._ === 'user' ? user.id.toPeerId(false) : undefined;
-      }, (): PeerId => undefined);
+      }, (): PeerId | undefined => undefined);
       this.messageAuthors.set(key, promise);
     }
 
@@ -624,7 +630,7 @@ export class AppChatsManager extends AppManager {
     const chat = this.getChat(chatId);
     if(chat?._ !== 'channel' || chat.admin_rights) return;
 
-    const stars = +chat.send_paid_messages_stars;
+    const stars = +(chat.send_paid_messages_stars ?? 0);
     if(!stars) return;
 
     // * the channel carries the public price; the full channel carries the price for this user and has
@@ -632,7 +638,7 @@ export class AppChatsManager extends AppManager {
     // * Its last answer is kept, so an exemption does not flicker away while the full channel reloads
     const chatFull = this.appProfileManager.getCachedFullChat(chatId);
     if(chatFull?._ === 'channelFull') {
-      this.fullPaidMessagesStars.set(chatId, +chatFull.send_paid_messages_stars || 0);
+      this.fullPaidMessagesStars.set(chatId, +(chatFull.send_paid_messages_stars ?? 0) || 0);
     }
 
     return this.fullPaidMessagesStars.get(chatId) === 0 ? undefined : stars;
@@ -647,8 +653,8 @@ export class AppChatsManager extends AppManager {
     const chat = this.getChat(id);
     // * a `min` channel's access_hash is not accepted by most methods — name it through a message
     const fromMessage = (chat as Chat.channel)?.pFlags?.min && this.appPeersManager.getMessageWithPeer(id.toPeerId(true));
-    if(fromMessage) {
-      return {_: 'inputChannelFromMessage', ...fromMessage, channel_id: id};
+    if(fromMessage && fromMessage.msg_id !== undefined) {
+      return {_: 'inputChannelFromMessage', peer: fromMessage.peer, msg_id: fromMessage.msg_id, channel_id: id};
     }
 
     if(!chat || !('access_hash' in chat) || !chat.access_hash) {
@@ -695,6 +701,7 @@ export class AppChatsManager extends AppManager {
     return isObject(chat) && (
       allowMin ||
       !('pFlags' in chat) ||
+      !chat.pFlags ||
       !('min' in chat.pFlags) ||
       !chat.pFlags.min
     );
@@ -715,7 +722,7 @@ export class AppChatsManager extends AppManager {
       return '';
     }
 
-    const arr: string[] = [
+    const arr = [
       chat.title,
       ...getPeerActiveUsernames(chat)
     ];
@@ -965,7 +972,7 @@ export class AppChatsManager extends AppManager {
     setBooleanFlag(flags, 'in_news', moved.inNews);
   }
 
-  private isNewsOnlyChat(chat: Chat) {
+  private isNewsOnlyChat(chat?: Chat) {
     return chat?._ === 'channel' && !!chat.pFlags.broadcast && isChannelInNews(chat);
   }
 
@@ -1223,21 +1230,22 @@ export class AppChatsManager extends AppManager {
     });
 
     const timestamp = tsNow(true);
+    const newParticipant: ChannelParticipant = makingAdmin ? {
+      _: 'channelParticipantAdmin',
+      date: timestamp,
+      admin_rights: rights,
+      promoted_by: this.appUsersManager.getSelf().id,
+      user_id: userId,
+      rank,
+      pFlags: {}
+    } : {
+      _: 'channelParticipant',
+      date: timestamp,
+      user_id: userId
+    };
     const update = this.generateUpdateChannelParticipant({
       chatId: id,
-      newParticipant: makingAdmin ? {
-        _: 'channelParticipantAdmin',
-        date: timestamp,
-        admin_rights: rights,
-        promoted_by: this.appUsersManager.getSelf().id,
-        user_id: userId,
-        rank,
-        pFlags: {}
-      } : {
-        _: 'channelParticipant',
-        date: timestamp,
-        user_id: userId
-      },
+      newParticipant,
       prevParticipant: participant,
       wasChannel
     });
@@ -1245,13 +1253,13 @@ export class AppChatsManager extends AppManager {
       this.appCommunitiesManager.handleAdminEdited({
         communityId: id,
         previousParticipant: participant,
-        participant: update.new_participant
+        participant: newParticipant
       });
     }
     this.apiUpdatesManager.processLocalUpdate(update);
 
     this.onChatUpdatedForce(id, updates);
-    return returnParticipant ? update.new_participant : id;
+    return returnParticipant ? newParticipant : id;
   }
 
   /**
@@ -1357,17 +1365,18 @@ export class AppChatsManager extends AppManager {
   }: {
     chatId: ChatId,
     prevParticipant?: PeerId | ChannelParticipant | ChatParticipant,
-    newParticipant: ChannelParticipant,
+    newParticipant?: ChannelParticipant,
     wasChannel?: boolean
   }): Update.updateChannelParticipant {
     const timestamp = tsNow(true);
-    const peerId = getParticipantPeerId(prevParticipant || newParticipant);
+    const participant = prevParticipant || newParticipant;
+    const peerId = participant ? getParticipantPeerId(participant) : 0;
     return {
       _: 'updateChannelParticipant',
       channel_id: id,
       date: timestamp,
-      actor_id: undefined,
-      qts: undefined,
+      actor_id: 0,
+      qts: 0,
       user_id: peerId,
       prev_participant: wasChannel ? prevParticipant as ChannelParticipant : undefined,
       new_participant: newParticipant,
@@ -1396,7 +1405,7 @@ export class AppChatsManager extends AppManager {
     // * a member let off their restrictions stays one (desktop's applyEditBanned); one who was removed, or one
     // * the caller knew nothing of, is no member
     const wasMember = isObject(participant) && isMemberParticipant(participant as ChannelParticipant);
-    let newParticipant: ChannelParticipant;
+    let newParticipant: ChannelParticipant | undefined;
     if(Object.keys(bannedRights.pFlags).length) {
       newParticipant = {
         _: 'channelParticipantBanned',
@@ -1631,12 +1640,14 @@ export class AppChatsManager extends AppManager {
       'togglePreHistoryHidden' | 'toggleAntiSpam' | 'toggleViewForumAsMessages' |
       'toggleParticipantsHidden' | 'toggleAutotranslation',
     enabled: boolean,
-    forceInvalidation?: boolean
+    forceInvalidation?: boolean,
+    params?: Omit<ChannelsToggleForum, 'channel' | 'enabled'>
   ) {
     return this.migrateChat(chatId).then((channelId) => {
       return this.apiManager.invokeApi(`channels.${what}`, {
         channel: this.getChannelInput(channelId),
-        enabled
+        enabled,
+        ...params
       }).then((forceInvalidation ? this.onChatUpdatedForce : this.onChatUpdated).bind(this, channelId));
     });
   }
@@ -1670,7 +1681,7 @@ export class AppChatsManager extends AppManager {
     clearGuardBot?: boolean
   }) {
     const {guardBotId, clearGuardBot} = options || {};
-    const guardBot: InputUser = clearGuardBot ?
+    const guardBot: InputUser | undefined = clearGuardBot ?
       {_: 'inputUserEmpty'} :
       (guardBotId ? this.appUsersManager.getUserInput(guardBotId) : undefined);
 
@@ -1696,8 +1707,12 @@ export class AppChatsManager extends AppManager {
     });
   }
 
-  public toggleForum(chatId: ChatId, enabled: boolean) {
-    return this.toggleSomething(chatId, 'toggleForum', enabled);
+  /** `layout`: a list unless said */
+  public toggleForum(chatId: ChatId, enabled: boolean, layout: ForumLayout = 'list') {
+    return this.toggleSomething(chatId, 'toggleForum', enabled, false, {
+      tabs: enabled && layout !== 'list',
+      sidebar: enabled && layout === 'sidebar'
+    });
   }
 
   public toggleAntiSpam(id: ChatId, enabled: boolean) {
@@ -1753,9 +1768,11 @@ export class AppChatsManager extends AppManager {
       broadcast: this.getChannelInput(id),
       group: this.getChannelInput(groupId)
     }).then(() => {
-      const channelFull = this.appProfileManager.getCachedFullChat(id) as ChatFull.channelFull;
-      const newOrWasGroupId = groupId || channelFull.linked_chat_id;
-      const groupChannelFull = this.appProfileManager.getCachedFullChat(newOrWasGroupId) as ChatFull.channelFull;
+      const channelFull = this.appProfileManager.getCachedFullChat(id) as ChatFull.channelFull | undefined;
+      const newOrWasGroupId = groupId || channelFull?.linked_chat_id;
+      const groupChannelFull = newOrWasGroupId ?
+        this.appProfileManager.getCachedFullChat(newOrWasGroupId) as ChatFull.channelFull | undefined :
+        undefined;
       if(channelFull) {
         channelFull.linked_chat_id = groupId;
       }
@@ -1765,7 +1782,7 @@ export class AppChatsManager extends AppManager {
       }
 
       if(channelFull) this.rootScope.dispatchEvent('chat_full_update', id);
-      if(groupChannelFull) this.rootScope.dispatchEvent('chat_full_update', newOrWasGroupId);
+      if(groupChannelFull && newOrWasGroupId) this.rootScope.dispatchEvent('chat_full_update', newOrWasGroupId);
     });
   }
 
@@ -1821,12 +1838,13 @@ export class AppChatsManager extends AppManager {
   }
 
   public getChannelRecommendations(chatId?: ChatId) {
-    const result = this.recommendations[chatId];
+    const key = chatId ?? '';
+    const result = this.recommendations[key];
     if(result) {
       return result;
     }
 
-    const promise = this.recommendations[chatId] = forgetFailedRequest(this.apiManager.invokeApiSingleProcess({
+    const promise = this.recommendations[key] = forgetFailedRequest(this.apiManager.invokeApiSingleProcess({
       method: 'channels.getChannelRecommendations',
       params: {
         channel: chatId ? this.getChannelInput(chatId) : undefined
@@ -1834,13 +1852,13 @@ export class AppChatsManager extends AppManager {
       processResult: (messagesChats) => {
         this.saveApiChats(messagesChats.chats);
 
-        if(this.recommendations[chatId] === promise) {
-          this.recommendations[chatId] = messagesChats;
+        if(this.recommendations[key] === promise) {
+          this.recommendations[key] = messagesChats;
         }
 
         return messagesChats;
       }
-    }), () => this.recommendations[chatId], () => delete this.recommendations[chatId]);
+    }), () => this.recommendations[key], () => delete this.recommendations[key]);
 
     return promise;
   }

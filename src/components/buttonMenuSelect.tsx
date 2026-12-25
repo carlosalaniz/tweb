@@ -121,7 +121,8 @@ function ButtonMenuSelectInner<T>(props: {
   const filteredOptions = createMemo<FilteredOption[]>(() => {
     const search$ = search();
     const options = props.options;
-    if(search$ === '' || !hasSearch) {
+    const optionSearchText = props.optionSearchText;
+    if(search$ === '' || !optionSearchText) {
       return options.map(option => ({
         option
       }));
@@ -137,7 +138,7 @@ function ButtonMenuSelectInner<T>(props: {
     const results: FilteredOption[] = [];
 
     for(const option of options) {
-      const optionText = props.optionSearchText(option);
+      const optionText = optionSearchText(option);
       const highlight = findButtonMenuSelectHighlight(optionText, search$);
       if(highlight) results.push({option, highlight});
     }
@@ -150,9 +151,9 @@ function ButtonMenuSelectInner<T>(props: {
   })
   const empty = createMemo(() => !!props.emptyText && !filteredOptions().length)
 
-  let scrollable: HTMLDivElement;
+  let scrollable: HTMLDivElement | undefined;
   const lazyLoadQueue = props.needStickerRenderer ? new LazyLoadQueue() : undefined;
-  const stickerRenderer = props.needStickerRenderer ? new SuperStickerRenderer({
+  const stickerRenderer = lazyLoadQueue ? new SuperStickerRenderer({
     regularLazyLoadQueue: lazyLoadQueue,
     group: 'none',
     managers: rootScope.managers,
@@ -171,7 +172,7 @@ function ButtonMenuSelectInner<T>(props: {
     lazyLoadQueue?.clear();
   });
 
-  let inputEl: HTMLInputElement;
+  let inputEl: HTMLInputElement | undefined;
   onMount(() => doubleRaf().then(() => inputEl?.focus()))
 
   function focusSearchFromStaticArea(event: MouseEvent) {
@@ -299,7 +300,7 @@ export function createButtonMenuSelect<T>(props: ComponentProps<typeof ButtonMen
     removeTimeout?: number
   }
 
-  let currentMenu: MenuInstance;
+  let currentMenu: MenuInstance | undefined;
   let destroyed = false;
   let tempId = 0
   let opened = false
@@ -335,7 +336,7 @@ export function createButtonMenuSelect<T>(props: ComponentProps<typeof ButtonMen
     await fastRafPromise();
     if(destroyed || _tempId !== tempId) return;
 
-    let disposeMenu: () => void;
+    let disposeMenu!: () => void;
     const el = createRoot((dispose) => {
       disposeMenu = dispose
       const [, innerProps] = splitProps(props, [
@@ -420,7 +421,7 @@ export function ButtonMenuSelect<T>(props: Parameters<typeof createButtonMenuSel
 
   const {open} = createButtonMenuSelect(props)
 
-  createEffect(on(children, (el: HTMLElement) => {
+  createEffect(on(children, (el) => {
     if(!el) return
     const clean = attachClickEvent(el, (evt) => {
       if((evt.target as HTMLElement).closest('.btn-menu')) return;

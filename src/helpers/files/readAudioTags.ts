@@ -13,7 +13,7 @@ export type AudioTags = {
   cover?: Awaited<ReturnType<typeof createPosterFromMedia>>
 };
 
-function readTag(value: string) {
+function readTag(value?: string) {
   return value?.trim() || undefined;
 }
 

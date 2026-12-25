@@ -40,7 +40,7 @@ export default class TBars {
   }
 
   render() {
-    let i: number, j: number, y: number[], o: number, y1: number, y2: number, xScale: number, yScale: number, yShift: number, yFrom: number[];
+    let i: number, j: number, y: number[], o: number, y1: number, y2: number, xScale: number, yScale: number, yShift: number, yFrom: number[] | undefined;
     const opts = this.opts;
     const ys = opts.data.ys;
     const state = opts.state;
@@ -110,7 +110,7 @@ export default class TBars {
 
       for(j = xInd1; j <= xInd2; j++) {
         let xw: number;
-        if(zoom) {
+        if(zoom && d1 !== undefined && d2 !== undefined) {
           if(j >= d1 && j <= d2) {
             xw = xwDetail;
           } else {
@@ -167,7 +167,7 @@ export default class TBars {
 
           for(j = 0; j < filteredInd; j++) {
             const jInd = filteredJ[j];
-            if(zoom) {
+            if(zoom && d1 !== undefined && d2 !== undefined && yFrom) {
               if(jInd >= d1 && jInd <= d2) {
                 yVal = yFrom[jInd] + zoomMorph * (y[jInd] - yFrom[jInd]);
               } else {
@@ -198,9 +198,10 @@ export default class TBars {
       this.opts.ctx.drawImage(this.$canvas, dims.l * dpi, dims.t * dpi);
     }
 
-    if(state.barInd > -1 && !mini) {
+    const barInd = state.barInd;
+    if(barInd !== undefined && barInd > -1 && !mini) {
       this.opts.ctx.fillStyle = this.opts.settings.COLORS.barsSelectionBackground;
-      this.opts.ctx.globalAlpha = state.barO;
+      this.opts.ctx.globalAlpha = state.barO ?? 0;
       this.opts.ctx.fillRect(0, 0, dims.w * dpi, dims.h * dpi);
       let yStart = 0;
 
@@ -219,16 +220,16 @@ export default class TBars {
           this.opts.ctx.globalAlpha = state[`f_${i}`] * 0.9 + 0.1;
 
           let yVal: number, xw: number;
-          if(zoom) {
-            if(state.barInd >= d1 && state.barInd <= d2) {
-              yVal = yFrom[state.barInd] + zoomMorph * (y[state.barInd] - yFrom[state.barInd]);
+          if(zoom && d1 !== undefined && d2 !== undefined && yFrom) {
+            if(barInd >= d1 && barInd <= d2) {
+              yVal = yFrom[barInd] + zoomMorph * (y[barInd] - yFrom[barInd]);
               xw = xwDetail;
             } else {
               xw = xwMain;
-              yVal = y[state.barInd] + zoomMorph * (y[d1] - y[state.barInd]);
+              yVal = y[barInd] + zoomMorph * (y[d1] - y[barInd]);
             }
           } else {
-            yVal = y[state.barInd];
+            yVal = y[barInd];
             xw = xwMain;
           }
 
@@ -237,7 +238,7 @@ export default class TBars {
           const yEnd = hBottom - ((yShift - yVal * k)) + yStart;
 
           this.opts.ctx.fillRect(
-            Math.round(x[state.barInd] * xScale + xShift),
+            Math.round(x[barInd] * xScale + xShift),
             Math.round(hBottom - yStart + dims.t * dpi),
             Math.max(Math.round(xw), 1),
             Math.round(yStart) - Math.round(yEnd)

@@ -9,12 +9,13 @@ import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 
 
 export function animateToNewRotationOrRatio(newRotation: number) {
-  const {editorState, mediaState} = useMediaEditorContext();
-  if(!editorState.mediaSize) return;
+  const {editorState, mediaState} = useMediaEditorContext()!;
+  const mediaSize = editorState.mediaSize;
+  if(!mediaSize) return;
 
   const cropOffset = useCropOffset();
 
-  const [w, h] = editorState.mediaSize;
+  const [w, h] = mediaSize;
 
   const snappedRotation90 = Math.round((newRotation / Math.PI) * 2);
   const isReversedRatio = Math.abs(snappedRotation90) & 1;
@@ -22,8 +23,9 @@ export function animateToNewRotationOrRatio(newRotation: number) {
 
   let ratio: number;
 
-  if(editorState.fixedImageRatioKey?.includes('x')) {
-    const parts = editorState.fixedImageRatioKey.split('x');
+  const fixedImageRatioKey = editorState.fixedImageRatioKey;
+  if(fixedImageRatioKey?.includes('x')) {
+    const parts = fixedImageRatioKey.split('x');
     ratio = parseInt(parts[0]) / parseInt(parts[1]);
   } else {
     ratio = isReversedRatio ? h / w : w / h;

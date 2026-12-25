@@ -7,8 +7,8 @@ export type SDPMediaDirection = 'sendonly' | 'recvonly' | 'inactive' | 'sendrecv
 export default class SDPMediaSection {
   #lines: Array<SDPLine>;
   #mediaLine: SDPLine;
-  #attributes: SDPAttributes;
-  #direction: SDPMediaDirection;
+  #attributes: SDPAttributes | null;
+  #direction: SDPMediaDirection | null;
 
   constructor(lines: Array<SDPLine>) {
     this.#lines = lines;
@@ -57,8 +57,7 @@ export default class SDPMediaSection {
   }
 
   public get attributes() {
-    this.#attributes || (this.#attributes = new SDPAttributes(this.lines));
-    return this.#attributes;
+    return this.#attributes ??= new SDPAttributes(this.lines);
   }
 
   public get mid() {

@@ -36,7 +36,7 @@ export default abstract class ApiManagerMethods extends AppManager {
     [q: string]: Map<any, Promise<any>>
   } = {};
   private apiPromisesSingle: {
-    [q: string]: Promise<any>
+    [q: string]: Promise<any> | undefined
   } = {};
   private apiPromisesCacheable: {
     [method: string]: {
@@ -116,7 +116,7 @@ export default abstract class ApiManagerMethods extends AppManager {
     const {params, options, method, overwrite} = o;
 
     const queryJSON = JSON.stringify(params);
-    let cached: HashResult;
+    let cached: HashResult | undefined;
     if(this.hashes[method]) {
       cached = this.hashes[method][queryJSON];
       if(cached) {
@@ -133,6 +133,9 @@ export default abstract class ApiManagerMethods extends AppManager {
       method,
       processResult: (result) => {
         if(result._.includes('NotModified')) {
+          if(!cached) {
+            throw new Error('NOT_MODIFIED');
+          }
           return cached.result;
         }
 
@@ -170,8 +173,9 @@ export default abstract class ApiManagerMethods extends AppManager {
   public invokeApiSingle<T extends keyof MethodDeclMap>(method: T, params: MethodDeclMap[T]['req'] = {} as any, options: InvokeApiOptions = {}): Promise<MethodDeclMap[T]['res']> {
     const q = method + '-' + JSON.stringify(params);
     const cache = this.apiPromisesSingle;
-    if(cache[q]) {
-      return cache[q];
+    const cached = cache[q];
+    if(cached) {
+      return cached;
     }
 
     return cache[q] = this.invokeApi(method, params, options).finally(() => {
@@ -271,7 +275,7 @@ export default abstract class ApiManagerMethods extends AppManager {
       delete options.override;
     }
 
-    let timeout: number;
+    let timeout: number | undefined;
     if(options.cacheSeconds) {
       timeout = ctx.setTimeout(() => {
         if(cache[queryJSON] === item) {

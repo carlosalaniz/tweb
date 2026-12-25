@@ -1,7 +1,14 @@
-import {ChatReactions, MessageReactions, Reaction, ReactionCount} from '@layer';
+import {ChatReactions, MessageReactions, Reaction, ReactionCount, ReactionsNotifySettings} from '@layer';
 import emoji from '@appManagers/utils/reactions/createEmojiReaction';
 
 export {emoji};
+
+export const reactionsFromAll: ReactionsNotifySettings = {
+  _: 'reactionsNotifySettings',
+  messages_notify_from: {_: 'reactionNotificationsFromAll'},
+  sound: {_: 'notificationSoundDefault'},
+  show_previews: true
+};
 
 export const like = emoji('👍');
 export const heart = emoji('❤');

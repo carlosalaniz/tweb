@@ -114,7 +114,7 @@ describe('AppDownloadManager object URL cache', () => {
 
   it('lets a download still on its way go when the tab switches accounts: the next account asks anew', async() => {
     const media = makeDocument('across-switch');
-    let rejectFirst: (error: unknown) => void;
+    let rejectFirst!: (error: unknown) => void;
     const downloadMediaURL = vi.fn()
     .mockImplementationOnce(() => new Promise((_, reject) => rejectFirst = reject))
     .mockResolvedValueOnce('stream/next');
@@ -156,7 +156,7 @@ describe('AppDownloadManager save called off while the service worker is asked',
   ])('downloads nothing when the service worker %s after the cancel', async(_, taken) => {
     const {downloadMedia, save, answer} = makeSaving();
 
-    save.cancel();
+    save.cancel!();
     await expect(save).rejects.toMatchObject({type: 'DOWNLOAD_CANCELED'});
     answer(taken);
     await pause(0);

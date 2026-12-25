@@ -26,7 +26,7 @@ export default function wrapLinkAddress(url: string, tailLength = MAX_TAIL_LENGT
   element.classList.add(styles.address);
   element.dir = 'ltr';
 
-  let parsed: URL;
+  let parsed: URL | undefined;
   try {
     parsed = new URL(url);
   } catch(err) {}
@@ -34,9 +34,9 @@ export default function wrapLinkAddress(url: string, tailLength = MAX_TAIL_LENGT
   // * the address up to its host as `href` serializes it, out of the parts: the rest is not always the parts' own (a bare
   // * `?` or `#` at the end is in `href`, while `search` and `hash` are empty)
   const scheme = parsed ? parsed.protocol + '//' : '';
-  const login = parsed?.username || parsed?.password ? parsed.username + (parsed.password ? ':' + parsed.password : '') : '';
-  const head = parsed?.host && scheme + (login && login + '@') + parsed.host;
-  if(!head || !parsed.href.startsWith(head)) {
+  const login = parsed && (parsed.username || parsed.password) ? parsed.username + (parsed.password ? ':' + parsed.password : '') : '';
+  const head = parsed && parsed.host ? scheme + (login && login + '@') + parsed.host : '';
+  if(!parsed || !head || !parsed.href.startsWith(head)) {
     element.textContent = cutWithEllipsis(toPrintable(parsed?.href ?? url), tailLength);
     return element;
   }

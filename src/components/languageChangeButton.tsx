@@ -3,27 +3,28 @@ import {createSignal, JSX, onCleanup, onMount, Show} from 'solid-js';
 import Button from '@components/buttonTsx';
 import {GrowHeightReveal} from '@helpers/solid/animations';
 import loadFonts from '@helpers/dom/loadFonts';
-import {Config, LangPackString} from '@layer';
+import {LangPackString} from '@layer';
 import I18n, {LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 
 const KEY: LangPackKey = 'Login.ContinueOnLanguage';
 
-type LangPayload = {config: Config.config, strings: LangPackString[]};
+type LangPayload = {langCode: string, strings: LangPackString[]};
 
-let cachedPromise: Promise<LangPayload | undefined>;
+let cachedPromise: Promise<LangPayload | undefined> | undefined;
 let appliedAlready = false;
 
 function getLang() {
   return cachedPromise ||= rootScope.managers.apiManager.getConfig().then(async(config) => {
-    if(config.suggested_lang_code === I18n.getLastRequestedLangCode()) {
+    const langCode = config.suggested_lang_code;
+    if(!langCode || langCode === I18n.getLastRequestedLangCode()) {
       return undefined;
     }
     const [strings] = await Promise.all([
-      I18n.getStrings(config.suggested_lang_code, [KEY]),
+      I18n.getStrings(langCode, [KEY]),
       I18n.getCacheLangPackAndApply()
     ]);
-    return {config, strings};
+    return {langCode, strings};
   });
 }
 
@@ -45,7 +46,7 @@ export default function LanguageChangeButton(): JSX.Element {
   const [visible, setVisible] = createSignal(false);
   const [submitting, setSubmitting] = createSignal(false);
   const [content, setContent] = createSignal<string>('');
-  let suggestedLangCode: string;
+  let suggestedLangCode: string | undefined;
 
   const onLanguageApply = () => setVisible(false);
   rootScope.addEventListener('language_apply', onLanguageApply, {once: true});
@@ -57,7 +58,7 @@ export default function LanguageChangeButton(): JSX.Element {
     const payload = await getLang();
     if(!payload) return;
 
-    suggestedLangCode = payload.config.suggested_lang_code;
+    suggestedLangCode = payload.langCode;
     const text = formatSuggestedText(payload.strings);
     await loadFonts({text: [text]});
 
@@ -66,6 +67,7 @@ export default function LanguageChangeButton(): JSX.Element {
   });
 
   const onClick = () => {
+    if(!suggestedLangCode) return;
     appliedAlready = true;
     setSubmitting(true);
     I18n.getLangPackAndApply(suggestedLangCode).catch((err) => {

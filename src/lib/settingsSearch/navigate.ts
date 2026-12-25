@@ -11,7 +11,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 // Match iOS, Android and tdesktop by opening the result directly over Settings so Back returns there in one step.
 export async function openSettingsSection(
   sectionId: string,
-  anchorLangKey: LangPackKey,
+  anchorLangKey: LangPackKey | undefined,
   settingsTab: SliderSuperTab,
   inMenu?: boolean
 ) {
@@ -33,7 +33,10 @@ export async function openSettingsSection(
   }
 
   if(inMenu) {
-    highlightMenuControl(tab.header.querySelector('.btn-menu-toggle'), anchorLangKey);
+    const toggle = tab.header.querySelector<HTMLElement>('.btn-menu-toggle');
+    if(toggle) {
+      highlightMenuControl(toggle, anchorLangKey);
+    }
     return;
   }
 

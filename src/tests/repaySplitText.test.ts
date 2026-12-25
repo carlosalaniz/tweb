@@ -7,7 +7,7 @@ describe('paying again for a text sent in parts', () => {
     const {manager, invokeApiAfter} = makeMessagesManager();
     invokeApiAfter.mockRejectedValue({type: 'ALLOW_PAYMENT_REQUIRED_5'});
     vi.mocked(manager.beforeMessageSending).mockImplementation((message) => {
-      message.send().catch(noop);
+      message.send!().catch(noop);
       return undefined;
     });
     vi.spyOn(manager, 'cancelPendingMessage').mockReturnValue(true);
@@ -30,7 +30,7 @@ describe('paying again for a text sent in parts', () => {
     const {manager, invokeApiAfter} = makeMessagesManager();
     invokeApiAfter.mockRejectedValue({type: 'ALLOW_PAYMENT_REQUIRED_5'});
     vi.mocked(manager.beforeMessageSending).mockImplementation((message) => {
-      message.send().catch(noop);
+      message.send!().catch(noop);
       return undefined;
     });
     vi.spyOn(manager, 'cancelPendingMessage').mockReturnValue(true);
@@ -56,7 +56,7 @@ describe('paying again for a text sent in parts', () => {
     const {manager, invokeApiAfter} = makeMessagesManager();
     invokeApiAfter.mockRejectedValue({type: 'ALLOW_PAYMENT_REQUIRED_5'});
     vi.mocked(manager.beforeMessageSending).mockImplementation((message) => {
-      message.send().catch(noop);
+      message.send!().catch(noop);
       return undefined;
     });
     vi.spyOn(manager, 'cancelPendingMessage').mockReturnValue(true);

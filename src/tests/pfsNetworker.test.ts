@@ -14,11 +14,13 @@ import bytesCmp from '@helpers/bytes/bytesCmp';
 import {randomBytes} from '@helpers/random';
 import tsNow from '@helpers/tsNow';
 
-async function makeTempAuthKey() {
+type TempAuthKey = MTAuthKey & {expiresAt: number, serverSalt: Uint8Array};
+
+async function makeTempAuthKey(): Promise<TempAuthKey> {
   const authKey = await makePermAuthKey();
   authKey.expiresAt = tsNow(true) + TEMP_AUTH_KEY_EXPIRES_IN;
   authKey.serverSalt = randomBytes(8);
-  return authKey;
+  return authKey as TempAuthKey;
 }
 
 function makeTempAuthKeys(permAuthKey: MTAuthKey, options?: Partial<TempAuthKeysOptions>) {
@@ -29,8 +31,12 @@ function makeTempAuthKeys(permAuthKey: MTAuthKey, options?: Partial<TempAuthKeys
     createTransport: () => {
       throw new Error('no network here');
     },
-    authTemp: undefined,
-    createNetworker: undefined,
+    authTemp: async() => {
+      throw new Error('no network here');
+    },
+    createNetworker: () => {
+      throw new Error('no network here');
+    },
     ...options
   });
 }
@@ -66,7 +72,8 @@ describe('auth.bindTempAuthKey', () => {
 
     const outer = new TLDeserialization<MTLong>(message.body, {mtproto: true});
     const method = Schema.API.methods.find((method) => method.method === 'auth.bindTempAuthKey');
-    expect(outer.fetchInt()).toBe(+method.id);
+    expect(method).toBeDefined();
+    expect(outer.fetchInt()).toBe(+method!.id);
     const permAuthKeyId = outer.fetchLong();
     const nonce = outer.fetchLong();
     const expiresAt = outer.fetchInt();
@@ -163,7 +170,7 @@ describe('networker over temporary keys', () => {
       _: 'rpc_result',
       req_msg_id: msgId,
       result: {_: 'rpc_error', error_code: 401, error_message: 'AUTH_KEY_PERM_EMPTY'}
-    }, '7000000000000000000', undefined);
+    }, '7000000000000000000', new Uint8Array(8));
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     expect(invalidate).toHaveBeenCalledWith(authKey);
@@ -203,7 +210,7 @@ describe('TempAuthKeys', () => {
 });
 
 describe('TempAuthKeys kept between runs', () => {
-  const keep = (authKey: MTAuthKey, permAuthKey: MTAuthKey, expiresAt = authKey.expiresAt): StoredTempAuthKey => ({
+  const keep = (authKey: TempAuthKey, permAuthKey: MTAuthKey, expiresAt = authKey.expiresAt): StoredTempAuthKey => ({
     key: bytesToHex(authKey.key),
     salt: bytesToHex(authKey.serverSalt),
     expiresAt,
@@ -221,10 +228,12 @@ describe('TempAuthKeys kept between runs', () => {
     expect(tempAuthKeys.getAuthKey()).toBeUndefined();
     await settle(tempAuthKeys);
     const authKey = tempAuthKeys.getAuthKey();
-    expect(bytesToHex(authKey.key)).toBe(bytesToHex(kept.key));
-    expect(bytesToHex(authKey.id)).toBe(bytesToHex(kept.id));
-    expect(bytesToHex(authKey.serverSalt)).toBe(bytesToHex(kept.serverSalt));
-    expect(authKey.expiresAt).toBe(kept.expiresAt);
+    expect(authKey).toBeDefined();
+    expect(bytesToHex(authKey!.key)).toBe(bytesToHex(kept.key));
+    expect(bytesToHex(authKey!.id)).toBe(bytesToHex(kept.id));
+    expect(authKey!.serverSalt).toBeDefined();
+    expect(bytesToHex(authKey!.serverSalt!)).toBe(bytesToHex(kept.serverSalt));
+    expect(authKey!.expiresAt).toBe(kept.expiresAt);
     expect(makeOne).not.toHaveBeenCalled();
     expect(store).not.toHaveBeenCalled();
   });

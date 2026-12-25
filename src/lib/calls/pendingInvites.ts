@@ -86,7 +86,7 @@ export default class PendingInvitesStore {
   public stopCalling(groupCallId: GroupCallId, peerId: PeerId) {
     const call = this.calls.get('' + groupCallId);
     const entry = call?.entries.get(peerId);
-    if(!entry?.calling) {
+    if(!call || !entry?.calling) {
       return;
     }
 
@@ -145,7 +145,7 @@ export default class PendingInvitesStore {
 /** The latest snapshot of the call wins; a row put in here at once stands until the store has it or has refused it. */
 export class PendingInvitesMirror {
   /** The call the rows are of, and the store's revision they were taken at: a revision orders one call's snapshots only */
-  private groupCallId: string;
+  private groupCallId: string | undefined;
   private revision = -1;
   private entries: GroupCallPendingInviteEntry[] = [];
   private local: GroupCallPendingInviteEntry[] = [];

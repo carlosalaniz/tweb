@@ -1,6 +1,6 @@
 import {FontFamily} from '@config/font';
 import type {AppManagers} from '@lib/managers';
-import {getPeerAvatarColorByPeer} from '@appManagers/utils/peers/getPeerColorById';
+import {getPeerAvatarColorById, getPeerAvatarColorByPeer} from '@appManagers/utils/peers/getPeerColorById';
 import getAbbreviation from '@lib/richTextProcessor/getAbbreviation';
 import drawCircle from '@helpers/canvas/drawCircle';
 import customProperties from '@helpers/dom/customProperties';
@@ -25,7 +25,7 @@ export default async function createNotificationImage(
 
   if(!avatarCanvas) {
     avatarCanvas = document.createElement('canvas');
-    avatarContext = avatarCanvas.getContext('2d');
+    avatarContext = avatarCanvas.getContext('2d')!;
 
     const SIZE = 54;
     const dpr = 1;
@@ -38,7 +38,7 @@ export default async function createNotificationImage(
   }
 
   const peer = await managers.appPeersManager.getPeer(peerId);
-  const color = getPeerAvatarColorByPeer(peer);
+  const color = getPeerAvatarColorByPeer(peer) ?? getPeerAvatarColorById(peerId);
   let gradient = avatarGradients[color];
   if(!gradient) {
     gradient = avatarGradients[color] = avatarContext.createLinearGradient(avatarCanvas.width / 2, 0, avatarCanvas.width / 2, avatarCanvas.height);
@@ -54,7 +54,7 @@ export default async function createNotificationImage(
   drawCircle(avatarContext, avatarCanvas.width / 2, avatarCanvas.height / 2, avatarCanvas.width / 2);
   avatarContext.fill();
 
-  const fontSize = 20 * avatarCanvas.dpr;
+  const fontSize = 20 * (avatarCanvas.dpr ?? 1);
   const abbreviation = getAbbreviation(peerTitle);
 
   avatarContext.font = `700 ${fontSize}px ${FontFamily}`;

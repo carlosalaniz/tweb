@@ -3,7 +3,9 @@ import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
 import {keepMe} from '@helpers/keepMe';
 import createMiddleware from '@helpers/solid/createMiddleware';
+import {localizedAriaLabelRef} from '@helpers/solid/i18n';
 import {CustomEmojiRendererElement} from '@lib/customEmoji/renderer';
+import type {LangPackKey} from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import Badge from '@components/badge';
 import {IconTsx} from '@components/iconTsx';
@@ -15,11 +17,12 @@ keepMe(ripple);
 
 
 type FolderItemProps = FolderItemPayload & {
-  ref?: (el: HTMLDivElement | null) => void,
+  ref?: (el: HTMLDivElement) => void,
   class?: string,
   selected?: boolean,
   onClick?: () => void,
-  'aria-label'?: string
+  'aria-label'?: string,
+  ariaLabel?: LangPackKey
 };
 
 const ICON_SIZE = 30;
@@ -44,7 +47,7 @@ export default function FolderItem(props: FolderItemProps) {
     const fragment = wrapFolderTitle(props.title, middleware, true);
 
     createEffect(() => {
-      const renderer: CustomEmojiRendererElement = span.querySelector('custom-emoji-renderer-element');
+      const renderer: CustomEmojiRendererElement | null = span.querySelector('custom-emoji-renderer-element');
       renderer?.setTextColor(props.selected ? 'primary-color' : 'folders-sidebar-item-color')
     });
 
@@ -57,20 +60,23 @@ export default function FolderItem(props: FolderItemProps) {
     hasCustomIcon() && setFailedToFetchIconDoc(false);
   });
 
+  const ariaLabelRef = localizedAriaLabelRef(props);
+
   return (
     <div
       use:ripple
-      ref={(el) => {
-        props.ref?.(el);
+      ref={(element) => {
+        ariaLabelRef?.(element);
+        props.ref?.(element);
       }}
       class="folders-sidebar__folder-item"
       classList={{
-        [props.class]: !!props.class,
+        [props.class || '']: !!props.class,
         'folders-sidebar__folder-item--selected': props.selected
       }}
       role="button"
       tabindex={Modes.a11y ? 0 : undefined}
-      aria-label={props['aria-label']}
+      aria-label={ariaLabelRef ? undefined : props['aria-label']}
       aria-pressed={props.selected ? 'true' : undefined}
       {...(props.id !== undefined ?
         {'data-filter-id': props.id} :
@@ -101,9 +107,9 @@ export default function FolderItem(props: FolderItemProps) {
         <Badge
           class="folders-sidebar__folder-item-badge"
           tag="div"
-          color={props.notifications.muted/*  && !props.selected */ ? 'gray' : 'primary'}
+          color={props.notifications?.muted/*  && !props.selected */ ? 'gray' : 'primary'}
           size={18}
-          count={props.notifications.count}
+          count={props.notifications?.count}
         />
       </Show>
     </div>

@@ -12,13 +12,13 @@ const cleanups = vi.hoisted(() => ({
   setAuthorized: vi.fn(async(canRedirect: boolean) => {
     cleanups.told = canRedirect;
   }),
-  told: undefined as boolean,
+  told: undefined as boolean | undefined,
   unsubscribe: vi.fn(async(shouldRemove?: () => Promise<boolean>) => {
     await cleanups.serviceWorkerReady;
     cleanups.removed = shouldRemove ? await shouldRemove() : true;
   }),
-  serviceWorkerReady: undefined as Promise<void>,
-  removed: undefined as boolean
+  serviceWorkerReady: undefined as Promise<void> | undefined,
+  removed: undefined as boolean | undefined
 }));
 vi.mock('@lib/telegramMeWebManager', () => ({default: {setAuthorized: cleanups.setAuthorized}}));
 vi.mock('@lib/webPushApiManager', () => ({default: {unsubscribe: cleanups.unsubscribe}}));

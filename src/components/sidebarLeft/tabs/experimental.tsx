@@ -88,7 +88,7 @@ const ExperimentalTab = () => {
   const restart = () => {
     const kept = getKeptFlags();
     const dropped: KeptFlag[] = [];
-    let test: boolean;
+    let test: boolean | undefined;
     for(const flag of changed()) {
       const on = isSet(flag);
       if(flag === 'test') {
@@ -420,6 +420,11 @@ const ExperimentalTab = () => {
           checked={rtl()}
           onChange={onRtlChange}
         />
+        <RestartToggle
+          flag="inlineVideo"
+          title="Experimental.InlineVideo"
+          subtitle="Experimental.InlineVideo.Subtitle"
+        />
         <RestartToggle flag="a11y" title="Experimental.A11y" subtitle="Experimental.A11y.Subtitle" onChange={onA11yChange} />
         <RestartToggle flag="snapshot" title="Experimental.InstantChatList" subtitle="Experimental.InstantChatList.Subtitle" />
       </Section>
@@ -485,7 +490,7 @@ const ExperimentalTab = () => {
           onClick={copyDebugInfo}
         />
         <For each={tools}>{(tool) => (
-          <ActionRow icon={tool.icon} title={tool.title} onClick={() => (window as ToolWindow)[tool.open]()} />
+          <ActionRow icon={tool.icon} title={tool.title} onClick={() => (window as ToolWindow)[tool.open]?.()} />
         )}</For>
       </Section>
 

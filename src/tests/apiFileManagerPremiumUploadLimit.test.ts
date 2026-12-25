@@ -1,4 +1,5 @@
 import {describe, expect, it, vi} from 'vitest';
+import '@/tests/mocks/downloadStorage';
 import {ApiFileManager} from '@appManagers/apiFileManager';
 import EventListenerBase from '@helpers/eventListenerBase';
 

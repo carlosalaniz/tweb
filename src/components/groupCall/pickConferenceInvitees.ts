@@ -89,14 +89,15 @@ export default async function pickConferenceInvitees(options: {
     });
 
     // `setLimit(0)` would mean no limit: a full call never gets here
-    popup.selector.setLimit(freeSlots, showConferenceLimitToast);
+    popup.selector?.setLimit(freeSlots, showConferenceLimitToast);
 
-    if(options.onInviteViaLink) popup.selector.section.content.prepend(createInviteViaLinkRow({
+    const {onInviteViaLink} = options;
+    if(onInviteViaLink) popup.selector?.section.content.prepend(createInviteViaLinkRow({
       middleware: popup.middleware,
       onClick: () => {
         popup.hide();
         resolve(undefined);
-        options.onInviteViaLink();
+        onInviteViaLink();
       }
     }));
   });

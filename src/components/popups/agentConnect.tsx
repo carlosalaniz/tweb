@@ -51,7 +51,7 @@ function KeyPage(props: {
   inputRef: (input: HTMLInputElement) => void,
   onConnected: () => void
 }) {
-  const popup = usePopupContext();
+  const popup = usePopupContext()!;
   const [hasKey, setHasKey] = createSignal(false);
   const [connecting, setConnecting] = createSignal(false);
   const [invalid, setInvalid] = createSignal(false);
@@ -187,7 +187,7 @@ function KeyPage(props: {
 }
 
 function AgentConnect(props: {options: AgentConnectPopupOptions}) {
-  const popup = usePopupContext();
+  const popup = usePopupContext()!;
   const [page, setPage] = createSignal(0);
   const [chosen, setChosen] = createSignal<AgentProvider>();
   let chosenRow: HTMLElement, keyInput: HTMLInputElement;
@@ -232,7 +232,7 @@ function AgentConnect(props: {options: AgentConnectPopupOptions}) {
     toastNew({langPackKey: 'AgentConnect.Connected', langPackArguments: [provider.title]});
   };
 
-  let titles: HTMLDivElement;
+  let titles!: HTMLDivElement;
   const title = (
     <div ref={titles} class={classNames('transition slide-fade', styles.titles)}>
       <div class="transition-item">{i18n('AgentConnect.Title')}</div>
@@ -276,7 +276,7 @@ function AgentConnect(props: {options: AgentConnectPopupOptions}) {
             <div class={styles.page}>
               <Section name="AgentConnect.ProviderHeader" caption="AgentConnect.ProviderInfo">
                 <For each={providers()}>{(provider) => {
-                  let row: HTMLElement;
+                  let row!: HTMLElement;
                   return (
                     <Row ref={row} clickable={() => choose(provider, row)}>
                       <ProviderRowParts provider={provider} />

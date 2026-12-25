@@ -52,7 +52,7 @@ export const mockContext: PopupStoryContext = {
 export type LiveContextGaps = StoryPeerKind[];
 
 function pickPeers(dialogs: {peerId: PeerId, top_message?: number}[]) {
-  const found: Partial<Record<StoryPeerKind, {peerId: PeerId, mid: number}>> = {};
+  const found: Partial<Record<StoryPeerKind, {peerId: PeerId, mid?: number}>> = {};
 
   for(const dialog of dialogs) {
     const {peerId} = dialog;
@@ -108,7 +108,7 @@ export async function createLiveContext(): Promise<{context: PopupStoryContext, 
       mid: (kind) => resolve(kind)?.mid ?? mockContext.mid(kind),
       message: (kind) => {
         const entry = resolve(kind);
-        const message = entry && apiManagerProxy.getMessageByPeer(entry.peerId, entry.mid);
+        const message = entry?.mid !== undefined ? apiManagerProxy.getMessageByPeer(entry.peerId, entry.mid) : undefined;
         return (message as Message.message) ?? mockContext.message(kind);
       },
       chat: () => openChat ?? mockContext.chat(),

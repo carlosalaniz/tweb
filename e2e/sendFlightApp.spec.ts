@@ -65,12 +65,12 @@ test.describe('a message sent from the composer', () => {
     await page.evaluate((text) => {
       const w = window as any;
       const frames: Frame[] = w.__sendFlightFrames = [];
-      const toRect = (element: Element): Rect => {
+      const toRect = (element: Element | null | undefined): Rect | null => {
         if(!element) return null;
         const rect = element.getBoundingClientRect();
         return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
       };
-      const union = (elements: Element[]): Rect => {
+      const union = (elements: Element[]): Rect | null => {
         const rects = elements.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width && rect.height);
         if(!rects.length) return null;
         const left = Math.min(...rects.map((rect) => rect.left)), top = Math.min(...rects.map((rect) => rect.top));
@@ -86,8 +86,8 @@ test.describe('a message sent from the composer', () => {
         frames.push({
           copy: union(Array.from(overlay?.querySelectorAll('[class*="_piece_"]') || [])),
           bubble: toRect(bubble?.querySelector('.bubble-content')),
-          bubbleOpacity: bubble ? +getComputedStyle(bubble.querySelector('.bubble-content-wrapper')).opacity : 1,
-          previous: previous?.getBoundingClientRect().top,
+          bubbleOpacity: bubble ? +getComputedStyle(bubble.querySelector('.bubble-content-wrapper')!).opacity : 1,
+          previous: previous?.getBoundingClientRect().top ?? NaN,
           written: Array.from(overlay?.querySelectorAll('[style]') || [])
           .filter((element) => !element.closest('.time-sending-status'))
           .map((element) => element.getAttribute('style')).join('|')
@@ -107,7 +107,7 @@ test.describe('a message sent from the composer', () => {
         hidden: document.querySelectorAll('[class*="_hidden_"]').length
       };
     });
-    const mid = await sentMid(page, text).catch((): number => undefined);
+    const mid = await sentMid(page, text).catch((): number | undefined => undefined);
     if(mid) sent.push(mid);
     return {...result, mid, field};
   }
@@ -123,9 +123,9 @@ test.describe('a message sent from the composer', () => {
       const mid = (window as any).__flight?.message?.mid;
       const bubble = text ?
         bubbles.find((bubble) => bubble.textContent.includes(text)) :
-        bubbles.find((bubble) => mid && +bubble.dataset.mid === mid);
-      return bubble && !bubble.classList.contains('is-sending') && +bubble.dataset.mid;
-    }, text, {timeout: 10_000}).then((handle) => handle.jsonValue());
+        bubbles.find((bubble) => mid && Number(bubble.dataset.mid) === mid);
+      return bubble && !bubble.classList.contains('is-sending') && Number(bubble.dataset.mid);
+    }, text, {timeout: 10_000}).then((handle) => handle.jsonValue() as Promise<number>);
   }
 
   async function holdLanding(page: Page) {
@@ -147,8 +147,8 @@ test.describe('a message sent from the composer', () => {
   async function shootNewest(page: Page, selector: string, around = {side: 0, top: 0, bottom: 0}, above?: string) {
     const rect = await page.evaluate(([selector, above]) => {
       const bubble: Element = (window as any).__flight?.bubble || Array.from(document.querySelectorAll('#column-center .bubbles-inner .bubble')).pop();
-      const {left, top, width, bottom} = bubble.querySelector(selector).getBoundingClientRect();
-      const end = above ? Math.min(bottom, bubble.querySelector(above).getBoundingClientRect().top) : bottom;
+      const {left, top, width, bottom} = bubble.querySelector(selector)!.getBoundingClientRect();
+      const end = above ? Math.min(bottom, bubble.querySelector(above)!.getBoundingClientRect().top) : bottom;
       return {left, top, width, height: end - top};
     }, [selector, above] as const);
     return PNG.sync.read(await page.screenshot({
@@ -184,14 +184,18 @@ test.describe('a message sent from the composer', () => {
   };
 
   function expectLanding({frames, copies, hidden}: Awaited<ReturnType<typeof send>>) {
-    const flying = frames.map((frame, index) => ({...frame, index})).filter((frame) => frame.copy);
+    const flying = frames
+    .map((frame, index) => ({...frame, index}))
+    .filter((frame): frame is Frame & {copy: Rect, index: number} => !!frame.copy);
     expect(flying.length, 'a copy flew').toBeGreaterThan(5);
     const last = flying[flying.length - 1];
     const after = frames[last.index + 1];
-    expect(near(last.copy, last.bubble, 1), `lands: ${JSON.stringify(last.copy)} vs ${JSON.stringify(last.bubble)}`).toBe(true);
+    expect(last.bubble, `lands: ${JSON.stringify(last.copy)} vs ${JSON.stringify(last.bubble)}`).not.toBeNull();
+    expect(near(last.copy, last.bubble!, 1), `lands: ${JSON.stringify(last.copy)} vs ${JSON.stringify(last.bubble)}`).toBe(true);
     expect(after.copy).toBeNull();
     expect(after.bubbleOpacity).toBe(1);
-    expect(near(after.bubble, last.copy, 1), 'no jump when the copy goes').toBe(true);
+    expect(after.bubble, 'no jump when the copy goes').not.toBeNull();
+    expect(near(after.bubble!, last.copy, 1), 'no jump when the copy goes').toBe(true);
     expect(copies).toBe(0);
     expect(hidden).toBe(0);
     return flying;
@@ -199,8 +203,9 @@ test.describe('a message sent from the composer', () => {
 
   function expectNoOvershoot(flying: ReturnType<typeof expectLanding>) {
     const landed = flying[flying.length - 1].bubble;
+    expect(landed).not.toBeNull();
     const highest = Math.min(...flying.map((frame) => frame.copy.top));
-    expect(highest, `never past its bubble: ${highest} vs ${landed.top}`).toBeGreaterThanOrEqual(landed.top - 1);
+    expect(highest, `never past its bubble: ${highest} vs ${landed!.top}`).toBeGreaterThanOrEqual(landed!.top - 1);
   }
 
   test('flies out of the composer and lands on its bubble', async({page}) => {
@@ -232,7 +237,7 @@ test.describe('a message sent from the composer', () => {
         const flights = w.appImManager.chat.bubbles.sendFlights;
         const mounted: any[] = w.__burstFlights = [];
         const frames: {time: number, tops: (number | null)[]}[] = w.__burstFrames = [];
-        const landings: {copy: number, target: number}[] = w.__burstLandings = [];
+        const landings: {copy: number | null, target: number}[] = w.__burstLandings = [];
         const top = (flight: any) => {
           const pieces = Array.from(flight.root.querySelectorAll('[class*="_piece_"]')) as Element[];
           return pieces.length ? Math.min(...pieces.map((piece) => piece.getBoundingClientRect().top)) : null;
@@ -273,14 +278,17 @@ test.describe('a message sent from the composer', () => {
         return {
           count: w.__burstFlights.length,
           frames: w.__burstFrames as {time: number, tops: (number | null)[]}[],
-          landings: w.__burstLandings as {copy: number, target: number}[],
+          landings: w.__burstLandings as {copy: number | null, target: number}[],
           remaining: w.__burstFlights.filter((flight: any) => flight.root.isConnected).length,
           hidden: document.querySelectorAll('#column-center .bubbles-inner [class*="_hidden_"]').length
         };
       });
       expect(result.count).toBe(7);
       expect(result.landings).toHaveLength(7);
-      for(const {copy, target} of result.landings) expect(Math.abs(copy - target)).toBeLessThanOrEqual(1);
+      for(const {copy, target} of result.landings) {
+        expect(copy).not.toBeNull();
+        expect(Math.abs(copy! - target)).toBeLessThanOrEqual(1);
+      }
       for(let i = 1; i < result.frames.length; ++i) {
         const previous = result.frames[i - 1], current = result.frames[i];
         const elapsed = current.time - previous.time;
@@ -319,8 +327,8 @@ test.describe('a message sent from the composer', () => {
     const replied = await page.evaluate(() => {
       const chat = (window as any).appImManager.chat;
       const bubble = Array.from(document.querySelectorAll<HTMLElement>('#column-center .bubbles-inner .bubble[data-mid]'))
-      .filter((bubble) => +bubble.dataset.mid > 0 && !bubble.classList.contains('service')).pop();
-      if(bubble) chat.input.initMessageReply({replyToMsgId: +bubble.dataset.mid});
+      .filter((bubble) => +bubble.dataset.mid! > 0 && !bubble.classList.contains('service')).pop();
+      if(bubble) chat.input.initMessageReply({replyToMsgId: +bubble.dataset.mid!});
       return !!bubble;
     });
     test.skip(!replied, 'Saved Messages has no message to reply to');
@@ -369,15 +377,18 @@ test.describe('a message sent from the composer', () => {
     test.skip(!inserted, 'the account gets no custom emoji');
     await page.waitForFunction((inserted) => {
       const input = document.querySelector<HTMLElement>('#column-center .input-message-input');
+      if(!input) return false;
       const placeholders = Array.from(input.querySelectorAll('.custom-emoji-placeholder'));
       const canvas = input.previousElementSibling?.querySelector('canvas');
       if(placeholders.length !== inserted || !canvas?.width) return false;
+      const ctx = canvas.getContext('2d');
+      if(!ctx) return false;
       const canvasRect = canvas.getBoundingClientRect();
       const scale = canvas.width / canvasRect.width;
       return placeholders.every((placeholder) => {
         const rect = placeholder.getBoundingClientRect();
         const width = Math.max(1, Math.round(rect.width * scale)), height = Math.max(1, Math.round(rect.height * scale));
-        const {data} = canvas.getContext('2d').getImageData((rect.left - canvasRect.left) * scale, (rect.top - canvasRect.top) * scale, width, height);
+        const {data} = ctx.getImageData((rect.left - canvasRect.left) * scale, (rect.top - canvasRect.top) * scale, width, height);
         let count = 0;
         for(let i = 3; i < data.length; i += 4) if(data[i] > 32) ++count;
         return count / (width * height) > .1;
@@ -388,9 +399,10 @@ test.describe('a message sent from the composer', () => {
 
     const flown = await page.evaluate(() => {
       const overlay = document.querySelector('#column-center [class*="_overlay_"]');
+      if(!overlay) throw new Error('missing flight overlay');
       const bubble: HTMLElement = (window as any).__flight.bubble;
       const drawn = (canvas: HTMLCanvasElement) => {
-        const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+        const {data} = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
         let count = 0;
         for(let i = 3; i < data.length; i += 4) if(data[i] > 32) ++count;
         return count / (canvas.width * canvas.height);
@@ -429,19 +441,21 @@ test.describe('a message sent from the composer', () => {
     await page.evaluate(() => (window as any).appImManager.chat.input.emoticonsDropdown.toggle(true));
     await page.locator(`.emoji-dropdown .emoji-tabs-${tab}`).click();
     return page.waitForFunction((tab) => {
-      const panel = document.querySelector('.emoji-dropdown').getBoundingClientRect();
+      const dropdown = document.querySelector('.emoji-dropdown');
+      if(!dropdown) return;
+      const panel = dropdown.getBoundingClientRect();
       const cell = Array.from(document.querySelectorAll(tab === 'gifs' ? '.emoji-dropdown .gif' : '.emoji-dropdown .super-sticker'))
       .find((cell) => {
         const rect = cell.getBoundingClientRect();
         return cell.querySelector('canvas, img, video') && rect.height > 20 && rect.top >= panel.top && rect.bottom <= panel.bottom;
       });
-      if(tab === 'gifs' && !(cell?.querySelector('video')?.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)) {
+      if(tab === 'gifs' && !((cell?.querySelector('video')?.readyState ?? 0) >= HTMLMediaElement.HAVE_CURRENT_DATA)) {
         return;
       }
 
       const rect = cell?.getBoundingClientRect();
       return rect && {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
-    }, tab, {timeout: 20_000}).then((handle) => handle.jsonValue(), (): {x: number, y: number} => undefined);
+    }, tab, {timeout: 20_000}).then((handle) => handle.jsonValue(), (): {x: number, y: number} | undefined => undefined);
   }
 
   async function stopInPanel(page: Page, at: {x: number, y: number}): Promise<Moment> {
@@ -449,7 +463,8 @@ test.describe('a message sent from the composer', () => {
     await page.waitForTimeout(400);
     await page.evaluate(({x, y}) => {
       const w = window as any;
-      const cell = document.elementFromPoint(x, y).closest('.super-sticker, .gif');
+      const cell = document.elementFromPoint(x, y)?.closest('.super-sticker, .gif');
+      if(!cell) throw new Error('missing panel cell');
       const canvas = cell.querySelector('canvas');
       w.__panelPlayer = w.lottieLoader?.getAnimation(cell) || (canvas && w.lottieLoader?.getAnimation(canvas.parentElement));
       w.__panelVideo = cell.querySelector('video');
@@ -528,7 +543,7 @@ test.describe('a message sent from the composer', () => {
       (window as any).__land();
       await new Promise((resolve) => requestAnimationFrame(resolve));
       let opacity = 1;
-      for(let element: HTMLElement = (window as any).__flown; element; element = element.parentElement) {
+      for(let element: HTMLElement | null = (window as any).__flown; element; element = element.parentElement) {
         opacity *= +getComputedStyle(element).opacity;
       }
 
@@ -557,6 +572,7 @@ test.describe('a message sent from the composer', () => {
       await openSavedMessages(page);
       const cell = await findInPanel(page, tab);
       test.skip(!cell, `the account has no ${what} to send`);
+      if(!cell) return;
 
       const moment = await stopInPanel(page, cell);
       await watchOwnFlight(page);

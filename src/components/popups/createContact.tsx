@@ -1,5 +1,5 @@
-import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
-import {createSignal, onCleanup, onMount, untrack, useContext} from 'solid-js';
+import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
+import {createSignal, onCleanup, onMount, untrack} from 'solid-js';
 import InputField from '@components/inputField';
 import TelInputField from '@components/telInputField';
 import EditPeer from '@components/editPeer';
@@ -15,7 +15,7 @@ export default function showCreateContactPopup(prefill?: {
   phone?: string
 }): void {
   function Inner() {
-    const context = useContext(PopupContext);
+    const context = usePopupContext();
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
     const listenerSetter = new ListenerSetter();
@@ -97,7 +97,7 @@ export default function showCreateContactPopup(prefill?: {
       }
 
       managers.appUsersManager.getSelf().then((user) => {
-        if(!middleware()) return;
+        if(!middleware() || !user.phone) return;
         const formatted = formatPhoneNumber(user.phone);
         if(formatted.code) {
           telInputField.value = '+' + formatted.code.country_code;

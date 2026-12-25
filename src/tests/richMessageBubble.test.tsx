@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import type {JSX} from 'solid-js';
@@ -91,8 +92,8 @@ beforeAll(async() => {
 });
 
 function deferred<T>() {
-  let resolve: (value: T) => void;
-  let reject: (reason?: unknown) => void;
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
   const promise = new Promise<T>((resolvePromise, rejectPromise) => {
     resolve = resolvePromise;
     reject = rejectPromise;
@@ -179,7 +180,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
       />
     ), host);
 
-    const button = host.querySelector('button');
+    const button = host.querySelector('button')!;
     button.click();
     expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(1);
 
@@ -202,7 +203,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
     await Promise.resolve();
 
     expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(2);
-    await vi.waitFor(() => expect(richMessageMocks.readPage()?.pFlags.part).toBeUndefined());
+    await vi.waitFor(() => expect(richMessageMocks.readPage?.()?.pFlags.part).toBeUndefined());
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
 
     dispose();
@@ -255,17 +256,17 @@ describe('RichMessageBubble Read More lifecycle', () => {
       />
     ), host);
 
-    host.querySelector('button').click();
-    await vi.waitFor(() => expect(richMessageMocks.readPage()?.blocks).toBe(first.blocks));
+    host.querySelector('button')!.click();
+    await vi.waitFor(() => expect(richMessageMocks.readPage?.()?.blocks).toBe(first.blocks));
     expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(1);
     expect(host.querySelector('button')).toBeNull();
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
 
     setSourceRevision(2);
     await vi.waitFor(() => expect(host.querySelector('button')).not.toBeNull());
-    expect(richMessageMocks.readPage()?.pFlags.part).toBe(true);
-    host.querySelector('button').click();
-    await vi.waitFor(() => expect(richMessageMocks.readPage()?.blocks).toBe(second.blocks));
+    expect(richMessageMocks.readPage?.()?.pFlags.part).toBe(true);
+    host.querySelector('button')!.click();
+    await vi.waitFor(() => expect(richMessageMocks.readPage?.()?.blocks).toBe(second.blocks));
     expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(2);
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
 
@@ -290,7 +291,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
       />
     ), host);
 
-    host.querySelector('button').click();
+    host.querySelector('button')!.click();
     dispose();
     request.resolve(richMessage(false));
     await Promise.resolve();
@@ -302,7 +303,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
   });
 
   test('the whole message takes the part\'s place as the chat changes the bubble, not before', async() => {
-    let applyChange: () => void;
+    let applyChange!: () => void;
     changeBubbleSpy.mockImplementationOnce((element, callback) => {
       applyChange = callback;
       return Promise.resolve();
@@ -310,17 +311,17 @@ describe('RichMessageBubble Read More lifecycle', () => {
     richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
     const {host, unmount} = mountPart();
 
-    host.querySelector('button').click();
+    host.querySelector('button')!.click();
     await vi.waitFor(() => expect(changeBubbleSpy).toHaveBeenCalledTimes(1));
     const [element, , options] = changeBubbleSpy.mock.calls[0];
     expect(element).toBe(host.firstElementChild);
     expect(options).toEqual({downward: true});
-    expect(richMessageMocks.readPage()?.pFlags.part).toBe(true);
-    expect(host.querySelector('button').getAttribute('aria-disabled')).toBe('true');
+    expect(richMessageMocks.readPage?.()?.pFlags.part).toBe(true);
+    expect(host.querySelector('button')!.getAttribute('aria-disabled')).toBe('true');
 
     applyChange();
     await Promise.resolve();
-    expect(richMessageMocks.readPage()?.pFlags.part).toBeUndefined();
+    expect(richMessageMocks.readPage?.()?.pFlags.part).toBeUndefined();
     expect(host.querySelector('button')).toBeNull();
 
     unmount();
@@ -332,7 +333,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
     richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
     const {host, unmount} = mountPart();
 
-    const button = host.querySelector('button');
+    const button = host.querySelector('button')!;
     button.focus();
     button.click();
     expect(button.disabled).toBe(false);
@@ -353,7 +354,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
     richMessageMocks.getRichMessage.mockResolvedValueOnce(whole);
     const {host, unmount} = mountPart();
 
-    const rest = getRichQuoteRest(host.firstElementChild);
+    const rest = getRichQuoteRest(host.firstElementChild!)!;
     expect(rest.holds('swe', 2)).toBe(false);
     expect(rest.holds('the rest', 7)).toBe(true);
     expect(rest.holds('the rest')).toBe(true);
@@ -361,14 +362,14 @@ describe('RichMessageBubble Read More lifecycle', () => {
     const scroll = deferred<void>();
     const shown = rest.open(scroll.promise);
     await vi.waitFor(() => expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(1));
-    expect(host.querySelector('button').getAttribute('aria-busy')).toBe('true');
+    expect(host.querySelector('button')!.getAttribute('aria-busy')).toBe('true');
     await Promise.resolve();
     expect(changeBubbleSpy).not.toHaveBeenCalled();
 
     scroll.resolve();
     expect(await shown).toBe(true);
-    expect(richMessageMocks.readPage()?.blocks).toBe(whole.blocks);
-    expect(getRichQuoteRest(host.firstElementChild)).toBeUndefined();
+    expect(richMessageMocks.readPage?.()?.blocks).toBe(whole.blocks);
+    expect(getRichQuoteRest(host.firstElementChild!)).toBeUndefined();
     expect(document.activeElement).toBe(document.body);
 
     unmount();
@@ -491,10 +492,10 @@ describe('RichMessageBubble time over its last media', () => {
     richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
     const {host, layout, dispose} = mount({rich: part, page: () => page(part)});
 
-    const button = host.querySelector('button');
-    expect(host.querySelector('[data-instant-view-blocks]').contains(button)).toBe(true);
+    const button = host.querySelector('button')!;
+    expect(host.querySelector('[data-instant-view-blocks]')!.contains(button)).toBe(true);
     expect(layout().timeSlot).toBeTruthy();
-    expect(layout().timeSlot.parentElement).toBe(button.parentElement);
+    expect(layout().timeSlot!.parentElement).toBe(button.parentElement);
     expect(layout().timeText).toBeTruthy();
 
     button.click();

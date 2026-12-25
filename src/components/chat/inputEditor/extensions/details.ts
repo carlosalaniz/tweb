@@ -283,7 +283,7 @@ export const ChatDetailsBody = Node.create({
   // redraws the body, which writes them anew — endlessly in WebKit.
   addNodeView() {
     return ({node}) => {
-      const {dom, contentDOM} = DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
+      const {dom, contentDOM} = DOMSerializer.renderSpec(document, node.type.spec.toDOM!(node));
       const content = (dom as HTMLElement).firstElementChild;
       return {
         dom,

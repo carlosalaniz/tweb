@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import deferred from '@/tests/helpers/deferred';
 
@@ -6,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   invokeVoid: vi.fn(),
   getWindowClients: vi.fn(),
   listeners: {} as Record<string, (...args: any[]) => any>,
-  onDisconnect: undefined as (source: any) => void,
+  onDisconnect: undefined as ((source: any) => void) | undefined,
   detached: [] as any[],
   closed: [] as any[],
   cryptoClosed: [] as any[],
@@ -212,7 +213,7 @@ describe('the service worker\'s MTProto port', () => {
 
 describe('the service worker\'s MTProto port, with more than one MTProto worker', () => {
   let first: WindowClientStub, second: WindowClientStub;
-  let getMtprotoMessagePort: () => MessagePort;
+  let getMtprotoMessagePort: () => MessagePort | undefined;
   let firstAnswers: ReturnType<typeof deferred<boolean>>;
 
   beforeEach(async() => {
@@ -232,7 +233,7 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
 
   const firstTabGoes = async() => {
     mocks.getWindowClients.mockResolvedValue([second]);
-    mocks.onDisconnect(first);
+    mocks.onDisconnect!(first);
     await vi.advanceTimersByTimeAsync(0);
   };
 
@@ -242,7 +243,7 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
 
     await firstTabGoes();
     expect(portsSentTo(second), 'the worker is there till its lock goes').toHaveLength(0);
-    mocks.onDisconnect(port);
+    mocks.onDisconnect!(port);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(portsSentTo(second), 'the second worker\'s tab').toHaveLength(1);
@@ -364,7 +365,7 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     await firstTabGoes();
     const next = getMtprotoMessagePort();
 
-    mocks.onDisconnect(port);
+    mocks.onDisconnect!(port);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(portsSentTo(second)).toHaveLength(1);
@@ -414,7 +415,7 @@ describe('the service worker\'s MTProto port, to a tab that stays', () => {
     expect(portsSentTo(tab), 'it answered again, and waits').toHaveLength(1);
 
     mocks.getWindowClients.mockResolvedValue([other]);
-    mocks.onDisconnect(tab);
+    mocks.onDisconnect!(tab);
     await vi.advanceTimersByTimeAsync(5e3);
 
     expect(portsSentTo(other)).toHaveLength(1);

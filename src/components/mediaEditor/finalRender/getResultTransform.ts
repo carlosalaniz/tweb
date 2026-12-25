@@ -25,6 +25,8 @@ export default function getResultTransform({
     mediaState: {scale, translation, rotation, flip, currentImageRatio}
   } = context;
 
+  if(!canvasSize) throw new Error('Canvas size is not initialized');
+
   const initialCanvasWidth = canvasSize[0];
   const initialCanvasHeight = canvasSize[1];
 

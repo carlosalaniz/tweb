@@ -16,11 +16,7 @@ export default function RangeStepsSelector<T = any>(props: {
   noFirstLast?: boolean,
   onValue?: (value: T) => void
 }) {
-  const steps = createMemo<RangeStep<T>[]>(() => {
-    if(props.steps) {
-      return props.steps;
-    }
-  });
+  const steps = createMemo<RangeStep<T>[]>(() => props.steps ?? []);
 
   const maxIndex = createMemo(() => Math.max(steps().length - 1, 0));
   const clampIndex = (index: number) => clamp(index, 0, maxIndex());
@@ -46,7 +42,9 @@ export default function RangeStepsSelector<T = any>(props: {
     setIndex(clampedIndex);
 
     const step = steps()[clampedIndex];
-    props.onValue?.(step[1]);
+    if(step) {
+      props.onValue?.(step[1]);
+    }
   };
 
   return (

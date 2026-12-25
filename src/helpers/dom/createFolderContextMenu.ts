@@ -89,7 +89,7 @@ export default function createFolderContextMenu({
     listenTo,
     findElement: (e) => findUpClassName(e.target, className),
     onOpen: (e, target) => {
-      clickFilterId = +target.dataset.filterId;
+      clickFilterId = Number(target.dataset.filterId);
     }
   });
 

@@ -208,7 +208,7 @@ describe('AppBotsManager.getPreviewMedias', () => {
 });
 
 describe('the GIFs filter', () => {
-  const makeMessage = (mid: number, type: string): Message.message => ({
+  const makeMessage = (mid: number, type?: string): Message.message => ({
     _: 'message',
     mid,
     pFlags: {},

@@ -30,7 +30,7 @@ export default function createCompanion() {
   const [error, setError] = createSignal<string>();
   const token = () => settings.values.token;
 
-  let timeout: number, disposed = false, asked = 0, attempt = 0, ticket: string;
+  let timeout: number, disposed = false, asked = 0, attempt = 0, ticket: string | undefined;
 
   const fail = async(err: unknown) => {
     const {code, message} = err as api.CompanionError;
@@ -78,7 +78,7 @@ export default function createCompanion() {
     setConnecting({status: 'preparing'});
     const id = ++attempt;
     const isOver = () => id !== attempt;
-    let own: string, approved: string;
+    let own: string, approved: string | undefined;
     try {
       own = await api.startConnect();
       if(isOver()) {
@@ -137,7 +137,7 @@ export default function createCompanion() {
     sendPassword: async(password: string) => {
       setError(undefined);
       try {
-        await api.sendPassword(ticket, password);
+        await api.sendPassword(ticket!, password);
         setConnecting({status: 'checking'});
       } catch(err) {
         await fail(err);

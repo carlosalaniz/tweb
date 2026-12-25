@@ -19,7 +19,7 @@ import {
 
 const TYPES: GroupCallVideoTileType[] = ['presentation', 'video'];
 
-const isSameRect = (a: GroupCallTileRect, b: GroupCallTileRect) => {
+const isSameRect = (a: GroupCallTileRect | undefined, b: GroupCallTileRect) => {
   return !!a && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 };
 
@@ -57,7 +57,7 @@ export default class GroupCallVideoGrid {
   private mode: GroupCallVideoGridMode = {wide: false, columnWidth: 0};
   private stageSize = {width: 0, height: 0};
   private listWidth = 0;
-  private listHeightAnimation: Animation;
+  private listHeightAnimation?: Animation;
   // * a frame of the window the app is in: the tab's own never fires while it is hidden behind a Document PiP
   private readonly scheduleLayout = createAppWindowFrameScheduler((animate) => this.layout(animate));
   private destroyed = false;
@@ -183,7 +183,7 @@ export default class GroupCallVideoGrid {
         tile.updateParticipant(participant);
         return;
       } else if(tile) {
-        peerTiles.delete(type);
+        peerTiles?.delete(type);
         this.forgetTile(tile);
         tile.remove(liteMode.isAvailable('animations'));
         changed = true;
@@ -298,17 +298,19 @@ export default class GroupCallVideoGrid {
 
     // Only what changed moves: a layout that leaves a tile where it is going must not cut short
     // the move it is making there.
-    const moves = placements.map(({tile, host, rect, maxCrop}) => {
-      if(tile.type === 'presentation') {
-        maxCrop = 0;
-      }
+    const moves: typeof placements = [];
+    for(const placement of placements) {
+      const {tile, host, rect} = placement;
+      const maxCrop = tile.type === 'presentation' ? 0 : placement.maxCrop;
 
       tile.setPinned(tile === pinned);
       const landing = this.landings.get(tile);
       const placed = landing ?? {host: tile.host, rect: tile.rect, maxCrop: tile.maxCrop};
       const unchanged = placed.host === host && placed.maxCrop === maxCrop && isSameRect(placed.rect, rect) && !tile.isReshaped;
-      return !unchanged && {tile, host, rect, maxCrop};
-    }).filter(Boolean);
+      if(!unchanged) {
+        moves.push({tile, host, rect, maxCrop});
+      }
+    }
 
     const shouldAnimate = animate && liteMode.isAvailable('motion');
     // read every start before writing anything: measured mid-flight when a move interrupts another
@@ -319,7 +321,7 @@ export default class GroupCallVideoGrid {
       this.landings.delete(tile);
     });
 
-    this.setListHeight(listHeight, hostRects?.get(this.list).height);
+    this.setListHeight(listHeight, hostRects?.get(this.list)?.height);
 
     moves.forEach(({tile, host, rect, maxCrop}, index) => {
       const start = starts[index];
@@ -335,8 +337,12 @@ export default class GroupCallVideoGrid {
 
       const crossing = tile.host !== host;
       const via = crossing ? this.flight : host;
-      const viaRect = hostRects.get(via);
-      const hostRect = hostRects.get(host);
+      const viaRect = hostRects?.get(via);
+      const hostRect = hostRects?.get(host);
+      if(!viaRect || !hostRect) {
+        tile.place(host, rect, maxCrop);
+        return;
+      }
       const target: GroupCallTileRect = crossing ? {
         ...rect,
         x: hostRect.left + rect.x - viaRect.left,

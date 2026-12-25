@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   currentMenu: undefined as HTMLElement | undefined,
   menuProbe: vi.fn(),
   menus: [] as HTMLElement[],
-  menuTexts: [] as string[][],
+  menuTexts: [] as (string | undefined)[][],
   positionMenu: vi.fn(),
   scrollables: [] as Array<{container: HTMLElement, destroy: ReturnType<typeof vi.fn>}>,
   lists: [] as Array<{
@@ -182,7 +183,7 @@ function makeInstance(getParticipantByPeerId = vi.fn().mockResolvedValue(partici
     getParticipantRow: getParticipantByPeerId,
     watchSpeaking: vi.fn(() => () => {}),
     isSpeaking: vi.fn(() => false),
-    getAudioLevel: vi.fn((): number => undefined),
+    getAudioLevel: vi.fn((): number | undefined => undefined),
     isMemberWithAccess: vi.fn().mockReturnValue(false),
     editParticipant: vi.fn()
   });
@@ -240,7 +241,7 @@ async function openParticipantMenu({getParticipantByPeerId, videoGrid, invites, 
   const open = (target: HTMLElement = row) => {
     const event = new MouseEvent('contextmenu', {bubbles: true});
     Object.defineProperty(event, 'target', {value: target});
-    return mocks.contextCallback(event);
+    return mocks.contextCallback!(event);
   };
   await open();
 
@@ -283,7 +284,7 @@ afterEach(() => {
 
 describe('group call participant UI teardown', () => {
   it('invalidates pending context-menu work when destroyed', async() => {
-    let resolveParticipant: (value: ReturnType<typeof participant>) => void;
+    let resolveParticipant!: (value: ReturnType<typeof participant>) => void;
     const pending = new Promise<ReturnType<typeof participant>>((resolve) => {
       resolveParticipant = resolve;
     });
@@ -299,7 +300,7 @@ describe('group call participant UI teardown', () => {
 
     const event = new MouseEvent('contextmenu', {bubbles: true});
     Object.defineProperty(event, 'target', {value: row});
-    const openPromise = mocks.contextCallback(event);
+    const openPromise = mocks.contextCallback!(event);
     menu.destroy();
     resolveParticipant(participant(1));
     await openPromise;
@@ -310,7 +311,7 @@ describe('group call participant UI teardown', () => {
   });
 
   it('lets only the latest async context-open publish a menu', async() => {
-    let resolveFirst: (value: ReturnType<typeof participant>) => void;
+    let resolveFirst!: (value: ReturnType<typeof participant>) => void;
     const first = new Promise<ReturnType<typeof participant>>((resolve) => {
       resolveFirst = resolve;
     });
@@ -332,10 +333,10 @@ describe('group call participant UI teardown', () => {
 
     const firstEvent = new MouseEvent('contextmenu', {bubbles: true});
     Object.defineProperty(firstEvent, 'target', {value: firstTarget.row});
-    const firstOpen = mocks.contextCallback(firstEvent);
+    const firstOpen = mocks.contextCallback!(firstEvent);
     const secondEvent = new MouseEvent('contextmenu', {bubbles: true});
     Object.defineProperty(secondEvent, 'target', {value: secondTarget.row});
-    await mocks.contextCallback(secondEvent);
+    await mocks.contextCallback!(secondEvent);
     resolveFirst(participant(1));
     await firstOpen;
 
@@ -348,7 +349,7 @@ describe('group call participant UI teardown', () => {
   });
 
   it('does not let a stale menu creation remove the current menu listeners', async() => {
-    let resolveFirstMenu: () => void;
+    let resolveFirstMenu!: () => void;
     mocks.buttonMenuGates.push(new Promise<void>((resolve) => {
       resolveFirstMenu = resolve;
     }));
@@ -368,17 +369,17 @@ describe('group call participant UI teardown', () => {
 
     const firstEvent = new MouseEvent('contextmenu', {bubbles: true});
     Object.defineProperty(firstEvent, 'target', {value: firstTarget.row});
-    const firstOpen = mocks.contextCallback(firstEvent);
+    const firstOpen = mocks.contextCallback!(firstEvent);
     await vi.waitFor(() => expect(mocks.buttonMenuStarted).toHaveBeenCalledTimes(1));
 
     const secondEvent = new MouseEvent('contextmenu', {bubbles: true});
     Object.defineProperty(secondEvent, 'target', {value: secondTarget.row});
-    await mocks.contextCallback(secondEvent);
+    await mocks.contextCallback!(secondEvent);
     expect(mocks.contextOpen).toHaveBeenCalledTimes(1);
 
     resolveFirstMenu();
     await firstOpen;
-    mocks.currentMenu.dispatchEvent(new Event('menu-probe'));
+    mocks.currentMenu!.dispatchEvent(new Event('menu-probe'));
 
     expect(mocks.menuProbe).toHaveBeenCalledTimes(1);
     menu.destroy();

@@ -50,7 +50,7 @@ const wallPaper = (slug: string): WallPaper.wallPaper => ({
   access_hash: 0,
   slug,
   pFlags: {pattern: true},
-  document: undefined
+  document: undefined as unknown as WallPaper.wallPaper['document']
 });
 
 const giftTheme = (slug: string): ChatTheme.chatThemeUniqueGift => ({
@@ -106,13 +106,13 @@ describe('chat theme helpers', () => {
   it('gives one cloud-shaped theme per gift, named after the collectible', () => {
     const theme = getThemeFromChatTheme(giftTheme('Cake-2'));
     expect(theme).toBe(getThemeFromChatTheme(giftTheme('Cake-2')));
-    expect(theme.title).toBe('Cake #162,820');
-    expect(theme.settings[0].accent_color).toBe(0x598591);
+    expect(theme!.title).toBe('Cake #162,820');
+    expect(theme!.settings![0].accent_color).toBe(0x598591);
     expect(getGiftChatTheme(theme).gift).toMatchObject({slug: 'Cake-2'});
     expect(getGiftChatTheme(accountTheme('🎄'))).toBeUndefined();
 
     expect(getThemeFromChatTheme({...giftTheme('Cake-5'), theme_settings: []})).toBeUndefined();
-    expect(getThemeFromChatTheme(giftTheme('Cake-5')).settings).toHaveLength(1);
+    expect(getThemeFromChatTheme(giftTheme('Cake-5'))!.settings).toHaveLength(1);
   });
 
   it('keeps a gift theme whole when the full peer takes another theme in place', () => {
@@ -123,7 +123,7 @@ describe('chat theme helpers', () => {
     Object.assign(source, {_: 'chatTheme', emoticon: '🎄'});
 
     expect(getGiftChatTheme(theme)?.gift).toMatchObject({slug: 'Cake-3'});
-    expect(theme.settings).toHaveLength(1);
+    expect(theme!.settings).toHaveLength(1);
     expect(theme).toBe(getThemeFromChatTheme(giftTheme('Cake-3')));
   });
 
@@ -150,11 +150,11 @@ describe('chat theme helpers', () => {
     expect(first).toEqual(source);
     expect(background({wallpaper: source})).toBe(first);
 
-    source.settings.intensity = 30;
+    source.settings!.intensity = 30;
     const second = background({wallpaper: source});
     expect(second).not.toBe(first);
-    expect(second.settings.intensity).toBe(30);
-    expect(first.settings.intensity).toBe(50);
+    expect(second!.settings!.intensity).toBe(30);
+    expect(first!.settings!.intensity).toBe(50);
 
     expect(background({wallpaper: source}, true)).toBe(background({wallpaper: source}, false));
 

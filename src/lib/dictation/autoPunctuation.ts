@@ -129,7 +129,8 @@ export default async function restorePunctuation(text: string, before: string, l
       session.destroy();
     }
   } catch{
-    sessions.get(getLanguageModel())?.delete(lang.split('-')[0]);
+    const LanguageModel = getLanguageModel();
+    if(LanguageModel) sessions.get(LanguageModel)?.delete(lang.split('-')[0]);
     return;
   }
 

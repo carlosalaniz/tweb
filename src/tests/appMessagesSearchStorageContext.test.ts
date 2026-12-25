@@ -34,7 +34,7 @@ function createManager() {
     searchesStorage: {},
     references: {},
     log,
-    appPeersManager: {getPeerMigratedTo: (): PeerId => undefined, isForum: () => false, isBotforum: () => false},
+    appPeersManager: {getPeerMigratedTo: (): PeerId | undefined => undefined, isForum: () => false, isBotforum: () => false},
     getMigration: (): undefined => undefined
   });
 
@@ -54,6 +54,7 @@ function loadSearch(manager: any, mids: number[]) {
     historyResult: {
       _: 'messages.messages',
       messages: mids.map((mid) => photoMessage(mid)),
+      topics: [],
       chats: [],
       users: []
     } as MessagesMessages.messagesMessages

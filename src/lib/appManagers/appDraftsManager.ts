@@ -6,6 +6,8 @@
  */
 
 import {MessageEntity, DraftMessage, MessagesSaveDraft, InputPeer, InputReplyTo, InputRichMessage, Update, Updates} from '@layer';
+import type {MyDocument} from '@appManagers/appDocsManager';
+import type {MyPhoto} from '@appManagers/appPhotosManager';
 import type {ReferenceContext} from '@lib/storages/references';
 import tsNow from '@helpers/tsNow';
 import assumeType from '@helpers/assumeType';
@@ -67,8 +69,8 @@ export class AppDraftsManager extends AppManager {
   private draftsClock = 0;
   private draftReads = new WeakMap<Update.updateDraftMessage, number>();
   private draftSyncReconcileKeys = new Map<string, ClearDraftArgs>();
-  private draftSyncReconcileTimeout: number;
-  private getAllDraftPromise: Promise<void>;
+  private draftSyncReconcileTimeout: number | undefined;
+  private getAllDraftPromise: Promise<void> | undefined;
   private getAllDraftsResolved = false;
 
   protected after() {
@@ -91,6 +93,11 @@ export class AppDraftsManager extends AppManager {
 
         const key = this.getKey(peerId, monoforumThreadId || threadId);
         const askedAt = this.draftReads.get(update);
+        // * the chat's AI style rides on its drafts but lives apart from them: a draft left out still brings it. Not a
+        // * send's answer: it carries the style as it was when the message went, older than a change made since
+        if(!update.local) {
+          this.aiTonesManager.applyDraftChatStyle(peerId, draft, !threadId && !update.saved_peer_id, askedAt);
+        }
         if(this.skipCloudDraft(key, draft, askedAt)) {
           // * another session may have written it in the same moment as this one saved, after the save
           this.scheduleDraftSyncReconcile(key, {peerId, threadId, monoforumThreadId});
@@ -161,6 +168,11 @@ export class AppDraftsManager extends AppManager {
     return this.draftsClock;
   }
 
+  /** A change made here to what drafts carry besides themselves (a chat's AI style): a read asked for before it predates it */
+  public tickDraftsClock() {
+    return ++this.draftsClock;
+  }
+
   private getDraftSaves(key: string) {
     let saves = this.draftSaves.get(key);
     if(!saves) this.draftSaves.set(key, saves = {pending: 0, changed: 0, acceptAfter: 0});
@@ -175,12 +187,12 @@ export class AppDraftsManager extends AppManager {
 
   private endDraftSave(saves: DraftSaves) {
     --saves.pending;
-    saves.changed = ++this.draftsClock;
+    saves.changed = this.tickDraftsClock();
     saves.acceptAfter = Math.max(saves.acceptAfter, this.timeManager.getServerTime() + CLOUD_DRAFT_SKIP_FOR);
   }
 
   /** Whether a draft the server gives is older than this session's and is left out; `askedAt` is the drafts clock tick the read was asked at. */
-  private skipCloudDraft(key: string, draft: DraftMessage, askedAt?: number) {
+  private skipCloudDraft(key: string, draft: DraftMessage | undefined, askedAt?: number) {
     const saves = this.draftSaves.get(key);
     if(!saves) return false;
     if(saves.pending) return true;
@@ -293,7 +305,7 @@ export class AppDraftsManager extends AppManager {
     peerId: PeerId,
     threadId?: number,
     monoforumThreadId?: PeerId,
-    draft: DraftMessage,
+    draft?: DraftMessage,
     notify?: boolean,
     force?: boolean,
     cloud?: boolean,
@@ -312,7 +324,7 @@ export class AppDraftsManager extends AppManager {
     const draft = this.processApiDraft(apiDraft, peerId, this.getReferenceContext(peerId, monoforumThreadId || threadId));
     // * a change here, a draft pushed or this session's own: a read asked for before it predates it (`skipCloudDraft`).
     // * Of two reads, neither is known to be the newer
-    if(askedAt === undefined && (draft || this.drafts[key])) this.getDraftSaves(key).changed = ++this.draftsClock;
+    if(askedAt === undefined && (draft || this.drafts[key])) this.getDraftSaves(key).changed = this.tickDraftsClock();
     if(draft) {
       this.drafts[key] = draft;
     } else {
@@ -336,7 +348,7 @@ export class AppDraftsManager extends AppManager {
     return draft;
   }
 
-  private isEmptyDraft(draft: DraftMessage) {
+  private isEmptyDraft(draft: DraftMessage | undefined) {
     if(draft?._ !== 'draftMessage') {
       return true;
     }
@@ -356,7 +368,7 @@ export class AppDraftsManager extends AppManager {
     return false;
   }
 
-  private processApiDraft(draft: DraftMessage, peerId: PeerId, context: ReferenceContext): MyDraftMessage {
+  private processApiDraft(draft: DraftMessage | undefined, peerId: PeerId, context: ReferenceContext): MyDraftMessage | undefined {
     if(draft?._ !== 'draftMessage') {
       return undefined;
     }
@@ -386,10 +398,10 @@ export class AppDraftsManager extends AppManager {
     if(draft?._ === 'draftMessage' && draft.rich_message) {
       draft.rich_message.documents = (draft.rich_message.documents || [])
       .map((document) => this.appDocsManager.saveDoc(document, context))
-      .filter(Boolean);
+      .filter((document): document is MyDocument => Boolean(document));
       draft.rich_message.photos = (draft.rich_message.photos || [])
       .map((photo) => this.appPhotosManager.savePhoto(photo, context))
-      .filter(Boolean);
+      .filter((photo): photo is MyPhoto => Boolean(photo));
     }
   }
 
@@ -412,12 +424,13 @@ export class AppDraftsManager extends AppManager {
   public syncDraft({peerId, threadId, monoforumThreadId, localDraft, inputRichMessage, saveOnServer = true, force = false, onlyOverEmpty}: SyncDraftArgs) {
     const key = this.getKey(peerId, monoforumThreadId || threadId);
     const serverDraft = this.drafts[key];
-    if(onlyOverEmpty && !this.isEmptyDraft(serverDraft) && !draftsAreEqual(serverDraft, localDraft)) {
+    const isEqual = localDraft && serverDraft ? draftsAreEqual(serverDraft, localDraft) : serverDraft === localDraft;
+    if(onlyOverEmpty && !this.isEmptyDraft(serverDraft) && !isEqual) {
       return false;
     }
     const syncState = this.draftSyncStates.get(key);
     if(
-      draftsAreEqual(serverDraft, localDraft) &&
+      isEqual &&
       (!saveOnServer || syncState?.status !== 'failed')
     ) {
       // * the same draft on its way to the server: it is the server's once that save goes through
@@ -434,8 +447,14 @@ export class AppDraftsManager extends AppManager {
       draftObj = {_: 'draftMessageEmpty'};
 
       let monoforumPeerId = monoforumThreadId;
-      if(!monoforumPeerId && (this.appPeersManager.isMonoforum(peerId) && (serverDraft?.reply_to?._ === 'inputReplyToMessage' || serverDraft?.reply_to?._ === 'inputReplyToMonoForum')))
+      if(
+        !monoforumPeerId &&
+        this.appPeersManager.isMonoforum(peerId) &&
+        (serverDraft?.reply_to?._ === 'inputReplyToMessage' || serverDraft?.reply_to?._ === 'inputReplyToMonoForum') &&
+        serverDraft.reply_to.monoforum_peer_id
+      ) {
         monoforumPeerId = getPeerId(serverDraft.reply_to.monoforum_peer_id);
+      }
 
       if(monoforumPeerId)
         params.reply_to = {
@@ -444,8 +463,9 @@ export class AppDraftsManager extends AppManager {
         };
     } else {
       assumeType<DraftMessage.draftMessage>(localDraft);
+      draftObj = localDraft;
       const message = localDraft.message;
-      const entities: MessageEntity[] = localDraft.entities;
+      const entities = localDraft.entities;
 
       const replyTo = localDraft.reply_to as InputReplyTo.inputReplyToMessage;
       const isEphemeralReply = replyTo && (
@@ -456,9 +476,9 @@ export class AppDraftsManager extends AppManager {
         )
       );
       if(replyTo && !isEphemeralReply) {
-        params.reply_to = {
+        const replyToParam: InputReplyTo.inputReplyToMessage = {
           _: 'inputReplyToMessage',
-          reply_to_msg_id: getServerMessageId(replyTo.reply_to_msg_id),
+          reply_to_msg_id: getServerMessageId(replyTo.reply_to_msg_id)!,
           poll_option: replyTo.poll_option,
           // * the quote stays with the draft, as tdesktop's ReplyToForMTP and iOS' apiReplyQuoteFields send it
           quote_text: replyTo.quote_text,
@@ -468,12 +488,14 @@ export class AppDraftsManager extends AppManager {
         };
 
         if(replyTo.reply_to_peer_id && !isObject(replyTo.reply_to_peer_id)) {
-          params.reply_to.reply_to_peer_id = this.appPeersManager.getInputPeerById(replyTo.reply_to_peer_id);
+          replyToParam.reply_to_peer_id = this.appPeersManager.getInputPeerById(replyTo.reply_to_peer_id);
         }
 
         if(replyTo.monoforum_peer_id && !isObject(replyTo.monoforum_peer_id)) {
-          params.reply_to.monoforum_peer_id = this.appPeersManager.getInputPeerById(replyTo.monoforum_peer_id);
+          replyToParam.monoforum_peer_id = this.appPeersManager.getInputPeerById(replyTo.monoforum_peer_id);
         }
+
+        params.reply_to = replyToParam;
       } else if(monoforumThreadId) {
         params.reply_to = {
           _: 'inputReplyToMonoForum',
@@ -508,20 +530,19 @@ export class AppDraftsManager extends AppManager {
     if(threadId) {
       const inputReplyTo: InputReplyTo.inputReplyToMessage = params.reply_to ??= {_: 'inputReplyToMessage'} as any;
       if(!inputReplyTo.reply_to_msg_id) {
-        inputReplyTo.reply_to_msg_id = getServerMessageId(threadId);
+        inputReplyTo.reply_to_msg_id = getServerMessageId(threadId)!;
       } else {
-        inputReplyTo.top_msg_id = getServerMessageId(threadId);
+        inputReplyTo.top_msg_id = getServerMessageId(threadId)!;
       }
     }
 
-    const saveLocalDraft = draftObj || localDraft;
-    saveLocalDraft.date = this.timeManager.getServerTime();
+    draftObj.date = this.timeManager.getServerTime();
 
     this.saveDraft({
       peerId,
       threadId,
       monoforumThreadId,
-      draft: saveLocalDraft,
+      draft: draftObj,
       notify: true,
       force
     });
@@ -543,9 +564,10 @@ export class AppDraftsManager extends AppManager {
 
       let promise: Promise<unknown>;
       try {
-        let resolvedInputRichMessage: InputRichMessage.inputRichMessage;
-        if(inputRichMessage) {
-          resolvedInputRichMessage = this.appMessagesManager.resolveInputRichMessage(inputRichMessage);
+        const resolvedInputRichMessage = inputRichMessage ?
+          this.appMessagesManager.resolveInputRichMessage(inputRichMessage) :
+          undefined;
+        if(resolvedInputRichMessage) {
           params.rich_message = resolvedInputRichMessage;
         }
 
@@ -669,7 +691,7 @@ export class AppDraftsManager extends AppManager {
     this.cancelDraftSync(this.getKey(peerId, monoforumThreadId || threadId));
   }
 
-  public setDraft(peerId: PeerId, threadId: number, message: string, entities?: MessageEntity[]) {
+  public setDraft(peerId: PeerId, threadId: number | undefined, message: string, entities?: MessageEntity[]) {
     const draft: DraftMessage.draftMessage = {
       _: 'draftMessage',
       date: tsNow(true),

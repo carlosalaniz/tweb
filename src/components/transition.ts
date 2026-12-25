@@ -139,8 +139,8 @@ const TransitionSlider = (options: TransitionSliderOptions) => {
   }
 
   const onTransitionEndCallbacks: Map<HTMLElement, Function> = new Map();
-  let animationDeferred: CancellablePromise<void>;
-  let from: HTMLElement = null;
+  let animationDeferred: CancellablePromise<void> | undefined;
+  let from: HTMLElement | null | undefined = null;
 
   let endEventName = animationFunction ? 'transitionend' : 'animationend';
   if(withAnimationListener) {
@@ -194,7 +194,7 @@ const TransitionSlider = (options: TransitionSliderOptions) => {
     });
   }
 
-  function showInstantly(to: HTMLElement) {
+  function showInstantly(to?: HTMLElement) {
     if(from) {
       if(from !== to) from.classList.remove('active', 'to', 'from');
     } else if(to) {
@@ -269,10 +269,10 @@ const TransitionSlider = (options: TransitionSliderOptions) => {
     const toRight = prevId < id;
     content.classList.toggle('backwards', !toRight);
 
-    let onTransitionEndCallback: ReturnType<TransitionFunction['callback']>;
+    let onTransitionEndCallback: ReturnType<TransitionFunction['callback']> | undefined;
     if(!to) {
     } else {
-      if(animationFunction && !fade) {
+      if(animationFunction && !fade && from) {
         onTransitionEndCallback = animationFunction(to, from, toRight);
       } else {
         to.classList.add('active');
@@ -335,7 +335,7 @@ const TransitionSlider = (options: TransitionSliderOptions) => {
 
   selectTab.prevId = () => from ? whichChild(from) : -1;
   selectTab.getFrom = () => from;
-  selectTab.setFrom = (_from: HTMLElement) => from = _from;
+  selectTab.setFrom = (_from?: HTMLElement | null) => from = _from;
   selectTab.showInstantly = showInstantly;
 
   return selectTab;

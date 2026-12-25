@@ -38,7 +38,7 @@ export default function Badge(props: {
         [`badge-${props.color}`]: !!props.color,
         'badge-rectangle': !!props.rectangle,
         'is-badge-empty': hasCount ? !props.count : !props.children,
-        [props.class]: !!props.class
+        [props.class || '']: !!props.class
       }}
     >
       {hasCount ? undefined : props.children}

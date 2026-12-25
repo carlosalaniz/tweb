@@ -125,7 +125,7 @@ describe('trending sets: older pages and read marks', () => {
   it('asks for the read marks again when sets were read elsewhere, keeping what is unread still', async() => {
     vi.useFakeTimers();
     const {manager, invokeApi, answers} = createStickersManager();
-    let listeners: {updateReadFeaturedStickers: () => void};
+    let listeners!: {updateReadFeaturedStickers: () => void};
     Object.assign(manager as any, {
       apiUpdatesManager: {addMultipleEventsListeners: (l: typeof listeners) => listeners = l},
       rootScope: {addEventListener: vi.fn()}
@@ -168,7 +168,7 @@ describe('trending sets: older pages and read marks', () => {
 
   it('asks nothing when sets were read elsewhere and none is unread here', () => {
     const {manager} = createStickersManager();
-    let listeners: {updateReadFeaturedStickers: () => void};
+    let listeners!: {updateReadFeaturedStickers: () => void};
     Object.assign(manager as any, {
       apiUpdatesManager: {addMultipleEventsListeners: (l: typeof listeners) => listeners = l},
       rootScope: {addEventListener: vi.fn()}

@@ -4,29 +4,33 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpTag from '@helpers/dom/findUpTag';
 import setInnerHTML from '@helpers/dom/setInnerHTML';
 import fastSmoothScroll from '@helpers/fastSmoothScroll';
+import isRTL from '@helpers/string/isRTL';
 import {randomLong} from '@helpers/random';
+import WeakRefSet from '@helpers/weakRefSet';
 import {HelpCountry, HelpCountryCode} from '@layer';
 import I18n, {i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import rootScope from '@lib/rootScope';
 import {getCountryEmoji} from '@vendor/emoji';
-import InputField, {InputFieldOptions} from '@components/inputField';
+import InputField, {InputFieldOptions, InputFieldValue} from '@components/inputField';
 import Scrollable from '@components/scrollable';
 import appNavigationController from '@components/appNavigationController';
 import Modes from '@config/modes';
 
 let countries: HelpCountry.helpCountry[];
+const instances = new WeakRefSet<CountryInputField>();
 const setCountries = () => {
   countries = I18n.countriesList
   .filter((country) => !country.pFlags?.hidden)
   .sort((a, b) => (a.name || a.default_name).localeCompare(b.name || b.default_name));
 };
 
-let init = () => {
+let init: (() => void) | undefined = () => {
   init = undefined;
   setCountries();
   rootScope.addEventListener('language_apply', () => {
     setCountries();
+    instances.forEachLive((instance) => instance.updateDirection());
   });
 };
 
@@ -46,16 +50,16 @@ export function filterCountries(value: string, excludeVirtual?: boolean) {
       c.name,
       c.default_name,
       c.iso2
-    ];
+    ].filter((name): name is string => !!name);
 
-    names.filter(Boolean).forEach((name) => {
+    for(const name of [...names]) {
       const abbr = name.split(' ').filter((word) => /\w/.test(word)).map((word) => word[0]).join('');
       if(abbr.length > 1) {
         names.push(abbr);
       }
-    });
+    }
 
-    const good = !!names.filter(Boolean).find((str) => str.toLowerCase().indexOf(value) !== -1);
+    const good = names.some((str) => str.toLowerCase().indexOf(value) !== -1);
     return good;
   });
 
@@ -67,16 +71,16 @@ export function sortCountries(countries: HelpCountry.helpCountry[]) {
 }
 
 export default class CountryInputField extends InputField {
-  private lastCountrySelected: HelpCountry;
-  private lastCountryCodeSelected: HelpCountryCode;
+  private lastCountrySelected: HelpCountry | undefined;
+  private lastCountryCodeSelected: HelpCountryCode | undefined;
 
-  private hideTimeout: number;
+  private hideTimeout: number | undefined;
   private selectWrapper: HTMLElement;
 
   private liMap: Map<string, HTMLLIElement[]>;
 
   constructor(public options: InputFieldOptions & {
-    onCountryChange?: (country: HelpCountry.helpCountry, code: HelpCountryCode.helpCountryCode) => void,
+    onCountryChange?: (country?: HelpCountry.helpCountry, code?: HelpCountryCode.helpCountryCode) => void,
     noPhoneCodes?: boolean
   } = {}) {
     super({
@@ -108,10 +112,13 @@ export default class CountryInputField extends InputField {
     this.input.setAttribute('aria-autocomplete', 'list');
     this.input.setAttribute('aria-controls', selectList.id);
     this.input.setAttribute('aria-expanded', 'false');
+    instances.track(this);
+    this.updateDirection();
+    this.input.addEventListener('input', () => this.updateDirection());
 
     const scroll = new Scrollable(selectWrapper);
 
-    let initSelect = () => {
+    let initSelect: (() => void) | null = () => {
       initSelect = null;
 
       countries.forEach((c) => {
@@ -164,8 +171,10 @@ export default class CountryInputField extends InputField {
           return;
         }
 
-        const target = findUpTag(e.target, 'LI')
-        this.selectCountryByTarget(target);
+        const target = findUpTag(e.target, 'LI');
+        if(target) {
+          this.selectCountryByTarget(target);
+        }
       });
 
       this.container.appendChild(selectWrapper);
@@ -259,7 +268,10 @@ export default class CountryInputField extends InputField {
         });
       } else if(filtered.size === 1 && key === 'Enter') {
         cancelEvent(e);
-        this.selectCountryByTarget(this.liMap.get([...filtered][0])[0]);
+        const li = this.liMap.get([...filtered][0])?.[0];
+        if(li) {
+          this.selectCountryByTarget(li);
+        }
       }
     };
 
@@ -315,25 +327,43 @@ export default class CountryInputField extends InputField {
     this.selectWrapper.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected', 'false');
     target.setAttribute('aria-selected', 'true');
 
-    const defaultName = target.querySelector<HTMLElement>('[data-default-name]').dataset.defaultName;
+    const defaultName = target.querySelector<HTMLElement>('[data-default-name]')?.dataset.defaultName;
     const phoneCodeEl = target.querySelector<HTMLElement>('.phone-code');
     const phoneCode = phoneCodeEl?.innerText;
     const countryCode = phoneCode && phoneCode.replace(/\D/g, '');
 
     this.value = i18n(defaultName as any);
     this.lastCountrySelected = countries.find((c) => c.default_name === defaultName);
-    this.lastCountryCodeSelected = countryCode && this.lastCountrySelected.country_codes.find((_countryCode) => _countryCode.country_code === countryCode);
+    this.lastCountryCodeSelected = countryCode ? this.lastCountrySelected?.country_codes.find((_countryCode) => _countryCode.country_code === countryCode) : undefined;
 
     this.options.onCountryChange?.(this.lastCountrySelected, this.lastCountryCodeSelected);
     this.hidePicker();
   }
 
   public selectCountryByIso2(iso2: string) {
-    this.selectCountryByTarget(this.liMap.get(iso2)[0]);
+    const li = this.liMap.get(iso2)?.[0];
+    if(li) {
+      this.selectCountryByTarget(li);
+    }
   }
 
-  public override(country: HelpCountry, code: HelpCountryCode, countryName?: string) {
-    this.setValueSilently(country ? i18n(country.default_name as any) : countryName);
+  public updateDirection() {
+    // * explicit dir avoids `.is-rtl [dir="auto"]` (`direction: rtl; unicode-bidi: plaintext`), where WebKit swaps inline padding for LTR text
+    const text = this.value;
+    if(!text) {
+      this.input.removeAttribute('dir');
+    } else {
+      this.input.dir = isRTL(text) ? 'rtl' : 'ltr';
+    }
+  }
+
+  public override setValueSilently(value: InputFieldValue, fromSet?: boolean) {
+    super.setValueSilently(value, fromSet);
+    if(!fromSet) this.updateDirection();
+  }
+
+  public override(country?: HelpCountry, code?: HelpCountryCode, countryName?: string) {
+    this.setValueSilently(country ? i18n(country.default_name as any) : countryName ?? '');
     this.lastCountrySelected = country;
     this.lastCountryCodeSelected = code;
     this.options.onCountryChange?.(this.lastCountrySelected, this.lastCountryCodeSelected);

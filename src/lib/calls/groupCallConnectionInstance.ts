@@ -70,10 +70,10 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     type: Extract<GroupCallConnectionType, 'presentation'>,
   };
 
-  private updateConstraintsInterval: number;
-  private updateConstraintsTimeout: number;
+  private updateConstraintsInterval: number | undefined;
+  private updateConstraintsTimeout: number | undefined;
   private negotiationRequested = false;
-  private negotiationQueue: Promise<void>;
+  private negotiationQueue: Promise<void> | undefined;
   private senderVideoConstraint = new SenderVideoConstraint(() => {
     void this.updateVideoSendParameters();
   });
@@ -146,6 +146,10 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   }
 
   private bindOfferedReceiver(transceiver: RTCRtpTransceiver) {
+    if(transceiver.mid === null) {
+      return;
+    }
+
     const entry = this.offeredEntries?.get(transceiver.mid);
     if(!entry || entry.transceiver) {
       return;
@@ -295,6 +299,9 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     const videoChannel = processedChannels.find((channel) => channel.media.mediaType === 'video');
     let {source, params} = audioChannel || {};
     const useChannel = videoChannel || audioChannel;
+    if(!useChannel) {
+      throw new Error('No media channel available for group call connection');
+    }
 
     const channels: {[type in WebRTCLineType]?: typeof audioChannel} = {
       audio: audioChannel,
@@ -306,13 +313,16 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
         const channel = channels[entry.type];
         if(!channel) return;
 
-        description.setEntrySource(entry, channel.sourceGroups || channel.source);
+        const entrySource = channel.sourceGroups || (typeof channel.source === 'number' ? channel.source : undefined);
+        if(entrySource !== undefined) {
+          description.setEntrySource(entry, entrySource);
+        }
         description.setEntryPeerId(entry, this.groupCall.myId);
       }
     });
 
     if(params !== useChannel.params) {
-      const data: JoinGroupCallJsonPayload = JSON.parse(useChannel.params.data);
+      const data: Omit<JoinGroupCallJsonPayload, 'ssrc'> & {ssrc?: number} = JSON.parse(useChannel.params.data);
       // A screen-only offer can have no audio source, so its join payload can omit `ssrc`.
       if(source) data.ssrc = source;
       else delete data.ssrc;
@@ -374,8 +384,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     this.acceptedCallInput = extras.acceptedCallInput ??
       (activeOptions.type === 'main' ? activeOptions.e2eCallInput : undefined);
     this.joinAccepted = true;
-    const promotedPlaceholder = extras.resolvedCallId != null && extras.resolvedCallId !== this.groupCall.id;
-    if(promotedPlaceholder) {
+    if(extras.resolvedCallId != null && extras.resolvedCallId !== this.groupCall.id) {
       this.groupCall.id = extras.resolvedCallId;
     }
 
@@ -430,7 +439,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
 
     const data = this.parseConnectionData(update.params.data);
 
-    data.audio = data.audio || groupCall.connections.main.description.audio;
+    data.audio = data.audio || groupCall.connections.main?.description.audio;
     description.setData(data);
     filterServerCodecs(mainChannels, data);
 
@@ -440,9 +449,10 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   // The entry of each section of a negotiated SDP, in its order; one whose entry is gone stays, rejected.
   private getSectionEntries(sections: SDPMediaSection[]) {
     return sections.map((section) => {
-      let entry = this.description.getEntryByMid(section.mid);
+      const mid = section.mid ?? '';
+      let entry = this.description.getEntryByMid(mid);
       if(!entry) {
-        entry = new ConferenceEntry(section.mid, section.mediaType);
+        entry = new ConferenceEntry(mid, section.mediaType);
         entry.setDirection('inactive');
       }
 
@@ -504,7 +514,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
 
   protected async negotiateInternal() {
     const {connection, description} = this;
-    const isNewConnection = connection.iceConnectionState === 'new' && !description.getEntryByMid('0').source;
+    const isNewConnection = connection.iceConnectionState === 'new' && !description.getEntryByMid('0')?.source;
     if(ANSWER_SERVER_OFFERS && !isNewConnection) {
       return this.negotiateRemoteOffer();
     }

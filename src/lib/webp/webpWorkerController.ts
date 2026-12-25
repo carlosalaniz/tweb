@@ -11,12 +11,12 @@ export interface ConvertWebPTask extends WorkerTaskVoidTemplate {
 };
 
 export class WebpWorkerController {
-  private worker: Worker;
+  private worker?: Worker;
   private convertPromises: {[fileName: string]: CancellablePromise<Uint8Array>} = {};
 
   private init() {
-    this.worker = new Worker(new URL('./webp.worker.ts', import.meta.url), {type: 'module'});
-    this.worker.addEventListener('message', (e) => {
+    const worker = this.worker = new Worker(new URL('./webp.worker.ts', import.meta.url), {type: 'module'});
+    worker.addEventListener('message', (e) => {
       const task = e.data as ConvertWebPTask;
       const payload = task.payload;
 
@@ -26,15 +26,11 @@ export class WebpWorkerController {
         delete this.convertPromises[payload.fileName];
       }
     });
+    return worker;
   }
 
   private postMessage(data: ConvertWebPTask) {
-    if(this.init) {
-      this.init();
-      this.init = null;
-    }
-
-    this.worker.postMessage(data);
+    (this.worker ?? this.init()).postMessage(data);
   }
 
   public convert(fileName: string, bytes: Uint8Array) {

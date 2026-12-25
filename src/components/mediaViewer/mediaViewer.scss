@@ -2,30 +2,6 @@
 
 $inactive-opacity: .4;
 
-@property --media-viewer-fade-top {
-  syntax: '<length>';
-  inherits: false;
-  initial-value: 0px;
-}
-
-// A registered property keeps the transform on the main thread in sync with the clip, corners and size.
-@property --media-viewer-mover-transform {
-  syntax: '<transform-list>';
-  inherits: false;
-  initial-value: translateZ(0) scale3d(1, 1, 1);
-}
-
-@mixin mover-transitions($moved) {
-  &.active,
-  &.active.opening {
-    @include animation-level-transition($moved var(--open-duration), border-radius var(--open-duration), opacity var(--open-duration));
-  }
-
-  &.moving {
-    @include animation-level-transition($moved var(--move-duration) ease);
-  }
-}
-
 // albumThumbs.module.scss reads these: hidden with the caption, the thumbs take no presses and leave the tab order
 @mixin album-thumbs-hidden {
   --media-viewer-album-thumbs-events: none;
@@ -325,6 +301,7 @@ $inactive-opacity: .4;
   }
 
   &-mover/* , &-canvas */ {
+    --media-viewer-center-translate: translate3d(-50%, -50%, 0);
     position: fixed!important;
     display: flex;
     justify-content: center;
@@ -332,10 +309,10 @@ $inactive-opacity: .4;
     min-height: auto!important;
     left: 0;
     top: 0;
-    transform-origin: top left;
-    overflow: hidden;
-    transform: translateZ(0) scale3d(1, 1, 1);
-    // pre-promote the mover to its own layer: browsers that promote lazily (Safari, Firefox) drop frames at the start of the first open; translateZ is no longer reliable
+    transform-origin: center;
+    // flight clips via clip-path and settled narrow videos need visible controls; toggling overflow hidden -> visible on a composited mover triggers Chromium image re-rasterization on settle
+    overflow: visible;
+    // pre-promote the mover to its own layer: browsers that promote lazily (Safari, Firefox) drop frames at the start of the first open
     will-change: transform;
     backface-visibility: hidden;
     border-radius: 0;
@@ -376,18 +353,23 @@ $inactive-opacity: .4;
       transition: opacity var(--transition-standard-out);
     }
 
-    @include mover-transitions(transform);
+    &.moving {
+      @include animation-level-transition(transform var(--move-duration) ease);
+    }
 
-    &.is-transform-synced {
-      transform: var(--media-viewer-mover-transform);
-      @include mover-transitions(--media-viewer-mover-transform);
+    &.is-fading-out {
+      opacity: 0;
+    }
+
+    &.is-fading-out,
+    .media-viewer-mover-wrapper.is-flying.is-open.is-in-place > & {
+      @include animation-level(1) {
+        transition: opacity var(--open-duration);
+      }
     }
 
     &.center {
-      // position is applied inline by applyCenterStyles; this class carries visual rules only. Fully open needs overflow visible, or
-      // narrow portrait videos chop off the player controls' right edge; during open/close .center is removed and overflow is hidden again
-      overflow: visible;
-
+      // position is applied inline by applyCenterStyles; this class carries visual rules only
       @include respond-to(handhelds) {
         .ckin__player:not(.ckin__fullscreen) {
           .default__controls {
@@ -399,16 +381,24 @@ $inactive-opacity: .4;
             display: none;
           }
         }
+
+        // handhelds expand the mover to 100% × 100% for edge-anchored controls, so images letterbox inside it; desktop sizes the mover to the media box and keeps cover to match the flight
+        img,
+        .canvas-thumbnail {
+          object-fit: contain;
+        }
       }
 
-      img:not(.thumbnail),
-      video,
-      .canvas-thumbnail {
+      // video streams (portrait RTMP in a 16:9 box or non-square SAR) can differ from the container's aspect ratio
+      video {
         object-fit: contain;
       }
+    }
 
-      img.thumbnail {
-        width: auto;
+    // image documents keep original file bytes (EXIF orientation or missing metadata can disagree with the mover box) and must not crop
+    &.is-contain {
+      img,
+      .canvas-thumbnail {
         object-fit: contain;
       }
     }
@@ -468,24 +458,6 @@ $inactive-opacity: .4;
     }
   }
 
-  &-aspecter {
-    width: 100%;
-    height: 100%;
-    transform: scale3d(1, 1, 1);
-    position: absolute;
-    border-radius: 0;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  &-mover.active &-aspecter {
-    @include animation-level(2) {
-      transition: width var(--open-duration), height var(--open-duration), transform var(--open-duration), border-radius var(--open-duration);
-    }
-  }
-
   &-avatar-video {
     position: absolute;
     inset: 0;
@@ -497,6 +469,31 @@ $inactive-opacity: .4;
   }
 
   &-whole {
+    // The viewer turns the video, not the screen: the captions stay upright over it. In full
+    // screen the player is drawn outside the turned container, as it is.
+    .ckin__player:not(.ckin__fullscreen) > .ckin__subtitle-layer {
+      rotate: calc(var(--media-rotation, 0deg) * -1);
+
+      // With the turn it undoes, so that what is measured on the way stands upright too.
+      @include animation-level(2) {
+        transition: rotate var(--open-duration);
+      }
+    }
+
+    .no-transition .ckin__subtitle-layer {
+      transition: none;
+    }
+
+    &.is-quarter-turned .ckin__player:not(.ckin__fullscreen) > .ckin__subtitle-layer {
+      inset: auto;
+      top: 50%;
+      left: 50%;
+      translate: -50% -50%;
+      // The player's own width (its container) and height, swapped.
+      width: calc(100cqw / var(--media-ratio));
+      height: 100cqw;
+    }
+
     --mv-panel-background-handhelds: rgba(0, 0, 0, 0.5);
     --open-duration: .2s;
     --move-duration: .35s;
@@ -533,6 +530,10 @@ $inactive-opacity: .4;
     }
 
     @include respond-to(handhelds) {
+      &.has-media-caption {
+        --subtitle-caption-space: 7rem;
+      }
+
       .btn-menu-toggle:not(.playback-rate) {
         color: #fff;
         opacity: 1;
@@ -613,14 +614,40 @@ $inactive-opacity: .4;
   &-mover-wrapper {
     position: absolute;
     inset: 0;
-    will-change: clip-path;
+    // spelled out for a browser without `@property`: there it snaps from one end to the other instead of leaving calc() with no value
+    --media-flight-progress: 0;
 
-    @include animation-level(2) {
-      transition: clip-path var(--open-duration), --media-viewer-fade-top var(--open-duration);
+    &.is-open,
+    &.is-in-place {
+      --media-flight-progress: 1;
     }
 
-    &.is-faded {
-      mask-image: ground-fade-mask(var(--media-viewer-fade-top), var(--media-viewer-fade-size));
+    &.is-flying {
+      @include media-flight-frame;
+
+      @include animation-level(2) {
+        transition: --media-flight-progress var(--open-duration) var(--transition-standard-easing);
+      }
+
+      &.is-faded {
+        @include media-flight-fade-mask;
+      }
+
+      > .media-viewer-mover {
+        opacity: 0;
+        pointer-events: none;
+        @include media-flight-transform($with-rotation: true, $base-translate: var(--media-viewer-center-translate));
+        @include media-flight-crop;
+      }
+
+      &.is-open > .media-viewer-mover {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      &.is-closing:not(.is-in-place) > .media-viewer-mover {
+        opacity: 1;
+      }
     }
 
     // no overflow:hidden: the mover slides freely outside the wrapper during prev/next navigation
@@ -1029,9 +1056,8 @@ $inactive-opacity: .4;
 
   &__current-time-info {
     position: absolute;
-    left: var(--current-time-info-x);
+    left: 0;
     bottom: 100%;
-    transform: translateX(-50%);
 
     padding: 12px 0;
     width: max-content;

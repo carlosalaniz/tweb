@@ -50,8 +50,8 @@ const article: JSONContent = {type: 'doc', content: [
 ]};
 
 function withRightToLeftOpening(document: JSONContent): JSONContent {
-  const [first, ...rest] = document.content;
-  return {...document, content: [{...first, content: [text('פסקה '), ...first.content.slice(1)]}, ...rest]};
+  const [first, ...rest] = document.content!;
+  return {...document, content: [{...first, content: [text('פסקה '), ...first.content!.slice(1)]}, ...rest]};
 }
 
 export function mountRichTextStyles(options: {fontSize: number, width: number, rtl: boolean, legacyHeadings: boolean}) {

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {PageBlock} from '@layer';
 
@@ -8,7 +9,9 @@ import {getRichQuoteSelection, getRichQuoteTextOffset, makeRichQuoteOfSelection}
 
 const getRichQuoteFromSelection = (range: Range, maxLength: number) => {
   const selected = getRichQuoteSelection(range);
-  return selected && makeRichQuoteOfSelection(selected, maxLength);
+  const quote = selected && makeRichQuoteOfSelection(selected, maxLength);
+  expect(quote).toBeDefined();
+  return quote!;
 };
 
 const paragraph = (text: string): PageBlock => ({_: 'pageBlockParagraph', text: {_: 'textPlain', text}});
@@ -29,8 +32,8 @@ function drawPage(blocks: PageBlock[], texts: {id?: string, text: string}[]) {
 
 function select(element: HTMLElement, from: number, to: number) {
   const range = document.createRange();
-  range.setStart(element.firstChild, from);
-  range.setEnd(element.firstChild, to);
+  range.setStart(element.firstChild!, from);
+  range.setEnd(element.firstChild!, to);
   return range;
 }
 
@@ -71,8 +74,8 @@ describe('a rich quote of a selection', () => {
     page.append(element);
     document.body.append(page);
     const range = document.createRange();
-    range.setStart(element.lastChild, 1);
-    range.setEnd(element.lastChild, 5);
+    range.setStart(element.lastChild!, 1);
+    range.setEnd(element.lastChild!, 5);
     const quote = getRichQuoteFromSelection(range, 1024);
     expect(quote.text).toBe('word');
     expect(quote.offset).toBe(3);
@@ -93,8 +96,8 @@ describe('a rich quote of a selection', () => {
     page.append(element);
     document.body.append(page);
     const range = document.createRange();
-    range.setStart(element.lastChild, 1);
-    range.setEnd(element.lastChild, 5);
+    range.setStart(element.lastChild!, 1);
+    range.setEnd(element.lastChild!, 5);
     const quote = getRichQuoteFromSelection(range, 1024);
     expect(quote.text).toBe('word');
     expect(quote.offset).toBe(2);
@@ -123,8 +126,8 @@ describe('a rich quote of a selection', () => {
     drawPage([paragraph('a'), paragraph('a'), paragraph('a')], [
       {id: '0:text', text: 'a'}, {id: '1:text', text: 'a'}, {id: '2:text', text: 'a'}
     ]);
-    expect(getRichQuoteTextOffset(document.body.firstElementChild.parentElement, 2)).toBe(1);
-    expect(getRichQuoteTextOffset(document.body.firstElementChild.parentElement, 4)).toBe(2);
+    expect(getRichQuoteTextOffset(document.body.firstElementChild!.parentElement!, 2)).toBe(1);
+    expect(getRichQuoteTextOffset(document.body.firstElementChild!.parentElement!, 4)).toBe(2);
   });
 
   it('finds where a quote starts in a text drawn longer, or with a line break drawn as none', () => {
@@ -141,8 +144,8 @@ describe('a rich quote of a selection', () => {
     const blocks = [paragraph('one'), paragraph('two'), paragraph('three')];
     const [first, , last] = drawPage(blocks, [{id: '0:text', text: 'one'}, {id: '1:text', text: 'two'}, {id: '2:text', text: 'three'}]);
     const range = document.createRange();
-    range.setStart(first.firstChild, 1);
-    range.setEnd(last.firstChild, 2);
+    range.setStart(first.firstChild!, 1);
+    range.setEnd(last.firstChild!, 2);
     const quote = getRichQuoteFromSelection(range, 1024);
     expect(quote.text).toBe('ne\ntwo\nth');
     expect(quote.offset).toBe(1);

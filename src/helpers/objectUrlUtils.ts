@@ -27,7 +27,7 @@ export function reconcileObjectURLCacheValue<T extends ObjectURLCacheValue>(
   return current;
 }
 
-export function isObjectURL(url: string) {
+export function isObjectURL(url?: string) {
   return url?.startsWith('blob:');
 }
 

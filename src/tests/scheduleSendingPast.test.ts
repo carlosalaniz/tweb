@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
@@ -22,7 +23,7 @@ afterEach(() => {
 describe('scheduling a message for a time already gone', () => {
   test('the picker offers no day before today', () => {
     showScheduleSendingPopup({onPick: vi.fn()});
-    const {minDate} = mocks.datePicker.mock.lastCall[0];
+    const {minDate} = mocks.datePicker.mock.lastCall![0];
     const today = new Date();
     expect(minDate.getFullYear()).toBe(today.getFullYear());
     expect(minDate.getMonth()).toBe(today.getMonth());
@@ -32,7 +33,7 @@ describe('scheduling a message for a time already gone', () => {
   test('a past time keeps the picker open and is told; a future one is taken', () => {
     const onPick = vi.fn();
     showScheduleSendingPopup({onPick});
-    const picker = mocks.datePicker.mock.lastCall[0];
+    const picker = mocks.datePicker.mock.lastCall![0];
 
     expect(picker.onPick(tsNow(true) - 3600)).toBe(false);
     expect(picker.onPick(tsNow(true))).toBe(false);

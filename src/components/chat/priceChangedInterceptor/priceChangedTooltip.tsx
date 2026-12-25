@@ -26,7 +26,7 @@ export default function showPriceChangedTooltip({starsAmount, onResend, onHide}:
     textElement: i18n('PaidMessages.PriceChanged', [i18n('Stars', [starsAmount])]),
     rightElement: (
       <Button
-        class={`btn ${styles.Button}`}
+        class="btn chat-toast-button"
         onClick={onResend}
       >
         {i18n('Resend')}

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {createSignal} from 'solid-js';
 import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
@@ -18,9 +19,10 @@ test('a footer button busy by its caller\'s state says so while it is', async() 
   await settlePopups();
   const button = document.querySelector('.popup-footer-button');
 
-  expect(button.getAttribute('aria-busy')).toBeNull();
+  expect(button).not.toBeNull();
+  expect(button!.getAttribute('aria-busy')).toBeNull();
   setPending(true);
-  expect(button.getAttribute('aria-busy')).toBe('true');
+  expect(button!.getAttribute('aria-busy')).toBe('true');
   setPending(false);
-  expect(button.getAttribute('aria-busy')).toBeNull();
+  expect(button!.getAttribute('aria-busy')).toBeNull();
 });

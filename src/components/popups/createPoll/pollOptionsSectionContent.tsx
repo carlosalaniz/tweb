@@ -39,7 +39,7 @@ type MappedItem = {
 };
 
 export const PollOptionsSectionContent = (props: {
-  scrollable: HTMLElement
+  scrollable: HTMLElement | undefined
 }) => {
   const {maxOptions} = useCreatePollLimits();
 
@@ -164,14 +164,15 @@ const PollOptionFullField = (props: {
   const onPointerDown = createMemo(() => props.sortable.dragHandleProps(props.mappedItem.id).onPointerDown);
 
   createEffect(() => {
-    if(!container() || !canBeReordered()) return;
+    const el = container();
+    if(!el || !canBeReordered()) return;
 
-    props.sortable.itemRef(props.mappedItem.id)(container());
+    props.sortable.itemRef(props.mappedItem.id)(el);
   });
 
   const onRadioClick = () => {
     batch(() => {
-      setStore('pollOptions', (option) => option.checked, 'checked', false);
+      setStore('pollOptions', (option) => !!option.checked, 'checked', false);
       setStore('pollOptions', props.index, 'checked', true);
     });
   };
@@ -250,8 +251,8 @@ const PollOptionFullField = (props: {
         onEnter={() => {
           if(noIcon()) return;
           for(const item of props.mappedItems.slice(props.index + 1)) {
-            if(!item.inputField?.value) {
-              focusInput(item.inputField?.input);
+            if(item.inputField && !item.inputField.value) {
+              focusInput(item.inputField.input);
               return;
             }
           }
@@ -263,7 +264,8 @@ const PollOptionFullField = (props: {
             setStore('pollOptions', prev => prev.filter((_, i) => i !== props.index));
           }
 
-          focusInput(props.mappedItems[Math.max(0, props.index - 1)]?.inputField?.input);
+          const prevInput = props.mappedItems[Math.max(0, props.index - 1)]?.inputField?.input;
+          if(prevInput) focusInput(prevInput);
         }}
         onClickOverride={focusToEmptyInputCallback()}
         onFocus={focusToEmptyInputCallback()}

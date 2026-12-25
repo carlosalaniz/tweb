@@ -60,7 +60,7 @@ export async function resolveAddressRecipient(store: WalletStore, address: strin
 
   // A raw address carries no bounce flag or contract type, so use the bounceable default for unknown contracts.
   let bounce = info.format.kind === 'userFriendly' ? info.format.bounceable : true;
-  let userId: UserId, publicKey: Uint8Array;
+  let userId: UserId | undefined, publicKey: Uint8Array | undefined;
   try {
     const owner = await store.managers.appWalletManager.getAddressOwner(info.raw);
     if(owner?.user_id && owner.user_id.toUserId() !== rootScope.myId.toUserId()) {
@@ -174,7 +174,7 @@ export type WalletSendRequest = {
 
 const LINK_AMOUNT_REGEXP = /^\d+(\.\d{1,9})?$/;
 
-function linkComment(comment: string, encrypted?: boolean): Pick<WalletTransferLink, 'comment' | 'publicComment'> {
+function linkComment(comment: string | undefined, encrypted?: boolean): Pick<WalletTransferLink, 'comment' | 'publicComment'> {
   return comment ? {comment: truncateToBytes(comment, COMMENT_MAX_BYTES), publicComment: !encrypted} : {};
 }
 
@@ -192,7 +192,7 @@ export async function resolveSendRequest(store: WalletStore, request: WalletSend
     throw walletError('WALLET_ADDRESS_INVALID');
   }
 
-  let nanograms: string;
+  let nanograms: string | undefined;
   if(request.amount !== undefined) {
     nanograms = LINK_AMOUNT_REGEXP.test(request.amount) ? parseNanotonFromDecimal(request.amount).toString() : '0';
     if(!(+nanograms > 0)) {

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputEditorUi';
 import '@helpers/peerIdPolyfill';
 import InputField from '@components/inputField';
@@ -7,7 +8,7 @@ vi.mock('@lib/customEmoji/renderer', () => ({CustomEmojiRendererElement: {create
 
 describe('paste into a field without the editor', () => {
   const mounted: InputField[] = [];
-  let insertedHTML: string;
+  let insertedHTML: string | undefined;
 
   const mountField = (options: ConstructorParameters<typeof InputField>[0] = {}) => {
     const inputField = new InputField(options);

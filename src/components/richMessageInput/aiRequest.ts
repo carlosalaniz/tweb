@@ -23,7 +23,7 @@ export default function getAiEditorRequest(
     return {text: flattenRichMessageSummary(richMessage.output), richMessage};
   }
 
-  if(selected) {
+  if(selected && editor) {
     const {value, entities} = editor.getSelectedRichValue();
     return {text: {_: 'textWithEntities', text: value, entities}};
   }

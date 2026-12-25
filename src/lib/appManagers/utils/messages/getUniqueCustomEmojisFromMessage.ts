@@ -5,7 +5,7 @@ import {flattenRichMessageContent} from '@lib/richMessage';
 export default function getUniqueCustomEmojisFromMessage(message: Message) {
   const docIds: DocId[] = [];
 
-  const iterateEntities = (entities: MessageEntity[]) => {
+  const iterateEntities = (entities?: MessageEntity[]) => {
     if(!entities) {
       return;
     }

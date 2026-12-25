@@ -127,7 +127,8 @@ export function installSandboxEnvironment() {
  * reloads; a story accepts its own updates, and run again it would leave the panel's rows holding the previous story and list one the edit removed.
  */
 export function watchForEdits(storiesOnly?: boolean) {
-  if(!import.meta.hot) {
+  const hot = import.meta.hot;
+  if(!hot) {
     return;
   }
 
@@ -136,8 +137,8 @@ export function watchForEdits(storiesOnly?: boolean) {
       location.reload();
     }
   };
-  import.meta.hot.on('vite:afterUpdate', onUpdate);
-  return () => import.meta.hot.off('vite:afterUpdate', onUpdate);
+  hot.on('vite:afterUpdate', onUpdate);
+  return () => hot.off('vite:afterUpdate', onUpdate);
 }
 
 /* The story in the hash: a standalone sandbox keeps the story it shows there, and a typed hash switches stories (a same-document hash change never reloads the page). */

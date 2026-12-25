@@ -1,4 +1,5 @@
 import {Document} from '@layer';
+import type {TextBackgroundLine} from '@helpers/createTextBackgroundPath';
 
 export type NumberPair = [number, number];
 
@@ -29,12 +30,7 @@ export type StickerRenderingInfo = {
   container?: HTMLDivElement;
 };
 
-export type TextRenderingInfoLine = {
-  left: number;
-  right: number;
-  height: number;
-  content: string;
-};
+export type TextRenderingInfoLine = TextBackgroundLine & {content: string};
 
 export type FontKey = 'roboto' | 'suez' | 'bubbles' | 'playwrite' | 'chewy' | 'courier' | 'fugaz' | 'sedan';
 

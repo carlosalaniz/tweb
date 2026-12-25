@@ -28,6 +28,7 @@ export function showRtmpRecordPopup() {
   const onSubmit = (params: CallRecordParams) => {
     setShow(false);
     const {currentCall} = rtmpCallsController;
+    if(!currentCall) return;
     currentCall.managers.appGroupCallsManager.startRecording(
       currentCall.inputCall,
       params

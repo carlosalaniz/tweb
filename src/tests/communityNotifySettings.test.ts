@@ -10,6 +10,7 @@ describe('community notification settings', () => {
     const order: string[] = [];
     const storage = new DialogsStorage();
     Object.assign(storage as any, {
+      aiTonesManager: {applyDraftChatStyle: vi.fn()},
       appNotificationsManager: {
         savePeerSettings: () => order.push('community')
       }
@@ -275,7 +276,8 @@ describe('community pinned dialog order', () => {
       ordinaryB
     ]);
     expect(communitiesManager.handlePinnedDialogsOrder).toHaveBeenCalledWith(0);
-    expect(result.count).toBe(2);
+    expect(result).not.toBeNull();
+    expect(result!.count).toBe(2);
   });
 
   test('does not clobber global order from a point getPeerDialogs response', () => {

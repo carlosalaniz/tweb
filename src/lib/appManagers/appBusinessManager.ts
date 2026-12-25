@@ -195,12 +195,14 @@ export default class AppBusinessManager extends AppManager {
     return this.loadBotConnectionReviews();
   }
 
-  public saveBusinessIntro(userId: UserId, intro: BusinessIntro) {
+  public saveBusinessIntro(userId: UserId, intro?: BusinessIntro) {
     if(!intro) {
       return;
     }
 
-    intro.sticker = this.appDocsManager.saveDoc(intro.sticker, {type: 'userFull', userId});
+    if(intro.sticker) {
+      intro.sticker = this.appDocsManager.saveDoc(intro.sticker, {type: 'userFull', userId});
+    }
     return intro;
   }
 
@@ -226,7 +228,7 @@ export default class AppBusinessManager extends AppManager {
   /** Pass nothing to remove the location; the geo point is optional. */
   public async updateBusinessLocation(location?: {address: string, geoPoint?: GeoPoint.geoPoint}) {
     const address = location?.address?.trim();
-    const geoPoint = address ? location.geoPoint : undefined;
+    const geoPoint = address ? location?.geoPoint : undefined;
     const result = await this.apiManager.invokeApi('account.updateBusinessLocation', {
       address: address || undefined,
       geo_point: geoPoint && {
@@ -240,7 +242,7 @@ export default class AppBusinessManager extends AppManager {
       throw new Error('ACCOUNT_UPDATE_BUSINESS_LOCATION_FAILED');
     }
 
-    const businessLocation: BusinessLocation.businessLocation = address ? {
+    const businessLocation: BusinessLocation.businessLocation | undefined = address ? {
       _: 'businessLocation',
       address,
       geo_point: geoPoint
@@ -274,7 +276,7 @@ export default class AppBusinessManager extends AppManager {
       throw new Error('ACCOUNT_UPDATE_BUSINESS_INTRO_FAILED');
     }
 
-    const intro: BusinessIntro.businessIntro = hasIntro ? {
+    const intro: BusinessIntro.businessIntro | undefined = hasIntro ? {
       _: 'businessIntro',
       title,
       description,
@@ -816,7 +818,7 @@ export default class AppBusinessManager extends AppManager {
   }
 
   private setAuthorizationAutoconfirmPeriod(period?: number, updateReviews = true) {
-    const normalizedPeriod = normalizeAuthorizationAutoconfirmPeriod(period);
+    const normalizedPeriod = normalizeAuthorizationAutoconfirmPeriod(period) ?? DEFAULT_AUTHORIZATION_AUTOCONFIRM_PERIOD;
     if(this.authorizationAutoconfirmPeriod === normalizedPeriod) return;
 
     this.authorizationAutoconfirmPeriod = normalizedPeriod;
@@ -862,7 +864,7 @@ export default class AppBusinessManager extends AppManager {
       this.botConnectionReviewExpirationTimeout = undefined;
     }
 
-    const datedReviews = this.botConnectionReviews.filter((review) => review.date);
+    const datedReviews = this.botConnectionReviews.filter((review): review is BotConnectionReview & {date: number} => !!review.date);
     if(!datedReviews.length) return;
 
     const now = this.timeManager.getServerTime();

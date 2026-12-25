@@ -117,6 +117,7 @@ export function paintWalletQr(canvas: HTMLCanvasElement, matrix: WalletQrMatrix,
   const px = Math.round(layout.imageSide * pr);
   canvas.width = canvas.height = px;
   const ctx = canvas.getContext('2d');
+  if(!ctx) return;
   ctx.setTransform(pr, 0, 0, pr, 0, 0);
   ctx.fillStyle = ctx.strokeStyle = '#000';
 
@@ -246,6 +247,7 @@ export class WalletQrReveal {
 
     const {pixelRatio: pr, imageSide} = this.layout;
     const ctx = this.target.getContext('2d');
+    if(!ctx) return false;
     ctx.setTransform(pr, 0, 0, pr, 0, 0);
     ctx.clearRect(0, 0, imageSide, imageSide);
 
@@ -281,6 +283,7 @@ export class WalletQrReveal {
 
   public finish() {
     const ctx = this.target.getContext('2d');
+    if(!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.target.width, this.target.height);
     ctx.drawImage(this.code, 0, 0);

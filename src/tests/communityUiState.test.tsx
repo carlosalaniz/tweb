@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {createStore} from 'solid-js/store';
@@ -101,7 +102,7 @@ vi.mock('@components/avatarNew', () => ({
   }
 }));
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 afterEach(() => {
   dispose?.();
@@ -153,13 +154,13 @@ describe('community child badge', () => {
 
     const button = row.querySelector<HTMLButtonElement>('button');
     expect(button).toBeTruthy();
-    expect(button.type).toBe('button');
-    expect(button.tabIndex).toBe(0);
-    expect(button.getAttribute('aria-label')).toBe('Community.Chats');
-    expect(button.dataset.dialogListAction).toBe('true');
+    expect(button!.type).toBe('button');
+    expect(button!.tabIndex).toBe(0);
+    expect(button!.getAttribute('aria-label')).toBe('Community.Chats');
+    expect(button!.dataset.dialogListAction).toBe('true');
     expect(row.parentElement).toBe(list);
-    expect(button.closest('a')).toBe(row);
-    const avatarHitArea = button.firstElementChild as HTMLElement;
+    expect(button!.closest('a')).toBe(row);
+    const avatarHitArea = button!.firstElementChild as HTMLElement;
     expect(avatarHitArea.getAttribute('aria-hidden')).toBe('true');
 
     avatarHitArea.dispatchEvent(new MouseEvent('mousedown', {
@@ -197,7 +198,7 @@ describe('community child badge', () => {
       <CommunityChildBadge peerId={peerId} />
     ), container);
 
-    container.querySelector('button').dispatchEvent(new MouseEvent('click', {
+    container.querySelector('button')!.dispatchEvent(new MouseEvent('click', {
       bubbles: true,
       cancelable: true
     }));
@@ -308,7 +309,7 @@ describe('community avatar transport', () => {
       <CommunityAvatar title="Community" size={100} />
     ), container);
 
-    const svg = container.querySelector('svg');
+    const svg = container.querySelector('svg')!;
     const paths = svg.querySelectorAll('path');
     expect(svg.getAttribute('width')).toBe('125');
     expect(svg.getAttribute('height')).toBe('100');

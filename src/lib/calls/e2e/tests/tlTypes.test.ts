@@ -1,4 +1,8 @@
+// @vitest-environment node
 import {describe, it, expect} from 'vitest';
+import {BitString} from '../bitString';
+import {bytesToHex} from '../crypto';
+import {TL_MAGIC, TLReader, TLWriter} from '../tl';
 import {
   Block,
   Change,
@@ -24,34 +28,34 @@ import {
   SharedKey,
   StateProof
 } from '../tlTypes';
-import {TL_MAGIC, TLReader, TLWriter} from '../tl';
-
-function roundTrip<T>(
-  value: T,
-  encode: (w: TLWriter, v: T) => void,
-  decode: (r: TLReader) => T
-): T {
-  const w = new TLWriter();
-  encode(w, value);
-  const bytes = w.finish();
-  const r = new TLReader(bytes);
-  const decoded = decode(r);
-  expect(r.eof()).toBe(true);
-  return decoded;
-}
-
-const b32 = (seed: number) => {
-  const out = new Uint8Array(32);
-  for(let i = 0; i < 32; i++) out[i] = (seed + i * 7) & 0xff;
-  return out;
-};
-const b64 = (seed: number) => {
-  const out = new Uint8Array(64);
-  for(let i = 0; i < 64; i++) out[i] = (seed + i * 11) & 0xff;
-  return out;
-};
+import {getByKeyBytes, TrieNode, TrieNodeType} from '../trie';
 
 describe('TL roundtrip — e2e.chain.* types', () => {
+  function roundTrip<T>(
+    value: T,
+    encode: (w: TLWriter, v: T) => void,
+    decode: (r: TLReader) => T
+  ): T {
+    const w = new TLWriter();
+    encode(w, value);
+    const bytes = w.finish();
+    const r = new TLReader(bytes);
+    const decoded = decode(r);
+    expect(r.eof()).toBe(true);
+    return decoded;
+  }
+
+  const b32 = (seed: number) => {
+    const out = new Uint8Array(32);
+    for(let i = 0; i < 32; i++) out[i] = (seed + i * 7) & 0xff;
+    return out;
+  };
+  const b64 = (seed: number) => {
+    const out = new Uint8Array(64);
+    for(let i = 0; i < 64; i++) out[i] = (seed + i * 11) & 0xff;
+    return out;
+  };
+
   it('GroupParticipant: full permission set', () => {
     const original: GroupParticipant = {
       userId: BigInt('123456789012345'),
@@ -290,5 +294,191 @@ describe('TL roundtrip — e2e.chain.* types', () => {
   it('all magics are distinct', () => {
     const values = Object.values(TL_MAGIC);
     expect(new Set(values).size).toBe(values.length);
+  });
+});
+
+describe('BitString', () => {
+  function roundTrip(bs: BitString): BitString {
+    const writer = new TLWriter();
+    bs.store(writer);
+    const reader = new TLReader(writer.finish());
+    return BitString.parse(reader);
+  }
+
+  it('zero-length is well-defined', () => {
+    const bs = BitString.empty();
+    expect(bs.bitLength()).toBe(0);
+    const rt = roundTrip(bs);
+    expect(rt.bitLength()).toBe(0);
+    expect(bs.equals(rt)).toBe(true);
+  });
+
+  it('byte-aligned input round-trips', () => {
+    const bs = BitString.fromBytes(new Uint8Array([0xaa, 0xbb, 0xcc, 0xdd]));
+    expect(bs.bitLength()).toBe(32);
+    const rt = roundTrip(bs);
+    expect(rt.bitLength()).toBe(32);
+    expect(bs.equals(rt)).toBe(true);
+  });
+
+  it('256-bit key (typical trie path) round-trips', () => {
+    const buf = new Uint8Array(32);
+    for(let i = 0; i < 32; i++) buf[i] = i * 7 + 1;
+    const bs = BitString.fromBytes(buf);
+    expect(bs.bitLength()).toBe(256);
+    const rt = roundTrip(bs);
+    expect(bs.equals(rt)).toBe(true);
+  });
+
+  it('non-aligned begin and end round-trip', () => {
+    const bs = new BitString(new Uint8Array([0b10110101, 0b01010111]), 3, 13);
+    expect(bs.bitLength()).toBe(13);
+    const rt = roundTrip(bs);
+    expect(rt.bitLength()).toBe(13);
+    expect(bs.equals(rt)).toBe(true);
+  });
+
+  it('single-byte mid-byte slice round-trips', () => {
+    const bs = new BitString(new Uint8Array([0b11001010]), 2, 4);
+    expect(bs.bitLength()).toBe(4);
+    expect(bs.getBit(0)).toBe(0);
+    expect(bs.getBit(1)).toBe(0);
+    expect(bs.getBit(2)).toBe(1);
+    expect(bs.getBit(3)).toBe(0);
+    const rt = roundTrip(bs);
+    expect(bs.equals(rt)).toBe(true);
+  });
+
+  it('getBit reads big-endian (bit 0 = MSB of first byte)', () => {
+    const bs = BitString.fromBytes(new Uint8Array([0b10000001]));
+    expect(bs.getBit(0)).toBe(1);
+    expect(bs.getBit(7)).toBe(1);
+    expect(bs.getBit(3)).toBe(0);
+  });
+
+  it('commonPrefixLength counts matching bits', () => {
+    const a = BitString.fromBytes(new Uint8Array([0b11110000, 0b00000000]));
+    const b = BitString.fromBytes(new Uint8Array([0b11111111, 0b11111111]));
+    expect(a.commonPrefixLength(b)).toBe(4);
+    expect(b.commonPrefixLength(a)).toBe(4);
+    expect(a.commonPrefixLength(a)).toBe(16);
+  });
+
+  it('substr keeps bit content', () => {
+    const bs = BitString.fromBytes(new Uint8Array([0b10110101]));
+    const sub = bs.substr(2, 4);
+    expect(sub.bitLength()).toBe(4);
+    expect(sub.getBit(0)).toBe(1);
+    expect(sub.getBit(1)).toBe(1);
+    expect(sub.getBit(2)).toBe(0);
+    expect(sub.getBit(3)).toBe(1);
+  });
+
+  it('concat joins parts losslessly', () => {
+    const a = BitString.fromBytes(new Uint8Array([0b10110000])).substr(0, 4);
+    const b = BitString.fromBytes(new Uint8Array([0b01010000])).substr(0, 4);
+    const c = BitString.concat([a, b]);
+    expect(c.bitLength()).toBe(8);
+    expect(c.getBit(0)).toBe(1);
+    expect(c.getBit(1)).toBe(0);
+    expect(c.getBit(2)).toBe(1);
+    expect(c.getBit(3)).toBe(1);
+    expect(c.getBit(4)).toBe(0);
+    expect(c.getBit(5)).toBe(1);
+    expect(c.getBit(6)).toBe(0);
+    expect(c.getBit(7)).toBe(1);
+  });
+});
+
+describe('Trie', () => {
+  const enc = (s: string) => new TextEncoder().encode(s);
+
+  it('empty trie round-trips', async() => {
+    const empty = await TrieNode.empty();
+    const bytes = empty.serializeForNetwork();
+    const parsed = await TrieNode.fetchFromNetwork(bytes);
+    expect(parsed.type()).toBe(TrieNodeType.Empty);
+    expect(bytesToHex(parsed.hash)).toBe(bytesToHex(empty.hash));
+  });
+
+  it('single-leaf trie round-trips and serves get()', async() => {
+    const key = new Uint8Array(32);
+    key[0] = 0xab;
+    const value = enc('hello');
+    const leaf = await TrieNode.leaf(BitString.fromBytes(key), value);
+
+    const bytes = leaf.serializeForNetwork();
+    const parsed = await TrieNode.fetchFromNetwork(bytes);
+    expect(parsed.type()).toBe(TrieNodeType.Leaf);
+    expect(bytesToHex(parsed.hash)).toBe(bytesToHex(leaf.hash));
+
+    const got = getByKeyBytes(parsed, key);
+    expect(got).toBeDefined();
+    expect(bytesToHex(got!)).toBe(bytesToHex(value));
+
+    const wrongKey = new Uint8Array(32);
+    expect(getByKeyBytes(parsed, wrongKey)).toBeUndefined();
+  });
+
+  it('two-leaf inner trie: both keys retrievable', async() => {
+    const keyA = new Uint8Array(32);
+    const keyB = new Uint8Array(32);
+    keyB[0] = 0x80;
+
+    const leafA = await TrieNode.leaf(BitString.fromBytes(keyA).substr(1), enc('alpha'));
+    const leafB = await TrieNode.leaf(BitString.fromBytes(keyB).substr(1), enc('beta'));
+    const root = await TrieNode.inner(BitString.empty(), leafA, leafB);
+
+    const bytes = root.serializeForNetwork();
+    const parsed = await TrieNode.fetchFromNetwork(bytes);
+    expect(bytesToHex(parsed.hash)).toBe(bytesToHex(root.hash));
+
+    expect(bytesToHex(getByKeyBytes(parsed, keyA)!)).toBe(bytesToHex(enc('alpha')));
+    expect(bytesToHex(getByKeyBytes(parsed, keyB)!)).toBe(bytesToHex(enc('beta')));
+  });
+
+  it('pruned subtree preserves ancestor hash (the merkle property)', async() => {
+    const keyA = new Uint8Array(32);
+    const keyB = new Uint8Array(32);
+    keyB[0] = 0x80;
+
+    const leafA = await TrieNode.leaf(BitString.fromBytes(keyA).substr(1), enc('alpha'));
+    const leafB = await TrieNode.leaf(BitString.fromBytes(keyB).substr(1), enc('beta'));
+    const root = await TrieNode.inner(BitString.empty(), leafA, leafB);
+
+    const prunedRight = TrieNode.pruned(leafB.hash);
+    const prunedRoot = await TrieNode.inner(BitString.empty(), leafA, prunedRight);
+    expect(bytesToHex(prunedRoot.hash)).toBe(bytesToHex(root.hash));
+
+    const bytes = prunedRoot.serializeForNetwork();
+    const parsed = await TrieNode.fetchFromNetwork(bytes);
+    expect(bytesToHex(parsed.hash)).toBe(bytesToHex(root.hash));
+
+    expect(bytesToHex(getByKeyBytes(parsed, keyA)!)).toBe(bytesToHex(enc('alpha')));
+    expect(() => getByKeyBytes(parsed, keyB)).toThrow(/pruned/i);
+  });
+
+  it('Inner with shared prefix routes lookups correctly', async() => {
+    const keyA = new Uint8Array(32);
+    const keyB = new Uint8Array(32);
+    keyA[0] = 0b10100000;
+    keyB[0] = 0b10101000;
+
+    const sharedPrefix = BitString.fromBytes(keyA).substr(0, 4);
+
+    const leafA = await TrieNode.leaf(BitString.fromBytes(keyA).substr(5), enc('a-side'));
+    const leafB = await TrieNode.leaf(BitString.fromBytes(keyB).substr(5), enc('b-side'));
+    const root = await TrieNode.inner(sharedPrefix, leafA, leafB);
+
+    const bytes = root.serializeForNetwork();
+    const parsed = await TrieNode.fetchFromNetwork(bytes);
+    expect(bytesToHex(parsed.hash)).toBe(bytesToHex(root.hash));
+
+    expect(bytesToHex(getByKeyBytes(parsed, keyA)!)).toBe(bytesToHex(enc('a-side')));
+    expect(bytesToHex(getByKeyBytes(parsed, keyB)!)).toBe(bytesToHex(enc('b-side')));
+
+    const offBranch = new Uint8Array(32);
+    offBranch[0] = 0b11000000;
+    expect(getByKeyBytes(parsed, offBranch)).toBeUndefined();
   });
 });

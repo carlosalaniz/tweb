@@ -171,7 +171,12 @@ export function parseTonConnectUrl(value: string): TonConnectLink | undefined {
       return;
     }
 
-    query = decodeTonConnectStartParam(starts[0]);
+    const decoded = decodeTonConnectStartParam(starts[0]);
+    if(decoded === undefined) {
+      return;
+    }
+
+    query = decoded;
   }
 
   return parseTonConnectQuery(query);
@@ -294,7 +299,7 @@ export function parseJsonObject(json: string): {[key: string]: unknown} {
 }
 
 function hasDuplicateKeys(json: string) {
-  const stack: Set<string>[] = [];
+  const stack: Array<Set<string> | undefined> = [];
   let expectKey = false;
   for(let i = 0; i < json.length; ++i) {
     const char = json[i];
@@ -314,8 +319,10 @@ function hasDuplicateKeys(json: string) {
         }
 
         const keys = stack[stack.length - 1];
-        if(keys.has(key)) return true;
-        keys.add(key);
+        if(keys) {
+          if(keys.has(key)) return true;
+          keys.add(key);
+        }
       }
 
       expectKey = false;
@@ -365,7 +372,7 @@ export function getTonConnectDomain(url: string) {
  * takes as the wallet's own (wallet.replaceWallet, wallet.enableBackup): only the domain tells the two apart.
  */
 export function isTonConnectProofDomainAllowed(domain: string, ownershipDomain?: string) {
-  const normalize = (value: string) => (value || '').toLowerCase().replace(/\.+$/, '');
+  const normalize = (value?: string) => (value || '').toLowerCase().replace(/\.+$/, '');
   const normalized = normalize(domain);
   const ownership = normalize(ownershipDomain);
   return !!normalized && normalized !== 'telegram.org' && (!ownership || normalized !== ownership);
@@ -418,7 +425,7 @@ export function isTonConnectRequestId(id: unknown): id is string {
   return typeof(id) === 'string' && id.length >= 1 && id.length <= MAX_REQUEST_ID_LENGTH && isPrintableAscii(id);
 }
 
-function sameAccount(a: TonAddressParts, b: TonAddressParts) {
+function sameAccount(a: TonAddressParts | undefined, b: TonAddressParts | undefined) {
   return !!a && !!b && a.workchain === b.workchain && a.hash.length === b.hash.length && a.hash.every((byte, i) => byte === b.hash[i]);
 }
 

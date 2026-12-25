@@ -66,16 +66,13 @@ function getWeekendDays(): Set<number> {
 }
 const isWeekend = (date: Date) => getWeekendDays().has(date.getDay());
 
-export type DatePickerPopupOptions = {
+type BaseDatePickerPopupOptions = {
   initDate: Date,
-  /** `false` keeps the picker open: the time picked will not do */
-  onPick: (timestamp: number) => void | boolean,
   minDate?: Date,
   maxDate?: Date,
   withTime?: boolean,
   addMinutes?: boolean,
   btnConfirmLangKey?: LangPackKey,
-  btnDangerLangKey?: LangPackKey,
   sendTodayLangKey?: LangPackKey,
   sendDateLangKey?: LangPackKey,
   minSendDateLangKey?: LangPackKey,
@@ -102,6 +99,18 @@ export type DatePickerPopupOptions = {
   }
 };
 
+export type DatePickerPopupOptions = BaseDatePickerPopupOptions & {
+  /** `false` keeps the picker open: the time picked will not do */
+  onPick: (timestamp: number) => void | boolean,
+  btnDangerLangKey?: undefined
+};
+
+export type DatePickerPopupOptionsWithDanger = BaseDatePickerPopupOptions & {
+  /** `false` keeps the picker open: the time picked will not do; `undefined` when the danger button is pressed */
+  onPick(timestamp?: number): void | boolean,
+  btnDangerLangKey: LangPackKey | undefined
+};
+
 export const DATE_PICKER_POPUP_KIND = Symbol('date-picker-popup');
 
 type CellModel =
@@ -117,7 +126,9 @@ type MonthSection = {
   offset: number
 };
 
-export default function showDatePickerPopup(opts: DatePickerPopupOptions): void {
+export default function showDatePickerPopup(opts: DatePickerPopupOptions): void;
+export default function showDatePickerPopup(opts: DatePickerPopupOptionsWithDanger): void;
+export default function showDatePickerPopup(opts: DatePickerPopupOptions | DatePickerPopupOptionsWithDanger): void {
   const minDate = opts.minDate || new Date('2013-08-01T00:00:00');
   minDate.setHours(0, 0, 0, 0);
 
@@ -278,7 +289,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     // browser clamps scrollTop to (scrollHeight − clientHeight), which lands
     // INSIDE the second-to-last month — so the title would show that month and
     // the up arrow would skip ahead by two.
-    const topMostSection = createMemo<MonthSection>(() => {
+    const topMostSection = createMemo<MonthSection | undefined>(() => {
       if(!monthSections.length) return undefined;
       const top = scrollTop();
       const vh = viewportHeight();
@@ -562,7 +573,9 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     }
 
     function onDanger() {
-      opts.onPick(undefined);
+      if(opts.btnDangerLangKey) {
+        opts.onPick(undefined);
+      }
     }
 
     const onScroll = () => {
@@ -648,11 +661,11 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
         <PopupElement.Header>
           <PopupElement.CloseButton />
           <PopupElement.Title>
-            <div class="date-picker-month-title">{monthTitleEl()}</div>
+            {monthTitleEl()}
           </PopupElement.Title>
           <div class="date-picker-controls">
             <Show when={opts.headerActions}>
-              {opts.headerActions()}
+              {opts.headerActions?.()}
             </Show>
             <Show when={showMultiSelectToggle}>
               <ButtonIconTsx
@@ -741,7 +754,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
                         onClick={() => onCellClick(cell)}
                       >
                         <Show when={media()}>
-                          <DayMediaThumb message={media()} size={CELL_HEIGHT} />
+                          {(message) => <DayMediaThumb message={message()} size={CELL_HEIGHT} />}
                         </Show>
                         <span class="date-picker-day-num">{cell.date.getDate()}</span>
                       </button>
@@ -753,12 +766,14 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
           </div>
         </PopupElement.Scrollable>
 
-        <Show when={opts.withTime}>
-          <div class="date-picker-time">
-            {timeInputs.hoursInputField.container}
-            <div class="date-picker-time-delimiter">:</div>
-            {timeInputs.minutesInputField.container}
-          </div>
+        <Show when={timeInputs} keyed>
+          {(inputs) => (
+            <div class="date-picker-time">
+              {inputs.hoursInputField.container}
+              <div class="date-picker-time-delimiter">:</div>
+              {inputs.minutesInputField.container}
+            </div>
+          )}
         </Show>
 
         <Show when={opts.minTimeDate}>
@@ -772,7 +787,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
         </Show>
 
         <Show when={opts.bodyAfter}>
-          {opts.bodyAfter()}
+          {opts.bodyAfter?.()}
         </Show>
 
         <PopupElement.Footer>
@@ -786,7 +801,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
           </PopupElement.FooterButton>
 
           <Show when={opts.footerAfter}>
-            {opts.footerAfter()}
+            {opts.footerAfter?.()}
           </Show>
 
           <Show when={opts.btnDangerLangKey}>

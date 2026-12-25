@@ -42,7 +42,12 @@ export function makeGridMediaAccessible(tile: HTMLElement, media?: Photo.photo |
     return;
   }
 
+  const label = gridTileLabels.get(tile);
+  if(!label) {
+    return;
+  }
+
   ensureButtonSemantics(tile);
-  tile.setAttribute('aria-label', I18n.format(gridTileLabels.get(tile), true));
+  tile.setAttribute('aria-label', I18n.format(label, true));
   tile.addEventListener('keydown', buttonKeyDown);
 }

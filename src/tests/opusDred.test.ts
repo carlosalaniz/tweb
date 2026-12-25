@@ -215,7 +215,7 @@ describe('the sender', () => {
     const silence = encoder.encode(new Float32Array(PACKET));
     expect(sender.process(silence)).toBeUndefined();
     expect(sender.stats.silent).toBe(1);
-    const reencoded = browserPackets.map((packet) => sender.process(packet)).filter(Boolean);
+    const reencoded = browserPackets.map((packet) => sender.process(packet)).filter((packet): packet is Uint8Array => !!packet);
     expect(reencoded.length).toBeGreaterThan(browserPackets.length / 2);
     expect(reencoded.some((packet) => hasDred(library, packet))).toBe(true);
     encoder.destroy();
@@ -248,7 +248,7 @@ describe('the sender', () => {
     const second = stages.createSendStage();
     expect(first.process(browserPackets[40])).toBeUndefined();
     expect(second.process(browserPackets[40])).toBeInstanceOf(Uint8Array);
-    expect(stages.report().send.packets).toBe(21);
+    expect(stages.report().send!.packets).toBe(21);
     second.dispose();
     stages.destroy();
   });
@@ -260,7 +260,7 @@ describe('the sender', () => {
     expect(clean.every((packet) => packet === undefined)).toBe(true);
     expect(sender.stats.noLoss).toBe(half);
     sender.setPacketLossPercent(20);
-    const lossy = browserPackets.slice(half).map((packet) => sender.process(packet)).filter(Boolean);
+    const lossy = browserPackets.slice(half).map((packet) => sender.process(packet)).filter((packet): packet is Uint8Array => !!packet);
     expect(lossy.filter((packet) => hasDred(library, packet)).length).toBeGreaterThan(lossy.length / 3);
     sender.destroy();
   });
@@ -329,9 +329,9 @@ describe('the receiver', () => {
     expect(stats.lostMs).toBe(5 * PACKET_MS);
     expect(stats.rebuiltMs).toBe(5 * PACKET_MS);
     expect(stats.skippedGaps).toBe(0);
-    const carried = delivered.filter(({payload}) => payload);
+    const carried = delivered.filter((item): item is {payload: Uint8Array, index: number} => !!item.payload);
     expect(carried.length).toBeGreaterThan(0);
-    expect(delivered.find(({index}) => index === 32).payload).toBeDefined();
+    expect(delivered.find(({index}) => index === 32)!.payload).toBeDefined();
     const decoder = library.createDecoder();
     for(const {payload} of carried) {
       expect(decoder.decode(payload).length).toBe(PACKET);
@@ -380,11 +380,11 @@ describe('the receiver', () => {
     order.splice(31, 2, 32, 31);
     const {receiver, delivered} = receive(() => false, {order});
     expect(receiver.stats.rebuiltMs).toBe(PACKET_MS);
-    expect(delivered.find(({index}) => index === 31).payload).toBe(DROP_PACKET);
+    expect(delivered.find(({index}) => index === 31)!.payload).toBe(DROP_PACKET);
     expect(receiver.stats.lateDropped).toBe(1);
     const stalled = receive(() => false, {order, arrival: (index) => index * PACKET_MS + (index === 32 ? 1500 : 0)});
     expect(stalled.receiver.stats.rebuiltMs).toBe(0);
-    expect(stalled.delivered.find(({index}) => index === 31).payload).toBeUndefined();
+    expect(stalled.delivered.find(({index}) => index === 31)!.payload).toBeUndefined();
     receiver.destroy();
     stalled.receiver.destroy();
   });
@@ -426,9 +426,9 @@ describe('the receiver', () => {
       if(index < 60) stage.process(packet, {synchronizationSource: 2, sequenceNumber: index, rtpTimestamp: index * PACKET});
     });
     const report = stages.report();
-    expect(report.receive.streams).toBe(2);
-    expect(report.receive.gaps).toBe(1);
-    expect(report.receive.rebuiltMs).toBe(PACKET_MS);
+    expect(report.receive!.streams).toBe(2);
+    expect(report.receive!.gaps).toBe(1);
+    expect(report.receive!.rebuiltMs).toBe(PACKET_MS);
     stages.destroy();
   });
 
@@ -446,7 +446,7 @@ describe('the receiver', () => {
       sent.slice(20, 40).forEach((packet, index) => {
         speaking.process(packet, {synchronizationSource: 2, sequenceNumber: index, rtpTimestamp: index * PACKET});
       });
-      expect(stages.report().receive.streams).toBe(1);
+      expect(stages.report().receive!.streams).toBe(1);
       stages.destroy();
     } finally {
       vi.useRealTimers();

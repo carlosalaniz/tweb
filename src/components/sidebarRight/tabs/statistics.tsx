@@ -1,5 +1,5 @@
 import type TChart from '@lib/tchart/chart';
-import type {TChartData, TChatOriginalData} from '@lib/tchart/types';
+import type {TChartData, TChartSettings, TChatOriginalData} from '@lib/tchart/types';
 import {Message, MessagesMessages, PostInteractionCounters, PublicForward, StatsAbsValueAndPrev, StatsBroadcastStats, StatsGraph, StatsGroupTopAdmin, StatsGroupTopInviter, StatsGroupTopPoster, StatsMegagroupStats, StatsMessageStats, StatsPercentValue, StatsPollStats, StatsPublicForwards, StatsStoryStats, StoryItem} from '@layer';
 import I18n, {LangPackKey, i18n, join, joinElementsWith} from '@lib/langPack';
 import Section from '@components/section';
@@ -144,7 +144,7 @@ export {createLoadableList, type LoadableList};
 
 export const MoreButton = (props: {
   count: number,
-  callback: Parameters<typeof Button>[0]['onClick'],
+  callback: NonNullable<NonNullable<Parameters<typeof Button>[0]>['onClick']>,
   key?: LangPackKey
 }) => {
   return (
@@ -241,12 +241,12 @@ export const StatisticsOverviewItems = (props: {
 export default class AppStatisticsTab extends SliderSuperTabEventable {
   private chatId: ChatId;
   private peerId: PeerId;
-  private mid: number;
-  private storyId: number;
+  private mid?: number;
+  private storyId?: number;
   private stats: StatsBroadcastStats | StatsMegagroupStats | StatsMessageStatsWithPoll | StatsStoryStats | StatsPollStats;
   private messages: Map<number, Message.message>;
   private stories: Map<number, StoryItem.storyItem>;
-  private dcId: DcId;
+  private dcId?: DcId;
   private graphDcIds: Map<string, DcId>;
   private openPromise: CancellablePromise<void>;
   private isBroadcast: boolean;
@@ -265,7 +265,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
     topAdmins: {container: HTMLElement, peerId: PeerId}[],
     topInviters: {container: HTMLElement, peerId: PeerId}[],
     publicForwards: Accessor<LoadableList>,
-    currentPost: (typeof recentPosts)[0]
+    currentPost?: (typeof recentPosts)[0]
   ) {
     const dateElement = new I18n.IntlDateElement({options: {}});
     const getLabelDate: TChartData['getLabelDate'] = (value, options = {}) => {
@@ -327,7 +327,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
         0.4
       );
 
-      const colors: ConstructorParameters<typeof TChart>[0]['settings']['COLORS'] = {
+      const colors = {
         primary: customProperties.getProperty('primary-color'),
         secondary: customProperties.getProperty('secondary-color'),
         background: surface,
@@ -342,7 +342,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
         barsSelectionBackground: `rgba(${surfaceRgb.join(', ')}, 0.5)`,
         miniMask: `rgba(${miniMask.join(', ')}, 0.6)`,
         miniFrame: `rgb(${miniFrame.join(', ')})`
-      };
+      } satisfies TChartSettings['COLORS'];
 
       return colors;
     };
@@ -352,7 +352,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
     });
 
     const titles = this.isPoll ? POLL_GRAPH_TITLES : (this.isBroadcast ? CHANNEL_GRAPHS_TITLES : (this.isMegagroup ? GROUP_GRAPH_TITLES : (this.isStory ? STORY_GRAPH_TITLES : MESSAGE_GRAPH_TITLES)));
-    const graphs: {statsGraph: StatsGraph.statsGraph, title: LangPackKey, percentage: boolean, dcId: DcId}[] = Object.keys(titles).map((key) => {
+    const graphs: {statsGraph: StatsGraph.statsGraph, title: LangPackKey, percentage: boolean, dcId?: DcId}[] = Object.keys(titles).map((key) => {
       const statsGraph = this.stats[key as keyof typeof titles];
       return statsGraph && {
         statsGraph,
@@ -452,7 +452,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       const t = i18n(title);
       t.classList.add('statistics-title-text');
       titleElement.append(t);
-      let container: HTMLDivElement;
+      let container!: HTMLDivElement;
       return (
         <Section name={titleElement} nameRight={captionElement}>
           <div class="statistics-chart" ref={container}></div>
@@ -461,13 +461,13 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
     };
 
     const overviewTitles = this.isPoll ? undefined : (this.stats._ === 'stats.broadcastStats' ? CHANNEL_OVERVIEW_ITEMS : (this.isMegagroup ? GROUP_OVERVIEW_ITEMS : (this.isStory ? STORY_OVERVIEW_ITEMS : MESSAGE_OVERVIEW_ITEMS)));
-    const overviewItems: {value: StatsAbsValueAndPrev | StatsPercentValue, title: LangPackKey}[] = Object.keys(overviewTitles || {}).map((key) => {
+    const overviewItems: {value: StatsAbsValueAndPrev | StatsPercentValue, title: LangPackKey}[] = overviewTitles ? Object.keys(overviewTitles).map((key) => {
       const value = this.stats[key as keyof typeof overviewTitles];
       return value && {
         value,
         title: overviewTitles[key as keyof typeof overviewTitles]
       };
-    }).filter(Boolean);
+    }).filter(Boolean) : [];
 
     const formatDateRange = (min: number, max: number) => {
       return joinElementsWith([min, max].map((timestamp) => {
@@ -484,7 +484,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
 
     const period = (this.stats as StatsBroadcastStats).period;
     const topPeersTitles: [LangPackKey, LangPackKey, LangPackKey] = ['TopMembers', 'TopAdmins', 'TopInviters'];
-    let postsContainer: HTMLDivElement;
+    let postsContainer!: HTMLDivElement | undefined;
     const ret = (
       <>
         {currentPost && <Section>{currentPost.container}</Section>}
@@ -525,11 +525,12 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
                 list: el,
                 onFound: (target) => {
                   const storyId = target.dataset.storyId;
-                  if(storyId) {
+                  const peerId = target.dataset.peerId;
+                  if(storyId && peerId) {
                     hotReloadGuard.createStoriesViewerWithPeer({
                       target: () => target.querySelector('.avatar'),
-                      peerId: target.dataset.peerId.toPeerId(),
-                      id: +target.dataset.storyId
+                      peerId: peerId.toPeerId(),
+                      id: +storyId
                     });
                     return false;
                   }
@@ -545,7 +546,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
           <Show when={!!publicForwards().loadMore}>
             <MoreButton
               count={publicForwards().count - publicForwards().rendered.length}
-              callback={() => publicForwards().loadMore()}
+              callback={() => publicForwards().loadMore?.()}
             />
           </Show>
         </Section>}
@@ -559,9 +560,13 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       });
 
       const findTarget = (e: MouseEvent | TouchEvent) => findUpClassName(e.target, 'statistics-post');
-      let counters: PostInteractionCounters;
+      let counters: PostInteractionCounters | undefined;
 
       const onOpenClick = () => {
+        if(!counters) {
+          return;
+        }
+
         this.slider.createTab(AppStatisticsTab).open(
           this.chatId,
           (counters as PostInteractionCounters.postInteractionCountersMessage).msg_id,
@@ -587,22 +592,30 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
           icon: 'message',
           text: 'Message.Context.Goto',
           onClick: () => {
+            if(!counters) {
+              return;
+            }
+
             hotReloadGuard.appImManager.setInnerPeer({
               peerId: this.chatId.toPeerId(true),
               lastMsgId: (counters as PostInteractionCounters.postInteractionCountersMessage).msg_id
             });
           },
-          verify: () => counters._ === 'postInteractionCountersMessage'
+          verify: () => counters?._ === 'postInteractionCountersMessage'
         }, {
           icon: 'stories',
           text: 'ViewStory',
           onClick: () => {
+            if(!counters) {
+              return;
+            }
+
             hotReloadGuard.createStoriesViewerWithPeer({
               peerId: this.chatId.toPeerId(true),
               id: (counters as PostInteractionCounters.postInteractionCountersStory).story_id
             });
           },
-          verify: () => counters._ === 'postInteractionCountersStory'
+          verify: () => counters?._ === 'postInteractionCountersStory'
         }],
         listenTo: postsContainer,
         listenerSetter: this.listenerSetter,
@@ -650,8 +663,8 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
     const middleware = this.middlewareHelper.get();
     const mediaEl = document.createElement('div');
     mediaEl.classList.add('statistics-post-media');
-    let titleElement: HTMLDivElement;
-    let subtitleElement: HTMLDivElement;
+    let titleElement!: HTMLDivElement;
+    let subtitleElement!: HTMLDivElement;
     const container = wrapSolidComponent(() => (
       <RowTsx
         clickable
@@ -684,26 +697,29 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       if(storyItem) {
         setStoriesSegments([{length: 1, type: 'unread'}]);
         container.dataset.storyId = '' + storyItem.id;
-      } else {
+      } else if(message) {
         container.dataset.mid = '' + message.mid;
       }
 
       mediaEl.append(node);
       await readyThumbPromise;
       titleElement.append(await wrapPeerTitle({peerId}));
-      subtitleElement.append(formatFullSentTime(message?.date || storyItem?.date));
+      subtitleElement.append(formatFullSentTime((message || storyItem)!.date));
     } else if(postInteractionCounters._ === 'postInteractionCountersMessage') {
       container.classList.add('statistics-post-message');
       message ||= this.messages.get(postInteractionCounters.msg_id);
-      const isMediaSet = await wrapReplyDivAndCaption({
-        titleEl: subtitleElement,
-        title: formatFullSentTime(message.date),
-        subtitleEl: titleElement,
-        message,
-        mediaEl,
-        middleware,
-        withoutMediaType: true
-      });
+      let isMediaSet = false;
+      if(message) {
+        isMediaSet = await wrapReplyDivAndCaption({
+          titleEl: subtitleElement,
+          title: formatFullSentTime(message.date),
+          subtitleEl: titleElement,
+          message,
+          mediaEl,
+          middleware,
+          withoutMediaType: true
+        });
+      }
 
       if(!isMediaSet) {
         const {node, readyThumbPromise} = avatarNew({middleware, peerId, size: 42});
@@ -712,43 +728,45 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       }
     } else {
       container.classList.add('statistics-post-story');
-      storyItem ||= this.stories.get(postInteractionCounters.story_id);
+      const resolvedStoryItem = storyItem || this.stories.get(postInteractionCounters.story_id);
       titleElement.append(i18n('Story'));
-      subtitleElement.append(formatFullSentTime(storyItem.date));
+      if(resolvedStoryItem) {
+        subtitleElement.append(formatFullSentTime(resolvedStoryItem.date));
 
-      const border = document.createElement('div');
-      border.classList.add('avatar-stories-simple', 'is-unread');
-      mediaEl.append(border);
+        const border = document.createElement('div');
+        border.classList.add('avatar-stories-simple', 'is-unread');
+        mediaEl.append(border);
 
-      await createRoot((dispose) => {
-        middleware.onDestroy(dispose);
-        const {ready, div} = wrapStoryMedia({
-          storyItem,
-          peerId: this.chatId.toPeerId(true),
-          forPreview: true,
-          noInfo: true,
-          withPreloader: false,
-          noAspecter: true
+        await createRoot((dispose) => {
+          middleware.onDestroy(dispose);
+          const {ready, div} = wrapStoryMedia({
+            storyItem: resolvedStoryItem,
+            peerId: this.chatId.toPeerId(true),
+            forPreview: true,
+            noInfo: true,
+            withPreloader: false,
+            noAspecter: true
+          });
+
+          const deferred = deferredPromise<void>();
+
+          createEffect(() => {
+            if(ready()) {
+              mediaEl.append(div);
+              deferred.resolve();
+            }
+          });
+
+          return deferred;
         });
-
-        const deferred = deferredPromise<void>();
-
-        createEffect(() => {
-          if(ready()) {
-            mediaEl.append(div);
-            deferred.resolve();
-          }
-        });
-
-        return deferred;
-      });
+      }
     }
 
     return {container, postInteractionCounters};
   }
 
   private renderPeer = async(peer: StatsGroupTopPoster | StatsGroupTopAdmin | StatsGroupTopInviter | Message.message) => {
-    const peerId = peer._ === 'message' ? peer.peerId : peer.user_id.toPeerId(false);
+    const peerId = peer._ === 'message' ? (peer.peerId ?? getPeerId(peer.peer_id)) : peer.user_id.toPeerId(false);
     const loadPromises: Promise<any>[] = [];
     const {dom} = hotReloadGuard.appDialogsManager.addDialogNew({
       peerId: peerId,
@@ -762,11 +780,11 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       meAsSaved: false
     });
 
-    let toJoin: Node[];
+    let toJoin: (Node | 0 | false | undefined)[];
     if(peer._ === 'message') {
       toJoin = [
         await getChatMembersString(peerId.toChatId()),
-        i18n('Views', [formatNumber(peer.views, 1)])
+        i18n('Views', [formatNumber(peer.views || 0, 1)])
       ];
       dom.listEl.dataset.mid = '' + peer.mid;
     } else if(peer._ === 'statsGroupTopPoster') {
@@ -786,9 +804,9 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       ];
     }
 
-    toJoin = toJoin.filter(Boolean);
-    if(toJoin.length) {
-      dom.lastMessageSpan.replaceChildren(...join(toJoin, false));
+    const filtered = toJoin.filter((node): node is Node => !!node);
+    if(filtered.length) {
+      dom.lastMessageSpan.replaceChildren(...join(filtered, false));
     }
 
     await Promise.all(loadPromises);
@@ -800,11 +818,11 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
       const message = publicForward.message as Message.message;
       return this.renderRecentPost({
         _: 'postInteractionCountersMessage',
-        forwards: message.forwards,
-        msg_id: message.mid,
-        views: message.views,
+        forwards: message.forwards || 0,
+        msg_id: message.mid ?? message.id,
+        views: message.views || 0,
         reactions: message.reactions ? message.reactions.results.reduce((acc, v) => acc + v.count, 0) : 0
-      }, message.peerId, message);
+      }, message.peerId ?? getPeerId(message.peer_id), message);
     }
 
     const storyItem = publicForward.story as StoryItem.storyItem;
@@ -825,32 +843,33 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
   private async loadStats() {
     const managers = bindManagersToSession(this.managers);
     const peerId = this.peerId;
+    const {mid, storyId} = this;
     const manager = managers.appStatisticsManager;
     const loadLimit = 100;
     const func = this.isPoll ? manager.getPollStats : (this.isBroadcast ? manager.getBroadcastStats : (this.isMegagroup ? manager.getMegagroupStats : (this.isStory ? manager.getStoryStats : manager.getMessageStats)));
-    const postPromise = this.isMessage ? managers.appMessagesManager.reloadMessage(peerId, this.mid) : undefined;
-    const postPublicForwardsPromise = this.isMessage ? manager.getMessagePublicForwards({peerId, mid: this.mid, limit: loadLimit}) : undefined;
-    const storyPromise = this.isStory ? managers.appStoriesManager.getStoryById(peerId, this.storyId) : undefined;
-    const storyPublicForwardsPromise = this.isStory ? manager.getStoryPublicForwards({peerId, id: this.storyId, limit: loadLimit}) : undefined;
+    const postPromise = this.isMessage && mid ? managers.appMessagesManager.reloadMessage(peerId, mid) : undefined;
+    const postPublicForwardsPromise = this.isMessage && mid ? manager.getMessagePublicForwards({peerId, mid, limit: loadLimit}) : undefined;
+    const storyPromise = this.isStory && storyId ? managers.appStoriesManager.getStoryById(peerId, storyId) : undefined;
+    const storyPublicForwardsPromise = this.isStory && storyId ? manager.getStoryPublicForwards({peerId, id: storyId, limit: loadLimit}) : undefined;
     const statsPromise = func({
       peerId,
       dark: themeController.isNight(),
-      storyId: this.storyId,
-      mid: this.mid
+      storyId,
+      mid
     });
-    const loadPollStats = (message: Message) => {
+    const loadPollStats = (message?: Message) => {
       if(message?._ !== 'message' || message.media?._ !== 'messageMediaPoll' || !message.media.results.pFlags.can_view_stats) {
         return;
       }
 
       return manager.getPollStats({
         peerId,
-        mid: this.mid,
+        mid,
         dark: themeController.isNight()
       });
     };
-    const pollStatsPromise = this.isMessage ?
-      managers.appMessagesManager.getMessageByPeer(peerId, this.mid).then((message) => {
+    const pollStatsPromise = this.isMessage && mid && postPromise ?
+      managers.appMessagesManager.getMessageByPeer(peerId, mid).then((message) => {
         return loadPollStats(message) || postPromise.then(loadPollStats);
       }).catch((): undefined => undefined) :
       undefined;
@@ -858,16 +877,19 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
     this.graphDcIds = new Map();
     if(this.isMessage && pollStatsResult) {
       (stats as StatsMessageStatsWithPoll).votes_graph = pollStatsResult.stats.votes_graph;
-      this.graphDcIds.set('votes_graph', pollStatsResult.dcId);
+      if(pollStatsResult.dcId !== undefined) {
+        this.graphDcIds.set('votes_graph', pollStatsResult.dcId);
+      }
     }
 
     this.stats = stats;
     this.dcId = dcId;
 
+    const statsRecord: Record<string, unknown> = stats;
     const promises: PromiseLike<any>[] = [];
     for(const key in stats) {
-      const value = stats[key as keyof typeof stats] as any as StatsGraph;
-      if(value._ === 'statsGraphAsync') {
+      const value = statsRecord[key] as StatsGraph | undefined;
+      if(value?._ === 'statsGraphAsync') {
         const isOptionalPollGraph = this.isMessage && key === 'votes_graph';
         const promise = manager.loadAsyncGraph(
           value.token,
@@ -879,26 +901,26 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
               throw new Error(statsGraph.error);
             }
 
-            delete stats[key as keyof typeof stats];
+            delete statsRecord[key];
             return;
           }
 
-          stats[key as keyof typeof stats] = statsGraph as any;
+          statsRecord[key] = statsGraph;
         }, (err) => {
           if(isOptionalPollGraph) {
-            delete stats[key as keyof typeof stats];
+            delete statsRecord[key];
             return;
           }
 
           throw err;
         });
         promises.push(promise);
-      } else if(value._ === 'statsGraphError') {
+      } else if(value?._ === 'statsGraphError') {
         if(this.isPoll && value.error) {
           throw new Error(value.error);
         }
 
-        delete stats[key as keyof typeof stats];
+        delete statsRecord[key];
       }
     }
 
@@ -913,7 +935,7 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
             return;
           }
 
-          this.messages.set(message.mid, message as Message.message);
+          this.messages.set(message.mid ?? postInteractionCounters.msg_id, message as Message.message);
         });
       } else {
         promise = managers.appStoriesManager.getStoryById(peerId, postInteractionCounters.story_id)
@@ -943,29 +965,33 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
 
       assumeType<StatsMessageStats | StatsStoryStats>(stats);
 
-      if(message) {
+      if(message && messagePublicForwards && mid) {
         assumeType<Message.message>(message);
-        this.messages.set(message.mid, message);
+        this.messages.set(message.mid ?? mid, message);
         const totalPublicForwards = messagePublicForwards.count;
-        stats.views = makeAbsStats(message.views);
+        if(message.views !== undefined) {
+          stats.views = makeAbsStats(message.views);
+        }
         stats.reactions = makeAbsStats(message.reactions ? message.reactions.results.reduce((acc, v) => acc + v.count, 0) : 0);
         stats.public_shares = makeAbsStats(totalPublicForwards);
-        stats.private_shares = makeAbsStats(message.forwards - totalPublicForwards, true);
+        if(message.forwards !== undefined) {
+          stats.private_shares = makeAbsStats(message.forwards - totalPublicForwards, true);
+        }
 
         setF((value) => (value.count = totalPublicForwards, value));
 
-        let offset: string;
+        let offset: string | undefined;
         const r = async(statsPublicForwards: StatsPublicForwards.statsPublicForwards) => {
           offset = statsPublicForwards.next_offset;
 
           const promises = statsPublicForwards.forwards.map(this.renderPublicForward);
           const rendered = await Promise.all(promises);
           setF((value) => {
-            value.rendered.push(...rendered.map(({container}) => container));
+            value.rendered.push(...rendered.filter((item): item is NonNullable<typeof item> => !!item).map(({container}) => container));
             value.loadMore = offset ? () => {
               return manager.getMessagePublicForwards({
                 peerId,
-                mid: this.mid,
+                mid,
                 limit: loadLimit,
                 offset
               }).then(r);
@@ -975,24 +1001,30 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
         };
 
         await r(messagePublicForwards);
-      } else {
+      } else if(storyItem && storyPublicForwards) {
         const totalPublicForwards = storyPublicForwards.count;
         const storyViews = storyItem.views;
-        stats.views = makeAbsStats(storyViews.views_count);
-        stats.reactions = makeAbsStats(storyViews.reactions_count || 0);
+        if(storyViews) {
+          stats.views = makeAbsStats(storyViews.views_count);
+          if(storyViews.reactions_count !== undefined) {
+            stats.reactions = makeAbsStats(storyViews.reactions_count);
+          }
+        }
         stats.public_shares = makeAbsStats(totalPublicForwards);
-        stats.private_shares = makeAbsStats(Math.abs((storyViews.forwards_count || 0) - totalPublicForwards), true);
+        if(storyViews?.forwards_count !== undefined) {
+          stats.private_shares = makeAbsStats(Math.abs(storyViews.forwards_count - totalPublicForwards), true);
+        }
 
         setF((value) => (value.count = totalPublicForwards, value));
 
-        let offset: string;
+        let offset: string | undefined;
         const r = async(statsPublicForwards: StatsPublicForwards.statsPublicForwards) => {
           offset = statsPublicForwards.next_offset;
 
           const promises = statsPublicForwards.forwards.map(this.renderPublicForward);
           const rendered = await Promise.all(promises);
           setF((value) => {
-            value.rendered.push(...rendered.map(({container}) => container));
+            value.rendered.push(...rendered.filter((item): item is NonNullable<typeof item> => !!item).map(({container}) => container));
             value.loadMore = offset ? () => {
               return manager.getStoryPublicForwards({
                 peerId,
@@ -1024,9 +1056,9 @@ export default class AppStatisticsTab extends SliderSuperTabEventable {
         return this.renderRecentPost(postInteractionCounters);
       });
 
-      const currentPostPromise = this.isMessage ? this.renderRecentPost({
+      const currentPostPromise = this.isMessage && mid ? this.renderRecentPost({
         _: 'postInteractionCountersMessage',
-        msg_id: this.mid,
+        msg_id: mid,
         forwards: 0,
         reactions: 0,
         views: 0

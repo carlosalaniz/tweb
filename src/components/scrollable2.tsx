@@ -186,7 +186,7 @@ export default function Scrollable(props: {
   const onScrollCallbacks = createMemo(() => [
     props.onScroll,
     (props.withBorders || props.trackEnds) && checkEnds
-  ].filter(Boolean));
+  ].filter((callback): callback is () => void => !!callback));
 
   const onThumbMouseMove = (e: MouseEvent) => {
     cancelEvent(e);
@@ -284,7 +284,7 @@ export default function Scrollable(props: {
   };
 
   if(props.contextRef) {
-    untrack(() => props.contextRef)(value);
+    untrack(() => props.contextRef)?.(value);
   }
 
   const resolvedChildren = children(() => {
@@ -325,7 +325,7 @@ export default function Scrollable(props: {
           (props.withBorders === 'bottom' || props.withBorders === 'both') && 'scrollable-y-bordered-bottom'
         ] : [])
       )}
-      onScroll={!ignoreScrollEvent() && onScroll}
+      onScroll={!ignoreScrollEvent() ? onScroll : undefined}
       classList={props.classList}
       style={props.style}
       onWheel={(axis === 'x' && !IS_TOUCH_SUPPORTED && onWheel) || undefined}

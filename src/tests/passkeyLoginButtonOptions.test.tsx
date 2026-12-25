@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 
@@ -9,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   initPasskeyLogin: vi.fn(),
   getAccounts: vi.fn(),
   toastNew: vi.fn(),
-  managers: undefined as object
+  managers: undefined as object | undefined
 }));
 
 // * the button's imports reach the proxy, which would start the crypto worker
@@ -39,7 +40,7 @@ beforeAll(async() => {
 const OPTIONS = {_: 'auth.passkeyLoginOptions', options: {_: 'dataJSON', data: '{"publicKey":{}}'}};
 const FAILURE = {type: 'INTERNAL_SERVER_ERROR', code: 500};
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 // Passkey options are cached by manager identity, so use fresh managers for each sign-in.
 beforeEach(() => {
@@ -95,7 +96,9 @@ describe('passkey sign-in button', () => {
     });
 
     const container = await mount();
-    container.querySelector('button').click();
+    const button = container.querySelector('button');
+    expect(button).not.toBeNull();
+    button!.click();
     await flush();
 
     expect(mocks.toastNew).toHaveBeenCalled();

@@ -13,7 +13,7 @@ export function joinParagraphAtPlainQuoteBoundary(
   const {$from} = selection;
   if($from.parent.type.name !== 'paragraph') return false;
   let from: number;
-  let quote: ProseMirrorNode;
+  let quote: ProseMirrorNode | null;
   let paragraph: ProseMirrorNode;
   if(direction < 0) {
     if($from.parentOffset !== 0) return false;
@@ -25,12 +25,13 @@ export function joinParagraphAtPlainQuoteBoundary(
     quote = $from.node(-1);
     if(quote.type.name !== 'blockquote' || $from.index($from.depth - 1) !== quote.childCount - 2) return false;
     from = $from.after($from.depth - 1);
-    paragraph = state.doc.resolve(from).nodeAfter;
-    if(paragraph?.type.name !== 'paragraph') return false;
+    const next = state.doc.resolve(from).nodeAfter;
+    if(!next || next.type.name !== 'paragraph') return false;
+    paragraph = next;
   }
   const caption = quote?.lastChild;
-  if(quote?.type.name !== 'blockquote' || quote.attrs.rich ||
-    caption?.type.name !== 'blockquoteCaption' || caption.content.size) return false;
+  if(!quote || quote.type.name !== 'blockquote' || quote.attrs.rich ||
+    !caption || caption.type.name !== 'blockquoteCaption' || caption.content.size) return false;
   if(isTrailingPlaceholderNode(paragraph)) return true;
   const target = from - caption.nodeSize - 1;
   const transaction = state.tr.delete(from, from + paragraph.nodeSize).insert(target, paragraph);

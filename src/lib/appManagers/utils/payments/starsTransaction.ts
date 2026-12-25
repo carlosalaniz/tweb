@@ -19,8 +19,8 @@ export function getStarsTransactionPresentation(transaction: StarsTransaction) {
   // A refund reverses the balance change, so use the original transaction's direction to choose the label.
   const outgoing = flags.refund ? incoming : !incoming;
   const ton = transaction.amount._ === 'starsTonAmount';
-  let kind: string;
-  let titleKey: LangPackKey;
+  let kind: string = 'payment';
+  let titleKey: LangPackKey = 'Stars.Transaction.Payment';
   let titleArgs: (string | number)[] = [];
   let icon: Icon = ton ? 'gram_filled' : 'star';
   const set = (type: string, key: LangPackKey, args: (string | number)[] = []) => {
@@ -84,7 +84,7 @@ export function getStarsTransactionPresentation(transaction: StarsTransaction) {
     set('payment', 'Stars.Transaction.Payment');
   }
 
-  const statusKey: LangPackKey = flags.refund ? 'StarsRefunded' : flags.failed ? 'StarsFailed' : flags.pending ? 'StarsPending' : undefined;
+  const statusKey: LangPackKey | undefined = flags.refund ? 'StarsRefunded' : flags.failed ? 'StarsFailed' : flags.pending ? 'StarsPending' : undefined;
   const anonymousGift = kind === 'starsGift' && !ton && transaction.peer._ === 'starsTransactionPeerFragment';
   return {kind, titleKey, titleArgs, icon, incoming, outgoing, ton, statusKey, anonymousGift};
 }
@@ -103,7 +103,7 @@ export function getStarsTransactionFullAmount(transaction: StarsTransaction): St
     full = net.add(fee);
   } else {
     const rate = transaction.starref_commission_permille;
-    if(!['resale', 'offer'].includes(kind) || !Number.isInteger(rate) || rate < 0 || rate >= 1000) return;
+    if(!['resale', 'offer'].includes(kind) || rate === undefined || !Number.isInteger(rate) || rate < 0 || rate >= 1000) return;
     const denominator = 1000 - rate;
     full = net.multiply(1000).add(Math.floor(denominator / 2)).divide(denominator);
   }

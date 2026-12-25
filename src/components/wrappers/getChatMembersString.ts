@@ -7,7 +7,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import rootScope from '@lib/rootScope';
 import type {ReadingManagers} from '@lib/managers';
 
-function _getChatMembersString(chat: Chat, chatFull: ChatFull) {
+function _getChatMembersString(chat: Chat, chatFull?: ChatFull) {
   let count: number;
   if(chatFull) {
     count = getParticipantsCount(chatFull);

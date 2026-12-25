@@ -33,9 +33,9 @@ describe('a reaction the server refuses', () => {
         await manager.sendReaction({message, reaction});
       }
 
-      expect(chosenOf(message.reactions)).toEqual(tapped);
+      expect(chosenOf(message.reactions!)).toEqual(tapped);
     });
-    expect(chosenOf(message.reactions)).toEqual(refused);
+    expect(chosenOf(message.reactions!)).toEqual(refused);
     expect(unhandled).toEqual([]);
     expect(sent).toHaveBeenCalledTimes(taps.length);
   });

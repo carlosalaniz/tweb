@@ -32,7 +32,7 @@ function keepNodeSelectionInDOM(view: EditorView) {
     const {node, offset} = view.domAtPos(position);
     const after = node.childNodes[offset];
     return after instanceof HTMLElement && after.contentEditable === 'false' ? after : undefined;
-  }).filter(Boolean);
+  }).filter((element): element is HTMLElement => !!element);
   uneditable.forEach((element) => element.contentEditable = 'true');
   domSelection.setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
   uneditable.forEach((element) => element.contentEditable = 'false');

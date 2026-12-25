@@ -108,7 +108,7 @@ export default function AddGroupToCommunity() {
             openCommunity(community.id.toChatId());
           }}
         />
-        <Show when={communities() && !communities().length}>
+        <Show when={communities()?.length === 0}>
           <div class={communitySharedStyles.empty}>{i18n('Community.NoCommunities')}</div>
         </Show>
       </Section>

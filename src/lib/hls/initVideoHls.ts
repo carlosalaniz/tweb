@@ -7,7 +7,7 @@ import {hlsInstancesByVideo} from '@lib/hls/hlsInstancesByVideo';
 type InitVideoHlsParameters = {
   video: HTMLVideoElement;
   src: string;
-  middleware: Middleware;
+  middleware?: Middleware;
 };
 
 export async function initVideoHls({video, src, middleware}: InitVideoHlsParameters) {

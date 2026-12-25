@@ -4,7 +4,7 @@ import {addFullScreenTarget, goFullScreen, preparePopupSandbox} from './popupSan
 
 declare global {
   interface Window {
-    popupAnswer: 'confirmed' | 'cancelled';
+    popupAnswer: 'confirmed' | 'cancelled' | undefined;
   }
 }
 
@@ -33,10 +33,11 @@ async function expectQuestionOnScreen(page: Page) {
   const question = page.locator(QUESTION);
   await expect(question).toBeVisible();
   const box = await question.locator('.popup-container').boundingBox();
+  if(!box) throw new Error('question bounding box not found');
   expect(box.width).toBeGreaterThan(100);
   expect(box.height).toBeGreaterThan(50);
   expect(await question.evaluate((popup) => {
-    const {left, top, width, height} = popup.querySelector('.popup-container').getBoundingClientRect();
+    const {left, top, width, height} = popup.querySelector('.popup-container')!.getBoundingClientRect();
     return popup.contains(document.elementFromPoint(left + width / 2, top + height / 2));
   })).toBe(true);
 }
@@ -114,7 +115,7 @@ test('a page of the in-app browser that is not shown holds no full screen', asyn
   await page.evaluate(async() => {
     const {openInAppBrowser} = await window.e2eImport('/src/components/browser.tsx');
     const content = document.createElement('div');
-    content.append(document.getElementById('go-full-screen'), window.fullScreenTarget);
+    content.append(document.getElementById('go-full-screen')!, window.fullScreenTarget);
     openInAppBrowser({title: 'First', icon: document.createElement('span'), dispose: () => {}, content});
   });
 
@@ -135,7 +136,7 @@ test('a page of a minimized in-app browser holds no full screen', async({page}) 
   await page.evaluate(async() => {
     const {openInAppBrowser} = await window.e2eImport('/src/components/browser.tsx');
     const content = document.createElement('div');
-    content.append(document.getElementById('go-full-screen'), window.fullScreenTarget);
+    content.append(document.getElementById('go-full-screen')!, window.fullScreenTarget);
     openInAppBrowser({title: 'First', icon: document.createElement('span'), dispose: () => {}, content});
   });
 

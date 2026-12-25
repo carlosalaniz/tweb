@@ -1,9 +1,9 @@
-import '@/tests/mocks/sidebars';
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
 import deferredPromise from '@helpers/cancellablePromise';
 import rootScope from '@lib/rootScope';
-import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {makeQuietSidebarSlider} from '@/tests/helpers/sidebarSlider';
 
@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => {
   };
 });
 
+import '@/tests/mocks/sidebars';
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: mocks.getChat, getUser: mocks.getUser}}));
 vi.mock('@components/autonomousDialogList/forumTopics', () => ({AutonomousForumTopicList: mocks.FakeList}));
 vi.mock('@components/autonomousDialogList/botforumTopics', () => ({AutonomousBotforumTopicList: mocks.FakeList}));
@@ -75,13 +76,29 @@ describe('forum tab in the left column: closing itself', () => {
     const firstPage = deferredPromise<void>();
     tab.init = () => firstPage;
 
-    const opened = tab.open({peerId: 1 as PeerId, managers: undefined});
+    const opened = tab.open({peerId: 1 as PeerId, managers: undefined as any});
     requestClose();
     expect(onCloseTab).not.toHaveBeenCalled();
 
     firstPage.resolve();
     await opened;
     expectClosedOnce();
+  });
+
+  test.each([
+    ['still the column\'s topic list', true],
+    ['closed meanwhile', false]
+  ])('a list whose first page comes when it is %s slides in: %s', async(_, shown) => {
+    const {tab} = await setup();
+    const firstPage = deferredPromise<void>();
+    tab.triggerAsyncInit = () => firstPage;
+    hotReloadGuard.appDialogsManager.forumTab = tab;
+
+    const toggled = tab.toggle(true);
+    if(!shown) hotReloadGuard.appDialogsManager.forumTab = undefined;
+    firstPage.resolve();
+    await toggled;
+    expect(tab.container.classList.contains('is-visible')).toBe(shown);
   });
 
   const GROUP = 5 as ChatId, BOT = 7 as UserId;

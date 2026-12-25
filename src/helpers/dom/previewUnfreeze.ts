@@ -20,7 +20,7 @@ if((IS_PREVIEW || IS_SANDBOX_PAGE) && typeof(window) !== 'undefined') {
   const timers = new Map<number, StoredTimer>();
   let autoIncrement = 0;
 
-  const set = (type: 'timeout' | 'interval', callback: StoredTimer['callback'], delay: number, args: any[]) => {
+  const set = (type: 'timeout' | 'interval', callback: StoredTimer['callback'], delay: number | undefined, args: any[]) => {
     const id = ++autoIncrement;
     timers.set(id, {callback, args, isInterval: type === 'interval'});
     worker.postMessage({type, id, delay: delay || 0});

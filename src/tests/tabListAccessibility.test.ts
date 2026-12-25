@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, it} from 'vitest';
 import attachTabList from '@helpers/dom/tabList';
 import '@/tests/helpers/a11yLayer';
@@ -59,12 +60,13 @@ it('does not double-activate when both a Solid strip and horizontalMenu register
 it('uses the owning document and RTL direction, skipping disabled and hidden tabs', () => {
   const frame = document.createElement('iframe');
   document.body.append(frame);
-  const {menu, tabs} = createTabs(frame.contentDocument);
+  const frameDocument = frame.contentDocument!;
+  const {menu, tabs} = createTabs(frameDocument);
   menu.style.direction = 'rtl';
   tabs[1].hidden = true;
   tabs[0].focus();
   press(tabs[0], 'ArrowLeft');
-  expect(frame.contentDocument.activeElement).toBe(tabs[2]);
+  expect(frameDocument.activeElement).toBe(tabs[2]);
   press(tabs[2], 'Home');
-  expect(frame.contentDocument.activeElement).toBe(tabs[0]);
+  expect(frameDocument.activeElement).toBe(tabs[0]);
 });

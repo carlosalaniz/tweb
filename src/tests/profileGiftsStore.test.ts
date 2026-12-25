@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {createRoot, createSignal} from 'solid-js';
 import {StarGiftCollection} from '@layer';
@@ -6,8 +7,8 @@ const mocks = vi.hoisted(() => ({
   getProfileGifts: vi.fn(),
   toggleChatGiftNotifications: vi.fn((_peerId: PeerId, _enabled: boolean) => Promise.resolve<unknown>(true)),
   reorderCollections: vi.fn((_peerId: PeerId, _order: number[]) => Promise.resolve<unknown>(true)),
-  getChatGiftNotifications: vi.fn((_peerId: PeerId) => Promise.resolve<boolean>(undefined)),
-  getCollections: vi.fn((_peerId: PeerId) => Promise.resolve<StarGiftCollection[]>(undefined))
+  getChatGiftNotifications: vi.fn((_peerId: PeerId) => Promise.resolve<boolean | undefined>(undefined)),
+  getCollections: vi.fn((_peerId: PeerId) => Promise.resolve<StarGiftCollection[] | undefined>(undefined))
 }));
 
 vi.mock('@lib/rootScope', () => ({
@@ -46,7 +47,7 @@ const collection = (id: number): StarGiftCollection => ({
 } as StarGiftCollection);
 
 function makeStore(initialFilters?: Parameters<typeof createProfileGiftsStore>[0]['initialFilters']) {
-  let dispose: VoidFunction;
+  let dispose!: VoidFunction;
   const onSaveFailed = vi.fn();
   const [store, actions] = createRoot((_dispose) => {
     dispose = _dispose;
@@ -63,7 +64,7 @@ function answerByHand(fn: typeof mocks.reorderCollections | typeof mocks.toggleC
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
-const listenerOf = (name: string) => vi.mocked(rootScope.addEventListener).mock.calls.find(([type]) => type === name)[1] as (event: unknown) => void;
+const listenerOf = (name: string) => vi.mocked(rootScope.addEventListener).mock.calls.find(([type]) => type === name)![1] as (event: unknown) => void;
 
 afterEach(() => {
   vi.clearAllMocks();
@@ -113,7 +114,7 @@ test('a toggle has the last word over a page asked for before it, and overlappin
   const {store, actions, onSaveFailed, dispose} = makeStore();
   await actions.loadNext();
 
-  let resolvePage: (page: unknown) => void;
+  let resolvePage!: (page: unknown) => void;
   mocks.getProfileGifts.mockReturnValueOnce(new Promise((resolve) => resolvePage = resolve));
   const page = actions.loadNext(true);
   actions.toggleChatNotifications(true);
@@ -177,7 +178,7 @@ test('with the layer, Done taking the focus away as the reorder ends hands it to
     });
     list.append(...chips);
     const [active, setActive] = createSignal(true);
-    let bar: HTMLElement;
+    let bar!: HTMLElement;
     const dispose = createRoot((dispose) => {
       attachReorder({list, axis: 'x', scrollable: {container: list}, active, key: 'value', onMove: vi.fn()});
       bar = ReorderBarContent({titleKey: 'Gift2Reorder', onDone: () => setActive(false)}) as HTMLElement;
@@ -186,7 +187,7 @@ test('with the layer, Done taking the focus away as the reorder ends hands it to
     const elsewhere = document.createElement('button');
     document.body.append(list, bar, elsewhere);
 
-    bar.querySelector('button').focus();
+    bar.querySelector('button')!.focus();
     setActive(false);
     expect(document.activeElement).toBe(chips[1]);
 
@@ -212,11 +213,11 @@ test('the row the lists\' bars share shows while any of them is on, and a bar wa
   const disposeGifts = plate(() => true, gifts);
   const disposeStories = plate(storiesShown, stories);
   expect(mount.classList.contains('is-selecting')).toBe(true);
-  expect(stories.parentElement.classList.contains('search-super-selection-idle')).toBe(true);
-  expect(gifts.parentElement.classList.contains('search-super-selection-idle')).toBe(false);
+  expect(stories.parentElement!.classList.contains('search-super-selection-idle')).toBe(true);
+  expect(gifts.parentElement!.classList.contains('search-super-selection-idle')).toBe(false);
 
   setStoriesShown(true);
-  expect(stories.parentElement.classList.contains('search-super-selection-idle')).toBe(false);
+  expect(stories.parentElement!.classList.contains('search-super-selection-idle')).toBe(false);
   disposeGifts();
   expect(mount.classList.contains('is-selecting')).toBe(true);
   setStoriesShown(false);
@@ -238,7 +239,7 @@ test('puts the collections in the order they were dragged into, and back in the 
   mocks.getProfileGifts.mockResolvedValue({next: '', gifts: [], count: 0, collections: [collection(1), collection(2), collection(3)]});
   const {store, actions, onSaveFailed, dispose} = makeStore();
   await actions.loadNext();
-  const order = () => store.collections.map((it) => it.collection_id);
+  const order = () => store.collections!.map((it) => it.collection_id);
   const calls = answerByHand(mocks.reorderCollections);
 
   actions.reorderCollections([3, 1, 2]);
@@ -368,7 +369,7 @@ test('a collection left while its next page comes keeps the pages it had, and go
 
   const next = actions.loadNext();
   expect(mocks.getProfileGifts).toHaveBeenCalledTimes(requests + 1);
-  expect(mocks.getProfileGifts.mock.lastCall[0]).toMatchObject({offset: 'more', collectionId: undefined});
+  expect(mocks.getProfileGifts.mock.lastCall![0]).toMatchObject({offset: 'more', collectionId: undefined});
   pages[pages.length - 1].resolve({next: '', gifts: [gift('second')], count: 2});
   await next;
 
@@ -392,7 +393,7 @@ describe('a gift pinned or unpinned', () => {
   };
   const pin = (store: {items: {input?: unknown}[]}, ...ids: string[]) => listenerOf('pinned_stargifts')({
     peerId: PEER_ID,
-    gifts: ids.map((id) => store.items.find((item) => (item.input as {saved_id: string}).saved_id === id).input)
+    gifts: ids.map((id) => store.items.find((item) => (item.input as {saved_id: string}).saved_id === id)!.input)
   });
 
   test('in a list sorted by value leaves the others in that order, not by date', async() => {

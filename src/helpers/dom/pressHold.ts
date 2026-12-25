@@ -23,7 +23,7 @@ type Press = PointerEvent | KeyboardEvent;
 export default function createPressHold(): PressHold {
   const [held, setHeld] = createSignal(false);
   const begunHeld: Set<string> = new Set();
-  let timer: number, unbind: () => void;
+  let timer: number | undefined, unbind: (() => void) | undefined;
 
   // * by its type: an event of a window of its own (Document PiP) is no instance of this window's classes
   const isKey = (e: Press): e is KeyboardEvent => e.type.startsWith('key');
@@ -72,7 +72,7 @@ export default function createPressHold(): PressHold {
 
   // * what is in full screen changes while the surface is up - the browser leaves the full screen it came up over a
   // * moment later, and only then is it seen: the moment starts over
-  let unbindFullScreen: () => void;
+  let unbindFullScreen: (() => void) | undefined;
   const bindFullScreen = () => {
     const off = ['fullscreenchange', 'webkitfullscreenchange'].map((type) => bindActiveWindowListener((win) => win.document, type, start));
     unbindFullScreen = () => off.forEach((callback) => callback());

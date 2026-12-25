@@ -1,4 +1,3 @@
-import forEachReverse from '@helpers/array/forEachReverse';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import insertInDescendSortedArray from '@helpers/array/insertInDescendSortedArray';
 import toArray from '@helpers/array/toArray';
@@ -80,8 +79,8 @@ type StoriesPeerCache = {
   loaded?: boolean,
   answered?: number,
   maxReadId?: number,
-  getStoriesPromises: Map<StoryItem['id'], CancellablePromise<StoryItem.storyItem>>,
-  getStoriesPromise?: CancellablePromise<void>,
+  getStoriesPromises: Map<StoryItem['id'], CancellablePromise<StoryItem.storyItem | undefined>>,
+  getStoriesPromise?: Promise<void>,
   dispatchStoriesEvent?: boolean,
   pinnedLoadedAll?: boolean,
   archiveLoadedAll?: boolean,
@@ -265,6 +264,10 @@ export default class AppStoriesManager extends AppManager {
     }
 
     const lastStory = cache.storiesMap.get(lastStoryId);
+    if(!lastStory) {
+      return;
+    }
+
     const unreadType = this.getUnreadType(cache.peerId);
     const isMe = cache.peerId === this.rootScope.myId;
     const isUnread = unreadType !== 'read';
@@ -312,7 +315,7 @@ export default class AppStoriesManager extends AppManager {
       const list = this.lists[position.type];
       insertInDescendSortedArray(list, cache.peerId, (peerId) => {
         const cache = this.getPeerStoriesCache(peerId);
-        return cache.position.index;
+        return cache.position?.index ?? 0;
       });
     }
 
@@ -332,25 +335,35 @@ export default class AppStoriesManager extends AppManager {
     return positions;
   }
 
-  public getPeerStoriesCache(peerId: PeerId, create = true): StoriesPeerCache {
-    return this.cache[peerId] ??= create ? {
-      peerId,
-      stories: [],
-      pinnedStories: [],
-      archiveStories: [],
-      pinnedToTop: new Map(),
-      storiesMap: new Map(),
-      getStoriesPromises: new Map(),
-      deleted: new Set(),
-      albums: new Map()
-    } : undefined;
+  public getPeerStoriesCache(peerId: PeerId, create?: true): StoriesPeerCache;
+  public getPeerStoriesCache(peerId: PeerId, create: false): StoriesPeerCache | undefined;
+  public getPeerStoriesCache(peerId: PeerId, create?: boolean): StoriesPeerCache | undefined;
+  public getPeerStoriesCache(peerId: PeerId, create = true): StoriesPeerCache | undefined {
+    let cache = this.cache[peerId];
+    if(!cache && create) {
+      cache = this.cache[peerId] = {
+        peerId,
+        stories: [],
+        pinnedStories: [],
+        archiveStories: [],
+        pinnedToTop: new Map(),
+        storiesMap: new Map(),
+        getStoriesPromises: new Map(),
+        deleted: new Set(),
+        albums: new Map()
+      };
+    }
+
+    return cache;
   }
 
   public convertPeerStoriesCache(cache: StoriesPeerCache): PeerStories {
     return {
       _: 'peerStories',
       peer: this.appPeersManager.getOutputPeer(cache.peerId),
-      stories: cache.stories.map((storyId) => cache.storiesMap.get(storyId)),
+      stories: cache.stories
+      .map((storyId) => cache.storiesMap.get(storyId))
+      .filter((story): story is MyStoryItem => !!story),
       max_read_id: cache.maxReadId
     };
   }
@@ -455,7 +468,7 @@ export default class AppStoriesManager extends AppManager {
     cache: StoriesPeerCache,
     cacheType?: StoriesCacheType,
     syncAlbumsCache?: boolean
-  ): MyStoryItem {
+  ): MyStoryItem | undefined {
     if(TEST_NO_STORIES || !storyItem || storyItem._ === 'storyItemDeleted') {
       return;
     }
@@ -505,7 +518,7 @@ export default class AppStoriesManager extends AppManager {
       storyItem.pinnedIndex = pinnedToTopIndex;
     }
 
-    let modifiedPinned: boolean;
+    let modifiedPinned: boolean | undefined;
     if(cacheType !== StoriesCacheType.Pinned) {
       const wasPinned = !!(oldStoryItem as StoryItem.storyItem)?.pFlags?.pinned;
       const newPinned = !!(storyItem as StoryItem.storyItem).pFlags?.pinned;
@@ -526,7 +539,7 @@ export default class AppStoriesManager extends AppManager {
       }
     }
 
-    let modifiedArchive: boolean;
+    let modifiedArchive: boolean | undefined;
     if(cacheType !== StoriesCacheType.Archive && cache.peerId === this.appPeersManager.peerId) {
       if(!cache.archiveStories.includes(storyItem.id) && (cache.archiveLoadedAll ||
         (cache.archiveStories.length && storyItem.id > cache.archiveStories[cache.archiveStories.length - 1]))) {
@@ -592,37 +605,33 @@ export default class AppStoriesManager extends AppManager {
     cacheType?: StoriesCacheType,
     syncAlbumsCache?: boolean
   ) {
-    const indexesToDelete: number[] = [];
-    const newStoryItems = storyItems.map((storyItem, idx) => {
-      storyItem = this.saveStoryItem(storyItem, cache, cacheType, syncAlbumsCache);
-      if(!storyItem) {
-        indexesToDelete.push(idx);
+    const newStoryItems: MyStoryItem[] = [];
+    for(const storyItem of storyItems) {
+      const saved = this.saveStoryItem(storyItem, cache, cacheType, syncAlbumsCache);
+      if(saved) {
+        newStoryItems.push(saved);
       }
-
-      return storyItem;
-    });
-
-    forEachReverse(indexesToDelete, (idx) => {
-      newStoryItems.splice(idx, 1);
-    });
+    }
 
     if(cache.stories.length && cacheType === StoriesCacheType.Stories) {
       const peer = this.getPeer(cache.peerId);
       if(!peer.stories_max_id) {
         const storyItem = cache.storiesMap.get(cache.stories[cache.stories.length - 1]);
-        const newPeer: typeof peer = {
-          ...peer,
-          stories_max_id: {
-            _: 'recentStory',
-            pFlags: {
-              live: (storyItem as StoryItem.storyItemSkipped).pFlags.live
-            },
-            max_id: storyItem.id
-          }
-        };
+        if(storyItem) {
+          const newPeer: typeof peer = {
+            ...peer,
+            stories_max_id: {
+              _: 'recentStory',
+              pFlags: {
+                live: (storyItem as StoryItem.storyItemSkipped).pFlags.live
+              },
+              max_id: storyItem.id
+            }
+          };
 
-        if(cache.peerId.isUser()) this.appUsersManager.saveApiUsers([newPeer as User.user]);
-        else this.appChatsManager.saveApiChats([newPeer as Chat.channel]);
+          if(cache.peerId.isUser()) this.appUsersManager.saveApiUsers([newPeer as User.user]);
+          else this.appChatsManager.saveApiChats([newPeer as Chat.channel]);
+        }
       }
     }
 
@@ -640,11 +649,11 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    const wasStories = oldPeer.stories_max_id ? true : (oldPeer.pFlags.stories_unavailable ? false : undefined);
+    const wasStories = oldPeer?.stories_max_id ? true : (oldPeer?.pFlags.stories_unavailable ? false : undefined);
     let newStories = peer.stories_max_id ? true : (peer.pFlags.stories_unavailable ? false : undefined);
     if(wasStories !== newStories) {
       if(newStories === undefined) {
-        if(wasStories) {
+        if(wasStories && oldPeer) {
           peer.stories_max_id = oldPeer.stories_max_id;
         }
 
@@ -656,7 +665,7 @@ export default class AppStoriesManager extends AppManager {
       } */
     }
 
-    const wasStoriesHidden = oldPeer.pFlags.stories_hidden;
+    const wasStoriesHidden = oldPeer?.pFlags.stories_hidden;
     const newStoriesHidden = peer.pFlags.stories_hidden;
 
     return () => {
@@ -670,7 +679,7 @@ export default class AppStoriesManager extends AppManager {
       }
 
       if(wasStoriesHidden !== newStoriesHidden) {
-        this.rootScope.dispatchEvent('peer_stories_hidden', {peerId, hidden: newStoriesHidden});
+        this.rootScope.dispatchEvent('peer_stories_hidden', {peerId, hidden: !!newStoriesHidden});
       }
     };
   }
@@ -731,7 +740,7 @@ export default class AppStoriesManager extends AppManager {
     return peerStories;
   }
 
-  public getUnreadType(peerId: PeerId, storyId?: number, cache = this.getPeerStoriesCache(peerId)): StoriesSegment['type'] {
+  public getUnreadType(peerId: PeerId, storyId?: number, cache = this.getPeerStoriesCache(peerId)): StoriesSegment['type'] | undefined {
     storyId ??= cache.stories[cache.stories.length - 1];
     if(!storyId && !cache.dispatchStoriesEvent) {
       cache.dispatchStoriesEvent = true;
@@ -742,10 +751,10 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    return storyId > cache.maxReadId ? (cache.storiesMap.get(storyId)?.pFlags.close_friends ? 'close' : 'unread') : 'read';
+    return cache.maxReadId !== undefined && storyId > cache.maxReadId ? (cache.storiesMap.get(storyId)?.pFlags.close_friends ? 'close' : 'unread') : 'read';
   }
 
-  public getPeerStoriesSegments(peerId: PeerId): StoriesSegments | Promise<StoriesSegments> {
+  public getPeerStoriesSegments(peerId: PeerId): MaybePromise<StoriesSegments | undefined> {
     const cache = this.getPeerStoriesCache(peerId);
     if(!cache.loaded) {
       return callbackify(this.getPeerStories(peerId), () => this.getPeerStoriesSegments(peerId));
@@ -756,9 +765,13 @@ export default class AppStoriesManager extends AppManager {
     }
 
     const segments: StoriesSegments = [];
-    let lastSegment: StoriesSegment;
+    let lastSegment: StoriesSegment | undefined;
     cache.stories.forEach((storyId) => {
       const type = this.getUnreadType(peerId, storyId, cache);
+      if(!type) {
+        return;
+      }
+
       if(lastSegment?.type !== type) {
         lastSegment = {
           length: 1,
@@ -825,7 +838,7 @@ export default class AppStoriesManager extends AppManager {
     if(!story || (personal && !story.privacy)) throw new Error('STORY_ID_INVALID');
     this.assertStorySettingsRights(peerId, id);
     const privacyType = personal ? getStoryPrivacyType(story) || 'selected' : 'public';
-    const {allowPeers, disallowPeers} = getPrivacyRulesDetails(personal ? story.privacy : []);
+    const {allowPeers, disallowPeers} = getPrivacyRulesDetails(personal && story.privacy ? story.privacy : []);
     const toPeerIds = (peers: typeof allowPeers) => peers.users.map((id) => id.toPeerId())
     .concat(peers.chats.map((id) => id.toPeerId(true)));
     const excluded = toPeerIds(disallowPeers);
@@ -924,7 +937,7 @@ export default class AppStoriesManager extends AppManager {
         }
 
         const cache = this.getPeerStoriesCache(peerId);
-        const newStories: StoryItem.storyItem[] = result.map((storyId) => {
+        const newStories: StoryItem.storyItem[] = result.map((storyId): StoryItem.storyItem | undefined => {
           const story = cache.storiesMap.get(storyId);
           if(story?._ !== 'storyItem') {
             return;
@@ -937,7 +950,7 @@ export default class AppStoriesManager extends AppManager {
               pinned: pinned || undefined
             }
           };
-        });
+        }).filter((story): story is StoryItem.storyItem => !!story);
 
         this.saveStoryItems(newStories, cache, undefined, true);
       }
@@ -1101,7 +1114,7 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    if(cacheBehind) {
+    if(cache && cacheBehind) {
       const held = cache.stories.splice(0);
       cache.loaded = !maxId;
       this.updateListCachePosition(cache);
@@ -1219,13 +1232,15 @@ export default class AppStoriesManager extends AppManager {
 
   private getCachedAlbumsList(peerId: PeerId): StoryAlbum[] {
     const cache = this.getPeerStoriesCache(peerId);
-    return cache.albumsOrder?.map((albumId) => cache.albums.get(albumId).info) ?? [];
+    return cache.albumsOrder
+    ?.map((albumId) => cache.albums.get(albumId)?.info)
+    .filter((album): album is StoryAlbum => !!album) ?? [];
   }
 
   public getAlbums(peerId: PeerId, revalidate = false): MaybePromise<StoryAlbum[]> {
     const cache = this.getPeerStoriesCache(peerId);
     if(!revalidate && cache.albumsOrder && !cache.albumsStale) {
-      return cache.albumsOrder.map((albumId) => cache.albums.get(albumId).info);
+      return this.getCachedAlbumsList(peerId);
     }
 
     return this.apiManager.invokeApiSingleProcess({
@@ -1237,7 +1252,7 @@ export default class AppStoriesManager extends AppManager {
       },
       processResult: (response) => {
         if(response._ === 'stories.albumsNotModified') {
-          return cache.albumsOrder.map((albumId) => cache.albums.get(albumId).info);
+          return this.getCachedAlbumsList(peerId);
         }
 
         this.saveAlbums(cache, response.albums);
@@ -1272,7 +1287,7 @@ export default class AppStoriesManager extends AppManager {
     peerId: PeerId,
     limit: number,
     offsetId: number = 0
-  ): MaybePromise<{count: number, stories: StoryItem.storyItem[], pinnedToTop: StoriesPeerCache['pinnedToTop']}> {
+  ): MaybePromise<{count: number, stories: StoryItem.storyItem[], pinnedToTop?: StoriesPeerCache['pinnedToTop']}> {
     const cache = this.getPeerStoriesCache(peerId);
     const slice = this.getCachedStories(cache, true, limit, offsetId);
     if(slice) {
@@ -1304,12 +1319,11 @@ export default class AppStoriesManager extends AppManager {
     offsetId: number = 0
   ): MaybePromise<{count: number, stories: StoryItem.storyItem[]}> {
     const cache = this.getPeerStoriesCache(peerId);
-    let cachedAlbum = cache.albums.get(albumId);
+    const cachedAlbum = cache.albums.get(albumId);
     if(!cachedAlbum) {
       const result = this.getAlbums(peerId);
       const after = () => {
-        cachedAlbum = cache.albums.get(albumId);
-        if(!cachedAlbum) return {count: 0 as number, stories: [] as StoryItem.storyItem[]};
+        if(!cache.albums.get(albumId)) return {count: 0 as number, stories: [] as StoryItem.storyItem[]};
         return this.getAlbumStories(peerId, albumId, limit, offsetId);
       };
       return result instanceof Promise ? result.then(after) : after();
@@ -1493,7 +1507,7 @@ export default class AppStoriesManager extends AppManager {
             ++deletedCount;
           }
         }
-        cachedAlbum.ids = cachedAlbum.ids.filter((id) => !opts.deleteStories.includes(id));
+        cachedAlbum.ids = cachedAlbum.ids.filter((id) => !deleteSet.has(id));
         cachedAlbum.count = Math.max(0, cachedAlbum.count - deletedCount);
       }
       if(opts.title) {
@@ -1801,7 +1815,7 @@ export default class AppStoriesManager extends AppManager {
 
           const promise = cache.getStoriesPromises.get(id);
           cache.getStoriesPromises.delete(id);
-          promise.resolve(storyItem);
+          promise?.resolve(storyItem);
         }
       };
 
@@ -1821,12 +1835,12 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  public getStoryByIdCached(peerId: PeerId, id: StoryItem['id']): MyStoryItem {
+  public getStoryByIdCached(peerId: PeerId, id: StoryItem['id']): MyStoryItem | undefined {
     const cache = this.getPeerStoriesCache(peerId);
     return cache.storiesMap.get(id);
   }
 
-  public getStoryById(peerId: PeerId, id: StoryItem['id'], overwrite?: boolean): MaybePromise<StoryItem.storyItem> {
+  public getStoryById(peerId: PeerId, id: StoryItem['id'], overwrite?: boolean): MaybePromise<StoryItem.storyItem | undefined> {
     const cache = this.getPeerStoriesCache(peerId);
     const storyItem = cache.storiesMap.get(id);
     if(cache.deleted.has(id)) {
@@ -1845,13 +1859,13 @@ export default class AppStoriesManager extends AppManager {
     }
   }
 
-  public getStoriesById(peerId: PeerId, ids: StoryItem['id'][], overwrite?: boolean): MaybePromise<StoryItem.storyItem[]> {
+  public getStoriesById(peerId: PeerId, ids: StoryItem['id'][], overwrite?: boolean): MaybePromise<(StoryItem.storyItem | undefined)[]> {
     const arr = ids.map((id) => {
       return this.getStoryById(peerId, id, overwrite);
     });
 
     const hasPromise = arr.some((item) => item instanceof Promise);
-    return hasPromise ? Promise.all(arr) : arr as StoryItem.storyItem[];
+    return hasPromise ? Promise.all(arr) : arr as (StoryItem.storyItem | undefined)[];
   }
 
   public readStories(peerId: PeerId, maxId: StoryItem['id']) {
@@ -1973,7 +1987,7 @@ export default class AppStoriesManager extends AppManager {
   ): StoryInteraction | undefined {
     if(share._ === 'storyViewPublicForward' || share._ === 'storyReactionPublicForward') {
       const message = this.appMessagesManager.saveMessage(share.message) as Message.message;
-      if(message?._ !== 'message') {
+      if(message?._ !== 'message' || !message.peerId) {
         return;
       }
 
@@ -2036,7 +2050,7 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  public report(peerId: PeerId, id: number[], option: Uint8Array, message?: string) {
+  public report(peerId: PeerId, id: number[], option: Uint8Array, message = '') {
     return this.apiManager.invokeApiSingleProcess({
       method: 'stories.report',
       params: {
@@ -2052,15 +2066,21 @@ export default class AppStoriesManager extends AppManager {
     reaction ??= {_: 'reactionEmpty'};
     const story = this.getStoryByIdCached(peerId, id) as StoryItem.storyItem;
     const views = story.views;
-    const newSentReaction: Reaction = reaction._ === 'reactionEmpty' ? undefined : reaction;
+    const newSentReaction: Reaction | undefined = reaction._ === 'reactionEmpty' ? undefined : reaction;
 
     if(views) {
       const unsetPreviousReaction = () => {
-        const reactionCount = views.reactions?.find((reactionCount) => reactionsEqual(reactionCount.reaction, story.sent_reaction));
+        const sentReaction = story.sent_reaction;
+        const reactions = views.reactions;
+        if(!sentReaction || !reactions) {
+          return;
+        }
+
+        const reactionCount = reactions.find((reactionCount) => reactionsEqual(reactionCount.reaction, sentReaction));
         if(reactionCount) {
           --reactionCount.count;
           if(!reactionCount.count) {
-            indexOfAndSplice(views.reactions, reactionCount);
+            indexOfAndSplice(reactions, reactionCount);
           }
         }
       };
@@ -2240,7 +2260,7 @@ export default class AppStoriesManager extends AppManager {
       return {mode: 'none'};
     }
 
-    return {mode: 'boost', boostsNeeded: Math.max(1, chatFull.boosts_unrestrict - (chatFull.boosts_applied || 0))};
+    return {mode: 'boost', boostsNeeded: Math.max(1, (chatFull.boosts_unrestrict || 0) - (chatFull.boosts_applied || 0))};
   }
 
   public hasRightsMany(peerId: PeerId, storyIds: number[], right: 'send' | 'edit' | 'delete' | 'archive' | 'pin') {
@@ -2362,16 +2382,16 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    const cacheType: StoriesCacheType = this.isStoryExpired(story) ? undefined : this.getCacheTypeForPeerId(peerId);
+    const cacheType: StoriesCacheType | undefined = this.isStoryExpired(story) ? undefined : this.getCacheTypeForPeerId(peerId);
     const hadStoryBefore = cache.storiesMap.has(story.id);
     story = this.saveStoryItems([update.story], cache, cacheType, true)[0];
     if(!hadStoryBefore && cacheType) {
-      this.rootScope.dispatchEvent('story_new', {peerId, story, cacheType, maxReadId: cache.maxReadId});
+      this.rootScope.dispatchEvent('story_new', {peerId, story, cacheType, maxReadId: cache.maxReadId ?? 0});
       this.notifyAboutStory(peerId, story as StoryItem.storyItem, cache.maxReadId, isInitialSync);
     }
   };
 
-  private async notifyAboutStory(peerId: PeerId, story: StoryItem.storyItem, maxReadId: number, isInitialSync?: boolean) {
+  private async notifyAboutStory(peerId: PeerId, story: StoryItem.storyItem, maxReadId: number | undefined, isInitialSync?: boolean) {
     if(peerId === this.appPeersManager.peerId || story.pFlags?.out) {
       return;
     }
@@ -2384,17 +2404,23 @@ export default class AppStoriesManager extends AppManager {
     // * story already-seen (opened on another device) can still be in it
     await this.apiUpdatesManager.waitForSync(peerId);
 
-    const maxReadIdNow = this.getPeerStoriesCache(peerId, false)?.maxReadId;
-    if(maxReadIdNow && story.id <= maxReadIdNow) {
+    const isRead = () => {
+      const maxReadIdNow = this.getPeerStoriesCache(peerId, false)?.maxReadId;
+      return maxReadIdNow && story.id <= maxReadIdNow;
+    };
+    if(isRead() || await this.appNotificationsManager.isPeerStoriesMuted(peerId)) {
       return;
     }
 
-    if(await this.appNotificationsManager.isPeerStoriesMuted(peerId)) {
+    // * the last wait, so that nothing changes the sender's privacy after it is read; the settings may have had to
+    // * be asked for, and the story seen meanwhile
+    const hideSender = await this.appNotificationsManager.isPeerStoriesSenderHidden(peerId);
+    if(isRead()) {
       return;
     }
 
     return this.appNotificationsManager.routeNotification(peerId, {
-      story: {peerId, storyId: story.id}
+      story: {peerId, storyId: story.id, hideSender}
     }, isInitialSync);
   }
 

@@ -36,8 +36,8 @@ export default class DropdownHover extends EventListenerBase<{
   protected ignoreOutClickClassName: string;
   protected suppressOutClick: boolean;
   protected timeouts: {[type in DropdownHoverTimeoutType]?: number};
-  protected detachClickEvent: () => void;
-  private keyboardTrigger: HTMLElement;
+  protected detachClickEvent?: () => void;
+  private keyboardTrigger?: HTMLElement;
 
   protected getCloseDelay(delay: number): number {
     return delay;
@@ -191,7 +191,7 @@ export default class DropdownHover extends EventListenerBase<{
     }, timeout);
   }
 
-  public init() {
+  public init?() {
     if(!IS_TOUCH_SUPPORTED) {
       this.element.onmouseout = this.onMouseOut;
       this.element.onmouseover = (e) => {
@@ -211,7 +211,7 @@ export default class DropdownHover extends EventListenerBase<{
     if(this.init) {
       if(willBeActive) {
         this.init();
-        this.init = null;
+        this.init = undefined;
       } else {
         return;
       }
@@ -230,7 +230,7 @@ export default class DropdownHover extends EventListenerBase<{
       void this.element.offsetLeft;
       this.element.classList.add('active');
       if(this.keyboardTrigger) {
-        this.element.ownerDocument.defaultView.requestAnimationFrame(() => {
+        this.element.ownerDocument.defaultView?.requestAnimationFrame(() => {
           if(this.isActive()) getFocusableElements(this.element)[0]?.focus();
         });
       }

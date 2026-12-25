@@ -57,7 +57,7 @@ export function peekIn(card: HTMLElement, layer: HTMLElement) {
 export function peekOut(card: HTMLElement, layer: HTMLElement): Promise<unknown> {
   if(!liteMode.isAvailable('animations')) return Promise.resolve();
   layer.animate(FADE_OUT_KEYFRAMES, {duration: AWAY_DURATION, easing: AWAY_EASING, fill: 'forwards'});
-  return away(card, peekShrink(PEEK_SCALE / 2)).finished.catch(() => {});
+  return away(card, peekShrink(PEEK_SCALE / 2))?.finished.catch(() => {}) ?? Promise.resolve();
 }
 
 const CHANNEL_DURATION = 240;
@@ -71,19 +71,6 @@ export function channelArrive(element: HTMLElement) {
     duration: liteMode.isAvailable('motion') ? CHANNEL_DURATION : CHANNEL_FADE_DURATION,
     easing: ARRIVE_EASING
   });
-}
-
-const FRESH_DURATION = 5600;
-export function tintFresh(element: HTMLElement, rgb: string) {
-  if(!liteMode.isAvailable('animations')) return;
-  const tint = `rgba(${rgb}, .05)`, clear = `rgba(${rgb}, 0)`;
-  return element.animate([
-    {backgroundColor: clear},
-    {backgroundColor: clear, offset: 140 / FRESH_DURATION},
-    {backgroundColor: tint, offset: 490 / FRESH_DURATION},
-    {backgroundColor: tint, offset: 3540 / FRESH_DURATION},
-    {backgroundColor: clear}
-  ], {duration: FRESH_DURATION, easing: 'ease-in-out'});
 }
 
 export function fadeAway(element: HTMLElement) {

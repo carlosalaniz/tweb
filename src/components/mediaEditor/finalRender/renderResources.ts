@@ -8,7 +8,7 @@ import VideoStickerFrameByFrameRenderer from '@components/mediaEditor/finalRende
 
 export default function createRenderResources() {
   const renderers = new Map<number, StickerFrameByFrameRenderer>();
-  let encoder: VideoEncoder, released = false;
+  let encoder: VideoEncoder | undefined, released = false;
 
   const release = () => {
     released = true;
@@ -30,7 +30,7 @@ export default function createRenderResources() {
     if(!layer.sticker) return;
 
     const stickerType = layer.sticker?.sticker;
-    let renderer: StickerFrameByFrameRenderer;
+    let renderer: StickerFrameByFrameRenderer | undefined;
 
     if(stickerType === StickerType.Static) renderer = new ImageStickerFrameByFrameRenderer();
     if(stickerType === StickerType.Lottie) renderer = new LottieStickerFrameByFrameRenderer();
@@ -39,7 +39,7 @@ export default function createRenderResources() {
 
     renderers.set(layer.id, renderer);
     try {
-      await renderer.init(layer.sticker!, STICKER_SIZE * layer.scale * pixelRatio);
+      await renderer.init(layer.sticker, STICKER_SIZE * layer.scale * pixelRatio);
     } finally {
       if(released) renderer.destroy();
     }

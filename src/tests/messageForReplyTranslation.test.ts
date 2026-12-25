@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Message} from '@layer';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 

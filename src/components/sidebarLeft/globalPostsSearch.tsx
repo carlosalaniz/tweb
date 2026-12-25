@@ -33,7 +33,7 @@ const renderHistoryResult = (options: {
   const promises = options.messages.map(async(message) => {
     const loadPromises: Promise<any>[] = [];
     const {dom} = hotReloadGuard.appDialogsManager.addDialogAndSetLastMessage({
-      peerId: message.peerId,
+      peerId: message.peerId!,
       container: false,
       avatarSize: 'bigger',
       message,
@@ -106,7 +106,7 @@ export function GlobalPostsSearch(props: {
     }).then((res) => {
       if(!isCurrent()) return
 
-      if(allowPaid && !res.flood.pFlags.query_is_free) {
+      if(allowPaid && res.flood && !res.flood.pFlags.query_is_free) {
         toastNew({
           langPackKey: 'PostsSearch.StarsSpent',
           langPackArguments: [
@@ -227,11 +227,12 @@ export function GlobalPostsSearch(props: {
     if(!isPremium()) {
       return <I18nTsx key="PostsSearch.Description" class={styles.description} />
     }
-    if(flood()?.remains === 0) {
+    const flood$ = flood();
+    if(flood$?.remains === 0) {
       return (
         <I18nTsx
           key="PostsSearch.DescriptionLimited"
-          args={[String(flood().total_daily)]}
+          args={[String(flood$.total_daily)]}
           class={styles.description}
         />
       )
@@ -253,14 +254,16 @@ export function GlobalPostsSearch(props: {
 
     if(!props.query || !canShowButtonAfterEmpty()) return null
 
-    if(remainingUntilReset()) {
+    const remaining = remainingUntilReset();
+    const flood$ = remaining ? flood() : null;
+    if(remaining && flood$) {
       return (
         <Button
           class={classNames('btn-primary btn-color-primary', styles.button, styles.buttonPaidSearch)}
           onClick={() => loadMore(true, true)}
         >
-          <I18nTsx key="PostsSearch.SearchFor" args={[paymentsWrapCurrencyAmount(flood().stars_amount, STARS_CURRENCY)]} />
-          <I18nTsx key="PostsSearch.FreeUnlocksIn" args={[remainingUntilReset()]} class={styles.remainingUntilReset} />
+          <I18nTsx key="PostsSearch.SearchFor" args={[paymentsWrapCurrencyAmount(flood$.stars_amount, STARS_CURRENCY)]} />
+          <I18nTsx key="PostsSearch.FreeUnlocksIn" args={[remaining]} class={styles.remainingUntilReset} />
         </Button>
       )
     }
@@ -286,12 +289,13 @@ export function GlobalPostsSearch(props: {
         <I18nTsx key="PostsSearch.NeedPremium" class={styles.footer} />
       )
     }
-    if(!flood() || flood().remains === 0) return null
+    const flood$ = flood();
+    if(!flood$ || flood$.remains === 0) return null
 
     return (
       <I18nTsx
         key="PostsSearch.FreeSearches"
-        args={[String(flood().remains)]}
+        args={[String(flood$.remains)]}
         class={styles.footer}
       />
     )

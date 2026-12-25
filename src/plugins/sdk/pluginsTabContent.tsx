@@ -13,7 +13,7 @@ export default function PluginsTabContent() {
         {(page) => (
           <Row clickable={() => tab.slider.createTab(page.tab).open()}>
             <Show when={page.icon}>
-              <Row.Icon icon={page.icon} />
+              <Row.Icon icon={page.icon!} />
             </Show>
             <Row.Title>{page.title}</Row.Title>
             <Show when={page.description}>

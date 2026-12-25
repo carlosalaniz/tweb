@@ -1,6 +1,7 @@
 import {Component, createSelector, JSX} from 'solid-js';
 
 import {IS_APPLE} from '@environment/userAgent';
+import classNames from '@helpers/string/classNames';
 
 import {IconTsx} from '@components/iconTsx';
 import ripple from '@components/ripple'; ripple; // keep
@@ -43,7 +44,7 @@ const ShortcutBuilder: Component<{
   };
 
   return (
-    <div class={styles.Container} classList={{[props.class]: !!props.class}}>
+    <div class={classNames(styles.Container, props.class)}>
       <div class={styles.KeysContainer}>
         {shortcutKeys.map((key, idx, array) => (
           <button

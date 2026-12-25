@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 /*
  * The other side of a private chat taps a big animated emoji, and its taps come here as a typing action
  * (`sendMessageEmojiInteraction`): they play in this chat as clicks, and the other side is told the user watches
@@ -6,7 +7,7 @@
  * report; a tap on the emoji plays a full-screen effect, three at most at a time.
  */
 
-import '@/tests/mocks/chatInputIntegrationUi';
+import '@/tests/mocks/appImManagerUi';
 
 const mocks = vi.hoisted(() => ({
   wrapStickerAnimation: vi.fn((_options: {onUnmount: () => void}) => ({animationDiv: document.createElement('div')}))

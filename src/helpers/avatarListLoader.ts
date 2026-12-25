@@ -5,7 +5,7 @@ import ListLoader, {ListLoaderOptions} from '@helpers/listLoader';
 export default class AvatarListLoader<Item extends {photoId: Photo.photo['id']}> extends ListLoader<Item, any> {
   private peerId: PeerId;
   private managers: ReadingManagers;
-  private fallbackPhotoId: Photo.photo['id'];
+  private fallbackPhotoId?: Photo.photo['id'];
   private fallbackAppended: boolean;
 
   constructor(options: Omit<ListLoaderOptions<Item, any>, 'loadMore'> & {peerId: PeerId, managers: ReadingManagers, fallbackPhotoId?: Photo.photo['id']}) {
@@ -27,14 +27,14 @@ export default class AvatarListLoader<Item extends {photoId: Photo.photo['id']}>
           const items = value.photos
           .filter((photoId) => photoId !== this.fallbackPhotoId)
           .map((photoId) => {
-            return {element: null as HTMLElement, photoId} as any;
+            return {element: null, photoId};
           });
 
           let count = value.count;
           if(this.fallbackPhotoId) {
             if(count !== undefined) count += 1;
             if(!this.fallbackAppended && value.photos.length < loadCount) {
-              items.push({element: null as HTMLElement, photoId: this.fallbackPhotoId} as any);
+              items.push({element: null, photoId: this.fallbackPhotoId});
               this.fallbackAppended = true;
             }
           }

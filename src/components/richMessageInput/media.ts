@@ -57,7 +57,7 @@ let richMediaUploadId = 0;
 export default class RichMediaUploads {
   private tasks = new Map<string, RichMediaUploadTask>();
   private uploadsByFileName = new Map<string, {item: RichMediaUploadTaskItem, task: RichMediaUploadTask}>();
-  private unsubscribe: VoidFunction;
+  private unsubscribe?: VoidFunction;
   private destroyed = false;
 
   constructor(private options: {
@@ -220,11 +220,14 @@ export default class RichMediaUploads {
       if(!isRowItem(item)) await this.prepareItem(item);
       else if(!item.document) await this.prepareRow(task.session, item, isCurrent);
       if(!isCurrent()) return;
-      const {uploadingFileName} = item;
+      const {details, uploadingFileName} = item;
+      if(!details || !uploadingFileName) {
+        throw new Error('RICH_MESSAGE_MEDIA_FILE_REQUIRED');
+      }
       item.state = 'uploading';
       this.uploadsByFileName.set(uploadingFileName, {item, task});
       this.update(task);
-      const uploaded = await task.session.upload(item.details, uploadingFileName, item.type === 'document');
+      const uploaded = await task.session.upload(details, uploadingFileName, item.type === 'document');
       if(!isCurrent()) return;
       item.uploaded = uploaded;
       this.uploadsByFileName.delete(uploadingFileName);
@@ -254,12 +257,14 @@ export default class RichMediaUploads {
     if(!(uploadFile instanceof File) && !(uploadFile instanceof Blob)) {
       throw new Error('RICH_MESSAGE_MEDIA_FILE_REQUIRED');
     }
+    const uploadingFileName = getFileNameForUpload(uploadFile);
     item.details = details;
     item.duration = details.duration;
     item.height = details.height;
     item.mimeType = getFileMimeType(uploadFile);
     item.width = details.width;
-    return item.uploadingFileName = getFileNameForUpload(uploadFile);
+    item.uploadingFileName = uploadingFileName;
+    return {details, uploadingFileName};
   }
 
   private async prepareRow(
@@ -267,8 +272,8 @@ export default class RichMediaUploads {
     item: RichMediaUploadTaskItem,
     isCurrent: () => boolean = () => true
   ) {
-    const uploadingFileName = await this.prepareItem(item);
-    const {document} = await session.prepare(item.details, uploadingFileName, item.type === 'document');
+    const {details, uploadingFileName} = await this.prepareItem(item);
+    const {document} = await session.prepare(details, uploadingFileName, item.type === 'document');
     // given up while it was prepared (a cleared composer, a newer attempt): its cancel found no
     // upload yet, and nothing else will let this one go
     if(!isCurrent()) {
@@ -369,7 +374,7 @@ export default class RichMediaUploads {
       tasks.forEach((task) => {
         task.items.forEach((item) => {
           item.releasePreviewUrl();
-          if(item.document) session.cancel(item.uploadingFileName);
+          if(item.document && item.uploadingFileName) session.cancel(item.uploadingFileName);
         });
       });
     };

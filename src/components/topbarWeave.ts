@@ -22,7 +22,8 @@ export class WeavingState {
 
   private createGradient() {
     this.shader = (ctx, left, top, right, bottom) => {
-      ctx.fillStyle = WeavingState.getGradientFromType(ctx, this.type, this.state, left, top, right, bottom);
+      const gradient = WeavingState.getGradientFromType(ctx, this.type, this.state, left, top, right, bottom);
+      if(gradient) ctx.fillStyle = gradient;
     };
   }
 
@@ -60,12 +61,14 @@ export class WeavingState {
     };
 
     const a = map[type];
-    for(const [states, colors] of a) {
-      if(states.includes(state)) {
-        for(const [offset, color] of colors) {
-          gradient.addColorStop(offset, color);
+    if(a) {
+      for(const [states, colors] of a) {
+        if(states.includes(state)) {
+          for(const [offset, color] of colors) {
+            gradient.addColorStop(offset, color);
+          }
+          return gradient;
         }
-        return gradient;
       }
     }
   }
@@ -80,8 +83,8 @@ export default class TopbarWeave {
 
   private allStates: Map<WeavingCallType, Map<WeavingCallState, WeavingState>>;
   private type: WeavingCallType;
-  private previousState: WeavingState;
-  private currentState: WeavingState;
+  private previousState: WeavingState | null;
+  private currentState: WeavingState | undefined;
   private progressToState: number;
 
   private scale: number;
@@ -96,8 +99,8 @@ export default class TopbarWeave {
   private container: HTMLDivElement;
   private canvas: HTMLCanvasElement;
 
-  private resizeHandler: number;
-  private raf: number;
+  private resizeHandler: number | null;
+  private raf: number | null;
 
   private lbd: LineBlobDrawable;
   private lbd1: LineBlobDrawable;
@@ -132,7 +135,7 @@ export default class TopbarWeave {
 
     this.type = 'group';
     this.previousState = null;
-    this.currentState = this.states.get(GROUP_CALL_STATE.CONNECTING);
+    this.currentState = this.states?.get(GROUP_CALL_STATE.CONNECTING);
     this.progressToState = 1.0;
   }
 
@@ -168,7 +171,7 @@ export default class TopbarWeave {
 
     const {canvas} = this;
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx?.clearRect(0, 0, canvas.width, canvas.height);
   }
 
   private setSize() {
@@ -283,7 +286,7 @@ export default class TopbarWeave {
     const top2 = 6 * amplitude2 * scale;
 
     const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx?.clearRect(0, 0, canvas.width, canvas.height);
 
     lbd.minRadius = 0;
     lbd.maxRadius = (2 + 2 * amplitude) * scale;
@@ -297,16 +300,14 @@ export default class TopbarWeave {
     lbd2.update(amplitude, 0.7);
 
     for(let i = 0; i < 2; i++) {
-      if(i === 0 && !previousState) {
-        continue;
-      }
-
       let alpha = 1;
       let state: WeavingState;
       if(i === 0) {
+        if(!previousState) continue;
         alpha = 1 - progressToState;
         state = previousState;
       } else {
+        if(!currentState) continue;
         alpha = previousState ? progressToState : 1;
         currentState.update(bottom - top, right - left, dt, amplitude);
         state = currentState;
@@ -339,8 +340,8 @@ export default class TopbarWeave {
     }
 
     this.type = type;
-    this.previousState = animated ? currentState : null;
-    this.currentState = this.states.get(state);
+    this.previousState = animated ? (currentState ?? null) : null;
+    this.currentState = this.states?.get(state);
     this.progressToState = this.previousState ? 0.0 : 1.0;
   };
 

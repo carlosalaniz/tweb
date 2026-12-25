@@ -223,15 +223,16 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
   };
 
 
-  let list: HTMLUListElement;
+  let list!: HTMLUListElement;
 
   const InnerItem = (props: {id: any, value: T, top: number, glide: boolean}) => {
     const element = createMemo(() => {
-      const element = getItemElement(props.value, props.id);
+      const value = props.value;
+      const element = getItemElement(value, props.id);
       element?.classList.add(VIRTUAL_LIST_ITEM_CLASS_NAME);
 
       onCleanup(() => {
-        onItemUnmount?.(props.value);
+        onItemUnmount?.(value);
       });
 
       return element;
@@ -308,7 +309,7 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
     };
   }
 
-  let shrinkTimeout: number;
+  let shrinkTimeout: number | undefined;
   let shrinkMovedSinceScheduled = false;
 
   // Shrink after a tick with no row changes and keep one pending timer to avoid resetting it on every mount or unmount.
@@ -344,7 +345,8 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
     animate={blockedAnimationCount() === 0}
     ListItem={(props: VerticalVirtualListItemProps<DeferredSortedVirtualListItem<T> | null>) => {
       const isRevealed = createMemo(() => props.idx < revealIdx());
-      const canShow = createMemo(() => props.item && isRevealed());
+      const shownItem = createMemo(() => isRevealed() ? props.item : null);
+      const canShow = createMemo(() => !!shownItem());
 
       createEffect(() => {
         if(!props.item || isRevealed()) return;
@@ -378,7 +380,8 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
 
       return (
         <Show
-          when={canShow()}
+          when={shownItem()}
+          keyed
           fallback={
             <LoadingDialogSkeleton
               class={VIRTUAL_LIST_ITEM_CLASS_NAME}
@@ -389,12 +392,14 @@ export const createDeferredSortedVirtualList = <T, >(args: CreateDeferredSortedV
             />
           }
         >
-          <InnerItem
-            id={props.item?.id}
-            value={props.item?.value}
-            top={props.top}
-            glide={props.glide}
-          />
+          {(item) => (
+            <InnerItem
+              id={item.id}
+              value={item.value}
+              top={props.top}
+              glide={props.glide}
+            />
+          )}
         </Show>
       );
     }}

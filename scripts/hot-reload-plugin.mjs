@@ -52,11 +52,10 @@ export default function hotReloadPlugin() {
     apply: 'serve',
     enforce: 'post',
     configResolved(config) {
-      if(!process.env.VITEST) cached = transformCache(config.root);
+      cached = transformCache(config.root);
       maps = config.server.hmr !== false;
     },
     transform(code, id) {
-      if(process.env.VITEST) return;
       const file = id.split('?')[0];
       let out = code;
       if(/\/src\/.+\.[jt]sx?$/.test(file)) {

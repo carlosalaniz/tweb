@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -15,7 +16,7 @@ const mocks = vi.hoisted(() => {
     public discardReason: unknown;
     public isMuted = true;
     public isSharingVideo = false;
-    public screenCaptureStream: MediaStream;
+    public screenCaptureStream: MediaStream | undefined;
     public isOutgoing: boolean;
     public interlocutorUserId: UserId;
     public wasTryingToJoin = false;
@@ -31,8 +32,8 @@ const mocks = vi.hoisted(() => {
     private listeners = new Map<string, Set<Listener>>();
 
     public managers: any;
-    public accountNumber: number;
-    public myId: PeerId;
+    public accountNumber: number | undefined;
+    public myId: PeerId | undefined;
 
     constructor(options: {isOutgoing: boolean, interlocutorUserId: UserId, managers?: any, accountNumber?: number, myId?: PeerId}) {
       this.managers = options.managers;
@@ -626,7 +627,7 @@ describe('CallsController P2P to conference migration: the receiver', () => {
 describe('CallsController P2P to conference upgrade (Add People)', () => {
   const MIGRATE = 'phoneCallDiscardReasonMigrateConferenceCall';
 
-  function createConference(link = 'https://t.me/call/new-slug') {
+  function createConference(link: string | null = 'https://t.me/call/new-slug') {
     const listeners = new Map<string, Set<(...args: any[]) => void>>();
     const conference = {
       id: 'conference-id',
@@ -646,10 +647,10 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       },
       isSharingVideo: false,
       isMediaRuntimeReady: false,
-      participant: undefined as {pFlags: {muted?: true}},
+      participant: undefined as {pFlags: {muted?: true}} | undefined,
       changeUserMuted: vi.fn(async() => {}),
       startVideoSharing: vi.fn(async() => {}),
-      screenCaptureStream: undefined as MediaStream,
+      screenCaptureStream: undefined as MediaStream | undefined,
       startScreenSharing: vi.fn(async(stream: MediaStream) => {
         conference.screenCaptureStream = stream;
       }),
@@ -657,11 +658,11 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
         conference.handoffPendingAtPublish = mocks.publishGroupCall.mock.calls.length;
         conference.handoffPendingPeerId = peerId;
       }),
-      handoffPendingAtPublish: undefined as number,
-      handoffPendingPeerId: undefined as PeerId,
+      handoffPendingAtPublish: undefined as number | undefined,
+      handoffPendingPeerId: undefined as PeerId | undefined,
       addEventListener: (name: string, listener: (...args: any[]) => void) => {
         if(!listeners.has(name)) listeners.set(name, new Set());
-        listeners.get(name).add(listener);
+        listeners.get(name)!.add(listener);
       },
       removeEventListener: (name: string, listener: (...args: any[]) => void) => {
         listeners.get(name)?.delete(listener);
@@ -1325,7 +1326,7 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     const upgrade = controller.upgradeToConference(instance as any);
     await vi.waitFor(() => expect(mocks.startConference).toHaveBeenCalledTimes(1));
-    const {signal} = mocks.startConference.mock.lastCall[0] as {signal: AbortSignal};
+    const {signal} = mocks.startConference.mock.lastCall![0] as {signal: AbortSignal};
     expect(signal.aborted).toBe(false);
     await close(instance);
 

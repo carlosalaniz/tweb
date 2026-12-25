@@ -1,5 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {toastNew} from '@/tests/mocks/toastSpy';
-import '@/tests/mocks/chatInputIntegrationUi';
+import '@/tests/mocks/appImManagerUi';
 
 import {AppImManager} from '@lib/appImManager';
 import '@helpers/peerIdPolyfill';

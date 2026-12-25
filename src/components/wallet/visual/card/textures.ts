@@ -17,6 +17,7 @@ export function starsCanvas(scale = 3): HTMLCanvasElement {
   c.width = Math.round(DESIGN.width * scale);
   c.height = Math.round(DESIGN.height * scale);
   const g = c.getContext('2d');
+  if(!g) return c;
   g.scale(scale, scale);
   const kx = DESIGN.width / STARS_CARD[0], ky = DESIGN.height / STARS_CARD[1], k = Math.min(kx, ky);
   STARS.forEach(([sx, sy], i) => {
@@ -71,6 +72,7 @@ export function qrCanvas(scale = 8): HTMLCanvasElement {
   c.width = CHIP_BOX.width * scale;
   c.height = CHIP_BOX.height * scale;
   const g = c.getContext('2d');
+  if(!g) return c;
   g.scale(scale, scale);
   g.fillStyle = '#fff';
   g.fill(new Path2D(QR_PATH));

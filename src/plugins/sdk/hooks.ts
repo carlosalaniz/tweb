@@ -30,7 +30,7 @@ export interface FilterMap {
    * be a promise; return one to replace or post-process the result.
    */
   'translation.result': {
-    value: MaybePromise<TextWithEntities | RichMessage>,
+    value: MaybePromise<TextWithEntities | RichMessage | undefined>,
     ctx: {
       kind: 'text' | 'rich' | 'summary',
       /** The original text that was sent for translation. */
@@ -70,7 +70,7 @@ export function addFilter<K extends FilterName>(
   return () => {
     const current = filters.get(name);
     const idx = current?.indexOf(entry) ?? -1;
-    if(idx !== -1) current.splice(idx, 1);
+    if(idx !== -1) current!.splice(idx, 1);
   };
 }
 

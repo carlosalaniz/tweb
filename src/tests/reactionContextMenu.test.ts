@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {Message, MessagePeerReaction, Reaction} from '@layer';
 import ListenerSetter from '@helpers/listenerSetter';
 import '@helpers/peerIdPolyfill';
@@ -170,6 +171,7 @@ describe('reaction context menu fallback', () => {
     const result = await createReactionContextMenu(args);
 
     expect(getMessageReactionsList).toHaveBeenCalledOnce();
+    if(!result) throw new Error('Expected reaction context menu');
     expect(result.element.querySelectorAll('.reaction-context-menu-participant')).toHaveLength(2);
     expect(result.element.querySelectorAll('.reaction-context-menu-delete')).toHaveLength(1);
 
@@ -195,7 +197,7 @@ describe('reaction context menu fallback', () => {
 
   it('does not expose compact participant data when the reaction list is private', async() => {
     const message = createMessage([peerReaction(otherPeerId.toUserId())]);
-    message.reactions.pFlags.can_see_list = undefined;
+    message.reactions!.pFlags.can_see_list = undefined;
     const getMessageReactionsList = vi.fn();
     const {args, canDeleteParticipantReactions} = createMenuHarness(message, getMessageReactionsList);
 

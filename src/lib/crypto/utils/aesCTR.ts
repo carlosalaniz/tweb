@@ -8,7 +8,7 @@ const COUNTER_LENGTH = 16;
 
 export default class CTR {
   private cryptoKey: CryptoKey;
-  private leftLength: number;
+  private leftLength: number | undefined;
   private mode: 'encrypt' | 'decrypt';
   private counter: BigInteger;
   private queue: {data: Uint8Array, resolve: (data: Uint8Array) => void}[];
@@ -35,8 +35,9 @@ export default class CTR {
 
     this.releasing = true;
     while(this.queue.length) {
-      const {data, resolve} = this.queue.shift();
-      resolve(await this._update(data));
+      const item = this.queue.shift();
+      if(!item) break;
+      item.resolve(await this._update(item.data));
     }
     this.releasing = false;
   }
@@ -58,7 +59,7 @@ export default class CTR {
   // vitest's jsdom the polyfill patches jsdom's Uint8Array, which teardown replaces.
   private async _update(data: Uint8Array) {
     let toEncrypt = data;
-    let head: Uint8Array;
+    let head: Uint8Array | undefined;
     if(this.leftLength) {
       const leftLength = this.leftLength;
       const leftLength2 = COUNTER_LENGTH - leftLength;

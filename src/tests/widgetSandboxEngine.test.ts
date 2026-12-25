@@ -1,11 +1,13 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import {afterEach, describe, expect, it, vi} from 'vitest';
+// @vitest-environment ./src/tests/domEnv.ts
+import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
+import {newQuickJSWASMModuleFromVariant, newVariant} from 'quickjs-emscripten-core';
+import baseVariant from '@telegram/widget-sandbox-quickjs';
 import {createGlue} from 'widget-sandbox/host/glue';
-import {copyMaximum, instantiate, restoreVM, takeSnapshot} from 'widget-sandbox/host/inline-snapshot';
+import {copyMaximum, instantiate, restoreVM, takeSnapshot, type Snapshot} from 'widget-sandbox/host/inline-snapshot';
 import {instantiateSuspendable} from 'widget-sandbox/host/suspend';
 import {LIMIT_DEFAULTS} from 'widget-sandbox/shared/protocol';
 import isCollected from '@/tests/helpers/collectGarbage';
+import {compileQuickJS, wasmBytes} from '@/tests/helpers/widgetSandboxEngines';
 
 const BUNDLE = `(function(host) {
   globalThis.__twDispatch = function(kind, arg) {
@@ -23,13 +25,25 @@ const BUNDLE = `(function(host) {
     return '';
   };
 })(__host);`;
-const WASM = path.join('src', 'vendor', 'widget-sandbox-quickjs', 'dist');
+const TIMEOUT = 30_000;
+const engineKinds = ['plain', 'asyncify'] as const;
+const compiledModules = {} as Record<typeof engineKinds[number], WebAssembly.Module>;
+const bundleSnapshots = {} as Record<typeof engineKinds[number], Snapshot>;
+
+beforeAll(async() => {
+  for(const kind of engineKinds) {
+    compiledModules[kind] = await compileQuickJS(kind);
+    bundleSnapshots[kind] = await takeSnapshot(compiledModules[kind], BUNDLE);
+  }
+}, TIMEOUT);
+
 const sliceOf = (kind: 'jspi' | 'asyncify') => LIMIT_DEFAULTS.cpuLimitMs * (kind === 'asyncify' ? 2 : 1);
 
 async function runTogether(kind: 'jspi' | 'asyncify', work: (number | [number, number])[], ask = true) {
   const count = work.length;
-  const module = await WebAssembly.compile(fs.readFileSync(path.join(WASM, kind === 'jspi' ? 'emscripten-module.wasm' : 'emscripten-module.asyncify.wasm')));
-  const snapshot = await takeSnapshot(module, BUNDLE);
+  const engineKind = kind === 'jspi' ? 'plain' : 'asyncify';
+  const module = compiledModules[engineKind];
+  const snapshot = bundleSnapshots[engineKind];
   const config = {...LIMIT_DEFAULTS, visible: true, viewport: {innerWidth: 300, innerHeight: 300, dpr: 1}, theme: 'light'};
   const answers: (() => void)[] = [];
   const widgets = await Promise.all(Array.from({length: count}, async() => {
@@ -54,6 +68,86 @@ async function runTogether(kind: 'jspi' | 'asyncify', work: (number | [number, n
   for(const {glue} of widgets) glue.destroy();
   return widgets.map(({posted}) => posted.filter((msg) => msg.type === 'log' || msg.type === 'dead').map((msg) => String(msg.type === 'dead' ? msg.reason : msg.text)));
 }
+
+describe('the QuickJS build refuses `new super()` (fbc91d8)', () => {
+  const script = (extra: string) => `class A {}
+class B extends A { constructor() { ${extra} super(); } }`;
+
+  function compile(kind: typeof engineKinds[number], code: string) {
+    return newQuickJSWASMModuleFromVariant(newVariant(baseVariant, {wasmModule: () => compiledModules[kind]})).then((QuickJS) => {
+      const vm = QuickJS.newContext();
+      try {
+        const result = vm.evalCode(code, 'widget.js', {type: 'global', compileOnly: true});
+        if(result.error) {
+          const error = vm.dump(result.error) as {name: string, message: string};
+          result.error.dispose();
+          return error;
+        }
+        result.value.dispose();
+        return null;
+      } finally {
+        vm.dispose();
+      }
+    });
+  }
+
+  for(const kind of engineKinds) {
+    it(`compiles a constructor that calls super() (${kind})`, async() => {
+      expect(await compile(kind, script(''))).toBeNull();
+    }, TIMEOUT);
+
+    it(`fails to compile \`new super()\` (even in dead code) with a SyntaxError (${kind})`, async() => {
+      expect(await compile(kind, script('if(0) new super();'))).toMatchObject({name: 'SyntaxError'});
+    }, TIMEOUT);
+  }
+});
+
+describe('a textContent write and the live collections (sandbox/capture.ts)', () => {
+  it('counts the tree as changed after its steps, where widget code ran among them', async() => {
+    const globals = globalThis as any;
+    const prevHost = globals.__host;
+    const prevHostBinary = globals.__hostBinary;
+    globals.__host ??= (): undefined => undefined;
+    globals.__hostBinary ??= (): null => null;
+    try {
+      const [{document}, {collectPrototypes, domGeneration, installDirtyTracking}] = await Promise.all([
+        import('widget-sandbox/sandbox/dom'),
+        import('widget-sandbox/sandbox/capture')
+      ]);
+      const samples = [
+        document, document.createElement('div'), document.createElement('input'), document.createElement('select'), document.createElement('option'),
+        document.createElement('textarea'), document.createElement('canvas'), document.createElement('template'),
+        document.createElementNS('http://www.w3.org/2000/svg', 'svg'), document.createTextNode(''), document.createComment(''),
+        document.createDocumentFragment(), document.createAttribute('x')
+      ];
+      installDirtyTracking(collectPrototypes(samples), Object.getPrototypeOf(document.createElement('div').classList));
+
+      const parent = document.createElement('div');
+      document.body.append(parent);
+      parent.append(document.createElement('p'), document.createElement('p'));
+      const first = parent.firstElementChild!;
+      const remove = first.remove;
+      let readAt = -1;
+      Object.defineProperty(first, 'remove', {
+        configurable: true,
+        get() {
+          if(first.parentNode) {
+            remove.call(first);
+            readAt = domGeneration();
+          }
+          return remove;
+        }
+      });
+      parent.textContent = 'done';
+      expect(parent.children).toHaveLength(0);
+      expect(readAt).toBeGreaterThan(-1);
+      expect(domGeneration()).toBeGreaterThan(readAt);
+    } finally {
+      globals.__host = prevHost;
+      globals.__hostBinary = prevHostBinary;
+    }
+  });
+});
 
 describe('widgets resuming together on one engine thread (host/glue.ts)', () => {
   for(const kind of ['jspi', 'asyncify'] as const) {
@@ -98,8 +192,8 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     sent: {type: string, shared?: unknown}[] = [];
     terminated = false;
     listeners = new Set<(e: {data: unknown}) => void>();
-    onmessage: (e: {data: unknown}) => void = null;
-    onerror: () => void = null;
+    onmessage: ((e: {data: unknown}) => void) | null = null;
+    onerror: (() => void) | null = null;
     constructor() {
       StandInWorker.made.push(this);
     }
@@ -148,7 +242,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     parked.send({type: 'start', html: '', config: {}});
     parked.close();
     const [engine] = StandInWorker.made;
-    engine.onmessage(ready);
+    engine.onmessage!(ready);
     await vi.advanceTimersByTimeAsync(0);
     expect(engine.sent.map(({type}) => type)).toEqual(['boot']);
     const shown = openEngineChannel(() => {});
@@ -162,11 +256,11 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     setEngineOptions({engines: 2});
     const channels = Array.from({length: 5}, () => openEngineChannel(() => {}));
     const [first, second] = StandInWorker.made;
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     for(const listener of first.listeners) listener({data: {type: 'shared', kind: 'jspi', module: 'm', snapshot: 's'}});
     await vi.advanceTimersByTimeAsync(0);
-    second.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    second.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     for(const channel of channels) channel.close();
     await vi.advanceTimersByTimeAsync(30_000);
     expect([first.terminated, second.terminated]).toEqual([true, false]);
@@ -178,7 +272,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
 
   it('boots from the snapshot the first one shares once it is ready', async() => {
     const [first, second] = await startTwo();
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     expect(first.sent.map(({type}) => type)).toEqual(['boot', 'share']);
     for(const listener of first.listeners) listener({data: {type: 'shared', kind: 'jspi', module: 'm', snapshot: 's'}});
@@ -189,7 +283,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
 
   it('lets go of the snapshot it handed over, while the first engine runs on', async() => {
     const [first, second] = await startTwo();
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     const snapshot = (() => {
       const shared = {bytes: new Uint8Array(1 << 20)};
@@ -209,7 +303,7 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     const [first, second] = await startTwo();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(second.sent).toMatchObject([{type: 'boot', shared: undefined}]);
-    first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
+    first.onmessage!({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
     await vi.advanceTimersByTimeAsync(0);
     expect(first.sent.map(({type}) => type)).toEqual(['boot']);
     expect(first.listeners.size).toBe(0);
@@ -220,8 +314,8 @@ describe('a glue that was stopped (host/glue.ts)', () => {
   const config = {...LIMIT_DEFAULTS, visible: true, viewport: {innerWidth: 300, innerHeight: 300, dpr: 1}, theme: 'light'};
 
   it('does not keep a VM handed to it after', async() => {
-    const module = await WebAssembly.compile(fs.readFileSync(path.join(WASM, 'emscripten-module.wasm')));
-    const snapshot = await takeSnapshot(module, BUNDLE);
+    const module = compiledModules.plain;
+    const snapshot = bundleSnapshots.plain;
     const posted: string[] = [];
     const glue = createGlue({post: (msg) => posted.push(msg.type), query: () => ({json: '{}'})});
     glue.destroy();
@@ -235,7 +329,7 @@ describe('a glue that was stopped (host/glue.ts)', () => {
   });
 
   it('warms up no engine for an `init` that came after its `stop`', async() => {
-    const wasm = fs.readFileSync(path.join(WASM, 'emscripten-module.wasm'));
+    const wasm = wasmBytes('plain');
     const Memory = WebAssembly.Memory;
     let made = 0;
     WebAssembly.Memory = Object.assign(function(descriptor: WebAssembly.MemoryDescriptor) {

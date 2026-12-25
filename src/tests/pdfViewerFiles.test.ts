@@ -218,7 +218,7 @@ describe('PDF files read in the app', () => {
     file.setPage('shown', close);
 
     rootScope.dispatchEventSingle('history_delete', {peerId: message.peerId, msgs: new Set([message.mid])});
-    rootScope.dispatchEventSingle('dialog_flush', {peerId: message.peerId, dialog: undefined});
+    rootScope.dispatchEventSingle('dialog_flush', {peerId: message.peerId, dialog: undefined as any});
     expect(close).not.toHaveBeenCalled();
     rootScope.dispatchEventSingle('scheduled_delete', {peerId: message.peerId, mids: [message.mid]});
     expect(close).toHaveBeenCalledTimes(1);
@@ -356,7 +356,7 @@ describe('PDF files read in the app', () => {
 
   it('goes with its history cleared, and with its chat', async() => {
     const cleared = await openFile();
-    rootScope.dispatchEventSingle('dialog_flush', {peerId: message.peerId, dialog: undefined});
+    rootScope.dispatchEventSingle('dialog_flush', {peerId: message.peerId, dialog: undefined as any});
     expect(cleared.close).toHaveBeenCalled();
     expect(cleared.file.kept()).toBeUndefined();
 

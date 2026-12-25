@@ -2195,7 +2195,7 @@
           "symbol": "CHAT_INPUT_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorDetailsIntegration.test.ts",
+          "file": "src/tests/chatInputEditorDetails.test.ts",
           "test": "resets $block.type to an unmarked body paragraph"
         }
       ]
@@ -2205,11 +2205,11 @@
       "reason": "Public toolbar methods cover every supported mark and block type; heading levels are enumerated and list toggles preserve selection/history.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "applies %s markup"
         },
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "toggles every heading level back to a paragraph through the public editor API"
         },
         {
@@ -2267,7 +2267,7 @@
       "reason": "Boolean highlight is applied through public markup API and survives native continued input.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "applies %s markup"
         },
         {
@@ -2347,8 +2347,8 @@
           "test": "round-trips Telegram text and entities"
         },
         {
-          "file": "src/tests/chatInputEditorMediaCaptionsIntegration.test.ts",
-          "test": "removes a user-created empty paragraph after media with $source Backspace and caption=$caption"
+          "file": "e2e/chatInputEditorCursorLifecycle.spec.ts",
+          "test": "Backspace removes the added empty paragraph after media"
         },
         {
           "file": "e2e/chatInputEditorCursorMatrix.spec.ts",
@@ -2389,11 +2389,11 @@
       "reason": "The demo restricts its whole document to task items. tweb supports task lists among other blocks; checkbox click/Enter behavior is tested on that schema.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "renders $label with StaticCheckbox and makes checking undoable"
         },
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "types a visual checklist through real text-input rules and uses the configured newline"
         }
       ]
@@ -2421,7 +2421,7 @@
       "reason": "tweb block reset commands intentionally respect isolating rich containers; this is checked on every supported resettable block rather than the demo custom isolating schema.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorDetailsIntegration.test.ts",
+          "file": "src/tests/chatInputEditorDetails.test.ts",
           "test": "resets $block.type to an unmarked body paragraph"
         }
       ]
@@ -2445,40 +2445,20 @@
           "symbol": "TIPTAP_BASE_EXTENSIONS"
         },
         {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "uses one scrollable row in the requested order"
+          "file": "src/tests/chatInputEditorTooltipIntegration.test.ts",
+          "test": "refreshes an open MarkupTooltip after ProseMirror undo and redo"
         },
         {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "contains no sliding inline link editor"
+          "file": "src/tests/chatInputEditorTooltipIntegration.test.ts",
+          "test": "resets MarkupTooltip scroll only after its hide animation"
         },
         {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "disables ripple on formatting and contextual tooltip buttons"
+          "file": "e2e/chatInputEditorArticle.spec.ts",
+          "test": "shows MarkupTooltip only after a mouse selection is released"
         },
         {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "keeps AI available in the chat formatting tooltip while the composer is collapsed"
-        },
-        {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "reuses the composite animated AI icon in every chat editor control"
-        },
-        {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "uses the new semantic icon set across rich-editor controls"
-        },
-        {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "keeps the formula tooltip viewport-safe and positions it without transform"
-        },
-        {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "closes and stays hidden while an application menu is open"
-        },
-        {
-          "file": "src/tests/markupTooltipLayout.test.ts",
-          "test": "closes active tooltips before every popup is shown"
+          "file": "e2e/chatInputEditorArticle.spec.ts",
+          "test": "resets MarkupTooltip horizontal scroll after its hide transition"
         },
         {
           "file": "src/tests/tooltipController.test.ts",
@@ -2507,7 +2487,7 @@
           "test": "Backspace splits a %s around a nonempty middle item"
         },
         {
-          "file": "src/tests/chatInputEditorListKeymap.test.ts",
+          "file": "src/tests/chatInputEditorKeyboardIntegration.test.ts",
           "test": "${previous} → ${next}: %s handles one Backspace once"
         },
         {
@@ -2521,8 +2501,8 @@
       "reason": "Native selection preservation on blur/readonly is owned by tweb toolbar snapshots, not extension-selection decorations. Readonly and backward selection restoration have separate local tests.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorKeyboardIntegration.test.ts",
-          "test": "preserves backward text selection with snapshot=%s"
+          "file": "e2e/chatInputEditorCursorLifecycle.spec.ts",
+          "test": "preserves backward native selection through"
         },
         {
           "file": "src/tests/chatInputEditor.test.ts",
@@ -2571,8 +2551,8 @@
           "test": "updates editability without replacing the mounted input"
         },
         {
-          "file": "src/tests/chatInputEditorKeyboardIntegration.test.ts",
-          "test": "does not let virtual Backspace modify a readonly editor"
+          "file": "e2e/chatInputEditorCursorLifecycle.spec.ts",
+          "test": "virtual Backspace leaves readonly content unchanged"
         },
         {
           "file": "e2e/chatInputEditorUpstream.spec.ts",
@@ -2621,7 +2601,7 @@
           "symbol": "export const ChatHighlight"
         },
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "applies %s markup"
         }
       ]
@@ -2639,8 +2619,8 @@
           "test": "never renders a rejected href from HTML or JSON: %j"
         },
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
-          "test": "finds a fully selected link at a mark boundary, backward=%s"
+          "file": "e2e/chatInputEditorUpstream.spec.ts",
+          "test": "native selection recognizes a complete link at its boundaries, backward=${backward}"
         }
       ]
     },
@@ -2813,15 +2793,15 @@
           "test": "keeps an insertion target valid after code detection"
         },
         {
-          "file": "src/tests/chatInputEditorUploadRenderingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorUploads.test.ts",
           "test": "shows a predecoded Add item with its final collage geometry immediately"
         },
         {
-          "file": "src/tests/chatInputEditorUploadRenderingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorUploads.test.ts",
           "test": "mounts the predecoded pending video poster together with its duration"
         },
         {
-          "file": "src/tests/chatInputEditorUploadRenderingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorUploads.test.ts",
           "test": "mounts a predecoded photo and its side fill in the first pending render"
         },
         {
@@ -2855,16 +2835,12 @@
           "test": "models a custom emoji as one non-selectable text-like atom"
         },
         {
-          "file": "src/tests/chatInputEditorCustomEmojiIntegration.test.ts",
-          "test": "places the caret on the clicked side of a custom emoji"
+          "file": "e2e/chatInputEditorCursorLifecycle.spec.ts",
+          "test": "places and drags a real mouse selection from a custom emoji"
         },
         {
-          "file": "src/tests/chatInputEditorCustomEmojiIntegration.test.ts",
-          "test": "starts a drag selection directly on a custom emoji"
-        },
-        {
-          "file": "src/tests/chatInputEditorCustomEmojiIntegration.test.ts",
-          "test": "extends a mouse selection through a custom emoji"
+          "file": "e2e/chatInputEditorCursorLifecycle.spec.ts",
+          "test": "places a mobile touch caret in a centered placeholder and beside custom emoji"
         },
         {
           "file": "e2e/chatInputEditorCursorMatrix.spec.ts",
@@ -2917,11 +2893,11 @@
       "reason": "All six heading levels have public toggle, native shortcut, native input-rule and marker undo coverage.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "uses the rich bubble CSS module class on the editor root and every heading level"
         },
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "toggles every heading level back to a paragraph through the public editor API"
         },
         {
@@ -3197,8 +3173,8 @@
           "test": "finds a link at its start, interior and end (position %i)"
         },
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
-          "test": "finds a fully selected link at a mark boundary, backward=%s"
+          "file": "e2e/chatInputEditorUpstream.spec.ts",
+          "test": "native selection recognizes a complete link at its boundaries, backward=${backward}"
         },
         {
           "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
@@ -3243,8 +3219,8 @@
           "test": "finds a link at its start, interior and end (position %i)"
         },
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
-          "test": "finds a fully selected link at a mark boundary, backward=%s"
+          "file": "e2e/chatInputEditorUpstream.spec.ts",
+          "test": "native selection recognizes a complete link at its boundaries, backward=${backward}"
         },
         {
           "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
@@ -3331,7 +3307,7 @@
           "symbol": "CHAT_INPUT_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "applies %s markup"
         }
       ]
@@ -3463,7 +3439,7 @@
           "symbol": "CHAT_INPUT_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "applies %s markup"
         }
       ]
@@ -3477,7 +3453,7 @@
           "symbol": "CHAT_INPUT_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorMediaInsertionIntegration.test.ts",
+          "file": "src/tests/chatInputEditorMedia.test.ts",
           "test": "inserts audio as a standalone rich-media block and keeps its document resource"
         }
       ]
@@ -3491,8 +3467,8 @@
           "symbol": "TIPTAP_BASE_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorMediaCaptionsIntegration.test.ts",
-          "test": "Backspace from the trailing placeholder selects the adjacent divider"
+          "file": "e2e/chatInputEditorNavigation.spec.ts",
+          "test": "Backspace and ArrowUp from the trailing placeholder stop on a divider"
         }
       ]
     },
@@ -3543,11 +3519,11 @@
           "symbol": "CHAT_INPUT_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorDetailsIntegration.test.ts",
-          "test": "renders Details with Instant View disclosure classes and opens it before entering its body"
+          "file": "src/tests/chatInputEditorDetails.test.ts",
+          "test": "renders Details with Instant View disclosure classes and toggles open state cleanly"
         },
         {
-          "file": "src/tests/chatInputEditorDetailsCommands.test.ts",
+          "file": "src/tests/chatInputEditorDetails.test.ts",
           "test": "unwraps a body with content instead of deleting it"
         }
       ]
@@ -3577,8 +3553,8 @@
       "reason": "Details at document position zero is toggled repeatedly with exact document open state, aria-expanded/aria-hidden/inert, focus and body-caret assertions.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorDetailsIntegration.test.ts",
-          "test": "renders Details with Instant View disclosure classes and opens it before entering its body"
+          "file": "src/tests/chatInputEditorDetails.test.ts",
+          "test": "renders Details with Instant View disclosure classes and toggles open state cleanly"
         },
         {
           "file": "e2e/chatInputEditorCursorLifecycle.spec.ts",
@@ -3595,7 +3571,7 @@
           "symbol": "CHAT_INPUT_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorBlockSelectionIntegration.test.ts",
+          "file": "src/tests/chatInputEditorBlockReorder.test.ts",
           "test": "drags adjacent task items atomically and rejects a drop into the range itself"
         }
       ]
@@ -3609,39 +3585,35 @@
           "symbol": "export"
         },
         {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
+          "file": "src/tests/richMessageMediaPolicy.test.ts",
           "test": "routes Attach photo/video into the expanded rich editor at the saved selection"
         },
         {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
+          "file": "src/tests/richMessageMediaPolicy.test.ts",
           "test": "keeps an explicit media-item Add or Replace action valid while collapsed"
         },
         {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
+          "file": "src/tests/richMessageMediaPolicy.test.ts",
           "test": "invalidates a saved media target only when the document revision changes"
         },
         {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
-          "test": "uses the captured target only for an all-media paste or drop"
+          "file": "src/tests/richMessageMediaPolicy.test.ts",
+          "test": "takes any file into the editor at the captured target"
         },
         {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
-          "test": "does not offer a lossy plain fallback for embedded rich media"
-        },
-        {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
+          "file": "src/tests/richMessageMediaPolicy.test.ts",
           "test": "distinguishes a media clipboard item from a text-only ProseMirror paste"
         },
         {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
+          "file": "src/tests/richMessageMediaPolicy.test.ts",
           "test": "prevents the browser from also inserting a handled clipboard file into contenteditable"
         },
         {
-          "file": "src/tests/richMessageMediaPaste.test.ts",
+          "file": "src/tests/richMessageMediaPolicy.test.ts",
           "test": "recognizes a Files drag even when its MIME list is unavailable"
         },
         {
-          "file": "e2e/popupSandboxRichMedia.spec.ts",
+          "file": "e2e/popupSandboxRichComposer.spec.ts",
           "test": "native media controls insert, add and replace through the standalone field"
         },
         {
@@ -3649,7 +3621,7 @@
           "test": "rich media permission completion respects %s context"
         },
         {
-          "file": "src/tests/chatInputEditorMediaInsertionIntegration.test.ts",
+          "file": "src/tests/chatInputEditorMedia.test.ts",
           "test": "enforces the collage limit across pending, Add Media and manual grouping paths"
         }
       ]
@@ -3841,7 +3813,7 @@
       "reason": "HTML vertical-align and semantic sub/sup, public toggle and mutual exclusion are covered; nonmatching styles remain unmarked.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorFormattingIntegration.test.ts",
+          "file": "src/tests/chatInputEditorFormatting.test.ts",
           "test": "keeps subscript and superscript mutually exclusive"
         },
         {
@@ -3911,7 +3883,7 @@
           "test": "creates a $rows by $columns table with and without headers"
         },
         {
-          "file": "src/tests/chatInputEditorTablesIntegration.test.ts",
+          "file": "src/tests/chatInputEditorTableChrome.test.ts",
           "test": "renders HTML tables and supports row and column commands with history"
         },
         {
@@ -3957,7 +3929,7 @@
           "symbol": "CHAT_INPUT_EXTENSIONS"
         },
         {
-          "file": "src/tests/chatInputEditorTablesIntegration.test.ts",
+          "file": "src/tests/chatInputEditorTableChrome.test.ts",
           "test": "renders HTML tables and supports row and column commands with history"
         }
       ]
@@ -3971,7 +3943,7 @@
           "test": "creates the shared attributes for every placeholder renderer"
         },
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "never decorates %s wrapper nodes as empty text placeholders"
         }
       ]
@@ -3985,7 +3957,7 @@
           "symbol": "ChatInputPlaceholders"
         },
         {
-          "file": "src/tests/chatInputEditorDetailsIntegration.test.ts",
+          "file": "src/tests/chatInputEditorDetails.test.ts",
           "test": "shows contextual empty-block placeholders and keeps closed Details body in the document"
         }
       ]
@@ -3995,7 +3967,7 @@
       "reason": "All three list types keep data-placeholder off ul/ol/li wrapper nodes.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "never decorates %s wrapper nodes as empty text placeholders"
         }
       ]
@@ -4005,7 +3977,7 @@
       "reason": "Ordinary paragraph main-placeholder ownership differs from Tiptap Placeholder fast path. Contextual heading placeholders and technical trailing paragraphs have explicit empty/nonempty/deletion assertions.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "keeps heading placeholders correct through rapid edits, deletion, splitting and joining"
         },
         {
@@ -4019,11 +3991,11 @@
       "reason": "The fixed contextual policy decorates all applicable empty headings/cells/captions, but not every ordinary paragraph. It is not configurable showOnlyCurrent:false parity.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "keeps heading placeholders correct through rapid edits, deletion, splitting and joining"
         },
         {
-          "file": "src/tests/chatInputEditorDetailsIntegration.test.ts",
+          "file": "src/tests/chatInputEditorDetails.test.ts",
           "test": "shows contextual empty-block placeholders and keeps closed Details body in the document"
         }
       ]
@@ -4057,15 +4029,11 @@
       "reason": "Local and background edits, rapid insertion/deletion, split/join and selected deletion maintain exact contextual placeholder states and preserve untouched DOM.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "updates only the edited heading placeholder during a background edit at index %i"
         },
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
-          "test": "keeps heading placeholders correct through rapid edits, deletion, splitting and joining"
-        },
-        {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "keeps heading placeholders correct through rapid edits, deletion, splitting and joining"
         }
       ]
@@ -4075,15 +4043,15 @@
       "reason": "A stronger local check asserts identical decoration results for selection-only state changes and no root/unchanged-subtree traversal after editing one of 200 blocks. Upstream nodesBetween spy destructures arguments incorrectly. Local caching still rebuilds the final decoration set over top-level blocks on document changes; this is not a logarithmic latency claim.",
       "evidence": [
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "placeholder updates reuse unchanged subtrees and selection-only decoration results"
         },
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "placeholder cache refreshes after language apply and releases its listener on destroy"
         },
         {
-          "file": "src/tests/chatInputEditorUpstreamContracts.test.ts",
+          "file": "src/tests/chatInputEditorPlaceholders.test.ts",
           "test": "cached centered placeholders keep click caret positions after preceding text grows"
         }
       ]
@@ -4105,12 +4073,12 @@
           "test": "excludes the terminal paragraph from text, rich-message, and clipboard serialization"
         },
         {
-          "file": "src/tests/chatInputEditorTablesIntegration.test.ts",
+          "file": "src/tests/chatInputEditorTableChrome.test.ts",
           "test": "moves %s from the final table cell into the terminal paragraph without adding a row"
         },
         {
-          "file": "src/tests/chatInputEditorMediaCaptionsIntegration.test.ts",
-          "test": "removes a user-created empty paragraph after media with $source Backspace and caption=$caption"
+          "file": "e2e/chatInputEditorCursorLifecycle.spec.ts",
+          "test": "Backspace removes the added empty paragraph after media"
         }
       ]
     },

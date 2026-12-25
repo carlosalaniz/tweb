@@ -47,7 +47,7 @@ import usePeerLanguage, {
   setPeerLanguageLoaded
 } from '@stores/peerLanguage';
 
-function message(peerId: PeerId, mid: number, text: string, editDate = 0): Message.message {
+function message(peerId: PeerId, mid: number, text: string, editDate = 0): Message.message & {mid: number} {
   return {
     _: 'message',
     pFlags: {},
@@ -61,7 +61,7 @@ function message(peerId: PeerId, mid: number, text: string, editDate = 0): Messa
   };
 }
 
-function saveMessage(value: Message.message) {
+function saveMessage<T extends Message.message>(value: T): T {
   mocks.messages.set(`${value.peerId}_${value.mid}`, value);
   return value;
 }
@@ -127,8 +127,8 @@ describe('peer message language accounting', () => {
     await processMessageForTranslation(peerId, thirdMid, saveMessage(message(peerId, thirdMid, 'fr one')));
     expect(accessor()).toBe('ru');
 
-    let resolveStale: (language: TranslatableLanguageISO) => void;
-    let resolveCurrent: (language: TranslatableLanguageISO) => void;
+    let resolveStale!: (language: TranslatableLanguageISO) => void;
+    let resolveCurrent!: (language: TranslatableLanguageISO) => void;
     const stale = new Promise<TranslatableLanguageISO>((resolve) => resolveStale = resolve);
     const current = new Promise<TranslatableLanguageISO>((resolve) => resolveCurrent = resolve);
     mocks.detectLanguage.mockImplementation((text) => {
@@ -305,7 +305,7 @@ describe('peer message language accounting', () => {
     };
     saveMessage(rich);
 
-    let resolveDetection: (language: TranslatableLanguageISO) => void;
+    let resolveDetection!: (language: TranslatableLanguageISO) => void;
     mocks.detectLanguage.mockReturnValueOnce(new Promise((resolve) => resolveDetection = resolve));
     const processing = processMessageForTranslation(peerId, mid, {
       sourceText: 'fr stable text',
@@ -365,7 +365,7 @@ describe('peer message language accounting', () => {
     setPeerLanguageLoaded(peerId);
     const {accessor, dispose} = languageAccessor(peerId);
     const oldMessage = saveMessage(message(peerId, mid, 'fr obsolete'));
-    let resolveOld: (language: TranslatableLanguageISO) => void;
+    let resolveOld!: (language: TranslatableLanguageISO) => void;
     mocks.detectLanguage.mockReturnValueOnce(new Promise((resolve) => resolveOld = resolve));
 
     const oldProcessing = processMessageForTranslation(peerId, mid, oldMessage);
@@ -416,8 +416,8 @@ describe('peer message language accounting', () => {
     };
     saveMessage(oldMessage);
 
-    let resolveOld: (language: TranslatableLanguageISO) => void;
-    let resolveNew: (language: TranslatableLanguageISO) => void;
+    let resolveOld!: (language: TranslatableLanguageISO) => void;
+    let resolveNew!: (language: TranslatableLanguageISO) => void;
     const oldResult = new Promise<TranslatableLanguageISO>((resolve) => resolveOld = resolve);
     const newResult = new Promise<TranslatableLanguageISO>((resolve) => resolveNew = resolve);
     mocks.detectLanguage.mockImplementation((text) => text.includes('obsolete') ? oldResult : newResult);
@@ -459,7 +459,7 @@ describe('peer message language accounting', () => {
     await processMessageForTranslation(peerId, ephemeralMid, initial);
     expect(accessor()).toBe('ru');
 
-    let resolveEdit: (language: TranslatableLanguageISO) => void;
+    let resolveEdit!: (language: TranslatableLanguageISO) => void;
     const editResult = new Promise<TranslatableLanguageISO>((resolve) => resolveEdit = resolve);
     mocks.detectLanguage.mockImplementation((text) => (
       text === 'fr ephemeral edit' ? editResult : Promise.resolve('ru')

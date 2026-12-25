@@ -6,6 +6,10 @@
 import {lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync} from 'fs';
 import {dirname, join} from 'path';
 import filterUnique from '../src/helpers/array/filterUnique';
+// @ts-ignore — plain node helper shared across preview and E2E scripts
+import {processAlive, tryAcquireDirLock} from './lock-utils.mjs';
+
+export {processAlive};
 
 export const HASHED_ASSET = /-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|wasm|svg|png|json|map)$/;
 
@@ -23,53 +27,14 @@ const stat = (path: string) => lstatSync(path, {throwIfNoEntry: false});
 // remove the lock the faster took (start-preview.sh's registry lock does the same).
 const LOCK_WAIT_MS = 60 * 1000;
 
-export function processAlive(pid: number) {
-  // kill(0) would signal our own process group, and answer for it
-  if(!(pid > 0)) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch(e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
+function lockDir(dir: string, wait: true): () => void;
+function lockDir(dir: string, wait: false): (() => void) | undefined;
 function lockDir(dir: string, wait: boolean): (() => void) | undefined {
   const path = join(dir, '.lock');
-  const holder = () => {
-    try {
-      return +readFileSync(join(path, 'pid'), 'utf8') || undefined;
-    } catch{}
-  };
   const started = Date.now();
   for(;;) {
-    let taken = false;
-    try {
-      mkdirSync(path);
-      taken = true;
-      writeFileSync(join(path, 'pid'), String(process.pid));
-      return () => rmSync(path, {recursive: true, force: true});
-    } catch(e) {
-      if(taken) rmSync(path, {recursive: true, force: true});
-      if(taken || (e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-    }
-
-    const pid = holder();
-    const held = stat(path);
-    if(held && (pid ? !processAlive(pid) : Date.now() - held.mtimeMs > LOCK_WAIT_MS)) {
-      try {
-        mkdirSync(path + '.break');
-        try {
-          // Compare the directory mtime too because a new lock may exist before its holder writes the PID.
-          if(holder() === pid && stat(path)?.mtimeMs === held.mtimeMs) rmSync(path, {recursive: true, force: true});
-        } finally {
-          rmSync(path + '.break', {recursive: true, force: true});
-        }
-        continue;
-      } catch{
-      }
-    }
-
+    const release = tryAcquireDirLock(path, LOCK_WAIT_MS) as (() => void) | undefined;
+    if(release) return release;
     if(!wait) return;
     if(Date.now() - started > LOCK_WAIT_MS) throw new Error(`the lock ${path} was held for a minute`);
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
@@ -107,7 +72,7 @@ export function publishBuild(from: string, to: string, time: number) {
     writeFileSync(list + '.tmp', JSON.stringify(paths.filter((path) => dirname(path) === '.')));
     for(const path of paths) {
       const existing = HASHED_ASSET.test(path) && stat(join(to, path));
-      if(existing && existing.isFile() && existing.size === stat(join(from, path)).size) {
+      if(existing && existing.isFile() && existing.size === stat(join(from, path))?.size) {
         utimesSync(join(to, path), stamp, stamp);
         unlinkSync(join(from, path));
         continue;
@@ -149,9 +114,9 @@ export function pruneBuilds(dir: string, {graceMs = PRUNE_GRACE_MS, now = Date.n
 function prune(dir: string, current: number, graceMs: number, now: number) {
   const listed = stat(join(dir, BUILDS_DIR)) ? readdirSync(join(dir, BUILDS_DIR)) : [];
   const builds = listed.filter((name) => /^\d+$/.test(name)).map(Number).sort((a, b) => a - b);
-  const publishedAt = new Map(builds.map((time) => [time, Math.round(stat(buildPath(dir, time)).mtimeMs)]));
-  const marks = listed.map((name) => /^(\d+)\.(open|kept)$/.exec(name)).filter(Boolean).map(([name, time, kind]) => {
-    return {name, time: +time, fresh: now - stat(join(dir, BUILDS_DIR, name)).mtimeMs < IN_USE_MS[kind as 'open' | 'kept']};
+  const publishedAt = new Map(builds.map((time) => [time, Math.round(stat(buildPath(dir, time))!.mtimeMs)]));
+  const marks = listed.map((name) => /^(\d+)\.(open|kept)$/.exec(name)).filter((match): match is RegExpExecArray => Boolean(match)).map(([name, time, kind]) => {
+    return {name, time: +time, fresh: now - stat(join(dir, BUILDS_DIR, name))!.mtimeMs < IN_USE_MS[kind as 'open' | 'kept']};
   });
   const inUse = new Set(marks.filter((mark) => mark.fresh).map((mark) => mark.time));
   const kept = new Set<string>();
@@ -171,7 +136,9 @@ function prune(dir: string, current: number, graceMs: number, now: number) {
   const supersededAt = new Map<number, number>();
   for(let i = 0, j = 0; i < times.length; i++) {
     while(j < history.length && history[j] <= times[i]) j++;
-    supersededAt.set(times[i], j < history.length ? publishedAt.get(history[j]) ?? history[j] : undefined);
+    if(j < history.length) {
+      supersededAt.set(times[i], publishedAt.get(history[j]) ?? history[j]);
+    }
   }
 
   let removed = 0;

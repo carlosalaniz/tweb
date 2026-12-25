@@ -1,6 +1,7 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import type {Editor, JSONContent} from '@tiptap/core';
 import {AllSelection, NodeSelection} from '@tiptap/pm/state';
-import '@/tests/mocks/chatInputEditorEngineUi';
+import '@/tests/mocks/chatInputEditorNodes';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
 import {anchor, bold, concat, plain, richMessage, textUrl} from '@/tests/helpers/richText';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
@@ -730,5 +731,42 @@ describe('chat input editor rich engine coverage', () => {
       expect(editor.setDocument(document)).toBe(true);
       expect(editor.isEmpty()).toBe(true);
     });
+  });
+
+  test('Undo at the trailing placeholder restores the original document for every structural command', () => {
+    const commands: Array<[string, (editor: ReturnType<typeof mountEditor>['editor']) => boolean]> = [
+      ['quote', (editor) => editor.applyMarkup({type: 'quote'})],
+      ['pullquote', (editor) => editor.insertPullquote()],
+      ['code', (editor) => editor.insertCodeBlock()],
+      ['inline math', (editor) => editor.insertInlineMath('x^2')],
+      ['block math', (editor) => editor.insertBlockMath('x^2')],
+      ['divider', (editor) => editor.insertDivider()],
+      ['table', (editor) => editor.insertTable()],
+      ['map', (editor) => editor.insertMap({latitude: 0, longitude: 0})],
+      ['bullet list', (editor) => editor.toggleBulletList()],
+      ['task list', (editor) => editor.toggleTaskList()]
+    ];
+    for(const authoredBlank of [false, true]) {
+      for(const [name, command] of commands) {
+        const {editor} = mountEditor();
+        const tiptap = (editor as TiptapEditorInternals).editor;
+        editor.setDocument({type: 'doc', content: [
+          {type: 'paragraph', content: [{type: 'text', text: 'Before'}]},
+          ...(authoredBlank ? [{type: 'paragraph'}] : [])
+        ]});
+        editor.setExpanded(true);
+        const position = tiptap.state.doc.content.size - tiptap.state.doc.lastChild!.nodeSize + 1;
+        tiptap.commands.setTextSelection(position);
+        const before = tiptap.state.doc.toJSON();
+        const beforeValue = editor.getRichValue(true, false);
+        expect(command(editor), `${name} (authoredBlank=${authoredBlank})`).toBe(true);
+        const after = tiptap.state.doc.toJSON();
+        expect(editor.undo(), `${name} undo`).toBe(true);
+        expect(tiptap.state.doc.toJSON(), `${name} doc`).toEqual(before);
+        expect(editor.getRichValue(true, false), `${name} value`).toEqual(beforeValue);
+        expect(editor.redo(), `${name} redo`).toBe(true);
+        expect(tiptap.state.doc.toJSON(), `${name} redo doc`).toEqual(after);
+      }
+    }
   });
 });

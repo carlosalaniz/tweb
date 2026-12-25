@@ -18,7 +18,7 @@ export function getPriceChangedActionMessageLangParams(action: MessageAction.mes
   const allowedDirectMessages = action?.pFlags?.broadcast_messages_allowed;
 
   if(isBroadcast) {
-    const peerTitleResult = peerTitle();
+    const peerTitleResult = peerTitle?.() ?? '';
     const langPackKey: LangPackKey = allowedDirectMessages ?
       (isFree ? 'PaidMessages.ChannelPriceChangedFree' : 'PaidMessages.ChannelPriceChanged') :
       'PaidMessages.ChannelPriceDisabled';
@@ -56,13 +56,15 @@ export function getStarGiftActionLangParams(options: {
   peerTitle: (peerId: PeerId) => MaybePromise<FormatterArgument>
 }): StarGiftResult {
   const {message, action, myId, peerTitle} = options;
-  const {direction, fromId} = getStarGiftMessageTextDetails(message, action, myId);
+  const {direction, fromId: rawFromId} = getStarGiftMessageTextDetails(message, action, myId);
+  const peerId = message.peerId!;
+  const fromId = rawFromId ?? peerId;
   const isMine = direction !== 'incoming';
 
   const channelId = getStarGiftChannelPeerId(action);
 
   // * the counted argument always goes first - it picks the plural form
-  const sentToChannel = (amount: number, ton?: boolean): StarGiftResult => {
+  const sentToChannel = (channelId: PeerId, amount: number, ton?: boolean): StarGiftResult => {
     return isMine ? {
       langPackKey: ton ? 'ActionGiftSentSelfChannelTon' : 'ActionGiftSentSelfChannel',
       args: [amount, peerTitle(channelId)]
@@ -83,7 +85,7 @@ export function getStarGiftActionLangParams(options: {
 
     if(channelId) {
       if(!prepaidUpgrade) {
-        return sentToChannel(stars);
+        return sentToChannel(channelId, stars);
       }
 
       return !giftFromId || giftFromId === myId ? {
@@ -109,7 +111,7 @@ export function getStarGiftActionLangParams(options: {
         args: [stars]
       } : {
         langPackKey: 'StarGiftSentMessagePrepaidOutgoingOther',
-        args: [stars, peerTitle(message.peerId), peerTitle(giftFromId)]
+        args: [stars, peerTitle(peerId), peerTitle(giftFromId)]
       };
     }
 
@@ -129,7 +131,7 @@ export function getStarGiftActionLangParams(options: {
   if(action.pFlags.prepaid_upgrade) {
     return {
       langPackKey: message.pFlags.out ? 'ActionGiftUpgradedHelpedSelf' : 'ActionGiftUpgradedHelped',
-      args: [peerTitle(message.peerId)]
+      args: [peerTitle(peerId)]
     };
   }
 
@@ -140,7 +142,7 @@ export function getStarGiftActionLangParams(options: {
     const amount = formatStarsAmount(resaleAmount);
 
     if(channelId) {
-      return sentToChannel(amount, isTon);
+      return sentToChannel(channelId, amount, isTon);
     }
 
     if(direction === 'self') {
@@ -169,7 +171,7 @@ export function getStarGiftActionLangParams(options: {
     };
   }
 
-  if(message.peerId === myId) {
+  if(peerId === myId) {
     return {langPackKey: isUpgrade ? 'ActionGiftUpgradedSelf' : 'ActionGiftTransferredSelf'};
   }
 
@@ -179,5 +181,5 @@ export function getStarGiftActionLangParams(options: {
       'ActionGiftSold' :
       (message.pFlags.out ? 'ActionGiftTransferredOutbound' : 'ActionGiftTransferredInbound');
 
-  return {langPackKey, args: [peerTitle(message.peerId)]};
+  return {langPackKey, args: [peerTitle(peerId)]};
 }

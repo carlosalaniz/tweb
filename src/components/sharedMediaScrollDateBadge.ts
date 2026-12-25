@@ -9,9 +9,9 @@ export default function createSharedMediaScrollDateBadge(options: {
   getAnchorTop: () => number,
   getItems: () => ArrayLike<Element>
 }) {
-  let element: HTMLElement;
-  let timestamp: number;
-  let hideTimeout: number;
+  let element: HTMLElement | undefined;
+  let timestamp: number | undefined;
+  let hideTimeout: number | undefined;
 
   const hide = () => {
     window.clearTimeout(hideTimeout);
@@ -43,13 +43,13 @@ export default function createSharedMediaScrollDateBadge(options: {
       return rect.bottom;
     };
     const index = findSharedMediaScrollDateItemIndex(items.length, anchorTop, getItemBottom);
-    const nextTimestamp = index === -1 ? 0 : +(items[index] as HTMLElement).dataset.timestamp;
+    const nextTimestamp = index === -1 ? 0 : Number((items[index] as HTMLElement).dataset.timestamp);
     if(!nextTimestamp) {
       hide();
       return;
     }
 
-    if(timestamp !== nextTimestamp) {
+    if(!element || timestamp !== nextTimestamp) {
       const date = new Date(nextTimestamp * 1000);
       date.setHours(0, 0, 0, 0);
       const nextElement = createDateBubble(nextTimestamp, date);

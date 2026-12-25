@@ -33,7 +33,7 @@ function effectsOf(hot: HotContext) {
 
 function latestEvaluation(hot: HotContext): unknown {
   const {hmrClient, ownerPath} = hot as unknown as {hmrClient?: {ctxToListenersMap?: Map<string, unknown>}, ownerPath?: string};
-  return hmrClient?.ctxToListenersMap?.get(ownerPath) ?? hot;
+  return (ownerPath !== undefined ? hmrClient?.ctxToListenersMap?.get(ownerPath) : undefined) ?? hot;
 }
 
 // Sweep after every hot update because an edit that deletes the last setup call leaves nobody in the module to clean up its old effects.

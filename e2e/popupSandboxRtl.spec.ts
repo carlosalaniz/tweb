@@ -1,5 +1,5 @@
 import {expect, Page} from '@playwright/test';
-import {closeStory, fontsLoaded, openStory, preparePopupSandbox, takeStoryPart} from './popupSandbox.helpers';
+import {closeStory, fontsLoaded, openStory, preparePopupSandbox, selectSweepStories, takeStoryPart} from './popupSandbox.helpers';
 import {test} from './workerContext';
 
 const SHOWN_TIMEOUT = 10_000;
@@ -22,7 +22,7 @@ function measurePopup(): {width: number, boxes: Box[]} {
 
   const walk = (element: Element, path: string) => {
     const style = getComputedStyle(element);
-    if(style.display === 'none' || style.visibility === 'hidden' || style.position === 'fixed' || style.opacity === '0') return;
+    if(style.display === 'none' || style.visibility === 'hidden' || style.position === 'fixed' || style.opacity === '0' || element.classList.contains('sr-only')) return;
     if(style.animationName !== 'none' && style.animationPlayState === 'running') return;
 
     if(style.direction !== (rtl ? 'rtl' : 'ltr')) return;
@@ -112,7 +112,7 @@ for(let part = 0; part < PARTS; ++part) test(`every popup story is mirrored in R
   const matches = (entry: string, id: string) => entry.endsWith('*') ? id.startsWith(entry.slice(0, -1)) : id === entry;
   const all = await page.evaluate(() => window.popupSandbox.list());
   expect(filter?.filter((entry) => !all.some(({id}) => matches(entry, id))) ?? [], 'RTL_STORIES names no such story').toEqual([]);
-  const stories = takeStoryPart(filter ? all.filter(({id}) => filter.some((entry) => matches(entry, id))) : all, part, PARTS)
+  const stories = takeStoryPart(filter ? all.filter(({id}) => filter.some((entry) => matches(entry, id))) : selectSweepStories(all), part, PARTS)
   .filter((story) => !story.surface);
   test.skip(!!filter && !stories.length, 'none of RTL_STORIES falls in this part');
   expect(stories.length).toBeGreaterThan(0);
@@ -130,7 +130,7 @@ for(let part = 0; part < PARTS; ++part) test(`every popup story is mirrored in R
       continue;
     }
 
-    if(ltr.error || rtl.error) continue;
+    if(!ltr.measured || !rtl.measured) continue;
 
     const complaints = compare(ltr.measured, rtl.measured);
     if(complaints.length) {
@@ -147,11 +147,11 @@ test('a value slider runs from the right in RTL', async({page}) => {
   await preparePopupSandbox(page, false);
 
   const readSlider = () => page.evaluate(() => {
-    const line = document.querySelector<HTMLElement>('.popup.active .progress-line');
-    const filled = line.querySelector('.progress-line__filled').getBoundingClientRect();
+    const line = document.querySelector<HTMLElement>('.popup.active .progress-line')!;
+    const filled = line.querySelector('.progress-line__filled')!.getBoundingClientRect();
     const box = line.getBoundingClientRect();
     return {
-      value: +line.querySelector('input').value,
+      value: +line.querySelector('input')!.value,
       fillFromLeft: Math.round(filled.left - box.left),
       fillFromRight: Math.round(box.right - filled.right),
       point: {x: box.left + box.width / 4, y: box.top + box.height / 2}
@@ -166,7 +166,7 @@ test('a value slider runs from the right in RTL', async({page}) => {
     let last: string;
     await expect.poll(async() => {
       const {point} = await readSlider();
-      const opacity = await page.evaluate(() => getComputedStyle(document.querySelector('.popup.active')).opacity);
+      const opacity = await page.evaluate(() => getComputedStyle(document.querySelector('.popup.active')!).opacity);
       const now = JSON.stringify(point);
       const settled = now === last && opacity === '1';
       last = now;

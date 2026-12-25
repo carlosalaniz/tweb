@@ -6,7 +6,7 @@ import handlebars from 'vite-plugin-handlebars';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import autoprefixer from 'autoprefixer';
 import {resolve} from 'path';
-import {existsSync, copyFileSync, readFileSync, realpathSync} from 'fs';
+import {existsSync, copyFileSync, readdirSync, readFileSync, realpathSync} from 'fs';
 import {createHash} from 'crypto';
 import {Plugin, ServerOptions} from 'vite';
 import {vitestWorkers} from './scripts/testQueue';
@@ -23,8 +23,6 @@ import {fileURLToPath} from 'url';
 
 // CommonJS, which a config evaluated as an ES module (`--configLoader runner`) cannot import
 const require = createRequire(import.meta.url);
-const {watchLangFile} = require('./watch-lang.js') as typeof import('./watch-lang.js');
-const {watchScssTypes} = require('./scss-types.js') as typeof import('./scss-types.js');
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const certsDir = path.join(rootDir, 'certs');
@@ -39,6 +37,7 @@ if(existsSync(NODE_MODULES_PATH)) {
 }
 
 const isDEV = process.env.NODE_ENV === 'development';
+const isVITEST = !!process.env.VITEST;
 const generateDevCssModuleScopedName = (name: string, filename: string) => {
   const relativePath = path.relative(rootDir, filename).split(path.sep).join('/');
   const fileHash = createHash('sha1').update(relativePath).digest('hex').slice(0, 10);
@@ -56,13 +55,18 @@ if(isDEV) {
 
   // A Playwright suite's server (TWEB_E2E) only serves the tree: the lang watcher would rewrite files under the run.
   if(!process.env.TWEB_E2E) {
+    const {watchLangFile} = require('./watch-lang.js') as typeof import('./watch-lang.js');
     watchLangFile();
-    // the generated `*.module.d.scss.ts` is kept in step here, or the editor reports a renamed class as missing
-    watchScssTypes();
+    // Preview servers only serve to the browser; skipping the SCSS type watcher avoids spawning an extra Dart Sass / chokidar child per preview.
+    if(!process.env.TWEB_PREVIEW) {
+      const {watchScssTypes} = require('./scss-types.js') as typeof import('./scss-types.js');
+      // the generated `*.module.d.scss.ts` is kept in step here, or the editor reports a renamed class as missing
+      watchScssTypes();
+    }
   }
 }
 
-const handlebarsPlugin = handlebars({
+const handlebarsPlugin = isVITEST ? undefined : handlebars({
   context: {
     title: 'Telegram Web',
     description: 'Telegram is a cloud-based mobile and desktop messaging app with a focus on security and speed.',
@@ -246,12 +250,15 @@ import(${JSON.stringify(id.slice(prefix.length))}).then(() => {
 // except what a page can load without the app (sign-in screens, the worker run in the page, a lazy import before the app is up) and what those import: a chunk
 // is evaluated whole, so a sign-in screen importing one of the app's modules would run the whole app. Each chunk imports only those before it (a cycle stays in one).
 const APP_TOP_LEVEL = /[\\/]src[\\/]pages[\\/]appTopLevel\.ts$/;
+// standalone GPU warmup chunk imported directly by Electron's /gpu-warm.html helper without booting the app
+const WARM_GPU = /[\\/]src[\\/]lib[\\/]warmGpuShaders\.ts$/;
 // the sandboxes of a preview's bundle reach most of the app through their stories: they load its chunk rather than keep it apart
 const DEBUG_TOOLS = /[\\/]src[\\/](components[\\/](popupSandbox|bubbleSandbox|widgetSandbox)|lib[\\/]widgetSandbox[\\/]debug)[\\/.]/;
 // of source as it is transformed, ~600 KB minified
 const APP_CHUNK_SIZE = 1.3 * 1024 * 1024;
 function bootChunkPlugin(): Plugin {
-  let appModules: Map<string, string>;
+  let bootModules: Set<string> | undefined;
+  let appModules: Map<string, string> | undefined;
   return {
     name: 'boot-chunk',
     apply: 'build',
@@ -261,7 +268,8 @@ function bootChunkPlugin(): Plugin {
           output: {
             codeSplitting: {
               groups: [
-                {name: 'boot', tags: ['$initial']},
+                // Keep boot limited to index.html's static closure so the emitted warmGpuShaders entry never enters initial page load.
+                {name: 'boot', test: (id) => bootModules?.has(id) ?? false, includeDependenciesRecursively: false, priority: 30},
                 // the set is complete as it is: a module's imports outside it are in another chunk on purpose
                 {name: (id) => appModules?.get(id) ?? null, includeDependenciesRecursively: false}
               ]
@@ -270,28 +278,39 @@ function bootChunkPlugin(): Plugin {
         }
       }
     }),
+    buildStart() {
+      this.emitFile({
+        type: 'chunk',
+        id: path.resolve(rootDir, 'src/lib/warmGpuShaders.ts'),
+        preserveSignature: 'exports-only'
+      });
+    },
     buildEnd() {
+      bootModules = undefined;
       appModules = undefined;
       const ids = [...this.getModuleIds()];
-      const topLevel = ids.find((id) => APP_TOP_LEVEL.test(id));
-      if(!topLevel) return;
-
       const info = (id: string) => this.getModuleInfo(id);
       const staticClosure = (from: string[], stop?: Set<string>) => reachable(
         from,
-        (id: string) => info(id).importedIds,
+        (id: string) => info(id)?.importedIds ?? [],
         (id: string) => !!info(id) && !stop?.has(id)
       );
 
-      const initial = staticClosure(ids.filter((id) => info(id)?.isEntry));
+      const initial = staticClosure(ids.filter((id) => info(id)?.isEntry && !WARM_GPU.test(id)));
+      bootModules = initial;
+      const warmGpu = ids.find((id) => WARM_GPU.test(id));
+
+      const topLevel = ids.find((id) => APP_TOP_LEVEL.test(id));
+      if(!topLevel) return;
+
       const app = staticClosure([topLevel], initial);
 
       // what a page can load without the app: what the entry reaches through every import but the app's own ways in
-      // (bootstrapIm: the top level, or its two parts after a failed load)
-      const ways = new Set([topLevel, ...info(topLevel).importedIds]);
-      const outside = reachable(initial, (id: string) => [
-        ...info(id).importedIds.filter((imported) => !ways.has(imported)),
-        ...info(id).dynamicallyImportedIds.filter((imported) => !ways.has(imported) && !DEBUG_TOOLS.test(imported))
+      // (bootstrapIm: the top level, or its two parts after a failed load), plus warmGpuShaders for Electron's helper
+      const ways = new Set([topLevel, ...(info(topLevel)?.importedIds ?? [])]);
+      const outside = reachable(warmGpu ? [...initial, warmGpu] : initial, (id: string) => [
+        ...(info(id)?.importedIds ?? []).filter((imported) => !ways.has(imported)),
+        ...(info(id)?.dynamicallyImportedIds ?? []).filter((imported) => !ways.has(imported) && !DEBUG_TOOLS.test(imported))
       ], (id: string) => !!info(id));
 
       const own = new Set([...app].filter((id) => !outside.has(id)));
@@ -302,7 +321,7 @@ function bootChunkPlugin(): Plugin {
       visited.add(topLevel);
       while(walk.length) {
         const frame = walk[walk.length - 1];
-        const imported = this.getModuleInfo(frame[0]).importedIds;
+        const imported = this.getModuleInfo(frame[0])?.importedIds ?? [];
         if(frame[1] < imported.length) {
           const id = imported[frame[1]++];
           if(!visited.has(id) && this.getModuleInfo(id)) {
@@ -320,10 +339,10 @@ function bootChunkPlugin(): Plugin {
       const position = new Map(order.map((id, i) => [id, i]));
       const component = new Map<string, number>();
       const componentEnd: number[] = [];
-      const ownImports = (id: string) => info(id).importedIds.filter((imported) => own.has(imported));
+      const ownImports = (id: string) => (info(id)?.importedIds ?? []).filter((imported) => own.has(imported));
       for(const members of stronglyConnected(order, ownImports)) {
         for(const member of members) component.set(member, componentEnd.length);
-        componentEnd.push(Math.max(...members.map((member) => position.get(member))));
+        componentEnd.push(Math.max(...members.map((member) => position.get(member) ?? 0)));
       }
 
       // a few chunks of about the same size rather than one: V8 compiles each on a thread of its own when it has no
@@ -332,14 +351,17 @@ function bootChunkPlugin(): Plugin {
       let size = 0;
       const startOf = order.map((id) => {
         const start = size;
-        size += this.getModuleInfo(id).code?.length ?? 0;
+        size += this.getModuleInfo(id)?.code?.length ?? 0;
         return start;
       });
       const slices = Math.max(1, Math.round(size / APP_CHUNK_SIZE));
       const sliceOf = (i: number) => Math.min(slices - 1, Math.floor(i * slices / size));
       appModules = new Map();
       for(const id of order) {
-        appModules.set(id, 'app' + sliceOf(startOf[componentEnd[component.get(id)]]));
+        const comp = component.get(id);
+        if(comp !== undefined) {
+          appModules.set(id, 'app' + sliceOf(startOf[componentEnd[comp]]));
+        }
       }
     }
   };
@@ -372,40 +394,212 @@ function pdfjsLicensesPlugin(): Plugin {
   };
 }
 
-// Vite's preload helper waits for a lazy chunk's CSS in listeners made inside `__vitePreload`, whose closures hold the caller's scope:
-// the first popup, tab or menu to load each stylesheet stayed in memory with its DOM (~4k nodes). The wait moves into a function whose listeners hold only the link and its URL.
-function preloadHelperCssWaitPlugin(): Plugin {
-  const waitRe = /new Promise\(\(res, rej\) => \{\s*link\.addEventListener\("load", res\);\s*link\.addEventListener\("error", \(\) => rej\([^;]*?\)\);\s*\}\)/;
+// No unit test inspects compiled CSS rules; stubbing styles under Vitest skips Dart Sass across hundreds of files.
+function vitestCssStubPlugin(): Plugin {
   return {
-    name: 'preload-helper-css-wait',
-    apply: 'build',
-    transform(code, id) {
-      if(!id.includes('vite/preload-helper')) return;
-      if(!waitRe.test(code)) {
-        throw new Error('preload-helper-css-wait: the CSS wait in Vite\'s preload helper changed, update the plugin');
+    name: 'vitest-css-stub',
+    enforce: 'pre',
+    load(id) {
+      if(id.includes('?raw') || id.includes('?inline') || id.includes('?url')) return null;
+      const clean = id.split('?')[0];
+      if(clean.endsWith('.module.scss') || clean.endsWith('.module.css')) {
+        return 'export default new Proxy({}, {get: (_, k) => typeof k === "symbol" ? undefined : String(k)});';
       }
-
-      return {
-        code: code.replace(waitRe, '__waitForPreloadedCss(link, dep)') + `
-function __waitForPreloadedCss(link, dep) {
-  return new Promise((res, rej) => {
-    link.addEventListener("load", res);
-    link.addEventListener("error", () => rej(new Error(\`Unable to preload CSS for \${dep}\`)));
-  });
-}`,
-        map: null
-      };
+      if(clean.endsWith('.scss') || clean.endsWith('.css')) {
+        return 'export default "";';
+      }
+      return null;
     }
   };
+}
+
+function isExplicitlyTargeted(filePath: string) {
+  const ignore = new Set(['run', 'list', 'watch', 'dev', 'bench', 'typecheck', 'related', 'init', 'src', 'src/', 'src/tests', 'src/tests/']);
+  const lower = filePath.toLowerCase();
+  return process.argv.slice(2).some((arg) => {
+    if(!arg || arg.startsWith('-')) return false;
+    let stripped = arg.replace(/:\d+(?::\d+)?$/, '');
+    if(path.isAbsolute(stripped)) {
+      stripped = path.relative(rootDir, stripped);
+    }
+    const norm = stripped.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
+    if(norm.length < 4 || ignore.has(norm)) return false;
+    return lower.includes(norm);
+  });
+}
+
+function excludedToolingTests() {
+  if(!isVITEST || process.env.TWEB_TOOLING_TESTS) return [];
+  const candidates = [
+    'src/tests/testQueue.test.ts',
+    'src/tests/codexReviewHistory.test.ts',
+    'src/tests/previewDist.test.ts',
+    'src/tests/nonInteractiveShellHook.test.ts'
+  ];
+  for(const dir of ['scripts', 'src/tests/fixtures']) {
+    const abs = path.join(rootDir, dir);
+    if(!existsSync(abs)) continue;
+    for(const entry of readdirSync(abs, {recursive: true})) {
+      const rel = `${dir}/${String(entry).replace(/\\/g, '/')}`;
+      if(/\.test\.[cm]?[jt]sx?$/.test(rel)) candidates.push(rel);
+    }
+  }
+  return candidates.filter((file) => !isExplicitlyTargeted(file));
+}
+
+const BASE_TEST_EXCLUDE = [
+  '**/node_modules/**',
+  '**/dist/**',
+  // worktrees hold copies of every test file: `pnpm test <pattern>` would run each match N+1 times
+  '**/.claude/**',
+  // the pnpm store links back into those worktrees under a path the `.claude` glob never sees: a foreign branch's tests and e2e specs would fail this checkout's run
+  '**/.pnpm-store/**',
+  '**/cypress/**',
+  '**/.{idea,git,cache,output,temp}/**',
+  '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build}.config.*',
+  '**/solid/**',
+  // Playwright specs, anchored to the root e2e/: a `**/e2e/**` glob also dropped the TdE2E suite in src/lib/calls/e2e/tests/
+  'e2e/**',
+  // a test file parked in scratch that no longer resolves fails `pnpm test --run` and the build
+  'tmp/**',
+  // live MTProto tests, CLI utilities (previewAuth, chatArchive), tooling tests, and gated benchmarks skip by default:
+  // exclude them from plain `pnpm test` so they do not spawn idle forks on every run/build, while keeping explicit runs working.
+  ...(process.env.TG_API_TEST || process.env.TG_API_E2E || process.env.TG_API_PFS ||
+    process.env.TG_RICH_MESSAGE_LIVE || process.env.TG_ARCHIVE_PEER || process.env.PREVIEW_SEED_OUT ||
+    process.argv.some((arg) => arg.includes('src/tests/api')) ? [] : ['src/tests/api/**']),
+  // previewAuth mints a new preview session and writes tmp/seed-preview.json: keep it out of bulk `test:api` runs
+  // unless preview tooling explicitly targets it or sets PREVIEW_SEED_OUT.
+  ...(process.env.PREVIEW_SEED_OUT || process.argv.some((arg) => arg.includes('previewAuth')) ?
+    [] : ['src/tests/api/previewAuth.test.ts']),
+  ...excludedToolingTests(),
+  ...(process.env.TDE2E_BENCH || process.argv.some((arg) => arg.includes('.bench.')) ? [] : ['**/*.bench.test.*'])
+];
+
+// Files that require a brand-new OS worker process (`isolate: true`), e.g. checking a clean Node process without prior imports.
+const HARD_ISOLATE = new Set([
+  'workerGraphNoDom.test.ts',
+  'importGraphBudget.test.ts',
+  'testQueue.test.ts',
+  'codexReviewHistory.test.ts',
+  'previewDist.test.ts',
+  'nonInteractiveShellHook.test.ts'
+]);
+
+// Group specs into contiguous project blocks (`isolated` -> `node` -> `dom`) so Vitest 4's Pool keeps
+// shared workers alive across every file in a project instead of terminating them when queue[0] switches projects,
+// while starting slow CPU-bound node tests (srp.test.ts) at t=0 alongside isolated tests.
+function cliShufflesFiles() {
+  let shuffle = false;
+  for(const arg of process.argv) {
+    if(arg === '--sequence.shuffle' || arg === '--sequence.shuffle=true' || arg === '--sequence.shuffle.files' || arg === '--sequence.shuffle.files=true') {
+      shuffle = true;
+    } else if(arg === '--no-sequence.shuffle' || arg === '--sequence.shuffle=false' || arg === '--no-sequence.shuffle.files' || arg === '--sequence.shuffle.files=false') {
+      shuffle = false;
+    }
+  }
+  return shuffle;
+}
+
+class ProjectBlockSequencer {
+  constructor(private ctx: any) {}
+
+  async shard(files: any[]) {
+    const {BaseSequencer} = await import('vitest/node');
+    return new BaseSequencer(this.ctx).shard(files);
+  }
+
+  async sort(files: any[]) {
+    const {BaseSequencer} = await import('vitest/node');
+    const sorted = await new BaseSequencer(this.ctx).sort(files);
+    const bucketOf = (spec: any): number => {
+      const name = spec.project?.name;
+      if(name === 'isolated' || name === 'api') return 0;
+      if(name === 'node') return 1;
+      if(name === 'dom') return 2;
+      return 3;
+    };
+    return sorted
+    .map((spec, index) => ({spec, index, bucket: bucketOf(spec)}))
+    .sort((a, b) => a.bucket - b.bucket || a.index - b.index)
+    .map((entry) => entry.spec);
+  }
+}
+
+const resolveAliases = USE_OWN_SOLID ? {
+  'rxcore': resolve(rootDir, SOLID_PATH, 'web/core'),
+  // Vite 8 no longer sniffs aliased package formats: point at the browser builds so Solid's `module` field cannot select server.js.
+  'solid-js/jsx-runtime': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
+  'solid-js/html': resolve(rootDir, SOLID_PATH, 'html/dist/html.js'),
+  'solid-js/h': resolve(rootDir, SOLID_PATH, 'h/dist/h.js'),
+  'solid-js/web': resolve(rootDir, SOLID_PATH, 'web/dist', isDEV ? 'dev.js' : 'web.js'),
+  'solid-js/store': resolve(rootDir, SOLID_PATH, 'store/dist', isDEV ? 'dev.js' : 'store.js'),
+  'solid-js': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
+  ...ADDITIONAL_ALIASES
+} : ADDITIONAL_ALIASES;
+
+function createVitestPlugins() {
+  return [
+    vitestCssStubPlugin(),
+    solidPlugin({hot: false}),
+    widgetSandboxPlugin(rootDir)
+  ];
+}
+
+function createSharedProjectBase() {
+  return {
+    plugins: createVitestPlugins(),
+    resolve: {alias: resolveAliases},
+    server: {fs: serverOptions.fs},
+    css: {}
+  };
+}
+
+// CPU-bound tests (2048-bit prime checks, bulk AES) compete for cores in parallel forks: vitest's 5s/10s defaults leave no headroom on a loaded machine
+const sharedProjectTest = {
+  testTimeout: 15_000,
+  hookTimeout: 30_000,
+  globals: true,
+  setupFiles: ['./src/tests/setup.ts']
+};
+
+function buildTestProjects() {
+  if(!isVITEST) return undefined;
+  const testsDir = path.join(rootDir, 'src/tests');
+  const domFiles: string[] = [];
+  const nodeFiles: string[] = [];
+  for(const name of readdirSync(testsDir)) {
+    if(!/\.test\.tsx?$/.test(name) || HARD_ISOLATE.has(name)) continue;
+    const content = readFileSync(path.join(testsDir, name), 'utf8');
+    const firstLine = content.slice(0, content.indexOf('\n'));
+    const rel = `src/tests/${name}`;
+    if(firstLine.includes('@vitest-environment ./src/tests/domEnv.ts')) {
+      domFiles.push(rel);
+    } else if(!firstLine.includes('@vitest-environment')) {
+      nodeFiles.push(rel);
+    }
+  }
+  const runApiProject = !BASE_TEST_EXCLUDE.includes('src/tests/api/**');
+  const isolatedExclude = [...BASE_TEST_EXCLUDE, ...domFiles, ...nodeFiles, ...(runApiProject ? ['src/tests/api/**'] : [])];
+  // Inline shared config instead of `extends: true` so Vitest evaluates vite.config.ts once instead of 4 times.
+  return [
+    ...(domFiles.length ? [{...createSharedProjectBase(), test: {...sharedProjectTest, name: 'dom', environment: './src/tests/domEnv.ts', isolate: false, include: domFiles}}] : []),
+    ...(nodeFiles.length ? [{...createSharedProjectBase(), test: {...sharedProjectTest, name: 'node', environment: 'node', isolate: false, include: nodeFiles}}] : []),
+    // Live MTProto tests and previewAuth use createTestClient(), which imports @config/state and expects jsdom.
+    ...(runApiProject ? [{...createSharedProjectBase(), test: {...sharedProjectTest, name: 'api', environment: 'jsdom', isolate: true, include: ['src/tests/api/**/*.test.ts'], exclude: BASE_TEST_EXCLUDE}}] : []),
+    {...createSharedProjectBase(), test: {...sharedProjectTest, name: 'isolated', environment: 'node', isolate: true, exclude: isolatedExclude}}
+  ];
 }
 
 // past this many chunks, a lazy import's preload links cost more than they save (see build.modulePreload)
 const MODULE_PRELOAD_LIMIT = 100;
 
 export default defineConfig({
-  plugins: [
-    process.env.VITEST || process.env.TWEB_PREVIEW ? undefined : devChecks(rootDir),
-    process.env.VITEST ? undefined : settingsSearchPlugin(),
+  plugins: (isVITEST ? [
+    ...createVitestPlugins(),
+    handlebarsPlugin as any
+  ] : [
+    process.env.TWEB_PREVIEW ? undefined : devChecks(rootDir),
+    settingsSearchPlugin(),
     watchTransformCache(),
     hotReloadPlugin(),
     solidPlugin(),
@@ -413,7 +607,6 @@ export default defineConfig({
     handlebarsPlugin as any,
     inlineScriptsPlugin(rootDir),
     compileHintsPlugin(),
-    preloadHelperCssWaitPlugin(),
     bootChunkPlugin(),
     pdfjsLicensesPlugin(),
     USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,
@@ -422,33 +615,21 @@ export default defineConfig({
       gzipSize: true,
       template: 'treemap'
     })) : undefined
-  ].filter(Boolean),
+  ]).filter(Boolean),
   test: {
-    exclude: [
-      '**/node_modules/**',
-      '**/dist/**',
-      // worktrees hold copies of every test file: `pnpm test <pattern>` would run each match N+1 times
-      '**/.claude/**',
-      // the pnpm store links back into those worktrees under a path the `.claude` glob never sees: a foreign branch's tests and e2e specs would fail this checkout's run
-      '**/.pnpm-store/**',
-      '**/cypress/**',
-      '**/.{idea,git,cache,output,temp}/**',
-      '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,tsup,build}.config.*',
-      '**/solid/**',
-      // Playwright specs, anchored to the root e2e/: a `**/e2e/**` glob also dropped the TdE2E suite in src/lib/calls/e2e/tests/
-      'e2e/**',
-      // a test file parked in scratch that no longer resolves fails `pnpm test --run` and the build
-      'tmp/**'
-    ],
-    environment: 'jsdom',
-    // CPU-bound tests (2048-bit prime checks, bulk AES) compete for cores in parallel forks: vitest's 5s/10s defaults leave no headroom on a loaded machine
-    testTimeout: 15_000,
-    hookTimeout: 30_000,
+    ...sharedProjectTest,
+    exclude: BASE_TEST_EXCLUDE,
+    projects: buildTestProjects(),
+    environment: 'node',
     // otherwise, solid would be loaded twice:
     pool: 'forks',
     maxWorkers: vitestWorkers(),
-    globals: true,
-    setupFiles: ['./src/tests/setup.ts']
+    // Omit custom sequencer when CLI asks for file shuffling so Vitest installs RandomSequencer and seeds it.
+    ...(cliShufflesFiles() ? {} : {sequence: {sequencer: ProjectBlockSequencer as any}}),
+    experimental: {
+      fsModuleCache: true,
+      fsModuleCachePath: 'tmp/vitest-cache'
+    }
   },
   server: serverOptions,
   base: '',
@@ -490,7 +671,7 @@ export default defineConfig({
     // a build makes the workers with these alone: the engine worker's QuickJS is this checkout's, and the workers import the sandbox bundle themselves
     plugins: () => [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir), workerCodeCachePlugin()]
   },
-  css: {
+  css: isVITEST ? {} : {
     devSourcemap: true,
     // Vite's default CSS Modules name hashes the whole stylesheet and its line numbers: every SCSS edit would rename all classes while imperative DOM kept the old names.
     modules: isDEV ? {
@@ -503,16 +684,6 @@ export default defineConfig({
     }
   },
   resolve: {
-    alias: USE_OWN_SOLID ? {
-      'rxcore': resolve(rootDir, SOLID_PATH, 'web/core'),
-      // Vite 8 no longer sniffs aliased package formats: point at the browser builds so Solid's `module` field cannot select server.js.
-      'solid-js/jsx-runtime': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
-      'solid-js/html': resolve(rootDir, SOLID_PATH, 'html/dist/html.js'),
-      'solid-js/h': resolve(rootDir, SOLID_PATH, 'h/dist/h.js'),
-      'solid-js/web': resolve(rootDir, SOLID_PATH, 'web/dist', isDEV ? 'dev.js' : 'web.js'),
-      'solid-js/store': resolve(rootDir, SOLID_PATH, 'store/dist', isDEV ? 'dev.js' : 'store.js'),
-      'solid-js': resolve(rootDir, SOLID_PATH, 'dist', isDEV ? 'dev.js' : 'solid.js'),
-      ...ADDITIONAL_ALIASES
-    } : ADDITIONAL_ALIASES
+    alias: resolveAliases
   }
 });

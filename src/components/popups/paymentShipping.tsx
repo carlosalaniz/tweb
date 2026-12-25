@@ -28,13 +28,13 @@ export default function showPaymentShippingPopup(options: {
   const invoice = paymentForm.invoice;
   const savedInfo = paymentForm.saved_info;
 
-  let addressFields: HTMLElement[],
-    address1InputField: InputField,
-    address2InputField: InputField,
-    cityInputField: InputField,
-    stateInputField: InputField,
-    countryInputField: CountryInputField,
-    postcodeInputField: InputFieldCorrected;
+  let addressFields: HTMLElement[] | undefined,
+    address1InputField: InputField | undefined,
+    address2InputField: InputField | undefined,
+    cityInputField: InputField | undefined,
+    stateInputField: InputField | undefined,
+    countryInputField: CountryInputField | undefined,
+    postcodeInputField: InputFieldCorrected | undefined;
   if(invoice.pFlags.shipping_address_requested) {
     address1InputField = new InputField({label: 'PaymentShippingAddress1Placeholder', maxLength: 64, required: true});
     address2InputField = new InputField({label: 'PaymentShippingAddress2Placeholder', maxLength: 64});
@@ -51,14 +51,14 @@ export default function showPaymentShippingPopup(options: {
       stateInputField,
       countryInputField,
       postcodeInputField
-    ].filter(Boolean).map((inputField) => inputField.container);
+    ].filter((inputField): inputField is InputField => !!inputField).map((inputField) => inputField.container);
   }
 
-  let receiverFields: HTMLElement[];
-  let nameInputField: InputField, emailInputField: InputField, telInputField: TelInputField;
+  let receiverFields: HTMLElement[] | undefined;
+  let nameInputField: InputField | undefined, emailInputField: InputField | undefined, telInputField: TelInputField | undefined;
   if([invoice.pFlags.name_requested, invoice.pFlags.email_requested, invoice.pFlags.phone_requested].includes(true)) {
     const validateEmail = () => {
-      const value = emailInputField.value;
+      const value = emailInputField?.value || '';
       const match = matchEmail(value);
       if(!match || match[0].length !== value.length) {
         return false;
@@ -68,7 +68,7 @@ export default function showPaymentShippingPopup(options: {
     };
 
     const validatePhone = () => {
-      return !!telInputField.value.match(/\d/);
+      return !!telInputField?.value.match(/\d/);
     };
 
     if(invoice.pFlags.name_requested) nameInputField = new InputField({label: 'PaymentShippingName', maxLength: 256, required: true});
@@ -79,7 +79,7 @@ export default function showPaymentShippingPopup(options: {
       nameInputField,
       emailInputField,
       telInputField
-    ].filter(Boolean).map((inputField) => inputField.container);
+    ].filter((inputField): inputField is InputField => !!inputField).map((inputField) => inputField.container);
   }
 
   let savePaymentInformation = true;
@@ -101,12 +101,12 @@ export default function showPaymentShippingPopup(options: {
       _: 'paymentRequestedInfo',
       shipping_address: selectedCountry && {
         _: 'postAddress',
-        street_line1: address1InputField.value,
-        street_line2: address2InputField.value,
-        city: cityInputField.value,
-        state: stateInputField.value,
-        country_iso2: selectedCountry?.iso2,
-        post_code: postcodeInputField.value
+        street_line1: address1InputField?.value ?? '',
+        street_line2: address2InputField?.value ?? '',
+        city: cityInputField?.value ?? '',
+        state: stateInputField?.value ?? '',
+        country_iso2: selectedCountry.iso2,
+        post_code: postcodeInputField?.value ?? ''
       },
       name: nameInputField?.value,
       email: emailInputField?.value,
@@ -153,7 +153,7 @@ export default function showPaymentShippingPopup(options: {
 
   if(savedInfo) {
     const shippingAddress = savedInfo.shipping_address;
-    if(shippingAddress && addressFields) {
+    if(shippingAddress && address1InputField && address2InputField && cityInputField && stateInputField && countryInputField && postcodeInputField) {
       address1InputField.value = shippingAddress.street_line1;
       address2InputField.value = shippingAddress.street_line2;
       cityInputField.value = shippingAddress.city;
@@ -177,14 +177,14 @@ export default function showPaymentShippingPopup(options: {
     nameInputField,
     emailInputField,
     telInputField
-  ].filter(Boolean), (valid) => {
+  ].filter((inputField): inputField is CountryInputField | InputField | InputFieldCorrected => !!inputField), (valid) => {
     setDisabled(!valid);
   });
 
   validate();
 
 
-  let focusField: InputField;
+  let focusField: InputField | undefined;
   if(focus) {
     const focusMap: {[field in ShippingFocusField]?: InputField} = {
       name: nameInputField,

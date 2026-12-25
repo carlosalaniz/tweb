@@ -71,7 +71,7 @@ async function makeManager(options: {
   const pushToState = vi.fn();
   const invokeApi = options.invokeApi ?? vi.fn();
   const rootListeners: Record<string, (...args: any[]) => void> = {};
-  let updateListeners: Partial<Record<Update['_'], (update: Update) => void>>;
+  let updateListeners: Partial<Record<Update['_'], (update: Update) => void>> = {};
   const state = {
     appConfig: {
       authorization_autoconfirm_period: options.period ?? 100
@@ -193,7 +193,7 @@ describe('unconfirmed authorizations', () => {
     const {manager} = await makeManager({
       saved: [saved],
       beforeStateLoaded: (_rootListeners, updateListeners) => {
-        updateListeners.updateNewAuthorization(makeUpdate(2, true));
+        updateListeners.updateNewAuthorization!(makeUpdate(2, true));
       }
     });
 
@@ -219,7 +219,7 @@ describe('unconfirmed authorizations', () => {
   it('persists updateNewAuthorization changes and broadcasts them', async() => {
     const {dispatchEvent, manager, pushToState, updateListeners} = await makeManager();
 
-    updateListeners.updateNewAuthorization(makeUpdate(10, true));
+    updateListeners.updateNewAuthorization!(makeUpdate(10, true));
 
     expect(manager.getUnconfirmedAuthorizations()).toEqual([{
       hash: 10,
@@ -236,7 +236,7 @@ describe('unconfirmed authorizations', () => {
       manager.getUnconfirmedAuthorizations()
     );
 
-    updateListeners.updateNewAuthorization(makeUpdate(10, false));
+    updateListeners.updateNewAuthorization!(makeUpdate(10, false));
     expect(manager.getUnconfirmedAuthorizations()).toEqual([]);
   });
 
@@ -262,7 +262,7 @@ describe('unconfirmed authorizations', () => {
   });
 
   it('deduplicates parallel authorizations requests', async() => {
-    let resolveRequest: (value: any) => void;
+    let resolveRequest!: (value: any) => void;
     const response = new Promise<any>((resolve) => resolveRequest = resolve);
     const invokeApi = vi.fn().mockReturnValue(response);
     const {manager} = await makeManager({invokeApi});
@@ -298,13 +298,13 @@ describe('unconfirmed authorizations', () => {
   });
 
   it('replays a new authorization update over an in-flight sessions response', async() => {
-    let resolveRequest: (value: any) => void;
+    let resolveRequest!: (value: any) => void;
     const response = new Promise<any>((resolve) => resolveRequest = resolve);
     const invokeApi = vi.fn().mockReturnValue(response);
     const {manager, updateListeners} = await makeManager({invokeApi});
 
     const request = manager.getAuthorizations();
-    updateListeners.updateNewAuthorization(makeUpdate(20, true));
+    updateListeners.updateNewAuthorization!(makeUpdate(20, true));
     resolveRequest({
       _: 'account.authorizations',
       authorization_ttl_days: 30,
@@ -316,13 +316,13 @@ describe('unconfirmed authorizations', () => {
   });
 
   it('replays a confirmation update over an in-flight sessions response', async() => {
-    let resolveRequest: (value: any) => void;
+    let resolveRequest!: (value: any) => void;
     const response = new Promise<any>((resolve) => resolveRequest = resolve);
     const invokeApi = vi.fn().mockReturnValue(response);
     const {manager, updateListeners} = await makeManager({invokeApi});
 
     const request = manager.getAuthorizations();
-    updateListeners.updateNewAuthorization(makeUpdate(10, false));
+    updateListeners.updateNewAuthorization!(makeUpdate(10, false));
     resolveRequest({
       _: 'account.authorizations',
       authorization_ttl_days: 30,
@@ -334,7 +334,7 @@ describe('unconfirmed authorizations', () => {
   });
 
   it('keeps a bulk sessions reset over an in-flight sessions response', async() => {
-    let resolveRequest: (value: any) => void;
+    let resolveRequest!: (value: any) => void;
     const response = new Promise<any>((resolve) => resolveRequest = resolve);
     const invokeApi = vi.fn((method: string) => {
       return method === 'account.getAuthorizations' ? response : Promise.resolve(true);
@@ -385,7 +385,7 @@ describe('unconfirmed authorizations', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(pushToState).toHaveBeenCalledWith('currentAuthorizationDate', NOW);
 
-    updateListeners.updateNewAuthorization(makeUpdate(30, true));
+    updateListeners.updateNewAuthorization!(makeUpdate(30, true));
 
     const prompt = {
       hash: 30,
@@ -427,8 +427,8 @@ describe('unconfirmed authorizations', () => {
   it('confirms or resets through the account manager before removing the review', async() => {
     const invokeApi = vi.fn().mockResolvedValue(true);
     const {manager, updateListeners} = await makeManager({invokeApi});
-    updateListeners.updateNewAuthorization(makeUpdate(10, true));
-    updateListeners.updateNewAuthorization(makeUpdate(20, true));
+    updateListeners.updateNewAuthorization!(makeUpdate(10, true));
+    updateListeners.updateNewAuthorization!(makeUpdate(20, true));
 
     await manager.confirmUnconfirmedAuthorization(20);
     expect(invokeApi).toHaveBeenCalledWith('account.changeAuthorizationSettings', {

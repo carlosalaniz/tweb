@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -40,7 +41,7 @@ import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejectio
 const PEER_ID = 1000001 as PeerId;
 const MIDS = [10, 20, 30];
 
-const documentMessage = (mid: number, document: {id: string, type: string, mime_type: string}, editDate?: number) => ({
+const documentMessage = (mid: number, document: {id: string, type: string | undefined, mime_type: string}, editDate?: number) => ({
   _: 'message',
   mid,
   peerId: PEER_ID,
@@ -57,7 +58,7 @@ const documentMessage = (mid: number, document: {id: string, type: string, mime_
 const voiceMessage = (mid: number) => documentMessage(mid, {id: '' + mid, type: 'voice', mime_type: 'audio/ogg'});
 
 let controller: AppMediaPlaybackController;
-let played: number[];
+let played: (number | undefined)[];
 let rows: MiddlewareHelper[];
 
 beforeEach(() => {
@@ -142,8 +143,9 @@ describe('the playback list goes on to the tracks its rows let go of', () => {
     openList(10, [], [20]);
     playOnAfterRowsGo(first, second);
     const next = controller.getMedia(PEER_ID, 20);
+    expect(next).toBeDefined();
     expect(controller.getPlayingMedia()).toBe(next);
-    await vi.waitFor(() => expect(next.src).toBe('blob:20'));
+    await vi.waitFor(() => expect(next!.src).toBe('blob:20'));
 
     controller.stop(undefined, true);
     expect(controller.getMedia(PEER_ID, 20)).toBeUndefined();
@@ -326,16 +328,17 @@ describe('a message whose file an edit replaced', () => {
     });
     controller.next();
     const next = controller.getMedia(PEER_ID, MID);
+    expect(next).toBeDefined();
 
     mirror.set(`${PEER_ID}_history_${MID}`, musicMessage(EDITED));
     const edited = renderRow(EDITED, false);
 
     await vi.waitFor(() => expect(controller.getPlayingMedia()).toBe(next));
-    await vi.waitFor(() => expect(next.src).toBe('blob:' + SENT));
+    await vi.waitFor(() => expect(next!.src).toBe('blob:' + SENT));
     expect(edited.media.src).toBe('');
 
     controller.stop(undefined, true);
-    expect(next.isConnected).toBe(false);
+    expect(next!.isConnected).toBe(false);
     expect(controller.getMedia(PEER_ID, MID)).toBe(edited.media);
   });
 
@@ -464,7 +467,7 @@ describe('ids of locally built audio messages', () => {
     const again = await createPlaylist();
     const secondTab = getMiddleware();
     rows.push(secondTab);
-    expect(again.getFakeMid(song1.id)).toBe(controller.getPlayingDetails().message.mid);
+    expect(again.getFakeMid(song1.id)).toBe(controller.getPlayingDetails()?.message.mid);
     controller.holdMedia(playing, secondTab.get());
     const song2Row = await renderSongRow(again, song2, secondTab);
 

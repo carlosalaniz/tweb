@@ -23,6 +23,7 @@ export default class StickyIntersector {
         const targetInfo = entry.boundingClientRect;
         const stickyTarget = entry.target.parentElement;
         const rootBoundsInfo = entry.rootBounds;
+        if(!stickyTarget || !rootBoundsInfo) continue;
 
         this.handler(targetInfo.bottom < rootBoundsInfo.top, stickyTarget);
       }
@@ -31,7 +32,7 @@ export default class StickyIntersector {
     // Observe the section as a fallback. A fast scroll can skip the thin sentinel's intersection and leave stale sticky state.
     this.elementsObserver = new IntersectionObserver((entries) => {
       for(const entry of entries) {
-        const stuck = entry.isIntersecting && entry.boundingClientRect.top < entry.rootBounds.top;
+        const stuck = entry.isIntersecting && !!entry.rootBounds && entry.boundingClientRect.top < entry.rootBounds.top;
         this.handler(stuck, entry.target as HTMLElement);
       }
     }, {root: this.container, rootMargin: this.rootMargin});

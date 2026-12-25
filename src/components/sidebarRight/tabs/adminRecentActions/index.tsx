@@ -263,20 +263,22 @@ const AdminRecentActionsTab = () => {
                 }}
               >
                 <Show when={entry()}>
-                  <LogEntry
-                    peerTitle={<PeerTitleTsx peerId={log().user_id.toPeerId()} limitSymbols={limitPeerTitleSymbols} />}
-                    message={<Dynamic component={entry().Message} />}
-                    date={new Date(log().date * 1000)}
-                    icon={groupToIconMap[entry().group]}
-                    onExpandedChange={() => onToggle(log())}
-                    expanded={isExpanded(log())}
-                    expandableContent={entry().ExpandableContent && (
-                      <ErrorBoundary fallback={<></>}>
-                        <Dynamic component={entry().ExpandableContent} />
-                      </ErrorBoundary>
-                    )}
-                    onPeerTitleClick={useParticipantClickHandler(log().user_id.toPeerId())}
-                  />
+                  {(resolvedEntry) => (
+                    <LogEntry
+                      peerTitle={<PeerTitleTsx peerId={log().user_id.toPeerId()} limitSymbols={limitPeerTitleSymbols} />}
+                      message={<Dynamic component={resolvedEntry().Message} />}
+                      date={new Date(log().date * 1000)}
+                      icon={groupToIconMap[resolvedEntry().group]}
+                      onExpandedChange={() => onToggle(log())}
+                      expanded={isExpanded(log())}
+                      expandableContent={resolvedEntry().ExpandableContent && (
+                        <ErrorBoundary fallback={<></>}>
+                          <Dynamic component={resolvedEntry().ExpandableContent} />
+                        </ErrorBoundary>
+                      )}
+                      onPeerTitleClick={useParticipantClickHandler(log().user_id.toPeerId())}
+                    />
+                  )}
                 </Show>
               </div>
             )

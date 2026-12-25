@@ -4,8 +4,8 @@ import {Codec} from '@lib/mtproto/transports/codec';
 
 // @cryptography/aes does not work with arrays whose length is not a multiple of 4, so intermediate is used instead of abridged
 export default class Obfuscation {
-  private id: number;
-  private idPromise: Promise<Obfuscation['id']>;
+  private id: number | undefined;
+  private idPromise: Promise<number> | undefined;
   private process: (data: Uint8Array, operation: 'encrypt' | 'decrypt') => ReturnType<Obfuscation['_process']>;
 
   public async init(codec: Codec) {
@@ -66,7 +66,7 @@ export default class Obfuscation {
   private _process = (data: Uint8Array, operation: 'encrypt' | 'decrypt') => {
     return cryptoMessagePort.invokeCryptoNew({
       method: 'aes-ctr-process',
-      args: [{id: this.id, data, operation}],
+      args: [{id: this.id!, data, operation}],
       transfer: [data.buffer]
     }) as Promise<Uint8Array>;
   };

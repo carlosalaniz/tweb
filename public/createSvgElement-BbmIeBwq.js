@@ -1,0 +1,6 @@
+//# allFunctionsCalledOnLoad
+import{l as e}from"./dotRendererProgram-eqgiVoxg.js";function t(e,t,n){let r=(t,n)=>{let r=e.createShader(t);if(!r)throw Error(`Failed to create shader`);if(e.shaderSource(r,n),e.compileShader(r),!e.getShaderParameter(r,e.COMPILE_STATUS)){let t=e.getShaderInfoLog(r),i=n.split(`
+`).map((e,t)=>`${t+1}: ${e}`).join(`
+`);throw console.error(t,`
+`,i),Error(t??void 0)}return r},i=e.createProgram();if(e.attachShader(i,r(e.VERTEX_SHADER,t)),e.attachShader(i,r(e.FRAGMENT_SHADER,n)),e.linkProgram(i),!e.getProgramParameter(i,e.LINK_STATUS))throw Error(e.getProgramInfoLog(i)??void 0);return i}function n(e,t){let n={},r=e.getProgramParameter(t,e.ACTIVE_UNIFORMS);for(let i=0;i<r;i++){let r=e.getActiveUniform(t,i);r&&(n[r.name]=e.getUniformLocation(t,r.name),r.name.endsWith(`[0]`)&&(n[r.name.slice(0,-3)]=n[r.name]))}return n}function r(e,t){let n=e.getContext(`webgl2`,t);if(!n)throw Error(`WebGL2 is unavailable`);return n}function i(t,n,r=document){let i=r.createElementNS(e,t);if(n)for(let[e,t]of Object.entries(n))i.setAttribute(e,t);return i}export{n as i,t as n,r,i as t};
+//# sourceMappingURL=createSvgElement-BbmIeBwq.js.map

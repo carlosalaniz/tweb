@@ -84,6 +84,9 @@ export class DcConfigurator {
     }
 
     const chosenServer = constructTelegramWebSocketUrl(dcId, connectionType, premium);
+    if(!chosenServer) {
+      return;
+    }
     const logSuffix = connectionType === 'upload' ? '-U' : connectionType === 'download' ? '-D' : '';
 
     const retryTimeout = connectionType === 'client' ? RETRY_TIMEOUT_CLIENT : RETRY_TIMEOUT_DOWNLOAD;
@@ -103,7 +106,7 @@ export class DcConfigurator {
       return;
     }
 
-    let chosenServer: string;
+    let chosenServer: string | undefined;
     if(Modes.ssl || !Modes.http) {
       const suffix = getTelegramConnectionSuffix(connectionType);
       const subdomain = this.sslSubdomains[dcId - 1] + suffix;
@@ -116,6 +119,10 @@ export class DcConfigurator {
           break;
         }
       }
+    }
+
+    if(!chosenServer) {
+      return;
     }
 
     const logSuffix = connectionType === 'upload' ? '-U' : connectionType === 'download' ? '-D' : '';
@@ -148,7 +155,7 @@ export class DcConfigurator {
     const transports = servers[dcId];
 
     if(!transports.length || !reuse) {
-      let transport: MTTransport;
+      let transport: MTTransport | undefined;
 
       if(import.meta.env.VITE_MTPROTO_HAS_WS && import.meta.env.VITE_MTPROTO_HAS_HTTP) {
         transport = (transportType === 'websocket' ? this.transportSocket : this.transportHTTP)(dcId, connectionType, premium);

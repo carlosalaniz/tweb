@@ -36,7 +36,7 @@ export default function createCommunityPendingRequestActions(options: {
     new Set()
   );
   const commits = new Set<Promise<void>>();
-  let activeAction: StagedAction;
+  let activeAction: StagedAction | undefined;
   let disposed = false;
 
   const setStaged = (peerId: PeerId, staged: boolean) => {

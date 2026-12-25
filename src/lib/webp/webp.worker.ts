@@ -16,7 +16,7 @@ function processTasks() {
     case 'convertWebp': {
       const {fileName, bytes} = task.payload;
 
-      let convertedBytes: Uint8Array;
+      let convertedBytes: Uint8Array | undefined;
       try {
         convertedBytes = webp2png(bytes).bytes;
       } catch(err) {

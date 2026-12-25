@@ -17,7 +17,7 @@ type ResolvedSource = {
   sourceGroups?: GroupCallParticipantVideoSourceGroup[]
 };
 
-function resolveSource(source: number | GroupCallParticipantVideoSourceGroup[]): ResolvedSource | undefined {
+function resolveSource(source?: number | GroupCallParticipantVideoSourceGroup[]): ResolvedSource | undefined {
   if(Array.isArray(source)) {
     const first = source[0]?.sources?.[0];
     if(typeof first !== 'number') return;
@@ -30,7 +30,7 @@ function resolveSource(source: number | GroupCallParticipantVideoSourceGroup[]):
 
 export class ConferenceEntry {
   public source: number;
-  public sourceGroups: GroupCallParticipantVideoSourceGroup[];
+  public sourceGroups?: GroupCallParticipantVideoSourceGroup[];
   public transceiver: RTCRtpTransceiver;
   public originalDirection: RTCRtpTransceiverDirection;
   public direction: RTCRtpTransceiverDirection;
@@ -72,7 +72,7 @@ export class ConferenceEntry {
     }
 
     if(track) {
-      return this.transceiver = findSenderTransceiver(connection, connection.addTrack(track, ...(init?.streams || [])));
+      return this.transceiver = findSenderTransceiver(connection, connection.addTrack(track, ...(init?.streams || [])))!;
     }
 
     return this.transceiver = connection.addTransceiver(fixMediaLineType(this.type), init);
@@ -91,7 +91,7 @@ export class ConferenceEntry {
   }
 }
 
-export function generateSsrc(type: WebRTCLineType, source: number | GroupCallParticipantVideoSourceGroup[], endpoint?: string): Ssrc {
+export function generateSsrc(type: WebRTCLineType, source?: number | GroupCallParticipantVideoSourceGroup[], endpoint?: string): Ssrc | undefined {
   const resolved = resolveSource(source);
   if(!resolved) return;
 

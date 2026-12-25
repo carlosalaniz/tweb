@@ -35,7 +35,7 @@ function makeMessage(mid: number, completions: TodoCompletion[] = []) {
 
 function setup(messages: Message.message[]) {
   const manager = new AppMessagesManager();
-  const storage = new Map<number, Message.message>(messages.map((message) => [message.mid, message])) as any;
+  const storage = new Map<number, Message.message>(messages.map((message) => [message.mid!, message])) as any;
   storage.key = `${peerId}_history`;
 
   const {calls, invokeApi} = createDeferredCalls();
@@ -64,7 +64,7 @@ const toggle = (manager: AppMessagesManager, mid: number, taskId: number, action
 };
 
 const completionsOf = (message: Message.message) => {
-  return (message.media as MessageMedia.messageMediaToDo).completions.map((completion) => {
+  return (message.media as MessageMedia.messageMediaToDo).completions!.map((completion) => {
     return [completion.id, (completion.completed_by as typeof myPeer).user_id];
   });
 };

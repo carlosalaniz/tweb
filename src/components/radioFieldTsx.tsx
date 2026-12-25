@@ -7,6 +7,7 @@ export default function RadioFieldTsx(props: ConstructorParameters<typeof RadioF
   ariaLabel?: string,
   checked?: boolean,
   class?: string,
+  disabled?: boolean,
   locked?: boolean,
   onChange?: (checked: boolean, event: Event) => void
 }) {
@@ -14,6 +15,7 @@ export default function RadioFieldTsx(props: ConstructorParameters<typeof RadioF
     'ariaLabel',
     'checked',
     'class',
+    'disabled',
     'locked',
     'onChange'
   ]);
@@ -29,6 +31,10 @@ export default function RadioFieldTsx(props: ConstructorParameters<typeof RadioF
 
   createRenderEffect(() => {
     radioField.locked = !!local.locked;
+  });
+
+  createRenderEffect(() => {
+    radioField.input.disabled = !!local.disabled;
   });
 
   createRenderEffect(() => {

@@ -5,7 +5,7 @@
  * synthesized on top of the whole history and the server count is one short (the carousel would never move).
  */
 export default function getChatPhotosCount(
-  historyCount: number,
+  historyCount: number | null | undefined,
   loadedCount: number,
   isCurrentSynthesized: boolean
 ) {

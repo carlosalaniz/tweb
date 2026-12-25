@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {SETTINGS_INIT} from '@config/state';
@@ -10,9 +11,9 @@ const html = inlineScriptsForTest(readFileSync(resolve(__dirname, '../../index.h
 // The inline snapshot reader has its own script ID and paints no theme, so only bare script tags run here.
 const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
 const META_NAMES = ['theme-color', 'color-scheme'] as const;
-const servedMeta = (name: typeof META_NAMES[number]) => html.match(new RegExp(`<meta name="${name}" content="([^"]*)">`))[1];
+const servedMeta = (name: typeof META_NAMES[number]) => html.match(new RegExp(`<meta name="${name}" content="([^"]*)">`))![1];
 
-const getMeta = (name: typeof META_NAMES[number]) => document.head.querySelector(`meta[name="${name}"]`);
+const getMeta = (name: typeof META_NAMES[number]) => document.head.querySelector(`meta[name="${name}"]`)!;
 const whatIsPainted = () => ({
   background: document.documentElement.style.getPropertyValue('--body-background-color'),
   scheme: getMeta('color-scheme').getAttribute('content'),

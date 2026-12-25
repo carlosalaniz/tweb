@@ -20,7 +20,7 @@ import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
 import {getFocusableElements} from '@helpers/dom/focusTrap';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
-import {I18n} from '@lib/langPack';
+import {_i18n} from '@lib/langPack';
 import Modes from '@config/modes';
 import liteMode from '@helpers/liteMode';
 import noop from '@helpers/noop';
@@ -51,15 +51,15 @@ export default class ReplyKeyboard extends EventListenerBase<{
   private middlewareHelper: MiddlewareHelper;
   private ephemeralMode = false;
   private active = false;
-  private navigationItem: NavigationItem;
+  private navigationItem: NavigationItem | undefined;
   private resizeObserver: ResizeObserver;
   private height = 0;
-  private slide: Animation;
-  private slideEndHeight: number;
-  private seenMid: number;
+  private slide: Animation | undefined;
+  private slideEndHeight: number | undefined;
+  private seenMid: number | undefined;
   private seenHidden: boolean;
   private autoShowPending = false;
-  private restore: {mid: number, hidden: boolean};
+  private restore: {mid: number | undefined, hidden: boolean} | undefined;
 
   constructor(options: {
     listenerSetter: ListenerSetter,
@@ -76,7 +76,7 @@ export default class ReplyKeyboard extends EventListenerBase<{
     this.element.classList.add(ReplyKeyboard.BASE_CLASS);
     this.element.id = `${ReplyKeyboard.BASE_CLASS}-${++keyboardId}`;
     this.element.setAttribute('role', 'group');
-    this.element.setAttribute('aria-label', I18n.format('General.Keyboard', true));
+    _i18n(this.element, 'General.Keyboard', undefined, 'aria-label');
 
     this.middlewareHelper = options.middleware.create();
     this.appendTo.append(this.element);
@@ -135,7 +135,7 @@ export default class ReplyKeyboard extends EventListenerBase<{
     options.middleware.onDestroy(() => {
       this.resizeObserver?.disconnect();
       this.slide?.cancel();
-      appNavigationController.removeItem(this.navigationItem);
+      if(this.navigationItem) appNavigationController.removeItem(this.navigationItem);
     });
   }
 
@@ -162,7 +162,8 @@ export default class ReplyKeyboard extends EventListenerBase<{
 
   private isClosedByUser(replyMarkup: ReplyMarkup) {
     const {chat} = this.chatInput;
-    return chat.appState.closedReplyKeyboards?.[chat.historyStorage.key] === replyMarkup.mid;
+    const key = chat.historyStorage?.key;
+    return key !== undefined && chat.appState.closedReplyKeyboards?.[key] === replyMarkup.mid;
   }
 
   public toggleByUser(enable = !this.active, byKeyboard?: boolean, evenPermanent?: boolean) {
@@ -171,9 +172,15 @@ export default class ReplyKeyboard extends EventListenerBase<{
     }
 
     const {chat} = this.chatInput;
-    const key = chat.historyStorage.key;
-    if(!enable) chat.setAppState('closedReplyKeyboards', key, this.getReplyMarkup().mid);
-    else if(chat.appState.closedReplyKeyboards?.[key] !== undefined) chat.setAppState('closedReplyKeyboards', key, undefined);
+    const key = chat.historyStorage?.key;
+    if(key) {
+      if(!enable) {
+        const mid = this.getReplyMarkup().mid;
+        if(mid !== undefined) chat.setAppState('closedReplyKeyboards', key, mid);
+      } else if(chat.appState.closedReplyKeyboards?.[key] !== undefined) {
+        chat.setAppState('closedReplyKeyboards', key, undefined);
+      }
+    }
     return this.toggle(enable, byKeyboard);
   }
 
@@ -338,7 +345,7 @@ export default class ReplyKeyboard extends EventListenerBase<{
       this.updateDismissal();
 
       if(byKeyboard) {
-        this.element.ownerDocument.defaultView.requestAnimationFrame(() => {
+        this.element.ownerDocument.defaultView?.requestAnimationFrame(() => {
           if(this.active) getFocusableElements(this.element)[0]?.focus();
         });
       }
@@ -437,11 +444,12 @@ export default class ReplyKeyboard extends EventListenerBase<{
   public checkForceReply() {
     const replyMarkup = this.getReplyMarkup();
     const {chatInput} = this;
+    const key = chatInput.chat.historyStorage?.key;
     if(
       !this.ephemeralMode &&
       isForceReplyMarkup(replyMarkup) &&
       !replyMarkup.pFlags.hidden &&
-      chatInput.chat.appState.droppedForceReplies?.[chatInput.chat.historyStorage.key] !== replyMarkup.mid &&
+      (!key || chatInput.chat.appState.droppedForceReplies?.[key] !== replyMarkup.mid) &&
       !chatInput.replyToMsgId &&
       !chatInput.editMsgId
     ) {
@@ -456,7 +464,9 @@ export default class ReplyKeyboard extends EventListenerBase<{
       return;
     }
 
-    chat.setAppState('droppedForceReplies', chat.historyStorage.key, mid);
+    if(chat.historyStorage) {
+      chat.setAppState('droppedForceReplies', chat.historyStorage.key, mid);
+    }
     if(this.active) this.toggleByUser(false);
   }
 
@@ -480,17 +490,15 @@ export default class ReplyKeyboard extends EventListenerBase<{
     // A topic or a comment thread shows the keyboard of its own last bot message, not the
     // chat's: its storage keeps that one (desktop's replies keyboard, Android's per-topic one)
     const replyMarkup = chat.type !== ChatType.Welcome &&
-      chat.historyStorage.replyMarkup;
+      chat.historyStorage?.replyMarkup;
     return replyMarkup || {
       _: 'replyKeyboardHide',
       pFlags: {}
     };
   }
 
-  public async render(replyMarkup?: ReplyMarkup.replyKeyboardMarkup) {
-    if(replyMarkup === undefined) {
-      replyMarkup = await this.getReplyMarkup() as any;
-    }
+  public async render(_replyMarkup?: ReplyMarkup.replyKeyboardMarkup) {
+    const replyMarkup = _replyMarkup ?? (await this.getReplyMarkup() as ReplyMarkup.replyKeyboardMarkup);
 
     this.middlewareHelper.clean();
     this.element.classList.toggle('is-stretched', !replyMarkup.pFlags?.resize);

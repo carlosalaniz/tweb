@@ -21,7 +21,7 @@ function runningAnimations(el: HTMLElement): Animation[] {
 
   // an element's own `getAnimations()` covers only itself, and what moves the
   // element is usually an ancestor (the card, the tab, the popup page)
-  for(let node: HTMLElement = el; node; node = node.parentElement) {
+  for(let node: HTMLElement | null = el; node; node = node.parentElement) {
     if(typeof node.getAnimations !== 'function') break;
     for(const animation of node.getAnimations()) {
       // a decorative loop (a spinner above the field) never finishes and is not

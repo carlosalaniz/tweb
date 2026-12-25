@@ -19,7 +19,7 @@ export function getWidgetSelectedText(container: Element) {
   for(const host of container.querySelectorAll('.widget-shadow')) {
     const root = host.shadowRoot;
     if(!root) continue;
-    let composed: AbstractRange;
+    let composed: AbstractRange | undefined;
     try {
       composed = selection.getComposedRanges?.({shadowRoots: [root]})[0];
     } catch{}
@@ -49,7 +49,9 @@ function reachesWidget(range: AbstractRange, host: Element, root: ShadowRoot) {
 }
 
 function isAtNode(container: Node, offset: number, node: Node) {
-  const around = node.ownerDocument.createRange();
+  const doc = node.ownerDocument;
+  if(!doc) return false;
+  const around = doc.createRange();
   around.selectNode(node);
   return around.isPointInRange(container, offset);
 }

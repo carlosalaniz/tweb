@@ -46,8 +46,8 @@ export function createSharedOperation<P extends any[], F extends object = {}, R 
   fields?: F
 ) {
   const operation: SharedOperation<P, R> & F = {
-    ...fields,
-    promise: undefined,
+    ...(fields as F),
+    promise: undefined!,
     controller: new AbortController(),
     holds: new OperationHolds(() => {
       operation.controller.abort(makeAbortError());

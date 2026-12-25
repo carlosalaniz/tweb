@@ -83,7 +83,7 @@ export type MyUploadFile = UploadFile.uploadFile | UploadWebFile.uploadWebFile;
 const DO_NOT_UPLOAD_FILES = false;
 const PREPARE_CACHE = false;
 
-const MAX_DOWNLOAD_FILE_PART_SIZE = 1 * 1024 * 1024;
+export const MAX_DOWNLOAD_FILE_PART_SIZE = 1 * 1024 * 1024;
 const MAX_UPLOAD_FILE_PART_SIZE = 512 * 1024;
 const MIN_PART_SIZE = 64 * 1024;
 const AVG_PART_SIZE = 512 * 1024;
@@ -153,7 +153,7 @@ export class ApiFileManager extends AppManager {
 
   private downloadPulls: {
     [dcId: string]: Array<{
-      id: number,
+      id?: number,
       queueId: number,
       cb: () => any,
       deferred: {
@@ -210,8 +210,8 @@ export class ApiFileManager extends AppManager {
           const request = requests[i];
           const response = responses[i];
           const url = request.url;
-          const size = +response.headers.get('content-length');
-          const splitted = url.split('/').pop().split('_');
+          const size = +(response.headers.get('content-length') || 0);
+          const splitted = (url.split('/').pop() || '').split('_');
           if(splitted[0] === 'photo' || splitted[0] === 'document') {
             this.thumbsStorage.setCacheContextURL(
               {_: splitted[0], id: splitted[1]} as Photo.photo,
@@ -236,7 +236,7 @@ export class ApiFileManager extends AppManager {
     priority = 0
   }: {
     dcId: DcId,
-    id: number,
+    id?: number,
     cb: () => R,
     activeDelta: number,
     queueId?: number,
@@ -268,6 +268,9 @@ export class ApiFileManager extends AppManager {
     }
 
     const data = downloadPull[0].priority ? downloadPull.shift() : findAndSplice(downloadPull, (d) => d.queueId === 0) || findAndSplice(downloadPull, (d) => d.queueId === this.queueId) || downloadPull.shift();
+    if(!data) {
+      return false;
+    }
     const activeDelta = data.activeDelta || 1;
 
     this.downloadActives[dcId] += activeDelta;
@@ -324,7 +327,7 @@ export class ApiFileManager extends AppManager {
     for(let i = 0, length = promises.length; i < length; ++i) {
       const promise = promises[i];
       if(promise && !promise.isRejected && !promise.isFulfilled) {
-        promise.cancel();
+        promise.cancel?.();
         canceled = true;
       }
     }
@@ -341,13 +344,14 @@ export class ApiFileManager extends AppManager {
     if(!promise || promise.isFulfilled || promise.isRejected) return;
     let waiters = this.downloadWaiters.get(promise);
     if(!waiters) {
-      this.downloadWaiters.set(promise, waiters = new OperationHolds(() => {
+      const holds = waiters = new OperationHolds(() => {
         this.downloadWaiters.delete(promise);
         if(this.downloadPromises[fileName] === promise) this.cancelDownload(fileName);
-      }, () => this.keptDownloads.has(promise)));
+      }, () => this.keptDownloads.has(promise));
+      this.downloadWaiters.set(promise, holds);
       promise.catch(noop).finally(() => {
         this.downloadWaiters.delete(promise);
-        for(const id of waiters.keys()) {
+        for(const id of holds.keys()) {
           this.waiterDownloads.delete(id);
           this.waiterTabs.delete(id);
         }
@@ -376,7 +380,7 @@ export class ApiFileManager extends AppManager {
   public downloadMediaWaiting(options: DownloadMediaOptions, waiterId: string, tabId?: number) {
     // Register this as a cancellable download from the first request so it does not mark its own transfer as permanently held.
     this.askingAsWaiter = true;
-    let promise: DownloadPromise;
+    let promise: Promise<Blob>;
     try {
       promise = this.downloadMedia(options);
     } finally {
@@ -628,7 +632,7 @@ export class ApiFileManager extends AppManager {
   }) {
     checkCancel?.();
 
-    const isSuperseded = () => key && this.referenceRequestKeys.get(key) !== request;
+    const isSuperseded = () => !!(key && this.referenceRequestKeys.get(key) !== request);
     const invoke = async(retried?: boolean): Promise<T> => {
       checkCancel?.(); // do not remove async, because checkCancel will throw an error
 
@@ -678,7 +682,7 @@ export class ApiFileManager extends AppManager {
    * Puts a fresh file reference into `context` unless the request is over (`isOver`): a copy of the bytes (not the array
    * the media keeps) is renewed elsewhere, and sent again as it is, it would be refused again
    */
-  private putFreshReference(context: InvokeApiWithReferenceContext, usedHex: string, isOver?: () => boolean) {
+  private putFreshReference(context: InvokeApiWithReferenceContext, usedHex: string | undefined, isOver?: () => boolean) {
     return this.refreshReference(context, context.file_reference, usedHex).then((refreshed) => {
       if(!isOver?.()) {
         context.file_reference = refreshed;
@@ -697,7 +701,7 @@ export class ApiFileManager extends AppManager {
   private refreshReference(
     inputFileLocation: InvokeApiWithReferenceContext,
     reference: typeof inputFileLocation['file_reference'],
-    usedHex: string
+    usedHex: string | undefined
   ) {
     const hex = bytesToHex(reference);
     if(hex !== usedHex) {
@@ -706,20 +710,20 @@ export class ApiFileManager extends AppManager {
 
     let deferred = this.refreshReferencePromises.get(hex);
     if(!deferred) {
-      deferred = deferredPromise();
+      const promise = deferred = deferredPromise();
       // one settled is not kept: after a failure the next request with these bytes tries again (a context of theirs may have
       // come back since), and bytes put back after a refresh (an older copy of the document saved again) are refreshed anew
       // instead of sent once more as they are, again and again
-      this.refreshReferencePromises.set(hex, deferred);
-      forgetSettledRequest(this.refreshReferencePromises, hex, deferred);
+      this.refreshReferencePromises.set(hex, promise);
+      forgetSettledRequest(this.refreshReferencePromises, hex, promise);
 
       this.referencesStorage.refreshReference(reference).then((reference) => {
         if(hex === bytesToHex(reference)) {
-          deferred.reject(makeError('REFERENCE_IS_NOT_REFRESHED'));
+          promise.reject(makeError('REFERENCE_IS_NOT_REFRESHED'));
         }
 
-        deferred.resolve(reference);
-      }, deferred.reject.bind(deferred));
+        promise.resolve(reference);
+      }, promise.reject.bind(promise));
     }
 
     return deferred;
@@ -737,8 +741,8 @@ export class ApiFileManager extends AppManager {
     return this.uploadPromises[fileName];
   }
 
-  private getConvertMethod(mimeType: MTMimeType, wallPaper?: boolean) {
-    let process: ApiFileManager['uncompressTGS'] | ApiFileManager['convertWebp'];
+  private getConvertMethod(mimeType: MTMimeType | undefined, wallPaper?: boolean) {
+    let process: ApiFileManager['uncompressTGS'] | ApiFileManager['convertWebp'] | undefined;
     if(mimeType === 'application/x-tgwallpattern' && wallPaper) {
       process = this.uncompressTGV;
       mimeType = 'image/svg+xml';
@@ -786,8 +790,8 @@ export class ApiFileManager extends AppManager {
     const fileName = getDownloadFileNameFromOptions(options);
     const cacheFileName = downloadId ? getDownloadFileNameFromOptions({...copy(options), downloadId: undefined}) : fileName;
     const cacheStorage: FileStorage = this.getFileStorage();
-    const downloadStorage: FileStorage = downloadId ? this.downloadStorage : undefined;
-    let deferred: DownloadPromise = downloadId ? undefined : this.downloadPromises[fileName];
+    const downloadStorage: FileStorage | undefined = downloadId ? this.downloadStorage : undefined;
+    let deferred: DownloadPromise | undefined = downloadId ? undefined : this.downloadPromises[fileName];
 
     log('start', fileName, options, size);
 
@@ -795,7 +799,8 @@ export class ApiFileManager extends AppManager {
       return deferred;
     }
 
-    const errorHandler = (item: typeof cachePrepared, error: ApiError) => {
+    type PreparedItem = ReturnType<FileStorage['prepareWriting']> & {writer?: StreamWriter, error?: ApiError};
+    const errorHandler = (item: PreparedItem | null, error: ApiError) => {
       if(item?.error) {
         return;
       }
@@ -823,14 +828,14 @@ export class ApiFileManager extends AppManager {
       () => Promise.reject(makeError('NO_ENTRY_FOUND')) :
       cacheStorage.getFile.bind(cacheStorage);
 
-    let cachePrepared: ReturnType<FileStorage['prepareWriting']> & {writer?: StreamWriter, error?: ApiError},
-      downloadPrepared: typeof cachePrepared;
-    const prepared: (typeof cachePrepared)[] = [];
+    let cachePrepared: PreparedItem | undefined,
+      downloadPrepared: PreparedItem | undefined;
+    const prepared: PreparedItem[] = [];
     const possibleSize = size || limitPart;
 
     const getErrorsCount = () => prepared.reduce((acc, item) => acc + +!!item.error, 0);
 
-    const attach = (item: typeof cachePrepared, fileName: string) => {
+    const attach = (item: PreparedItem, fileName: string) => {
       const {deferred} = item;
       const _errorHandler = errorHandler.bind(null, item);
 
@@ -875,11 +880,12 @@ export class ApiFileManager extends AppManager {
       attach(downloadPrepared, fileName);
 
       if(cachePrepared) {
-        downloadPrepared.deferred.catch((err) => cachePrepared.deferred.reject(err));
+        const _cachePrepared = cachePrepared;
+        downloadPrepared.deferred.catch((err) => _cachePrepared.deferred.reject(err));
       }
     }
 
-    deferred = downloadPrepared?.deferred ?? cachePrepared.deferred;
+    deferred = (downloadPrepared ?? cachePrepared)!.deferred;
 
     if(downloadStorage && process) {
       getFile = downloadStorage.getFile.bind(downloadStorage);
@@ -945,7 +951,7 @@ export class ApiFileManager extends AppManager {
       const throttledDispatchProgress = throttle(dispatchProgress, 50, true);
 
       let done = 0;
-      let _writePromise: CancellablePromise<void> = Promise.resolve(),
+      let _writePromise: Promise<void> = Promise.resolve(),
         _offset = 0;
       const superpuper = async() => {
         if(_offset && _offset >= size) { // * a file of a whole number of parts has nothing past its last one
@@ -1014,9 +1020,11 @@ export class ApiFileManager extends AppManager {
           }
 
           if(isFinal && process) {
-            const promises = prepared
-            .filter(({writer}) => writer?.getParts && writer.replaceParts)
-            .map(async({writer}) => {
+            const promises = prepared.map(async({writer}) => {
+              if(!writer || !writer.getParts || !writer.replaceParts) {
+                return;
+              }
+
               const bytes = writer.getParts();
               const processedResult = await process(bytes, cacheFileName);
               writer.replaceParts(processedResult);
@@ -1067,7 +1075,7 @@ export class ApiFileManager extends AppManager {
     return deferred;
   }
 
-  public downloadMedia(options: DownloadMediaOptions): DownloadPromise {
+  public downloadMedia(options: DownloadMediaOptions): Promise<Blob> {
     let {media, thumb} = options;
     const isPhoto = media._ === 'photo';
     if(isPhoto && !thumb) {
@@ -1109,7 +1117,7 @@ export class ApiFileManager extends AppManager {
     const {media, thumb} = options;
 
     const cacheContext = this.thumbsStorage.getCacheContext(media as any, thumb?.type);
-    if((thumb ? (cacheContext.downloaded >= ('size' in thumb ? thumb.size : 0)) : true) && cacheContext.url) {
+    if((thumb ? (cacheContext.downloaded >= ('size' in thumb ? (thumb.size ?? 0) : 0)) : true) && cacheContext.url) {
       return Promise.resolve(cacheContext.url);
     }
 
@@ -1137,8 +1145,8 @@ export class ApiFileManager extends AppManager {
     return this.getFileStorage().delete(fileName);
   }
 
-  public upload({file, fileName}: {file: Blob | File, fileName?: string}) {
-    fileName ||= getFileNameForUpload(file);
+  public upload({file, fileName: _fileName}: {file: Blob | File, fileName?: string}) {
+    const fileName = _fileName || getFileNameForUpload(file);
 
     const fileSize = file.size;
     const isBigFile = fileSize >= 10485760;
@@ -1219,7 +1227,7 @@ export class ApiFileManager extends AppManager {
 
               ++doneParts;
               const progress: Progress = {done: Math.min(doneParts * partSize, fileSize), offset, total: fileSize, fileName};
-              deferred.notify(progress);
+              deferred.notify?.(progress);
 
               if(doneParts >= totalParts) {
                 deferred.resolve(resultInputFile);
@@ -1246,7 +1254,7 @@ export class ApiFileManager extends AppManager {
     };
 
     deferred.notify = (progress: Progress) => {
-      deferred.notifyAll(progress);
+      deferred.notifyAll?.(progress);
       this.rootScope.dispatchEvent('download_progress', progress);
     };
 

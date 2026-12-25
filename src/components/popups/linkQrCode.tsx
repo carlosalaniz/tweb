@@ -49,7 +49,7 @@ export default function showLinkQrCodePopup(options: LinkQrCodePopupOptions) {
         });
 
         result.canvas.toBlob((baked) => {
-          blob = baked;
+          blob = baked || undefined;
         }, 'image/png');
         setPainted(true);
       } catch(err) {

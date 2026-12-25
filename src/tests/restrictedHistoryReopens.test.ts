@@ -15,7 +15,7 @@ function setup() {
   vi.spyOn(manager, 'getMigration').mockReturnValue(undefined);
   vi.spyOn(manager as any, 'mergeReplyKeyboard').mockReturnValue(false);
 
-  vi.spyOn(manager, 'requestHistory').mockImplementation(async({limit}) => {
+  vi.spyOn(manager, 'requestHistory').mockImplementation(async({limit = 50}) => {
     const messages = Array.from({length: limit}, (_, idx) => {
       const message = {_: 'message', id: mid(100 - idx), mid: mid(100 - idx), peerId, date: 100 - idx, message: '', pFlags: {}} as any as Message.message;
       manager.setMessageToStorage(manager.getHistoryMessagesStorage(peerId), message);

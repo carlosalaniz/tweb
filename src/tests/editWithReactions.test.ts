@@ -84,7 +84,7 @@ function setup(stored: Message.message) {
     Object.assign(manager as any, {appReactionsManager: new AppReactionsManager(), getMonoforumThreadId: noop, pushBatchUpdate: noop});
     (manager as any).appPeersManager.getPeerId = getPeerId;
     processLocalUpdate.mockImplementation((update) => (manager as any).onUpdateMessageReactions(update));
-    return () => storage.get(mid).reactions;
+    return () => storage.get(mid)!.reactions;
   };
   return {edit, drawnAsEdit, reactionsUpdated, reactionsShown};
 }
@@ -116,7 +116,7 @@ test('new reactions alone, with an edit date hidden from view, update only the r
 });
 
 test('a rich message that came in part is drawn anew with new reactions', () => {
-  const rich_message = {_: 'richMessage', pFlags: {part: true}, blocks: [], photos: [], documents: []} as Message.message['rich_message'];
+  const rich_message = {_: 'richMessage', pFlags: {part: true}, blocks: [], photos: [], documents: []} as NonNullable<Message.message['rich_message']>;
   const {edit, drawnAsEdit} = setup(post({rich_message}));
 
   edit(post({rich_message: {...rich_message}, reactions: thumbsUp(6)}));
@@ -149,5 +149,5 @@ test('reactions sent the same to everyone keep the user\'s own chosen', () => {
   }));
 
   expect(drawnAsEdit()).toBe(0);
-  expect(shown().results).toEqual([chosenCount(like, 6, 0), count(emoji('🔥'), 1)]);
+  expect(shown()!.results).toEqual([chosenCount(like, 6, 0), count(emoji('🔥'), 1)]);
 });

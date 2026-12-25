@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('@lib/appImManager', () => ({
@@ -118,7 +119,7 @@ function createFakeDialogsManager() {
   return {manager, managers, elements, listListeners};
 }
 
-let controller: AutonomousCommunityDialogList;
+let controller: AutonomousCommunityDialogList | undefined;
 
 function setManagers(managers: ReturnType<
   typeof createFakeDialogsManager
@@ -332,7 +333,7 @@ describe('AutonomousCommunityDialogList', () => {
     });
     setManagers(managers);
     const joinedListener = listListeners.find(({list}) => {
-      return list === controller.getList('joined');
+      return list === controller!.getList('joined');
     });
 
     expect(joinedListener).toEqual({
@@ -398,7 +399,7 @@ describe('AutonomousCommunityDialogList', () => {
         community_id: 100
       }
     } as any;
-    let resolveReload: (previews: any[]) => void;
+    let resolveReload!: (previews: any[]) => void;
     const reloadGate = new Promise<any[]>((resolve) => {
       resolveReload = resolve;
     });
@@ -585,7 +586,7 @@ describe('AutonomousCommunityDialogList', () => {
 
     await vi.waitFor(() => {
       expect(
-        controller.getList('viewable').firstElementChild?.getAttribute(
+        controller!.getList('viewable').firstElementChild?.getAttribute(
           'data-peer-id'
         )
       ).toBe(String(newerPeerId));

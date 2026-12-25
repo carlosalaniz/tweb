@@ -53,8 +53,8 @@ export default class DictationWriter {
   private written = 0;
   private tail = '';
   private expected: ChatInputEditorSelection;
-  private step: ChatInputHistoryStep;
-  private rewriteStep: ChatInputHistoryStep;
+  private step: ChatInputHistoryStep | undefined;
+  private rewriteStep: ChatInputHistoryStep | undefined;
   private closeStep() {
     this.step = this.rewriteStep = undefined;
     this.editor.asUserInput(() => this.editor.separateHistory());

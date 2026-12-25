@@ -18,6 +18,13 @@
     &.is-between-sections {
       margin-bottom: var(--section-padding-bottom);
     }
+
+    // tabs share the strip while their labels fit, past that the strip scrolls. A growing tab's width is its label plus an
+    // equal share of what is left, whatever its padding: the small padding only lets more labels fit before it scrolls
+    &.is-filled .menu-horizontal-div-item {
+      flex-shrink: 0;
+      padding-inline: .25rem;
+    }
   }
 
   &-div {

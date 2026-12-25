@@ -58,14 +58,14 @@ export const CORE_PATCHES: CorePatch[] = [{
   file: 'src/components/chat/bubbleParts/solidMessageBody.tsx',
   hook: 'translation.result',
   find: `const result = await acknowledged.result;`,
-  replace: `const result = await applyFilter('translation.result', acknowledged.result, {kind: summarizing ? 'summary' : translateRich ? 'rich' : 'text', text: source.text, lang: language});`,
+  replace: `const result = await applyFilter('translation.result', acknowledged.result, {kind: summarizing ? 'summary' : translateRich ? 'rich' : 'text', text: source.text, lang: language!});`,
   imports: [IMPORT_APPLY_FILTER],
   note: 'wraps the translation result before the message body awaits it'
 }, {
   file: 'src/components/translatableMessage.ts',
   hook: 'translation.result',
-  find: `      onlyCache\n    }));`,
-  replace: `      onlyCache\n    })).then((acked) => ({...acked, result: applyFilter('translation.result', acked.result, {kind: 'text', text: originalText?.text, lang, onlyCache})}));`,
+  find: `return modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.translateText(options));`,
+  replace: `return modifyAckedPromise(rootScope.managers.acknowledged.appTranslationsManager.translateText(options)).then((acked) => ({...acked, result: applyFilter('translation.result', acked.result, {kind: 'text', text: originalText?.text ?? '', lang, onlyCache})}));`,
   imports: [IMPORT_APPLY_FILTER],
   note: 'wraps the acked result inside `translate()`'
 }, {

@@ -69,7 +69,7 @@ export default class StickersTabCategory<Item extends StickersTabCategoryItem, A
 
   constructor(options: {
     id: string,
-    title: HTMLElement | DocumentFragment,
+    title?: HTMLElement | DocumentFragment,
     overflowElement: HTMLElement,
     styles: StickersTabStyles,
     getContainerSize: StickersTabCategory<Item>['getContainerSize'],
@@ -82,17 +82,17 @@ export default class StickersTabCategory<Item extends StickersTabCategoryItem, A
     const items = document.createElement('div');
     items.classList.add('category-items');
 
-    let title: HTMLElement;
+    let title: HTMLElement | undefined;
     if(options.title) {
       title = document.createElement('div');
       title.classList.add('category-title');
       title.append(options.title);
     }
 
-    let menuTab: HTMLElement, menuTabPadding: HTMLElement;
+    let menuTab: HTMLElement | undefined, menuTabPadding: HTMLElement | undefined;
     if(!options.noMenuTab) {
       menuTab = Tabs.MenuIconTab({
-        label: title?.textContent,
+        label: title?.textContent || undefined,
         paddingRef: (ref) => menuTabPadding = ref
       });
     }
@@ -122,8 +122,7 @@ export default class StickersTabCategory<Item extends StickersTabCategoryItem, A
     ));
   }
 
-  public setCategoryItemsHeight(itemsLength = this.items.length) {
-    const {width: containerWidth} = this.getContainerSize();
+  public setCategoryItemsHeight(itemsLength = this.items.length, containerWidth = this.getContainerSize().width) {
     const height = autoFillGridHeight(containerWidth, itemsLength, this.getElementMediaSize().width, this.gapX, this.gapY);
     this.elements.items.style.minHeight = height + 'px';
   }

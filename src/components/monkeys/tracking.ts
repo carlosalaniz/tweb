@@ -12,17 +12,17 @@ const TRACKING_ASSET = 'TwoFactorSetupMonkeyTracking';
 
 const PRELOAD_WAIT_MS = 1000;
 
-let loaded: Promise<void>;
+let loaded: Promise<void> | undefined;
 
 /** Loads what the monkey is drawn from (its two animations and the lottie engine) so the card opens with it drawn; started on the card before it. Resolves once loaded or after PRELOAD_WAIT_MS, never rejects; a failed load is retried by the next call */
 export function preloadTrackingMonkey() {
-  loaded ??= forgetFailedRequest(Promise.all([
+  const promise = loaded ??= forgetFailedRequest(Promise.all([
     lottieLoader.loadLottieEngine(),
     lottieLoader.loadAnimationFromURLManually(IDLE_ASSET),
     lottieLoader.loadAnimationFromURLManually(TRACKING_ASSET)
   ]).then(noop), () => loaded, () => loaded = undefined);
 
-  return withTimeout(loaded, PRELOAD_WAIT_MS).catch(noop);
+  return withTimeout(promise, PRELOAD_WAIT_MS).catch(noop);
 }
 
 export default class TrackingMonkey {

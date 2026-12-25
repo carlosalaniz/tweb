@@ -128,7 +128,7 @@ describe('published story settings', () => {
 
   it('serializes saves across stories and continues after failures', async() => {
     const {manager, appUsersManager} = storiesManager();
-    let release: () => void;
+    let release!: () => void;
     appUsersManager.updateCloseFriends.mockImplementationOnce(() => new Promise<void>((resolve) => release = resolve));
     const first = manager.saveStorySettings(self, 7, settings({closeFriends: [alice]}), settings());
     const second = manager.saveStorySettings(self, 8, settings({closeFriends: [bob]}), settings());
@@ -225,9 +225,9 @@ describe('story account lists', () => {
     }) as AppUsersManager;
     await manager.updateCloseFriends([bob], [alice]);
     expect(invokeApi).toHaveBeenCalledWith('contacts.editCloseFriends', {id: [carol, bob]});
-    expect(users.get(alice).pFlags.close_friend).toBeUndefined();
-    expect(users.get(bob).pFlags.close_friend).toBe(true);
-    expect(users.get(carol).pFlags.close_friend).toBe(true);
+    expect(users.get(alice)!.pFlags.close_friend).toBeUndefined();
+    expect(users.get(bob)!.pFlags.close_friend).toBe(true);
+    expect(users.get(carol)!.pFlags.close_friend).toBe(true);
 
     saveApiUser.mockClear();
     invokeApi.mockRejectedValueOnce(new Error('network'));

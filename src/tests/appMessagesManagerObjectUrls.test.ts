@@ -59,6 +59,7 @@ describe('AppMessagesManager temporary media ownership', () => {
         },
         width: 200
       } as any);
+      if(!document) throw new Error('expected document');
       (document as any).type = 'video';
 
       expect(setCacheContextBlob).toHaveBeenCalledTimes(2);
@@ -84,7 +85,7 @@ describe('AppMessagesManager temporary media ownership', () => {
     Object.assign(manager as any, {thumbsStorage: {deleteCacheContext}});
     const photo = {_: 'photo', id: 'photo'} as any;
     const document = makeDocument('document');
-    document.file_reference = undefined;
+    (document as any).file_reference = undefined;
     const media = {
       _: 'messageMediaPoll',
       attached_media: {_: 'messageMediaPhoto', photo},

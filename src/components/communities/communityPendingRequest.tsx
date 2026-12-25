@@ -90,7 +90,7 @@ export function CommunityPendingRequestRow(props: {
   const onKeyDown = (event: KeyboardEvent) => {
     if(!props.disabled && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
-      event.currentTarget.dispatchEvent(new MouseEvent('click', {
+      event.currentTarget?.dispatchEvent(new MouseEvent('click', {
         bubbles: true,
         cancelable: true
       }));

@@ -29,6 +29,7 @@ export default function showStarGiftValuePopup(options: {
 
   createPopup(() => {
     const value = options.value;
+    const fragmentListedUrl = value.fragment_listed_url;
     const gift = myGift.raw as StarGift.starGiftUnique;
 
     const tableContent = createMemo(() => {
@@ -187,10 +188,10 @@ export default function showStarGiftValuePopup(options: {
               />
             </PopupElement.FooterButton>
           )}
-          {!!value.fragment_listed_count && (
+          {!!value.fragment_listed_count && fragmentListedUrl && (
             <PopupElement.FooterButton
               color="secondary"
-              callback={() => safeWindowOpen(value.fragment_listed_url)}
+              callback={() => safeWindowOpen(fragmentListedUrl)}
             >
               <I18nTsx
                 key="StarGiftViewResaleFragment"

@@ -14,7 +14,7 @@ export type ListGlideOptions = {
 export default function createListGlide(list: HTMLElement, options: ListGlideOptions = {}) {
   const {duration = 120, easing = 'ease', movingClassName, liftedClassName, getViewport} = options;
   const glides = new Map<HTMLElement, Animation>();
-  let before: Map<Element, number>;
+  let before: Map<Element, number> | undefined;
   let blocked = 0;
 
   const settle = (element: HTMLElement) => {
@@ -25,6 +25,9 @@ export default function createListGlide(list: HTMLElement, options: ListGlideOpt
   const play = () => {
     const tops = before;
     before = undefined;
+    if(!tops) {
+      return;
+    }
 
     const stopped = [...glides.keys()];
     glides.forEach((animation) => animation.cancel());

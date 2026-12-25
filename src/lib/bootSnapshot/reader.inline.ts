@@ -51,7 +51,7 @@ const getEnv = (accountNumber: ActiveAccountNumber): BootSnapshotEnv => {
 const getAddressPeer = () => {
   const [path, query] = location.hash.split('?');
   const params = new URLSearchParams(query || '');
-  const peer = getChatRoutePeer(path, params.get('p'));
+  const peer = getChatRoutePeer(path, params.get('p') ?? undefined);
   if(!peer || !isPeerIdText(peer)) return '';
   for(const key of params.keys()) {
     if(key !== 'p' && key !== 'message') return '';
@@ -60,7 +60,7 @@ const getAddressPeer = () => {
   return peer;
 };
 
-let storageKey: string, accountKey: string, fits: () => boolean, host: HTMLElement, shownAt: number, committedRows: number,
+let storageKey: string, accountKey: string, fits: () => boolean, host: HTMLElement | undefined, shownAt: number, committedRows: number | undefined,
   removed: string, listReadyAt: number, snapshotRows: number, foldersSettled: boolean, revealed: boolean;
 const photoRows = new Set<string>();
 const onRemoveCallbacks: ((reason: string) => void)[] = [];
@@ -123,7 +123,7 @@ const isRealListReady = () => {
   // * read only once nothing holds it transparent: a style read in between would start its fade
   if(columns && (columns.style.opacity === '0' || getComputedStyle(columns).opacity !== '1')) return false;
   // * while the folders are still coming, the strip the snapshot shows must be shown; once they are in, a strip not shown is one the page does not use
-  if(host.hasAttribute('data-tabs') && !foldersSettled && !getShownFolderTab(page.querySelector('#column-left'))) return false;
+  if(host?.hasAttribute('data-tabs') && !foldersSettled && !getShownFolderTab(page.querySelector('#column-left'))) return false;
   if(page.querySelector('#column-left .dialogs-placeholder-canvas')) return false;
   if(page.querySelector(HELD_LIST)) return false;
   if(!committedRows) return true;
@@ -142,7 +142,8 @@ const isRealListReady = () => {
     // A thumbnail stays until the full photo has faded in. Wait for the fade so the handoff does not flash a blurred avatar.
     if(row.querySelector('.avatar-photo-thumbnail, .avatar-photo.fade-in')) return false;
     // * initials stand in while a photo loads, with no preview of their own to draw first
-    if(photoRows.has(row.dataset.peerId) && !row.querySelector(PHOTO)) return false;
+    const peerId = row.dataset.peerId;
+    if(peerId && photoRows.has(peerId) && !row.querySelector(PHOTO)) return false;
   }
 
   return true;
@@ -165,7 +166,9 @@ const show = (record: BootSnapshotRecord, accountNumber: ActiveAccountNumber, va
   const px = (value: number) => roundToHundredths(value) + 'px';
   const pageChats = document.getElementById('page-chats');
   const mainColumns = document.getElementById('main-columns');
-  if(!pageChats || !mainColumns) return;
+  const script = document.currentScript;
+  const scriptParent = script?.parentNode;
+  if(!pageChats || !mainColumns || !script || !scriptParent) return;
 
   host = document.createElement('div');
   host.className = SNAPSHOT_HOST_CLASS;
@@ -211,7 +214,8 @@ const show = (record: BootSnapshotRecord, accountNumber: ActiveAccountNumber, va
   const snapshotRowElements = columns.querySelectorAll('.chatlist-chat');
   snapshotRows = snapshotRowElements.length;
   snapshotRowElements.forEach((row) => {
-    row.querySelector(PHOTO) && photoRows.add(row.getAttribute(SNAPSHOT_PEER_ATTRIBUTE));
+    const peerId = row.getAttribute(SNAPSHOT_PEER_ATTRIBUTE);
+    if(peerId && row.querySelector(PHOTO)) photoRows.add(peerId);
   });
   page.appendChild(columns);
   body.appendChild(page);
@@ -219,7 +223,7 @@ const show = (record: BootSnapshotRecord, accountNumber: ActiveAccountNumber, va
   scope.appendChild(root);
 
   const waits: Promise<any>[] = [], hrefs = new Set<string>();
-  const addSheet = (href: string, media?: string) => {
+  const addSheet = (href: string, media?: string | null) => {
     if(hrefs.has(href)) return;
     hrefs.add(href);
     const link = document.createElement('link');
@@ -250,8 +254,7 @@ const show = (record: BootSnapshotRecord, accountNumber: ActiveAccountNumber, va
     img.decode && waits.push(img.decode().catch(() => {}));
   });
 
-  const script = document.currentScript;
-  script.parentNode.insertBefore(host, script);
+  scriptParent.insertBefore(host, script);
   shownAt = performance.now();
   window.addEventListener('error', onError, true);
   window.addEventListener('storage', onStorage);
@@ -307,7 +310,7 @@ try {
       const reason = checkBootSnapshot(record, env);
       if(reason === 'format' || reason === 'version' || reason === 'account') {
         deleteBootSnapshots([accountNumber]);
-      } else if(!reason && !isPasscodeMarked() && !isRedirectedStart(accountNumber, env.userId)) {
+      } else if(!reason && record && !isPasscodeMarked() && !isRedirectedStart(accountNumber, env.userId)) {
         show(record, accountNumber, value);
       }
     }

@@ -18,6 +18,7 @@ import styles from '@components/star3D/star3D.module.scss';
 function findClip(element: HTMLElement): HTMLElement {
   const doc = element.ownerDocument;
   const view = doc.defaultView;
+  if(!view) return doc.documentElement;
   for(let el = element.parentElement; el && el !== doc.body; el = el.parentElement) {
     if(view.getComputedStyle(el).overflowX !== 'visible') return el;
   }
@@ -32,7 +33,7 @@ export default function Star3D(props: {
   class?: string
 }): JSX.Element {
   const [root, setRoot] = createSignal<HTMLDivElement>();
-  const [look, setLook] = createSignal<Look>(undefined, {
+  const [look, setLook] = createSignal<Look | undefined>(undefined, {
     equals: (a, b) => a?.theme === b?.theme && a?.background === b?.background
   });
   const [failed, setFailed] = createSignal(false);
@@ -49,10 +50,12 @@ export default function Star3D(props: {
   const hasLook = createMemo(() => !!look());
 
   const readLook = () => {
-    setLook(getStar3DLook(computeFinalBackgroundColor(root(), Infinity), themeController.isNight()));
+    const element = root();
+    if(!element) return;
+    setLook(getStar3DLook(computeFinalBackgroundColor(element, Infinity), themeController.isNight()));
   };
 
-  let cancelRead: () => void;
+  let cancelRead: (() => void) | undefined;
   const scheduleRead = () => {
     if(cancelRead || untrack(look)) return;
     cancelRead = requestAppWindowFrame(() => {
@@ -67,7 +70,7 @@ export default function Star3D(props: {
     if(root()) scheduleRead();
   });
   createEffect(on(() => props.active, () => scheduleRead(), {defer: true}));
-  useObserveResize(root, scheduleRead);
+  useObserveResize(() => root()!, scheduleRead);
 
   createEffect(() => {
     const element = root();
@@ -94,7 +97,9 @@ export default function Star3D(props: {
   // * the package takes its motion once: a new level is a new star, on a new canvas
   // * the package binds to the window of its canvas at creation: another document is a new star as well
   createEffect(on([live, motion, hasLook, ownerDocument], ([live, motion, hasLook, ownerDocument]) => {
-    if(!live || !hasLook || !ownerDocument) return;
+    if(!live || !motion || !hasLook || !ownerDocument) return;
+    const currentLook = untrack(look);
+    if(!currentLook) return;
 
     const isCleaned = useIsCleaned();
     const element = ownerDocument.createElement('canvas');
@@ -107,8 +112,8 @@ export default function Star3D(props: {
     setField(particles);
     setCanvas(element);
 
-    let created: Star;
-    const {theme, background} = untrack(look);
+    let created: Star | undefined;
+    const {theme, background} = currentLook;
     loadStar3DAssets()
     .then((assets) => isCleaned() ? undefined : createStar(element, {
       kind: untrack(() => props.kind),
@@ -165,7 +170,11 @@ export default function Star3D(props: {
     });
   });
 
-  const clip = createMemo(() => field() && root() ? findClip(root()) : undefined);
+  const clip = createMemo(() => {
+    if(!field()) return undefined;
+    const element = root();
+    return element ? findClip(element) : undefined;
+  });
   const fitField = () => {
     const element = untrack(field), box = untrack(root), clipElement = untrack(clip);
     if(!element || !box || !clipElement) return;
@@ -179,7 +188,7 @@ export default function Star3D(props: {
   createEffect(() => {
     if(field() && clip()) fitField();
   });
-  useObserveResize(clip, fitField);
+  useObserveResize(() => clip()!, fitField);
 
   const poster = createMemo(() => {
     const l = look();
@@ -194,13 +203,15 @@ export default function Star3D(props: {
       aria-hidden="true"
     >
       <Show when={poster()} fallback={<>{field()}{canvas()}</>}>
-        <img
-          class={styles.canvas}
-          src={poster().src}
-          srcset={poster().srcset}
-          alt=""
-          draggable={false}
-        />
+        {(p) => (
+          <img
+            class={styles.canvas}
+            src={p().src}
+            srcset={p().srcset}
+            alt=""
+            draggable={false}
+          />
+        )}
       </Show>
     </div>
   );

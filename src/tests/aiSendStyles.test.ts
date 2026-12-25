@@ -1,13 +1,13 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {beforeAll, describe, expect, test} from 'vitest';
 import {
   formatAiSendStyleLabel,
-  getAiSendStyleKey,
+  getAiSendStyleOfChatStyle,
   getAiSendStyleOfRequest,
+  getAiSendStyleTab,
   hasTextToRewrite,
-  isSameAiSendStyle,
-  keepAiSendStyle,
-  readKeptAiSendStyle
+  isSameAiSendStyle
 } from '@components/chat/aiSendStyles';
 
 const text = {_: 'textWithEntities' as const, text: 'Hello there', entities: [] as any[]};
@@ -30,10 +30,10 @@ describe('the request the AI editor saves for sending', () => {
     expect(getAiSendStyleOfRequest({text, proofRead: true})).toEqual({proofRead: true});
   });
 
-  test('names a tone only, and a prompt never by a tone it does not use', () => {
+  test('names a tone only, and keeps nothing of a prompt, written or not: the server keeps none', () => {
     expect(getAiSendStyleOfRequest({text, translateTo: 'en'}, 'Formal')).toEqual({translateTo: 'en'});
-    expect(getAiSendStyleOfRequest({text, customPrompt: 'Be brief', toneNameOrId: 'formal'}, 'Formal'))
-    .toEqual({customPrompt: 'Be brief', toneNameOrId: 'formal'});
+    expect(getAiSendStyleOfRequest({text, customPrompt: 'Be brief', toneNameOrId: 'formal'}, 'Formal')).toBeUndefined();
+    expect(getAiSendStyleOfRequest({text, customPrompt: ''})).toBeUndefined();
   });
 
   test('is nothing for a request that changes nothing', () => {
@@ -49,11 +49,32 @@ describe('the request the AI editor saves for sending', () => {
     expect(isSameAiSendStyle(undefined, undefined)).toBe(true);
   });
 
-  test('is kept by account and chat, and by topic in a forum', () => {
-    expect(getAiSendStyleKey(1 as PeerId, 42 as PeerId)).toBe('1:42');
-    expect(getAiSendStyleKey(2 as PeerId, 42 as PeerId)).toBe('2:42');
-    expect(getAiSendStyleKey(1 as PeerId, -1001 as PeerId, 7)).toBe('1:-1001_7');
-    expect(getAiSendStyleKey(1 as PeerId, -1001 as PeerId, 0)).toBe('1:-1001');
+  test('is read from the server\'s style as the editor asks for it, its tone named as the server names it', () => {
+    expect(getAiSendStyleOfChatStyle({
+      style: {_: 'inputAiComposeStyle', pFlags: {emojify: true}, tone: {_: 'inputAiComposeToneID', id: 5, access_hash: 7}},
+      toneKey: '5',
+      toneTitle: 'Pirate'
+    })).toMatchObject({
+      tone: {_: 'inputAiComposeToneID', id: 5, access_hash: 7},
+      toneNameOrId: '5',
+      toneTitle: 'Pirate',
+      emojify: true
+    });
+    expect(getAiSendStyleOfChatStyle({
+      style: {_: 'inputAiComposeStyle', pFlags: {proofread: true}, tone: {_: 'inputAiComposeToneDefault', tone: 'formal'}, to_lang: 'de'}
+    })).toMatchObject({toneNameOrId: 'formal', translateTo: 'de', proofRead: true});
+    // * a tone by its link is named once it is found
+    expect(getAiSendStyleOfChatStyle({
+      style: {_: 'inputAiComposeStyle', pFlags: {}, tone: {_: 'inputAiComposeToneSlug', slug: 'pirate'}}
+    }).toneNameOrId).toBeUndefined();
+  });
+
+  test('opens the editor on the tab it is made on', () => {
+    expect(getAiSendStyleTab({translateTo: 'de', toneNameOrId: 'formal'})).toBe('translate');
+    expect(getAiSendStyleTab({proofRead: true})).toBe('fix');
+    expect(getAiSendStyleTab({proofRead: true, toneNameOrId: 'formal'})).toBe('style');
+    expect(getAiSendStyleTab({emojify: true})).toBe('style');
+    expect(getAiSendStyleTab(undefined)).toBe('style');
   });
 });
 
@@ -125,23 +146,16 @@ test('reads a long message once over, whatever it is made of', () => {
 
 describe('the name of a saved request', () => {
   test.each([
-    [{toneNameOrId: 'formal', toneTitle: 'Formal'}, 'Formal style'],
-    [{toneNameOrId: 'formal', toneTitle: 'Formal', emojify: true}, 'Formal style with emoji'],
-    [{customPrompt: 'Be brief'}, 'Custom prompt'],
+    [{toneNameOrId: 'formal', toneTitle: 'Formal'}, '\u2068Formal\u2069 style'],
+    [{toneNameOrId: 'formal', toneTitle: 'Formal', emojify: true}, '\u2068Formal\u2069 style with emoji'],
+    [{toneNameOrId: '5', translateTo: 'en'}, 'Translation to English'],
+    [{toneNameOrId: 'formal', toneTitle: 'Formal', translateTo: 'de'}, '\u2068Formal\u2069 translation to German'],
+    [{translateTo: 'pt-BR'}, 'Translation to pt-BR'],
+    [{toneNameOrId: '5'}, 'AI Editor'],
     [{translateTo: 'en'}, 'Translation to English'],
     [{proofRead: true}, 'Spelling fix'],
     [{emojify: true}, 'Emoji']
   ])('%j is called %s', (style, label) => {
     expect(formatAiSendStyleLabel(style)).toBe(label);
   });
-});
-
-test('a kept style is a string that replaces the one before whole, and what is not one reads as none', () => {
-  const kept = keepAiSendStyle({translateTo: 'de', emojify: true});
-  expect(typeof(kept)).toBe('string');
-  expect(readKeptAiSendStyle(kept)).toEqual({translateTo: 'de', emojify: true});
-  expect(keepAiSendStyle(undefined)).toBeUndefined();
-  expect(readKeptAiSendStyle(undefined)).toBeUndefined();
-  expect(readKeptAiSendStyle('{')).toBeUndefined();
-  expect(readKeptAiSendStyle({proofRead: true} as any)).toBeUndefined();
 });

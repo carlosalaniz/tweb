@@ -26,7 +26,6 @@ declare global {
     middlewareHelper?: MiddlewareHelper;
     timeAppenders?: {element: HTMLElement, callback: () => void}[];
     timeSpan?: HTMLElement;
-    onMiniVideoMouseMove?: (e: MouseEvent) => void;
     message?: Message;
   }
 
@@ -38,14 +37,10 @@ declare global {
   interface HTMLVideoElement {
     _loop?: boolean | number;
     _autoplay?: boolean;
-    mini?: boolean;
   }
 
   interface Window {
     fillChatInputEditorTestData?: () => boolean | Promise<boolean>;
-    Prism?: {
-      manual?: boolean
-    };
     documentPictureInPicture?: DocumentPictureInPicture;
   }
 
@@ -314,6 +309,14 @@ declare global {
     | 'PHONE_CODE_EXPIRED'
     | 'PHONE_CODE_INVALID'
     | 'WIDGET_RESPONSE_TIMEOUT'
+    | 'USERNAME_SUFFIX_MISSING'
+    | 'ADDITIONAL_USERNAME_SUFFIX_MISSING'
+    | 'OWNER_USERNAMES_LIMIT_EXCEEDED'
+    | 'BOT_USERNAMES_LIMIT_EXCEEDED'
+    | 'BOT_INVITE_USERS_INVALID'
+    | 'BOT_INVITE_TOO_MANY'
+    | 'BOT_INVITE_FAILED'
+    | 'BOT_INVITE_ALREADY_STARTED'
   ;
 
   type WalletErrorType =
@@ -352,6 +355,7 @@ declare global {
   // matches any element whose id happens to be `electronHelpers`, which message content can render
   const electronHelpers: {
     openExternal(url): void;
+    readonly externalGpuWarmup?: boolean;
   } | undefined;
 
   type DOMRectMinified = {top: number, right: number, bottom: number, left: number};

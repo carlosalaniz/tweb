@@ -4,7 +4,7 @@ import filterReplyMarkupRows from '@components/chat/bubbleParts/filterReplyMarku
 describe('filterReplyMarkupRows', () => {
   it('keeps every rendered row and ignores empty rows', () => {
     const firstRow = {buttons: [{}]} as KeyboardButtonRow;
-    const emptyRow = {buttons: []} as KeyboardButtonRow;
+    const emptyRow = {buttons: []} as unknown as KeyboardButtonRow;
     const secondRow = {buttons: [{}, {}]} as KeyboardButtonRow;
 
     expect(filterReplyMarkupRows([firstRow, emptyRow, secondRow])).toEqual([firstRow, secondRow]);

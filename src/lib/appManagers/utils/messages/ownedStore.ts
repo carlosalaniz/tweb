@@ -7,7 +7,7 @@
 import type {FullMid} from '@appManagers/utils/messages/fullMid';
 
 export class OwnedStoreKeys {
-  private keys: Promise<Set<FullMid>>;
+  private keys: Promise<Set<FullMid>> | undefined;
   private keysFor: PeerId;
 
   constructor(

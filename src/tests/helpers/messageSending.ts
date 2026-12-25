@@ -83,7 +83,7 @@ export function makeMessagesManager() {
   } as any));
   vi.spyOn(manager, 'beforeMessageSending').mockImplementation((message) => {
     optimisticMessages.push(message);
-    void message.send();
+    void message.send?.();
     return undefined;
   });
   vi.spyOn(manager as any, 'onMessagesSendError').mockImplementation(() => {});

@@ -46,8 +46,8 @@ export default function BenchView() {
   const [progress, setProgress] = createSignal('');
   const [result, setResult] = createSignal<BenchResult>();
   const [copied, setCopied] = createSignal(false);
-  let box: HTMLDivElement;
-  let abort: AbortController;
+  let box!: HTMLDivElement;
+  let abort: AbortController | undefined;
 
   const run = async() => {
     abort = new AbortController();
@@ -68,8 +68,10 @@ export default function BenchView() {
   };
 
   const copy = async() => {
+    const current = result();
+    if(!current) return;
     try {
-      await copyTextToClipboard(benchToMarkdown(result()), undefined, {rethrow: true});
+      await copyTextToClipboard(benchToMarkdown(current), undefined, {rethrow: true});
       setCopied(true);
     } catch{}
   };

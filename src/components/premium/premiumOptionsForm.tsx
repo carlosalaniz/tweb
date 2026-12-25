@@ -24,10 +24,9 @@ export default function PremiumOptionsForm<T extends PremiumOption>(props: {
     amount,
     shortestOption.currency,
     false,
-    true,
     true
   );
-  const keys: {[key: number]: LangPackKey} = isGiftCode ? undefined : {
+  const keys: {[key: number]: LangPackKey} | undefined = isGiftCode ? undefined : {
     12: 'PremiumTierAnnual',
     6: 'PremiumTierSemiannual',
     1: 'PremiumTierMonthly'

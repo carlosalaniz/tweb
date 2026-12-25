@@ -68,7 +68,7 @@ function getChangelogFiles() {
 function parseChangelog(text) {
   return text.split(/^### /m).slice(1).map((chunk) => {
     const lines = chunk.split('\n');
-    const title = lines.shift().trim();
+    const title = (lines.shift() || '').trim();
     while(lines.length && !lines[lines.length - 1].trim()) {
       lines.pop();
     }
@@ -102,7 +102,7 @@ function parseSection(body) {
 
     return false;
   });
-  const link = lines.length && POST_LINK.test(lines[lines.length - 1].trim()) ? lines.pop().trim() : undefined;
+  const link = lines.length && POST_LINK.test(lines[lines.length - 1].trim()) ? (lines.pop() || '').trim() : undefined;
   /** @type {{emoji: string, name: string, lead: string}[]} */
   const headlines = [];
   lines.forEach((line, index) => {

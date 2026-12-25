@@ -73,6 +73,7 @@ export default class LineBlobDrawable {
   public draw(left: number, top: number, right: number, bottom: number, canvas: HTMLCanvasElement, paint: (ctx: CanvasRenderingContext2D) => void, pinnedTop: number, progressToPinned: number) {
     if(canvas.getContext) {
       const ctx = canvas.getContext('2d');
+      if(!ctx) return;
 
       ctx.beginPath();
       ctx.moveTo(right, bottom);

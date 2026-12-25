@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
@@ -112,7 +113,7 @@ import EditBot from '@components/sidebarRight/tabs/editBot';
 
 describe('EditBot', () => {
   let container: HTMLDivElement;
-  let dispose: VoidFunction;
+  let dispose: VoidFunction | undefined;
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -135,6 +136,7 @@ describe('EditBot', () => {
         },
         appProfileManager: {
           getBotInfo: vi.fn().mockResolvedValue({about: 'About'}),
+          getProfile: vi.fn().mockResolvedValue({_: 'userFull', pFlags: {}}),
           setBotInfo: mocks.setBotInfo,
           uploadProfilePhoto: vi.fn()
         },
@@ -174,7 +176,7 @@ describe('EditBot', () => {
 
     const firstName = container.querySelector<HTMLInputElement>(
       '[data-name="first-name"]'
-    );
+    )!;
     firstName.value = 'Renamed Bot';
     firstName.dispatchEvent(new InputEvent('input', {bubbles: true}));
 
@@ -184,7 +186,7 @@ describe('EditBot', () => {
     });
     (mocks.tab.content as HTMLElement).querySelector<HTMLButtonElement>(
       '[data-icon="check"]'
-    ).click();
+    )!.click();
 
     await vi.waitFor(() => {
       expect(mocks.setBotInfo).toHaveBeenCalledWith(

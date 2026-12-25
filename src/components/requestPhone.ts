@@ -21,7 +21,7 @@ export default async function requestPhone({managers, unblockBot, ...options}: R
   const contactPeerId = rootScope.myId;
   const isBlocked = unblockBot && await managers.appProfileManager.isUserBlocked(options.peerId.toUserId());
 
-  let description: DocumentFragment;
+  let description: DocumentFragment | undefined;
   if(isBlocked) {
     description = document.createDocumentFragment();
     description.append(i18n('AreYouSureShareMyContactInfoBot'), '\n\n', i18n('AreYouSureShareMyContactInfoBotUnblock'));

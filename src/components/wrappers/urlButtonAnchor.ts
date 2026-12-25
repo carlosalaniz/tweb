@@ -26,6 +26,9 @@ export function copyUrlButtonAnchor(anchor: HTMLAnchorElement, element: HTMLElem
   copiedAttributes.get(element)?.forEach((name) => {
     if(!names.includes(name)) element.removeAttribute(name);
   });
-  names.forEach((name) => element.setAttribute(name, anchor.getAttribute(name)));
+  names.forEach((name) => {
+    const value = anchor.getAttribute(name);
+    if(value !== null) element.setAttribute(name, value);
+  });
   copiedAttributes.set(element, names);
 }

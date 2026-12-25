@@ -18,10 +18,18 @@ export const PreviewMessageButtons = (props: {
 }) => {
   const {rootScope, appImManager, ChatType} = useHotReloadGuard();
 
-  const getNonEmpty = (message: Message) => message && (message._ === 'message' || message._ === 'messageService') ? message : undefined;
+  const getNonEmpty = (message?: Message) => message && (message._ === 'message' || message._ === 'messageService') ? message : undefined;
 
   const nonEmptyAdded = createMemo(() => getNonEmpty(props.added));
   const nonEmptyRemoved = createMemo(() => getNonEmpty(props.removed));
+  const added = createMemo(() => {
+    const message = nonEmptyAdded();
+    return message && props.addedKey ? {message, key: props.addedKey} : undefined;
+  });
+  const removed = createMemo(() => {
+    const message = nonEmptyRemoved();
+    return message && props.removedKey ? {message, key: props.removedKey} : undefined;
+  });
 
   const onClick = async(message: MyMessage) => {
     const newMessage = await rootScope.managers.appMessagesManager.saveLogsMessage(props.channelId.toPeerId(true), message);
@@ -36,15 +44,19 @@ export const PreviewMessageButtons = (props: {
   return (
     <Show when={nonEmptyAdded() || nonEmptyRemoved()}>
       <div class={styles.Container}>
-        <Show when={nonEmptyAdded() && props.addedKey}>
-          <Button class={`interactable ${styles.Button} ${styles.added}`} onClick={() => onClick(nonEmptyAdded())}>
-            <I18nTsx key={props.addedKey} />
-          </Button>
+        <Show when={added()}>
+          {(item) => (
+            <Button class={`interactable ${styles.Button} ${styles.added}`} onClick={() => onClick(item().message)}>
+              <I18nTsx key={item().key} />
+            </Button>
+          )}
         </Show>
-        <Show when={nonEmptyRemoved() && props.removedKey}>
-          <Button class={`interactable ${styles.Button} ${styles.removed}`} onClick={() => onClick(nonEmptyRemoved())}>
-            <I18nTsx key={props.removedKey} />
-          </Button>
+        <Show when={removed()}>
+          {(item) => (
+            <Button class={`interactable ${styles.Button} ${styles.removed}`} onClick={() => onClick(item().message)}>
+              <I18nTsx key={item().key} />
+            </Button>
+          )}
         </Show>
       </div>
     </Show>

@@ -13,8 +13,11 @@ export function handleTabKeyDown(event: KeyboardEvent) {
   const menu = event.currentTarget as HTMLElement;
   if(current.getAttribute('role') !== 'tab' || current.closest('[role="tablist"]') !== menu) return;
 
-  const tabs = getTabs(menu).filter((tab) => !tab.matches(':disabled, [aria-disabled="true"]') &&
-    !tab.closest('[hidden], [inert], .hide') && tab.ownerDocument.defaultView.getComputedStyle(tab).display !== 'none');
+  const tabs = getTabs(menu).filter((tab) => {
+    if(tab.matches(':disabled, [aria-disabled="true"]') || tab.closest('[hidden], [inert], .hide')) return false;
+    const style = tab.ownerDocument.defaultView?.getComputedStyle(tab);
+    return !!style && style.display !== 'none';
+  });
   const index = tabs.indexOf(current);
   if(index === -1) return;
 
@@ -43,18 +46,25 @@ export function handleTabKeyDown(event: KeyboardEvent) {
   tabs[nextIndex].click();
 }
 
+type TabListState = {
+  references: number,
+  content?: HTMLElement,
+  sync: () => void,
+  destroy: () => void
+};
+
 let nextTabId = 0;
-const tabLists = new WeakMap<HTMLElement, {references: number, content?: HTMLElement, sync: () => void, destroy: () => void}>();
+const tabLists = new WeakMap<HTMLElement, TabListState>();
 
 export default function attachTabList(menu: HTMLElement, content?: HTMLElement) {
-  let state = tabLists.get(menu);
-  if(!state) {
-    state = {
+  let existing = tabLists.get(menu);
+  if(!existing) {
+    const newState: TabListState = {
       references: 0,
       content,
       sync: () => {
         (Array.from(menu.children) as HTMLElement[]).forEach((child, index) => {
-          const panel = state.content?.children[+(child.dataset.tab ?? index)] as HTMLElement;
+          const panel = newState.content?.children[+(child.dataset.tab ?? index)] as HTMLElement | undefined;
           if((!panel && !child.matches('.menu-horizontal-div-item, [role="tab"]')) || child.dataset.tab === '-1') return;
           child.setAttribute('role', 'tab');
           if(panel) {
@@ -72,7 +82,7 @@ export default function attachTabList(menu: HTMLElement, content?: HTMLElement) 
           tab.setAttribute('aria-selected', String(active));
           if(Modes.a11y) tab.tabIndex = active ? 0 : -1; // roles only without the a11y layer
           const panelId = tab.getAttribute('aria-controls');
-          const panel = panelId && state.content?.children.namedItem(panelId) as HTMLElement;
+          const panel = (panelId ? newState.content?.children.namedItem(panelId) : null) as HTMLElement | null | undefined;
           if(panel) {
             if(Modes.a11y) panel.inert = !active;
             panel.setAttribute('aria-hidden', String(!active));
@@ -85,12 +95,13 @@ export default function attachTabList(menu: HTMLElement, content?: HTMLElement) 
         tabLists.delete(menu);
       }
     };
-    const observer = new MutationObserver(state.sync);
+    const observer = new MutationObserver(newState.sync);
     observer.observe(menu, {attributes: true, attributeFilter: ['class'], childList: true, subtree: true});
     menu.setAttribute('role', 'tablist');
     menu.addEventListener('keydown', handleTabKeyDown);
-    tabLists.set(menu, state);
+    tabLists.set(menu, existing = newState);
   }
+  const state = existing;
   if(content) state.content = content;
   ++state.references;
   state.sync();

@@ -48,7 +48,7 @@ const events: A = {
       downloadMap.delete(id);
     });
 
-    let controller: ReadableStreamController<any>;
+    let controller!: ReadableStreamController<Uint8Array>;
     const readable = new ReadableStream({
       start: (_controller) => {
         controller = _controller;
@@ -138,7 +138,7 @@ function onDownloadFetch(event: FetchEvent, params: string) {
     const item = downloadMap.get(params);
     if(!item || (item.used && !DOWNLOAD_TEST)) {
       log.warn('no such download', params);
-      return;
+      return Response.error();
     }
 
     item.log('fetch');
@@ -158,9 +158,10 @@ function waitForDownload(id: string) {
 
   let wait = downloadWaits.get(id);
   if(!wait) {
-    downloadWaits.set(id, wait = deferredPromise());
-    forgetSettledRequest(downloadWaits, id, wait);
-    withTimeout(wait, DOWNLOAD_WAIT_TIMEOUT).then(() => wait.resolve());
+    const deferred = wait = deferredPromise();
+    downloadWaits.set(id, deferred);
+    forgetSettledRequest(downloadWaits, id, deferred);
+    withTimeout(deferred, DOWNLOAD_WAIT_TIMEOUT).then(() => deferred.resolve());
   }
 
   return wait;

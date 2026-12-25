@@ -21,7 +21,7 @@ type ShowPickCountryPopupOptions = {
 };
 
 export default function showPickCountryPopup(options: ShowPickCountryPopupOptions) {
-  let lastFiltered: Map<string, HelpCountry>;
+  let lastFiltered: Map<string, HelpCountry> = new Map();
   const getCountryName = (iso2: string) => {
     if(options.naming === 'poll') return getPollCountryName(iso2);
 
@@ -31,11 +31,14 @@ export default function showPickCountryPopup(options: ShowPickCountryPopupOption
   const popup = showPickUserPopup({
     peerType: ['custom'],
     renderResultsFunc: (iso2s) => {
-      const middleware = popup.selector.getRowsMiddleware();
+      const selector = popup.selector;
+      if(!selector) return;
+      const middleware = selector.getRowsMiddleware();
       iso2s.forEach((iso2) => {
         const country = lastFiltered.get(iso2 as any as string);
+        if(!country) return;
         const emoji = getCountryEmoji(country.iso2);
-        const checkbox = popup.selector.checkbox(popup.selector.selected.has(iso2), undefined, getCountryName(country.iso2));
+        const checkbox = selector.checkbox(selector.selected.has(iso2), undefined, getCountryName(country.iso2));
         const row = wrapSolidComponent(() => (
           <RowTsx
             ref={(element) => {
@@ -53,7 +56,7 @@ export default function showPickCountryPopup(options: ShowPickCountryPopupOption
           </RowTsx>
         ), middleware);
 
-        popup.selector.list.append(row);
+        selector.list.append(row);
       });
     },
     placeholder: 'Search',
@@ -85,33 +88,37 @@ export default function showPickCountryPopup(options: ShowPickCountryPopupOption
     noPlaceholder: true
   });
 
-  const add = popup.selector.add.bind(popup.selector);
-  popup.selector.add = ({key, scroll}) => {
-    const iso2 = String(key);
-    const ret = add({
-      key,
-      title: getCountryName(iso2),
-      scroll
-    });
-    if(isObject(ret)) {
-      ret.avatar.render({peerTitle: getCountryEmoji(iso2)});
-    }
-    return ret;
-  };
-
-  popup.selector.searchSection.container.classList.add('is-countries');
-  popup.selector.container.classList.add('is-countries');
-  popup.selector.addInitial((options.initial || []) as any);
-
-  if(options.limit) {
-    popup.selector.setLimit(options.limit, () => {
-      if(options.limitReachedLangKey) {
-        toastNew({
-          langPackKey: options.limitReachedLangKey,
-          langPackArguments: [options.limit]
-        });
+  const selector = popup.selector;
+  if(selector) {
+    const add = selector.add.bind(selector);
+    selector.add = ({key, scroll}) => {
+      const iso2 = String(key);
+      const ret = add({
+        key,
+        title: getCountryName(iso2),
+        scroll
+      });
+      if(isObject(ret)) {
+        ret.avatar.render({peerTitle: getCountryEmoji(iso2)});
       }
-    });
+      return ret;
+    };
+
+    selector.searchSection.container.classList.add('is-countries');
+    selector.container.classList.add('is-countries');
+    selector.addInitial((options.initial || []) as any);
+
+    const limit = options.limit;
+    if(limit) {
+      selector.setLimit(limit, () => {
+        if(options.limitReachedLangKey) {
+          toastNew({
+            langPackKey: options.limitReachedLangKey,
+            langPackArguments: [limit]
+          });
+        }
+      });
+    }
   }
 
   return popup;

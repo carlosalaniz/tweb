@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import {expect, Page} from '@playwright/test';
+export {trackBrowserErrors} from './popupSandbox.helpers';
 
 /** Change the rendered mode without persisting fixture settings or contacting Telegram. */
 export async function setIncreasedContrast(page: Page, enabled: boolean) {
@@ -13,19 +14,6 @@ export async function setIncreasedContrast(page: Page, enabled: boolean) {
     rootScope.dispatchEvent('settings_updated', {key: joinDeepPath('settings', 'increaseContrast'), value: enabled, settings: appSettings});
   }, enabled);
   await expect.poll(() => page.locator('html').evaluate((element) => element.classList.contains('high-contrast'))).toBe(enabled);
-}
-
-export function trackBrowserErrors(page: Page) {
-  const pageErrors: string[] = [];
-  const renderErrors: string[] = [];
-  page.on('pageerror', (error) => pageErrors.push(error.stack || error.message || String(error)));
-  // Our Solid fork reports render failures separately from window.onerror.
-  page.on('console', (message) => {
-    if(message.type() === 'error' && message.text().startsWith('solid error')) {
-      renderErrors.push(message.text().split('\n')[0]);
-    }
-  });
-  return {pageErrors, renderErrors};
 }
 
 export async function moveClient(page: Page, intoFrame: boolean) {

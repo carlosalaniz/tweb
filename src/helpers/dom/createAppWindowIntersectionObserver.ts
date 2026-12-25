@@ -8,19 +8,20 @@ export default function createAppWindowIntersectionObserver(
   options?: IntersectionObserverInit
 ) {
   const observed: Set<Element> = new Set();
-  let observer: IntersectionObserver, stopFollowing: () => void;
+  let observer: IntersectionObserver | undefined, stopFollowing: (() => void) | undefined;
 
   const create = () => {
     const IO = (getAppWindow() as Window & typeof globalThis).IntersectionObserver;
     // * one made in a window the app has left, or disconnected, may still have answers on their way: they are not of
     // * what is observed now
     const made: IntersectionObserver = observer = new IO((entries, self) => observer === made && callback(entries, self), options);
+    return made;
   };
 
   const rebuild = () => {
-    observer.disconnect();
-    create();
-    observed.forEach((element) => observer.observe(element));
+    observer?.disconnect();
+    const current = create();
+    observed.forEach((element) => current.observe(element));
   };
 
   return {
@@ -29,13 +30,14 @@ export default function createAppWindowIntersectionObserver(
         return;
       }
 
-      if(!observer) {
-        create();
+      let current = observer;
+      if(!current) {
+        current = create();
         stopFollowing = onAppWindowChange(rebuild);
       }
 
       observed.add(element);
-      observer.observe(element);
+      current.observe(element);
     },
 
     unobserve(element: Element) {

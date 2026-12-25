@@ -4,7 +4,6 @@ import classNames from '@helpers/string/classNames';
 import ripple from '@components/ripple';
 import Button from '@components/buttonTsx';
 import RippleElement from '@components/rippleElement';
-import I18n from '@lib/langPack';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
 
@@ -125,7 +124,6 @@ TopbarPlate.CloseButton = (props: {
       ref={props.ref}
       icon="close"
       class={classNames(baseCls('close'), modCls(modifier, 'close'), props.class)}
-      aria-label={I18n.format('Close', true)}
       onClick={props.onClick}
       noRipple
     />

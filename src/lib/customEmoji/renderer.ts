@@ -16,7 +16,6 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {Middleware, MiddlewareHelper, getMiddleware, ignoreCancelled} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import {DocumentAttribute} from '@layer';
-import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import LottiePlayer, {applyColorOnContext, getLottiePixelRatio} from '@lib/lottie/lottiePlayer';
 import SHOULD_RENDER_OFFSCREEN from '@lib/lottie/shouldRenderOffscreen';
 import compositorMessagePort, {EmojiCompositorMethods, EmojiCompositorTile} from '@lib/customEmoji/compositorMessagePort';
@@ -40,7 +39,9 @@ import {Accessor, createEffect, createMemo, createRoot, createSignal, on, Setter
 import readValue from '@helpers/solid/readValue';
 import {hotEffect, hotListen} from '@helpers/hotModule';
 import {isEmojiLayoutMoving, markEmojiLayoutChanged, measureEmojiLayout, unwatchEmojiLayout, watchEmojiLayout} from '@lib/customEmoji/layoutWatch';
-import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
+import {createAppWindowFrameScheduler, getAppWindow, onAppWindowChange} from '@helpers/appWindow';
+import throttleWith from '@helpers/schedulers/throttleWith';
+import createVisibleWindowInterval from '@helpers/visibleWindowInterval';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const globalLazyLoadQueue = new LazyLoadQueue();
@@ -55,7 +56,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
   public offscreen: boolean;
   public rendererId: number;
-  private selfRef: WeakRef<CustomEmojiRenderer>; // its own entry in emojiRenderers, and the "am I registered" flag
+  private selfRef: WeakRef<CustomEmojiRenderer> | undefined; // its own entry in emojiRenderers, and the "am I registered" flag
   public lastSentOffsets: Map<DocId, number[]>;
   private lastSentSizes: string;
   private lastSentSuspended: boolean;
@@ -63,14 +64,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
   public playersSynced: Map<CustomEmojiElements, LottiePlayer | HTMLVideoElement>;
   public textColored: Set<CustomEmojiElements>;
   public clearedElements: WeakSet<CustomEmojiElements>;
-  public customEmojis: Parameters<typeof wrapRichText>[1]['customEmojis'];
-  public lastPausedVideo: HTMLVideoElement;
+  public customEmojis: Map<DocId, CustomEmojiElements>;
+  public lastPausedVideo: HTMLVideoElement | undefined;
 
   public lastRect: {width: number, height: number};
   public isDimensionsSet: boolean;
 
-  public measuredSignature: number;
-  public measuredOffsets: Map<CustomEmojiElements, {top: number, left: number, width: number}[]>;
+  public measuredSignature: number | undefined;
+  public measuredOffsets: Map<CustomEmojiElements, {top: number, left: number, width: number}[]> | undefined;
 
   public animationGroup: AnimationItemGroup;
   public size: MediaSize;
@@ -80,29 +81,29 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
   public ignoreSettingDimensions: boolean;
 
-  public forceRenderAfterSize: boolean;
+  public forceRenderAfterSize: boolean | undefined;
 
-  private pendingRect: {width: number, height: number};
-  private pass: {removed: boolean, added: Set<DocId>, emptied: Map<DocId, CustomEmojiElements>};
-  private hold: {groups: Set<DocId>, timeout: number};
+  private pendingRect: {width: number, height: number} | undefined;
+  private pass: {removed: boolean, added: Set<DocId>, emptied: Map<DocId, CustomEmojiElements>} | undefined;
+  private hold: {groups: Set<DocId>, timeout: number} | undefined;
   private takeOffTimeout: number;
-  private awaitsHeavyAnimation: boolean;
-  private pinnedCanvasSize: boolean;
+  private awaitsHeavyAnimation: boolean | undefined;
+  private pinnedCanvasSize: boolean | undefined;
 
   private bands: NearBands;
   private tiles: {canvas: HTMLCanvasElement, offscreen?: OffscreenCanvas}[];
   private settingBands: boolean;
-  private clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']>;
+  private clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']> | undefined;
 
   public middlewareHelper: MiddlewareHelper;
 
   public auto: boolean;
   public destroyed: boolean;
   public textColor: Accessor<CustomProperty>;
-  private _textColor: Accessor<CustomProperty>;
-  private _setTextColor: Setter<CustomProperty>;
+  private _textColor: Accessor<CustomProperty | undefined>;
+  private _setTextColor: Setter<CustomProperty | undefined>;
 
-  public observeResizeElement: HTMLElement | false;
+  public observeResizeElement: HTMLElement | false | undefined;
 
   public renderNonSticker: boolean;
 
@@ -128,7 +129,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   // Lazy: the custom-element ctor runs before create() can decide the offscreen mode -
   // acquiring a context there would foreclose transferControlToOffscreen()
   public get context() {
-    return this._context ??= this.canvas.getContext('2d');
+    return this._context ??= this.canvas.getContext('2d')!;
   }
 
   public sendCompositor<T extends keyof EmojiCompositorMethods>(
@@ -243,17 +244,32 @@ export class CustomEmojiRendererElement extends HTMLElement {
   public connectedCallback() {
     // Custom element reactions are read off the prototype once, so assigning to this.connectedCallback never stopped the browser calling it: a destroyed
     // then re-inserted renderer must not re-register (it would never be reclaimed).
-    if(this.destroyed || this.selfRef) {
+    if(this.destroyed) {
       return;
     }
 
-    const observeElement = this.getObservedElement();
-    if(observeElement) {
-      observeResize(observeElement, this.onResizeEntry);
+    if(!this.selfRef) {
+      const observeElement = this.getObservedElement();
+      if(observeElement) {
+        observeResize(observeElement, this.onResizeEntry);
+      }
+      const ref = this.selfRef = new WeakRef(this);
+      emojiRenderers.add(ref);
+      collectedRenderers.register(this, () => emojiRenderers.delete(ref), this);
     }
-    const ref = this.selfRef = new WeakRef(this);
-    emojiRenderers.add(ref);
-    collectedRenderers.register(this, () => emojiRenderers.delete(ref), this);
+
+    if(this.playersSynced.size) {
+      this.requestStill();
+      scheduleEmojiPlayback();
+    }
+  }
+
+  public requestStill(elements?: CustomEmojiElement[]) {
+    if(this.selfRef && (isPlaybackHeld(this.animationGroup) ||
+      elements?.some((element) => element.paused && animationIntersector.isVisible(element)))) {
+      stills.add(this.selfRef);
+      drawStills();
+    }
   }
 
   public disconnectedCallback() {
@@ -261,13 +277,16 @@ export class CustomEmojiRendererElement extends HTMLElement {
       return;
     }
 
+    // The canvas can leave on its own, without an intersection change on any of its emoji.
+    if(this.playersSynced.size) scheduleEmojiPlayback();
+
     // Deliberately no fallback for non-auto: a renderer can legitimately be detached and kept for re-insertion (the chat list unmounts rows and re-mounts
     // them) and that cannot be told from an owner that was dropped; the owner releases it (see SortedDialogList's onItemDiscard).
     if(this.auto) {
       this.destroy();
     } else if(this.offscreen) {
       // A visible renderer sharing the player can keep frames coming while this canvas is detached.
-      this.setSuspended(true);
+      this.updateSuspended(true);
     }
   }
 
@@ -317,7 +336,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     this.lastPausedVideo = undefined;
   }
 
-  public getOffsets(offsetsMap: Map<CustomEmojiElements, {top: number, left: number, width: number}[]> = new Map()) {
+  public getOffsets(still = false) {
+    const offsetsMap = new Map<CustomEmojiElements, {top: number, left: number, width: number}[]>();
     if(!this.playersSynced.size) {
       return offsetsMap;
     }
@@ -330,13 +350,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const overflowRect = overflowElement.getBoundingClientRect();
     const rect = this.getBoundingClientRect();
 
-    for(const elements of this.playersSynced.keys()) {
+    for(const [elements, player] of this.playersSynced) {
+      if(still && !this.hasFrame(player)) continue;
       const elementsArr = Array.from(elements);
       const placeholders = this.isSelectable ? elementsArr.map((element) => element.placeholder) : elementsArr;
       const {visible} = getViewportSlice({
         overflowElement,
         overflowRect,
-        elements: placeholders.filter((el) => !isHeldStill(el)),
+        elements: still ? placeholders : placeholders.filter((el) => !isHeldStill(el)),
         extraSize: this.size.height * 2.5
       });
 
@@ -365,7 +386,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       const last = this.lastSentOffsets.get(groupId);
       let changed = !last || last.length !== offsets.length * 3;
-      if(!changed) {
+      if(!changed && last) {
         for(let i = 0; i < offsets.length; ++i) {
           const {top, left, width} = offsets[i];
           if(last[i * 3] !== top || last[i * 3 + 1] !== left || last[i * 3 + 2] !== width) {
@@ -402,8 +423,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
       groups.push({groupId, offsets: []});
     }
 
-    // Re-checked EVERY tick: at the exit transition IntersectionObserver usually has not flagged the element invisible yet, so a one-shot check
-    // would skip the restore forever.
+    // At the exit transition the observer may still report it visible. The pause requests another measurement.
     this.restoreAllPlaceholders(offsetsMap);
 
     return groups;
@@ -411,23 +431,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
   // Legacy stops repainting a paused-but-on-screen renderer; the compositor would repaint on every frame a SHARED synced player delivers (emoji-set
   // popup playing the panel's players), so it is suspended worker-side while every element is paused.
-  public updateSuspended() {
-    let suspended = false;
-    for(const elements of this.playersSynced.keys()) {
-      for(const element of elements) {
-        if(!element.paused) {
-          this.setSuspended(false);
-          return;
-        }
-
-        suspended = true; // at least one (paused) element - not a vacuously-empty renderer
-      }
-    }
-
-    this.setSuspended(suspended);
-  }
-
-  private setSuspended(suspended: boolean) {
+  public updateSuspended(suspended = this.isEveryElementHeldStill()) {
     if(this.lastSentSuspended !== suspended) {
       this.lastSentSuspended = suspended;
       this.sendCompositor('suspendRenderer', {suspended});
@@ -451,16 +455,11 @@ export class CustomEmojiRendererElement extends HTMLElement {
     return signature;
   }
 
-  /** `getOffsets` leaves out only held elements, so a static emoji (no synced player) is never among them. */
   public isEveryElementHeldStill() {
-    if(this.isSelectable) { // * `getOffsets` measures the placeholders then, which are never held
-      return false;
-    }
-
     let any = false;
     for(const elements of this.playersSynced.keys()) {
       for(const element of elements) {
-        if(!isHeldStill(element)) {
+        if(!element.paused) {
           return false;
         }
 
@@ -499,15 +498,19 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     this.isCanvasClean = false;
 
-    const {dpr} = canvas;
+    const dpr = canvas.dpr ?? 1;
     const partial = !!tiles;
     tiles ??= this.getLegacyTiles();
     const animationsEnabled = liteMode.isAvailable('emoji_appear');
     let _color: string;
     for(const [elements, offsets] of offsetsMap) {
       const player = this.playersSynced.get(elements);
+      if(!player) {
+        continue;
+      }
+
       const frame = syncedPlayersFrames.get(player) || (player instanceof HTMLVideoElement ? player : undefined);
-      if(!frame) {
+      if(!frame || !this.hasFrame(player)) {
         continue;
       }
 
@@ -579,8 +582,12 @@ export class CustomEmojiRendererElement extends HTMLElement {
       if((drawn || !partial) && !applyFade && !this.clearedElements.has(elements) && !this.isSelectable) {
         if(this.isSelectable) {
           elements.forEach((element) => {
-            element.lastChildWas ??= element.lastChild;
-            replaceContent(element, element.firstChild);
+            if(element.lastChild) {
+              element.lastChildWas ??= element.lastChild;
+            }
+            if(element.firstChild) {
+              replaceContent(element, element.firstChild);
+            }
           });
 
           this.clearedElements.add(elements);
@@ -626,7 +633,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     this.onPlaceholdersShown(elements);
   }
 
-  private onPlaceholdersShown(elements: CustomEmojiElements, docId: DocId = elements.values().next().value?.docId) {
+  private onPlaceholdersShown(elements: CustomEmojiElements, docId?: DocId) {
+    docId ??= elements.values().next().value?.docId;
     if(this.offscreen && docId !== undefined) {
       this.sendCompositor('resetFade', {groupId: docId});
     }
@@ -650,7 +658,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
         player instanceof LottiePlayer && player.offscreen === 'emoji' && player.hasRenderedFirstFrame;
     }
 
-    return syncedPlayersFrames.has(player) || player instanceof HTMLVideoElement;
+    // A player removed for a failure has closed the bitmap kept from it, which throws where it is drawn.
+    return player instanceof HTMLVideoElement || (!player.destroyed && syncedPlayersFrames.has(player));
   }
 
   public isGroupDrawn(elements: CustomEmojiElements) {
@@ -673,6 +682,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }
 
   public setDimensionsFromRect(rect: {width: number, height: number} = this.lastRect, forceRenderAfter = true) {
+    this.clearedTiles = undefined;
     const {canvas} = this;
     const {dpr} = canvas;
 
@@ -698,23 +708,27 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       this.lastSentSizes = sizes;
       const transfer: OffscreenCanvas[] = [];
-      this.tiles?.forEach((tile, index) => {
-        if(tile.offscreen) {
-          transfer.push(tiles[index + 1].canvas = tile.offscreen);
-          tile.offscreen = undefined;
-        }
-      });
+      if(tiles) {
+        this.tiles?.forEach((tile, index) => {
+          if(tile.offscreen) {
+            transfer.push(tiles[index + 1].canvas = tile.offscreen);
+            tile.offscreen = undefined;
+          }
+        });
+      }
 
-      this.sendCompositor('resizeRenderer', {width: newWidth, height: newHeight, tiles}, transfer);
+      const trim = !tiles && this.showsCommittedSize() && this.size.width === this.size.height;
+      this.sendCompositor('resizeRenderer', {width: newWidth, height: newHeight, tiles, trim}, transfer);
     } else if(tiles) {
-      // Only those whose size changes: a size assigned clears a canvas, and one whose emoji are all paused is not drawn again until they play.
+      // Only those whose size changes: a size assigned clears a canvas, and one whose emoji are all paused is not drawn again until they play
+      // (but for held playback, below).
       const canvases = this.getLegacyTiles();
       let resized = 0;
-      this.clearedTiles = [];
+      const clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']> = this.clearedTiles = [];
       tiles.forEach((tile, index) => {
         canvases[index].canvas.style.height = getBandHeight(index, height) + 'px';
         if(!resizeCanvas(canvases[index].canvas, tile.width, tile.height)) return;
-        if(tile.width && tile.height) this.clearedTiles.push(canvases[index]);
+        if(tile.width && tile.height) clearedTiles.push(canvases[index]);
         ++resized;
       });
 
@@ -739,11 +753,16 @@ export class CustomEmojiRendererElement extends HTMLElement {
     if(this.forceRenderAfterSize || (this.isSelectable && forceRenderAfter)) {
       this.forceRenderAfterSize = undefined;
       this.forceRender();
+    } else if(forceRenderAfter && !this.offscreen) {
+      // A page canvas whose playback is held shows a still (drawn even before the first size, whose frame comes before the first resize
+      // report), which taking a size wipes and no tick draws again: the next frame's still pass draws it, with the other renderers' (emoji
+      // about to play are drawn by their ticks, with their fade).
+      this.requestStill();
     }
   }
 
   /** A box taller than a band has a canvas per band: the box's width and the band's height while near the screen, a pixel (a canvas of no size commits no picture, and its element here would keep the last one) or, on the page, nothing while not. */
-  private getTileSizes(backingWidth: number, height: number, dpr: number): EmojiCompositorTile[] {
+  private getTileSizes(backingWidth: number, height: number, dpr: number): EmojiCompositorTile[] | undefined {
     if(this.observeResizeElement !== undefined || (!this.bands && height <= BAND_HEIGHT)) {
       return;
     }
@@ -773,7 +792,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   private setTileCanvases(count: number) {
     const tiles = this.tiles ??= [];
     while(tiles.length > count) {
-      tiles.pop().canvas.remove();
+      tiles.pop()!.canvas.remove();
     }
 
     while(tiles.length < count) {
@@ -798,8 +817,9 @@ export class CustomEmojiRendererElement extends HTMLElement {
   private getLegacyTiles() {
     const {canvas, context} = this;
     const tiles = [{canvas, context, top: 0}];
+    const dpr = canvas.dpr ?? 1;
     this.tiles?.forEach((tile, index) => {
-      tiles.push({canvas: tile.canvas, context: tile.canvas.getContext('2d'), top: Math.round(getBandTop(index + 1) * canvas.dpr)});
+      tiles.push({canvas: tile.canvas, context: tile.canvas.getContext('2d')!, top: Math.round(getBandTop(index + 1) * dpr)});
     });
 
     return tiles;
@@ -812,7 +832,6 @@ export class CustomEmojiRendererElement extends HTMLElement {
       return;
     }
 
-    this.clearedTiles = undefined;
     this.setDimensionsFromRect(this.lastRect, false);
     if(this.offscreen) {
       return;
@@ -869,6 +888,10 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }
 
   private endPass = () => {
+    if(!this.pass) {
+      return;
+    }
+
     const {removed, added, emptied} = this.pass;
     this.pass = undefined;
     if(this.destroyed) {
@@ -881,15 +904,18 @@ export class CustomEmojiRendererElement extends HTMLElement {
       if(!elements.size && this.customEmojis.get(docId) === elements) {
         this.customEmojis.delete(docId);
         this.textColored.delete(elements);
-        this.playersSynced.delete(elements);
+        if(this.playersSynced.delete(elements)) scheduleEmojiPlayback();
       }
     });
+
+    // Held playback measures nothing by itself: what is left is drawn again as a still, or a copy taken off stays painted.
+    if(removed) this.requestStill();
 
     // Emoji taken off and new ones not yet drawn: the canvas keeps what it shows until they can be drawn, then changes all of it in one frame.
     const groups = removed && this.isShowingPicture() ? [...added].filter((docId) => this.customEmojis.has(docId)) : [];
     if(groups.length) {
-      this.hold ??= {groups: new Set(), timeout: window.setTimeout(this.endHold, PASS_HOLD_TIMEOUT)};
-      groups.forEach((docId) => this.hold.groups.add(docId));
+      const hold = this.hold ??= {groups: new Set(), timeout: window.setTimeout(this.endHold, PASS_HOLD_TIMEOUT)};
+      groups.forEach((docId) => hold.groups.add(docId));
     }
 
     if(!this.hold) {
@@ -906,7 +932,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }
 
   public unhold(docId: DocId) {
-    this.hold?.groups.delete(docId);
+    if(this.hold?.groups.delete(docId)) requestEmojiMeasure();
   }
 
   public isHolding() {
@@ -929,6 +955,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
   private endHold = () => {
     this.hold = undefined;
+    requestEmojiMeasure();
     this.scheduleTakeOffGoneGroups();
   };
 
@@ -988,25 +1015,26 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     syncedPlayer.video?.release();
 
-    if(syncedPlayer.player) {
+    const synced = syncedPlayer.player;
+    if(synced) {
       this.playersSynced.forEach((player, elements) => {
-        if(player === syncedPlayer.player) this.playersSynced.delete(elements);
+        if(player === synced) this.playersSynced.delete(elements);
       });
 
-      const frame = syncedPlayersFrames.get(syncedPlayer.player);
+      const frame = syncedPlayersFrames.get(synced);
       if(frame) {
         (frame as ImageBitmap).close?.();
-        syncedPlayersFrames.delete(syncedPlayer.player);
+        syncedPlayersFrames.delete(synced);
       }
 
-      syncedPlayersFrames.delete(syncedPlayer.player);
-      if(syncedPlayer.player instanceof LottiePlayer) {
+      syncedPlayersFrames.delete(synced);
+      if(synced instanceof LottiePlayer) {
         if(this.offscreen) {
-          compositorMessagePort.invokeCompositorVoid('detachPlayer', {playerReqId: syncedPlayer.player.reqId});
+          compositorMessagePort.invokeCompositorVoid('detachPlayer', {playerReqId: synced.reqId});
         }
 
-        syncedPlayer.player.overrideRender = noop;
-        syncedPlayer.player.remove();
+        synced.overrideRender = noop;
+        synced.remove();
       }
 
       syncedPlayer.player = undefined;
@@ -1017,7 +1045,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
       syncedPlayers.delete(syncedPlayer.key) &&
       !syncedPlayers.size
     ) {
-      clearRenderInterval();
+      emojiClock.stop();
+      unwatchEmojiLayout();
     }
   }
 
@@ -1028,14 +1057,17 @@ export class CustomEmojiRendererElement extends HTMLElement {
     loadStickerMiddleware?: Middleware
   ): ReturnType<typeof wrapSticker> {
     const {width, height} = this.size;
-    const stars = elements.map((element) => ({element, middleware: registered.get(element)}));
+    const stars = elements.flatMap((element) => {
+      const middleware = registered.get(element);
+      return middleware ? [{element, middleware}] : [];
+    });
     const loadStars = ({element, middleware}: typeof stars[number]) => {
       return lottieLoader.loadAnimationAsAsset({
         ...getPlayerOwnership(element, middleware, loadStickerMiddleware),
         width,
         height,
         loop: true,
-        autoplay: CUSTOM_EMOJI_INSTANT_PLAY,
+        autoplay: !loadStickerMiddleware,
         group: loadStickerMiddleware ? 'none' : this.animationGroup
       }, 'StarReaction').then((player) => {
         if(!loadStickerMiddleware) middleware.onClean(() => player.canvas.forEach((canvas) => canvas.remove()));
@@ -1048,7 +1080,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
       height,
       downloaded: true,
       load: () => loadStickerMiddleware ?
-        loadStars(stars[0]) :
+        (stars[0] ? loadStars(stars[0]) : Promise.resolve(undefined)) :
         Promise.all(stars.filter(({middleware}) => middleware()).map(loadStars)).then(([player]) => player),
       render: undefined as any
     };
@@ -1092,12 +1124,16 @@ export class CustomEmojiRendererElement extends HTMLElement {
     }
 
     const customEmojis = renderer.customEmojis.get(docId);
+    if(!customEmojis) {
+      return;
+    }
+
     const newElementsArray = Array.from(newElements);
     const stickerType = doc.sticker ?? (this.renderNonSticker ? StickerType.Static : undefined);
     const isLottie = stickerType === StickerType.Lottie;
     const isStatic = newElementsArray[0].static || (doc.mime_type === 'video/webm' && !IS_WEBM_SUPPORTED);
     const inlineVideo = stickerType === StickerType.WebM && !isSyncedVideo && !onlyThumb && !isStatic;
-    const middleware = inlineVideo ? registered.get(newElementsArray[0]) : this.middlewareHelper.get();
+    const middleware = (inlineVideo && registered.get(newElementsArray[0])) || this.middlewareHelper.get();
     const willHaveSyncedPlayer = (isLottie || isSyncedVideo) && !onlyThumb && !isStatic;
 
     const attribute = doc.attributes.find((attribute) => attribute._ === 'documentAttributeCustomEmoji') as DocumentAttribute.documentAttributeCustomEmoji;
@@ -1109,7 +1145,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     const cacheContext = apiManagerProxy.getCacheContext(doc);
     const isAlreadyAvailable = !!(cacheContext.downloaded && cacheContext.url);
 
-    let syncedPlayer: SyncedPlayer;
+    let syncedPlayer: SyncedPlayer | undefined;
     // Lottie creates separate players for legacy and offscreen rendering. Sharing their pause counts would leak
     // the first player. Video uses one source across sizes and renderers.
     const key = isSyncedVideo ? docId + '-video' : [docId, size.width, size.height, +!!this.offscreen].join('-');
@@ -1141,7 +1177,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     const sharedVideo = syncedPlayer?.video;
     const loadStickerMiddleware = willHaveSyncedPlayer && !sharedVideo ? middleware.create().get(() => {
-      return !!syncedPlayer.middlewares.size;
+      return !!syncedPlayer?.middlewares.size;
     }) : undefined;
 
     // With our own JS fade on a DOM path, wrapSticker leaves the thumb in the DOM so it stays visible under the fading media.
@@ -1167,7 +1203,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
       width: size.width,
       height: size.height,
       loop: true,
-      play: CUSTOM_EMOJI_INSTANT_PLAY,
+      // A shared player's first frame can beat attachment. Only its elements may start the decoder.
+      play: !loadStickerMiddleware,
       managers,
       isCustomEmoji: true,
       group: 'none',
@@ -1248,15 +1285,17 @@ export class CustomEmojiRendererElement extends HTMLElement {
         if(!middleware() || !doc.animated) {
           // The Lottie loader outlives the renderer. Release an unclaimed player unless a new renderer has
           // already requested it.
-          const current = syncedPlayers.get(syncedPlayer?.key);
-          if(syncedPlayer && player instanceof LottiePlayer && !syncedPlayer.player && (!current || current === syncedPlayer)) {
-            this.dropSyncedPlayer(syncedPlayer, player);
+          if(syncedPlayer && player instanceof LottiePlayer && !syncedPlayer.player) {
+            const current = syncedPlayers.get(syncedPlayer.key);
+            if(!current || current === syncedPlayer) {
+              this.dropSyncedPlayer(syncedPlayer, player);
+            }
           }
 
           return;
         }
 
-        if(sharedVideo && (syncedPlayer.player !== player || newElementsArray.every((element) => element.clean))) {
+        if(sharedVideo && (syncedPlayer?.player !== player || newElementsArray.every((element) => element.clean))) {
           return;
         }
 
@@ -1272,7 +1311,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
             element.syncedPlayer = syncedPlayer;
             // It plays with its group: held still until IntersectionObserver first speaks for it, it would be left off the canvas and the group taken for gone and
             // faded in anew (the observer pauses it if it is out of view).
-            if(joinsDrawnGroup || held) {
+            if((joinsDrawnGroup || held) && element.isConnected && !isPlaybackHeld(renderer.animationGroup)) {
               element.paused = false;
             }
 
@@ -1281,13 +1320,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
             } else {
               element.syncedPlayer.pausedElements.delete(element);
               if(player.paused) safePlay(player);
+              scheduleEmojiPlayback();
             }
           }
 
           if(element.isConnected || middleware()) {
             animationIntersector.addAnimation({
               animation: element,
-              group: element.renderer.animationGroup,
+              group: (element.renderer ?? renderer).animationGroup,
               observeElement: element.placeholder ?? element,
               controlled: true,
               type: 'emoji'
@@ -1295,7 +1335,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
           }
         });
 
-        if(isSynced) {
+        if(isSynced && syncedPlayer) {
           if(renderer.customEmojis.get(docId) !== customEmojis) {
             if(!sharedVideo) this.dropSyncedPlayer(syncedPlayer, player);
             return;
@@ -1331,10 +1371,24 @@ export class CustomEmojiRendererElement extends HTMLElement {
               syncedPlayersFrames.set(player, frame);
             };
           }
-        } else if(sharedVideo && renderer.offscreen) {
-          // The compositor discards frames that arrive before their group.
-          attachGroup(sharedVideo.frameId);
-          sharedVideo.drawOffPage(newElementsArray.filter((element) => !element.clean));
+
+          player.onFirstFrame(() => {
+            if(syncedPlayer?.player !== player) return;
+            // Lottie paints frame zero into its own canvas; overrideRender starts at the next frame.
+            if(!renderer.offscreen && !syncedPlayersFrames.has(player)) {
+              syncedPlayersFrames.set(player, player.canvas[0]);
+            }
+
+            renderer.requestStill(newElementsArray);
+            requestEmojiMeasure();
+          });
+        } else if(sharedVideo) {
+          if(renderer.offscreen) {
+            // A drawn group keeps its frame in the compositor. A new group must precede its first frame.
+            if(!joinsDrawnGroup) attachGroup(sharedVideo.frameId);
+            sharedVideo.drawOffPage(newElementsArray.filter((element) => !element.clean), joinsDrawnGroup);
+          }
+          renderer.requestStill(newElementsArray);
         }
 
         if(willHaveSyncedPlayer) {
@@ -1342,7 +1396,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
             renderer.canvas.dpr = getLottiePixelRatio(this.size.width, this.size.height);
           }
 
-          setRenderInterval();
+          watchEmojiLayout(requestEmojiMeasure, isEmojiLayoutRelevant);
         } else if(!isAlreadyAvailable) {
           newElementsArray.forEach(fadeInMediaAndCleanupThumbs);
         }
@@ -1358,7 +1412,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     onlyThumb,
     withThumb
   }: {
-    addCustomEmojis: Parameters<typeof wrapRichText>[1]['customEmojis'],
+    addCustomEmojis: Map<DocId, CustomEmojiElements>,
     lazyLoadQueue?: LazyLoadQueue | false,
     onlyThumb?: boolean,
     withThumb?: boolean
@@ -1423,6 +1477,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       const wrapDocument = (doc: MyDocument, promises?: Promise<any>[]) => {
         const elements = addCustomEmojis.get(doc.id);
+        if(!elements) return;
         const options = {...wrapOptions, doc, loadPromises: promises};
         if(doc.sticker === StickerType.WebM && IS_WEBM_SUPPORTED && !onlyThumb) {
           // Custom-sized images can be rectangular. The emoji canvas sizes them by width alone.
@@ -1445,15 +1500,17 @@ export class CustomEmojiRendererElement extends HTMLElement {
         if(!doc) {
           const docId = docIds[idx];
           if(docId === PAID_REACTION_EMOJI_DOCID) {
+            const elements = addCustomEmojis.get(docId);
+            if(!elements) return;
             return this.wrap({
               ...wrapOptions,
-              newElements: addCustomEmojis.get(docId),
+              newElements: elements,
               doc: {
                 _: 'document',
                 id: docId,
                 attributes: [],
                 ...(this.isSelectable && {sticker: StickerType.Lottie, animated: true})
-              } as MyDocument,
+              } as Partial<MyDocument> as MyDocument,
               isPaidReactionEmoji: true,
               loadPromises
             });
@@ -1463,13 +1520,15 @@ export class CustomEmojiRendererElement extends HTMLElement {
         }
 
         return wrapDocument(doc, loadPromises);
-      }).filter(Boolean);
+      }).filter((p): p is NonNullable<typeof p> => Boolean(p));
 
       const uncachedPromisesPromise = !missing.length ?
         Promise.resolve([] as typeof cachedPromises) :
         managers.appEmojiManager.getCustomEmojiDocumentsTogether(missing).then((docs) => {
           if(!middleware()) return [];
-          return docs.filter(Boolean).flatMap((doc) => wrapDocument(doc)).filter(Boolean);
+          return docs.filter((doc): doc is MyDocument => Boolean(doc))
+          .flatMap((doc) => wrapDocument(doc))
+          .filter((p): p is NonNullable<typeof p> => Boolean(p));
         });
 
       const loadFromPromises = async(_promises: typeof cachedPromises) => {
@@ -1506,7 +1565,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
       };
 
       const load = () => {
-        if(!middleware()) return;
+        if(!middleware()) return Promise.resolve();
         const cached = loadFromPromises(cachedPromises);
         const uncached = uncachedPromisesPromise.then((promises) => loadFromPromises(promises));
         return Promise.all([cached, uncached]);
@@ -1520,7 +1579,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
           middleware
         });
       } else {
-        load()?.catch(ignoreCancelled);
+        load().catch(ignoreCancelled);
       }
 
       return Promise.all(cachedPromises).then(() => Promise.all(loadPromises)).then(() => {});
@@ -1536,9 +1595,9 @@ export class CustomEmojiRendererElement extends HTMLElement {
   public static create(options: CustomEmojiRendererElementOptions) {
     // the registered class: after a hot update this module's class is a copy, which the element registry does not know
     const renderer = new (customElements.get(TAG_NAME) as typeof CustomEmojiRendererElement)();
-    renderer.animationGroup = options.animationGroup;
+    renderer.animationGroup = options.animationGroup ?? '';
     renderer.size = options.customEmojiSize || mediaSizes.active.customEmoji;
-    renderer.isSelectable = options.isSelectable;
+    renderer.isSelectable = !!options.isSelectable;
     // isSelectable renderers stay whole-renderer legacy (live HTMLVideoElement compositing occurs only there)
     renderer.offscreen = SHOULD_RENDER_OFFSCREEN && !options.isSelectable;
     if(renderer.offscreen) {
@@ -1555,14 +1614,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
         fadeEnabled: liteMode.isAvailable('emoji_appear')
       }, [offscreenCanvas]);
     }
-    [renderer._textColor, renderer._setTextColor] = createSignal();
+    [renderer._textColor, renderer._setTextColor] = createSignal<CustomProperty>();
     renderer.observeResizeElement = options.observeResizeElement;
     if(renderer.showsCommittedSize()) {
       renderer.classList.add('custom-emoji-renderer-committed-size');
       renderer.canvas.classList.add('custom-emoji-canvas-committed-size');
       renderer.canvas.style.setProperty('--dpr', '' + renderer.canvas.dpr);
     }
-    renderer.renderNonSticker = options.renderNonSticker;
+    renderer.renderNonSticker = !!options.renderNonSticker;
     if(options.wrappingDraft) {
       renderer.contentEditable = 'false';
       renderer.style.height = 'inherit';
@@ -1600,13 +1659,13 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
 export type CustomEmojiRenderer = CustomEmojiRendererElement;
 export type SyncedPlayer = {
-  player: LottiePlayer | HTMLVideoElement,
+  player: LottiePlayer | HTMLVideoElement | undefined,
   middlewares: Set<Middleware>,
   pausedElements: Set<CustomEmojiElement>,
   key: string,
   video?: SharedEmojiVideo
 };
-export type CustomEmojiFrame = Parameters<LottiePlayer['overrideRender']>[0] | HTMLVideoElement;
+export type CustomEmojiFrame = Parameters<NonNullable<LottiePlayer['overrideRender']>>[0] | HTMLVideoElement;
 
 export type CustomEmojiRendererElementOptions = Partial<{
   loadPromises: Promise<any>[],
@@ -1619,7 +1678,10 @@ export type CustomEmojiRendererElementOptions = Partial<{
   renderNonSticker?: boolean
 }> & WrapSomethingOptions;
 
-const CUSTOM_EMOJI_INSTANT_PLAY = true;
+function isPlaybackHeld(group: AnimationItemGroup = '') {
+  const only = animationIntersector.getOnlyOnePlayableGroup();
+  return animationIntersector.isGroupHeld(group) || (!!only && only !== group);
+}
 
 const SYNCED_PLAYER_RELEASE_DELAY = 1000;
 const PASS_HOLD_TIMEOUT = 1000;
@@ -1641,7 +1703,8 @@ const hasSize = (size: {width: number, height: number}) => !!(size.width && size
 
 const isAnyElementVisible = (elements: CustomEmojiElements) => {
   for(const element of elements) {
-    if(animationIntersector.isVisible(element)) return true;
+    // * the observer speaks of an element that left the page only after the frame that has to take it off
+    if(element.isConnected && animationIntersector.isVisible(element)) return true;
   }
   return false;
 };
@@ -1653,16 +1716,16 @@ const hasRasterThumbPlaceholder = (elements: CustomEmojiElements) => {
   return false;
 };
 
-let emojiRenderInterval: number, emojiMeasureFrame: number, emojiMeasureWindow: Window, lastEmojiMeasure = 0;
+let emojiMeasureFrame: number | undefined, lastEmojiMeasure = 0;
 
 // These registries must NOT own renderers: one whose owner dropped it without destroy() would sit here for the tab's lifetime with its canvas, emoji
 // map and players (a day-old tab's heap held 9 211 detached nodes). Whoever legitimately keeps it stays its only owner.
 const emojiRenderers: Set<WeakRef<CustomEmojiRenderer>> = new Set();
 const collectedRenderers = new FinalizationRegistry<() => void>((release) => release());
 
-const liveEmojiRenderers = () => {
+const liveEmojiRenderers = (refs = emojiRenderers) => {
   const live: CustomEmojiRenderer[] = [];
-  for(const ref of emojiRenderers) {
+  for(const ref of refs) {
     const renderer = ref.deref();
     if(!renderer) {
       emojiRenderers.delete(ref);
@@ -1684,7 +1747,7 @@ const elementsFadeInStartTimes: WeakMap<CustomEmojiElements, number> = new WeakM
  * Samsung Internet for Android as a precaution after reports of tab crashes in version 31.
  * DeX, large tablets and desktop mode report X11 instead of Android.
  */
-const samsungInternetOnAndroid = /\bSamsungBrowser\//.test(USER_AGENT) &&
+const samsungInternetOnAndroid = !!USER_AGENT && /\bSamsungBrowser\//.test(USER_AGENT) &&
   (IS_ANDROID || USER_AGENT.includes('X11; Linux x86_64'));
 const drawsVideoFrames = () => IS_CHROMIUM && !samsungInternetOnAndroid &&
   typeof VideoFrame !== 'undefined' &&
@@ -1707,7 +1770,7 @@ export class SharedEmojiVideo {
   private offAppWindowChange: VoidFunction;
   private drawnOffPage: Set<CustomEmojiElement>;
   private inCompositor: boolean;
-  private frameCallback: number;
+  private frameCallback: number | undefined;
   private released: boolean;
 
   constructor(syncedPlayer: SyncedPlayer) {
@@ -1743,10 +1806,10 @@ export class SharedEmojiVideo {
     });
   }
 
-  public drawOffPage(elements: CustomEmojiElement[]) {
+  public drawOffPage(elements: CustomEmojiElement[], joinsDrawnGroup = false) {
     elements.forEach((element) => this.drawnOffPage.add(element));
     this.inCompositor = true;
-    this.sendFrame(true); // A paused video won't emit another frame for the new group.
+    if(!joinsDrawnGroup) this.sendFrame(true);
     if(this.frameCallback === undefined) {
       this.requestFrame();
     }
@@ -1825,7 +1888,10 @@ export class SharedEmojiVideo {
       return;
     }
 
-    this.hasFrame = true;
+    if(!this.hasFrame) {
+      this.hasFrame = true;
+      requestEmojiMeasure();
+    }
     compositorMessagePort.invokeCompositorVoid('videoFrame', {playerReqId: this.frameId, frame}, [frame]);
   }
 
@@ -1856,11 +1922,18 @@ const getOffscreenRenderer = (rendererId: number) => {
 hotListen(import.meta.hot, compositorMessagePort, 'groupPainted', ({rendererId, groupId}: {rendererId: number, groupId: DocId}) => {
   const renderer = getOffscreenRenderer(rendererId);
   const elements = renderer?.customEmojis.get(groupId);
-  if(!elements || !renderer.isConnected || renderer.clearedElements.has(elements)) {
+  if(!renderer || !elements || !renderer.isConnected || renderer.clearedElements.has(elements)) {
     return;
   }
 
   renderer.clearPlaceholders(elements);
+});
+
+hotListen(import.meta.hot, compositorMessagePort, 'groupNeedsFrame', ({rendererId, groupId, playerReqId}: {rendererId: number, groupId: DocId, playerReqId: number}) => {
+  const renderer = getOffscreenRenderer(rendererId);
+  const elements = renderer?.customEmojis.get(groupId);
+  const player = elements && renderer?.playersSynced.get(elements);
+  if(player instanceof LottiePlayer && player.reqId === playerReqId && player.paused) player.requestFrame(player.curFrame);
 });
 
 const forEachOffscreenRenderer = (callback: (renderer: CustomEmojiRendererElement) => void) => {
@@ -1898,18 +1971,25 @@ hotEffect(import.meta.hot, () => createRoot((dispose) => {
  * state did asks for a measurement in the next frame (`layoutWatch.ts`). Only a measurement of every renderer settles what the watch was told;
  * one of some (`forceRender`) leaves it for the next frame's.
  */
-export const renderEmojis = (renderers?: CustomEmojiRenderer[], measure = true) => {
-  const t = (renderers ?? liveEmojiRenderers()).filter((r) => r.isConnected && r.checkForAnyFrame() && !r.ignoreSettingDimensions);
+export const renderEmojis = (renderers?: CustomEmojiRenderer[], measure = true, asked = false) => {
+  const t = (renderers ?? liveEmojiRenderers()).filter((r) => (measure || !r.offscreen) && r.isConnected && r.checkForAnyFrame() && !r.ignoreSettingDimensions);
   if(measure && !renderers) {
     lastEmojiMeasure = performance.now();
     // Re-arm the layout observer even when nothing is drawable, or the next drawable renderer can wait for the periodic measurement.
     return measureEmojiLayout(() => t.length ? renderEmojisPass(t, true) : false);
   }
 
-  return t.length ? renderEmojisPass(t, measure) : false;
+  return t.length ? renderEmojisPass(t, measure, !!renderers, asked) : false;
 };
 
-const renderEmojisPass = (t: CustomEmojiRenderer[], measure: boolean) => {
+const stills = new Set<WeakRef<CustomEmojiRenderer>>();
+const drawStills = createAppWindowFrameScheduler(() => {
+  const renderers = liveEmojiRenderers(stills).filter((renderer) => renderer.isEveryElementHeldStill());
+  stills.clear();
+  if(renderers.length) renderEmojis(renderers, true, true);
+});
+
+const renderEmojisPass = (t: CustomEmojiRenderer[], measure: boolean, allowStill = false, askedStill = false) => {
   const legacy: [CustomEmojiRendererElement, ReturnType<CustomEmojiRendererElement['getOffsets']>][] = [];
   const batch: {rendererId: number, groups: {groupId: DocId, offsets: number[]}[]}[] = [];
   for(const renderer of t) {
@@ -1917,23 +1997,11 @@ const renderEmojisPass = (t: CustomEmojiRenderer[], measure: boolean) => {
       continue;
     }
 
-    if(renderer.offscreen) {
-      renderer.updateSuspended();
-    }
+    const still = renderer.isEveryElementHeldStill();
+    if(renderer.offscreen) renderer.updateSuspended(still);
+    if(still && !allowStill) continue;
 
-    const paused = [...renderer.playersSynced.values()].reduce((acc, v) => acc + +!!v.paused, 0);
-    if(renderer.playersSynced.size === paused) {
-      continue;
-    }
-
-    // Frozen as well: a renderer whose every emoji is held still, and one not laid out (hidden tab). The first is still held until the animation that brings
-    // it back is over while IntersectionObserver says out of view, the second measures every emoji as a box of no size at the corner; either way the emoji
-    // would be taken off and faded in anew. The flags are asked first: they cost nothing, the layout is a read.
-    if(renderer.isEveryElementHeldStill()) {
-      continue;
-    }
-
-    const signature = renderer.stateSignature();
+    const signature = renderer.offscreen ? undefined : renderer.stateSignature();
     let offsets: ReturnType<CustomEmojiRendererElement['getOffsets']>;
     if(!measure) {
       if(signature !== renderer.measuredSignature) {
@@ -1941,7 +2009,7 @@ const renderEmojisPass = (t: CustomEmojiRenderer[], measure: boolean) => {
         continue;
       }
 
-      if(renderer.offscreen || !renderer.measuredOffsets) {
+      if(!renderer.measuredOffsets) {
         continue;
       }
 
@@ -1953,8 +2021,12 @@ const renderEmojisPass = (t: CustomEmojiRenderer[], measure: boolean) => {
         continue;
       }
 
-      offsets = renderer.getOffsets();
+      offsets = renderer.getOffsets(still);
       if(!renderer.offscreen) {
+        // Only a still that was asked for is the last drawing for a while: any other is followed by the ticks that fade it in.
+        if(still && askedStill) {
+          for(const elements of offsets.keys()) elementsFadeInStartTimes.set(elements, -Infinity);
+        }
         renderer.measuredOffsets = offsets;
       }
     }
@@ -1967,6 +2039,8 @@ const renderEmojisPass = (t: CustomEmojiRenderer[], measure: boolean) => {
     } else if(offsets.size) {
       legacy.push([renderer, offsets]);
     } else {
+      // No tick follows a still to take off what an emoji gone from it left painted.
+      if(still) renderer.clearCanvas();
       renderer.restoreAllPlaceholders();
     }
   }
@@ -1989,8 +2063,13 @@ const renderEmojisPass = (t: CustomEmojiRenderer[], measure: boolean) => {
 };
 
 const EMOJI_MEASURE_ANYWAY_MS = 1000;
+let drawingOnPage = false;
 const onRenderTick = () => {
-  renderEmojis(undefined, performance.now() - lastEmojiMeasure >= EMOJI_MEASURE_ANYWAY_MS);
+  if(drawingOnPage) {
+    renderEmojis(undefined, performance.now() - lastEmojiMeasure >= EMOJI_MEASURE_ANYWAY_MS);
+  } else {
+    requestEmojiMeasure();
+  }
 };
 const onMeasureFrame = () => {
   emojiMeasureFrame = undefined;
@@ -1999,23 +2078,10 @@ const onMeasureFrame = () => {
     requestEmojiMeasure();
   }
 };
-// A frame of the window the app is in: the tab left behind by a move into Document PiP may be hidden and give none.
 const requestEmojiMeasure = () => {
-  if(!emojiRenderInterval) {
-    return;
+  if(emojiClock.window && emojiMeasureFrame === undefined) {
+    emojiMeasureFrame = emojiClock.window.requestAnimationFrame(onMeasureFrame);
   }
-
-  const win = getAppWindow();
-  if(emojiMeasureFrame) {
-    if(emojiMeasureWindow === win) {
-      return;
-    }
-
-    emojiMeasureWindow.cancelAnimationFrame(emojiMeasureFrame);
-  }
-
-  emojiMeasureWindow = win;
-  emojiMeasureFrame = win.requestAnimationFrame(onMeasureFrame);
 };
 const isEmojiLayoutRelevant = (node: Node) => {
   for(const ref of emojiRenderers) {
@@ -2027,31 +2093,51 @@ const isEmojiLayoutRelevant = (node: Node) => {
 
   return false;
 };
-const setRenderInterval = () => {
-  if(emojiRenderInterval) {
-    return;
+const emojiClock = createVisibleWindowInterval(onRenderTick, CUSTOM_EMOJI_FRAME_INTERVAL, (win, previous) => {
+  if(emojiMeasureFrame !== undefined) {
+    previous?.cancelAnimationFrame(emojiMeasureFrame);
+    emojiMeasureFrame = undefined;
   }
 
-  emojiRenderInterval = window.setInterval(onRenderTick, CUSTOM_EMOJI_FRAME_INTERVAL);
-  watchEmojiLayout(requestEmojiMeasure, isEmojiLayoutRelevant);
-  requestEmojiMeasure();
-};
-const clearRenderInterval = () => {
-  if(!emojiRenderInterval) {
-    return;
+  if(win) {
+    requestEmojiMeasure();
+  } else {
+    // No next tick to hold the compositor's last picture.
+    forEachOffscreenRenderer((renderer) => {
+      if(renderer.isConnected) renderer.updateSuspended();
+    });
+  }
+});
+
+// Intersection and idle changes arrive in batches. Count demand once for the batch, including players still waiting for their first frame.
+export const scheduleEmojiPlayback = throttleWith(queueMicrotask, updateEmojiPlayback);
+
+function updateEmojiPlayback() {
+  // The compositor draws incoming frames itself. Only a playing on-page canvas needs a tick per frame.
+  let playing = false;
+  drawingOnPage = false;
+  for(const ref of emojiRenderers) {
+    const renderer = ref.deref();
+    if(!renderer?.isConnected || !renderer.playersSynced.size || renderer.isEveryElementHeldStill()) continue;
+    playing = true;
+    if(!renderer.offscreen) {
+      drawingOnPage = true;
+      break;
+    }
   }
 
-  clearInterval(emojiRenderInterval);
-  emojiMeasureWindow?.cancelAnimationFrame(emojiMeasureFrame);
-  emojiRenderInterval = emojiMeasureFrame = undefined;
-  emojiMeasureWindow = undefined;
-  unwatchEmojiLayout();
-};
+  if(playing) {
+    emojiClock.start(drawingOnPage ? CUSTOM_EMOJI_FRAME_INTERVAL : EMOJI_MEASURE_ANYWAY_MS);
+    requestEmojiMeasure();
+  } else {
+    emojiClock.stop();
+  }
+}
 
 // JS-driven fade-in for DOM-rendered emoji on one shared rAF loop with inline `opacity`: a CSS animation costs heavy repaints / extra compositor layers when many appear.
 type DomFadeIn = {element: HTMLElement, startTime: number};
 const domFadeIns: Set<DomFadeIn> = new Set();
-let domFadeRaf: number;
+let domFadeRaf: number | undefined;
 const stepDomFadeIns = () => {
   const now = performance.now();
   for(const fade of domFadeIns) {

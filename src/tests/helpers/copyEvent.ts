@@ -1,5 +1,5 @@
 export function selectRange(range: Range) {
-  const selection = document.getSelection();
+  const selection = document.getSelection()!;
   selection.removeAllRanges();
   selection.addRange(range);
 }

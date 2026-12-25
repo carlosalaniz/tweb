@@ -16,7 +16,7 @@ import {useAuthFlow} from '@/pages/authFlow';
 let fetchedPasskeyOption: {
   managers: object,
   promise: Promise<[TrueDcId, AuthPasskeyLoginOptions]>
-};
+} | undefined;
 
 export default function PasskeyLoginButton(props: {
   disabled?: boolean
@@ -31,8 +31,9 @@ export default function PasskeyLoginButton(props: {
   let passkeyInitDcId: TrueDcId;
 
   const fetchPasskeyOption = (overwrite?: boolean) => {
-    if(overwrite || fetchedPasskeyOption?.managers !== managers) {
-      fetchedPasskeyOption = {
+    let option = fetchedPasskeyOption;
+    if(overwrite || !option || option.managers !== managers) {
+      option = fetchedPasskeyOption = {
         managers,
         promise: forgetFailedRequest(
           Promise.all([
@@ -45,7 +46,7 @@ export default function PasskeyLoginButton(props: {
       };
     }
 
-    return fetchedPasskeyOption.promise.then(([dcId, passkeyLoginOptions]) => {
+    return option.promise.then(([dcId, passkeyLoginOptions]) => {
       passkeyInitDcId = (dcId || undefined) as TrueDcId;
       passkeyOptionJSON = passkeyLoginOptions.options.data;
       setVisible(true);

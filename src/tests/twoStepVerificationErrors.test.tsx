@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {JSX} from 'solid-js';
@@ -80,7 +81,7 @@ describe('two-step verification errors', () => {
   it('stays silent when the account was switched away from meanwhile', async() => {
     mocks.updateSettings.mockRejectedValue({type: 'MIDDLEWARE'});
     const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: ''});
-    container.querySelector<HTMLButtonElement>('[data-text="Continue"]').click();
+    container.querySelector<HTMLButtonElement>('[data-text="Continue"]')!.click();
     await flush();
 
     expect(mocks.toastNew).not.toHaveBeenCalled();
@@ -88,7 +89,7 @@ describe('two-step verification errors', () => {
 
   it('tells when turning the password off is refused', async() => {
     const container = mount(TwoStepVerification, {state: {pFlags: {has_password: true}}, plainPassword: 'x'});
-    container.querySelector<HTMLButtonElement>('[data-text="TwoStepAuth.RemovePassword"]').click();
+    container.querySelector<HTMLButtonElement>('[data-text="TwoStepAuth.RemovePassword"]')!.click();
     mocks.popupButtons[0].callback();
     await flush();
 
@@ -97,7 +98,7 @@ describe('two-step verification errors', () => {
 
   it('tells when the email is refused', async() => {
     const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: ''});
-    container.querySelector<HTMLButtonElement>('[data-text="Continue"]').click();
+    container.querySelector<HTMLButtonElement>('[data-text="Continue"]')!.click();
     await flush();
 
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
@@ -105,7 +106,7 @@ describe('two-step verification errors', () => {
 
   it('tells when skipping the email is refused and takes the spinner off the button', async() => {
     const container = mount(TwoStepVerificationEmail, {state: {pFlags: {}}, plainPassword: 'x', newPassword: 'y', hint: ''});
-    container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]').click();
+    container.querySelector<HTMLButtonElement>('[data-text="YourEmailSkip"]')!.click();
     mocks.popupButtons[1].callback();
     await flush();
 

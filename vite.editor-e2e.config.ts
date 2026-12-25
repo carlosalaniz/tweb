@@ -26,7 +26,7 @@ const cacheDir = resolve(__dirname, 'node_modules/.vite-editor-e2e');
 export default defineConfig({
   ...base,
   cacheDir,
-  plugins: [...base.plugins, cacheModulesForTheRun],
+  plugins: [...(base.plugins ?? []), cacheModulesForTheRun],
   server: {
     ...base.server,
     // transformed while the workers launch their browsers, not by every worker's first page at once: the stylesheet alone is most of a cold load

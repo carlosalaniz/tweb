@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import {announceAutoLockTime} from '@config/broadcastChannel';
 import pause from '@helpers/schedulers/pause';

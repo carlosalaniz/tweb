@@ -23,13 +23,13 @@ export type PushKey = {
   accountNumber: ActiveAccountNumber,
   key: Uint8Array,
   id: Uint8Array,
-  idBase64?: string
+  idBase64: string
 };
 
 export class PushSingleManager {
   private log: ReturnType<typeof logger>;
-  private registeredDevice: PushSubscriptionNotify;
-  private keys: Promise<PushKey[]>;
+  private registeredDevice: PushSubscriptionNotify | undefined;
+  private keys: Promise<PushKey[]> | undefined;
   public name: string;
 
   constructor() {
@@ -54,7 +54,11 @@ export class PushSingleManager {
 
   private async getKeyForAccountNumber(accountNumber: ActiveAccountNumber, isUsingPasscode: boolean): Promise<PushKey> {
     const accountData = await AccountController.get(accountNumber);
-    const key = isUsingPasscode ? bytesFromHex(accountData.push_key) : new Uint8Array();
+    if(isUsingPasscode && !accountData.push_key) {
+      throw new Error('Push key is not ready');
+    }
+
+    const key = isUsingPasscode ? bytesFromHex(accountData.push_key!) : new Uint8Array();
     const keyHash = key.length ? await CryptoWorker.invokeCrypto('sha1', key) : new Uint8Array(),
       keyId = keyHash.slice(-8);
 
@@ -96,10 +100,14 @@ export class PushSingleManager {
     const out: {
       accountNumber: ActiveAccountNumber,
       userId: UserId,
-      managers: typeof managersByAccount[keyof typeof managersByAccount]
+      managers: NonNullable<typeof managersByAccount[keyof typeof managersByAccount]>
     }[] = [];
 
     Object.entries(managersByAccount).forEach(([accountNumber, managers]) => {
+      if(!managers) {
+        return;
+      }
+
       const peerId = managers.appPeersManager.peerId;
       if(!!peerId) {
         out.push({
@@ -128,12 +136,11 @@ export class PushSingleManager {
     this.registeredDevice = tokenData;
     this.log('register device', this.registeredDevice, tokenData, userIds);
 
-    const params: AccountRegisterDevice = {
+    const params: Omit<AccountRegisterDevice, 'secret'> = {
       token_type: tokenData.tokenType,
       token: tokenData.tokenValue,
       other_uids: userIds,
       app_sandbox: false,
-      secret: undefined,
       no_muted: true
     };
 

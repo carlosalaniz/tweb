@@ -23,7 +23,7 @@ export function WalletNftImage(props: {
   class?: string,
   placeholder?: JSX.Element
 }) {
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
   const document = () => props.document?._ === 'webDocument' ? props.document : undefined;
   onMount(() => {
     const photo = document();

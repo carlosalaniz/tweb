@@ -1,12 +1,6 @@
 import I18n, {handleUpdateLangPack} from '@lib/langPack';
 import type {LangPackDifference, LangPackString} from '@layer';
-
-const str = (key: string, value: string, local?: boolean): LangPackString => ({
-  _: 'langPackString',
-  key,
-  value,
-  ...(local && {local: true})
-} as LangPackString);
+import {makeLangPackString} from '@/tests/helpers/localLangPack';
 
 async function applyUpdate(stored: LangPackString[], strings: LangPackString[]) {
   const pack = {_: 'langPackDifference', lang_code: 'de', from_version: 0, version: 5, strings: stored} as LangPackDifference;
@@ -26,8 +20,8 @@ afterEach(() => {
 describe('handleUpdateLangPack', () => {
   it('lets a string the server changed override its older server entry, not the bundled English one beside it', async() => {
     const shown = await applyUpdate(
-      [str('Key', 'English', true), str('Key', 'Alt'), str('Other', 'Anderes')],
-      [str('Key', 'Neu')]
+      [makeLangPackString('Key', 'English', true), makeLangPackString('Key', 'Alt'), makeLangPackString('Other', 'Anderes')],
+      [makeLangPackString('Key', 'Neu')]
     );
     expect(shown.get('Key').value).toBe('Neu');
     expect(shown.get('Other').value).toBe('Anderes');
@@ -35,14 +29,14 @@ describe('handleUpdateLangPack', () => {
 
   it('falls back to the bundled English string when the server deletes its own', async() => {
     const shown = await applyUpdate(
-      [str('Key', 'English', true), str('Key', 'Alt')],
+      [makeLangPackString('Key', 'English', true), makeLangPackString('Key', 'Alt')],
       [{_: 'langPackStringDeleted', key: 'Key'}]
     );
     expect(shown.get('Key')).toMatchObject({_: 'langPackString', value: 'English'});
   });
 
   it('adds a string the pack did not have', async() => {
-    const shown = await applyUpdate([str('Key', 'English', true)], [str('New', 'Neu')]);
+    const shown = await applyUpdate([makeLangPackString('Key', 'English', true)], [makeLangPackString('New', 'Neu')]);
     expect(shown.get('New').value).toBe('Neu');
     expect(shown.get('Key').value).toBe('English');
   });

@@ -18,7 +18,7 @@ export default function getViewportSlice({
   elements?: HTMLElement[]
 }) {
   overflowRect ??= overflowElement.getBoundingClientRect();
-  elements ??= Array.from(overflowElement.querySelectorAll<HTMLElement>(selector));
+  elements ??= selector ? Array.from(overflowElement.querySelectorAll<HTMLElement>(selector)) : [];
 
   if(extraSize) {
     overflowRect = {

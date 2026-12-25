@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
@@ -36,7 +37,7 @@ function drawCard(fromId: PeerId) {
     } as any,
     fromId
   }), container);
-  const peers = [...container.querySelectorAll<HTMLElement>('.title, .avatar')].map((element) => +element.dataset.peerId);
+  const peers = [...container.querySelectorAll<HTMLElement>('.title, .avatar')].map((element) => +element.dataset.peerId!);
   dispose();
   return peers;
 }

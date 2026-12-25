@@ -931,12 +931,12 @@ test('labels and serializes the detected Auto code language', async({page}) => {
   })).toBe('JavaScript');
   await expect(codeBlock.locator('.chat-input-code-language-label'))
   .toHaveText(/^JavaScript \(.*Auto\)$/);
-  // The highlight waits for Prism, which the first highlight imports: in a full run every worker asks the
-  // server for it at once, and that alone outlasts an expect. Awaiting the same import the block awaits.
+  // The highlight waits for Prism, which the code worker imports with its first highlight: in a full run every page
+  // asks the server for it at once, and that alone outlasts an expect. Awaiting a highlight of the same worker.
   await page.evaluate(async() => {
     const modulePath = '/src/codeLanguages.ts';
-    const {highlightCode} = await import(/* @vite-ignore */ modulePath);
-    await highlightCode('', 'JavaScript');
+    const {highlightCode, resolveCodeLanguage} = await import(/* @vite-ignore */ modulePath);
+    await highlightCode('', resolveCodeLanguage('JavaScript'));
   });
   await expect(codeBlock.locator('.chat-input-code-highlight .prism-keyword')).toHaveText('const');
   expect(await page.evaluate(() => window.chatInputEditorHarness.document().content?.[0].attrs))

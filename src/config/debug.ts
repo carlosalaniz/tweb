@@ -1,7 +1,7 @@
 import Modes from '@config/modes';
 import {readSandboxParams} from '@config/flags';
 
-export const IS_BETA = import.meta.env.DEV;
+export const IS_BETA = import.meta.env.DEV || !!import.meta.env.VITE_E2E;
 export const IS_PREVIEW = !!import.meta.env.VITE_PREVIEW;
 const SANDBOX_PARAMS = (IS_BETA || IS_PREVIEW) && typeof(location) !== 'undefined' ? readSandboxParams(location.search) : undefined;
 export const IS_POPUP_SANDBOX = !!SANDBOX_PARAMS?.popups;

@@ -7,7 +7,11 @@ function preparePrint() {
   const chatClone = chat.cloneNode(true) as HTMLElement;
   chatClone.querySelectorAll('.chat-input').forEach((element) => element.remove());
   const bubbles = chatClone.querySelector('.bubbles');
-  const bubblesInner = bubbles.querySelector('.bubbles-inner');
+  const bubblesInner = bubbles?.querySelector('.bubbles-inner');
+  if(!bubbles || !bubblesInner) {
+    return;
+  }
+
   bubbles.replaceChildren(bubblesInner);
   const video = bubbles.querySelectorAll<HTMLVideoElement>('video');
   video.forEach((video) => (video.muted = true));

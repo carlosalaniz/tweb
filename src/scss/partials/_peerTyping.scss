@@ -12,6 +12,13 @@
   &-flex {
     display: flex;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
+
+    > .peer-typing-description {
+      min-width: 0;
+      @include text-overflow();
+    }
   }
 
   &:not(.peer-typing-text):not(.peer-typing-choosing-sticker) {

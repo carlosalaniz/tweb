@@ -47,10 +47,12 @@ export default class AiSendFlight {
   constructor(private button: HTMLElement) {}
 
   public start() {
-    this.glyph = this.button.querySelector('.btn-send-icon-send');
-    if(this.stage !== 'idle' || !liteMode.isAvailable('motion') || !this.button.classList.contains('send') || !this.glyph) {
+    const glyphEl = this.button.querySelector<HTMLElement>('.btn-send-icon-send');
+    if(this.stage !== 'idle' || !liteMode.isAvailable('motion') || !this.button.classList.contains('send') || !glyphEl) {
       return;
     }
+
+    this.glyph = glyphEl;
 
     this.stage = 'flying';
     const button = this.button.getBoundingClientRect();

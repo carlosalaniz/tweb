@@ -1,5 +1,5 @@
 import {Message, MessageReplyHeader, RichMessage, SendMessageAction, Update} from '@layer';
-import {ApiUpdatesManager} from '@appManagers/apiUpdatesManager';
+import {createDifferenceManager} from '@/tests/helpers/updatesManager';
 import {AppMessagesManager, HistoryStorage, MessagesStorage} from '@appManagers/appMessagesManager';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import {GENERAL_TOPIC_ID} from '@appManagers/constants';
@@ -93,7 +93,7 @@ function makeHarness(options: {isBotforum?: boolean, isForum?: boolean} = {}) {
           peerId,
           fromId: raw.from_id && raw.from_id._ === 'peerUser' ? raw.from_id.user_id as PeerId : peerId
         } as Message.message;
-        storage.set(message.mid, message);
+        storage.set(message.mid!, message);
         return message;
       });
     },
@@ -156,7 +156,7 @@ function botMessage(
   id: number,
   text: string,
   replyTo?: Partial<MessageReplyHeader.messageReplyHeader>
-): Message.message {
+): Message.message & {mid: number} {
   return {
     _: 'message',
     id,
@@ -170,7 +170,7 @@ function botMessage(
     message: text,
     entities: [],
     reply_to: replyTo && {_: 'messageReplyHeader', pFlags: {}, ...replyTo}
-  } as Message.message;
+  } as Message.message & {mid: number};
 }
 
 describe('AppMessagesManager streamed drafts', () => {
@@ -184,7 +184,7 @@ describe('AppMessagesManager streamed drafts', () => {
     const {manager, dispatchEvent, storage, mainHistory, threadHistory, generateTempMessageId} = makeHarness();
 
     expect(manager.handleStreamedMessageTypingUpdate(userTyping(textAction('hel')))).toBe(true);
-    const firstPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')[1];
+    const firstPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')![1];
     expect(firstPayload.initial).toBe(true);
     expect(firstPayload.draft.revision).toBe(1);
     expect(firstPayload.message.message).toBe('hel');
@@ -197,7 +197,7 @@ describe('AppMessagesManager streamed drafts', () => {
 
     dispatchEvent.mockClear();
     expect(manager.handleStreamedMessageTypingUpdate(userTyping(textAction('hello')))).toBe(true);
-    const secondPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')[1];
+    const secondPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')![1];
     expect(secondPayload.initial).toBe(false);
     expect(secondPayload.draft.key).toBe(firstPayload.draft.key);
     expect(secondPayload.draft.tempId).toBe(firstPayload.draft.tempId);
@@ -267,7 +267,7 @@ describe('AppMessagesManager streamed drafts', () => {
       can_stop: true,
       keep_on_stop: true
     })));
-    const tempId = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')[1].draft.tempId;
+    const tempId = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')![1].draft.tempId;
     expect(storage.get(tempId)).toBeDefined();
 
     dispatchEvent.mockClear();
@@ -286,7 +286,7 @@ describe('AppMessagesManager streamed drafts', () => {
     const rich = richAction('Rich stream');
 
     manager.handleStreamedMessageTypingUpdate(userTyping(rich));
-    const richPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')[1];
+    const richPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')![1];
     expect(richPayload.message.message).toBe('');
     expect(richPayload.message.rich_message.blocks[0]._).toBe('pageBlockParagraph');
 
@@ -299,7 +299,7 @@ describe('AppMessagesManager streamed drafts', () => {
       action: textAction('channel', '200')
     };
     expect(manager.handleStreamedMessageTypingUpdate(channelUpdate)).toBe(true);
-    const channelPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')[1];
+    const channelPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')![1];
     expect(channelPayload.draft.peerId).toBe(-50);
     expect(channelPayload.draft.authorId).toBe(25);
     expect(channelPayload.draft.threadId).toBe(1_000_009);
@@ -327,7 +327,7 @@ describe('AppMessagesManager streamed drafts', () => {
     };
 
     manager.handleStreamedMessageTypingUpdate(userTyping(action));
-    const payload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')[1];
+    const payload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')![1];
 
     expect(payload.message.rich_message.photos[0]).toEqual(expect.objectContaining({normalized: true}));
     expect(payload.draft.content.richMessage.photos[0]).toEqual(photo);
@@ -391,9 +391,9 @@ describe('AppMessagesManager streamed drafts', () => {
       date: 1_000,
       message: '',
       rich_message: richAction('final stream complete').rich_message,
-      reply_to: storage.get(1.0004).reply_to
+      reply_to: storage.get(1.0004)!.reply_to
     } as Message.message;
-    storage.set(finalMessage.mid, finalMessage);
+    storage.set(finalMessage.mid!, finalMessage);
     (manager as any).adoptStreamedMessageDraft(finalMessage);
 
     expect(deleteContext).toHaveBeenCalledWith(finalReference, {
@@ -626,7 +626,7 @@ describe('AppMessagesManager streamed drafts', () => {
       message: 'A reply to someone else',
       entities: []
     } as Message.message;
-    storage.set(notice.mid, notice);
+    storage.set(notice.mid!, notice);
     dispatchEvent.mockClear();
 
     (manager as any).adoptStreamedMessageDraft(notice);
@@ -762,7 +762,7 @@ describe('AppMessagesManager streamed drafts', () => {
     manager.threadsStorage[-50] = {[GENERAL_TOPIC_ID]: threadHistory};
 
     manager.handleStreamedMessageTypingUpdate(update);
-    const draftPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')[1];
+    const draftPayload = dispatchEvent.mock.calls.find(([event]) => event === 'streamed_message_update')![1];
     expect(draftPayload.draft.threadId).toBe(GENERAL_TOPIC_ID);
     expect(threadHistory.mids).toEqual([draftPayload.draft.tempId]);
 
@@ -779,7 +779,7 @@ describe('AppMessagesManager streamed drafts', () => {
       message: 'general complete',
       entities: []
     } as Message.message;
-    storage.set(finalMessage.mid, finalMessage);
+    storage.set(finalMessage.mid!, finalMessage);
     dispatchEvent.mockClear();
 
     (manager as any).adoptStreamedMessageDraft(finalMessage);
@@ -792,13 +792,7 @@ describe('AppMessagesManager streamed drafts', () => {
   });
 });
 
-function makeUpdatesLog() {
-  const makeLogger = () => Object.assign(vi.fn(), {warn: vi.fn(), error: vi.fn()});
-  return Object.assign(makeLogger(), {bindPrefix: makeLogger});
-}
-
 function makeDifferenceUpdateManager(result: any) {
-  const manager = new ApiUpdatesManager() as any;
   const invokeApi = vi.fn();
   (Array.isArray(result) ? result : [result]).forEach((value) => {
     if(value instanceof Error) invokeApi.mockRejectedValueOnce(value);
@@ -809,34 +803,22 @@ function makeDifferenceUpdateManager(result: any) {
   let cancelled = false;
   const order: string[] = [];
 
-  Object.assign(manager, {
-    log: makeUpdatesLog(),
-    apiManager: {invokeApi},
-    appUsersManager: {saveApiUsers: vi.fn()},
-    appChatsManager: {
-      saveApiChatsOfUpdates: vi.fn(),
-      getChannelInput: () => ({_: 'inputChannel', channel_id: 50, access_hash: '1'})
-    },
-    appMessagesManager: {
-      handleStreamedMessageTypingUpdate: vi.fn(() => {
-        order.push('reconcile-draft');
-        if(draftAlive) {
-          draftAlive = false;
-          cancelled = true;
-        }
-      })
-    },
-    rootScope: {dispatchEvent: vi.fn()},
-    timeManager: new TimeManager(),
-    dispatchEvent: vi.fn((event: string) => {
-      if(event === 'updateNewMessage' || event === 'updateNewChannelMessage') {
-        order.push('adopt-final');
-        adopted = draftAlive;
+  const manager = createDifferenceManager(invokeApi, {
+    getDialogOnly: (): any => undefined,
+    handleStreamedMessageTypingUpdate: vi.fn(() => {
+      order.push('reconcile-draft');
+      if(draftAlive) {
         draftAlive = false;
+        cancelled = true;
       }
     })
-  });
-  Object.assign(manager.updatesState, {pts: 1, seq: 1, date: 1});
+  }, vi.fn((event: string) => {
+    if(event === 'updateNewMessage' || event === 'updateNewChannelMessage') {
+      order.push('adopt-final');
+      adopted = draftAlive;
+      draftAlive = false;
+    }
+  }));
 
   return {
     manager,

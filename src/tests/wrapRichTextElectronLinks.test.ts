@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import withAppInFrame from '@/tests/helpers/appWindowFrame';
@@ -29,13 +30,17 @@ const BREAKOUT_URL = 'https://example.invalid/\'+alert(document.domain)+\'';
 function wrapUrlEntity(url: string) {
   const entities: MessageEntity[] = [{_: 'messageEntityUrl', offset: 0, length: url.length}];
   const fragment = wrapRichText(url, {entities, passMaskedLinks: true});
-  return fragment.querySelector('a.anchor-url');
+  const anchor = fragment.querySelector('a.anchor-url');
+  if(!anchor) throw new Error(`Expected anchor element for ${url}`);
+  return anchor;
 }
 
 function wrapTextUrlEntity(text: string, url: string) {
   const entities: MessageEntity[] = [{_: 'messageEntityTextUrl', offset: 0, length: text.length, url}];
   const fragment = wrapRichText(text, {entities});
-  return fragment.querySelector('a.anchor-url');
+  const anchor = fragment.querySelector('a.anchor-url');
+  if(!anchor) throw new Error(`Expected anchor element for ${text}`);
+  return anchor;
 }
 
 function stubElectronBridge() {
@@ -64,7 +69,7 @@ describe('wrapRichText external links', () => {
 
     const anchor = wrapUrlEntity(BREAKOUT_URL);
     expect(anchor.getAttribute('href')).toEqual(BREAKOUT_URL);
-    expect(anchor.getAttribute('href').startsWith('javascript:')).toBe(false);
+    expect(anchor.getAttribute('href')!.startsWith('javascript:')).toBe(false);
     expect(anchor.getAttribute('target')).toEqual('_blank');
   });
 
@@ -73,7 +78,7 @@ describe('wrapRichText external links', () => {
 
     const anchor = wrapUrlEntity(BREAKOUT_URL);
     expect(anchor.getAttribute('href')).toEqual(BREAKOUT_URL);
-    expect(anchor.getAttribute('href').startsWith('javascript:')).toBe(false);
+    expect(anchor.getAttribute('href')!.startsWith('javascript:')).toBe(false);
     expect(anchor.getAttribute('target')).toBeNull();
 
     document.body.append(anchor);
@@ -140,7 +145,7 @@ describe('wrapRichText external links', () => {
     vi.stubGlobal('im', vi.fn());
 
     const url = 'https://t.me:99999/durov';
-    let anchor: Element;
+    let anchor!: Element;
     expect(() => anchor = wrapUrlEntity(url)).not.toThrow();
     expect(anchor.getAttribute('onclick')).toBeNull();
     expect(anchor.getAttribute('target')).toEqual('_blank');

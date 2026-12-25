@@ -82,7 +82,7 @@ export default function testListChangeRefusals(create: (list: string[], limit?: 
     await Promise.all(making);
 
     expect(ids(changing.getList())).toEqual(after);
-    expect(ids(lastItem(changing.reverted()))).toEqual(after);
+    expect(ids(lastItem(changing.reverted())!)).toEqual(after);
     expect(changing.reverted()).toHaveLength(refused.length);
     expect(changing.listReads()).toBe(0);
   });

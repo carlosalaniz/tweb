@@ -103,17 +103,17 @@ type LiveTextState = 'idle' | 'starting' | 'live' | 'ended' | 'closed';
 export default class VoiceLiveText {
   private state: LiveTextState = 'idle';
   private paused = false;
-  private card: LiveTextCard;
-  private session: LiveSession;
+  private card: LiveTextCard | undefined;
+  private session: LiveSession | undefined;
   private abortController = new AbortController();
   private transcript: DictationTranscript;
   private lang: string;
-  private enhance: EnhanceControl;
+  private enhance: EnhanceControl | undefined;
   private enhanceBusy = false;
   private given = new Map<string, TranscriptSnapshot>();
   private pickGeneration = 0;
-  private pick: Promise<boolean>;
-  private queuedPick: string;
+  private pick: Promise<boolean> | undefined;
+  private queuedPick: string | undefined;
   private modelsReady = false;
   private prepareRetired = false;
   private listeningStopped = false;
@@ -184,7 +184,7 @@ export default class VoiceLiveText {
 
   private async prepare(signal: AbortSignal): Promise<TinyAsrStartOptions> {
     const isCurrent = () => this.isListening && !this.prepareRetired;
-    const giveUp = (reason?: unknown): never => {
+    const giveUp: (reason?: unknown) => never = (reason) => {
       if(isCurrent()) {
         if(reason) log.warn(reason);
         this.close();
@@ -196,7 +196,7 @@ export default class VoiceLiveText {
     const available = await whenLiveTextAvailable(signal);
     if(!this.isListening || !available) giveUp();
 
-    let plan: TinyAsrPlan, status: Awaited<ReturnType<typeof getTinyAsrModelStatus>>;
+    let plan: TinyAsrPlan | undefined, status: Awaited<ReturnType<typeof getTinyAsrModelStatus>> | undefined;
     try {
       plan = await planLiveText();
       status = plan ? await getTinyAsrModelStatus(plan.model.id) : undefined;
@@ -204,7 +204,7 @@ export default class VoiceLiveText {
       log.warn('plan', err);
     }
 
-    if(!this.isListening || !plan || (status === 'missing' && !canAutoDownloadSpeechModels())) giveUp();
+    if(!this.isListening || !plan || (status === 'missing' && !canAutoDownloadSpeechModels())) return giveUp();
 
     this.lang = plan.lang;
     this.transcript = new DictationTranscript(
@@ -225,7 +225,7 @@ export default class VoiceLiveText {
     // * what a session needs to start, as the composer's: the packs and the voice detector, there at once or downloaded
     // * as the downloads may go, the audio waiting for them meanwhile. The language detector is not waited for: the
     // * text starts in the planned language, and detection joins if its model is there or comes (`automatic`)
-    let result: Awaited<ReturnType<typeof ensureTinyAsrSessionModels>>;
+    let result: Awaited<ReturnType<typeof ensureTinyAsrSessionModels>> | undefined;
     let failure: unknown;
     try {
       result = await ensureTinyAsrSessionModels(plan.languages, {
@@ -248,7 +248,7 @@ export default class VoiceLiveText {
 
     this.modelsReady = true;
     this.card?.setStatus();
-    this.card.setLanguage(plan.lid ? undefined : plan.lang);
+    this.card?.setLanguage(plan.lid ? undefined : plan.lang);
     return {modelId: plan.model.id, languages: plan.languages, lid: plan.lid};
   }
 
@@ -260,7 +260,7 @@ export default class VoiceLiveText {
     if(this.paused) return;
     this.paused = true;
     this.card?.setLit(false);
-    if(this.state === 'live' && !this.listeningStopped) this.session.pause?.();
+    if(this.state === 'live' && !this.listeningStopped) this.session?.pause?.();
     this.updateEnhance();
   }
 
@@ -274,7 +274,7 @@ export default class VoiceLiveText {
     }
 
     this.card?.setLit(true);
-    if(this.state === 'live') this.session.resume?.();
+    if(this.state === 'live') this.session?.resume?.();
     this.updateEnhance();
   }
 
@@ -302,7 +302,7 @@ export default class VoiceLiveText {
 
     this.state = 'ended';
     this.endDetection();
-    this.card.setLit(false);
+    this.card?.setLit(false);
     this.updateEnhance();
   }
 
@@ -348,7 +348,7 @@ export default class VoiceLiveText {
   }
 
   private showText() {
-    this.card.setText(this.transcript.text, this.transcript.stable.length);
+    this.card?.setText(this.transcript.text, this.transcript.stable.length);
     this.updateEnhance();
   }
 
@@ -430,7 +430,7 @@ export default class VoiceLiveText {
 
     if(this.state !== 'live' || this.listeningStopped || !session?.setLanguage) return;
     const generation = ++this.pickGeneration;
-    let tookOver: (value: boolean) => void;
+    let tookOver!: (value: boolean) => void;
     const pick = this.pick = new Promise<boolean>((resolve) => tookOver = resolve);
     try {
       tookOver(await this.loadPick(base, generation, session));
@@ -442,10 +442,10 @@ export default class VoiceLiveText {
 
   private async loadPick(base: string, generation: number, session: LiveSession) {
     const tag = getDictationTag(base);
-    this.card.setLanguage(tag);
-    this.card.setStatus();
+    this.card?.setLanguage(tag);
+    this.card?.setStatus();
 
-    let plan: DictationPlan, result: Awaited<ReturnType<typeof ensureTinyAsrSessionModels>>;
+    let plan: DictationPlan | undefined, result: Awaited<ReturnType<typeof ensureTinyAsrSessionModels>> | undefined;
     try {
       plan = await planChosenDictation([base], getDictationCandidates());
       if(plan.engine === 'tinyasr') {
@@ -466,17 +466,17 @@ export default class VoiceLiveText {
       this.listeningStopped
     ) return false;
     if(plan?.engine !== 'tinyasr' || result !== 'ready') {
-      this.card.setLanguage(this.lang);
+      this.card?.setLanguage(this.lang);
       toastModelDownloadFailed(tag);
       return false;
     }
 
     this.lang = plan.lang;
     this.pickedBases = plan.languages.map(getBaseLanguage);
-    this.card.setLanguage(plan.lang);
+    this.card?.setLanguage(plan.lang);
     this.prepareRetired = true;
     this.modelsReady = true;
-    session.setLanguage({modelId: plan.model.id, languages: plan.languages});
+    session.setLanguage?.({modelId: plan.model.id, languages: plan.languages});
     return true;
   }
 }

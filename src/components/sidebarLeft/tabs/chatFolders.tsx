@@ -36,7 +36,7 @@ type FolderRow = {
   container: HTMLElement,
   title: Signal<JSX.Element>,
   subtitle: Signal<JSX.Element>,
-  color: Signal<number>,
+  color: Signal<number | undefined>,
   buttonRight?: HTMLElement,
   middleware: Middleware,
   listenerSetter: ListenerSetter,
@@ -84,7 +84,7 @@ const ChatFolders: Component = () => {
       const enabledFilters = Object.keys(pFlags).length;
 
       if(enabledFilters === 1) {
-        let k: LangPackKey;
+        let k: LangPackKey | undefined;
         if(pFlags.contacts) k = 'FilterAllContacts';
         else if(pFlags.non_contacts) k = 'FilterAllNonContacts';
         else if(pFlags.groups) k = 'FilterAllGroups';
@@ -100,8 +100,9 @@ const ChatFolders: Component = () => {
         const folder = await tab.managers.dialogsStorage.getFolderDialogs(filter.id);
         let chats = 0, channels = 0, groups = 0;
         await Promise.all(folder.map(async(dialog) => {
-          if(await tab.managers.appPeersManager.isAnyGroup(dialog.peerId)) ++groups;
-          else if(await tab.managers.appPeersManager.isBroadcast(dialog.peerId)) ++channels;
+          const {peerId} = dialog;
+          if(peerId !== undefined && await tab.managers.appPeersManager.isAnyGroup(peerId)) ++groups;
+          else if(peerId !== undefined && await tab.managers.appPeersManager.isBroadcast(peerId)) ++channels;
           else ++chats;
         }));
 
@@ -120,7 +121,7 @@ const ChatFolders: Component = () => {
       );
       const subtitle = createSignal<JSX.Element>(description || (d.length ? join(d) : undefined));
       const color = createSignal(isSuggested ? undefined : getFolderTagColor(filter));
-      let buttonRight: HTMLElement;
+      let buttonRight: HTMLElement | undefined;
       const mounted = mountSolidComponent(() => (
         <Row
           class={isSuggested ? undefined : 'row-sortable'}
@@ -133,7 +134,7 @@ const ChatFolders: Component = () => {
           <Show when={isSuggested}>
             <Row.RightContent>
               <Button
-                ref={buttonRight}
+                ref={(el) => buttonRight = el}
                 class="btn-primary btn-color-primary btn-control-small"
                 text="Add"
               />
@@ -143,7 +144,7 @@ const ChatFolders: Component = () => {
             <IconTsx icon="menu" class="row-sortable-icon" />
           </Show>
           <Show when={tagsShown() && color[0]() !== undefined}>
-            <FolderTagColorDot class="chat-folder-color" color={color[0]()} />
+            <FolderTagColorDot class="chat-folder-color" color={color[0]()!} />
           </Show>
         </Row>
       ), tab.middlewareHelper.get());
@@ -164,8 +165,8 @@ const ChatFolders: Component = () => {
         }
       }
 
-      container.append(rowContainer);
-      row = {
+      container?.append(rowContainer);
+      const createdRow: FolderRow = {
         container: rowContainer,
         title,
         subtitle,
@@ -175,18 +176,19 @@ const ChatFolders: Component = () => {
         listenerSetter,
         dispose: mounted.dispose
       };
+      row = createdRow;
 
       if(!isSuggested) {
         const filterId = filter.id;
         if(!filtersRendered[filter.id] && filter.id !== FOLDER_ID_ALL) {
           const initArgs = AppEditFolderTab.getInitArgs();
-          attachClickEvent(row.container, async() => {
+          attachClickEvent(createdRow.container, async() => {
             const filter = await tab.managers.filtersStorage.getFilter(filterId);
             tab.slider.createTab(AppEditFolderTab).open({...initArgs, initFilter: filter});
-          }, {listenerSetter: row.listenerSetter});
+          }, {listenerSetter: createdRow.listenerSetter});
         }
 
-        filtersRendered[filter.id] = row;
+        filtersRendered[filter.id] = createdRow;
       }
     } else {
       if(filter.id !== FOLDER_ID_ALL) {
@@ -247,7 +249,7 @@ const ChatFolders: Component = () => {
       const drawn = document.createDocumentFragment();
       const rows: FolderRow[] = [];
       for(const filter of suggestedFilters) {
-        const row = await renderFolder(filter, drawn).catch((): FolderRow => undefined);
+        const row = await renderFolder(filter, drawn).catch((): FolderRow | undefined => undefined);
         if(row) rows.push(row);
         if(!middleware()) {
           rows.forEach(removeRow);
@@ -259,6 +261,9 @@ const ChatFolders: Component = () => {
         }
 
         const button = row.buttonRight;
+        if(!button) {
+          continue;
+        }
         attachClickEvent(button, async(e) => {
           cancelEvent(e);
 
@@ -356,7 +361,7 @@ const ChatFolders: Component = () => {
     tab.listenerSetter.add(rootScope)('filter_update', async(filter) => {
       const filterRendered = filtersRendered[filter.id];
       if(filterRendered) {
-        await renderFolder(filter, null, filterRendered);
+        await renderFolder(filter, undefined, filterRendered);
       } else if(filter.id !== FOLDER_ID_ARCHIVE) {
         await renderFolder(filter, list, undefined, true);
       }

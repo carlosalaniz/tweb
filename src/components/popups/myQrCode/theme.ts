@@ -7,10 +7,9 @@ export const MAX_THEME_EMOJI = 6;
 
 export type ThemeKind = 'default' | 'color' | 'emoji' | 'gift';
 
-export type ThemeEmoji = {
-  emoticon?: string,
-  documentId?: DocId
-};
+export type ThemeEmoji =
+  | {emoticon: string, documentId?: undefined}
+  | {documentId: DocId, emoticon?: undefined};
 
 export type GiftArt = {
   model?: StarGiftAttribute.starGiftAttributeModel['document'],
@@ -31,7 +30,7 @@ export function reactionToThemeEmoji(reaction: Reaction): ThemeEmoji | undefined
   if(reaction._ === 'reactionCustomEmoji') return {documentId: reaction.document_id as DocId};
 }
 
-export const themeEmojiKey = (emoji: ThemeEmoji) => emoji.documentId ? 'c:' + emoji.documentId : emoji.emoticon;
+export const themeEmojiKey = (emoji: ThemeEmoji): string => emoji.documentId !== undefined ? 'c:' + emoji.documentId : emoji.emoticon;
 
 export function getDefaultBackdrop(backdrops?: ShareThemeBackdropOption[]): BackdropInput {
   return backdrops?.find((backdrop) => backdrop.name === DEFAULT_BACKDROP_NAME) || {...DEFAULT_BACKDROP, name: DEFAULT_BACKDROP_NAME};
@@ -50,7 +49,7 @@ function defaultAppearance(backdrops?: ShareThemeBackdropOption[]): Appearance {
 export function shareThemeToAppearance(theme: ShareTheme | undefined, backdrops?: ShareThemeBackdropOption[]): Appearance {
   switch(theme?._) {
     case 'shareThemeEmojiBackdrop': {
-      const emojis = (theme.emojis || []).map(reactionToThemeEmoji).filter(Boolean).slice(0, MAX_THEME_EMOJI);
+      const emojis = (theme.emojis || []).map(reactionToThemeEmoji).filter((emoji): emoji is ThemeEmoji => !!emoji).slice(0, MAX_THEME_EMOJI);
       const id = theme.backdrop_id;
       const backdrop = id === undefined ? undefined :
         backdrops?.find((option) => option.backdrop_id === id) ??
@@ -119,7 +118,7 @@ export function withEmojiToggled(appearance: Appearance, emoji: ThemeEmoji, fall
   };
 }
 
-export function withGift(gift: StarGift.starGiftUnique): Appearance | undefined {
+export function withGift(gift: StarGift.starGiftUnique): Appearance {
   return shareThemeToAppearance({_: 'shareThemeGift', stargift: gift});
 }
 
@@ -145,7 +144,7 @@ export function appearanceToShareTheme(appearance: Appearance, giftInput?: Input
   const theme: ShareTheme.shareThemeEmojiBackdrop = {_: 'shareThemeEmojiBackdrop'};
   if(hasBackdrop) theme.backdrop_id = appearance.backdropId;
   if(appearance.emojis.length) {
-    theme.emojis = appearance.emojis.map((emoji): Reaction => emoji.documentId ?
+    theme.emojis = appearance.emojis.map((emoji): Reaction => emoji.documentId !== undefined ?
       {_: 'reactionCustomEmoji', document_id: emoji.documentId} :
       {_: 'reactionEmoji', emoticon: emoji.emoticon});
   }

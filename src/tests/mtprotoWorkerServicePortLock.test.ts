@@ -10,7 +10,7 @@ afterEach(() => {
 
 test('the MTProto worker holds a lock for the service worker\'s port while it has it', async() => {
   installWebLocks();
-  const heldLocks = async() => (await navigator.locks.query()).held.map(({name}) => name);
+  const heldLocks = async() => ((await navigator.locks.query()).held ?? []).map(({name}) => name);
   vi.stubGlobal('window', undefined);
 
   const first = new MessageChannel(), next = new MessageChannel();

@@ -1,6 +1,5 @@
 // vi.mock factories; each suite mocks itself: `vi.mock(path, async() => (await import('@/tests/helpers/composerDictationMocks')).tinyAsr())`
-
-export const toast = () => ({toast: vi.fn(), toastNew: vi.fn(), hideToast: vi.fn()});
+export {createToastMock as toast} from '@/tests/mocks/toast';
 
 export const getStream = () => ({default: vi.fn()});
 

@@ -18,7 +18,7 @@ export default function LargeButton(inProps: MediaEditorLargeButtonProps) {
       classList={{
         'media-editor__large-button--active': props.active,
         'media-editor__large-button--disabled': props.disabled,
-        [props.class]: !!props.class,
+        ...(props.class ? {[props.class]: true} : {}),
         ...props.classList
       }}
     />

@@ -70,7 +70,7 @@ export function canAutoUpdateSpeechModels() {
 
 const {subscribe, notify} = createChangeListeners();
 let subscribers = 0;
-let unlisten: () => void;
+let unlisten: (() => void) | undefined;
 
 function listen() {
   const events = ['app_config', 'premium_toggle', 'account_switched'] as const;

@@ -1,6 +1,6 @@
 import animationIntersector from '@components/animationIntersector';
 import {MOUNT_CLASS_TO} from '@config/debug';
-import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
+import {bindActiveWindowListener, getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
 import {logger, LogTypes} from '@lib/logger';
@@ -85,15 +85,15 @@ export type LottieAssetName =
 export type PreloadedLottieAsset = ReturnType<LottieLoader['loadAnimationFromURLManually']>;
 
 export class LottieLoader {
-  private loadPromise: Promise<void>;
-  private enginePromise: Promise<void>;
+  private loadPromise: Promise<void> | undefined;
+  private enginePromise: Promise<void> | undefined;
   private loaded = false;
 
   private players: {[reqId: number]: LottiePlayer} = {};
   // the players made to be shared (`sync`), by cache name and delivery: no other is handed to a second asker, and one made for the compositor that fell back to drawing in the page is still not the page's - its renderer would let it go under the one that took it
   private sharedPlayers: {[key: string]: Set<LottiePlayer>} = {};
 
-  private getSharedPlayersKey(cacheName: string, compositorDelivery: boolean) {
+  private getSharedPlayersKey(cacheName: string, compositorDelivery?: boolean) {
     return compositorDelivery ? cacheName + '-compositor' : cacheName;
   }
   private assetData = new Map<string, Promise<Blob>>();
@@ -114,6 +114,15 @@ export class LottieLoader {
     lottieMessagePort.addEventListener('freeRunEnded', ({reqId, curFrame}) => {
       this.players[reqId]?.onFreeRunEnded(curFrame);
     });
+
+    if(SHOULD_RENDER_OFFSCREEN) {
+      // SharedWorker clocks aren't tab-throttled. Closing PiP hides its document before pagehide
+      // moves the app back, and an already visible tab gets no visibilitychange to resume them.
+      const syncVisibility = () => lottieMessagePort.suspendAllTabPlayers(getAppWindow().document.hidden);
+      bindActiveWindowListener((w) => w.document, 'visibilitychange', syncVisibility);
+      onAppWindowChange(syncVisibility);
+      syncVisibility();
+    }
   }
 
   public getAnimation(element: HTMLElement) {
@@ -155,6 +164,24 @@ export class LottieLoader {
     return this.loadPromise = this.registerLottieWorkers();
   }
 
+  public async warmFirstFrame() {
+    if(!IS_WEB_ASSEMBLY_BASELINE_SUPPORTED || this.enginePromise || Object.keys(this.players).length) return;
+    const makePlayer = await this.loadAnimationFromURLManually('StarReactionAppear');
+    if(getAppWindow().document.hidden || Object.keys(this.players).length) return;
+
+    // Loading WASM alone leaves the first sticker paying for the renderer and compositor's first draw.
+    const player = await makePlayer({
+      container: document.createElement('div'),
+      width: 32, height: 32, initFrame: 10,
+      autoplay: false, loop: false, noCache: true, group: 'none'
+    });
+    try {
+      await this.waitForFirstFrame(player);
+    } finally {
+      player.remove();
+    }
+  }
+
   public loadLottieEngine() {
     return this.enginePromise ??= forgetFailedRequest(this.loadLottieWorkers().then(() => {
       if(!IS_WEB_ASSEMBLY_BASELINE_SUPPORTED) return;
@@ -168,8 +195,8 @@ export class LottieLoader {
     }), () => this.enginePromise, () => this.enginePromise = undefined);
   }
 
-  private async registerLottieWorkers() {
-    await apiManagerProxy.registerThreadedWorker({
+  private registerLottieWorkers() {
+    return apiManagerProxy.registerThreadedWorker({
       type: 'lottie',
       createWorker: () => {
         return new Worker(
@@ -179,13 +206,6 @@ export class LottieLoader {
       },
       superMessagePort: lottieMessagePort
     });
-
-    if(SHOULD_RENDER_OFFSCREEN) {
-      // SharedWorker timers are NOT tab-throttled: pause free-run clocks while hidden, following the active window (a Document PiP window stays visible while the tab we left is hidden)
-      bindActiveWindowListener((w) => w.document, 'visibilitychange', () => {
-        lottieMessagePort.suspendAllTabPlayers(getAppWindow().document.hidden);
-      });
-    }
   }
 
   public makeAssetUrl(name: LottieAssetName) {
@@ -282,13 +302,13 @@ export class LottieLoader {
       throw makeError('MIDDLEWARE');
     }
 
-    if(params.sync) {
+    if(params.sync && params.name) {
       const cacheName = LottiePlayer.CACHE.generateName(
         params.name,
-        params.width,
-        params.height,
-        params.color,
-        params.toneIndex
+        params.width!,
+        params.height!,
+        params.color!,
+        params.toneIndex!
       );
       const players = this.sharedPlayers[this.getSharedPlayersKey(cacheName, params.compositorDelivery)];
       if(players?.size) {
@@ -301,10 +321,10 @@ export class LottieLoader {
       }
     }
 
-    const containers = toArray(params.container);
+    const containers = params.container ? toArray(params.container) : [];
     if(!params.width || !params.height) {
-      params.width = parseInt(containers[0].style.width);
-      params.height = parseInt(containers[0].style.height);
+      params.width = parseInt(containers[0]?.style.width || '');
+      params.height = parseInt(containers[0]?.style.height || '');
     }
 
     if(!params.width || !params.height) {
@@ -315,14 +335,16 @@ export class LottieLoader {
 
     const player = this.initPlayer(containers, params);
 
-    animationIntersector.addAnimation({
-      animation: player,
-      group,
-      observeElement: player.el[0],
-      controlled: middleware,
-      liteModeKey: params.liteModeKey,
-      type: 'lottie'
-    });
+    if(player.el[0]) {
+      animationIntersector.addAnimation({
+        animation: player,
+        group,
+        observeElement: player.el[0],
+        controlled: middleware,
+        liteModeKey: params.liteModeKey,
+        type: 'lottie'
+      });
+    }
 
     if(!params.sync) {
       // * have to use onClean here, SuperStickerRenderer relies on it
@@ -375,7 +397,7 @@ export class LottieLoader {
 
     player.addEventListener('destroy', () => {
       this.onDestroy(reqId);
-      if(sharedPlayers?.delete(player) && !sharedPlayers.size) {
+      if(sharedKey && sharedPlayers?.delete(player) && !sharedPlayers.size) {
         delete this.sharedPlayers[sharedKey];
       }
     });

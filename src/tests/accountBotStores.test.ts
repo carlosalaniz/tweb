@@ -63,6 +63,7 @@ const store = (accountNumber: ActiveAccountNumber, name: string) => new IDBStora
 async function write(accountNumber: ActiveAccountNumber, stores: Partial<Slot>) {
   for(const name in stores) {
     const kept = stores[name as keyof Slot];
+    if(!kept) continue;
     const keys = Object.keys(kept);
     await store(accountNumber, name).save(keys, keys.map((key) => kept[key]));
   }
@@ -123,6 +124,7 @@ async function settle(storages: AppStoragesManager) {
 
 async function whileSlotsRead(answer: (key: string, useCache: boolean | undefined, get: (key: string) => Promise<unknown>) => Promise<unknown>, test: () => Promise<unknown>) {
   const get = storage.get.getMockImplementation();
+  if(!get) throw new Error('missing storage.get mock implementation');
   storage.get.mockImplementation((key: string, useCache?: boolean) => key.startsWith('account') ? answer(key, useCache, get) : get(key));
   try {
     await test();
@@ -265,7 +267,7 @@ describe('the bots\' stores of a slot Web A gave to another user', () => {
   });
 
   test.each([
-    ['empty: Alice signed out in Web A, and Bob is not in it yet', undefined as Kept],
+    ['empty: Alice signed out in Web A, and Bob is not in it yet', undefined as Kept | undefined],
     ['empty, but for the DC of a sign-in on its way', account()],
     ['Web A\'s account of the test servers', account(BOB, {isTest: true})]
   ])('stay, and are not read, while the slot is read as %s - and go once the next user is in it', async(_, record) => {
@@ -392,9 +394,9 @@ describe('the bots\' stores of a slot Web A gave to another user', () => {
   test('stay with their users as this client signs out of the slot below one that a worker settles: the slots and their stores move before it reads the slots, or after it is done with the store', async() => {
     await signInThree();
 
-    const waits = async() => (await navigator.locks.query()).pending.some(({name, mode}) => name === SLOTS_SHIFT_LOCK && mode === 'exclusive');
+    const waits = async() => !!(await navigator.locks.query()).pending?.some(({name, mode}) => name === SLOTS_SHIFT_LOCK && mode === 'exclusive');
 
-    let signedOut: Promise<void>;
+    let signedOut: Promise<void> | undefined;
     const claim = IDBStorage.prototype.claim;
     vi.spyOn(IDBStorage.prototype, 'claim').mockImplementation(async function(this: IDBStorage<any>, ...args: Parameters<typeof claim>) {
       if(!signedOut) {
@@ -803,7 +805,7 @@ describe('a worker\'s managers read nothing of what the bots kept for the user o
 
     const release = holdWebLock(SLOTS_SHIFT_LOCK, 'exclusive');
     const alicesWrite = bots.writeBotDeviceStorage(BOT_ID, 'theme', 'alices');
-    await vi.waitFor(async() => expect((await navigator.locks.query()).pending.some(({name}) => name === SLOTS_SHIFT_LOCK)).toBe(true));
+    await vi.waitFor(async() => expect(!!(await navigator.locks.query()).pending?.some(({name}) => name === SLOTS_SHIFT_LOCK)).toBe(true));
 
     storage.values.account1 = account(DAN);
     (bots.appStoragesManager as any).rootScope.myId = DAN;
@@ -1039,8 +1041,9 @@ describe('a worker\'s managers read nothing of what the bots kept for the user o
       const encrypt = (EncryptedStorageLayer as any).encrypt;
       const encrypting = deferredPromise<void>();
       const goOn = deferredPromise<void>();
-      let saving: Promise<unknown>;
-      vi.spyOn(EncryptedStorageLayer as any, 'encrypt').mockImplementation((data: Kept) => {
+      let saving: Promise<unknown> | undefined;
+      vi.spyOn(EncryptedStorageLayer as any, 'encrypt').mockImplementation((...args: unknown[]) => {
+        const data = args[0] as Kept;
         if(!data?.[another] || encrypting.isFulfilled) return encrypt.call(EncryptedStorageLayer, data);
         const asItIs = structuredClone(data);
         encrypting.resolve();
@@ -1082,7 +1085,7 @@ describe('a worker\'s managers read nothing of what the bots kept for the user o
 
       const layers: Map<string, EncryptedStorageLayer<any>> = (EncryptedStorageLayer as any).instances;
       const clear = EncryptedStorageLayer.prototype.clear;
-      let signingOut: Promise<void>;
+      let signingOut: Promise<void> | undefined;
       vi.spyOn(EncryptedStorageLayer.prototype, 'clear').mockImplementation(async function(this: EncryptedStorageLayer<any>) {
         await clear.call(this);
         if(signingOut) return;

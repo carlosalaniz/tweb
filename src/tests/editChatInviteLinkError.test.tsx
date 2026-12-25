@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
@@ -26,6 +27,17 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({
 }));
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/popups/datePicker', () => ({default: mocks.showDatePickerPopup}));
+vi.mock('@components/popups/makePaid', async() => {
+  const {default: InputField} = await import('@components/inputField');
+  return {InputStarsField: () => new InputField({})};
+});
+vi.mock('@components/popups/payment', () => ({
+  InputRightNumber: class {
+    public input = document.createElement('input');
+    public get value() {return this.input.value;}
+    public set value(v: string) {this.input.value = v;}
+  }
+}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {
   managers: {apiManager: {getServerTimeOffset: async() => mocks.serverTimeOffset}},
@@ -39,11 +51,15 @@ vi.mock('@helpers/date', async(importOriginal) => {
     formatFullSentTime: (timestamp: number) => textSpan('' + timestamp)
   };
 });
-vi.mock('@lib/langPack', async() => ({
-  default: {format: (key: string) => key},
-  i18n: (await import('@/tests/helpers/domMocks')).textSpan,
-  join: (elements: any[]) => elements
-}));
+vi.mock('@lib/langPack', async() => {
+  const {mockI18nElement, textSpan} = await import('@/tests/helpers/domMocks');
+  return {
+    default: {format: (key: string) => key},
+    i18n: textSpan,
+    _i18n: mockI18nElement,
+    join: (elements: any[]) => elements
+  };
+});
 
 let EditChatInviteLink: typeof import('@components/sidebarRight/tabs/editChatInviteLink')['default'];
 // * the tab's graph wants the browser APIs jsdom lacks on import
@@ -55,7 +71,7 @@ beforeAll(async() => {
   await pause(0);
 }, 60_000);
 
-let dispose: VoidFunction;
+let dispose: VoidFunction | undefined;
 let exportChatInvite: ReturnType<typeof vi.fn>;
 let editExportedChatInvite: ReturnType<typeof vi.fn>;
 
@@ -180,9 +196,9 @@ describe('the expiry, by the server\'s clock', () => {
   const expiryRow = () => {
     const range = expiry().closest('.range-steps-selector');
     return Array.from((mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.row'))
-    .find((row) => row.textContent.includes('EditInvitation.ExpiryDate') && !row.contains(range));
+    .find((row) => row.textContent.includes('EditInvitation.ExpiryDate') && !row.contains(range))!;
   };
-  const expiryTitle = () => expiryRow().querySelector('.row-title-right').textContent;
+  const expiryTitle = () => expiryRow().querySelector('.row-title-right')!.textContent;
 
   beforeEach(() => mount());
 
@@ -240,7 +256,7 @@ describe('the expiry, by the server\'s clock', () => {
     chooseAnHour();
     setDeviceClock(SERVER_NOW + HOUR + 20 - mocks.serverTimeOffset);
     expiryRow().click();
-    const {initDate, onPick} = mocks.showDatePickerPopup.mock.lastCall[0];
+    const {initDate, onPick} = mocks.showDatePickerPopup.mock.lastCall![0];
     onPick(initDate.getTime() / 1000 - initDate.getSeconds());
     expect(await save()).toBe(SERVER_NOW + HOUR + 45);
   });

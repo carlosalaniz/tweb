@@ -54,7 +54,9 @@ function sandboxCanvasStream(
   const context = canvas.getContext('2d');
 
   let frame = 0;
-  const paint = () => draw(context, frame++);
+  const paint = () => {
+    if(context) draw(context, frame++);
+  };
   paint();
   const interval = window.setInterval(paint, 1000 / fps);
   const stream = canvas.captureStream(fps);
@@ -299,7 +301,9 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
       }
       if(options.rejoining) {
         instance.holdForConferenceRejoin({onEnd: noop, onMediaChange: noop});
-        (instance.connections.main.connection as {iceConnectionState: string}).iceConnectionState = 'closed';
+        if(instance.connections.main) {
+          (instance.connections.main.connection as {iceConnectionState: string}).iceConnectionState = 'closed';
+        }
       }
       instance.onParticipantUpdate = (participant) => instance.syncParticipantPins(participant);
       const onParticipant = ({groupCallId, participant}: {groupCallId: GroupCallId, participant: GroupCallParticipant}) => {
@@ -310,7 +314,7 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
       const elements: Map<string, HTMLMediaElement> = (instance as any).elements;
       const videos = roster.rows.flatMap((row, index) => {
         const peer = apiManagerProxy.getPeer(row.peerId);
-        const name = peer?._ === 'user' ? peer.first_name : '';
+        const name = (peer?._ === 'user' && peer.first_name) || '';
         const hue = (index * 47) % 360;
         const made: Array<ReturnType<typeof sandboxVideo>> = [];
         if(row.video) {

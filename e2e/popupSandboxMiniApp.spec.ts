@@ -46,8 +46,9 @@ async function openMiniApp(page: Page, {forcePopup = false}: {forcePopup?: boole
     appImManager.openWebApp({botId: botUser.id, peerId: botUser.id, main: true, noConfirmation: true, forcePopup});
   }, [MINI_APP, forcePopup] as const);
 
-  let frame: Frame;
-  await expect.poll(() => (frame = page.frames().find((frame) => frame.url().startsWith(MINI_APP))) && true).toBe(true);
+  const findFrame = () => page.frames().find((frame) => frame.url().startsWith(MINI_APP));
+  await expect.poll(() => !!findFrame()).toBe(true);
+  const frame = findFrame()!;
   await frame.waitForFunction(() => document.readyState === 'complete');
   return frame;
 }
@@ -95,7 +96,7 @@ test('a message a Mini App asks to share shows the link its card will be made fr
   const card = message.locator('.webpage');
   await expect(card).toBeVisible();
   await expect(card).toContainText('https://cards.example/your-card');
-  const text = await message.textContent();
+  const text = (await message.textContent())!;
   expect(text.indexOf('cards.example')).toBeLessThan(text.indexOf('Happy birthday!'));
 });
 
@@ -168,7 +169,7 @@ async function addClientField(page: Page, frame: Frame, into?: string) {
   await page.evaluate((into) => {
     const input = document.createElement('input');
     input.id = 'client-field';
-    (into ? document.querySelector(into) : document.body).append(input);
+    (into ? document.querySelector(into)! : document.body).append(input);
     input.focus();
   }, into);
   await frame.evaluate(() => {
@@ -195,7 +196,7 @@ for(const how of ['its field', 'its window'] as const) {
     await expect.poll(() => isBrowserShown(page)).toBe(false);
     await addClientField(page, frame);
 
-    await frame.evaluate((how) => how === 'its field' ? document.getElementById('field').focus() : window.focus(), how);
+    await frame.evaluate((how) => how === 'its field' ? document.getElementById('field')!.focus() : window.focus(), how);
     await expect.poll(() => focusedId(page)).toBe('client-field');
     await page.keyboard.type('secret', {delay: 30});
     expect(await page.inputValue('#client-field')).toBe('secret');
@@ -209,7 +210,7 @@ test('a Mini App under a popup that takes the focus gives it back to the popup',
   await openQuestion(page);
   await addClientField(page, frame, '.popup-peer.active .popup-container');
 
-  await frame.evaluate(() => document.getElementById('field').focus());
+  await frame.evaluate(() => document.getElementById('field')!.focus());
   await expect.poll(() => focusedId(page)).toBe('client-field');
   await page.keyboard.type('secret', {delay: 30});
   expect(await page.inputValue('#client-field')).toBe('secret');
@@ -221,7 +222,7 @@ test('a Mini App on screen keeps the focus it takes', async({page}) => {
   const frame = await openMiniApp(page);
   await addClientField(page, frame);
 
-  await frame.evaluate(() => document.getElementById('field').focus());
+  await frame.evaluate(() => document.getElementById('field')!.focus());
   await page.waitForTimeout(300);
   expect(await focusedId(page)).toBe('IFRAME');
   await page.keyboard.type('hello', {delay: 30});
@@ -234,7 +235,7 @@ test('a Mini App under a popup that takes the focus does not hand it to a field 
   await addClientField(page, frame);
   await openQuestion(page);
 
-  await frame.evaluate(() => document.getElementById('field').focus());
+  await frame.evaluate(() => document.getElementById('field')!.focus());
   await expect.poll(() => focusedId(page)).toBe('BODY');
   await page.keyboard.type('secret', {delay: 30});
   expect(await page.inputValue('#client-field')).toBe('');
@@ -316,7 +317,7 @@ const appLeavesFullScreen = async(page: Page, frame: Frame) => {
   // The browser can report that fullscreen ended before the page handles the change and moves its popups back.
   await expect.poll(() => page.evaluate(() => !document.querySelector('.web-app-body .popup'))).toBe(true);
 };
-const isMiniAppInert = (page: Page) => page.evaluate(() => !!document.querySelector('.web-app-body').closest('[inert]'));
+const isMiniAppInert = (page: Page) => page.evaluate(() => !!document.querySelector('.web-app-body')!.closest('[inert]'));
 const markFocused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement).dataset.hadFocus = '1');
 const isFocusMarked = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement)?.dataset.hadFocus === '1');
 const isFocusIn = (locator: Locator) => locator.evaluate((element) => element.contains(element.ownerDocument.activeElement));
@@ -361,12 +362,12 @@ test('a frame of the in-app browser going full screen under a popup leaves it an
   await page.locator('.popup-peer.active').waitFor();
   await expect.poll(() => isMiniAppInert(page)).toBe(true);
   await page.evaluate(() => {
-    const holder = document.querySelector('.web-app-body').closest('[inert]') as HTMLElement;
+    const holder = document.querySelector('.web-app-body')!.closest('[inert]') as HTMLElement;
     const record = (window as any).inertRecord = [] as boolean[];
     new MutationObserver(() => record.push(holder.inert)).observe(holder, {attributes: true, attributeFilter: ['inert']});
     const entries = (window as any).fullScreenEntries = [] as string[];
     document.addEventListener('fullscreenchange', () => entries.push(document.fullscreenElement?.tagName ?? 'none'));
-    const appFrame = document.querySelector('.web-app-body iframe');
+    const appFrame = document.querySelector('.web-app-body iframe')!;
     window.addEventListener('keydown', (e) => e.key === 'f' && appFrame.requestFullscreen(), true);
     (document.activeElement as HTMLElement)?.blur();
   });
@@ -495,11 +496,11 @@ test('a dialog gives the focus back to its opener once nothing keeps the opener 
     holder.inert = true;
     trap.deactivate();
     dialog.remove();
-    otherWindow.contentDocument.body.append(holder);
+    otherWindow.contentDocument!.body.append(holder);
     await new Promise((resolve) => setTimeout(resolve, 250));
     holder.inert = false;
     await new Promise((resolve) => setTimeout(resolve, 100));
-    return otherWindow.contentDocument.activeElement === opener;
+    return otherWindow.contentDocument!.activeElement === opener;
   });
   expect(focusedInOtherWindow).toBe(true);
 });

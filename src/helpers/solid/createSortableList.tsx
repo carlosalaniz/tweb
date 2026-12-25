@@ -32,7 +32,7 @@ type RectMap = Map<
 >;
 
 type DragState = {
-  id: Id;
+  id: Id | null;
   isDragging: boolean;
   startIndex: number;
   overIndex: number;
@@ -43,7 +43,7 @@ type DragState = {
 };
 
 type FinishingAnimationState = {
-  id: Id;
+  id: Id | null;
   shift: number;
 };
 
@@ -159,7 +159,7 @@ const useCalculateShift = <T, >(context: DragContext<T>) => {
     let shift = dragState.deltaY + scrollAdjustment();
     const rect = rects.get(id);
 
-    let firstRect: DOMRectEditable;
+    let firstRect: DOMRectEditable | undefined;
     for(let i = 0; i < items().length; i++) {
       const rect = getRectAtIndex(i);
       if(rect) {
@@ -168,7 +168,7 @@ const useCalculateShift = <T, >(context: DragContext<T>) => {
       }
     }
 
-    let lastRect: DOMRectEditable;
+    let lastRect: DOMRectEditable | undefined;
     for(let i = items().length - 1; i >= 0; i--) {
       const rect = getRectAtIndex(i);
       if(rect) {
@@ -249,7 +249,7 @@ const useStartDrag = <T, >(context: DragContext<T>) => {
 
   // Track the reorder drag on the container's own window (the Document PiP window while popped out),
   // not main — else the pointermove/up fire on the PiP window, never arrive, and the drag sticks.
-  const dragWindow = () => container().ownerDocument.defaultView || window;
+  const dragWindow = () => container()?.ownerDocument.defaultView || window;
 
   const setListeners = () => {
     dragWindow().addEventListener('pointermove', handlePointerMove, {passive: false});
@@ -398,9 +398,8 @@ const useEndDrag = <T, >(context: DragContext<T>) => {
   return () => {
     const {dragState, onReorder, items, rects, setFinishingAnimationState, getId, resetDragState} = context;
 
-    if(!dragState.isDragging) return;
-
     const {startIndex, overIndex, id} = dragState;
+    if(!dragState.isDragging || id === null) return;
 
     const fromRect = rects.get(getId(items()[startIndex]));
     const toRect = rects.get(getId(items()[overIndex]));
@@ -483,18 +482,19 @@ const useItemStyle = <T, >(context: DragContext<T>) => {
       };
     }
 
-    if(!dragState.isDragging) {
+    if(!dragState.isDragging || dragState.id === null) {
       return {};
     }
 
-    if(id === dragState.id) {
+    const draggingId = dragState.id;
+    if(id === draggingId) {
       return {
         'transform': `translateY(${calculateShift(id)}px)`,
         ...baseMovingStyle
       };
     }
 
-    const activeRect = rects.get(dragState.id);
+    const activeRect = rects.get(draggingId);
     const prevRect = getRectAtIndex(dragState.startIndex - 1);
     const nextRect = getRectAtIndex(dragState.startIndex + 1);
 

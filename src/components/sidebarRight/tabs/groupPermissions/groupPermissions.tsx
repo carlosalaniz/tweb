@@ -3,7 +3,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpTag from '@helpers/dom/findUpTag';
 import replaceContent from '@helpers/dom/replaceContent';
 import ScrollableLoader from '@helpers/scrollableLoader';
-import {ChannelParticipant, Chat, ChatBannedRights, ChatFull} from '@layer';
+import {ChannelParticipant, Chat, ChatBannedRights, ChatFull, ChatParticipant} from '@layer';
 import {DialogDom, DIALOG_LIST_ELEMENT_TAG} from '@components/dialogElement';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {i18n, join, LangPackKey} from '@lib/langPack';
@@ -86,7 +86,7 @@ const GroupPermissions: Component = () => {
     if(isChannel) {
       const {default: createChargeForMessagesSection} = await import('./chargeForMessasgesSection');
 
-      const initialStars = +chat.send_paid_messages_stars || 0;
+      const initialStars = Number(chat.send_paid_messages_stars) || 0;
       solidState.setInitial({stars: initialStars});
 
       const {element, dispose, promise} = createChargeForMessagesSection(
@@ -106,7 +106,7 @@ const GroupPermissions: Component = () => {
       saveCallbacks.push(() => {
         const {stars} = solidState.store;
 
-        if(initialStars === stars) return;
+        if(stars === undefined || initialStars === stars) return;
         return tab.managers.appChatsManager.updateChannelPaidMessagesPrice(chat.id, stars);
       });
     }
@@ -218,7 +218,7 @@ const GroupPermissions: Component = () => {
     }
 
     {
-      let addExceptionSubtitle: HTMLDivElement;
+      let addExceptionSubtitle!: HTMLDivElement;
       const addExceptionRow = wrapSolidComponent(() => (
         <RowTsx clickable={() => {
           showPickUserPopup({
@@ -241,10 +241,10 @@ const GroupPermissions: Component = () => {
       ), tab.middlewareHelper.get());
 
       const openPermissions = async(peerId: PeerId) => {
-        let participant = participants.get(peerId);
+        let participant: ChannelParticipant | ChatParticipant | undefined = participants.get(peerId);
         if(!participant) {
           try {
-            participant = await tab.managers.appProfileManager.getParticipant(chatId, peerId) as typeof participant;
+            participant = await tab.managers.appProfileManager.getParticipant(chatId, peerId);
           } catch(err) {
             return;
           }
@@ -260,7 +260,7 @@ const GroupPermissions: Component = () => {
 
       attachClickEvent(list, (e) => {
         const target = findUpTag(e.target, DIALOG_LIST_ELEMENT_TAG);
-        if(!target) return;
+        if(!target?.dataset.peerId) return;
 
         const peerId = target.dataset.peerId.toPeerId();
         openPermissions(peerId);
@@ -274,7 +274,7 @@ const GroupPermissions: Component = () => {
         chatPermissions.fields.forEach((info) => {
           const mainFlag = info.flags[0];
           // @ts-ignore
-          if(bannedRights.pFlags[mainFlag] && !defaultBannedRights.pFlags[mainFlag]) {
+          if(bannedRights.pFlags[mainFlag] && !defaultBannedRights?.pFlags[mainFlag]) {
             cantWhat.push(info.exceptionText);
           // @ts-ignore
           }

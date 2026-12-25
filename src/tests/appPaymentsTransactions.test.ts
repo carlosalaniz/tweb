@@ -37,7 +37,7 @@ function harness(history: StarsTransaction[]) {
   });
   const wrapGift = vi.fn((gift) => ({raw: gift, sticker: {...gift.sticker, id: 'cached-sticker'}}));
   const saveMessageMedia = vi.fn((message: {media?: MessageMedia}) => {
-    if(message.media._ === 'messageMediaEmpty') delete message.media;
+    if(message.media?._ === 'messageMediaEmpty') delete message.media;
   });
   const invokeApiSingleProcess = vi.fn(({processResult}) => Promise.resolve(processResult(status)));
   const ids = new AppMessagesIdsManager();

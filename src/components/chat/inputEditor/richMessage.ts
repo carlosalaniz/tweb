@@ -47,6 +47,7 @@ import {getPageButtonRowAlign} from '@components/wrappers/buttonTypes';
 import {canAnchorTextHoldLink} from '@components/chat/inputEditor/richMessageEditability';
 import type {TiptapMark, TiptapMarks} from '@components/chat/inputEditor/types';
 import anchorHref from '@lib/richTextProcessor/anchorHref';
+import {blockquoteOf} from '@lib/richTextProcessor/parseMarkdownToPage';
 import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 
 type RichMessageDocumentOptions = {
@@ -228,7 +229,7 @@ function stringAttribute(node: JSONContent, ...names: string[]) {
 }
 
 /** A button with no label or nothing to do is left out — the server would refuse the whole message. */
-function richButtonFromAttrs(attrs: Record<string, any>) {
+function richButtonFromAttrs(attrs?: Record<string, any>) {
   const button = richButtonFromAttributes(attrs);
   const type = richButtonInlineType(button);
   const text = inlineContentToRichText(attrs?.label);
@@ -311,7 +312,7 @@ function withAnchorLinkMarks(marks: TiptapMarks): TiptapMarks {
   for(let at = 0; at < marks.length; ++at) {
     const mark = marks[at], name = markAnchorName(mark);
     const href = name && anchorHref(name);
-    if(!name || mark.attrs.href === href) continue;
+    if(!name || mark.attrs?.href === href) continue;
     return [
       ...marks.slice(0, at),
       withHref(mark, href),
@@ -441,25 +442,8 @@ function quotePageBlock(node: JSONContent, draft: boolean): PageBlock {
     richCaption && richTextPlainText(richCaption) === captionText ?
       inputRichText(richCaption) :
       plainRichText(captionText);
-  const paragraphs = blocks.every((block) => block._ === 'pageBlockParagraph') ?
-    blocks as PageBlock.pageBlockParagraph[] :
-    undefined;
-  // Only `pageBlockBlockquote` can say it is collapsed (layer 229), so a collapsed quote of several
-  // paragraphs goes as one text with a line per paragraph — the shape desktop sends it in.
-  const collapsed = !!node.attrs?.collapsed && !!paragraphs?.length;
-  const quote: PageBlock = collapsed || paragraphs?.length === 1 ? {
-    _: 'pageBlockBlockquote',
-    pFlags: {collapsed: collapsed || undefined},
-    text: joinRichTextLines(paragraphs.map((paragraph) => paragraph.text)),
-    caption
-  } : {
-    _: 'pageBlockBlockquoteBlocks',
-    pFlags: {},
-    blocks,
-    caption
-  };
-
-  return quote;
+  // * any quote folds, whatever it holds (as iOS)
+  return blockquoteOf(blocks, caption, node.attrs?.collapsed ? {collapsed: true} : {});
 }
 
 function pullquotePageBlock(node: JSONContent): PageBlock.pageBlockPullquote {
@@ -782,7 +766,7 @@ function nodeToPageBlocks(node: JSONContent, draft: boolean): PageBlock[] {
       return block ? [block] : [];
     }
     case 'richMedia': {
-      if(isNewRichMediaUpload(node.attrs)) return [];
+      if(node.attrs && isNewRichMediaUpload(node.attrs)) return [];
       const block = richMediaPageBlock(node);
       return block?._ === 'pageBlockCollage' ?
         splitOversizedRichMediaCollage(block) :
@@ -998,7 +982,7 @@ export function determineRichMessageRtl(blocks: PageBlock[]) {
 const DIRECTIONLESS_EDITOR_NODES = new Set(['table', 'richMedia', 'richMap', 'blockquoteCaption', 'pullquoteCaption']);
 
 export function editorDocumentRtl(doc: ProseMirrorNode): boolean | undefined {
-  let rtl: boolean;
+  let rtl: boolean | undefined;
   const decide = (text: string) => {
     if(text.trim()) rtl = checkRTL(text);
     return false;
@@ -1007,17 +991,6 @@ export function editorDocumentRtl(doc: ProseMirrorNode): boolean | undefined {
 
   doc.descendants((node) => {
     if(rtl !== undefined || DIRECTIONLESS_EDITOR_NODES.has(node.type.name)) return false;
-    if(node.type.name === 'blockquote' && node.attrs.collapsed) {
-      const lines: string[] = [];
-      let paragraphs = true;
-      node.forEach((child) => {
-        if(child.type.name === 'blockquoteCaption') return;
-        paragraphs &&= child.type.name === 'paragraph';
-        lines.push(textOf(child));
-      });
-      if(paragraphs) return decide(lines.join('\n'));
-    }
-
     return node.isTextblock ? decide(textOf(node)) : true;
   });
   return rtl;
@@ -1027,7 +1000,7 @@ function collectDocumentMediaResources(document: JSONContent) {
   const photos = new Map<string, Photo.photo>();
   const documents = new Map<string, Document.document>();
   const visit = (node: JSONContent) => {
-    if(node.type === 'richMedia' && !isNewRichMediaUpload(node.attrs)) {
+    if(node.type === 'richMedia' && !(node.attrs && isNewRichMediaUpload(node.attrs))) {
       (node.attrs?.photos || []).forEach((photo: Photo) => {
         if(photo?._ === 'photo') photos.set(String(photo.id), photo);
       });
@@ -1317,7 +1290,7 @@ function quoteBlockToTiptap(
   }
   return {
     type: 'blockquote',
-    attrs: {collapsed: block._ === 'pageBlockBlockquote' && !!block.pFlags?.collapsed, rich: true},
+    attrs: {collapsed: !!block.pFlags?.collapsed, rich: true},
     content
   } as JSONContent;
 }
@@ -1336,7 +1309,7 @@ function pullquoteBlockToTiptap(block: PageBlock.pageBlockPullquote): JSONConten
 }
 
 export function withoutLinkMarks(content: JSONContent[]): JSONContent[] {
-  let targetName: string;
+  let targetName: string | undefined;
   return content.flatMap((node) => {
     const name = node.marks?.map((mark) => markAnchorName(mark as TiptapMark)).find(Boolean);
     const marks = node.marks?.filter((mark) => mark.type !== 'link');
@@ -1345,9 +1318,9 @@ export function withoutLinkMarks(content: JSONContent[]): JSONContent[] {
       marks: marks?.length ? marks : undefined,
       content: node.content ? withoutLinkMarks(node.content) : undefined
     };
-    const startsTarget = name && name !== targetName;
+    const startsTarget = !!name && name !== targetName;
     targetName = name;
-    return startsTarget ? [anchorMarker(name), withoutLinks] : [withoutLinks];
+    return startsTarget && name ? [anchorMarker(name), withoutLinks] : [withoutLinks];
   });
 }
 

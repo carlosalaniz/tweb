@@ -8,8 +8,9 @@ export default function getMessageSenderPeerIdOrName(message: MyMessage) {
       peerId: message.fromId
     };
   } else {
+    const fwdFrom = (message as Message.message).fwd_from;
     return {
-      fromName: getFwdFromName((message as Message.message).fwd_from)
+      fromName: fwdFrom ? getFwdFromName(fwdFrom) : undefined
     };
   }
 }

@@ -40,7 +40,7 @@ export default class GroupCallDescriptionElement {
       );
       mount = this.shortDescription;
     } else {
-      let key: LangPackKey, args: FormatterArguments;
+      let key: LangPackKey, args: FormatterArguments | undefined;
       if(isConnecting) {
         key = 'VoiceChat.Status.Connecting';
       } else {

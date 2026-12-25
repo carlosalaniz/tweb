@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it} from 'vitest';
 import type {JSONContent} from '@tiptap/core';
 import {TextSelection} from '@tiptap/pm/state';
@@ -31,7 +32,7 @@ function drawPage() {
   return {page, heading, paragraph};
 }
 
-const content = (json: JSONContent) => json.content.filter((node) => node.content || node.type !== 'paragraph');
+const content = (json: JSONContent) => (json.content ?? []).filter((node) => node.content || node.type !== 'paragraph');
 
 describe('a selection of a rich message, copied and pasted', () => {
   const {mountEditor} = useChatInputEditorHarness();
@@ -46,13 +47,13 @@ describe('a selection of a rich message, copied and pasted', () => {
     const {heading, paragraph} = drawPage();
     const range = document.createRange();
     range.setStart(heading, 0);
-    range.setEnd(paragraph.firstChild, 9);
+    range.setEnd(paragraph.firstChild!, 9);
     const {copied, text, html} = copySelection(range);
     expect(copied).toBe(true);
     expect(text).toBe('🎨 A new look\nWeb K got');
 
     const {tiptap} = mount();
-    expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
+    expect(tiptap.view.pasteHTML(html!, new Event('paste') as ClipboardEvent)).toBe(true);
     expect(content(tiptap.getJSON())).toEqual([{
       type: 'heading',
       attrs: expect.objectContaining({level: 2}),
@@ -70,11 +71,11 @@ describe('a selection of a rich message, copied and pasted', () => {
     const {heading, paragraph} = drawPage();
     const range = document.createRange();
     range.setStart(heading, 0);
-    range.setEnd(paragraph.firstChild, 9);
+    range.setEnd(paragraph.firstChild!, 9);
     const {html} = copySelection(range);
 
     const {editor, tiptap} = mount(true);
-    expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
+    expect(tiptap.view.pasteHTML(html!, new Event('paste') as ClipboardEvent)).toBe(true);
     const value = editor.getRichValue();
     expect(value.value).toBe('🎨 A new look\nWeb K got');
     expect(value.entities).toEqual(expect.arrayContaining([
@@ -90,7 +91,7 @@ describe('a selection of a rich message, copied and pasted', () => {
     document.body.append(after);
     const range = document.createRange();
     range.setStart(heading, 0);
-    range.setEnd(after.firstChild, 7);
+    range.setEnd(after.firstChild!, 7);
     expect(copySelection(range).copied).toBe(false);
   });
 
@@ -100,11 +101,11 @@ describe('a selection of a rich message, copied and pasted', () => {
     fileCaption.textContent = 'a file';
     page.insertBefore(fileCaption, paragraph);
     const range = document.createRange();
-    range.setStart(fileCaption.firstChild, 2);
-    range.setEnd(paragraph.firstChild, 9);
+    range.setStart(fileCaption.firstChild!, 2);
+    range.setEnd(paragraph.firstChild!, 9);
     expect(copySelection(range).copied).toBe(false);
 
-    range.setStart(fileCaption.firstChild, 6);
+    range.setStart(fileCaption.firstChild!, 6);
     expect(copySelection(range)).toMatchObject({copied: true, text: 'Web K got'});
   });
 
@@ -165,8 +166,8 @@ describe('a selection of a rich message, copied and pasted', () => {
     expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
     const [list] = content(tiptap.getJSON());
     expect(list.type).toBe('orderedList');
-    expect(list.attrs.start).toBe(7);
-    expect(list.content.map((node) => node.attrs?.value ?? null)).toEqual([null, null]);
+    expect(list.attrs?.start).toBe(7);
+    expect(list.content?.map((node) => node.attrs?.value ?? null)).toEqual([null, null]);
   });
 
   it('pastes a list whose markers the field cannot keep as its flat text, the markers in it', () => {
@@ -176,7 +177,7 @@ describe('a selection of a rich message, copied and pasted', () => {
 
     const {tiptap} = mount();
     expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
-    expect(content(tiptap.getJSON()).map((node) => [node.type, node.content.map((text) => text.text).join('')])).toEqual([
+    expect(content(tiptap.getJSON()).map((node) => [node.type, node.content?.map((text) => text.text).join('')])).toEqual([
       ['paragraph', 'iv. four'],
       ['paragraph', 'v. five']
     ]);
@@ -192,8 +193,8 @@ describe('a selection of a rich message, copied and pasted', () => {
     expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
     const tables = content(tiptap.getJSON());
     expect(tables.map((node) => node.type)).toEqual(['chatTableWrapper']);
-    expect(tables[0].content.map((node) => node.type)).toEqual(['chatTableTitle', 'table']);
-    expect(tables[0].content[0].content).toEqual([{type: 'text', text: 'Title'}]);
+    expect(tables[0].content?.map((node) => node.type)).toEqual(['chatTableTitle', 'table']);
+    expect(tables[0].content?.[0].content).toEqual([{type: 'text', text: 'Title'}]);
   });
 
   it('pastes a quote into a quote as its text, its author a line after it', () => {
@@ -206,7 +207,7 @@ describe('a selection of a rich message, copied and pasted', () => {
     expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
     const quote: JSONContent = tiptap.getJSON().content[0];
     expect(quote.type).toBe('blockquote');
-    const lines = quote.content.filter((node) => node.content).map((node) => [node.type, node.content.map((text) => text.text).join('')]);
+    const lines = quote.content?.filter((node) => node.content).map((node) => [node.type, node.content!.map((text) => text.text).join('')]);
     expect(lines).toEqual([
       ['paragraph', 'said'],
       ['paragraph', '— Author']

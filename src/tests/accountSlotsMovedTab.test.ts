@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
@@ -9,7 +10,7 @@ import {emitOnMainChannel} from '@config/broadcastChannel';
 
 const HANDOFF = 'encryption_key_handoff';
 
-const loading = vi.hoisted(() => ({states: undefined as Promise<any>}));
+const loading = vi.hoisted(() => ({states: undefined as Promise<any> | undefined}));
 vi.mock('@appManagers/utils/state/loadState', () => ({default: () => loading.states}));
 vi.mock('@lib/accounts/accountController', () => ({default: {get: async() => ({})}}));
 vi.mock('@helpers/toggleStorages', () => ({default: async() => {}}));
@@ -47,7 +48,7 @@ async function openTab(href: string, userId?: number) {
     reloads.push(location.href);
     reloading.resolve();
   });
-  const reloaded = reloading.then(() => pause(100)).then(() => reloads[reloads.length - 1]);
+  const reloaded = reloading.then(() => pause(15)).then(() => reloads[reloads.length - 1]);
 
   return {apiManagerProxy, rootScope, reloaded};
 }
@@ -61,11 +62,12 @@ async function startsAgainWith(tab: Awaited<ReturnType<typeof openTab>>, slots: 
   for(let starts = 0; starts < 3; ++starts) {
     loading.states = read(starts ? slotsLater : slots);
     const {apiManagerProxy, reloaded} = await openTab(href);
-    const started = apiManagerProxy.loadAllStates().then(() => undefined as string, () => undefined as string);
-    href = await Promise.race([started, reloaded]);
-    if(!href) {
+    const started = apiManagerProxy.loadAllStates().then(() => undefined, () => undefined);
+    const nextHref = await Promise.race([started, reloaded]);
+    if(!nextHref) {
       return getCurrentAccountFromURL(location.href);
     }
+    href = nextHref;
   }
 
   throw new Error('the tab keeps starting again');
@@ -115,7 +117,7 @@ describe('a tab whose worker another worker of the site has stopped', () => {
 test('a tab told its account is signed out, and then that another worker moved the slots, goes as signed out', async() => {
   const tab = await openTab(address(2) + '#@chat', BOB);
   const {default: webPushApiManager} = await import('@lib/webPushApiManager');
-  vi.spyOn(webPushApiManager, 'unsubscribe').mockImplementation(() => pause(500) as any);
+  vi.spyOn(webPushApiManager, 'unsubscribe').mockImplementation(() => pause(25) as any);
   tab.rootScope.dispatchEventSingle('logging_out', {accountNumber: 2});
   tab.apiManagerProxy.dispatchEvent('slotsMovedElsewhere' as any, undefined);
   expect(new URL(await tab.reloaded).hash).toBe('');
@@ -123,22 +125,21 @@ test('a tab told its account is signed out, and then that another worker moved t
 
 describe('a tab handing the passcode\'s key to its start', () => {
   test.each([
-    ['before', 0],
-    ['after', 50]
-  ])('hands none over once the site is locked %s it is written: every tab starts again locked', async(_, lockedAfter) => {
+    ['before', false],
+    ['after', true]
+  ])('hands none over once the site is locked %s it is written: every tab starts again locked', async(_, waitWritten) => {
     const tab = await openTab(address(3), CAROL);
     const {default: EncryptionKeyStore} = await import('@lib/passcode/keyStore');
     EncryptionKeyStore.save(await crypto.subtle.importKey('raw', new Uint8Array(32).fill(1), 'AES-GCM', true, ['encrypt', 'decrypt']));
 
     tab.apiManagerProxy.dispatchEvent('slotsMovedElsewhere' as any, undefined);
-    if(lockedAfter) {
-      await pause(lockedAfter);
-      expect(window.sessionStorage.getItem(HANDOFF)).not.toBeNull();
+    if(waitWritten) {
+      await vi.waitFor(() => expect(window.sessionStorage.getItem(HANDOFF)).not.toBeNull());
     }
 
     emitOnMainChannel('reload', undefined);
     await tab.reloaded;
-    await pause(50);
+    await pause(15);
     expect(window.sessionStorage.getItem(HANDOFF)).toBeNull();
   });
 
@@ -151,7 +152,7 @@ describe('a tab handing the passcode\'s key to its start', () => {
     (tab.apiManagerProxy as Partial<typeof tab.apiManagerProxy>).willLock?.();
     tab.apiManagerProxy.dispatchEvent('slotsMovedElsewhere' as any, undefined);
     await tab.reloaded;
-    await pause(50);
+    await pause(15);
 
     expect(window.sessionStorage.getItem(HANDOFF)).toBeNull();
     expect(lockedSite).toHaveBeenCalledTimes(1);
@@ -178,7 +179,7 @@ describe('a tab switching to another account in place - the account is the tab\'
     const {default: EncryptionKeyStore} = await import('@lib/passcode/keyStore');
     EncryptionKeyStore.save(await crypto.subtle.importKey('raw', new Uint8Array(32).fill(1), 'AES-GCM', true, ['encrypt', 'decrypt']));
     const getAsBase64 = EncryptionKeyStore.getAsBase64.bind(EncryptionKeyStore);
-    vi.spyOn(EncryptionKeyStore, 'getAsBase64').mockImplementation(() => pause(100).then(getAsBase64));
+    vi.spyOn(EncryptionKeyStore, 'getAsBase64').mockImplementation(() => pause(20).then(getAsBase64));
   };
 
   test('begun as another worker moved the slots, starts again with the account it was', async() => {

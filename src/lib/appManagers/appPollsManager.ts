@@ -174,7 +174,7 @@ export class AppPollsManager extends AppManager {
 
       this.appMessagesManager.modifyCachedMentionsAndSave({
         peerId,
-        mid: message.mid,
+        mid: message.mid ?? mid,
         threadId,
         addPollVote: add
       });
@@ -336,10 +336,13 @@ export class AppPollsManager extends AppManager {
       delete this.refetchResultsTimeouts[id];
     }
 
-    const nowInSeconds = Date.now() / 1000;
-    const closeDate = poll.close_date ? poll.close_date - this.timeManager.getServerTimeOffset() : 0;
+    const closeTimestamp = poll.close_date;
+    if(!closeTimestamp) return;
 
-    if(!closeDate || closeDate <= nowInSeconds || this.refetchResultsTimeouts[id]) return;
+    const nowInSeconds = Date.now() / 1000;
+    const closeDate = closeTimestamp - this.timeManager.getServerTimeOffset();
+
+    if(closeDate <= nowInSeconds || this.refetchResultsTimeouts[id]) return;
 
     const diffInSeconds = closeDate - nowInSeconds;
     if(diffInSeconds >= oneHourInSeconds) return;
@@ -348,7 +351,7 @@ export class AppPollsManager extends AppManager {
       timerId: self.setTimeout(() => {
         this.refetchResultsForPoll(id);
       }, diffInSeconds * 1000),
-      closeTimestamp: poll.close_date
+      closeTimestamp
     };
   }
 
@@ -425,16 +428,18 @@ export class AppPollsManager extends AppManager {
     }
 
     if(!results.pFlags.min) { // ! https://core.telegram.org/constructor/pollResults - min
-      poll.chosenIndexes.length = 0;
-      poll.correctIndexes.length = 0;
+      const chosenIndexes = poll.chosenIndexes ??= [];
+      const correctIndexes = poll.correctIndexes ??= [];
+      chosenIndexes.length = 0;
+      correctIndexes.length = 0;
 
       if(results?.results?.length) {
         results.results.forEach((answer, idx) => {
           if(answer.pFlags?.chosen) {
-            poll.chosenIndexes.push(idx);
+            chosenIndexes.push(idx);
           }
           if(answer.pFlags?.correct) {
-            poll.correctIndexes.push(idx);
+            correctIndexes.push(idx);
           }
         });
       }
@@ -591,10 +596,11 @@ export class AppPollsManager extends AppManager {
       return;
     }
 
-    const messageId = message.mid;
+    const peerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
+    const messageId = message.mid ?? message.id;
 
     if(message.pFlags.is_outgoing) {
-      return this.appMessagesManager.invokeAfterMessageIsSent(message.peerId, messageId, 'sendVote', (message) => {
+      return this.appMessagesManager.invokeAfterMessageIsSent(peerId, messageId, 'sendVote', (message) => {
         this.log('invoke sendVote callback');
         return this.sendVote(message as Message.message, optionIndexes);
       });
@@ -602,20 +608,19 @@ export class AppPollsManager extends AppManager {
 
     const poll: Poll = (message.media as MessageMedia.messageMediaPoll).poll;
 
-    const peerId = message.peerId;
     const inputPeer = this.appPeersManager.getInputPeerById(peerId);
 
     const options: Uint8Array[] = optionIndexes.map((index) => {
       const answer = poll.answers[index];
       if(answer?._ !== 'pollAnswer') return;
       return answer.option;
-    }).filter(Boolean);
+    }).filter((option): option is Uint8Array => !!option);
 
     let updates;
     try {
       updates = await this.apiManager.invokeApi('messages.sendVote', {
         peer: inputPeer,
-        msg_id: getServerMessageId(message.mid),
+        msg_id: getServerMessageId(messageId)!,
         options
       });
     } catch(error) {
@@ -633,7 +638,8 @@ export class AppPollsManager extends AppManager {
     if(this.appMessagesManager.isEphemeralMessage(message)) return;
     if(message.media?._ !== 'messageMediaPoll') return;
 
-    const peerId = this.appPeersManager.getPeerMigratedTo(message.peerId) || message.peerId;
+    const messagePeerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
+    const peerId = this.appPeersManager.getPeerMigratedTo(messagePeerId) || messagePeerId;
     const uploadingMedia = media ? this.uploadPollMedia(peerId, media) : undefined;
 
     return this.invokeWhenPollIsSent(message, 'addPollAnswer', (message) => {
@@ -647,10 +653,11 @@ export class AppPollsManager extends AppManager {
     if(message.media?._ !== 'messageMediaPoll') return;
 
     return this.invokeWhenPollIsSent(message, 'deletePollAnswer', async(message) => {
-      const peerId = this.appPeersManager.getPeerMigratedTo(message.peerId) || message.peerId;
+      const messagePeerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
+      const peerId = this.appPeersManager.getPeerMigratedTo(messagePeerId) || messagePeerId;
       const updates = await this.apiManager.invokeApi('messages.deletePollAnswer', {
         peer: this.appPeersManager.getInputPeerById(peerId),
-        msg_id: getServerMessageId(message.mid),
+        msg_id: getServerMessageId(message.mid ?? message.id)!,
         option
       });
 
@@ -661,8 +668,9 @@ export class AppPollsManager extends AppManager {
   /** A poll still being sent has no id to change it by: the change waits for the message to be sent */
   private invokeWhenPollIsSent(message: Message.message, callbackName: string, callback: (message: Message.message) => Promise<void>) {
     if(message.pFlags.is_outgoing) {
-      return this.appMessagesManager.invokeAfterMessageIsSent(message.peerId, message.mid, callbackName, (message) => {
-        if(message?._ !== 'message') return;
+      const peerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
+      return this.appMessagesManager.invokeAfterMessageIsSent(peerId, message.mid ?? message.id, callbackName, (message) => {
+        if(message?._ !== 'message') return Promise.resolve();
         return callback(message);
       });
     }
@@ -671,13 +679,14 @@ export class AppPollsManager extends AppManager {
   }
 
   private async finalizeAddingPollAnswer(message: Message.message, text: TextWithEntities, uploadingMedia?: UploadPollMediaResult) {
-    const peerId = this.appPeersManager.getPeerMigratedTo(message.peerId) || message.peerId;
+    const messagePeerId = message.peerId ?? this.appMessagesManager.getMessagePeer(message);
+    const peerId = this.appPeersManager.getPeerMigratedTo(messagePeerId) || messagePeerId;
 
     const inputPeer = this.appPeersManager.getInputPeerById(peerId);
 
     const updates = await this.apiManager.invokeApi('messages.addPollAnswer', {
       peer: inputPeer,
-      msg_id: getServerMessageId(message.mid),
+      msg_id: getServerMessageId(message.mid ?? message.id)!,
       answer: {
         _: 'inputPollAnswer',
         text,
@@ -693,13 +702,13 @@ export class AppPollsManager extends AppManager {
       return Promise.resolve();
     }
 
-    const inputPeer = this.appPeersManager.getInputPeerById(message.peerId);
+    const inputPeer = this.appPeersManager.getInputPeerById(message.peerId ?? this.appMessagesManager.getMessagePeer(message));
 
     assumeType<MessageMedia.messageMediaPoll>(message.media);
 
     return this.apiManager.invokeApi('messages.getPollResults', {
       peer: inputPeer,
-      msg_id: getServerMessageId(message.mid),
+      msg_id: getServerMessageId(message.mid ?? message.id)!,
       poll_hash: message.media?.poll?.hash ?? 0
     }).then((updates) => {
       this.apiUpdatesManager.processUpdateMessage(updates);
@@ -725,8 +734,8 @@ export class AppPollsManager extends AppManager {
     }
 
     return this.apiManager.invokeApi('messages.getPollVotes', {
-      peer: this.appPeersManager.getInputPeerById(message.peerId),
-      id: getServerMessageId(message.mid),
+      peer: this.appPeersManager.getInputPeerById(message.peerId ?? this.appMessagesManager.getMessagePeer(message)),
+      id: getServerMessageId(message.mid ?? message.id)!,
       option,
       offset,
       limit
@@ -807,15 +816,15 @@ export class AppPollsManager extends AppManager {
       document
     };
 
-    let uploadFileDeferred: CancellablePromise<InputFile>,
-      uploadThumbnailDeferred: CancellablePromise<InputFile>;
+    let uploadFileDeferred: CancellablePromise<InputFile> | undefined,
+      uploadThumbnailDeferred: CancellablePromise<InputFile> | undefined;
 
     this.appMessagesManager.sendSmthLazyLoadQueue.push({
       load: () => {
         const inputMediaPromise = this.appMessagesManager.uploadMediaFile({
           peerId,
           file: media.blob,
-          uploadingFileName,
+          uploadingFileName: uploadingFileName!,
           fileType,
           apiFileName,
           attachType,
@@ -842,9 +851,10 @@ export class AppPollsManager extends AppManager {
           });
 
           if(uploaded._ !== 'messageMediaDocument') throw new Error('Unexpected media type');
-          if(uploaded.document._ !== 'document') throw new Error('Unexpected document type');
+          if(uploaded.document?._ !== 'document') throw new Error('Unexpected document type');
 
           const doc = this.appDocsManager.saveDoc(uploaded.document);
+          if(!doc) throw new Error('Unexpected document type');
 
           deferred.resolve({
             _: 'inputMediaDocument',
@@ -853,7 +863,7 @@ export class AppPollsManager extends AppManager {
           });
         }).catch((e) => deferred.reject(e));
 
-        return uploadFileDeferred;
+        return uploadFileDeferred || inputMediaPromise;
       }
     });
 
@@ -862,8 +872,8 @@ export class AppPollsManager extends AppManager {
       deferred,
       messageMedia,
       cancel: () => {
-        uploadFileDeferred?.cancel();
-        uploadThumbnailDeferred?.cancel();
+        uploadFileDeferred?.cancel?.();
+        uploadThumbnailDeferred?.cancel?.();
       }
     };
   }
@@ -891,15 +901,15 @@ export class AppPollsManager extends AppManager {
       photo
     };
 
-    let uploadFileDeferred: CancellablePromise<InputFile>;
+    let uploadFileDeferred: CancellablePromise<InputFile> | undefined;
 
     this.appMessagesManager.sendSmthLazyLoadQueue.push({
       load: () => {
-        uploadFileDeferred = this.apiFileManager.upload({file: media.blob, fileName: uploadingFileName});
+        const deferredUpload = uploadFileDeferred = this.apiFileManager.upload({file: media.blob, fileName: uploadingFileName});
 
-        this.appMessagesManager.syncSentAndUploadPromises({sentDeferred: deferred, uploadFileDeferred, file: media.blob});
+        this.appMessagesManager.syncSentAndUploadPromises({sentDeferred: deferred, uploadFileDeferred: deferredUpload, file: media.blob});
 
-        uploadFileDeferred.then(async(inputFile) => {
+        deferredUpload.then(async(inputFile) => {
           const media = await this.apiManager.invokeApi('messages.uploadMedia', {
             media: {
               _: 'inputMediaUploadedPhoto',
@@ -908,9 +918,10 @@ export class AppPollsManager extends AppManager {
             },
             peer: this.appPeersManager.getInputPeerById(peerId)
           });
-          if(media._ !== 'messageMediaPhoto') throw new Error('Unexpected media type');
+          if(media._ !== 'messageMediaPhoto' || media.photo?._ !== 'photo') throw new Error('Unexpected media type');
 
           const photo = this.appPhotosManager.savePhoto(media.photo);
+          if(!photo) throw new Error('Unexpected photo type');
 
           deferred.resolve({
             _: 'inputMediaPhoto',
@@ -919,7 +930,7 @@ export class AppPollsManager extends AppManager {
           });
         }).catch((e) => deferred.reject(e));
 
-        return uploadFileDeferred;
+        return deferredUpload;
       }
     });
 
@@ -927,7 +938,7 @@ export class AppPollsManager extends AppManager {
       uploadingFileName,
       deferred,
       messageMedia,
-      cancel: () => uploadFileDeferred.cancel()
+      cancel: () => uploadFileDeferred?.cancel?.()
     };
   }
 
@@ -964,7 +975,7 @@ export class AppPollsManager extends AppManager {
 
     let preview = media.preview;
     const previewWebPage = preview?.webpage;
-    if(previewWebPage && previewWebPage._ !== 'webPageNotModified' && previewWebPage.id) {
+    if(preview && previewWebPage && previewWebPage._ !== 'webPageNotModified' && previewWebPage.id) {
       const cachedWebPage = this.appWebPagesManager.getCachedWebPage(previewWebPage.id);
       if(cachedWebPage) preview = {...preview, webpage: cachedWebPage};
     }
@@ -1036,7 +1047,7 @@ export class AppPollsManager extends AppManager {
         ...parsedPayload.question
       },
       id: pollId,
-      hash: undefined,
+      hash: 0,
       pFlags: {
         hide_results_until_close: flag(payload.hideResults),
         multiple_choice: flag(payload.allowMultipleAnswers),
@@ -1167,7 +1178,7 @@ export class AppPollsManager extends AppManager {
   }
 
   public async sendPollMessage(params: MessageSendingParams, payload: CreatePollPayload) {
-    if(params.ephemeral) {
+    if(params.ephemeral || !params.peerId) {
       return;
     }
 
@@ -1197,7 +1208,7 @@ export class AppPollsManager extends AppManager {
       uploadingMedia.description?.cancel,
       uploadingMedia.explanation?.cancel,
       ...Array.from(uploadingMedia.pollOptions.values()).map(option => option.cancel)
-    ].filter(Boolean);
+    ].filter((callback): callback is () => void => !!callback);
 
     this.uploadingCancelCallbacks.set(pollId, cancelCallbacks);
 
@@ -1221,14 +1232,14 @@ export class AppPollsManager extends AppManager {
       uploadingMedia.description?.uploadingFileName,
       uploadingMedia.explanation?.uploadingFileName,
       ...Array.from(uploadingMedia.pollOptions.values()).map((attachment) => attachment.uploadingFileName)
-    ].filter(Boolean);
+    ].filter((fileName): fileName is string => !!fileName);
 
     message.send = async() => {
       try {
         await this.invokeSendPoll({
           peerId,
           params,
-          randomId: message.random_id,
+          randomId: message.random_id!,
           pollWithoutAnswers,
           payload,
           parsedPayload,
@@ -1260,7 +1271,7 @@ export class AppPollsManager extends AppManager {
     });
   }
 
-  public getUploadingFileNamesForPoll(pollId: PollId): PollUploadingFileNames {
+  public getUploadingFileNamesForPoll(pollId: PollId): PollUploadingFileNames | undefined {
     return this.uploadingFileNamesByPollId.get(pollId);
   }
 

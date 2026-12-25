@@ -19,7 +19,8 @@ export function deleteClientAccount(clientId: string) {
 }
 
 export default async function getClientAccount(client: Client): Promise<ActiveAccountNumber> {
-  if(!accounts.has(client.id)) {
+  let accountNumber = accounts.get(client.id);
+  if(!accountNumber) {
     await new Promise<void>((resolve) => {
       const list = waiting.get(client.id) ?? [];
       list.push(resolve);
@@ -27,10 +28,12 @@ export default async function getClientAccount(client: Client): Promise<ActiveAc
       setTimeout(resolve, ANSWER_TIMEOUT);
     });
 
-    if(!accounts.has(client.id)) {
-      accounts.set(client.id, getCurrentAccountFromURL(client.url));
+    accountNumber = accounts.get(client.id);
+    if(!accountNumber) {
+      accountNumber = getCurrentAccountFromURL(client.url);
+      accounts.set(client.id, accountNumber);
     }
   }
 
-  return accounts.get(client.id);
+  return accountNumber;
 }

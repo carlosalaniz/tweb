@@ -13,6 +13,11 @@ import {
 } from '@components/wallet/visual/gem/geometry';
 import {GemMotion, lightState, sparkleState, mainPlacement} from '@components/wallet/visual/gem/animation';
 import {
+  GEM_CONTEXT_ATTRIBUTES,
+  SPARKLE_VERTEX_FLOATS,
+  bindStoneVertexLayout,
+  bindSparkleVertexLayout,
+  createGemTextTexture,
   DIAMOND_VERTEX,
   DIAMOND_FRAGMENT,
   SPARKLE_VERTEX,
@@ -110,7 +115,7 @@ interface SparkleMesh {
   count: number
 }
 
-let stageInstance: GemStage = null;
+let stageInstance: GemStage | null = null;
 let stageUsers = 0;
 
 function acquireGemStage(): GemStage {
@@ -128,8 +133,8 @@ function releaseGemStage() {
 
 class GemStage {
   public canvas: HTMLCanvasElement;
-  public gl: WebGL2RenderingContext;
-  private assets: GemAssets;
+  public gl: WebGL2RenderingContext | null;
+  private assets: GemAssets | null;
   private facetProjection: Vec4;
   private diamond: WebGLProgram;
   private sparkle: WebGLProgram;
@@ -152,8 +157,7 @@ class GemStage {
   constructor() {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 256;
-    const gl = getWebGL2Context(canvas, {alpha: true, premultipliedAlpha: true, antialias: true, depth: true,
-      preserveDrawingBuffer: false, powerPreference: 'high-performance'});
+    const gl = getWebGL2Context(canvas, GEM_CONTEXT_ATTRIBUTES);
     this.canvas = canvas;
     this.gl = gl;
     try {
@@ -166,6 +170,7 @@ class GemStage {
 
   private setup() {
     const gl = this.gl;
+    if(!gl) return;
     const assets = gemAssets();
     this.assets = assets;
     const reference = rotation(REFERENCE_PITCH, 0);
@@ -191,26 +196,13 @@ class GemStage {
     this.stoneVAO = gl.createVertexArray();
     gl.bindVertexArray(this.stoneVAO);
     const vb = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, vb);
-    gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW);
-    const stride = VERTEX_FLOATS * 4;
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
-    gl.enableVertexAttribArray(1);
-    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
-    gl.enableVertexAttribArray(2);
-    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 24);
+    bindStoneVertexLayout(gl, vb, v);
     const sparkleVAO = (data: Float32Array): SparkleMesh => {
       const vao = gl.createVertexArray();
       gl.bindVertexArray(vao);
       const b = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, b);
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 20, 0);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 20, 16);
-      return {vao, count: data.length / 5};
+      bindSparkleVertexLayout(gl, b, data);
+      return {vao, count: data.length / SPARKLE_VERTEX_FLOATS};
     };
     this.mainSparkle = sparkleVAO(assets.sparkles.main);
     this.smallSparkle = sparkleVAO(assets.sparkles.small);
@@ -223,20 +215,15 @@ class GemStage {
     this.hull = new Float32Array(96);
   }
 
-  public texture(): WebGLTexture {
+  public texture(): WebGLTexture | null {
     const gl = this.gl;
-    const t = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    return t;
+    if(!gl) return null;
+    return createGemTextTexture(gl);
   }
 
   public draw(view: GemView) {
     const gl = this.gl;
+    if(!gl) return;
     const W = view.canvas.width, H = view.canvas.height;
     if(W < 1 || H < 1) return;
     if(this.canvas.width < W || this.canvas.height < H) {
@@ -384,12 +371,14 @@ class GemStage {
     gl.bindVertexArray(null);
 
     const ctx = view.ctx;
-    ctx.clearRect(0, 0, W, H);
-    ctx.drawImage(this.canvas, 0, CH - H, W, H, 0, 0, W, H);
+    if(ctx) {
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(this.canvas, 0, CH - H, W, H, 0, 0, W, H);
+    }
   }
 
   public destroy() {
-    loseContext(this.gl);
+    if(this.gl) loseContext(this.gl);
     this.gl = null;
     this.assets = null;
   }
@@ -397,7 +386,7 @@ class GemStage {
 
 export class GemView {
   public canvas: HTMLCanvasElement;
-  public ctx: CanvasRenderingContext2D;
+  public ctx: CanvasRenderingContext2D | null;
   public style: GemStyle;
   public motion: GemMotion;
   public pose: GemPose;
@@ -406,17 +395,17 @@ export class GemView {
   public lean: number;
   public leanVelocity: number;
   public elapsed: number;
-  public lastTime: number;
+  public lastTime: number | null;
   public cssSize: number;
   public bursts: GemBurst[];
   public nextSeed: number;
-  public lensState: GemLens;
-  public textTexture: WebGLTexture;
+  public lensState: GemLens | null;
+  public textTexture: WebGLTexture | null;
   public dragScale: number;
-  private stage: GemStage;
+  private stage: GemStage | null;
   private destroyed = false;
   private tapStreak = 0;
-  private lastTapTime: number;
+  private lastTapTime: number | undefined;
 
   constructor(canvas: HTMLCanvasElement, style: Partial<GemStyle> = {}) {
     this.stage = acquireGemStage();
@@ -453,16 +442,18 @@ export class GemView {
   }
 
   public setText(source: TexImageSource) {
-    if(this.destroyed) return;
+    if(this.destroyed || !this.stage) return;
     const gl = this.stage.gl;
+    if(!gl) return;
     if(!this.textTexture) this.textTexture = this.stage.texture();
+    if(!this.textTexture) return;
     gl.bindTexture(gl.TEXTURE_2D, this.textTexture);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   }
 
-  public setLens(lens: GemLens) {
+  public setLens(lens: GemLens | null) {
     this.lensState = lens;
   }
 
@@ -566,7 +557,7 @@ export class GemView {
   }
 
   public render(time: number) {
-    if(this.destroyed) return;
+    if(this.destroyed || !this.stage) return;
     this.updateMotion(time);
     this.stage.draw(this);
   }
@@ -574,7 +565,7 @@ export class GemView {
   public destroy() {
     if(this.destroyed) return;
     this.destroyed = true;
-    if(this.textTexture) this.stage.gl.deleteTexture(this.textTexture);
+    if(this.textTexture) this.stage?.gl?.deleteTexture(this.textTexture);
     this.textTexture = null;
     this.lensState = null;
     this.bursts = [];

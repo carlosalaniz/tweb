@@ -4,7 +4,7 @@ import {render} from 'solid-js/web';
 import type SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 
 
-type Args<ObservedAttribute extends string, Props, Controls extends Object = {}> = {
+type Args<ObservedAttribute extends string, Props extends Object, Controls extends Object = {}> = {
   name: string;
   component: CustomElementComponent<ObservedAttribute, Props, Controls>;
   observedAttributes?: ObservedAttribute[];
@@ -18,16 +18,16 @@ export type PassedProps<Props extends Object = {}> = Props & {
 type AttributesRecord<ObservedAttribute extends string> = Record<ObservedAttribute, string | undefined | null>;
 type MutableStore<T extends Object> = T;
 
-type CustomElementComponent<ObservedAttribute extends string, Props, Controls = {}> =
+type CustomElementComponent<ObservedAttribute extends string, Props extends Object, Controls extends Object = {}> =
   (props: PassedProps<MutableStore<Props>>, attributes: MutableStore<AttributesRecord<ObservedAttribute>>, controls: Controls) => JSX.Element;
 
-export type DefinedSolidElement<ObservedAttribute extends string = string, Props extends Object = {}, Controls = {}> = ReturnType<typeof defineSolidElement<Props, ObservedAttribute, Controls>>;
+export type DefinedSolidElement<ObservedAttribute extends string = string, Props extends Object = {}, Controls extends Object = {}> = ReturnType<typeof defineSolidElement<Props, ObservedAttribute, Controls>>;
 
 /**
  * Defines an HMR capable custom element with solid-js rendering. Add `if(import.meta.hot) import.meta.hot.accept();` to the declaring file; a change of anything but the component logic still needs a refresh.
  * Imports that break HMR are avoided with `el.HotReloadGuard = SolidJSHotReloadGuardProvider`. Feed props before appending to the DOM, unless it relies on attributes only.
  */
-export default function defineSolidElement<Props extends Object, ObservedAttribute extends string, Controls = {}>({
+export default function defineSolidElement<Props extends Object, ObservedAttribute extends string, Controls extends Object = {}>({
   name,
   component,
   observedAttributes = [],
@@ -147,7 +147,7 @@ export default function defineSolidElement<Props extends Object, ObservedAttribu
     }
 
     private mount() {
-      let savedAttributes: AttributesRecord<ObservedAttribute>;
+      let savedAttributes: AttributesRecord<ObservedAttribute> | undefined;
 
       if(this.disposeStores) savedAttributes = unwrap(this.attributesStore);
 

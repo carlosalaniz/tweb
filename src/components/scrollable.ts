@@ -34,15 +34,15 @@ export class ScrollableBase {
   protected log: ReturnType<typeof logger>;
 
   public padding: HTMLElement;
-  public splitUp: HTMLElement;
+  public splitUp?: HTMLElement;
   public scrollMeasurement = createScrollMeasurement(() => this.container);
 
   public lastScrollPosition: number = 0;
   public lastScrollDirection: number = 0;
 
-  public onAdditionalScroll: () => void;
-  public onScrolledTop: () => void;
-  public onScrolledBottom: () => void;
+  public onAdditionalScroll?: (() => void) | null;
+  public onScrolledTop?: (() => void) | null;
+  public onScrolledBottom?: (() => void) | null;
 
   public isHeavyAnimationInProgress = false;
   protected needCheckAfterAnimation = false;
@@ -61,11 +61,11 @@ export class ScrollableBase {
   protected thumb: HTMLElement;
   protected thumbContainer: HTMLElement;
 
-  protected selfRef: WeakRef<ScrollableBase>;
+  protected selfRef?: WeakRef<ScrollableBase>;
   protected addedScrollListener: boolean;
 
   constructor(
-    public el?: HTMLElement,
+    public el?: HTMLElement | null,
     logPrefix = '',
     public container: HTMLElement = document.createElement('div')
   ) {
@@ -273,6 +273,10 @@ export class ScrollableBase {
     return this.getDistanceToEnd() <= 1;
   }
 
+  get isDraggingThumb() {
+    return !!this.thumb?.classList.contains('is-focused');
+  }
+
   get scrollPosition() {
     return this.container[this.scrollPositionProperty];
   }
@@ -401,7 +405,7 @@ export default class Scrollable extends ScrollableBase {
 }
 
 export class ScrollableX extends ScrollableBase {
-  constructor(el: HTMLElement, logPrefix = '', public onScrollOffset = 300, public splitCount = 15, public container: HTMLElement = document.createElement('div')) {
+  constructor(el?: HTMLElement | null, logPrefix = '', public onScrollOffset = 300, public splitCount = 15, public container: HTMLElement = document.createElement('div')) {
     super(el, logPrefix, container);
 
     this.container.classList.add('scrollable-x');

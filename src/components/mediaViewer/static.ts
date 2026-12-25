@@ -67,7 +67,7 @@ export default class AppMediaViewerStatic extends AppMediaViewerBase<never, 'for
 
   onForwardClick = () => {
     const target = this.target;
-    if(target.mid) {
+    if(target && target.mid) {
       hotReloadGuard.showForwardPopup({
         [target.peerId]: [target.mid]
       }, undefined, undefined, () => {
@@ -85,19 +85,21 @@ export default class AppMediaViewerStatic extends AppMediaViewerBase<never, 'for
       }
     }
 
-    hotReloadGuard.appImManager.setInnerPeer({
-      peerId: this.target.peerId
-    });
+    if(this.target) {
+      hotReloadGuard.appImManager.setInnerPeer({
+        peerId: this.target.peerId
+      });
+    }
   };
 
   onDownloadClick = wrapAsyncClickHandler(async() => {
+    if(!this.target) return;
     await appDownloadManager.downloadToDisc({media: this.target.media, queueId: this.getDownloadQueueId()});
   });
 
   public openMedia({allTargets, index, ...rest}: OpenMediaArgs) {
     const prevTargets = index !== undefined && allTargets ? allTargets.slice(0, index) : undefined;
     const nextTargets = index !== undefined && allTargets ? allTargets.slice(index + 1) : undefined;
-    console.log('my-debug rest', rest)
     if(this.isAskedTooLate()) return;
 
     this._openMedia({
@@ -106,13 +108,15 @@ export default class AppMediaViewerStatic extends AppMediaViewerBase<never, 'for
       target: rest.element,
       ...rest
     });
-    Object.assign(this.target, {
-      media: rest.media,
-      element: rest.element,
-      fromId: rest.fromId,
-      timestamp: rest.timestamp,
-      peerId: rest.peerId,
-      mid: rest.mid
-    });
+    if(this.target) {
+      Object.assign(this.target, {
+        media: rest.media,
+        element: rest.element,
+        fromId: rest.fromId,
+        timestamp: rest.timestamp,
+        peerId: rest.peerId,
+        mid: rest.mid
+      });
+    }
   }
 }

@@ -5,25 +5,21 @@
  */
 
 import '@helpers/peerIdPolyfill';
+import getChatRoutePeer from '@lib/getChatRoutePeer';
 
-// This mirrors the hash router's guard without importing appImManager and pulling in the whole app.
-function isRoutableFragment(hash: string) {
-  const p = hash.split('?')[0].slice(1);
-  return p[0] === '@' || p.isPeerId();
-}
-
-describe('hash route guard', () => {
-  it('routes usernames and peer ids', () => {
-    expect(isRoutableFragment('#@durov')).toBe(true);
-    expect(isRoutableFragment('#1234567')).toBe(true);
-    expect(isRoutableFragment('#-1001234567')).toBe(true);
-    expect(isRoutableFragment('#-1001234567?thread=5')).toBe(true);
+describe('getChatRoutePeer', () => {
+  it('routes usernames, peer ids, and #/im?p= queries', () => {
+    expect(getChatRoutePeer('#@durov', undefined)).toBe('@durov');
+    expect(getChatRoutePeer('#1234567', undefined)).toBe('1234567');
+    expect(getChatRoutePeer('#-1001234567', undefined)).toBe('-1001234567');
+    expect(getChatRoutePeer('#/im', '@durov')).toBe('@durov');
+    expect(getChatRoutePeer('#/im', '')).toBeUndefined();
   });
 
   it('ignores in-page anchors such as the skip link target', () => {
-    expect(isRoutableFragment('#column-center')).toBe(false);
-    expect(isRoutableFragment('#column-left')).toBe(false);
-    expect(isRoutableFragment('#skip-to-content')).toBe(false);
+    expect(getChatRoutePeer('#column-center', undefined)).toBeUndefined();
+    expect(getChatRoutePeer('#column-left', undefined)).toBeUndefined();
+    expect(getChatRoutePeer('#skip-to-content', undefined)).toBeUndefined();
   });
 
   it('would otherwise resolve those anchors to NaN', () => {

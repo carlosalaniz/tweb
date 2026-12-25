@@ -25,7 +25,7 @@ type Setup = {
  * Shows the tags in this page, and picks two neighbouring rows of All chats and a folder with a
  * colour for the first of them to be in
  */
-function setUp(page: Page): Promise<Setup> {
+function setUp(page: Page): Promise<Setup | null> {
   return page.evaluate(async() => {
     const w = window as any;
     const filters: any[] = await w.rootScope.managers.filtersStorage.getDialogFilters();
@@ -41,18 +41,18 @@ function setUp(page: Page): Promise<Setup> {
     });
     if(pair === -1) return null;
 
-    let tagsEnabled: boolean;
+    let tagsEnabled: boolean | undefined;
     for(let i = 0; i < 40 && tagsEnabled === undefined; ++i) {
       tagsEnabled = (await w.rootScope.managers.appStateManager.getState()).filtersTagsEnabled;
       if(tagsEnabled === undefined) await new Promise((resolve) => setTimeout(resolve, 250));
     }
 
     const setup = {
-      peerId: +rows[pair].dataset.peerId,
-      nextPeerId: +rows[pair + 1].dataset.peerId,
+      peerId: +rows[pair].dataset.peerId!,
+      nextPeerId: +rows[pair + 1].dataset.peerId!,
       title: filter.title.text,
       indexKey: 'index_' + filter.localId,
-      wasTagsEnabled: tagsEnabled,
+      wasTagsEnabled: !!tagsEnabled,
       wasPremium: w.rootScope.premium,
       forced: !(w.rootScope.premium && tagsEnabled)
     };
@@ -98,16 +98,16 @@ function renderDialog(page: Page, setup: Setup, inFolder: boolean) {
 
 function topOf(page: Page, peerId: number) {
   return page.evaluate((peerId) => {
-    return parseFloat(document.querySelector<HTMLElement>(`#folders-container .chatlist-chat[data-peer-id="${peerId}"]`).style.top);
+    return parseFloat(document.querySelector<HTMLElement>(`#folders-container .chatlist-chat[data-peer-id="${peerId}"]`)!.style.top);
   }, peerId);
 }
 
 function rowsOnScreen(page: Page) {
   return page.evaluate(() => {
     const list = (window as any).appDialogsManager.xd.sortedList.list as HTMLElement;
-    const host = list.closest('.scrollable').getBoundingClientRect();
+    const host = list.closest('.scrollable')!.getBoundingClientRect();
     return Array.from(list.querySelectorAll<HTMLElement>('.chatlist-chat[data-peer-id]'))
-    .map((row) => ({peerId: +row.dataset.peerId, rect: row.getBoundingClientRect()}))
+    .map((row) => ({peerId: +row.dataset.peerId!, rect: row.getBoundingClientRect()}))
     .filter(({rect}) => rect.bottom > host.top && rect.top < host.bottom)
     .sort((a, b) => a.rect.top - b.rect.top)
     .map(({peerId, rect}) => ({peerId, y: rect.top}));
@@ -151,6 +151,7 @@ test.describe('folder tags in the chat list', () => {
 
     const setup = await setUp(page);
     test.skip(!setup, 'no folder with a colour, or no two rows on screen, in this account');
+    if(!setup) return;
 
     const row = page.locator(`#folders-container .chatlist-chat[data-peer-id="${setup.peerId}"]`);
     try {
@@ -161,12 +162,12 @@ test.describe('folder tags in the chat list', () => {
       await renderDialog(page, setup, true);
       await expect(row).toHaveClass(/has-folder-tags/);
       await expect(row.locator('.folder-tag').first()).toHaveText(setup.title);
-      expect((await row.boundingBox()).height).toBe(TAGGED_ROW_HEIGHT);
+      expect((await row.boundingBox())!.height).toBe(TAGGED_ROW_HEIGHT);
       const [subtitle, tags] = await Promise.all([
         row.locator('.dialog-subtitle').boundingBox(),
         row.locator('.dialog-folder-tags').boundingBox()
       ]);
-      expect(tags.y).toBeGreaterThanOrEqual(subtitle.y + subtitle.height);
+      expect(tags!.y).toBeGreaterThanOrEqual(subtitle!.y + subtitle!.height);
       expect(await topOf(page, setup.nextPeerId), 'the row below did not make room').toBe(nextTop + TAGGED_ROW_HEIGHT - ROW_HEIGHT);
 
       await page.evaluate(() => {
@@ -198,6 +199,7 @@ test.describe('folder tags in the chat list', () => {
 
     const setup = await setUp(page);
     test.skip(!setup, 'no folder with a colour, or no two rows on screen, in this account');
+    if(!setup) return;
 
     try {
       await renderDialog(page, setup, false);

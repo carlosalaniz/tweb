@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, it, vi} from 'vitest';
 import type {DialogFilter} from '@layer';
 import FiltersStorage, {MyDialogFilter} from '@lib/storages/filters';
@@ -9,7 +10,7 @@ import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 
-const folder = (id: number, localId: number, color?: number) => makeDialogFilter(id, localId, color === undefined ? undefined : {color});
+const folder = (id: number, localId?: number, color?: number) => makeDialogFilter(id, localId as number, color === undefined ? undefined : {color});
 
 describe('fitFolderTags', () => {
   const fit = (widths: number[], available: number) => fitFolderTags(widths, available, () => 20, 4);
@@ -49,7 +50,7 @@ describe('getDialogFolderTags', () => {
   });
 
   it('has nothing to say without a dialog', () => {
-    expect(getDialogFolderTags(undefined, filters)).toEqual([]);
+    expect(getDialogFolderTags(undefined as any, filters)).toEqual([]);
   });
 });
 
@@ -223,7 +224,7 @@ describe('FiltersStorage folder tags', () => {
     expect(folderEvents(storage)).toEqual([]);
   });
 
-  const titled = (text: string) => makeDialogFilter(2, undefined, {title: {_: 'textWithEntities', text, entities: []}});
+  const titled = (text: string) => makeDialogFilter(2, undefined as any, {title: {_: 'textWithEntities', text, entities: []}});
 
   const holdSync = () => {
     const storage = makeStorage();
@@ -246,7 +247,7 @@ describe('FiltersStorage folder tags', () => {
   };
 
   it('tells the screen nothing on a start whose folder pins chats, which the kept one includes as well', async() => {
-    const pinning = () => makeDialogFilter(2, undefined, {pinned_peers: [inputPeerUser(5)], include_peers: [inputPeerUser(6)]});
+    const pinning = () => makeDialogFilter(2, undefined as any, {pinned_peers: [inputPeerUser(5)], include_peers: [inputPeerUser(6)]});
     const storage = makeStorage(false, [pinning()]);
     loadState(storage, [pinning()]);
     expect(storage.getFilter(2).includePeerIds).toEqual([5, 6]);

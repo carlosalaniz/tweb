@@ -1293,3 +1293,8 @@
     }
   }
 }
+
+// * PeerProfile's one node, laid out as if it were not there
+.profile-root {
+  display: contents;
+}

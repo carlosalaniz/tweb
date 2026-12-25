@@ -71,7 +71,7 @@ export function showTonConnectAppPopup(options: {session: TonConnectSession, sta
           <MediaHeader.Sticker size={88} element={<TonConnectAppIcon icon={info?.icon} name={info?.name} />} />
           <MediaHeader.Title tag="h2">{info?.name ? <span dir="auto">{wrapEmojiText(info.name)}</span> : i18n('Wallet.Apps.Unknown')}</MediaHeader.Title>
           <Show when={info?.domain}>
-            <MediaHeader.Subtitle class={styles.domain}><span dir="ltr">{info.domain}</span></MediaHeader.Subtitle>
+            <MediaHeader.Subtitle class={styles.domain}><span dir="ltr">{info?.domain}</span></MediaHeader.Subtitle>
           </Show>
         </MediaHeader>
         <TonConnectText>{i18n('WalletConnectedAppInfo')}</TonConnectText>

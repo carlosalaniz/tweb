@@ -78,7 +78,8 @@ export default class ReadMetricsTracker {
   private screenActive = true;
   private paused = false;
   private pausedSince = 0;
-  private timeout: number;
+  private timeout: number | undefined;
+  private timeoutAt: number;
 
   constructor(private onFinalize: (finalized: FinalizedReadMetric) => void) {}
 
@@ -173,7 +174,7 @@ export default class ReadMetricsTracker {
   }
 
   public registerActivity() {
-    if(!this.appActive || !this.screenActive) {
+    if(!this.active) {
       return;
     }
 
@@ -185,6 +186,11 @@ export default class ReadMetricsTracker {
 
     this.lastActivity = now;
     this.restartTimer();
+  }
+
+  /** The app in front and the screen showing the chat: what reads, and what a timed action waits to come back to. */
+  public get active() {
+    return this.appActive && this.screenActive;
   }
 
   public setAppActive(active: boolean) {
@@ -276,7 +282,7 @@ export default class ReadMetricsTracker {
   }
 
   private refreshPaused(now: number) {
-    const paused = !this.appActive || !this.screenActive;
+    const paused = !this.active;
     if(this.paused === paused) {
       return;
     }
@@ -349,7 +355,9 @@ export default class ReadMetricsTracker {
       return;
     }
 
+    if(this.timeout !== undefined && this.timeoutAt === nearest) return;
     this.clearTimeout();
+    this.timeoutAt = nearest;
     this.timeout = self.setTimeout(this.onTimeout, Math.max(nearest - now, 0));
   }
 

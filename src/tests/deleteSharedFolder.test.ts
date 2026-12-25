@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {DialogFilter} from '@layer';
 import type showSharedFolderInvitePopup from '@components/popups/sharedFolderInvite';
@@ -5,8 +6,8 @@ import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 
 const mocks = vi.hoisted(() => ({
-  filter: undefined as DialogFilter,
-  popupOptions: undefined as Parameters<typeof showSharedFolderInvitePopup>[0],
+  filter: undefined as DialogFilter | undefined,
+  popupOptions: undefined as Parameters<typeof showSharedFolderInvitePopup>[0] | undefined,
   updateDialogFilter: vi.fn()
 }));
 
@@ -32,10 +33,10 @@ const joined = {_: 'dialogFilterChatlist', id: 5, pFlags: {}} as DialogFilter.di
 
 async function startDeletion() {
   const {deleteFolder} = await import('@components/sidebarLeft/tabs/editFolderShared');
-  const outcome: {value?: string, settled: Promise<string>} = {settled: undefined};
-  outcome.settled = deleteFolder(joined.id).then(() => 'done', () => 'called off').then((value) => outcome.value = value);
+  const outcome: {value?: string} = {};
+  const settled = deleteFolder(joined.id).then(() => 'done', () => 'called off').then((value) => outcome.value = value);
   await vi.waitFor(() => expect(mocks.popupOptions?.deleting).toBe(true));
-  return outcome;
+  return Object.assign(outcome, {settled});
 }
 
 describe('deleting a folder joined by its link', () => {
@@ -47,8 +48,8 @@ describe('deleting a folder joined by its link', () => {
   it('is done once the folder is left', async() => {
     const deletion = await startDeletion();
 
-    mocks.popupOptions.onLeave?.(Promise.resolve());
-    mocks.popupOptions.onClose?.();
+    mocks.popupOptions!.onLeave?.(Promise.resolve());
+    mocks.popupOptions!.onClose?.();
 
     expect(await deletion.settled).toBe('done');
   });
@@ -56,7 +57,7 @@ describe('deleting a folder joined by its link', () => {
   it('is called off when the popup is closed without leaving', async() => {
     const deletion = await startDeletion();
 
-    mocks.popupOptions.onClose?.();
+    mocks.popupOptions!.onClose?.();
 
     expect(await deletion.settled).toBe('called off');
   });
@@ -72,9 +73,9 @@ describe('deleting a folder joined by its link', () => {
   it('is done when the popup is closed while the leave is on its way and it goes through', async() => {
     const deletion = await startDeletion();
     const leaving = deferred();
-    mocks.popupOptions.onLeave?.(leaving.promise);
+    mocks.popupOptions!.onLeave?.(leaving.promise);
 
-    mocks.popupOptions.onClose?.();
+    mocks.popupOptions!.onClose?.();
     await pause(10);
     expect(deletion.value).toBeUndefined();
 
@@ -86,11 +87,11 @@ describe('deleting a folder joined by its link', () => {
     const deletion = await startDeletion();
     const failed = Promise.reject(new Error('CHATLIST_EXCLUDE_INVALID'));
     failed.catch(() => {});
-    mocks.popupOptions.onLeave?.(failed);
+    mocks.popupOptions!.onLeave?.(failed);
     await pause(10);
     expect(deletion.value).toBeUndefined();
 
-    mocks.popupOptions.onClose?.();
+    mocks.popupOptions!.onClose?.();
     expect(await deletion.settled).toBe('called off');
   });
 });
@@ -113,7 +114,7 @@ describe('deleting a folder from its menu in the chat list', () => {
     } as any);
 
     const unhandled = await collectUnhandledRejections(async() => {
-      buttons.find((button) => button.text === 'Delete').onClick();
+      buttons.find((button) => button.text === 'Delete')!.onClick();
     });
 
     expect(unhandled).toEqual([]);

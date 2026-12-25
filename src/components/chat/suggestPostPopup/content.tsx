@@ -26,8 +26,8 @@ export type SuggestPostPopupContentProps = {
 };
 
 export type FinishPayload = {
-  stars: number;
-  timestamp: number;
+  stars?: number;
+  timestamp?: number;
 };
 
 const MIN_STARS = 5;
@@ -43,7 +43,7 @@ const SuggestPostPopupContent = defineSolidElement({
     const {useAppConfig} = useHotReloadGuard();
 
     const [stars, setStars] = createSignal(props.initialStars ? props.initialStars + '' : '');
-    const [publishingTimestamp, setPublishingTimestamp] = createSignal<number>(
+    const [publishingTimestamp, setPublishingTimestamp] = createSignal<number | undefined>(
       props.initialTimestamp && props.initialTimestamp > getServerTime() + SUGGEST_CHANGE_MIN_DELAY_MINUTES * 60 ?
         props.initialTimestamp :
         undefined
@@ -58,7 +58,7 @@ const SuggestPostPopupContent = defineSolidElement({
     const minStars = () => appConfig.stars_suggested_post_amount_min || MIN_STARS;
     const maxStars = () => appConfig.stars_suggested_post_amount_max || MAX_STARS;
 
-    const isBadPrice = () => +stars() && +stars() < minStars();
+    const isBadPrice = () => !!(+stars() && +stars() < minStars());
 
     const hasErrors = () => isBadPrice();
 
@@ -106,7 +106,7 @@ const SuggestPostPopupContent = defineSolidElement({
 
       <PublishTimeField
         noTimeLangKey='SuggestedPosts.PublishingTime.Anytime'
-        value={publishingTimestamp()}
+        value={publishingTimestamp() ?? 0}
         onChange={setPublishingTimestamp}
       />
 

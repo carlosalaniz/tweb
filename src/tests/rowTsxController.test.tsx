@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const rippleCleanup = vi.hoisted(() => vi.fn());
@@ -104,10 +105,10 @@ describe('rowTsxController', () => {
   });
 
   it('forwards direct RowTsx title and subtitle refs', () => {
-    let title: HTMLDivElement;
-    let titleRight: HTMLDivElement;
-    let subtitle: HTMLDivElement;
-    let subtitleRight: HTMLDivElement;
+    let title!: HTMLDivElement;
+    let titleRight!: HTMLDivElement;
+    let subtitle!: HTMLDivElement;
+    let subtitleRight!: HTMLDivElement;
     const row = createRoot(() => (
       <RowTsx>
         <RowTsx.Title
@@ -131,6 +132,59 @@ describe('rowTsxController', () => {
     expect(titleRight).toBe(row.querySelector('.row-title-right'));
     expect(subtitle).toBe(row.querySelector('.row-subtitle'));
     expect(subtitleRight).toBe(row.querySelector('.row-subtitle-right'));
+  });
+
+  it('omits dir="auto" on Row.Subtitle for a DocumentFragment with .i18n and keeps it for user text', () => {
+    const makeUiFragment = () => {
+      const fragment = document.createDocumentFragment();
+      const dateEl = document.createElement('span');
+      dateEl.classList.add('i18n');
+      dateEl.textContent = 'Today';
+      const atEl = document.createElement('span');
+      atEl.classList.add('i18n');
+      atEl.textContent = 'at';
+      fragment.append(dateEl, ' ', atEl, ' 12:00');
+      return fragment;
+    };
+
+    const userFragment = document.createDocumentFragment();
+    userFragment.append(document.createTextNode('Plain user bio'));
+
+    let subtitleWithRef!: HTMLDivElement;
+    let dispose!: VoidFunction;
+    const rows = createRoot((disposeRoot) => {
+      dispose = disposeRoot;
+      return [
+        (
+          <RowTsx>
+            <RowTsx.Subtitle>{makeUiFragment()}</RowTsx.Subtitle>
+          </RowTsx>
+        ) as HTMLElement,
+        (
+          <RowTsx>
+            <RowTsx.Subtitle ref={subtitleWithRef}>{makeUiFragment()}</RowTsx.Subtitle>
+          </RowTsx>
+        ) as HTMLElement,
+        (
+          <RowTsx>
+            <RowTsx.Subtitle>{userFragment}</RowTsx.Subtitle>
+          </RowTsx>
+        ) as HTMLElement
+      ];
+    });
+
+    const uiSubtitle = rows[0].querySelector('.row-subtitle')!;
+    expect(uiSubtitle.textContent).toBe('Today at 12:00');
+    expect(uiSubtitle.hasAttribute('dir')).toBe(false);
+
+    expect(subtitleWithRef.textContent).toBe('Today at 12:00');
+    expect(subtitleWithRef.hasAttribute('dir')).toBe(false);
+
+    const userSubtitle = rows[2].querySelector('.row-subtitle')!;
+    expect(userSubtitle.textContent).toBe('Plain user bio');
+    expect(userSubtitle.getAttribute('dir')).toBe('auto');
+
+    dispose();
   });
 
   it('keeps a title whose right part comes later, goes and comes back', async() => {
@@ -343,9 +397,9 @@ describe('rowTsxController', () => {
   });
 
   it('renders username state and sorting through direct RowTsx props', () => {
-    let setActive: (active: boolean) => void;
-    let dispose: VoidFunction;
-    let sortableElement: HTMLElement;
+    let setActive!: (active: boolean) => void;
+    let dispose!: VoidFunction;
+    let sortableElement!: HTMLElement;
     const onClick = vi.fn();
     const onSortPointerDown = vi.fn();
     const row = createRoot((disposeRoot) => {
@@ -379,7 +433,7 @@ describe('rowTsxController', () => {
     const sortHandle = row.querySelector('.row-sortable-handle');
     expect(sortHandle).not.toBeNull();
 
-    sortHandle.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true}));
+    sortHandle!.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true}));
     expect(onSortPointerDown).toHaveBeenCalledOnce();
 
     row.click();
@@ -398,7 +452,7 @@ describe('rowTsxController', () => {
   it('keeps the paid invite-link username row layout', () => {
     const titleRight = document.createElement('span');
     titleRight.textContent = '100';
-    let dispose: VoidFunction;
+    let dispose!: VoidFunction;
     const row = createRoot((disposeRoot) => {
       dispose = disposeRoot;
       return (
@@ -439,28 +493,28 @@ describe('rowTsxController', () => {
     const parent: CheckboxFieldsField = {text: 'Parent' as any, nested: [nested]};
     const listenerSetter = new ListenerSetter();
     const fields = new CheckboxFields({fields: [parent, nested], listenerSetter});
-    const {nodes} = fields.createField(parent);
+    const {nodes} = fields.createField(parent)!;
     const accordion = nodes[1];
-    expect(parent.row.container.querySelector('.row-title')?.textContent).toContain('Parent');
-    expect(parent.row.container.querySelector('.checkbox-field-toggle')).not.toBeNull();
+    expect(parent.row!.container.querySelector('.row-title')?.textContent).toContain('Parent');
+    expect(parent.row!.container.querySelector('.checkbox-field-toggle')).not.toBeNull();
     Object.defineProperty(accordion, 'scrollHeight', {value: 144});
     document.body.append(...nodes);
 
     await Promise.resolve();
     expect(accordion.style.getPropertyValue('--max-height')).toBe('');
 
-    parent.row.container.click();
+    parent.row!.container.click();
     expect(accordion.style.getPropertyValue('--max-height')).toBe('144px');
     expect(accordion.classList.contains('is-expanded')).toBe(true);
-    expect(parent.row.container.classList.contains('accordion-toggler-expanded')).toBe(true);
+    expect(parent.row!.container.classList.contains('accordion-toggler-expanded')).toBe(true);
 
-    const restoreDisability = parent.row.toggleDisability(true);
-    expect(parent.row.container.classList.contains('is-disabled')).toBe(true);
+    const restoreDisability = parent.row!.toggleDisability(true);
+    expect(parent.row!.container.classList.contains('is-disabled')).toBe(true);
     await Promise.resolve();
-    expect(parent.row.container.getAttribute('aria-disabled')).toBe('true');
+    expect(parent.row!.container.getAttribute('aria-disabled')).toBe('true');
     restoreDisability();
-    expect(parent.row.container.classList.contains('is-disabled')).toBe(false);
-    expect(parent.row.container.hasAttribute('aria-disabled')).toBe(false);
+    expect(parent.row!.container.classList.contains('is-disabled')).toBe(false);
+    expect(parent.row!.container.hasAttribute('aria-disabled')).toBe(false);
 
     listenerSetter.removeAll();
   });
@@ -476,17 +530,17 @@ describe('rowTsxController', () => {
       listenerSetter,
       onAnyChange
     });
-    document.body.append(...fields.createField(parent).nodes);
+    document.body.append(...fields.createField(parent)!.nodes);
 
-    expect(parent.nestedCounter.textContent).toBe('1/2');
-    expect(parent.row.container.querySelector('.row-title-row')?.classList.contains('with-delimiter')).toBe(true);
+    expect(parent.nestedCounter!.textContent).toBe('1/2');
+    expect(parent.row!.container.querySelector('.row-title-row')?.classList.contains('with-delimiter')).toBe(true);
 
-    parent.checkboxField.label.lastElementChild.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    parent.checkboxField!.label.lastElementChild!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
-    expect(first.checkboxField.checked).toBe(true);
-    expect(second.checkboxField.checked).toBe(true);
-    expect(parent.checkboxField.checked).toBe(true);
-    expect(parent.nestedCounter.textContent).toBe('2/2');
+    expect(first.checkboxField!.checked).toBe(true);
+    expect(second.checkboxField!.checked).toBe(true);
+    expect(parent.checkboxField!.checked).toBe(true);
+    expect(parent.nestedCounter!.textContent).toBe('2/2');
     expect(onAnyChange).toHaveBeenCalledTimes(2);
 
     listenerSetter.removeAll();

@@ -9,7 +9,7 @@ const topicId = mid(100);
 
 function setup({isForum, topic, chat}: {isForum: boolean, topic?: {unread_mentions_count: number}, chat?: {unread_mentions_count: number}}) {
   const manager = new AppMessagesManager();
-  const counts = (dialog: {unread_mentions_count: number}) => dialog && {
+  const counts = (dialog?: {unread_mentions_count: number}) => dialog && {
     unread_count: 0,
     unread_reactions_count: 0,
     unread_poll_votes_count: 0,
@@ -35,7 +35,7 @@ function setup({isForum, topic, chat}: {isForum: boolean, topic?: {unread_mentio
   });
   vi.spyOn(manager, 'getMessageByPeer').mockReturnValue(undefined);
   vi.spyOn(manager as any, 'getMonoforumThreadId').mockReturnValue(undefined);
-  const reloadConversation = vi.spyOn(manager, 'reloadConversation').mockReturnValue(undefined);
+  const reloadConversation = vi.spyOn(manager, 'reloadConversation').mockReturnValue(undefined as any);
 
   const asked = () => ({
     topics: getForumTopicById.mock.calls.map(([, threadId]) => threadId),

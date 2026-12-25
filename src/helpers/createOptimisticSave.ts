@@ -5,8 +5,17 @@
  */
 export default function createOptimisticSave<T>(
   save: (value: T) => Promise<unknown>,
-  revert: (value: T) => void,
-  reload?: () => Promise<T>
+  revert: (value: T) => void
+): (value: T, shown: T) => void;
+export default function createOptimisticSave<T>(
+  save: (value: T) => Promise<unknown>,
+  revert: (value: T | undefined) => void,
+  reload?: () => Promise<T | undefined>
+): (value: T, shown: T) => void;
+export default function createOptimisticSave<T>(
+  save: (value: T) => Promise<unknown>,
+  revert: (value: T | undefined) => void,
+  reload?: () => Promise<T | undefined>
 ) {
   let pending = 0;
   let sent = 0;
@@ -26,8 +35,8 @@ export default function createOptimisticSave<T>(
       }
 
       // * a save sent from here meanwhile decides instead
-      const onReload = (value: T) => order === sent && revert(value);
-      new Promise<T>((resolve) => resolve(reload())).then(onReload, () => onReload(undefined));
+      const onReload = (value: T | undefined) => order === sent && revert(value);
+      new Promise<T | undefined>((resolve) => resolve(reload())).then(onReload, () => onReload(undefined));
     });
   };
 }

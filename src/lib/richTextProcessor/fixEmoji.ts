@@ -18,10 +18,12 @@ export default function fixEmoji(text: string, entities?: MessageEntity[]) {
   // * counted, not applied one by one: a message can have thousands of both
   if(entities && insertions.length) {
     entities.forEach((entity) => {
-      const end = entity.offset + entity.length;
-      const before = countAtMost(insertions, entity.offset);
-      entity.offset += before;
-      entity.length += countAtMost(insertions, end) - before;
+      const {offset, length} = entity;
+      if(offset === undefined || length === undefined) return;
+      const end = offset + length;
+      const before = countAtMost(insertions, offset);
+      entity.offset = offset + before;
+      entity.length = length + countAtMost(insertions, end) - before;
     });
   }
 

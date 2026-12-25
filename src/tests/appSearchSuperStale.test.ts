@@ -1,7 +1,18 @@
+// @vitest-environment ./src/tests/domEnv.ts
+import '@/tests/mocks/appSearchSuperUi';
+const stub = vi.hoisted(() => () => ({default: {}}));
 vi.mock('@components/searchGroup', async(importOriginal) => ({
   ...await importOriginal<typeof import('@components/searchGroup')>(),
   createSearchGroup: () => ({setActive() {}, needShowMoreButton() {}, container: document.createElement('div')})
 }));
+vi.mock('@components/lazyLoadQueue', stub);
+vi.mock('@components/searchWebPageRow', () => ({}));
+vi.mock('@components/wrappers/webPageDescription', stub);
+vi.mock('@components/wrappers/webPageTitle', stub);
+vi.mock('@components/wrappers/sentTime', stub);
+vi.mock('@lib/richTextProcessor/wrapRichText', stub);
+vi.mock('@lib/apiManagerProxy', stub);
+vi.mock('@lib/langPack', () => ({default: {}, i18n: () => {}, join: () => {}}));
 
 import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';

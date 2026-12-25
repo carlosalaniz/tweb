@@ -10,6 +10,10 @@
     --date-picker-scroll-height: 280px;
   }
 
+  .popup-title {
+    padding-inline-end: 0;
+  }
+
   .popup-body {
     padding-inline: 1rem;
     padding-bottom: .25rem;
@@ -31,17 +35,13 @@
     }
 
     &-multiselect {
+      margin-inline-start: .25rem;
+
       &.is-active {
         // !important: the global `.primary { color: !important }` would leave the icon the same colour as the active background.
         color: var(--badge-text-color) !important;
         background-color: var(--primary-color) !important;
       }
-    }
-
-    &-month-title {
-      font-weight: var(--font-weight-bold);
-      font-size: var(--font-size-20);
-      flex: 1 1 auto;
     }
 
     &-weekdays {

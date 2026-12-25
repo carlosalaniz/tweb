@@ -4,6 +4,7 @@ import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import lastItem from '@helpers/array/lastItem';
+import playHapticFeedback from '@helpers/playHapticFeedback';
 
 export type WidgetActionHandler = (action: WidgetAction) => void;
 
@@ -39,6 +40,10 @@ export function handleWidgetAction(action: WidgetAction) {
       break;
     case 'openTelegramLink':
       openTelegramLink(action.url);
+      break;
+    // * the host's haptic gate already let it through: a touch on the widget, or a short series (v0.2.2)
+    case 'haptic':
+      playHapticFeedback(action.haptic, action.value);
       break;
   }
 }

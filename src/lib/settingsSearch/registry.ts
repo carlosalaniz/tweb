@@ -1,4 +1,5 @@
 import {createRoot, createSignal} from 'solid-js';
+import type {LangPackKey} from '@lib/langPack';
 import generated from './generated';
 import {A11Y_ONLY_ENTRIES, NON_NAVIGABLE_SECTIONS, WALLET_ENTRIES} from './openers';
 import Modes from '@config/modes';
@@ -23,7 +24,7 @@ let links: GeneratedSettingsLink[] = [];
 
 const chainOf = (sectionId: string) => {
   const chain: string[] = [];
-  for(let current = sectionId; current; current = allSections.get(current)?.parentId) {
+  for(let current: string | undefined = sectionId; current; current = allSections.get(current)?.parentId) {
     if(chain.includes(current)) break;
     chain.unshift(current);
   }
@@ -65,8 +66,8 @@ export const getSectionPathKeys = (sectionId: string, includeSelf = true) => {
   const path = includeSelf ? chain : chain.slice(0, -1);
   return path
   .filter((id) => id !== ROOT_SECTION_ID)
-  .map((id) => sections.get(id).titleLangKey)
-  .filter(Boolean);
+  .map((id) => sections.get(id)?.titleLangKey)
+  .filter((key): key is LangPackKey => Boolean(key));
 };
 
 export const getSectionDepth = (sectionId: string) => getSectionChain(sectionId).length;

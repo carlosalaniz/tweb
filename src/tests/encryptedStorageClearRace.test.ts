@@ -8,7 +8,7 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
 
-const encrypting = vi.hoisted(() => ({gate: undefined as Promise<void>, started: 0}));
+const encrypting = vi.hoisted(() => ({gate: undefined as Promise<void> | undefined, started: 0}));
 
 // * the local encryption of the crypto worker, faked, and held up for as long as the test says
 vi.mock('@lib/crypto/cryptoMessagePort', async() => {

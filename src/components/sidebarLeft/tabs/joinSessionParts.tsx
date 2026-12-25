@@ -4,7 +4,7 @@ import I18n, {joinElementsWith} from '@lib/langPack';
 export function joinSessionParts(parts: (string | {ltr: string} | undefined)[], separator: string) {
   return (
     <span dir={I18n.isRTL() ? 'rtl' : 'ltr'}>
-      {joinElementsWith(parts.filter((part) => typeof(part) === 'string' ? part : part?.ltr).map((part) => {
+      {joinElementsWith(parts.filter((part): part is string | {ltr: string} => !!(typeof(part) === 'string' ? part : part?.ltr)).map((part) => {
         const isLtr = typeof(part) !== 'string';
         const text = isLtr ? part.ltr : part;
         return <span dir={isLtr ? 'ltr' : 'auto'}>{text}</span>;

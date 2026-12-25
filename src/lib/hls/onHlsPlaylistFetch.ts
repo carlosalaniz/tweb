@@ -17,6 +17,7 @@ export async function onHlsPlaylistFetch(event: FetchEvent, params: string, sear
     const options: DownloadOptions = JSON.parse(decodeURIComponent(params));
 
     const client = await ctx.clients.get(event.clientId);
+    if(!client) throw new Error('Client not found');
     const accountNumber = await getClientAccount(client);
 
     const docId = (options.location as InputFileLocation.inputDocumentFileLocation)?.id;

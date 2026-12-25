@@ -32,11 +32,12 @@ const useSettings = () => {
   const isReady = () => privacyRules.state === 'ready' && globalPrivacy.state === 'ready';
 
   const currentOption = () => {
-    if(!isPremium()) return MessagesPrivacyOption.Everybody;
+    const privacy = globalPrivacy();
+    if(!isPremium() || !privacy) return MessagesPrivacyOption.Everybody;
 
-    if(globalPrivacy().noncontact_peers_paid_stars) return MessagesPrivacyOption.Paid;
+    if(privacy.noncontact_peers_paid_stars) return MessagesPrivacyOption.Paid;
 
-    if(globalPrivacy().pFlags.new_noncontact_peers_require_premium) return MessagesPrivacyOption.ContactsAndPremium;
+    if(privacy.pFlags.new_noncontact_peers_require_premium) return MessagesPrivacyOption.ContactsAndPremium;
 
     return MessagesPrivacyOption.Everybody;
   };

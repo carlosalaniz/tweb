@@ -17,7 +17,7 @@ export function hasStoryLink(story: StoryItem, peerId: PeerId) {
  * within the click, where the write starts (`copyPendingTextToClipboard`). Resolves to whether it was copied.
  */
 export async function copyStoryLink(managers: ReadingManagers, peerId: PeerId, storyId: number) {
-  let linkError: ApiError;
+  let linkError: ApiError | undefined;
   const link = Promise.resolve(managers.appStoriesManager.getStoryLink(peerId, storyId)).catch((err: ApiError) => {
     throw linkError = err;
   });

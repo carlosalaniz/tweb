@@ -1,7 +1,7 @@
 import SetTransition from '@components/singleTransition';
 import {SPOILER_VISIBLE} from '@helpers/dom/linkPress';
 
-const reveals = new WeakMap<HTMLElement, {deadline: number, timeout?: number}>();
+const reveals = new WeakMap<HTMLElement, {deadline: number, timeout?: number, restart: () => void}>();
 
 export function textSpoilerDeadline(element: HTMLElement) {
   return reveals.get(element)?.deadline;
@@ -15,15 +15,26 @@ export function stopRevealTimer(element: HTMLElement) {
 // Show more can replace the message while the reveal is still animating.
 export function beginReveal(element: HTMLElement, duration: number, showDuration: number, hide: () => void, deadline?: number) {
   stopRevealTimer(element);
-  const reveal = {deadline: deadline ?? Date.now() + duration + showDuration, timeout: 0};
-  reveals.set(element, reveal);
-  return () => {
-    reveal.deadline = deadline ?? Date.now() + showDuration;
+  const hold = (until?: number) => {
+    clearTimeout(reveal.timeout);
+    reveal.deadline = until ?? Date.now() + showDuration;
     reveal.timeout = window.setTimeout(() => {
       reveals.delete(element);
       hide();
     }, reveal.deadline - Date.now());
   };
+  const reveal = {
+    deadline: deadline ?? Date.now() + duration + showDuration,
+    timeout: 0,
+    restart: () => hold()
+  };
+  reveals.set(element, reveal);
+  return () => hold(deadline);
+}
+
+/** Opening the rest of a post late in the reveal would otherwise hide the text just asked for. */
+export function restartReveal(element: HTMLElement | null) {
+  if(element) reveals.get(element)?.restart();
 }
 
 export function showTextSpoiler(element: HTMLElement, animate: boolean, deadline?: number) {

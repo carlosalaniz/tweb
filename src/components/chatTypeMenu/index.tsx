@@ -10,7 +10,7 @@ import styles from '@components/chatTypeMenu/styles.module.scss';
 if(import.meta.hot) import.meta.hot.accept();
 
 
-type ChatType = RequestHistoryOptions['chatType'];
+type ChatType = NonNullable<RequestHistoryOptions['chatType']>;
 
 type Props = {
   selected?: ChatType;

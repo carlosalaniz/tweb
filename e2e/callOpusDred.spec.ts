@@ -17,15 +17,20 @@ test('sends DRED in iOS\'s 60 ms packets at about 40 kbit/s', async({page}) => {
   await page.waitForTimeout(8000);
   const {send, receive, outbound} = await page.evaluate(() => window.callOpusDred.state());
 
-  expect(send.errors).toBe(0);
-  expect(send.send.packets).toBeGreaterThan(8000 / 60 * 0.7);
-  expect(send.send.passedThrough).toBe(0);
+  expect(send).toBeDefined();
+  expect(send!.errors).toBe(0);
+  expect(send!.send).toBeDefined();
+  const sendStats = send!.send!;
+  expect(sendStats.packets).toBeGreaterThan(8000 / 60 * 0.7);
+  expect(sendStats.passedThrough).toBe(0);
   expect(outbound.packetsSent).toBeLessThan(8000 / 60 * 1.4);
   // Silent packets carry no DRED, so the minimum depends on how much of the fixture is voiced.
-  expect(receive.report.receive.dredPackets / receive.report.receive.packets).toBeGreaterThan(0.5);
-  expect(receive.report.receive.gaps).toBe(0);
-  expect(receive.report.receive.restarts).toBe(0);
-  expect(send.send.bytesOut * 8 / (send.send.packets * 60)).toBeLessThan(42);
+  expect(receive.report.receive).toBeDefined();
+  const receiveStats = receive.report.receive!;
+  expect(receiveStats.dredPackets / receiveStats.packets).toBeGreaterThan(0.5);
+  expect(receiveStats.gaps).toBe(0);
+  expect(receiveStats.restarts).toBe(0);
+  expect(sendStats.bytesOut * 8 / (sendStats.packets * 60)).toBeLessThan(42);
 });
 
 test('rebuilds what the network lost and the browser plays it', async({page}) => {
@@ -36,10 +41,11 @@ test('rebuilds what the network lost and the browser plays it', async({page}) =>
 
   expect(receive.report.errors).toBe(0);
   expect(receive.lostPackets).toBeGreaterThan(10);
-  expect(stats.gaps).toBeGreaterThan(5);
-  expect(stats.rebuiltMs).toBeGreaterThan(stats.lostMs * 0.4);
-  expect(stats.transcodedPackets).toBeGreaterThan(0);
-  expect(stats.maxOwedMs).toBeLessThan(500);
+  expect(stats).toBeDefined();
+  expect(stats!.gaps).toBeGreaterThan(5);
+  expect(stats!.rebuiltMs).toBeGreaterThan(stats!.lostMs * 0.4);
+  expect(stats!.transcodedPackets).toBeGreaterThan(0);
+  expect(stats!.maxOwedMs).toBeLessThan(500);
   const concealed = inbound.concealedSamples / inbound.totalSamplesReceived;
   const lost = receive.lostPackets / (receive.lostPackets + receive.deliveredPackets);
   expect(concealed).toBeLessThan(lost * 1.5 + 0.02);

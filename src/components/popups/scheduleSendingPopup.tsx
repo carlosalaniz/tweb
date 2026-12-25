@@ -115,7 +115,7 @@ function SilentToggle(props: {initValue: boolean, onChange: (value: boolean) => 
 function RepeatRow(props: {initValue: number, onChange: (value: number) => void}) {
   const [value, setValue] = createSignal(props.initValue);
   const [selectOpen, setSelectOpen] = createSignal(false);
-  let rowEl: HTMLElement;
+  let rowEl!: HTMLElement;
 
   function onClick() {
     if(!rootScope.premium) {

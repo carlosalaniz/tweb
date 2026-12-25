@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputEditorTableUi';
 import {dispatchPaste, mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
 import type {MessageEntity} from '@layer';

@@ -4,7 +4,7 @@ import isValidDcId from '@lib/mtproto/isValidDcId';
 export type WebAuthImport = Omit<AuthState.signImport['data'], 'tgAddr'>;
 
 /** Nothing when a part is missing or malformed: the address is anyone's to write, and it is read before the app has a screen to show. */
-export default function getWebAuthImport(params: Record<string, string>): WebAuthImport {
+export default function getWebAuthImport(params: Record<string, string>): WebAuthImport | undefined {
   const {
     tgWebAuthToken: token,
     tgWebAuthUserId: userId,

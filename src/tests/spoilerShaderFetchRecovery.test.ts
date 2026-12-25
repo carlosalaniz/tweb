@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
-import DotRendererCore from '@components/dotRendererCore';
+import DotRendererCore, {buildDotRendererConfig} from '@components/dotRendererCore';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import {FakeCanvas} from '@/tests/helpers/fakeWebGL';
 
@@ -70,6 +70,18 @@ describe('spoiler shader fetch recovery', () => {
     const readyResult = core.init() as Promise<boolean>;
 
     await expect(withTimeout(readyResult, 10, 'timed-out')).resolves.toBe('timed-out');
+  });
+
+  test('fetched shader source is stored verbatim so Chromium GPUCache hits across sessions', async() => {
+    const src = 'void main() {}';
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ok: true, text: () => Promise.resolve(src)})));
+
+    const core = makeCore();
+    core.resize(4, 4, 1, buildDotRendererConfig(4, 4, 1, {particlesCount: 1}));
+    await expect(core.init()).resolves.toBe(true);
+
+    expect(await getShaderTexts()[VERTEX_URL]).toBe(src);
+    expect(await getShaderTexts()[FRAGMENT_URL]).toBe(src);
   });
 });
 

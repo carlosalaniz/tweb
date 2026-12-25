@@ -7,7 +7,7 @@ export default function getMarkupInSelection<T extends MarkdownType>(types: T[],
   const result: Record<T, ResultByType> = {} as Record<T, ResultByType>;
   types.forEach((tag) => result[tag] = {elements: [], fully: false, partly: false, textLength: 0});
   const selection = getAppWindow().getSelection();
-  if(selection.isCollapsed) {
+  if(!selection || selection.isCollapsed) {
     return result;
   }
 
@@ -16,6 +16,10 @@ export default function getMarkupInSelection<T extends MarkdownType>(types: T[],
   const root = commonAncestor.nodeType === commonAncestor.ELEMENT_NODE ?
     commonAncestor as HTMLElement :
     (commonAncestor as ChildNode).parentElement;
+  if(!root) {
+    return result;
+  }
+
   const editableRoot = root.closest('[contenteditable="true"]');
   let contentEditable = editableRoot;
   if(!contentEditable) {
@@ -32,11 +36,14 @@ export default function getMarkupInSelection<T extends MarkdownType>(types: T[],
     {acceptNode: (node) => range.intersectsNode(node) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT}
   );
 
-  let nodes = 0, node: Node, textLength = 0;
+  let nodes = 0, node: Node | null, textLength = 0;
   while(node = treeWalker.nextNode()) {
     ++nodes;
 
     const element = node.nodeType === node.ELEMENT_NODE ? node as HTMLElement : node.parentElement;
+    if(!element) {
+      continue;
+    }
 
     let value = node.nodeValue;
     if(!value) {

@@ -79,6 +79,7 @@ describe('a basic group\'s list of members', () => {
 
   it('counts the members the group has, not one more for each row drawn again', () => {
     const change = getChatMembersListChange(participants(7, 8, 9), drawnPeerIds);
+    if(!change) throw new Error('Expected chat members list change');
     expect(change.count).toBe(3);
     expect(change.draw.map((participant) => participant.user_id)).toEqual([7, 8, 9]);
     expect(change.remove).toEqual([]);
@@ -86,6 +87,7 @@ describe('a basic group\'s list of members', () => {
 
   it('drops whoever is no longer among them', () => {
     const change = getChatMembersListChange(participants(7), drawnPeerIds);
+    if(!change) throw new Error('Expected chat members list change');
     expect(change.remove).toEqual([(8).toPeerId(false)]);
     expect(change.count).toBe(1);
   });

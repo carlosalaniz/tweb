@@ -28,12 +28,9 @@ import {
 const RemovedUsers: Component = () => {
   const [tab] = useSuperTab<typeof AppRemovedUsersTab>();
   const promiseCollector = usePromiseCollector();
-  const communityId = 'communityId' in tab.payload ?
-    tab.payload.communityId :
-    undefined;
-  const chatId = 'chatId' in tab.payload ? tab.payload.chatId : undefined;
-  if(communityId !== undefined) {
-    useCommunityTabGuard(tab, communityId);
+  const {payload} = tab;
+  if('communityId' in payload) {
+    useCommunityTabGuard(tab, payload.communityId);
   }
 
   const middlewareHelper = createMiddleware();
@@ -62,11 +59,15 @@ const RemovedUsers: Component = () => {
   });
 
   promiseCollector.collect((async() => {
-    const removedUsersSource = communityId === undefined ?
-      await createChatRemovedUsersSource({tab, chatId, middleware}) :
+    const removedUsersSource = 'communityId' in payload ?
       await createCommunityRemovedUsersSource({
         tab,
-        communityId,
+        communityId: payload.communityId,
+        middleware
+      }) :
+      await createChatRemovedUsersSource({
+        tab,
+        chatId: payload.chatId,
         middleware
       });
     if(!middleware()) {

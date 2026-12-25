@@ -5,14 +5,14 @@ import {insert} from 'solid-js/web';
 import mountAfter from '@components/mountAfter';
 import type {Chat, Message, SponsoredMessage} from '@layer';
 import apiManagerProxy from '@lib/apiManagerProxy';
+import {NULL_PEER_ID} from '@appManagers/constants';
 import {FullMid, makeFullMid} from '@appManagers/utils/messages/fullMid';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import pause from '@helpers/schedulers/pause';
 import withTimeout from '@helpers/schedulers/withTimeout';
-import debounce from '@helpers/schedulers/debounce';
+import {afterQuietPeriod} from '@helpers/schedulers/debounce';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
-import matchTelegramUrlHost, {matchUrlHost} from '@lib/richTextProcessor/matchTelegramUrlHost';
 import {toastNew} from '@components/toast';
 import toastError from '@components/toastError';
 import NewsInterests from '@components/news/interests';
@@ -26,7 +26,7 @@ import findUpAsChild from '@helpers/dom/findUpAsChild';
 import whichChild from '@helpers/dom/whichChild';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {createCurrentTime} from '@helpers/solid/createCurrentTime';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
+import I18n, {_i18n, i18n, LangPackKey} from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import useAnimationGroupActive from '@hooks/useAnimationGroupActive';
@@ -38,7 +38,7 @@ import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import handleTabSwipe from '@helpers/dom/handleTabSwipe';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
-import {CLICK_EVENT_NAME, isKeyboardClick} from '@helpers/dom/clickEvent';
+import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import {PEEK_HOLD_DELAY} from '@components/mediaPeek/press';
 import contextMenuController from '@helpers/contextMenuController';
 import {APP_TABS, LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
@@ -52,23 +52,24 @@ import Tabs from '@components/tabs';
 import {selectTarget} from '@components/horizontalMenu';
 import {fastRaf} from '@helpers/schedulers';
 import ReadMetricsTracker, {createReadMetricsActivity, ReadMetricEntry} from '@helpers/readMetricsTracker';
-import NewsBubbleHost, {getBubbleOpenTarget, getNewsBubbleParts, getNewsGallery, NewsBubbles, NewsBubbleText} from '@components/news/bubbleHost';
+import NewsBubbleHost, {getNewsBubbleParts, getNewsGallery, NewsBubbles, NewsBubbleText} from '@components/news/bubbleHost';
+import {ChatFeedSink, FeedAwayTimer, FeedOpenTiming, FeedPlayedTrack, getFeedNamedAction, listenFeedPresses, reportFeedEvent} from '@components/chat/feedActions';
+import getFeedMediaKind from '@components/chat/feedMediaKind';
+import {isSameMessage, MessageIdentity} from '@appManagers/utils/messages/fullMid';
 import {getNewsShownText} from '@components/news/postText';
 import {observeResize} from '@components/resizeObserver';
 import InputSearch from '@components/inputSearch';
 import NewsSkeleton from '@components/news/skeleton';
 import {IconTsx} from '@components/iconTsx';
 import {focusNewsControl, NEWS_ANIMATION_GROUP, NewsCompactAd, NewsCompactCell, NewsExpandedAd, NewsExpandedPost, NewsCardContext, newsControlsOfKind} from '@components/news/newsCard';
-import {createNewsFeed, getNewsAdKey, getNewsCover, getNewsPostKey, getNewsWholeRows, isNewsAd, NEWS_AD_SHOWN_RATIO, NewsAdAnchor, NewsFeed, NewsItem, NewsPost, NewsTab, placeNewsAds} from '@components/news/feed';
-import {channelArrive, fadeInNews, fadeIsland, fadeAway, fadeOutSkeleton, moveSkeleton, standSkeleton, tintFresh, NEWS_IN_COUNT, NewsZoomDirection, peekIn, peekOut, slideArrive, slideAway, swapIn, switchPeek, zoomArrive, zoomAway} from '@components/news/motion';
+import {createNewsFeed, getForYouComeBack, getNewsAdKey, getNewsCover, getNewsPostKey, getNewsWholeRows, hasNewsAdPlace, isNewsAd, NEWS_AD_SHOWN_RATIO, NewsAd, NewsAdAnchor, NewsFeed, NewsItem, NewsPost, NewsTab, placeNewsAds, placeWaitingNewsAds} from '@components/news/feed';
+import {channelArrive, fadeInNews, fadeIsland, fadeAway, fadeOutSkeleton, moveSkeleton, standSkeleton, NEWS_IN_COUNT, NewsZoomDirection, peekIn, peekOut, slideArrive, slideAway, swapIn, switchPeek, zoomArrive, zoomAway} from '@components/news/motion';
 import NewsDismissedPost, {NewsDismissal} from '@components/news/dismissed';
 import {isNewsOpen, newsHoldsColumn, newsOpening, setNewsCovered, setNewsHoldsColumn, setNewsOpen, setNewsOpening, setNewsPosts} from '@components/news/openState';
-import {getNewsLinkTarget} from '@components/news/linkTarget';
+import {getFeedLinkAction, getNewsLinkTarget} from '@components/news/linkTarget';
 import isNewsChannelRestricted, {isNewsSensitiveBlocked} from '@components/news/restriction';
 import {usePageIgnoredRestrictionReasons} from '@stores/contentSettings';
-import {isCutByFoldedQuote} from '@helpers/dom/onQuoteClick';
 import isInSight from '@helpers/dom/isInSight';
-import {isUnderHiddenSpoiler} from '@helpers/dom/linkPress';
 import watchListEnd from '@helpers/solid/watchListEnd';
 import {createNewsTranslator} from '@components/news/translation';
 import NewsTranslationPrompt from '@components/news/translationPrompt';
@@ -92,6 +93,9 @@ import noop from '@helpers/noop';
 import {hasMediaSpoiler} from '@components/wrappers/mediaSpoiler';
 import pickNewsLanguage from '@components/news/pickLanguage';
 import openMediaViewerAt from '@components/mediaViewer/openAt';
+import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
+import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
+import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import styles from '@components/news/news.module.scss';
 
 const TABS: {tab: NewsTab, key: LangPackKey}[] = [
@@ -118,7 +122,7 @@ function waitForChatMedia(container: HTMLElement, timeout: number) {
       resolve();
     }, timeout);
     const check = () => {
-      const height = container.ownerDocument.defaultView.innerHeight;
+      const height = container.ownerDocument.defaultView?.innerHeight ?? innerHeight;
       const pending = Array.from(container.querySelectorAll<HTMLElement>('.bubble .media-container')).some((media) => {
         const rect = media.getBoundingClientRect();
         if(rect.bottom < 0 || rect.top > height) {
@@ -141,7 +145,6 @@ function waitForChatMedia(container: HTMLElement, timeout: number) {
   });
 }
 const FOCUS_PAGES = 3;
-const FOR_YOU_OPEN_REFRESH = 10 * 60e3;
 const PEEK_DRAW_WAIT = 300;
 const SKELETON_CELL_HEIGHT = 115;
 const SKELETON_POST_HEIGHT = 330;
@@ -154,9 +157,6 @@ const BUBBLES_WAIT = 400;
 /** Rendering a full 100-post page at once took about 150 ms on the main thread. */
 const BUBBLES_AT_ONCE = 10;
 const BUBBLES_ABOVE = 4;
-const INSTANT_VIEW_HOSTS = ['telegra.ph', 'te.legra.ph'];
-/** Match iOS's grace period for an action to cover News before reporting it untimed. */
-const TIMED_COVER_WAIT = 2000;
 const FEEDBACK_OTHERS_DELAY = 450;
 const FEEDBACK_OTHERS_STEP = 120;
 const FEEDBACK_LEAVE_AFTER = 600;
@@ -221,7 +221,7 @@ function NewsTabs(props: {
   onChange: (tab: NewsTab) => void,
   onReselect: () => void
 }) {
-  let menu: HTMLDivElement;
+  let menu!: HTMLDivElement;
 
   let selected = -1;
   const shownTab = () => Array.from(menu.children).findIndex((child) => child.classList.contains('active'));
@@ -280,7 +280,7 @@ function NewsModeButton(props: {expanded: boolean, onClick: () => void}) {
   return (
     <Button
       class={classNames('btn-icon', styles.modeButton)}
-      aria-label={I18n.format('News.Expanded', true)}
+      ariaLabel="News.Expanded"
       aria-pressed={props.expanded}
       tabIndex={Modes.a11y ? undefined : -1}
       onClick={props.onClick}
@@ -327,7 +327,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
   const makeBubbleHost = () => new NewsBubbleHost(managers, {
     animationGroup: NEWS_ANIMATION_GROUP,
     lazyLoadQueue: bubblesLazyLoadQueue,
-    scrollTo: (element) => scrollable.contains(element) && glideToTop(element)
+    scrollTo: (element) => scrollable.contains(element) && glideToTop(element),
+    feedSink: {openMedia: (...args) => openBubbleMedia(...args)}
   });
   const bubbles = new NewsBubbles(makeBubbleHost());
   onCleanup(() => bubbles.destroy());
@@ -345,13 +346,20 @@ function NewsIsland(props: {chatOpen: boolean}) {
       await Promise.all(posts.slice(i, i + BUBBLES_AT_ONCE).filter(alive).map((post) => preparePostBubbles(post, false)));
     }
   };
-  const switchFeed = (next: NewsFeed) => {
+  const switchFeed = (next: NewsFeed | undefined) => {
     if(next !== untrack(feed)) {
       // Reactive cleanup would run too late and could cancel images already queued by the new cards.
       lazyLoadQueue.clear();
     }
 
     setFeed(next);
+  };
+  // Translations and drawn bubbles of posts no feed holds any more.
+  const forgetDropped = () => {
+    const kept = [...feeds.values()].flatMap((feed) => feed.posts());
+    translator.prune(kept);
+    const keptSet = new Set(kept);
+    bubbles.prune((post) => keptSet.has(post));
   };
   const dropFeeds = (filter: (key: string) => boolean) => {
     let dropped = false;
@@ -365,12 +373,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
     if(dropped) setFeedsVersion((version) => version + 1);
 
     if(dropped) {
-      if(untrack(fresh) && destroyedFeed(untrack(fresh).of)) setFresh(undefined);
-      if(untrack(openedAt) && destroyedFeed(untrack(openedAt).of)) setOpenedAt(undefined);
-      const kept = [...feeds.values()].flatMap((feed) => feed.posts());
-      translator.prune(kept);
-      const keptSet = new Set(kept);
-      bubbles.prune((post) => keptSet.has(post));
+      const currentOpenedAt = untrack(openedAt);
+      if(currentOpenedAt && destroyedFeed(currentOpenedAt.of)) setOpenedAt(undefined);
+      forgetDropped();
     }
   };
 
@@ -382,9 +387,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     }
   });
 
-  let forYouRefreshedAt = 0;
-
-  const makeFeed = (feedTab: NewsTab, feedQuery: string) => untrack(() => {
+  const makeFeed = (feedTab: NewsTab, feedQuery: string, fresh?: boolean) => untrack(() => {
     const created: NewsFeed = createNewsFeed({
       managers,
       tab: feedTab,
@@ -392,15 +395,16 @@ function NewsIsland(props: {chatOpen: boolean}) {
       prepare: (posts, alive) => {
         const shown = posts.filter((post) => isShown(post, {tab: feedTab, query: feedQuery}));
         const isAlive = (post: NewsPost) => alive() && untrack(() => isShown(post, {tab: feedTab, query: feedQuery}));
-        return Promise.resolve(translator.prepare(shown, isAlive)).then(() => alive() && prepareBubbles(shown, false, isAlive));
+        return Promise.resolve(translator.prepare(shown, isAlive)).then(() => alive() ? prepareBubbles(shown, false, isAlive) : undefined);
       },
-      beforePrepend: () => created === untrack(feed) ? keepScrollAnchor(created) : undefined
+      beforePrepend: () => created === untrack(feed) ? keepScrollAnchor(created) : undefined,
+      fresh
     });
     return created;
   });
 
   const destroyedFeed = (feed: NewsFeed) => ![...feeds.values()].includes(feed);
-  const showFeed = () => {
+  const showFeed = (fresh?: boolean) => {
     if(!started()) {
       return;
     }
@@ -409,15 +413,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     dropFeeds((other) => other !== key && !other.endsWith('\n'));
     let current = feeds.get(key);
     if(!current) {
-      const created = current = makeFeed(tab(), query());
-      feeds.set(key, created);
+      current = makeFeed(tab(), query(), fresh);
+      feeds.set(key, current);
       setFeedsVersion((version) => version + 1);
-      if(created.tab === 'forYou' && !created.query) {
-        forYouRefreshedAt = Date.now();
-        Promise.resolve(created.loadMore()).then(() => created.restored() && !destroyedFeed(created) && refreshFeed(created));
-      } else {
-        created.loadMore();
-      }
+      current.loadMore();
     } else if(!current.query) {
       openRefresh(current);
     }
@@ -425,47 +424,42 @@ function NewsIsland(props: {chatOpen: boolean}) {
     switchFeed(current);
   };
 
-  createEffect(on([tab, query, started], showFeed));
+  createEffect(on([tab, query, started], () => showFeed()));
 
-  const [fresh, setFresh] = createSignal<{of: NewsFeed, keys: ReadonlySet<string>}>();
-  const noKeys: ReadonlySet<string> = new Set();
-  const freshKeysOf = (of: NewsFeed) => fresh()?.of === of ? fresh().keys : noKeys;
-  const refreshingToTop = new WeakSet<NewsFeed>();
-  let scrollingToTop: Promise<void>;
-  const refreshFeed = async(current: NewsFeed, toTop?: boolean) => {
-    if(current.tab === 'forYou') {
-      forYouRefreshedAt = Date.now();
-    }
+  // For you comes back by the time it was away (`getForYouComeBack`); Added asks for what is newer.
+  const openRefresh = (current: NewsFeed) => current.tab === 'added' && current.refresh();
 
-    if(toTop) refreshingToTop.add(current);
-    if(current.refreshing()) return;
-    const count = await current.refresh().finally(() => refreshingToTop.delete(current));
-    if(!count || destroyedFeed(current)) {
+  // For you in front of the user: News over no chat, the page in front, its own list rather than a search.
+  const forYouShown = () => started() && visible() && documentVisible() && tab() === 'forYou' && !query();
+  let forYouLeftAt: number | undefined;
+  const leaveForYou = (through: typeof accountManagers) => {
+    forYouLeftAt = Date.now();
+    // A feed that showed nothing yet (its opening failed, or is still loading) was not seen: the next opening decides
+    // by when it last was.
+    if(feeds.get(tabFeedKey('forYou'))?.posts().length) through.appNewsManager.markForYouSeen(forYouLeftAt);
+  };
+  createEffect(on(forYouShown, (shown, wasShown) => {
+    if(!shown) {
+      if(wasShown) leaveForYou(accountManagers);
       return;
     }
 
-    const keys = current.posts().slice(0, count).map((post) => post.key);
-    if(toTop && current === untrack(feed)) {
-      requestAppWindowFrame(() => {
-        const rgb = getComputedStyle(island).getPropertyValue('--primary-color-rgb').trim();
-        keys.forEach((key) => {
-          const element = liveCardOf(key);
-          if(element) tintFresh(element.querySelector<HTMLElement>(`.${styles.cellButton}`) ?? element, rgb);
-        });
-      });
-    }
-    if(current.tab === 'forYou') {
-      setFresh((was) => ({of: current, keys: new Set([...(was?.of === current ? was.keys : []), ...keys])}));
-    }
-  };
-
-  const openRefresh = (current: NewsFeed) => {
-    if(current.tab === 'forYou' && Date.now() - forYouRefreshedAt < FOR_YOU_OPEN_REFRESH) {
+    const current = feeds.get(tabFeedKey('forYou'));
+    if(wasShown || forYouLeftAt === undefined || !current) {
       return;
     }
 
-    refreshFeed(current);
-  };
+    const comeBack = getForYouComeBack(Date.now() - forYouLeftAt);
+    if(comeBack === 'outdated') {
+      current.markOutdated();
+    } else if(comeBack === 'fresh') {
+      dropFeeds((key) => key === tabFeedKey('forYou'));
+      showFeed(true);
+    }
+  }));
+
+  // A tab the server had no ads for asks again once News is opened again.
+  createEffect(on(isNewsOpen, (open, wasOpen) => open && !wasOpen && feeds.forEach((feed) => feed.newAdsSession()), {defer: true}));
 
   createEffect(on(documentVisible, (shown, wasShown) => {
     const current = untrack(feed);
@@ -488,7 +482,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
       openedFrom = undefined;
       requestAppWindowFrame(() => {
         const card = liveCardOf(was.key);
-        focusCardOrSearch(card, card && was.index !== undefined ? newsControlsOfKind(card, was.kind)[was.index] : undefined);
+        focusCardOrSearch(card, card && was.kind !== undefined && was.index !== undefined ? newsControlsOfKind(card, was.kind)[was.index] : undefined);
       });
     }
   }, {defer: true}));
@@ -509,10 +503,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     setViewCounts(reconcile(next));
   });
   subscribeOn(rootScope)('account_switched', () => setViewCounts(reconcile({})));
-  subscribeOn(rootScope)('sponsored_messages_toggle', (enabled) => feeds.forEach((feed) => feed.toggleAds(enabled)));
   const viewsOf = (message: Message.message) => {
+    const base = message.views ?? 0;
     const counted = viewCounts[makeFullMid(message)];
-    return counted !== undefined && counted > (message.views ?? 0) ? counted : message.views;
+    return counted !== undefined && counted > base ? counted : base;
   };
 
   subscribeOn(rootScope)('history_delete', ({peerId, msgs}) => feeds.forEach((feed) => feed.removeMessages(peerId, msgs)));
@@ -555,7 +549,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   const restrictedChannels = new Set<PeerId>();
   const checkChannel = (chatId: ChatId) => {
-    const chat = feeds.size && apiManagerProxy.getChat(chatId) as Chat.channel | Chat.channelForbidden;
+    if(!feeds.size) return;
+    const chat = apiManagerProxy.getChat(chatId);
     if((chat?._ !== 'channel' && chat?._ !== 'channelForbidden') || !chat.pFlags.broadcast) {
       return;
     }
@@ -568,7 +563,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   };
   subscribeOn(rootScope)('chat_update', checkChannel);
   createEffect(on([isNewsSensitiveBlocked, usePageIgnoredRestrictionReasons()], () => {
-    const shown = [...feeds.values()].flatMap((feed) => feed.posts().flatMap((post) => post.parts.map((part) => part.peerId)));
+    const shown = [...feeds.values()].flatMap((feed) => feed.posts().flatMap((post) => post.parts.map((part) => part.peerId!)));
     new Set([...restrictedChannels, ...shown]).forEach((peerId) => checkChannel(peerId.toChatId()));
     feeds.forEach((feed) => feed.recheck());
   }, {defer: true}));
@@ -583,13 +578,15 @@ function NewsIsland(props: {chatOpen: boolean}) {
     }
 
     preloaded.add(post.key);
-    Promise.resolve(managers.appMessagesManager.preloadChannelHistoryAround(post.message.peerId, post.message.mid))
+    Promise.resolve(managers.appMessagesManager.preloadChannelHistoryAround(post.message.peerId!, post.message.mid!))
     .catch(() => preloaded.delete(post.key));
   };
 
   subscribeOn(rootScope)('account_switched', () => {
     // Dispose the old cards and translation queue before rebinding managers to the new account.
     letGoOfChannels();
+    if(untrack(forYouShown)) leaveForYou(accountManagers);
+    forYouLeftAt = undefined;
     batch(() => {
       dropFeeds(() => true);
       switchFeed(undefined);
@@ -604,13 +601,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     bubbles.setHost(makeBubbleHost());
     votes.clear();
     preloaded.clear();
-    seenAds.clear();
-    forYouRefreshedAt = 0;
+    seenAds = new WeakSet();
     inputSearch.value = '';
-    adAnchors = new WeakMap();
     batch(() => {
       setDismissed(new Map<string, NewsDismissal>());
-      setFresh(undefined);
       setQuery('');
       setStarted(untrack(visible) && untrack(isNewsAvailable));
     });
@@ -639,7 +633,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   insert(inputSearch.container, () => (
     <Button
       class={classNames('btn-icon', styles.searchRefresh)}
-      aria-label={I18n.format('News.Refresh', true)}
+      ariaLabel="News.Refresh"
       tabIndex={Modes.a11y ? undefined : -1}
       onClick={() => refresh()}
     >
@@ -737,16 +731,22 @@ function NewsIsland(props: {chatOpen: boolean}) {
   useAnimationGroupActive(NEWS_ANIMATION_GROUP, visible, () => island);
 
 
-  let scrollable: HTMLDivElement, content: HTMLDivElement, sentinel: HTMLDivElement, header: HTMLElement;
+  let scrollable: HTMLDivElement, content!: HTMLDivElement, sentinel!: HTMLDivElement, header!: HTMLElement;
   let scrollableContext: ScrollableContextValue;
 
   const CARD = '[data-news-key], [data-news-dismissed]';
   const keyOf = (card: Element) => (card as HTMLElement).dataset.newsKey ?? (card as HTMLElement).dataset.newsDismissed;
   const liveCardOf = (key: string) => content.querySelector<HTMLElement>(`[data-news-key="${CSS.escape(key)}"]`);
+  // A card as it stands: drawn, dismissed, or put away into its stand-in.
+  const cellOf = (key: string) => {
+    const escaped = CSS.escape(key);
+    return content.querySelector<HTMLElement>(`[data-news-key="${escaped}"], [data-news-dismissed="${escaped}"], [data-news-stand-in="${escaped}"]`);
+  };
   const cardOf = (key: string) => liveCardOf(key) ?? content.querySelector<HTMLElement>(`[data-news-dismissed="${CSS.escape(key)}"]`);
-  const focusCardOrSearch = (card: HTMLElement | undefined, control?: HTMLElement) => {
+  const focusCardOrSearch = (card: HTMLElement | null | undefined, control?: HTMLElement) => {
     if(!card || !focusNewsControl(card, control)) inputSearch.input.focus({preventScroll: true});
   };
+  const topRoom = () => content.parentElement ? parseFloat(getComputedStyle(content.parentElement).paddingTop) : 0;
 
   // Switching views replaces the DOM nodes, so restore by post key rather than element. Tabs restore the exact
   // offset; a new layout keeps the middle post in sight.
@@ -754,11 +754,11 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const line = scrollable.scrollTop + scrollable.clientHeight / 2;
     const anchor = Array.from(content.querySelectorAll<HTMLElement>('[data-news-key]'))
     .find((element) => getOffsetTopIn(element, scrollable) + element.offsetHeight > line);
-    if(!anchor) {
+    const key = anchor?.dataset.newsKey;
+    if(!anchor || key === undefined) {
       return;
     }
 
-    const key = anchor.dataset.newsKey;
     const offset = getOffsetTopIn(anchor, scrollable) - scrollable.scrollTop;
     return Object.assign(() => {
       const same = liveCardOf(key);
@@ -766,7 +766,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
         return false;
       }
 
-      const room = parseFloat(getComputedStyle(content.parentElement).paddingTop);
+      const room = topRoom();
       scrollable.scrollTop = getOffsetTopIn(same, scrollable) -
         (exact ? offset : Math.min(Math.max(offset, room), scrollable.clientHeight / 2));
       return true;
@@ -786,26 +786,22 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   // Preserve the anchor even at scrollTop zero: a background refresh must not displace the first visible row.
   const keepScrollAnchor = (of: NewsFeed) => {
-    if(
-      !scrollable?.isConnected ||
-      !content.querySelector('[data-news-key]') ||
-      ((scrollable.scrollTop < 1 || scrollingToTop) && refreshingToTop.has(of))
-    ) {
+    if(!scrollable?.isConnected || !content.querySelector('[data-news-key]')) {
       return;
     }
 
     const saver = createScrollSaver();
     saver.save();
-    const anchor = !untrack(expanded) && saver.findElements()[0]?.element;
-    const anchorKey = anchor && keyOf(anchor);
-    const drawnAbove = () => {
+    const anchor = !untrack(expanded) ? saver.findElements()[0]?.element : undefined;
+    const anchorKey = anchor ? keyOf(anchor) : undefined;
+    const drawnAbove = anchorKey ? () => {
       const keys = untrack(items).map((item) => item.key);
       const at = keys.indexOf(anchorKey);
       return at === -1 ? undefined : keys.slice(0, at);
-    };
-    const above = anchorKey && drawnAbove();
+    } : undefined;
+    const above = drawnAbove?.();
     return () => {
-      if(above) holdOdd(of, anchorKey, drawnAbove, new Set(above));
+      if(anchorKey && drawnAbove && above) holdOdd(of, anchorKey, drawnAbove, new Set(above));
       saver.restore();
       holdScrollAnchor(saver);
     };
@@ -824,7 +820,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
     const above = drawnAbove();
     const odd = above && above.length > before.size ? (above.length - before.size) % untrack(columns) : 0;
-    if(!odd) {
+    if(!above || !odd) {
       return;
     }
 
@@ -841,16 +837,13 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const bottom = scrollable.getBoundingClientRect().bottom;
     const below = [...keys].filter((key) => {
       const before = order.slice(0, order.findIndex((item) => item.key === key)).reverse().find((item) => !keys.has(item.key));
-      const escaped = before && CSS.escape(before.key);
-      const cell = escaped && content.querySelector(
-        `[data-news-key="${escaped}"], [data-news-dismissed="${escaped}"], [data-news-stand-in="${escaped}"]`
-      );
+      const cell = before && cellOf(before.key);
       return cell && cell.getBoundingClientRect().top >= bottom;
     });
     if(below.length) setHeld((keys) => new Set([...keys].filter((key) => !below.includes(key))));
   };
   onMount(() => subscribeOn(scrollable)('scroll', drawHeldBelow, {passive: true}));
-  let releaseScrollAnchor: () => void;
+  let releaseScrollAnchor: (() => void) | undefined;
   const holdScrollAnchor = (saver: ScrollSaver) => {
     releaseScrollAnchor?.();
     const inputs = ['pointerdown', 'wheel', 'touchstart', 'keydown'] as const;
@@ -867,7 +860,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   };
   onCleanup(() => releaseScrollAnchor?.());
   const putBackFeedAnchor = (anchor: ReturnType<typeof captureFeedAnchor>) => {
-    if(!anchor()) {
+    if(!anchor?.()) {
       releaseScrollAnchor?.();
       return;
     }
@@ -884,7 +877,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   };
   const isPutAway = (key: string) => !!putAwayHeights()?.has(key);
   createEffect(on([feed, expanded], () => setPutAway(undefined), {defer: true}));
-  const schedulePutAway = debounce(() => putAwayFar(), PUT_AWAY_AFTER, false, true);
+  const schedulePutAway = afterQuietPeriod(() => putAwayFar(), PUT_AWAY_AFTER);
   onCleanup(() => schedulePutAway.clearTimeout());
   const aroundSight = (screens: number) => {
     const height = scrollable.clientHeight;
@@ -905,7 +898,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
     content.querySelectorAll<HTMLElement>(CARD).forEach((card) => {
       const offset = getOffsetTopIn(card, scrollable), height = card.offsetHeight;
       if(offset + height <= top || offset >= bottom) {
-        if(!card.contains(active)) heights.set(keyOf(card), height);
+        const key = keyOf(card);
+        if(key !== undefined && !card.contains(active)) heights.set(key, height);
       }
     });
     if(heights.size !== before) setPutAway({of: current, expanded: untrack(expanded), heights});
@@ -913,7 +907,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
   const bringBack = (keys: string[]) => {
     const away = untrack(putAway), heights = untrack(putAwayHeights);
     const back = heights && keys.filter((key) => heights.has(key));
-    if(!back?.length) return;
+    if(!away || !heights || !back?.length) return;
     const rest = new Map(heights);
     back.forEach((key) => rest.delete(key));
     setPutAway({...away, heights: rest});
@@ -926,10 +920,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     bringBack([key]);
     return liveCardOf(key);
   };
+  let standIns: HTMLCollectionOf<HTMLElement>;
   const bringBackNear = () => {
     if(!untrack(putAwayHeights)?.size || !scrollable.clientHeight) return;
     const {top, bottom} = aroundSight(BRING_BACK_SCREENS);
-    const standIns = content.querySelectorAll<HTMLElement>('[data-news-stand-in]');
     let low = 0, high = standIns.length;
     while(low < high) {
       const middle = (low + high) >> 1, element = standIns[middle];
@@ -939,19 +933,26 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
     const near: string[] = [];
     for(let i = low; i < standIns.length && getOffsetTopIn(standIns[i], scrollable) < bottom; ++i) {
-      near.push(standIns[i].dataset.newsStandIn);
+      const key = standIns[i].dataset.newsStandIn;
+      if(key !== undefined) near.push(key);
     }
 
     bringBack(near);
   };
   const scheduleBringBack = createAppWindowFrameScheduler(bringBackNear);
   onMount(() => {
-    subscribeOn(scrollable)('scroll', () => {
+    standIns = content.getElementsByClassName('news-stand-in') as HTMLCollectionOf<HTMLElement>;
+    // The ads' pass reads the list before the stand-ins brought back change it.
+    const scheduleNear = () => {
+      scheduleAdsPlacing();
       scheduleBringBack();
+    };
+    subscribeOn(scrollable)('scroll', () => {
+      scheduleNear();
       schedulePutAway();
     }, {passive: true});
     // A rendered post can be shorter than its placeholder, bringing more cards into range without a scroll.
-    onCleanup(observeResize(scrollable, () => scheduleBringBack()));
+    onCleanup(observeResize(scrollable, scheduleNear));
     onCleanup(observeResize(content, () => scheduleBringBack()));
     createEffect(on([items, expanded], () => schedulePutAway()));
   });
@@ -962,14 +963,21 @@ function NewsIsland(props: {chatOpen: boolean}) {
     <div class={styles.slot}>
       <Show when={isPutAway(item.key)} fallback={card()}>
         {compact ?
-          <div class={styles.standInCell} data-news-stand-in={item.key} /> :
-          <div data-news-stand-in={item.key} style={`height: ${untrack(putAwayHeights)?.get(item.key)}px`} />}
+          <div class={classNames('news-stand-in', styles.standInCell)} data-news-stand-in={item.key} /> :
+          <div class="news-stand-in" data-news-stand-in={item.key} style={`height: ${untrack(putAwayHeights)?.get(item.key)}px`} />}
       </Show>
     </div>
   );
 
-  const inSight = new Set<string>();
+  const inSight = new Map<string, HTMLElement>();
   const [firstInSight, setFirstInSight] = createSignal(0);
+  // What of each feed has been in front of the user: the rest, loaded below it, is what a vote can let go of.
+  const seenKeys = new WeakMap<NewsFeed, Set<string>>();
+  const seenOf = (of: NewsFeed) => {
+    let seen = seenKeys.get(of);
+    if(!seen) seenKeys.set(of, seen = new Set());
+    return seen;
+  };
   const observed = new Set<HTMLElement>();
   const isWatched = (target: Element) => target.isConnected && observed.has(target as HTMLElement);
   let sightObserver: ReturnType<typeof createAppWindowIntersectionObserver>, headerHeight = 0;
@@ -1013,9 +1021,15 @@ function NewsIsland(props: {chatOpen: boolean}) {
       const current = feed();
       for(const entry of entries) {
         if(!isWatched(entry.target)) continue;
-        const key = (entry.target as HTMLElement).dataset.newsKey;
-        if(entry.isIntersecting) inSight.add(key);
-        else inSight.delete(key);
+        const element = entry.target as HTMLElement;
+        const key = element.dataset.newsKey;
+        if(key === undefined) continue;
+        if(entry.isIntersecting) {
+          inSight.set(key, element);
+          if(current && untrack(readable)) seenOf(current).add(key);
+        } else {
+          inSight.delete(key);
+        }
 
         if(entry.intersectionRatio > .99) {
           markAddedRead(key);
@@ -1029,10 +1043,6 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
       recountSight();
       scheduleReads();
-      const freshKeys = freshKeysOf(current);
-      if(freshKeys.size && [...freshKeys].some((key) => inSight.has(key))) {
-        setFresh({of: current, keys: new Set([...freshKeys].filter((key) => !inSight.has(key)))});
-      }
     }, sightOptions(0));
     const watchLine = (options: () => IntersectionObserverInit, crossed: (entry: IntersectionObserverEntry) => boolean) => {
       const firstSeen = new WeakSet<Element>();
@@ -1042,7 +1052,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
           if(firstSeen.has(entry.target)) {
             firstSeen.delete(entry.target);
           } else if(!entry.isIntersecting && crossed(entry)) {
-            markAddedRead((entry.target as HTMLElement).dataset.newsKey);
+            const key = (entry.target as HTMLElement).dataset.newsKey;
+            if(key !== undefined) markAddedRead(key);
           }
         }
       }, options());
@@ -1051,10 +1062,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
       return line;
     };
     listHeight = scrollable.clientHeight;
-    watchLine(() => lineOptions(listHeight, 0), (entry) => entry.boundingClientRect.bottom <= entry.rootBounds.bottom);
+    watchLine(() => lineOptions(listHeight, 0), (entry) => !!entry.rootBounds && entry.boundingClientRect.bottom <= entry.rootBounds.bottom);
     const startLine = watchLine(
       () => lineOptions(headerHeight, listHeight - headerHeight),
-      (entry) => entry.boundingClientRect.top >= entry.rootBounds.top
+      (entry) => !!entry.rootBounds && entry.boundingClientRect.top >= entry.rootBounds.top
     );
     const unobserveList = observeResize(scrollable, () => {
       setColumns(+getComputedStyle(content).getPropertyValue('--news-columns') || 1);
@@ -1094,7 +1105,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
         sightObserver.unobserve(element);
         lines.forEach((line) => line.observer.unobserve(element));
         observed.delete(element);
-        left = inSight.delete(element.dataset.newsKey) || left;
+        const key = element.dataset.newsKey;
+        left = (key !== undefined && inSight.delete(key)) || left;
       }
     });
     if(left) recountSight();
@@ -1127,15 +1139,15 @@ function NewsIsland(props: {chatOpen: boolean}) {
       return;
     }
 
-    if(current.tab === 'added' && current.hasNewer()) {
+    if(current.tab === 'forYou') {
+      return current.outdated() ? {reload: true} : undefined;
+    }
+
+    if(current.hasNewer()) {
       return {reload: true};
     }
 
     const above = current.posts().slice(0, firstInSight()).filter((post) => isShown(post, current) && !dismissalOf(post));
-    if(current.tab === 'forYou') {
-      const freshKeys = freshKeysOf(current);
-      return above.some((post) => freshKeys.has(post.key)) ? {} : undefined;
-    }
 
     current.readPosition();
     const count = above.filter((post) => current.isUnread(post)).length;
@@ -1147,13 +1159,15 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const button = e?.currentTarget as HTMLElement;
     const doc = content.ownerDocument;
     const hadFocus = Modes.a11y && !!button && doc.activeElement === button;
-    if(fresh()?.of === current) setFresh(undefined);
     drawHeld();
-    const read = newPosts()?.reload ? reloadFeed(current) : Promise.resolve();
+    const reload = current && newPosts()?.reload;
+    if(reload) spinRefresh();
+    const read = current && reload ? reloadFeed(current) : Promise.resolve(true);
 
     releaseScrollAnchor?.();
     fastSmoothScrollToStart(scrollable, 'y');
-    if(hadFocus) read.catch(noop).then(() => requestAppWindowFrame(() => {
+    // A reload that failed leaves the old posts and the button, which tries again.
+    if(hadFocus) read.catch(() => false).then((moved) => moved && requestAppWindowFrame(() => {
       const active = doc.activeElement;
       if(feed() !== current || (active && active !== doc.body && active !== button && active.isConnected)) return;
       focusFirstCard();
@@ -1165,6 +1179,11 @@ function NewsIsland(props: {chatOpen: boolean}) {
     focusCardOrSearch(key ? cardOf(key) : undefined);
   };
 
+  const spinRefresh = () => {
+    spinUntil = Date.now() + REFRESH_MIN_SPIN;
+    ++spins;
+    setRefreshing(true);
+  };
   const refresh = async() => {
     const current = feed();
     if(!current) {
@@ -1173,19 +1192,13 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
     releaseScrollAnchor?.();
     drawHeld();
-    const scroll = scrollingToTop = Promise.resolve(fastSmoothScrollToStart(scrollable, 'y')).catch(noop).finally(() => {
-      if(scrollingToTop === scroll) scrollingToTop = undefined;
-    });
-    spinUntil = Date.now() + REFRESH_MIN_SPIN;
-    ++spins;
-    setRefreshing(true);
+    fastSmoothScrollToStart(scrollable, 'y');
+    spinRefresh();
     if(current.query) {
       dropFeeds((other) => other === feedKey());
       showFeed();
-    } else if(current.tab === 'added') {
-      reloadFeed(current);
     } else {
-      refreshFeed(current, true);
+      reloadFeed(current);
     }
   };
   createEffect(on(() => !!(feed()?.loading() || feed()?.refreshing()), (loading) => {
@@ -1222,7 +1235,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     // Zoom the viewport, not the content. Scroll corrections as posts above grow would turn a content zoom into
     // a slide.
     const away = zoomAway(scrollable, direction);
-    let drawn: Promise<void>;
+    let drawn: Promise<void> | undefined;
     if(toExpanded) {
       const list = untrack(posts);
       const at = Math.max(0, list.findIndex((post) => post.key === restoreAnchor?.key));
@@ -1285,7 +1298,6 @@ function NewsIsland(props: {chatOpen: boolean}) {
     onCleanup(() => clearTimeout(pinchEnd));
   });
 
-  const topRoom = () => parseFloat(getComputedStyle(content.parentElement).paddingTop);
   const glideToTop = (element: HTMLElement, room = topRoom()) => {
     releaseScrollAnchor?.();
     fastSmoothScroll({container: scrollable, element, position: 'start', margin: room});
@@ -1375,8 +1387,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
   const hiddenChannels = createMemo(() => new Set(appState.newsHiddenChannels ?? []));
   const isChannelShown = (peerId: PeerId) => !hiddenChannels().has(peerId);
   // A recommendation can group posts from several channels. Hiding a channel applies only to For you, as on iOS.
-  const isShown = (post: NewsPost, of: Pick<NewsFeed, 'tab' | 'query'>) => of?.tab !== 'forYou' || !!of.query ||
-    post.parts.every((part) => isChannelShown(part.peerId));
+  const isShown = (post: NewsPost, of: Pick<NewsFeed, 'tab' | 'query'> | undefined) => of?.tab !== 'forYou' || !!of.query ||
+    post.parts.every((part) => isChannelShown(part.peerId!));
   const dismissalOf = (post: NewsPost, of = feed()) => of?.tab === 'forYou' && !of.query ? dismissed().get(post.key) : undefined;
   const [lingering, setLingering] = createSignal<ReadonlySet<string>>(new Set());
   const posts = createMemo(() => {
@@ -1391,7 +1403,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     feed();
     const tabFeed = feeds.get(tabFeedKey(tab()));
     const list = tabFeed?.posts();
-    setNewsPosts(!list || (!list.length && tabFeed.loading()) ?
+    setNewsPosts(!tabFeed || !list || (!list.length && tabFeed.loading()) ?
       undefined :
       list.filter((post) => !dismissalOf(post, tabFeed) && isShown(post, tabFeed)));
   });
@@ -1423,13 +1435,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
     });
   };
 
-  let focusedInCard: {element: HTMLElement, key: string, kind: string, index: number, neighbours: string[]};
+  let focusedInCard: {element: HTMLElement, key: string, kind: string, index: number, neighbours: string[]} | undefined;
   onMount(() => {
     if(!Modes.a11y) return;
     const onFocusIn = (e: FocusEvent) => {
       const element = e.target as HTMLElement;
       const card = element.closest<HTMLElement>(CARD);
-      if(!card) {
+      const key = card ? keyOf(card) : undefined;
+      if(!card || key === undefined) {
         focusedInCard = undefined;
         return;
       }
@@ -1438,10 +1451,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
       const at = cards.indexOf(card);
       focusedInCard = {
         element,
-        key: keyOf(card),
+        key,
         kind: element.classList[0],
         index: newsControlsOfKind(card, element.classList[0]).indexOf(element),
-        neighbours: [cards[at + 1], cards[at - 1]].filter(Boolean).map(keyOf)
+        neighbours: [cards[at + 1], cards[at - 1]].map((neighbour) => neighbour ? keyOf(neighbour) : undefined).filter((k): k is string => k !== undefined)
       };
     };
     subscribeOn(content)('focusin', onFocusIn);
@@ -1473,28 +1486,18 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   // As on iOS, time one action until News becomes visible again. Queue it at the start so closing the tab
   // doesn't lose it.
-  let timed: {event: NewsFeedEvent, id: Promise<string | number>, through: typeof accountManagers, at: number, covered: boolean, timeout: number};
-  const endTimed = (duration?: number) => {
-    if(!timed) return;
-    clearTimeout(timed.timeout);
-    const {id, through} = timed;
-    timed = undefined;
-    id.then((id) => through.appNewsManager.releaseEvent(id, duration));
-  };
-  createEffect(on(reading, (seen) => {
-    if(!timed) return;
-    if(!seen) timed.covered = true;
-    else if(timed.covered) endTimed(Date.now() - timed.at);
-  }, {defer: true}));
-  onCleanup(() => endTimed());
+  const away = new FeedAwayTimer();
+  const endTimed = () => away.end();
+  createEffect(on(reading, (seen) => away.setInFront(seen), {defer: true}));
+  onCleanup(endTimed);
 
-  const surfaceOf = (of: NewsFeed) => of?.query ? 'search' : of?.tab === 'added' ? 'added' : 'feed';
-  const reportEvent = (post: NewsPost, action: string, kind?: string, about = post.parts[0], isTimed?: boolean) => {
+  const surfaceOf = (of: NewsFeed | undefined) => of?.query ? 'search' : of?.tab === 'added' ? 'added' : 'feed';
+  const feedEventOf = (post: NewsPost, action: string, kind: string | undefined, about: Message.message) => {
     const current = untrack(feed);
     const recommendation = current?.recommendationOf(about);
     const event: NewsFeedEvent = {
-      peerId: about.peerId,
-      mid: about.mid,
+      peerId: about.peerId!,
+      mid: about.mid!,
       action,
       surface: surfaceOf(current),
       kind
@@ -1507,31 +1510,44 @@ function NewsIsland(props: {chatOpen: boolean}) {
       });
     }
 
-    endTimed();
-    if(!isTimed) {
-      managers.appNewsManager.reportEvent(event);
-      return;
-    }
+    return event;
+  };
+  // A card's own actions are of the message it shows and opens: an album's caption may be a later part.
+  // Timed: until News is in front again, or by the listening of what it played.
+  const sendEvent = (event: NewsFeedEvent, timing: FeedOpenTiming = 'none', played?: FeedPlayedTrack, sender = managers.appNewsManager) => {
+    return reportFeedEvent({event, timing, played, away, sender, holder: accountManagers.appNewsManager});
+  };
+  const reportEvent = (post: NewsPost, action: string, kind?: string, about = post.message, timing?: FeedOpenTiming, played?: FeedPlayedTrack) => {
+    return sendEvent(feedEventOf(post, action, kind, about), timing, played);
+  };
+  // Built when asked for, sent when the link is copied: the feed may have changed by then.
+  const reportsCopiedLink = (post: NewsPost) => {
+    const event = feedEventOf(post, 'forward', 'copy_link', post.message), sender = managers.appNewsManager;
+    return () => sendEvent(event, 'none', undefined, sender);
+  };
 
-    const through = accountManagers;
-    timed = {
-      event,
-      id: through.appNewsManager.reportEvent(event, true),
-      through,
-      at: Date.now(),
-      covered: false,
-      timeout: window.setTimeout(() => timed?.event === event && !timed.covered && endTimed(), TIMED_COVER_WAIT)
-    };
+  const findPostPart = (target: MessageIdentity) => {
+    for(const post of untrack(posts)) {
+      const part = post.parts.find((part) => isSameMessage(part, target));
+      if(part) return {post, part};
+    }
+  };
+  // Media an expanded post's bubble opens (a voice message, a round, a file, a preview's picture), as iOS: a listening
+  // is timed by its playing, a viewer by News coming back, a file not at all.
+  const openBubbleMedia: ChatFeedSink['openMedia'] = (message, kind, timing, played) => {
+    const found = findPostPart(message);
+    if(found && !isLeft(managers)) reportEvent(found.post, 'open_media', kind, found.part, timing, played);
   };
 
   // Serialize votes per post so Undo cannot overtake the dismissal.
   const votes = new Map<string, Promise<unknown>>();
-  const getVoteTarget = (post: NewsPost): NewsDismissal['target'] => ({peerId: post.parts[0].peerId, mid: post.parts[0].mid});
-  const vote = (post: NewsPost, like: boolean, undoes?: Promise<unknown>, target: NewsDismissal['target'] = getVoteTarget(post)) => {
+  const getVoteTarget = (post: NewsPost): NonNullable<NewsDismissal['target']> => ({peerId: post.parts[0].peerId!, mid: post.parts[0].mid!});
+  const vote = (post: NewsPost, like: boolean, undoes?: Promise<unknown>, _target?: NewsDismissal['target']) => {
+    const target = _target ?? getVoteTarget(post);
     const sessionManagers = managers;
     const before: Promise<unknown> = votes.get(post.key) ?? Promise.resolve();
     const parts = post.parts.map((part) => makeFullMid(part));
-    const gone = !post.parts.some((part) => part.peerId === target.peerId && part.mid === target.mid);
+    const gone = !post.parts.some((part) => isSameMessage(part, target));
     const send = () => gone ?
       sessionManagers.appNewsManager.forgetDismissal(parts) :
       sessionManagers.appNewsManager.votePost(target.peerId, target.mid, like, parts);
@@ -1545,8 +1561,22 @@ function NewsIsland(props: {chatOpen: boolean}) {
   const sayVoteFailed = (err: ApiError | undefined, sessionManagers: typeof managers) =>
     toastError(err, 'news: the vote was not taken', sessionManagers);
 
+  // The server counts a vote into the posts it gives next. What was loaded below what the user has seen goes once
+  // the vote is in, so the next page comes with it counted.
+  const dropUnseenTail = (of: NewsFeed | undefined) => {
+    if(!of || destroyedFeed(of)) return;
+    const seen = seenOf(of), list = of.posts();
+    for(let i = list.length - 1; i >= 0; --i) {
+      if(seen.has(list[i].key)) {
+        of.dropAfter(list[i].key);
+        forgetDropped();
+        return;
+      }
+    }
+  };
+
   const dismiss = (post: NewsPost) => {
-    const sessionManagers = managers;
+    const sessionManagers = managers, of = untrack(feed);
     const sent = vote(post, false);
     swapPost(post.key, () => setDismissal(post.key, {vote: sent, target: getVoteTarget(post)}));
     const failed = (err?: ApiError) => {
@@ -1555,12 +1585,12 @@ function NewsIsland(props: {chatOpen: boolean}) {
       if(now?.vote === sent && now.reason !== 'channel') swapPost(post.key, () => setDismissal(post.key, undefined));
       sayVoteFailed(err, sessionManagers);
     };
-    whenVoted(sent, failed);
+    whenVoted(sent, failed, () => dropUnseenTail(of));
   };
   const undoDismissal = (post: NewsPost) => {
     const previous = dismissed().get(post.key);
     swapPost(post.key, () => batch(() => {
-      if(previous?.reason === 'channel') {
+      if(previous?.reason === 'channel' && previous.channel !== undefined) {
         setChannelMuted(previous.channel, false);
       }
 
@@ -1571,7 +1601,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const failed = (err?: ApiError) => {
       if(isLeft(sessionManagers)) return;
       if(previous && !dismissed().get(post.key)) swapPost(post.key, () => batch(() => {
-        if(previous.reason === 'channel') setChannelMuted(previous.channel, true);
+        if(previous.reason === 'channel' && previous.channel !== undefined) setChannelMuted(previous.channel, true);
         setDismissal(post.key, previous);
       }));
       sayVoteFailed(err, sessionManagers);
@@ -1597,7 +1627,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     }), leaveAfter);
   };
   const hideChannel = (post: NewsPost) => {
-    const channel = post.message.peerId;
+    const channel = post.message.peerId!;
     const others = posts()
     .filter((other) => other !== post && !dismissalOf(other) && other.parts.some((part) => part.peerId === channel))
     .map((other) => other.key)
@@ -1605,8 +1635,11 @@ function NewsIsland(props: {chatOpen: boolean}) {
       const element = cardOf(key);
       return element && isInSight(element);
     });
+    const sessionManagers = managers, of = untrack(feed);
     swapPost(post.key, () => batch(() => {
-      reportEvent(post, 'hide_channel', undefined, post.message);
+      Promise.resolve(reportEvent(post, 'hide_channel'))
+      .then((id) => id !== undefined ? sessionManagers.appNewsManager.whenEventSent(id) : undefined)
+      .then(() => dropUnseenTail(of), noop);
       setLingering((keys) => new Set([...keys, ...others]));
       setDismissal(post.key, {...dismissed().get(post.key), reason: 'channel', channel});
       setChannelMuted(channel, true);
@@ -1620,9 +1653,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
     confirmChoice(post, []);
   };
 
-  // Like iOS, pin only ads that have actually been seen. Unseen ads can still move as posts arrive.
-  let adAnchors = new WeakMap<NewsFeed, {version: number, anchors: Map<string, NewsAdAnchor>}>();
-  const seenAds = new Set<string>();
+  // Seen is of the ad as this answer gave it: the same ad given again is a new showing.
+  let seenAds = new WeakSet<SponsoredMessage.sponsoredMessage>();
+  const isAdSeen = (item: NewsAd) => seenAds.has(item.ad);
   const placedItems = createMemo(() => {
     const list = posts();
     const current = feed();
@@ -1630,12 +1663,86 @@ function NewsIsland(props: {chatOpen: boolean}) {
       return list;
     }
 
-    let placing = adAnchors.get(current);
-    if(placing?.version !== current.adsVersion()) adAnchors.set(current, placing = {version: current.adsVersion(), anchors: new Map()});
-    placing.anchors.forEach((_, key) => seenAds.has(key) || placing.anchors.delete(key));
-    const placed = placeNewsAds(list.map((post) => post.key), current.ads(), current.adRule(), placing.anchors);
-    return list.flatMap((post): NewsItem[] => placed.has(post.key) ? [post, placed.get(post.key)] : [post]);
+    const placed = placeNewsAds(list.map((post) => post.key), current.adAnchors(), isAdSeen);
+    return list.flatMap((post): NewsItem[] => {
+      const ad = placed.get(post.key);
+      return ad ? [post, ad] : [post];
+    });
   });
+
+  // A far card may stand as its stand-in.
+  const isPassed = (key: string) => {
+    const element = cellOf(key);
+    return !!element && getOffsetTopIn(element, scrollable) + element.offsetHeight <= scrollable.scrollTop;
+  };
+  // An ad comes in where it cannot be seen arriving, so its place is chosen against the list as it lies.
+  const placeWaitingAds = () => {
+    const current = untrack(feed), rule = current && !current.query && untrack(current.adRule);
+    if(!current || !rule || !untrack(reading) || switching) {
+      return;
+    }
+
+    // While For you's first page is held hidden to be revealed, nothing on screen has been seen yet. Added's is placed
+    // at its read mark before it is revealed: an ad above would move it.
+    const unseen = untrack(revealing) && current.tab === 'forYou';
+    const anchors = untrack(current.adAnchors);
+    const waiting = untrack(current.waitingAds);
+    const postKeys = untrack(posts).map((post) => post.key);
+    const ended = untrack(current.isEnd);
+    // Nothing to measure while no place can come of it.
+    if(waiting.length && hasNewsAdPlace(postKeys, anchors, rule, ended) && scrollable?.clientHeight) {
+      const elements = new Map<string, HTMLElement>();
+      content.querySelectorAll<HTMLElement>(`${CARD}, [data-news-stand-in]`).forEach((element) => {
+        const key = keyOf(element) ?? element.dataset.newsStandIn;
+        if(key !== undefined) elements.set(key, element);
+      });
+      const across = untrack(expanded) ? 1 : untrack(columns);
+      const screen = scrollable.clientHeight, sightEnd = scrollable.scrollTop + screen;
+      const isBelow = (element: HTMLElement) => getOffsetTopIn(element, scrollable) >= sightEnd;
+      // A post below the screen not drawn yet stands at a guessed height (`contain-intrinsic-size`, or a stand-in's
+      // copy of it), which could put two ads on one screen: it counts once drawn. A post above was drawn on its way up.
+      const isGuessed = (element: HTMLElement) => across === 1 && isBelow(element) && (element.dataset.newsStandIn !== undefined ||
+        element.firstElementChild?.checkVisibility({contentVisibilityAuto: true}) === false);
+      let lastHeight = screen / 4;
+      const placed = placeWaitingNewsAds({
+        postKeys,
+        anchors,
+        waiting,
+        rule,
+        ended,
+        screen,
+        heightOf: (index) => {
+          const element = elements.get(postKeys[index]);
+          if(element) lastHeight = isGuessed(element) ? 0 : element.offsetHeight;
+          return lastHeight / across;
+        },
+        // The whole post below the screen: an ad after it, in its row or the next, comes in out of sight. A post
+        // not drawn (a row held back till it is whole) is no place yet.
+        isBelowSight: (index) => {
+          const element = elements.get(postKeys[index]);
+          return unseen || (!!element && isBelow(element));
+        }
+      });
+      // The list has changed: what follows reads it in the next pass, which the change schedules.
+      if(placed.length) {
+        current.placeAds(placed);
+        return;
+      }
+    }
+
+    let last: NewsAdAnchor | undefined;
+    for(const anchor of anchors.values()) {
+      if(!last || anchor.index > last.index) last = anchor;
+    }
+    // With none placed (the last one reported before it was seen), the queue asks again once none waits either. An ad
+    // scrolled past too fast to be seen moves it on too, unreported.
+    if(rule.between !== undefined && !ended && (!last || isAdSeen(last.ad) || isPassed(last.ad.key))) {
+      current.moreAds();
+    }
+  };
+  const scheduleAdsPlacing = createAppWindowFrameScheduler(placeWaitingAds);
+  onCleanup(() => scheduleAdsPlacing.cancel());
+  createEffect(on(() => [items(), reading(), revealing(), feed()?.ads(), feed()?.adRule(), feed()?.isEnd()], () => scheduleAdsPlacing()));
   const placedAtReadMark = new WeakSet<NewsFeed>();
   const [openedAt, setOpenedAt] = createSignal<{of: NewsFeed, key: string}>();
   const readMarkKey = () => {
@@ -1653,8 +1760,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   const segments = createMemo((): [NewsItem[], NewsItem[]] | undefined => {
     const current = feed();
-    const after = current?.query ? undefined : current?.interestsAfter();
-    if(after === undefined) {
+    const after = !current || current.query ? undefined : current.interestsAfter();
+    if(!current || after === undefined) {
       return;
     }
 
@@ -1791,7 +1898,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
           }
 
           const forYou = feeds.get(tabFeedKey('forYou'));
-          if(forYou && !forYou.posts().length) refreshFeed(forYou);
+          if(forYou && !forYou.posts().length) forYou.refresh();
         }}
       />
     </Show>
@@ -1810,8 +1917,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
   };
 
   const [skeleton, setSkeleton] = createSignal<{count: number}>();
-  let skeletonGroup: HTMLElement, skeletonLeaving: Animation;
-  let firstPagePromises: Promise<any>[];
+  let skeletonGroup: HTMLElement | undefined, skeletonLeaving: Animation | undefined;
+  let firstPagePromises: Promise<any>[] | undefined;
   const loadingSeen = () => !!feed()?.loading() && visible();
   createEffect(on(loadingSeen, (loading) => {
     if(revealing()) {
@@ -1837,7 +1944,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
    * Added opens with the oldest unread post at the bottom, as on iOS. Don't mark placement complete until its
    * card is mounted.
    */
-  const placeAtReadMark = (current: NewsFeed) => {
+  const placeAtReadMark = (current: NewsFeed | undefined) => {
     if(
       current?.tab !== 'added' || current.query || placedAtReadMark.has(current) || !current.posts().length ||
       !untrack(visible) || !scrollable.clientHeight
@@ -1877,9 +1984,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
     reveal?.cut();
     const group = untrack(skeleton) && skeletonGroup?.isConnected ? skeletonGroup : undefined;
     const held = content.animate([{opacity: 0}, {opacity: 0}], {fill: 'forwards'});
-    const shiftOf = () => getOffsetTopIn(content, scrollable) - getOffsetTopIn(group, scrollable);
-    const standing = group && standSkeleton(group, shiftOf());
-    const unfollow = group ? followSkeleton(standing, shiftOf, false) : noop;
+    const shiftOf = group ? () => getOffsetTopIn(content, scrollable) - getOffsetTopIn(group, scrollable) : undefined;
+    const standing = group && shiftOf ? standSkeleton(group, shiftOf()) : undefined;
+    const unfollow = standing && shiftOf ? followSkeleton(standing, shiftOf, false) : noop;
     setRevealing(true);
     const end = () => {
       if(reveal !== current) return false;
@@ -1902,7 +2009,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
       if(!end()) return;
       const shown = liteMode.isAvailable('animations') && untrack(visible) && !content.ownerDocument.hidden;
       if(shown) fadeInNews(content, 0);
-      if(!shown || !group?.isConnected) {
+      if(!shown || !group?.isConnected || !shiftOf || !standing) {
         standing?.cancel();
         next();
         return;
@@ -1912,7 +2019,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
       standing.cancel();
     });
   };
-  let reveal: {of: NewsFeed, cut: () => void};
+  let reveal: {of: NewsFeed | undefined, cut: () => void} | undefined;
   createEffect(on(feed, (shown) => reveal && reveal.of !== shown && reveal.cut(), {defer: true}));
 
   const leaveSkeleton = (group: HTMLElement, shiftOf: () => number, done: () => void) => {
@@ -1930,7 +2037,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     return observeResize(content, () => moveSkeleton(animation, to(), fading));
   };
 
-  let shownFeed: NewsFeed, shownKeys = new Set<string>();
+  let shownFeed: NewsFeed | undefined, shownKeys = new Set<string>();
   createEffect(on(items, (list) => {
     const current = feed();
     const fresh = current === shownFeed ? new Set(list.filter((item) => !shownKeys.has(item.key)).map((item) => item.key)) : undefined;
@@ -1947,9 +2054,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
       return;
     }
 
-    let index = 0, first: HTMLElement;
+    let index = 0, first: HTMLElement | undefined;
     for(const element of content.querySelectorAll<HTMLElement>('[data-news-key]')) {
-      if(fresh.has(element.dataset.newsKey) && isInSight(element)) {
+      const key = element.dataset.newsKey;
+      if(key !== undefined && fresh.has(key) && isInSight(element)) {
         first ??= element;
         fadeInNews(element, index);
         if(++index === NEWS_IN_COUNT) {
@@ -1960,16 +2068,17 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
     if(first && skeletonGroup?.isConnected && untrack(skeleton) && !skeletonLeaving) {
       const group = skeletonGroup;
-      leaveSkeleton(group, () => getOffsetTopIn(first, scrollable) - getOffsetTopIn(group, scrollable), () => setSkeleton(undefined));
+      const firstElement = first;
+      leaveSkeleton(group, () => getOffsetTopIn(firstElement, scrollable) - getOffsetTopIn(group, scrollable), () => setSkeleton(undefined));
     }
   }, {defer: true}));
 
   const onAdOpen = (ad: SponsoredMessage.sponsoredMessage, media?: boolean) => isLeft(managers) || appImManager.onSponsoredMessageClick(ad, media);
   const onAdShown = (ad: SponsoredMessage.sponsoredMessage) => {
-    const key = getNewsAdKey(ad);
-    if(seenAds.has(key)) return;
-    seenAds.add(key);
-    managers.appMessagesManager.viewSponsoredMessage(ad.random_id).catch(() => seenAds.delete(key));
+    if(seenAds.has(ad)) return;
+    seenAds.add(ad);
+    scheduleAdsPlacing();
+    managers.appMessagesManager.viewSponsoredMessage(ad.random_id).catch(() => seenAds.delete(ad));
   };
   const onAdHidden = (ad: SponsoredMessage.sponsoredMessage) => {
     const key = getNewsAdKey(ad);
@@ -1980,13 +2089,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
       if(!untrack(overlaid)) focusAfterHiddenAd();
     }
 
-    feeds.forEach((other) => {
-      adAnchors.get(other)?.anchors.delete(key);
-      other.removeAd(key);
-    });
+    feeds.forEach((other) => other.removeAd(key));
   };
 
-  let focusAfterAd: string;
+  let focusAfterAd: string | undefined;
   const focusAfterHiddenAd = () => {
     const key = focusAfterAd;
     if(key === undefined) return;
@@ -2005,12 +2111,12 @@ function NewsIsland(props: {chatOpen: boolean}) {
     return tab() === 'added' ? 'News.Empty.Added' : 'News.Empty.ForYou';
   };
 
-  let island: HTMLElement, unseenChat: Animation, islandFade: Animation;
+  let island!: HTMLElement, unseenChat: Animation | undefined, islandFade: Animation | undefined;
   let islandHidden = false;
 
   // The top bar and composer stack above News. Hide the opening chat until `peer_ready` so neither flashes
   // through.
-  let opening: PeerId;
+  let opening: PeerId | undefined;
   const showChat = () => {
     unseenChat?.cancel();
     unseenChat = undefined;
@@ -2044,47 +2150,64 @@ function NewsIsland(props: {chatOpen: boolean}) {
     return {release, opened: () => opened};
   };
 
-  let openedFrom: {key: string, kind?: string, index?: number};
+  let openedFrom: {key: string, kind?: string, index?: number} | undefined;
   const onOpen = (post: NewsPost) => {
     if(isLeft(managers)) return;
     forgetLinkTarget();
     if(Modes.a11y) openedFrom = {key: post.key};
     reportEvent(post, 'open_post');
     showChat();
-    const peerId = opening = post.message.peerId;
+    const peerId = post.message.peerId!;
+    opening = peerId;
     setNewsHoldsColumn(true);
     unseenChat = appImManager.chat?.container.animate([{opacity: 0}], {fill: 'forwards'});
     const wayBack = holdWayBack(peerId);
 
     setTimeout(() => opening === peerId && stopOpening(), OPEN_TIMEOUT);
-    const recommendation = untrack(feed)?.recommendationOf(post.message);
+    const of = untrack(feed), recommendation = of?.recommendationOf(post.message);
+    const recommendationId = recommendation?.id;
+    const newsVisit = of && recommendation && recommendationId !== undefined ? {
+      opened: Object.fromEntries(post.parts.filter((part) => part.peerId === peerId).map((part) => {
+        const own = of.recommendationOf(part);
+        return [part.mid!, own?.id !== undefined ? {id: own.id, rank: own.rank} : {id: recommendationId, rank: recommendation.rank}];
+      })),
+      recommendationId,
+      rank: recommendation.rank
+    } : undefined;
     Promise.resolve(appImManager.setPeer({
       peerId,
       lastMsgId: post.message.mid,
       fromNews: true,
-      newsVisit: recommendation?.id !== undefined ? {mid: post.message.mid, recommendationId: recommendation.id, rank: recommendation.rank} : undefined
+      newsVisit
     })).catch(() => {
       if(opening === peerId) stopOpening();
       if(!wayBack.opened()) wayBack.release();
     });
   };
 
-  const reportLink = (anchor: HTMLElement, target: ReturnType<typeof getNewsLinkTarget>) => {
-    const card = anchor?.closest<HTMLElement>('[data-news-key]');
-    const post = card && untrack(posts).find((post) => post.key === card.dataset.newsKey);
+  const postOf = (element: HTMLElement) => {
+    const card = element?.closest<HTMLElement>('[data-news-key]');
+    return card && untrack(posts).find((post) => post.key === card.dataset.newsKey);
+  };
+  const reportLink = (anchor: HTMLAnchorElement, e?: MouseEvent) => {
+    const post = postOf(anchor);
     if(!post) return;
-    let url: URL;
-    try {
-      url = new URL((anchor as HTMLAnchorElement).href);
-    } catch(err) {}
+    const {action, kind} = getFeedLinkAction(anchor, e);
+    reportEvent(post, action, kind, undefined, 'away');
+  };
 
-    if(url && matchUrlHost(url, INSTANT_VIEW_HOSTS)) {
-      reportEvent(post, 'open_iv', undefined, undefined, true);
-      return;
+  // A forward's header from a channel is `open_channel` of it and its post, with no recommendation, as on iOS.
+  const reportNamed = (target: HTMLElement, peerId: PeerId) => {
+    const post = postOf(target), bubble = target.closest<HTMLElement>('.bubble');
+    if(!post || !bubble || target.closest('.reply')) return;
+    const bubblePeerId = bubble.dataset.peerId, bubbleMid = bubble.dataset.mid;
+    const part = (bubblePeerId && bubbleMid ? findPostPart({peerId: bubblePeerId.toPeerId(), mid: +bubbleMid})?.part : undefined) ?? post.message;
+    const named = getFeedNamedAction(part, peerId);
+    if(named?.action === 'open_link') {
+      reportEvent(post, 'open_link', 'in_app', part, 'away');
+    } else if(named) {
+      sendEvent({peerId, mid: named.mid, action: 'open_channel', surface: surfaceOf(untrack(feed))});
     }
-
-    const external = !!url && ['http:', 'https:'].includes(url.protocol) && !matchTelegramUrlHost(url) && !target;
-    reportEvent(post, 'open_link', external ? 'external' : 'in_app', undefined, true);
   };
 
   let linkPressedUntil = 0, linkPressedIn: typeof openedFrom;
@@ -2092,32 +2215,24 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const pressed = (control: HTMLElement) => {
       linkPressedUntil = Date.now() + OPEN_TIMEOUT;
       const card = control.closest<HTMLElement>('[data-news-key]');
+      const key = card?.dataset.newsKey;
       const kind = control.classList[0];
-      linkPressedIn = card && {key: card.dataset.newsKey, kind, index: newsControlsOfKind(card, kind).indexOf(control)};
+      linkPressedIn = card && key !== undefined ? {key, kind, index: newsControlsOfKind(card, kind).indexOf(control)} : undefined;
     };
-    const onNamedPress = (e: MouseEvent) => {
-      if(e.type === 'mousedown' ? e.button !== 0 : CLICK_EVENT_NAME !== 'click' && !isKeyboardClick(e)) return;
-      const target = e.target as HTMLElement;
-      const named = getBubbleOpenTarget(target);
-      if(!named) return;
-      pressed(target.closest<HTMLElement>('button, [role="button"], a[href]') ?? target);
-      appImManager.openNextFromNews({peerId: named}, OPEN_TIMEOUT);
-    };
-    const onLinkPress = (e: MouseEvent) => {
-      if(getBubbleOpenTarget(e.target as HTMLElement)) return;
-      const anchor = (e.target as HTMLElement).closest<HTMLElement>('a[href]');
-      if(!anchor) return;
-      // The first press unfolds the quote or reveals the spoiler; it isn't a link visit.
-      if(isCutByFoldedQuote(anchor) || isUnderHiddenSpoiler(anchor)) return;
-      const target = getNewsLinkTarget(anchor);
-      reportLink(anchor, target);
-      if(!target) return;
-      pressed(anchor);
-      appImManager.openNextFromNews(target, OPEN_TIMEOUT);
-    };
-    subscribeOn(content)(CLICK_EVENT_NAME, onNamedPress, {capture: true});
-    if(CLICK_EVENT_NAME !== 'click' && Modes.a11y) subscribeOn(content)('click', onNamedPress, {capture: true});
-    subscribeOn(content)('click', onLinkPress, {capture: true});
+    listenFeedPresses((type, listener, options) => subscribeOn(content)(type, listener as EventListener, options), {
+      named: (target, peerId) => {
+        reportNamed(target, peerId);
+        pressed(target.closest<HTMLElement>('button, [role="button"], a[href]') ?? target);
+        appImManager.openNextFromNews({peerId}, OPEN_TIMEOUT);
+      },
+      link: (anchor) => {
+        const target = getNewsLinkTarget(anchor);
+        if(!target) return;
+        pressed(anchor);
+        appImManager.openNextFromNews(target, OPEN_TIMEOUT);
+      },
+      report: reportLink
+    });
     bubbles.attachClicks(content);
   });
   const forgetLinkTarget = () => {
@@ -2186,7 +2301,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     setNewsHoldsColumn(true);
     const fade = islandFade;
     islandFade = undefined;
-    if(fade?.playState === 'running') {
+    if(fade && fade.playState === 'running') {
       fade.reverse();
       fade.finished.then(() => fade.cancel(), noop);
     } else if(islandHidden) {
@@ -2209,9 +2324,9 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
   const [peeked, setPeeked] = createSignal<NewsItem>();
   const [peekTappable, setPeekTappable] = createSignal(false);
-  let peekLayer: HTMLDivElement, peekCard: HTMLDivElement, peekClosing = false;
+  let peekLayer!: HTMLDivElement, peekCard!: HTMLDivElement, peekClosing = false;
   const preparePeek = (item: NewsItem) => isNewsAd(item) ? Promise.resolve() : preparePostBubbles(item, true);
-  let peekAsked = 0, peekWanted: string, peekSwitch: Promise<unknown>;
+  let peekAsked = 0, peekWanted: string | undefined, peekSwitch: Promise<unknown> | undefined;
   const isPeekable = (item: NewsItem) => untrack(items).includes(item);
   createEffect(on(items, () => {
     const shown = untrack(peeked);
@@ -2235,8 +2350,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
     const switching = !!peeked() && !peekClosing;
     const fromHeight = switching ? peekCard.offsetHeight : 0;
-    let leaving: HTMLElement;
-    if(switching && liteMode.isAvailable('animations')) {
+    let leaving: HTMLElement | undefined;
+    if(switching && liteMode.isAvailable('animations') && peekCard.firstElementChild) {
       leaving = peekCard.firstElementChild.cloneNode(true) as HTMLElement;
       leaving.classList.add(styles.peekLeaving);
       leaving.setAttribute('aria-hidden', 'true');
@@ -2249,9 +2364,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     peekCard.classList.toggle(styles.peekCardOverflow, peekCard.scrollHeight > peekCard.clientHeight);
     if(leaving) {
       const incoming = peekCard.firstElementChild as HTMLElement;
-      peekCard.append(leaving);
-      const done: Promise<unknown> = switchPeek(peekCard, fromHeight, incoming, leaving).then(() => {
-        leaving.remove();
+      const leavingElement = leaving;
+      peekCard.append(leavingElement);
+      const done: Promise<unknown> = switchPeek(peekCard, fromHeight, incoming, leavingElement).then(() => {
+        leavingElement.remove();
         if(peekSwitch === done) peekSwitch = undefined;
       });
       peekSwitch = done;
@@ -2305,7 +2421,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
     const entryOf = (post: NewsPost, role: string): ReadMetricEntry => {
       const recommendation = current.recommendationOf(post.message);
       return {
-        peerId: post.message.peerId,
+        peerId: post.message.peerId!,
         attribution: {
           surface,
           recommendation_id: recommendation?.id,
@@ -2319,10 +2435,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
     if(held) {
       const post = peekCard?.isConnected && peekCard.firstElementChild as HTMLElement;
       const box = post && peekCard.getBoundingClientRect();
-      reads.startBatch(undefined, box ? box.top : 0, box ? box.bottom : 0);
+      reads.startBatch(NULL_PEER_ID, box ? box.top : 0, box ? box.bottom : 0);
       if(post && !isNewsAd(held)) {
         const rect = post.getBoundingClientRect();
-        reads.push(held.message.mid, rect.top, rect.height, entryOf(held, 'whole'));
+        reads.push(held.message.mid!, rect.top, rect.height, entryOf(held, 'whole'));
       }
       reads.endBatch();
       return;
@@ -2330,15 +2446,16 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
     const box = scrollable.getBoundingClientRect();
     const top = box.top + headerHeight, bottom = box.bottom, height = bottom - top;
-    reads.startBatch(undefined, top, bottom);
-    inSight.forEach((key) => {
-      const post = findPost(key);
-      const element = post && liveCardOf(key);
-      if(!element) return;
+    reads.startBatch(NULL_PEER_ID, top, bottom);
+    const list = untrack(items), indices = untrack(positions);
+    inSight.forEach((element, key) => {
+      const position = indices.get(key);
+      const post = position !== undefined ? list[position - 1] : undefined;
+      if(!post || isNewsAd(post) || !content.contains(element)) return;
       const rect = element.getBoundingClientRect();
       if(Math.min(rect.bottom, bottom) - Math.max(rect.top, top) < Math.min(rect.height, height) / 2) return;
       const role = !untrack(expanded) ? 'card' : element.hasAttribute('data-news-cut') ? 'cut' : 'whole';
-      reads.push(post.message.mid, rect.top, rect.height, entryOf(post, role));
+      reads.push(post.message.mid!, rect.top, rect.height, entryOf(post, role));
     });
     reads.endBatch();
   };
@@ -2435,15 +2552,14 @@ function NewsIsland(props: {chatOpen: boolean}) {
     if(isLeft(managers)) return;
     const parts = getNewsGallery(post);
     const video = getNewsCover(parts[index]?.media).video;
-    const mediaKind = !video ? 'photo' : video.type === 'gif' || video.type === 'round' ? video.type : 'video';
-    reportEvent(post, 'open_media', mediaKind, parts[index] ?? post.parts[0], true);
+    reportEvent(post, 'open_media', video ? getFeedMediaKind(video) : 'photo', parts[index] ?? post.parts[0], 'away');
     const album = element.closest<HTMLElement>(`.${styles.postAlbum}`);
     const elements = album ? Array.from(album.querySelectorAll<HTMLElement>(`.${styles.postAlbumItem}`)) : [element];
     const targets = parts.map((message, i) => ({
       element: elements[i],
       message,
-      mid: message.mid,
-      peerId: message.peerId,
+      mid: message.mid!,
+      peerId: message.peerId!,
       index: i
     })).filter((target) => target.element === element || (
       target.element &&
@@ -2486,10 +2602,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
         onOpen={onOpen}
         onIntent={preload}
         onOpenMedia={onOpenMedia}
-        onExpand={(post) => {
-          reportEvent(post, 'expand');
-          scheduleReads();
-        }}
+        onExpand={() => scheduleReads()}
         peek={peek}
       />
     ));
@@ -2505,9 +2618,18 @@ function NewsIsland(props: {chatOpen: boolean}) {
   // Consecutive hidden pages leave the sentinel visible and could load the entire feed unattended.
   const [idlePages, setIdlePages] = createSignal(0);
   createEffect(on(feed, () => setIdlePages(0)));
-  const reloadFeed = (current: NewsFeed) => current.reload().then(() => {
-    if(current === untrack(feed) && !current.failed()) setIdlePages(0);
-  });
+  const reloadFeed = (current: NewsFeed) => {
+    return current.reload().then((replaced) => {
+      // What was seen of the old posts says nothing of the new ones.
+      if(replaced) {
+        seenKeys.delete(current);
+        if(untrack(putAway)?.of === current) setPutAway(undefined);
+        forgetDropped();
+      }
+      if(current === untrack(feed) && !current.failed()) setIdlePages(0);
+      return replaced;
+    });
+  };
   const canForwardAll = (messages: Message.message[], sessionManagers: typeof managers) =>
     Promise.all(messages.map((message) => sessionManagers.appMessagesManager.canForward(message))).then((can) => can.every(Boolean));
   const loadMoreShown = async() => {
@@ -2537,6 +2659,8 @@ function NewsIsland(props: {chatOpen: boolean}) {
       onShowOriginal: (post) => translator.showOriginal(post),
       onShare: async(post) => {
         const sessionManagers = managers;
+        // Of the feed the post was shared from: the lookups below may outlast it.
+        const copied = reportsCopiedLink(post);
         // Each album lookup reads history. Ask once even when several parts are visible.
         const asked = new Set<string>();
         const leads = post.parts.filter((part) => {
@@ -2547,15 +2671,16 @@ function NewsIsland(props: {chatOpen: boolean}) {
         let midsOf: (readonly [PeerId, number[]])[];
         try {
           midsOf = await Promise.all(leads.map(async(part) => {
+            const peerId = part.peerId!;
             if(part.grouped_id) {
-              await sessionManagers.appMessagesManager.preloadChannelHistoryAround(part.peerId, part.mid);
+              await sessionManagers.appMessagesManager.preloadChannelHistoryAround(peerId, part.mid!);
             }
 
             const mids = await sessionManagers.appMessagesManager.getMidsByMessage(part);
-            const there = await Promise.all(mids.map((mid) => sessionManagers.appMessagesManager.getMessageByPeer(part.peerId, mid)));
+            const there = await Promise.all(mids.filter((mid): mid is number => mid !== undefined).map((mid) => sessionManagers.appMessagesManager.getMessageByPeer(peerId, mid)));
             const messages = there.filter((message): message is Message.message => message?._ === 'message');
             if(!await canForwardAll(messages, sessionManagers)) throw undefined;
-            return [part.peerId, messages.map((message) => message.mid)] as const;
+            return [peerId, messages.map((message) => message.mid!)] as const;
           }));
         } catch(err) {
           if(err !== undefined && !isLeft(sessionManagers)) toastError(err as ApiError, 'news: the post was not read to share', sessionManagers);
@@ -2567,11 +2692,26 @@ function NewsIsland(props: {chatOpen: boolean}) {
         }
 
         const byPeer = new Map<PeerId, Set<number>>();
-        midsOf.forEach(([peerId, mids]) => mids.forEach((mid) => (byPeer.get(peerId) ?? byPeer.set(peerId, new Set()).get(peerId)).add(mid)));
+        midsOf.forEach(([peerId, mids]) => {
+          if(!mids.length) return;
+          let set = byPeer.get(peerId);
+          if(!set) byPeer.set(peerId, set = new Set());
+          for(const mid of mids) set.add(mid);
+        });
         if(!byPeer.size) return;
-        return showForwardPopup(Object.fromEntries([...byPeer].map(([peerId, mids]) => [peerId, [...mids].sort((a, b) => a - b)])));
+        const mids = Object.fromEntries([...byPeer].map(([peerId, mids]) => [peerId, [...mids].sort((a, b) => a - b)]));
+        return showForwardPopup(mids, undefined, undefined, undefined, undefined, undefined, undefined, copied);
       },
       canShare: (post) => canForwardAll(post.parts, managers),
+      // A public channel's post has a link anyone can open, as tdesktop's News menu offers.
+      // The message the card shows and opens: a card can group posts of several channels.
+      getLinkPath: (post) => {
+        const {peerId, mid} = post.message;
+        if(peerId === undefined || mid === undefined || isAnchoredEphemeralMessage(post.message)) return;
+        const username = getPeerActiveUsernames(apiManagerProxy.getChat(peerId.toChatId()))[0];
+        return username ? `${username}/${getServerMessageId(mid)}` : undefined;
+      },
+      onLinkCopied: (post) => reportsCopiedLink(post)(),
       onAdHidden,
       onShown: (item) => IS_TOUCH_SUPPORTED && !expanded() && !isNewsAd(item) && showPeek(item, true),
       onHidden: () => IS_TOUCH_SUPPORTED && hidePeek(),
@@ -2594,13 +2734,13 @@ function NewsIsland(props: {chatOpen: boolean}) {
   });
 
   // Move the controls into visual order so keyboard navigation follows the responsive layout.
-  let headerLead: HTMLDivElement, headerActions: HTMLDivElement;
+  let headerLead!: HTMLDivElement, headerActions!: HTMLDivElement;
   const settingsControl = resolveChildren(() => (
     <Button.Icon
       ref={(element) => settingsButton = element}
       class={styles.settingsButton}
       icon="settings"
-      aria-label={I18n.format('News.Settings', true)}
+      ariaLabel="News.Settings"
       onClick={openSettings}
     />
   ));
@@ -2618,7 +2758,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
       icon: 'readchats',
       text: 'MarkAllAsRead',
       onClick: () => feed()?.markAllRead(),
-      verify: () => feed()?.tab === 'added' && !feed().query
+      verify: () => {
+        const current = feed();
+        return current?.tab === 'added' && !current.query;
+      }
     }],
     canOpen: () => untrack(visible)
   });
@@ -2627,19 +2770,20 @@ function NewsIsland(props: {chatOpen: boolean}) {
     <Button.Icon
       class={classNames(styles.closeButton, sizes.isMobile && styles.backButton)}
       icon={sizes.isMobile ? 'left' : 'close'}
-      aria-label={I18n.format(sizes.isMobile ? 'AccDescr.Back' : 'Close', true)}
       onClick={() => setNewsOpen(false)}
     />
   ));
-  let headerLayout: string;
+  let headerLayout: string | undefined;
   const orderHeader = () => {
-    const layout = header.ownerDocument.defaultView.getComputedStyle(header).getPropertyValue('--news-header-layout').trim();
+    const doc = header.ownerDocument, win = doc.defaultView;
+    if(!win) return;
+    const layout = win.getComputedStyle(header).getPropertyValue('--news-header-layout').trim();
     if(layout === headerLayout) return;
     headerLayout = layout;
     // Moving a focused input can blur it and lose the caret.
-    const doc = header.ownerDocument, focused = doc.activeElement as HTMLElement;
+    const focused = doc.activeElement as HTMLElement;
     const keep = focused && header.contains(focused) ? focused : undefined;
-    const input = keep instanceof doc.defaultView.HTMLInputElement ? keep : undefined;
+    const input = keep instanceof win.HTMLInputElement ? keep : undefined;
     const selection = input && [input.selectionStart, input.selectionEnd] as const;
     const [close, mode, settings, tabs] = [closeControl, modeControl, settingsControl, tabsControl].map((control) => control() as Node);
     if(layout === 'phone') {
@@ -2657,7 +2801,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
 
     if(keep?.isConnected && doc.activeElement !== keep) {
       keep.focus({preventScroll: true});
-      if(selection) input.setSelectionRange(selection[0], selection[1]);
+      if(input && selection) input.setSelectionRange(selection[0], selection[1]);
     }
   };
   onMount(orderHeader);
@@ -2675,10 +2819,12 @@ function NewsIsland(props: {chatOpen: boolean}) {
       feedSize: () => feed()?.isEnd() ? items().length : -1
     }}>
       <section
-        ref={island}
+        ref={(el) => {
+          island = el;
+          _i18n(el, 'News', undefined, 'aria-label');
+        }}
         class={classNames(styles.island, isNewsOpen() && styles.islandOpen)}
         inert={Modes.a11y && !visible() ? true : undefined}
-        aria-label={I18n.format('News', true)}
       >
         <div class={styles.islandContent}>
           <header ref={header} class={styles.header}>
@@ -2689,7 +2835,10 @@ function NewsIsland(props: {chatOpen: boolean}) {
           <Show when={newPosts()}>{(shown) => (
             <A11yButton class={styles.newPosts} ripple onClick={onNewPosts}>
               <IconTsx icon="arrow_up" class={styles.newPostsIcon} />
-              {shown().count ? i18n('News.NewPostsCount', [shown().count]) : i18n('News.NewPosts')}
+              {(() => {
+                const count = shown().count;
+                return count ? i18n('News.NewPostsCount', [count]) : i18n('News.NewPosts');
+              })()}
             </A11yButton>
           )}</Show>
           <Scrollable
@@ -2751,7 +2900,7 @@ function NewsIsland(props: {chatOpen: boolean}) {
               <Show when={feed()?.failed()}>
                 <div class={styles.empty}>
                   {i18n('News.LoadFailed')}
-                  <Button class={classNames('btn-transparent', styles.retry)} onClick={(e) => (focusFeedEnd(e), feed().retry())}>
+                  <Button class={classNames('btn-transparent', styles.retry)} onClick={(e) => (focusFeedEnd(e), feed()?.retry())}>
                     {i18n('News.Retry')}
                   </Button>
                 </div>

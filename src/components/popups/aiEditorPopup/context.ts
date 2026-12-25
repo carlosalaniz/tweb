@@ -1,9 +1,10 @@
 import {RichMessage, TextWithEntities} from '@layer';
 import {LangPackKey} from '@lib/langPack';
-import {Accessor, createComputed, createContext, createSignal, onCleanup, Setter, useContext} from 'solid-js';
+import {Accessor, batch, createComputed, createContext, createSignal, onCleanup, Setter, useContext} from 'solid-js';
 import type {AiEditorActionResult, AiEditorPopupProps} from '@components/popups/aiEditorPopup/aiEditorPopup';
 import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
 import type {AiSendStyle} from '@components/chat/aiSendStyles';
+import type {AiEditorTones} from './tones';
 
 export type AiEditorPrimaryAction = {
   disabled: Accessor<boolean>;
@@ -14,11 +15,13 @@ export type AiEditorPrimaryAction = {
 export type AiEditorPopupContextValue = AiEditorPopupProps & {
   actionPending: Accessor<boolean>;
   promptTextSignal: [Accessor<string>, Setter<string>];
-  primaryActionSignal: [Accessor<AiEditorPrimaryAction>, Setter<AiEditorPrimaryAction>];
-  resultTextSignal: [Accessor<TextWithEntities>, Setter<TextWithEntities>];
-  resultRichMessageSignal: [Accessor<RichMessage>, Setter<RichMessage>];
-  requestSignal: [Accessor<ComposeMessageWithAiArgs>, Setter<ComposeMessageWithAiArgs>];
+  primaryActionSignal: [Accessor<AiEditorPrimaryAction | undefined>, Setter<AiEditorPrimaryAction | undefined>];
+  resultTextSignal: [Accessor<TextWithEntities | undefined>, Setter<TextWithEntities | undefined>];
+  resultRichMessageSignal: [Accessor<RichMessage | undefined>, Setter<RichMessage | undefined>];
+  requestSignal: [Accessor<ComposeMessageWithAiArgs | undefined>, Setter<ComposeMessageWithAiArgs | undefined>];
   showSavedSendStyle: boolean;
+  tones?: AiEditorTones;
+  choosingByUser?: boolean;
 };
 
 export function useAiEditorRequest(context: AiEditorPopupContextValue, args: () => ComposeMessageWithAiArgs) {
@@ -27,6 +30,20 @@ export function useAiEditorRequest(context: AiEditorPopupContextValue, args: () 
     setRequest(args());
     onCleanup(() => setRequest());
   });
+}
+
+/**
+ * A choice the user makes in the editor: the chat follows only these (tdesktop's updateChatStyleChoice(byUser)), never
+ * what the popup finds or fails to find by itself. Told until the update it is made in ends, its effects run: one made
+ * in an update already running (a batch of requestRAF's) has them run only at that update's end
+ */
+export function chooseByUser(context: AiEditorPopupContextValue, choose: () => void) {
+  context.choosingByUser = true;
+  try {
+    batch(choose);
+  } finally {
+    queueMicrotask(() => context.choosingByUser = false);
+  }
 }
 
 export function takeSavedSendStyle(context: AiEditorPopupContextValue, isOfTab: (style: AiSendStyle) => boolean) {
@@ -42,22 +59,28 @@ export function createAiEditorPopupContextValue(
   lifecycle: {isActive: () => boolean, onError: (error: unknown) => void}
 ): AiEditorPopupContextValue {
   const [actionPending, setActionPending] = createSignal(false);
-  const wrapAction = <T extends unknown[]>(action: (...args: T) => AiEditorActionResult) => action && (async(...args: T) => {
-    if(!lifecycle.isActive() || actionPending()) return false;
-    setActionPending(true);
-    try {
-      const applied = await action(...args);
-      if(!lifecycle.isActive()) return false;
-      if(applied === false) return false;
-      close();
-      return true;
-    } catch(error) {
-      if(lifecycle.isActive()) lifecycle.onError(error);
-      return false;
-    } finally {
-      setActionPending(false);
-    }
-  });
+  function wrapAction<T extends unknown[]>(action: (...args: T) => AiEditorActionResult): (...args: T) => Promise<boolean>;
+  function wrapAction<T extends unknown[]>(action: ((...args: T) => AiEditorActionResult) | undefined): ((...args: T) => Promise<boolean>) | undefined;
+  function wrapAction<T extends unknown[]>(action: ((...args: T) => AiEditorActionResult) | undefined) {
+    if(!action) return undefined;
+    const fn = action;
+    return async(...args: T) => {
+      if(!lifecycle.isActive() || actionPending()) return false;
+      setActionPending(true);
+      try {
+        const applied = await fn(...args);
+        if(!lifecycle.isActive()) return false;
+        if(applied === false) return false;
+        close();
+        return true;
+      } catch(error) {
+        if(lifecycle.isActive()) lifecycle.onError(error);
+        return false;
+      } finally {
+        setActionPending(false);
+      }
+    };
+  }
 
   return {
     ...props,
@@ -79,5 +102,9 @@ export function createAiEditorPopupContextValue(
 export const AiEditorPopupContext = createContext<AiEditorPopupContextValue>();
 
 export const useAiEditorPopupContext = () => {
-  return useContext(AiEditorPopupContext);
+  const context = useContext(AiEditorPopupContext);
+  if(!context) {
+    throw new Error('useAiEditorPopupContext must be used inside AiEditorPopupContext.Provider');
+  }
+  return context;
 };

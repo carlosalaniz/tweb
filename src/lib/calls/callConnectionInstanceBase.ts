@@ -21,7 +21,7 @@ export default abstract class CallConnectionInstanceBase {
     audio: Ssrc,
     video?: Ssrc,
   };
-  protected negotiating: Promise<void>;
+  protected negotiating: Promise<void> | undefined;
   protected log: ReturnType<typeof logger>;
 
   constructor(options: CallConnectionInstanceOptions) {
@@ -35,7 +35,7 @@ export default abstract class CallConnectionInstanceBase {
   }
 
   public createPeerConnection(config?: RTCConfiguration) {
-    return this.connection || (this.connection = createPeerConnection(config, this.log.bindPrefix('connection')).connection);
+    return this.connection || (this.connection = createPeerConnection(config ?? {}, this.log.bindPrefix('connection')).connection);
   }
 
   public createDataChannel(dict?: RTCDataChannelInit) {
@@ -79,7 +79,7 @@ export default abstract class CallConnectionInstanceBase {
     stopStream && this.streamManager.stop();
   }
 
-  protected abstract negotiateInternal(): CallConnectionInstanceBase['negotiating'];
+  protected abstract negotiateInternal(): Promise<void>;
 
   public negotiate() {
     const promise = this.negotiating;

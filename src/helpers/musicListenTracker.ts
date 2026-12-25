@@ -10,7 +10,7 @@ import ListenerSetter from './listenerSetter';
  * — matching the Android client.
  */
 
-const MUSIC_LISTEN_PAUSE_LIMIT = 60e3;
+export const MUSIC_LISTEN_PAUSE_LIMIT = 60e3;
 // The server ignores reports shorter than this many seconds, so we don't bother sending them.
 const MUSIC_LISTEN_MIN_DURATION = 3;
 
@@ -29,13 +29,13 @@ type PlayDetails = {
 };
 
 export default class MusicListenTracker {
-  private session: MusicListenSession;
-  private pauseTimeout: number;
+  private session: MusicListenSession | undefined;
+  private pauseTimeout: number | undefined;
 
   constructor(private onReport: (inputDoc: InputDocument.inputDocument, listenedDuration: number) => void) {}
 
   public onPlay(details: PlayDetails) {
-    if(details?.doc?.type !== 'audio') {
+    if(details?.doc?.type !== 'audio' || !details.media) {
       this.finish();
       return;
     }

@@ -1,0 +1,244 @@
+@use "../../scss/shared" as *;
+
+// Positioned behind `.bubbles-scrollable` inside `.bubbles` so real messages paint on top while
+// the skeleton fades out, and with no ancestor mask/opacity so `.fillLayer`'s fallback
+// backdrop-filter blurs photo wallpapers directly.
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  contain: layout style;
+}
+
+.column,
+.topPagination {
+  position: relative;
+  width: 100%;
+  max-width: calc(var(--chat-width) - var(--chat-bubbles-padding) * 2);
+  margin-inline: auto;
+}
+
+.column {
+  height: 100%;
+}
+
+.topPagination {
+  flex: 0 0 auto;
+  pointer-events: none;
+  user-select: none;
+  overflow-anchor: none;
+  contain: layout style;
+}
+
+// Extends past the column edge so concave tails and their 1px stroke align with real `.bubble-tail`.
+.surface {
+  position: relative;
+  width: calc(100% + var(--skeleton-pad-x, 10px) * 2);
+  height: 100%;
+  margin-inline: calc(var(--skeleton-pad-x, 10px) * -1);
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+.fillLayer,
+.borderLayer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  opacity: 1;
+
+  &[hidden] {
+    display: none;
+  }
+
+  .overlay & {
+    opacity: 0;
+
+    @include animation-level-global(1) {
+      // Hold slightly before dissolving so upper ladder bubbles begin entering before the skeleton drops out.
+      transition: opacity var(--skeleton-fade-ms, 220ms) cubic-bezier(.4, 0, .6, 1);
+    }
+  }
+
+  .overlay.isVisible:global(.forwards) & {
+    opacity: 1;
+  }
+}
+
+.fillLayer {
+  -webkit-mask-image: var(--fill-mask);
+  mask-image: var(--fill-mask);
+  -webkit-backdrop-filter: var(--blur-off, blur(18px) saturate(1.4));
+  backdrop-filter: var(--blur-off, blur(18px) saturate(1.4));
+
+  // Mirrored 50x50 gradient canvas replaces live per-frame backdrop-filter blur on gradient wallpapers,
+  // avoiding a full-viewport blur RenderPass every shimmer frame and matching `.topPagination` identically.
+  .hasGradient & {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .isDarkPattern & {
+    background-color: #000;
+  }
+
+  .topPagination & {
+    // `.bubbles-scrollable`'s edge-fade mask creates a backdrop root, so photo wallpapers skip blur here.
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .isBubbleless & {
+    background-color: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+// Stretched 50x50 mirror of the active chat gradient, positioned to match `appChatBackground`'s viewport canvas.
+.gradientCanvas {
+  display: none;
+  position: absolute;
+  left: var(--skeleton-bg-left, 0px);
+  top: var(--skeleton-bg-top, -25%);
+  width: var(--skeleton-bg-width, 100%);
+  height: var(--skeleton-bg-height, 150%);
+  object-fit: cover;
+  pointer-events: none;
+
+  .hasGradient & {
+    display: block;
+  }
+
+  .isDarkPattern & {
+    opacity: .08;
+  }
+}
+
+.fillTint {
+  position: absolute;
+  inset: 0;
+  background-color: var(--message-highlighting-color);
+
+  :global(html.night) & {
+    // Lift dark-wallpaper tints slightly when no dark-pattern mirror is backing `#000`.
+    background-image: linear-gradient(rgba(255, 255, 255, .09), rgba(255, 255, 255, .09));
+  }
+
+  :global(html.night) .isDarkPattern & {
+    // `#000` + dark-pattern gradient + `--message-highlighting-color` already matches dark date/button glass without white wash.
+    background-image: none;
+  }
+
+  .topPagination:not(.isBubbleless) .surface:not(.hasGradient) & {
+    background-color: rgba(var(--message-highlighting-color-rgb), calc(var(--message-highlighting-alpha, .4) + .18));
+
+    :global(html.night) & {
+      background-image: linear-gradient(rgba(255, 255, 255, .14), rgba(255, 255, 255, .14));
+    }
+  }
+
+  .isBubbleless & {
+    background-color: rgba(0, 0, 0, .085);
+    background-image: none;
+
+    :global(html.night) & {
+      background-color: rgba(255, 255, 255, .09);
+      background-image: none;
+    }
+  }
+}
+
+.borderLayer {
+  -webkit-mask-image: var(--border-mask);
+  mask-image: var(--border-mask);
+  background-color: rgba(255, 255, 255, .14);
+
+  :global(html.night) & {
+    background-color: rgba(255, 255, 255, .08);
+  }
+
+  .isBubbleless & {
+    display: none;
+  }
+}
+
+.shimmer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--shimmer-size, 340px);
+  // Pure white alpha over normal compositing matches `screen` blend algebraically without a RenderPass readback.
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, calc(var(--shimmer-alpha) * .16)) 18%,
+    rgba(255, 255, 255, calc(var(--shimmer-alpha) * .68)) 36%,
+    rgba(255, 255, 255, var(--shimmer-alpha)) 50%,
+    rgba(255, 255, 255, calc(var(--shimmer-alpha) * .68)) 64%,
+    rgba(255, 255, 255, calc(var(--shimmer-alpha) * .16)) 82%,
+    transparent 100%
+  );
+  transform: translate3d(calc(var(--shimmer-size, 340px) * -1 * var(--reflect)), 0, 0);
+
+  @include animation-level-global(2) {
+    will-change: transform;
+    animation: chat-skeleton-shimmer 1.6s cubic-bezier(0, 0, .58, 1) infinite;
+  }
+
+  @include animation-level-below-global(2) {
+    display: none;
+  }
+
+  :global(.chat:not(.active)) & {
+    animation-play-state: paused;
+  }
+
+  @include respond-to(handhelds) {
+    :global(body.is-left-column-shown) &,
+    :global(body.is-right-column-shown) & {
+      animation-play-state: paused;
+    }
+  }
+}
+
+.fillShimmer {
+  --shimmer-size: 340px;
+  --shimmer-alpha: .18;
+
+  :global(html.night) & {
+    --shimmer-alpha: .14;
+  }
+
+  .isBubbleless & {
+    --shimmer-alpha: .65;
+
+    :global(html.night) & {
+      --shimmer-alpha: .12;
+    }
+  }
+}
+
+.borderShimmer {
+  --shimmer-size: 380px;
+  --shimmer-alpha: .42;
+
+  :global(html.night) & {
+    --shimmer-alpha: .28;
+  }
+}
+
+@keyframes chat-skeleton-shimmer {
+  to {
+    transform: translate3d(calc(var(--skeleton-width, 600px) * var(--reflect)), 0, 0);
+  }
+}

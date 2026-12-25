@@ -52,7 +52,7 @@ test.describe('a reaction chosen for a message', () => {
 
     // * the worker's answer to a reaction set or taken off, in this tab only. The worker never holds it, so a message it
     // * hands the tab anew (read, say) comes without it: what it was set to is kept here and put on it again (`keep`)
-    const mid: number = await page.evaluate(() => {
+    const mid = await page.evaluate(() => {
       const w = window as any;
       const {chat} = w.appImManager;
       const saved: Map<number, any> = w.__reactionsBefore ??= new Map();
@@ -87,15 +87,16 @@ test.describe('a reaction chosen for a message', () => {
         const rect = bubble.getBoundingClientRect();
         return !bubble.querySelector('reactions-element') && rect.top > view.top + 60 && rect.bottom < view.bottom - 10;
       });
-      return bubble && +bubble.dataset.mid;
+      return bubble && +bubble.dataset.mid!;
     });
     expect(mid, 'a message to react to').toBeTruthy();
-    return mid;
+    return mid!;
   }
 
   async function openMenu(page: Page, mid: number) {
     const content = page.locator(`#column-center .bubble[data-mid="${mid}"] .bubble-content`);
     const box = await content.boundingBox();
+    if(!box) throw new Error('missing bubble content box');
     await page.mouse.click(box.x + 20, box.y + box.height / 2, {button: 'right'});
     const reaction = page.locator('.btn-menu-reactions-reaction').first();
     await reaction.waitFor({state: 'visible'});
@@ -104,7 +105,9 @@ test.describe('a reaction chosen for a message', () => {
       return media && media.getBoundingClientRect().width > 0;
     });
     await page.waitForTimeout(700);
-    return reaction.boundingBox();
+    const picked = await reaction.boundingBox();
+    if(!picked) throw new Error('missing reaction box');
+    return picked;
   }
 
   async function pick(page: Page, mid: number, point: {x: number, y: number}) {
@@ -113,7 +116,7 @@ test.describe('a reaction chosen for a message', () => {
       w.__keepReactions();
       const frames: Frame[] = w.__reactionFrames = [];
       const way: Rect[] = w.__reactionWay = [];
-      const toRect = (element: Element): Rect => {
+      const toRect = (element: Element | null | undefined): Rect | null => {
         if(!element) return null;
         const rect = element.getBoundingClientRect();
         return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
@@ -129,11 +132,12 @@ test.describe('a reaction chosen for a message', () => {
         if(!caught.length) queueMicrotask(() => {
           Element.prototype.animate = animate;
           const path = flight.querySelector('[class*="_path_"]');
-          const end = Math.max(...caught.map((animation) => +animation.effect.getTiming().duration));
+          const end = Math.max(...caught.map((animation) => Number(animation.effect?.getTiming().duration ?? 0)));
           caught.forEach((animation) => animation.pause());
           for(let time = 0; time <= end; time += 5) {
             caught.forEach((animation) => animation.currentTime = time);
-            way.push(toRect(path));
+            const rect = toRect(path);
+            if(rect) way.push(rect);
           }
 
           caught.forEach((animation) => {
@@ -196,6 +200,7 @@ test.describe('a reaction chosen for a message', () => {
       const ended = frames[frames.indexOf(last) + 1];
       expect(ended, 'it landed').toBeTruthy();
       const settled = frames[frames.length - 1].sticker;
+      if(!settled) throw new Error('missing settled sticker rect');
 
       const start = center(way[0]);
       expect(Math.abs(start.x - point.x), 'starts on the picked reaction').toBeLessThan(8);
@@ -240,7 +245,7 @@ test.describe('a reaction chosen for a message', () => {
       expect(frames.some((frame) => frame.flight), 'nothing flew').toBe(false);
       const shown = frames.find((frame) => frame.sticker);
       expect(shown, 'the reaction came').toBeTruthy();
-      expect(shown.stickerVisible, 'shown at once').toBe(true);
+      expect(shown!.stickerVisible, 'shown at once').toBe(true);
     });
   });
 });

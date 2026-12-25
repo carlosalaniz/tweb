@@ -62,7 +62,7 @@ export default function showStarGiftWearPopup(options: {
       <PopupElement.Body>
         <div class={/* @once */ styles.container}>
           <div class={/* @once */ classNames(styles.header, 'profile-container need-white is-collapsed')}>
-            {gift._ === 'starGiftUnique' && (
+            {gift._ === 'starGiftUnique' && collectibleAttributes && (
               <StarGiftBackdrop
                 class={/* @once */ styles.backdrop}
                 backdrop={collectibleAttributes.backdrop}

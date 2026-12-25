@@ -74,7 +74,7 @@ export function sentCodeToCardSpec(sentCode: SentCode): CardSpec {
     return {
       name: 'emailSetup',
       payload: {
-        phone_number: sentCode.phone_number,
+        phone_number: sentCode.phone_number ?? '',
         phone_code_hash: sentCode.phone_code_hash
       }
     };

@@ -48,7 +48,7 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
         }
 
         const gifs = data?.documents;
-        if(!gifs?.length) {
+        if(!data || !gifs?.length) {
           const span = i18n('NoGIFsFound');
           span.classList.add('emoticons-not-found');
           return span;
@@ -146,6 +146,11 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
   }
 
   public init() {
+    if(this.inited) {
+      return;
+    }
+
+    this.inited = true;
     super.init();
 
     const middleware = this.middlewareHelper.get();
@@ -179,7 +184,5 @@ export default class GifsTab extends EmoticonsTabC<any, GifsSearchResults> {
     this.attachHelpers({
       isGif: true
     });
-
-    this.init = undefined;
   }
 }

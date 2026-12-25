@@ -107,7 +107,7 @@ export default function createChatRemoveFeePlate(
       return {
         cached: ackedChat.cached && ackedDialog.cached,
         result: callbackify(Promise.all([ackedChat.result, ackedDialog.result]), ([chatPeer, dialog]) => {
-          const starsCharged = chatPeer?._ === 'channel' && +chatPeer.send_paid_messages_stars;
+          const starsCharged = chatPeer?._ === 'channel' && chatPeer.send_paid_messages_stars ? +chatPeer.send_paid_messages_stars : 0;
           if(!starsCharged || dialog?.pFlags?.nopaid_messages_exception) return hide;
           return () => show({peerId, starsCharged, monoforumThreadId: chat.monoforumThreadId});
         })
@@ -124,7 +124,7 @@ export default function createChatRemoveFeePlate(
     return {
       cached: ackedFullUser.cached,
       result: callbackify(ackedFullUser.result, (fullUser) => {
-        const starsCharged = +fullUser?.settings?.charge_paid_message_stars;
+        const starsCharged = fullUser?.settings?.charge_paid_message_stars ? +fullUser.settings.charge_paid_message_stars : 0;
         if(!starsCharged) return hide;
         return () => show({peerId, starsCharged});
       })
@@ -149,18 +149,27 @@ export async function openRemoveFeePopup({peerId, parentPeerId, managers, requir
   const userId = peerId.toUserId();
   const revenue = !requirePayment ? await managers.appUsersManager.getPaidMessagesRevenue({userId, parentPeerId}) : undefined;
 
-  const shouldRefund = await confirmationPopup({
-    titleLangKey: requirePayment ? 'PaidMessages.ChargeFee' : 'PaidMessages.RemoveFee',
-    descriptionLangKey: requirePayment ? 'PaidMessages.ChargeFeeWarning' : 'PaidMessages.RemoveFeeWarning',
+  const options = {
+    titleLangKey: requirePayment ? 'PaidMessages.ChargeFee' as const : 'PaidMessages.RemoveFee' as const,
+    descriptionLangKey: requirePayment ? 'PaidMessages.ChargeFeeWarning' as const : 'PaidMessages.RemoveFeeWarning' as const,
     descriptionLangArgs: [await wrapPeerTitle({peerId, onlyFirstName: true})],
-    checkbox: revenue ? {
-      text: 'PaidMessages.RemoveFeeRefund',
-      textArgs: [i18n('Stars', [revenue])]
-    } : undefined,
     button: {
-      langKey: 'Confirm'
+      langKey: 'Confirm' as const
     }
-  });
+  };
+
+  let shouldRefund: boolean | undefined;
+  if(revenue) {
+    shouldRefund = await confirmationPopup({
+      ...options,
+      checkbox: {
+        text: 'PaidMessages.RemoveFeeRefund',
+        textArgs: [i18n('Stars', [revenue])]
+      }
+    });
+  } else {
+    await confirmationPopup(options);
+  }
 
   await managers.appUsersManager.toggleNoPaidMessagesException({userId, refundCharged: shouldRefund, parentPeerId, requirePayment});
 }

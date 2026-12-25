@@ -17,7 +17,7 @@ export default class ScrollSaver {
   private scrolledToEnd: boolean;
   private clientHeight: number;
   private elements: {element: HTMLElement, rect: SavedRect}[];
-  private edge: Edge;
+  private edge: Edge | undefined;
 
   /** @param inLayout Use layout coordinates during zoom transitions. Requires a positioned scroll container. */
   constructor(

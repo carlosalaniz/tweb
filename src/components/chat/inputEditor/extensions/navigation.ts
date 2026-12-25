@@ -33,7 +33,7 @@ function topLevelTextblocks(node: ProseMirrorNode, position: number) {
   const textblocks: Array<{node: ProseMirrorNode, position: number}> = [];
   node.descendants((child, relativePosition, parent) => {
     if(!child.isTextblock) return;
-    if(child.type.name === 'blockquoteCaption' && !parent.attrs.rich && !child.content.size) return false;
+    if(child.type.name === 'blockquoteCaption' && !parent?.attrs.rich && !child.content.size) return false;
     if(
       node.type.name === 'details' &&
       !node.attrs.open &&

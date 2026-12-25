@@ -46,8 +46,9 @@ export default class SearchIndex<SearchWhat> {
   private _search(
     query: string,
     queryWords = query.split(' ').filter((word) => word.trim()),
-    minChars = this.options.minChars
+    _minChars?: number
   ) {
+    const minChars = _minChars ?? this.options.minChars ?? 0;
     const newFoundObjs: Array<{fullText: string, fullTextLength: number, totalChars?: number, what: SearchWhat, foundChars: number}> = [];
     const fullTexts = this.fullTexts;
     const queryWordsLength = queryWords.length;

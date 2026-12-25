@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -8,10 +9,10 @@ import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import type {MyDialogFilter} from '@lib/storages/filters';
 
 const mocks = vi.hoisted(() => ({
-  nameInput: undefined as {input: HTMLElement, value: string, onInput?: VoidFunction},
+  nameInput: undefined as {input: HTMLElement, value: string, onInput?: VoidFunction} | undefined,
   listeners: new Map<string, (...args: any[]) => any>(),
   tab: undefined as any,
-  collected: undefined as Promise<any>
+  collected: undefined as Promise<any> | undefined
 }));
 
 vi.mock('@lib/rootScope', () => ({
@@ -30,20 +31,21 @@ vi.mock('@lib/solidjs/hotReloadGuard', () => ({
 }));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 vi.mock('@stores/appSettings', () => ({useAppSettings: () => [{tabsInSidebar: false}]}));
-vi.mock('@stores/folderTags', () => ({getFolderTagColor: (): number => undefined, useFolderTagsShown: () => () => false}));
-vi.mock('@components/folderTags/folderTagColorSection', () => ({default: (): null => null, getNewFolderTagColor: (): number => undefined}));
+vi.mock('@stores/folderTags', () => ({getFolderTagColor: (): number | undefined => undefined, useFolderTagsShown: () => () => false}));
+vi.mock('@components/folderTags/folderTagColorSection', () => ({default: (): null => null, getNewFolderTagColor: (): number | undefined => undefined}));
 vi.mock('@components/sidebarLeft/tabs/editFolderInput', () => ({
   default: class {
     constructor() {
       const element = document.createElement('div') as any;
       const input = document.createElement('div');
       input.textContent = 'Work';
-      mocks.nameInput = {input, get value() {
+      const nameInput: {input: HTMLElement, value: string, onInput?: VoidFunction} = {input, get value() {
         return input.textContent;
       }};
-      element.controls = {inputField: mocks.nameInput};
+      mocks.nameInput = nameInput;
+      element.controls = {inputField: nameInput};
       element.feedProps = (props: {onInput?: VoidFunction}) => {
-        if(props.onInput) mocks.nameInput.onInput = props.onInput;
+        if(props.onInput) nameInput.onInput = props.onInput;
       };
       return element;
     }
@@ -56,10 +58,14 @@ vi.mock('@components/sidebarLeft/tabs/editFolderShared', () => ({deleteFolder: a
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
   hotReloadGuard: {appDialogsManager: {createChatList: () => document.createElement('ul')}}
 }));
-vi.mock('@lib/langPack', async() => ({
-  default: {format: (key: string) => key, isRTL: () => false, getIsRTL: () => false},
-  i18n: (await import('@/tests/helpers/domMocks')).textSpan
-}));
+vi.mock('@lib/langPack', async() => {
+  const {mockI18nElement, textSpan} = await import('@/tests/helpers/domMocks');
+  return {
+    default: {format: (key: string) => key, isRTL: () => false, getIsRTL: () => false},
+    i18n: textSpan,
+    _i18n: mockI18nElement
+  };
+});
 
 let EditFolder: typeof import('@components/sidebarLeft/tabs/editFolder')['default'];
 beforeAll(async() => {
@@ -102,12 +108,12 @@ async function openFolder() {
   await mocks.collected;
   return {
     container,
-    offersSave: () => !header.querySelector('.btn-confirm').classList.contains('hide'),
+    offersSave: () => !header.querySelector('.btn-confirm')!.classList.contains('hide'),
     rename: (title: string) => {
-      mocks.nameInput.input.textContent = title;
-      mocks.nameInput.onInput();
+      mocks.nameInput!.input.textContent = title;
+      mocks.nameInput!.onInput!();
     },
-    changedElsewhere: (fields: Partial<MyDialogFilter>) => mocks.listeners.get('filter_update')({...structuredClone(folder), ...fields})
+    changedElsewhere: (fields: Partial<MyDialogFilter>) => mocks.listeners.get('filter_update')!({...structuredClone(folder), ...fields})
   };
 }
 
@@ -128,7 +134,7 @@ test('a folder changed elsewhere, with nothing edited here, offers nothing to sa
 
 test('edits made after a link was made to the folder offer Save', async() => {
   const {container, offersSave, rename} = await openFolder();
-  const createLink = container.querySelector<HTMLElement>('.folder-list-links .btn');
+  const createLink = container.querySelector<HTMLElement>('.folder-list-links .btn')!;
   await pause(0);
   createLink.dispatchEvent(new MouseEvent(CLICK_EVENT_NAME, {bubbles: true}));
   await vi.waitFor(() => expect(createLink.hasAttribute('disabled')).toBe(true));

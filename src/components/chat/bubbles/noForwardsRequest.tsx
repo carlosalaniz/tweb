@@ -11,7 +11,7 @@ export function NoForwardsRequestContent(props: {
   return (
     <ServiceBubbleDescription>
       <ServiceBubbleDescription.Title>
-        {i18n(`EnableSharingRequested${props.peerTitle ? '' : '.You'}`, [props.peerTitle])}
+        {props.peerTitle ? i18n('EnableSharingRequested', [props.peerTitle]) : i18n('EnableSharingRequested.You')}
       </ServiceBubbleDescription.Title>
       <ServiceBubbleDescription.List
         type="check"
@@ -35,7 +35,7 @@ export function NoForwardsRequestReplyMarkup(props: {
 }) {
   const callback = (accept: boolean) => {
     props.chat.managers.appProfileManager.toggleNoForwards(
-      props.message.peerId,
+      props.message.peerId ?? props.chat.peerId,
       !accept,
       props.message.mid
     );

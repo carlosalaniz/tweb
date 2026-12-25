@@ -1,5 +1,6 @@
 import DEBUG from '@config/debug';
 import tabId from '@config/tabId';
+import noop from '@helpers/noop';
 import ctx from '@environment/ctx';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
@@ -67,7 +68,7 @@ interface LockTask extends SuperMessagePortTask {
 
 type Task = InvokeTask | ResultTask | AckTask | PingTask | PongTask | BatchTask | CloseTask | LockTask;
 type TaskMap = {
-  [type in Task as type['type']]?: (task: Extract<Task, type>, source: MessageEventSource, event: MessageEvent<any>) => void | Promise<any>
+  [type in Task as type['type']]: (task: Extract<Task, type>, source: MessageEventSource, event: MessageEvent<any>) => void | Promise<any>
 };
 
 export type AckedResult<T> = {
@@ -156,7 +157,7 @@ class SuperMessagePort<
     }
   };
   protected stuckWatchdogInterval?: ReturnType<typeof setInterval>;
-  protected pending: Map<SendPort, Task[]>;
+  protected pending: Map<SendPort | undefined, Task[]>;
 
   protected log: ReturnType<typeof logger>;
   protected debug: boolean;
@@ -167,6 +168,7 @@ class SuperMessagePort<
   protected onPortDisconnect: (source: MessageEventSource) => void;
 
   protected heldLocks: Map<SendPort, {resolve: () => void, id: string}>;
+  private lifeLock: string;
   protected requestedLocks: Map<string, SendPort>;
 
   constructor(protected logSuffix?: string) {
@@ -250,7 +252,7 @@ class SuperMessagePort<
     this.releasePending();
   }
 
-  /** A lock held as long as this side has the port, told to the other side, which lets go of the port once it is let go of (`processLockTask`). A page holds one per attached port; a worker, for a port it is to be known gone by. */
+  /** A lock held as long as this side has the port, told to the other side, which lets go of the port once it is let go of (`processLockTask`). A page holds one per attached port; a worker, for a port that is handed over again while the worker lives. */
   public holdLock(port: SendPort) {
     if(!USE_LOCKS || !('locks' in navigator) || this.heldLocks.has(port)) {
       return;
@@ -263,6 +265,20 @@ class SuperMessagePort<
     navigator.locks.request(id, () => promise);
     // told at once, not once granted: a page closed or reloaded between `new SharedWorker()` and the grant was never detached there, and `invokeExceptSourceAsync` waited for it forever. The other side asks only once this request is there (`processLockTask`), or it could be granted first and take this page for a gone one
     this.resendLockTask(port);
+  }
+
+  /** A lock this side holds for as long as it lives, told to the other side of `port`, which lets go of the port once it is let go of (`processLockTask`): for a worker to be known gone by, whatever ports it has handed out. */
+  public tellLifeLock(port: SendPort) {
+    if(!USE_LOCKS || !('locks' in navigator)) {
+      return;
+    }
+
+    if(!this.lifeLock) {
+      this.lifeLock = ['lock', tabId, this.logSuffix || '', 'life', Math.random() * 0x7FFFFFFF | 0].join('-');
+      navigator.locks.request(this.lifeLock, () => new Promise<void>(noop));
+    }
+
+    this.pushTask(this.createTask('lock', this.lifeLock), port);
   }
 
   public isLockTold(port: MessageEventSource) {
@@ -322,13 +338,15 @@ class SuperMessagePort<
         indexOfAndSplice(entry.sentTo, port as SendPort);
         if(!entry.sentTo.length) {
           entry.sentTo = undefined;
-          this.pushTask(entry.task);
+          if(entry.task) {
+            this.pushTask(entry.task);
+          }
         }
       }
     }
   }
 
-  protected postMessage(port: SendPort | SendPort[], task: Task) {
+  protected postMessage(port: SendPort | SendPort[] | undefined, task: Task) {
     const ports = Array.isArray(port) ? port : (port ? [port] : this.sendPorts);
     ports.forEach((port) => {
       if(import.meta.env.MODE === 'test') {
@@ -364,7 +382,7 @@ class SuperMessagePort<
     this.pending.forEach((portTasks, port) => {
       let tasks: Task[] = portTasks;
       if(USE_BATCHING) {
-        let batchTask: BatchTask;
+        let batchTask: BatchTask | undefined;
         tasks = [];
         portTasks.forEach((task) => {
           if(task.transfer) {
@@ -551,7 +569,7 @@ class SuperMessagePort<
     }
   };
 
-  protected processCloseTask = (task: CloseTask, source: MessageEventSource, event: MessageEvent) => {
+  protected processCloseTask = (task: CloseTask | undefined, source: MessageEventSource, event?: MessageEvent) => {
     this.detachPort(source);
   };
 
@@ -593,7 +611,7 @@ class SuperMessagePort<
     for(let delay = 50; ; delay = Math.min(delay * 2, 1000)) {
       // * no word of the origin's locks: asked for at once, as the page has asked for it before telling it
       const {held, pending} = await navigator.locks.query().catch((): LockManagerSnapshot => ({held: [{name}], pending: []}));
-      if(held.some((lock) => lock.name === name) || pending.some((lock) => lock.name === name)) {
+      if(held?.some((lock) => lock.name === name) || pending?.some((lock) => lock.name === name)) {
         return true;
       }
 
@@ -609,19 +627,12 @@ class SuperMessagePort<
     const id = task.id;
     const innerTask = task.payload;
 
-    let resultTaskPayload: ResultTask['payload'];
-    let resultTask: ResultTask, ackTask: AckTask;
-    if(!innerTask.void) {
-      resultTaskPayload = {taskId: id};
-      resultTask = this.createTask('result', resultTaskPayload);
-    }
-
-    if(innerTask.withAck) {
-      ackTask = this.createTask('ack', {
-        taskId: id,
-        cached: true
-      });
-    }
+    const resultTaskPayload: ResultTask['payload'] | undefined = !innerTask.void ? {taskId: id} : undefined;
+    const resultTask = resultTaskPayload ? this.createTask('result', resultTaskPayload) : undefined;
+    const ackTask = innerTask.withAck ? this.createTask('ack', {
+      taskId: id,
+      cached: true
+    }) : undefined;
 
     let isPromise: boolean;
 
@@ -635,7 +646,7 @@ class SuperMessagePort<
 
       // @ts-ignore
       let result = this.invokeListenerCallback(innerTask.type, listener, innerTask.payload, source, event);
-      if(innerTask.void) {
+      if(innerTask.void || !resultTask || !resultTaskPayload) {
         return;
       }
 
@@ -664,7 +675,7 @@ class SuperMessagePort<
       resultTaskPayload.result = result;
     } catch(error) {
       this.log.error('worker task error:', error, describeTask(task));
-      if(innerTask.void) {
+      if(innerTask.void || !resultTask || !resultTaskPayload) {
         return;
       }
 
@@ -735,9 +746,8 @@ class SuperMessagePort<
   public invoke<T extends keyof Send>(type: T, payload: Parameters<Send[T]>[0], withAck?: boolean, port?: SendPort, transfer?: Transferable[], timeout?: number) {
     this.debug && this.log.debug('start', type, payload);
 
-    let task: InvokeTask;
+    const task = this.createInvokeTask(type as string, payload, withAck, undefined, transfer);
     const promise = new Promise<Awaited<ReturnType<Send[T]>>>((resolve, reject) => {
-      task = this.createInvokeTask(type as string, payload, withAck, undefined, transfer);
       this.awaiting[task.id] = {
         ...getInvokeTaskName(type as string, payload),
         resolve,

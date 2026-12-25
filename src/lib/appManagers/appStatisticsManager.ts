@@ -37,17 +37,31 @@ export default class AppStatisticsManager extends AppManager {
 
   private processPublicForwards = (statsPublicForwards: StatsPublicForwards) => {
     this.appPeersManager.saveApiPeers(statsPublicForwards);
-    statsPublicForwards.forwards.forEach((publicForward) => {
-      (publicForward as PublicForward.publicForwardMessage).message = this.appMessagesManager.saveMessage((publicForward as PublicForward.publicForwardMessage).message);
-      (publicForward as PublicForward.publicForwardStory).story = (publicForward as PublicForward.publicForwardStory).story && this.appStoriesManager.saveStoryItem(
-        (publicForward as PublicForward.publicForwardStory).story,
-        this.appStoriesManager.getPeerStoriesCache(this.appPeersManager.getPeerId((publicForward as PublicForward.publicForwardStory).peer))
+    statsPublicForwards.forwards = statsPublicForwards.forwards.filter((publicForward) => {
+      if(publicForward._ === 'publicForwardMessage') {
+        publicForward.message = this.appMessagesManager.saveMessage(publicForward.message) ?? publicForward.message;
+        return true;
+      }
+
+      if(!publicForward.story) {
+        return false;
+      }
+
+      const saved = this.appStoriesManager.saveStoryItem(
+        publicForward.story,
+        this.appStoriesManager.getPeerStoriesCache(this.appPeersManager.getPeerId(publicForward.peer))
       );
+      if(!saved) {
+        return false;
+      }
+
+      publicForward.story = saved;
+      return true;
     });
     return statsPublicForwards;
   };
 
-  public async getBroadcastStats(params: GetStatsParams): Promise<{stats: StatsBroadcastStats, dcId: DcId}> {
+  public async getBroadcastStats(params: GetStatsParams): Promise<{stats: StatsBroadcastStats, dcId?: DcId}> {
     const options = await this.getInvokeOptions(params);
     return this.apiManager.invokeApiSingleProcess({
       method: 'stats.getBroadcastStats',
@@ -117,8 +131,8 @@ export default class AppStatisticsManager extends AppManager {
       method: 'stats.getMessagePublicForwards',
       params: {
         channel: this.appChatsManager.getChannelInput(params.peerId.toChatId()),
-        msg_id: getServerMessageId(params.mid),
-        offset: params.offset,
+        msg_id: getServerMessageId(params.mid)!,
+        offset: params.offset ?? '',
         limit: params.limit
       },
       processResult: this.processPublicForwards,
@@ -127,7 +141,7 @@ export default class AppStatisticsManager extends AppManager {
   }
 
   public async getMessageStats(params: GetStatsParams) {
-    if(isEphemeralMessageId(params.mid)) {
+    if(params.mid === undefined || isEphemeralMessageId(params.mid)) {
       throw makeError('MESSAGE_ID_INVALID');
     }
 
@@ -137,7 +151,7 @@ export default class AppStatisticsManager extends AppManager {
       params: {
         channel: this.appChatsManager.getChannelInput(params.peerId.toChatId()),
         dark: params.dark,
-        msg_id: getServerMessageId(params.mid)
+        msg_id: getServerMessageId(params.mid)!
       },
       processResult: (stats) => {
         return {
@@ -149,8 +163,8 @@ export default class AppStatisticsManager extends AppManager {
     });
   }
 
-  public async getPollStats(params: GetStatsParams): Promise<{stats: StatsPollStats, dcId: DcId}> {
-    if(isEphemeralMessageId(params.mid)) {
+  public async getPollStats(params: GetStatsParams): Promise<{stats: StatsPollStats, dcId?: DcId}> {
+    if(params.mid === undefined || isEphemeralMessageId(params.mid)) {
       throw makeError('MESSAGE_ID_INVALID');
     }
 
@@ -160,7 +174,7 @@ export default class AppStatisticsManager extends AppManager {
       params: {
         peer: this.appPeersManager.getInputPeerById(params.peerId),
         dark: params.dark,
-        msg_id: getServerMessageId(params.mid)
+        msg_id: getServerMessageId(params.mid)!
       },
       processResult: (stats) => {
         return {
@@ -173,6 +187,10 @@ export default class AppStatisticsManager extends AppManager {
   }
 
   public async getStoryStats(params: GetStatsParams) {
+    if(params.storyId === undefined) {
+      throw new Error('STORY_ID_INVALID');
+    }
+
     const options = await this.getInvokeOptions(params);
     return this.apiManager.invokeApiSingleProcess({
       method: 'stats.getStoryStats',
@@ -204,7 +222,7 @@ export default class AppStatisticsManager extends AppManager {
         peer: this.appPeersManager.getInputPeerById(params.peerId),
         id: params.id,
         limit: params.limit,
-        offset: params.offset
+        offset: params.offset ?? ''
       },
       processResult: this.processPublicForwards,
       options

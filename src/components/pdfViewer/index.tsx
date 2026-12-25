@@ -8,7 +8,7 @@ import scaleMenuButton from '@components/scaleMenuButton';
 import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import InputSearch from '@components/inputSearch';
-import {putPreloader} from '@components/putPreloader';
+import {PreloaderTsx} from '@components/putPreloader';
 import Button from '@components/button';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
@@ -29,7 +29,7 @@ const START_TIMEOUT = 15000;
 const RENDER_TIMEOUT = 60000;
 const SUSPEND_AFTER = 30000;
 // the one document out of sight that keeps its frame (for SUSPEND_AFTER): another going out of sight takes its place and it lets go at once, so several large files hold no more than two renderers
-let hiddenLive: {suspend: () => void, inSight: () => boolean};
+let hiddenLive: {suspend: () => void, inSight: () => boolean} | undefined;
 const log = logger('PDF');
 
 const getBackground = () => getComputedStyle(document.documentElement).getPropertyValue('--background-color').trim();
@@ -48,12 +48,12 @@ export default function createPdfViewer(props: {
   const [searchOpen, setSearchOpen] = createSignal(false);
   const [found, setFound] = createSignal<PdfFindCount>();
   const [scale, setScale] = createSignal(1);
-  let ownScale = false, view: PdfViewPosition;
+  let ownScale = false, view: PdfViewPosition | undefined;
   const token = makePdfToken();
   const [jailHtml] = createResource(() => getPdfJailHtml(props.title, token));
 
   // handed over without a copy, so kept by nobody: a frame that loads again fetches it again, from the HTTP cache
-  let codePromise: ReturnType<typeof fetchPdfViewerCode>, codeAbort: AbortController;
+  let codePromise: ReturnType<typeof fetchPdfViewerCode> | undefined, codeAbort: AbortController | undefined;
   const fetchCode = () => fetchPdfViewerCode((codeAbort = new AbortController()).signal);
   const takeCode = () => {
     const promise = codePromise || fetchCode();
@@ -65,12 +65,12 @@ export default function createPdfViewer(props: {
     codeAbort = codePromise = undefined;
   };
 
-  let frameElement: HTMLIFrameElement, bodyElement: HTMLDivElement;
+  let frameElement: HTMLIFrameElement | undefined, bodyElement!: HTMLDivElement;
 
   const appDocumentShown = useIsAppDocumentVisible();
 
   const [live, setLive] = createSignal(false);
-  let cancelSuspend: () => void, keyboardWasIn = false, everShown = false;
+  let cancelSuspend: (() => void) | undefined, keyboardWasIn = false, everShown = false;
   const suspend = () => {
     cancelSuspend?.();
     cancelSuspend = undefined;
@@ -151,7 +151,7 @@ export default function createPdfViewer(props: {
     }
   }));
 
-  let port: MessagePort, portAbort: AbortController, matchFoundOutOfSight: string;
+  let port: MessagePort | undefined, portAbort: AbortController | undefined, matchFoundOutOfSight: string | undefined;
   const post = (message: PdfHostMessage, transfer: Transferable[] = []) => {
     port?.postMessage(message, transfer);
   };
@@ -161,14 +161,14 @@ export default function createPdfViewer(props: {
     port = portAbort = undefined;
   };
 
-  let cancelCounterTimeout: () => void;
+  let cancelCounterTimeout: (() => void) | undefined;
   const showCounter = () => {
     setCounterVisible(true);
     cancelCounterTimeout?.();
     cancelCounterTimeout = setAppWindowTimeout(() => setCounterVisible(false), PAGE_COUNTER_TIMEOUT);
   };
 
-  let cancelStartTimeout: () => void, cancelRenderTimeout: () => void;
+  let cancelStartTimeout: (() => void) | undefined, cancelRenderTimeout: (() => void) | undefined;
   // told once however often it loads again, and while in sight: the warning names no file, so one behind another page waits for its own to be shown
   const warnings = new Map<LangPackKey, 'pending' | 'told'>();
   const warn = (key: LangPackKey) => {
@@ -205,9 +205,9 @@ export default function createPdfViewer(props: {
   };
 
   // the counts of another query are an earlier search's, late; its last count is kept for the field typed back to it before the wait is over
-  let searchQuery = '', searchQueryFound: PdfFindCount;
+  let searchQuery = '', searchQueryFound: PdfFindCount | undefined;
   const [hasQuery, setHasQuery] = createSignal(false);
-  let searchAsked: {again?: boolean, previous?: boolean};
+  let searchAsked: {again?: boolean, previous?: boolean} | undefined;
   const find = (query: string, again?: boolean, previous?: boolean) => {
     setHasQuery(!!inputSearch.value);
     if(query !== searchQuery) {
@@ -249,11 +249,14 @@ export default function createPdfViewer(props: {
         break;
 
       case 'asset': {
+        if(!port || !portAbort) {
+          break;
+        }
         const {id} = message;
         // Each frame load starts its asset IDs over. A late reply belongs on the port that requested it.
         const requestPort = port, {signal} = portAbort;
         fetchPdfAsset(message.kind, String(message.filename), signal)
-        .catch((): ArrayBuffer => {
+        .catch((): ArrayBuffer | undefined => {
           if(!signal.aborted && message.kind !== 'imageResourcesPath') partLeftOut();
           return undefined;
         })
@@ -334,7 +337,7 @@ export default function createPdfViewer(props: {
         break;
 
       case 'escape':
-        if(frameElement?.ownerDocument.activeElement === frameElement) {
+        if(frameElement && frameElement.ownerDocument.activeElement === frameElement) {
           escapeInViewer();
         }
         break;
@@ -453,8 +456,8 @@ export default function createPdfViewer(props: {
     }
   });
 
-  let searchBar: HTMLDivElement;
-  const isSearchFocused = () => searchOpen() && !!searchBar?.contains(searchBar.ownerDocument.activeElement);
+  let searchBar: HTMLDivElement | undefined;
+  const isSearchFocused = () => searchOpen() && !!searchBar && searchBar.contains(searchBar.ownerDocument.activeElement);
   const onSearchKeyDown = (e: KeyboardEvent) => {
     if(e.key === 'Escape' && !isImeKeyEvent(e)) {
       e.preventDefault();
@@ -524,6 +527,11 @@ export default function createPdfViewer(props: {
   const downloadButton = Button('btn-primary btn-color-primary', {text: 'MediaViewer.Context.Download'});
   downloadButton.addEventListener('click', () => props.onDownload());
 
+  const searchCountText = () => {
+    const f = found();
+    return f && (f.total ? I18n.format('Of', true, [f.current, f.total]) : I18n.format('NoResult', true));
+  };
+
   const element = (
     <div class={styles.PdfViewer} onKeyDown={onViewerKeyDown}>
       <Show when={searchOpen()}>
@@ -532,7 +540,7 @@ export default function createPdfViewer(props: {
           <div class={styles.SearchResults}>
           {/* in place while the search is open, empty between counts: a status put in with its words is not always read */}
           <span class={styles.SearchCount} role="status" aria-live="polite">
-            {found() && (found().total ? I18n.format('Of', true, [found().current, found().total]) : I18n.format('NoResult', true))}
+            {searchCountText()}
           </span>
           <ButtonIconTsx
             icon="up"
@@ -594,7 +602,7 @@ export default function createPdfViewer(props: {
 
   const zoomMenuButton: ButtonMenuItemOptionsVerifiable = {...scaleMenuButton({scale, onChange: zoom}), verify: isReadable};
   // out of a menu made while it could, the document failing as it opens: verify is asked as a menu is made only
-  createEffect(() => zoomMenuButton.element.classList.toggle('hide', !isReadable()));
+  createEffect(() => zoomMenuButton.element?.classList.toggle('hide', !isReadable()));
   const downloadMenuButton: ButtonMenuItemOptionsVerifiable = {
     icon: 'download',
     text: 'MediaViewer.Context.Download',
@@ -607,7 +615,7 @@ export default function createPdfViewer(props: {
 export function PdfLoading(props: {class: string, id?: string}) {
   return (
     <div id={props.id} class={props.class} role="status" aria-label={I18n.format('Loading', true)}>
-      {putPreloader(undefined, true)}
+      <PreloaderTsx />
     </div>
   );
 }

@@ -62,24 +62,27 @@ export async function selectTarget({
     }
   }
 
-  if(!target) {
+  if(!target || target.parentElement !== tabs) {
     return false;
   }
 
   if(scrollableX) {
     const containerEl = scrollableX.container;
-    // skip the scroll round-trip when nothing scrolls: no overflow, or the first tab at scrollLeft 0 (fastSmoothScroll clamps to 0)
+    // skip when nothing scrolls: no overflow, hidden tab strip (0-size rect would scroll RTL to the end), or first tab at scrollLeft 0
     const noOverflow = containerEl.scrollWidth <= containerEl.clientWidth;
     const isFirstAndAtStart = id === 0 && containerEl.scrollLeft === 0;
     if(!noOverflow && !isFirstAndAtStart) {
-      fastSmoothScroll({
-        container: containerEl,
-        element: target.parentElement.children[id] as HTMLElement,
-        position: 'center',
-        forceDirection: animate ? undefined : FocusDirection.Static,
-        forceDuration: transitionTime,
-        axis: 'x'
-      });
+      const targetEl = tabs.children[id] as HTMLElement | undefined;
+      if(targetEl?.offsetWidth) {
+        fastSmoothScroll({
+          container: containerEl,
+          element: targetEl,
+          position: 'center',
+          forceDirection: animate ? undefined : FocusDirection.Static,
+          forceDuration: transitionTime,
+          axis: 'x'
+        });
+      }
     }
   }
 
@@ -95,7 +98,9 @@ export async function selectTarget({
 
   const mutateCallback = animate ? fastRaf : (cb: () => void) => cb();
 
-  const prev = tabs.querySelector(tabs.firstElementChild.tagName.toLowerCase() + '.active') as HTMLElement;
+  const prev = tabs.firstElementChild ?
+    tabs.querySelector(tabs.firstElementChild.tagName.toLowerCase() + '.active') as HTMLElement | null :
+    null;
   if(prev) {
     mutateCallback(() => {
       prev.classList.remove('active');
@@ -106,12 +111,12 @@ export async function selectTarget({
   if(prevId !== -1 && moveStripe) {
     const selector = '.menu-horizontal-div-item-background';
     mutateCallback(() => {
-      const indicator = target.querySelector(selector) as HTMLElement;
-      const previous = target.parentElement.children[prevId];
-      const currentIndicator = previous?.querySelector(selector) as HTMLElement;
+      const indicator = target.querySelector(selector) as HTMLElement | null;
+      const previous = target.parentElement?.children[prevId];
+      const currentIndicator = previous?.querySelector(selector) as HTMLElement | null;
 
       // the callback runs a frame later: the row may be rebuilt or the item removed; the stripe is decoration, skip it
-      if(!indicator || !currentIndicator) {
+      if(!indicator || !currentIndicator || !indicator.parentElement || !currentIndicator.parentElement) {
         return;
       }
 
@@ -203,8 +208,7 @@ export function horizontalMenu(
   });
 
   attachClickEvent(tabs, (e) => {
-    let target = e.target as HTMLElement;
-    target = findUpAsChild(target, tabs);
+    const target = findUpAsChild(e.target as HTMLElement | null, tabs);
     if(!target) return false;
 
     let id: number;

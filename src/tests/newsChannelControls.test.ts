@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import ListenerSetter from '@helpers/listenerSetter';
 import {CLICK_EVENT_NAME, simulateClickEvent} from '@helpers/dom/clickEvent';
@@ -116,7 +117,7 @@ describe('the plate of a channel of News', () => {
     expect(duration).toBe(5000);
     expect(managers.appChatsManager.leaveChannelFromChats).not.toHaveBeenCalled();
 
-    onClose();
+    onClose!();
     await vi.waitFor(() => expect(managers.appChatsManager.leaveChannelFromChats).toHaveBeenCalledWith(5));
     expect(shown()).toEqual([add]);
   });
@@ -129,7 +130,7 @@ describe('the plate of a channel of News', () => {
     const [, onClose] = lastToast();
     const closeToast = (e: Event) => {
       e.stopPropagation();
-      onClose();
+      onClose!();
     };
     document.addEventListener(CLICK_EVENT_NAME, closeToast, {capture: true});
     try {
@@ -146,11 +147,11 @@ describe('the plate of a channel of News', () => {
 
   test('Add to News pressed while the leave is on its way joins the channel for News once the leave is made', async() => {
     const {controls, managers, add, news, shown, lastToast} = setup({inNews: false, left: false});
-    let leave: () => void;
+    let leave!: () => void;
     managers.appChatsManager.leaveChannelFromChats.mockImplementationOnce(() => new Promise<void>((resolve) => leave = resolve));
     (controls as any).removeFromChats(PEER_ID);
     await vi.waitFor(() => expect(toast).toHaveBeenCalled());
-    lastToast()[1]();
+    lastToast()[1]!();
     expect(managers.appChatsManager.leaveChannelFromChats).toHaveBeenCalledWith(5);
 
     simulateClickEvent(add);
@@ -193,10 +194,10 @@ describe('the plate of a channel of News', () => {
     (controls as any).removeFromChats(PEER_ID);
     await vi.waitFor(() => expect(toast).toHaveBeenCalled());
     const [content, onClose] = lastToast();
-    content.querySelector('a').dispatchEvent(new MouseEvent('click', {bubbles: true}));
+    content.querySelector('a')!.dispatchEvent(new MouseEvent('click', {bubbles: true}));
     expect(shown()).toEqual([chats]);
 
-    onClose();
+    onClose!();
     await Promise.resolve();
     expect(managers.appChatsManager.leaveChannelFromChats).not.toHaveBeenCalled();
   });

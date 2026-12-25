@@ -141,7 +141,7 @@ export default class SlicedArray<T extends ItemType> {
     const lowerBound = slice[slice.length - 1];
     const upperBound = slice[0];
 
-    let foundSlice: Slice<T>, lowerIndex = -1, upperIndex = -1, foundSliceIndex = 0;
+    let foundSlice: Slice<T> | undefined, lowerIndex = -1, upperIndex = -1, foundSliceIndex = 0;
     for(; foundSliceIndex < this.slices.length; ++foundSliceIndex) {
       foundSlice = this.slices[foundSliceIndex];
       lowerIndex = foundSlice.indexOf(lowerBound);
@@ -158,13 +158,13 @@ export default class SlicedArray<T extends ItemType> {
     // * message between two server ones) or miss one it has, and a count would drop or repeat values at the seam
     if(upperIndex !== -1 && -1 !== lowerIndex) {
 
-    } else if(upperIndex !== -1) {
+    } else if(foundSlice && upperIndex !== -1) {
       const last = foundSlice[foundSlice.length - 1];
       const from = slice.findIndex((value) => this.compareValue(value, last) < 0);
       if(from !== -1) {
         foundSlice.push(...slice.slice(from));
       }
-    } else if(lowerIndex !== -1) {
+    } else if(foundSlice && lowerIndex !== -1) {
       const first = foundSlice[0];
       const to = slice.findIndex((value) => this.compareValue(value, first) <= 0);
       foundSlice.unshift(...slice.slice(0, to === -1 ? slice.length : to));
@@ -252,8 +252,8 @@ export default class SlicedArray<T extends ItemType> {
     }
   }
 
-  public findSliceOffset(maxId: T): ReturnType<SlicedArray<T>['findOffsetInSlice']> & {sliceIndex: number} {
-    let slice: Slice<T>;
+  public findSliceOffset(maxId: T): (NonNullable<ReturnType<SlicedArray<T>['findOffsetInSlice']>> & {sliceIndex: number}) | undefined {
+    let slice: Slice<T> | undefined;
     for(let i = 0; i < this.slices.length; ++i) {
       slice = this.slices[i];
 

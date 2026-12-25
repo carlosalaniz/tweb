@@ -44,20 +44,20 @@ export default class AppChatInvitesManager extends AppManager {
     });
   };
 
-  public saveChatInvite(hash: string, chatInvite: ChatInvite) {
+  public saveChatInvite(hash: string, chatInvite: ChatInvite): ChatInvite {
     if(!chatInvite) {
-      return;
+      return chatInvite;
     }
 
     if((chatInvite as ChatInvite.chatInvitePeek).chat) {
       this.appChatsManager.saveApiChat((chatInvite as ChatInvite.chatInvitePeek).chat, true);
     }
 
-    if((chatInvite as ChatInvite.chatInvite).photo) {
-      (chatInvite as ChatInvite.chatInvite).photo = this.appPhotosManager.savePhoto(
-        (chatInvite as ChatInvite.chatInvite).photo,
+    if(chatInvite._ === 'chatInvite' && chatInvite.photo) {
+      chatInvite.photo = this.appPhotosManager.savePhoto(
+        chatInvite.photo,
         {type: 'chatInvite', hash}
-      );
+      ) || chatInvite.photo;
     }
 
     return chatInvite;
@@ -189,7 +189,7 @@ export default class AppChatInvitesManager extends AppManager {
   public deleteRevokedExportedChatInvites(chatId: ChatId, adminId?: UserId) {
     return this.apiManager.invokeApi('messages.deleteRevokedExportedChatInvites', {
       peer: this.appChatsManager.getInputPeer(chatId),
-      admin_id: this.appUsersManager.getUserInput(adminId)
+      admin_id: adminId ? this.appUsersManager.getUserInput(adminId) : {_: 'inputUserSelf'}
     });
   }
 

@@ -56,7 +56,7 @@ export default function WalletGem(props: WalletGemProps) {
 }
 
 function WalletGemCanvas(props: WalletGemProps & {still: boolean, onFail: () => void}) {
-  let canvas: HTMLCanvasElement;
+  let canvas!: HTMLCanvasElement;
 
   onMount(() => {
     let gem: GemView;

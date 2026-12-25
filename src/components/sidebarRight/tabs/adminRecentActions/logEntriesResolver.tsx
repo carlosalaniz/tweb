@@ -8,7 +8,7 @@ import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId'
 import {isBannedParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import removeChatBannedRightsFromParticipant from '@appManagers/utils/chats/removeChatBannedRightsFromParticipant';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
-import {i18n} from '@lib/langPack';
+import {i18n, LangPackKey} from '@lib/langPack';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import Space from '@components/space';
@@ -266,7 +266,7 @@ const logEntriesMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>
 
       const channel = apiManagerProxy.getChat(channelId);
 
-      const removeDefaultRights = (rights: ChatBannedRights.chatBannedRights) =>
+      const removeDefaultRights = (rights?: ChatBannedRights.chatBannedRights) =>
         channel?._ === 'channel' && rights ?
           removeChatBannedRightsFromParticipant(channel, rights) :
           rights;
@@ -289,11 +289,11 @@ const logEntriesMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>
               // yes, they need to be inversed here
               removed={
                 diff.new.map(key => participantRightsMap[key])
-                .filter(Boolean).map(key => i18n(key))
+                .filter((key): key is LangPackKey => Boolean(key)).map(key => i18n(key))
               }
               added={
                 diff.old.map(key => participantRightsMap[key])
-                .filter(Boolean).map(key => i18n(key))
+                .filter((key): key is LangPackKey => Boolean(key)).map(key => i18n(key))
               }
             />
           </Show>
@@ -348,11 +348,11 @@ const logEntriesMap: {[Key in ChannelAdminLogEventAction['_']]: MapCallback<Key>
           // yes, they need to be inversed here
           removed={
             diff.new.map(key => participantRightsMap[key])
-            .filter(Boolean).map(key => i18n(key))
+            .filter((key): key is LangPackKey => Boolean(key)).map(key => i18n(key))
           }
           added={
             diff.old.map(key => participantRightsMap[key])
-            .filter(Boolean).map(key => i18n(key))
+            .filter((key): key is LangPackKey => Boolean(key)).map(key => i18n(key))
           }
         />
       )

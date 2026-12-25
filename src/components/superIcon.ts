@@ -24,8 +24,8 @@ export class SuperLottieIcon<Options extends {
   protected colorState: Options['ColorState'];
   protected loaded: boolean;
   protected colorTransition?: number;
-  private shownColor: LottieColor;
-  private colorTimeout: number;
+  private shownColor: LottieColor | undefined;
+  private colorTimeout: number | undefined;
 
   constructor(options: {
     width: number,
@@ -53,12 +53,12 @@ export class SuperLottieIcon<Options extends {
     this.colorState = colorState;
 
     const part = this.getPart(partState);
-    const color = colorState !== undefined && this.getColor && this.getColor(colorState);
+    const color = colorState !== undefined && this.getColor ? this.getColor(colorState) : undefined;
 
     const item = part.item;
     item.initFrame = part.endFrame;
-    item.color = color;
-    this.shownColor = color || undefined;
+    if(color) item.color = color;
+    this.shownColor = color;
 
     const promises = [...this.items.values()].map((item) => item.load());
     return Promise.all(promises).then(noop);
@@ -109,7 +109,8 @@ export class SuperLottieIcon<Options extends {
       }
 
       const from = this.shownColor;
-      if(!this.colorTransition || !from || !liteMode.isAvailable('animations')) {
+      const colorTransition = this.colorTransition;
+      if(!colorTransition || !from || !liteMode.isAvailable('animations')) {
         this.shownColor = color;
         item.player.setColor(color, renderIfPaused);
         return;
@@ -118,11 +119,12 @@ export class SuperLottieIcon<Options extends {
       // Re-tinted a few times, not every frame: a paused icon is re-rendered by the lottie worker for each step.
       const start = performance.now();
       const step = () => {
-        const progress = Math.min(1, (performance.now() - start) / this.colorTransition);
+        const progress = Math.min(1, (performance.now() - start) / colorTransition);
         const eased = progress * (2 - progress);
-        this.shownColor = mixColors(color, from, eased);
-        item.player.setColor(this.shownColor, true);
-        this.colorTimeout = progress < 1 ? window.setTimeout(step, this.colorTransition / COLOR_TRANSITION_STEPS) : undefined;
+        const nextColor = mixColors(color, from, eased);
+        this.shownColor = nextColor;
+        item.player.setColor(nextColor, true);
+        this.colorTimeout = progress < 1 ? window.setTimeout(step, colorTransition / COLOR_TRANSITION_STEPS) : undefined;
       };
       step();
     };

@@ -34,12 +34,12 @@ export const Filters = (props: FiltersProps) => {
 
 
   const onReset = () => batch(() => {
-    props.onCommit(null);
+    props.onCommit?.(null);
     props.onClose?.();
   });
 
   const onCommit = (committedFilters?: CommittedFilters | null) => batch(() => {
-    props.onCommit(committedFilters);
+    props.onCommit?.(committedFilters ?? null);
     props.onClose?.();
   });
 
@@ -50,7 +50,7 @@ export const Filters = (props: FiltersProps) => {
     setTimeout(() => el.focus(), focusDelay)
   };
 
-  let cardEl: HTMLDivElement;
+  let cardEl: HTMLDivElement | undefined;
   createEffect(on(() => props.open, (open) => {
     if(!open || !cardEl) return;
 

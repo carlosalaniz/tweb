@@ -23,7 +23,7 @@ export function isGuestChatMessage(message: MyMessage | AdminLog) {
   return message._ === 'message' && !!message.guestchat_via_from;
 }
 
-export function getGuestChatViaFromId(message: MyMessage | AdminLog): PeerId {
+export function getGuestChatViaFromId(message: MyMessage | AdminLog): PeerId | undefined {
   return message._ === 'message' && message.guestchat_via_from ? getPeerId(message.guestchat_via_from) : undefined;
 }
 

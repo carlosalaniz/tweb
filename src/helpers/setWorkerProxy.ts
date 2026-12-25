@@ -37,8 +37,10 @@ export default function setWorkerProxy() {
   [
     typeof(Worker) !== 'undefined' && Worker,
     typeof(SharedWorker) !== 'undefined' && SharedWorker
-  ].filter(Boolean).forEach((w) => {
-    window[w.name as any] = new Proxy(w, workerHandler);
+  ].forEach((w) => {
+    if(w) {
+      window[w.name as any] = new Proxy(w, workerHandler);
+    }
   });
 }
 

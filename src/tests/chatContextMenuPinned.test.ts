@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import {makeMessageContextMenuButtons} from '@/tests/helpers/messageContextMenu';
@@ -21,8 +22,8 @@ async function verifiedButtons(type: ChatType) {
     managers: {appMessagesManager: {canEditMessage: async() => true}}
   });
   return {
-    reply: !!await byText.get('Reply').verify(),
-    edit: !!await byText.get('Edit').verify()
+    reply: !!await byText.get('Reply')!.verify(),
+    edit: !!await byText.get('Edit')!.verify()
   };
 }
 

@@ -174,11 +174,11 @@ export default function WalletChatCard(props: {
     return width > RIBBON_WORD_WIDTH ? RIBBON_FONT_SIZE * RIBBON_WORD_WIDTH / width + 'px' : undefined;
   });
 
-  let wrap: HTMLDivElement, card: HTMLDivElement, sweep: HTMLDivElement, gemBox: HTMLDivElement;
-  let mark: HTMLDivElement, amountLine: HTMLDivElement, tickerElement: HTMLSpanElement, identity: HTMLDivElement;
-  let addressElement: HTMLDivElement;
-  let burstCanvas: HTMLCanvasElement, ribbonFill: HTMLDivElement, ribbonWord: HTMLSpanElement, clockFace: HTMLDivElement;
-  let spin: Animation, glare: Animation;
+  let wrap!: HTMLDivElement, card!: HTMLDivElement, sweep!: HTMLDivElement, gemBox!: HTMLDivElement;
+  let mark!: HTMLDivElement, amountLine!: HTMLDivElement, tickerElement!: HTMLSpanElement, identity!: HTMLDivElement;
+  let addressElement!: HTMLDivElement;
+  let burstCanvas!: HTMLCanvasElement, ribbonFill!: HTMLDivElement, ribbonWord!: HTMLSpanElement, clockFace!: HTMLDivElement;
+  let spin: Animation | undefined, glare: Animation | undefined;
   let destroyed = false;
   const timeouts: number[] = [];
   const later = (callback: () => void, delay: number) => {
@@ -193,16 +193,16 @@ export default function WalletChatCard(props: {
 
   const [gemPlays, observeGemPlays] = useAnimationPlaying();
 
-  let gem: GemView;
-  let gemTransfer: {phase: GemTransferPhase, start?: number} = look() === 'sending' ? {phase: 'sending'} : undefined;
+  let gem: GemView | undefined;
+  let gemTransfer: {phase: GemTransferPhase, start?: number} | undefined = look() === 'sending' ? {phase: 'sending'} : undefined;
   const setGemTransfer = (phase?: GemTransferPhase) => gemTransfer = phase && {phase};
 
-  let gemHold: CardGemHold;
+  let gemHold: CardGemHold | undefined;
   const [holdable, setHoldable] = createSignal(false);
   const canHoldGem = () => look() !== 'sending' && look() !== 'roll' && !awaitingGem();
-  const takeGem = (live: GemView) => {
+  const takeGem = (live: GemView, CardGemHoldClass: typeof CardGemHold) => {
     gem = live;
-    gemHold = new (gemParts().CardGemHold)(live, gemBox, {
+    gemHold = new CardGemHoldClass(live, gemBox, {
       point: IOS_POINT,
       restingCanvas: GEM_CANVAS,
       amount: () => Array.from(amountLine.children) as HTMLElement[],
@@ -249,7 +249,7 @@ export default function WalletChatCard(props: {
     bump(HOLD_LANDING, (elapsed) => holdLanding(power, elapsed));
   };
 
-  let sendingObserver: AppWindowIntersectionObserver;
+  let sendingObserver: AppWindowIntersectionObserver | undefined;
   const startSendingLook = () => {
     if(!liteMode.isAvailable('motion')) return;
     spin = sweep.animate({transform: ['rotate(0deg)', 'rotate(360deg)']}, {
@@ -286,14 +286,14 @@ export default function WalletChatCard(props: {
     sendingObserver = undefined;
     let from = 0;
     if(spin) {
-      from = ((+spin.currentTime || 0) % SENDING_TURN) / SENDING_TURN * SPIN_TURN;
+      from = ((+(spin.currentTime ?? 0) || 0) % SENDING_TURN) / SENDING_TURN * SPIN_TURN;
       spin.cancel();
       spin = undefined;
     }
 
     if(glare) {
       const cycle = GLARE_DURATION + GLARE_PAUSE;
-      glare.effect.updateTiming({iterations: Math.floor((+glare.currentTime || 0) / cycle) + 1});
+      glare.effect?.updateTiming({iterations: Math.floor((+(glare.currentTime ?? 0) || 0) / cycle) + 1});
       glare = undefined;
     }
 
@@ -322,7 +322,7 @@ export default function WalletChatCard(props: {
       return;
     }
 
-    let place: BurstPlace;
+    let place: BurstPlace | undefined;
     sequentialDom.measure(() => {
       if(destroyed || !card.isConnected) return;
       const width = card.offsetWidth;
@@ -337,7 +337,7 @@ export default function WalletChatCard(props: {
     sequentialDom.mutate(() => !destroyed && then(place));
   };
 
-  const burst = (place: BurstPlace) => {
+  const burst = (place?: BurstPlace) => {
     if(!place) return;
     setBursting(true);
     playWalletCardBurst({canvas: burstCanvas, ...place}).then(() => !destroyed && setBursting(false));
@@ -386,7 +386,7 @@ export default function WalletChatCard(props: {
     });
   };
 
-  let readTurn: ReturnType<typeof joinReadLine>;
+  let readTurn: ReturnType<typeof joinReadLine> | undefined;
   const read = () => {
     const height = rising ? wrap.offsetHeight : 0;
     readTurn = joinReadLine();
@@ -576,7 +576,7 @@ export default function WalletChatCard(props: {
         <div ref={mark} class={classNames(styles.mark, awaitingGem() && styles.isHidden)}>
           <div ref={gemBox} class={classNames(styles.gem, holdable() && canHoldGem() && styles.isHoldable)}>
             <Show when={gemParts()}>{(parts) => {
-              const {WalletGem, cool, holdGrow} = parts();
+              const {WalletGem, cool, CardGemHold, holdGrow} = parts();
               return (
                 <WalletGem
                   size={GEM_CANVAS}
@@ -587,7 +587,7 @@ export default function WalletChatCard(props: {
                   style={{rotationSpeed: GEM_TURN, floatAmplitude: GEM_FLOAT, lightBackground: false, dragGrow: holdGrow, ...GEM_HOLD_STYLE}}
                   fallbackClass={styles.gemFlat}
                   pointerByHost
-                  onGem={takeGem}
+                  onGem={(live) => takeGem(live, CardGemHold)}
                   beforeFrame={moveGem}
                 />
               );
@@ -603,7 +603,7 @@ export default function WalletChatCard(props: {
               {fraction() && <span class={styles.fraction}>.{fraction()}</span>}
             </>}
           >
-            <RollingAmount sign={sign} whole={whole()} fraction={fraction()} at={rollAt()} />
+            <RollingAmount sign={sign} whole={whole()} fraction={fraction()} at={rollAt()!} />
           </Show>
           <span ref={tickerElement} class={styles.ticker}>{ticker()}</span>
         </div>
@@ -612,7 +612,7 @@ export default function WalletChatCard(props: {
             when={counterpartyId}
             fallback={i18n(anonymous ? 'Wallet.Card.Anonymous' : (out ? 'WalletRecipient' : 'WalletSender'))}
           >
-            <PeerTitleTsx peerId={counterpartyId} class={styles.name} />
+            {(peerId) => <PeerTitleTsx peerId={peerId()} class={styles.name} />}
           </Show>
         </div>
         <Show when={addressLines.length}>
@@ -663,7 +663,7 @@ function RollingAmount(props: {sign: string, whole: string, fraction: string, at
   const cells = [...text].map((char, i) => {
     const count = steps[i];
     if(count <= 0) {
-      return {char: count === 0 ? '0' : char, count: 0};
+      return {char: count === 0 ? '0' : char, count: 0, lands: 0};
     }
 
     return {char, count, lands: readRollLands(index++, rolling)};
@@ -711,7 +711,7 @@ function TransferComment(props: {message: Message.messageService, out: boolean})
   const own = () => encrypted() && !!props.message.pFlags.is_outgoing;
   const [busy, setBusy] = createSignal(false);
   const [settled, setSettled] = createSignal(false);
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
   const reveal = createCommentReveal(() => container);
   const show = (text: string, point: CommentRevealFrom) => {
     setSettled(false);
@@ -729,7 +729,7 @@ function TransferComment(props: {message: Message.messageService, out: boolean})
 
   const coverText = createMemo(() => {
     if(!encrypted()) return;
-    return own() ? transfer().comment : 'x'.repeat(encryptedCommentCoverLength(transfer().comment));
+    return own() ? transfer().comment : 'x'.repeat(encryptedCommentCoverLength(transfer().comment || ''));
   });
 
   const cover = createMemo<JSX.Element>((shown) => {
@@ -744,12 +744,13 @@ function TransferComment(props: {message: Message.messageService, out: boolean})
     if(busy() || reveal.text() !== undefined) return;
     const point = commentPressPoint(event, container);
     if(own()) {
-      show(transfer().comment, point);
+      const comment = transfer().comment;
+      if(comment !== undefined) show(comment, point);
       return;
     }
 
     setBusy(true);
-    let text: string;
+    let text: string | undefined;
     try {
       text = await decryptTransferComment(props.message, props.out);
     } catch(err) {
@@ -779,9 +780,9 @@ function TransferComment(props: {message: Message.messageService, out: boolean})
       )}
       tabindex={Modes.a11y ? -1 : undefined}
     >
-      <Show when={encrypted()} fallback={<WalletCommentText text={transfer().comment} />}>
+      <Show when={encrypted()} fallback={<WalletCommentText text={transfer().comment || ''} />}>
         <Show when={reveal.text() !== undefined}>
-          <WalletCommentText text={reveal.text()} from={reveal.from()} cover={reveal.cover} onUncovered={reveal.uncover} />
+          <WalletCommentText text={reveal.text() ?? ''} from={reveal.from()} cover={reveal.cover} onUncovered={reveal.uncover} />
         </Show>
         <Show when={reveal.covered()}>
           <WalletCommentCover

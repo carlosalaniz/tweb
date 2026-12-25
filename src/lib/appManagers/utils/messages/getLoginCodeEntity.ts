@@ -4,14 +4,14 @@ import {SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants
 export default function getLoginCodeEntity(
   peerId: PeerId,
   text: string
-): MessageEntity.messageEntitySpoiler {
+): MessageEntity.messageEntitySpoiler | undefined {
   const codeRegex = peerId === SERVICE_PEER_ID ?
     /[\d\-]{5,7}/ :
     peerId === VERIFICATION_CODES_BOT_ID ?
       /[\d\-]{3,8}/ :
       undefined;
   const match = codeRegex && text.match(codeRegex);
-  if(!match) {
+  if(!match || match.index === undefined) {
     return;
   }
 

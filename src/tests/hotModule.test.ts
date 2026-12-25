@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {hotEffect, sweepHotEffects} from '@helpers/hotModule';
 import {keepClasses, keepExports, keepValue, setReloadHandler} from '@helpers/hotRegistry';
@@ -1026,12 +1027,13 @@ describe('hotEffect', () => {
   it('undoes the setup when the module is dropped (pruned) with no importer left', () => {
     const evaluate = moduleContexts('/src/pruned.ts');
     const hot = evaluate();
-    let onPrune: (data: unknown) => void;
+    let onPrune: ((data: unknown) => void) | undefined;
     hot.prune = (callback: (data: unknown) => void) => onPrune = callback;
     const cleanup = vi.fn();
     hotEffect(hot, () => cleanup);
     expect(cleanup).not.toHaveBeenCalled();
-    onPrune({});
+    expect(onPrune).toBeDefined();
+    onPrune!({});
     expect(cleanup).toHaveBeenCalledOnce();
   });
 

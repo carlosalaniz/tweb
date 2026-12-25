@@ -174,8 +174,16 @@ export default function createParticipantContextMenu(options: {
     findElement: (e) => target = findUpClassName(e.target, 'chatlist-chat'),
     onOpen: async() => {
       const managers = bindManagersToSession(rootScope.managers);
-      participantPeerId = target.dataset.peerId.toPeerId();
-      participant = participants.get(participantPeerId);
+      const peerId = target.dataset.peerId;
+      if(!peerId) {
+        return Promise.reject('NO_PEER_ID');
+      }
+      participantPeerId = peerId.toPeerId();
+      const nextParticipant = participants.get(participantPeerId);
+      if(!nextParticipant) {
+        return Promise.reject('NO_PARTICIPANT');
+      }
+      participant = nextParticipant;
       if(bannedParticipantAdapter) {
         isBroadcast = false;
         canChangePermissions = await bannedParticipantAdapter.hasRights();
@@ -190,7 +198,7 @@ export default function createParticipantContextMenu(options: {
       }
 
       target.classList.add('menu-open');
-      isBanned = canChangePermissions && participant._ === 'channelParticipantBanned' && participant.pFlags.left;
+      isBanned = !!(canChangePermissions && participant._ === 'channelParticipantBanned' && participant.pFlags.left);
       buttons.splice(0, Infinity, ...getButtons());
       return onOpen?.();
     },

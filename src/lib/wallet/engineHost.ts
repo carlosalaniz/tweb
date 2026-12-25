@@ -87,11 +87,13 @@ function isSendBoc(request: HttpRequest, endpoint: string, payload: string) {
   }
 }
 
-function getSendBoc(payload: string): string {
+function getSendBoc(payload: string): string | undefined {
   try {
     const boc = JSON.parse(payload)?.params?.boc;
     return typeof(boc) === 'string' ? boc : undefined;
-  } catch(err) {}
+  } catch(err) {
+    return undefined;
+  }
 }
 
 /** Toncenter sends JSON arrays where the engine expects maps for empty NFT metadata. */
@@ -218,7 +220,7 @@ export class WalletStatuslessHostImpl implements WalletStatuslessHost {
   /** A definite refusal is answered as a JSON-RPC error object: a scalar error or `ok: false` would read as an ambiguous provider failure ("submission unknown"); a transport or server failure is that ambiguity and is a host failure. */
   private async submit(id: number, submission: WalletSubmission, payload: string): Promise<Uint8Array> {
     const boc = getSendBoc(payload);
-    const normal = boc && base64ToBytes(boc);
+    const normal = boc ? base64ToBytes(boc) : undefined;
     if(!normal?.length) {
       submission.onAnswer?.({outcome: 'rejected', error: 'WALLET_TRANSFER_DATA_INVALID'});
       return bodyOf({jsonrpc: '2.0', id: '' + id, error: {code: -32000, message: 'WALLET_TRANSFER_DATA_INVALID'}});

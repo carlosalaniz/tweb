@@ -18,6 +18,6 @@ describe('story weather pill', () => {
   test('a value off the wire cannot stretch the pill to any width it likes', () => {
     expect(formatTemperature(1e30, 'celsius')).toBe('1000000°C');
     expect(formatTemperature(-1e30, 'celsius')).toBe('-274°C');
-    expect(formatTemperature(undefined, 'celsius')).toBe('0°C');
+    expect(formatTemperature(undefined as unknown as number, 'celsius')).toBe('0°C');
   });
 });

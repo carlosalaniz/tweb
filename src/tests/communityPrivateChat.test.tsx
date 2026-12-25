@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
@@ -146,8 +147,8 @@ describe('Community private chat sheet', () => {
     );
     const infoIcon = container.querySelector('[data-icon="eye2_filled"]');
     expect(infoIcon).not.toBeNull();
-    expect(infoIcon.classList).toContain('inline-icon');
-    expect(infoIcon.classList).toContain('inline-icon-left');
+    expect(infoIcon!.classList).toContain('inline-icon');
+    expect(infoIcon!.classList).toContain('inline-icon-left');
 
     buttons[0].click();
     expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId});
@@ -166,7 +167,7 @@ describe('Community private chat sheet', () => {
 
     expect(container.querySelector<HTMLButtonElement>(
       '[data-testid="footer-button"]'
-    ).textContent).toBe('OpenChat');
+    )!.textContent).toBe('OpenChat');
   });
 
   it('does not offer Open Chat for an inaccessible request', () => {

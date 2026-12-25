@@ -22,17 +22,17 @@ const [allowWrites, setAllowWritesSignal] = createSignal(false);
 const [droppedOverrides, setDroppedOverrides] = createSignal(false);
 
 let liveContext: PopupStoryContext;
-let restoreManagers: () => void;
+let restoreManagers: (() => void) | undefined;
 
 /** Only the standalone sandbox owns the URL; over a running app the hash belongs to the app. */
 let ownsLocationHash = false;
 
-let revertStoryManagers: () => void;
+let revertStoryManagers: (() => void) | undefined;
 let readyPromise: Promise<void>;
-let showPromise: Promise<void>;
-let closePanel: () => void;
+let showPromise: Promise<void> | undefined;
+let closePanel: (() => void) | undefined;
 
-let closeSurface: () => void;
+let closeSurface: (() => void) | undefined;
 
 export function closeAllPopups() {
   const surface = closeSurface;

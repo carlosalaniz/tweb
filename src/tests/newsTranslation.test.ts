@@ -141,8 +141,8 @@ describe('a rich post translated', () => {
       expect(appTranslationsManager.translateRichMessage).toHaveBeenCalledWith({peerId, mid: 1, lang: 'ru', onlyCache: true});
       expect(appTranslationsManager.translateRichMessage).toHaveBeenCalledWith({peerId, mid: 1, lang: 'ru'});
       expect(appTranslationsManager.translateTexts).not.toHaveBeenCalled();
-      expect(shown().rich).toBe(translated);
-      expect(shown().text.text).toContain('Быстрая бурая лиса прыгает');
+      expect(shown()!.rich).toBe(translated);
+      expect(shown()!.text.text).toContain('Быстрая бурая лиса прыгает');
 
       const text = getNewsShownText(message, translator.shownText(post));
       expect(getNewsBubbleMessage(post, text, 'whole').rich_message).toBe(translated);

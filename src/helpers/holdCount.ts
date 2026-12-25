@@ -16,7 +16,7 @@ export function holdCount<K>(counts: Counts<K>, key: K) {
 
 /** One holder of `key` less: true when it was the last, and `key` is held no more */
 export function releaseCount<K>(counts: Counts<K>, key: K) {
-  const count = counts.get(key) - 1;
+  const count = (counts.get(key) || 0) - 1;
   if(count > 0) {
     counts.set(key, count);
     return false;

@@ -7,8 +7,7 @@ export const TransitionGroup: FlowComponent<{
   noWait?: Accessor<boolean>,
   transitions: WeakMap<Element, Accessor<boolean>>
 }> = (props) => {
-  const observeElement = (element: Element, callback: () => void) => {
-    const transition = props.transitions.get(element);
+  const observeElement = (transition: Accessor<boolean>, callback: () => void) => {
     createEffect((prev) => {
       const t = transition();
       if(prev || t) {
@@ -22,11 +21,11 @@ export const TransitionGroup: FlowComponent<{
   };
 
   const disposers: Map<Element, () => void> = new Map();
-  const exitElement = (element: Element, callback: () => void) => {
+  const exitElement = (element: Element, transition: Accessor<boolean>, callback: () => void) => {
     createRoot((dispose) => {
       disposers.set(element, dispose);
 
-      observeElement(element, () => {
+      observeElement(transition, () => {
         dispose();
         callback();
       });
@@ -58,12 +57,13 @@ export const TransitionGroup: FlowComponent<{
 
       const filtered: Element[] = [];
       for(const element of removed) {
-        if(!props.transitions.has(element)) {
+        const transition = props.transitions.get(element);
+        if(!transition) {
           filtered.push(element);
           continue;
         }
 
-        exitElement(element, () => {
+        exitElement(element, transition, () => {
           finishRemoved([element]);
         });
       }

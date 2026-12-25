@@ -1,9 +1,8 @@
 import {createDualClients, loadSeed} from './dualHarness';
-import wrapTelegramRichText from '@lib/richTextProcessor/wrapTelegramRichText';
-import wrapUrl from '@lib/richTextProcessor/wrapUrl';
+import {makeTextUrlProbeBlock, renderTextUrlVerdict as renderVerdict} from '../helpers/richLinkProbe';
 import pause from '@helpers/schedulers/pause';
 import {randomLong} from '@helpers/random';
-import type {PageBlock, RichText} from '@layer';
+import type {PageBlock} from '@layer';
 
 // TG_API_E2E=1 TG_API_PROD_DC=1 TG_API_SEED=./tmp/preview-sessions/account-a.json \
 //   TG_API_SEED_B=./tmp/preview-sessions/account-b.json \
@@ -18,63 +17,8 @@ const PAYLOAD_URL = 'javascript:alert(document.domain)';
 const LINK_TEXT = 'probe';
 
 function makeProbeBlocks(url: string, webpageId: string | number): PageBlock[] {
-  const textUrl: RichText.textUrl = {
-    _: 'textUrl',
-    text: {_: 'textPlain', text: LINK_TEXT},
-    url,
-    webpage_id: webpageId
-  };
-
-  return [{_: 'pageBlockParagraph', text: textUrl}];
+  return [makeTextUrlProbeBlock(url, webpageId, LINK_TEXT)];
 }
-
-function renderVerdict(block: PageBlock) {
-  const text = (block as PageBlock.pageBlockParagraph).text;
-  const {entities} = wrapTelegramRichText(text);
-  const entity: any = entities?.find((e) => e._ === 'messageEntityTextUrl');
-  if(!entity) {
-    return {safe: undefined as boolean, href: undefined as string, onclick: undefined as string};
-  }
-
-  const wrapped = wrapUrl(entity.url, entity.safe);
-  return {safe: !!entity.safe, href: wrapped.url, onclick: wrapped.onclick};
-}
-
-describe('wrapUrl iv branch re-validates the decoded URL', () => {
-  test('a safe textUrl carrying javascript: never reaches href', () => {
-    const [block] = makeProbeBlocks(PAYLOAD_URL, '1');
-    const verdict = renderVerdict(block);
-
-    expect(verdict.safe).toBe(true);
-    expect(verdict.href.startsWith('javascript:')).toBe(false);
-  });
-
-  test('a legitimate IV link is untouched', () => {
-    const [block] = makeProbeBlocks('https://telegram.org/blog', '1');
-    const verdict = renderVerdict(block);
-
-    expect(verdict.safe).toBe(true);
-    expect(verdict.href).toBe('https://telegram.org/blog');
-  });
-
-  test('webpage_id 0 keeps the link out of the iv branch entirely', () => {
-    const [block] = makeProbeBlocks(PAYLOAD_URL, 0);
-    const verdict = renderVerdict(block);
-
-    expect(verdict.safe).toBe(false);
-    expect(verdict.href.startsWith('javascript:')).toBe(false);
-  });
-
-  test('a stringified "0" webpage_id is not mistaken for a real webpage', () => {
-    // a bare `!!webpage_id` would read '0' as truthy; fetchLong only keeps longs numeric while
-    // they fit in the safe-integer range, so don't lean on that
-    const [block] = makeProbeBlocks(PAYLOAD_URL, '0');
-    const verdict = renderVerdict(block);
-
-    expect(verdict.safe).toBe(false);
-    expect(verdict.href.startsWith('javascript:')).toBe(false);
-  });
-});
 
 describeOrSkip('rich_message textUrl cannot smuggle a javascript: href via webpage_id', () => {
   test('server round-trip of a client-authored textUrl{javascript:, webpage_id != 0}', async() => {

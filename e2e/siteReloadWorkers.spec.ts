@@ -1,5 +1,7 @@
 import {test, expect, type CDPSession, type Page, type Route} from '@playwright/test';
-import {broadcastReload, MTPROTO_WORKER, mtprotoWorkers, onTwoWorkers, workerAnswers} from './siteWorkers.helpers';
+import {broadcastReload, MTPROTO_WORKER, mtprotoWorkers, onTwoWorkers, WITHOUT_TELEGRAM, workerAnswers} from './siteWorkers.helpers';
+
+test.use(WITHOUT_TELEGRAM);
 
 const holdNextPage = async(page: Page, held: Route[]) => {
   await page.route('**/*', (route) => {
@@ -127,7 +129,7 @@ test('the auto-lock waits while a tab of another MTProto worker is in use', asyn
     await tabs[0].waitForTimeout(AUTO_LOCK * 3);
     expect(held, 'no tab reloads while one is in use').toHaveLength(0);
 
-    let reloadAt: number;
+    let reloadAt: number | undefined;
     for(const tab of tabs) {
       tab.on('request', (request) => request.isNavigationRequest() && (reloadAt ??= performance.now()));
     }
@@ -135,6 +137,7 @@ test('the auto-lock waits while a tab of another MTProto worker is in use', asyn
     const leftAt = performance.now();
     await tabs[1].evaluate(() => window.dispatchEvent(new Event('blur')));
     await expect.poll(() => held.length, {timeout: AUTO_LOCK * 4}).toBe(2);
-    expect(reloadAt - leftAt, 'counted from the tab being left').toBeGreaterThanOrEqual(AUTO_LOCK);
+    expect(reloadAt).toBeDefined();
+    expect(reloadAt! - leftAt, 'counted from the tab being left').toBeGreaterThanOrEqual(AUTO_LOCK);
   }, turnAutoLockOn);
 });

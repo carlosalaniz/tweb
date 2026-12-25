@@ -41,7 +41,7 @@ export function createCommentReveal(container: () => HTMLElement) {
   const [text, setText] = createSignal<string>();
   const [from, setFrom] = createSignal<CommentRevealFrom>();
   const [uncovered, setUncovered] = createSignal(false);
-  let ink: HTMLElement;
+  let ink: HTMLElement | undefined;
 
   const keepFocus = () => {
     if(!Modes.a11y) return;
@@ -123,13 +123,13 @@ export default function WalletCommentText(props: {
   text: string,
   class?: string,
   from?: CommentRevealFrom,
-  cover?: () => HTMLElement,
+  cover?: () => HTMLElement | undefined,
   onUncovered?: () => void
 }) {
-  let container: HTMLDivElement, textElement: HTMLDivElement, cover: HTMLElement;
+  let container!: HTMLDivElement, textElement!: HTMLDivElement, cover: HTMLElement | undefined;
   const from = props.from;
   const [waving, setWaving] = createSignal(false);
-  let cancel: () => void, fade: Animation, fadeIn: Animation, unlistenScroll: () => void;
+  let cancel: (() => void) | undefined, fade: Animation | undefined, fadeIn: Animation | undefined, unlistenScroll: (() => void) | undefined;
 
   const uncover = () => {
     cancel = undefined;
@@ -140,14 +140,17 @@ export default function WalletCommentText(props: {
     props.onUncovered?.();
   };
 
-  const wave = () => {
+  const wave = (from: CommentRevealFrom) => {
     const rect = container.getBoundingClientRect();
     const coverRect = cover?.getBoundingClientRect() ?? rect;
     const box = boxAround([rect, coverRect]);
-    const of = from !== 'center' && from.of.getBoundingClientRect();
-    const ofScale = of && getLayoutScale(from.of, of);
-    const x = of ? clamp(of.left + from.x * ofScale, box.left, box.right) : centerX(box);
-    const y = of ? clamp(of.top + from.y * ofScale, box.top, box.bottom) : centerY(box);
+    let x = centerX(box), y = centerY(box);
+    if(from !== 'center') {
+      const of = from.of.getBoundingClientRect();
+      const ofScale = getLayoutScale(from.of, of);
+      x = clamp(of.left + from.x * ofScale, box.left, box.right);
+      y = clamp(of.top + from.y * ofScale, box.top, box.bottom);
+    }
     const distance = farthestCornerDistance(x - box.left, y - box.top, boxWidth(box), boxHeight(box));
 
     // * measured on the screen, drawn in the comment's own pixels: a card's bounce scales it meanwhile
@@ -163,7 +166,7 @@ export default function WalletCommentText(props: {
     // * a scroller of the text's own (a long comment's), the cover outside it: scrolled meanwhile, the text moves under
     // * the circle, and its circle goes with it to stay where the cover's is
     const scroller = cover && container.parentElement?.closest<HTMLElement>('.scrollable');
-    if(scroller && !scroller.contains(cover)) {
+    if(cover && scroller && !scroller.contains(cover)) {
       const {scrollLeft, scrollTop} = scroller;
       const onScroll = () => center(container, rect, scroller.scrollLeft - scrollLeft, scroller.scrollTop - scrollTop);
       scroller.addEventListener('scroll', onScroll, {passive: true});
@@ -207,7 +210,7 @@ export default function WalletCommentText(props: {
 
     cover = props.cover?.();
     if(liteMode.isAvailable('motion')) {
-      wave();
+      wave(from);
       return;
     }
 

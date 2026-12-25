@@ -9,13 +9,13 @@ export async function flush() {
 }
 
 export async function submitPassword(container: HTMLElement, password: string) {
-  container.querySelector<HTMLInputElement>('input.input-field-input').value = password;
-  container.querySelector<HTMLButtonElement>('button.btn-primary').click();
+  container.querySelector<HTMLInputElement>('input.input-field-input')!.value = password;
+  container.querySelector<HTMLButtonElement>('button.btn-primary')!.click();
   await flush();
 }
 
 export function buttonText(container: HTMLElement) {
-  return container.querySelector('button.btn-primary').textContent;
+  return container.querySelector('button.btn-primary')!.textContent;
 }
 
 export function checkWithSpentFirstSrp(_password: string, state: {srp_id: number}) {

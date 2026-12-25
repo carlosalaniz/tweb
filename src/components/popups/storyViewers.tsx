@@ -154,7 +154,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     }
   };
 
-  let generation = 0, loading = false, nextOffset: string;
+  let generation = 0, loading = false, nextOffset: string | undefined;
   const load = async(reset?: boolean) => {
     if(reset) {
       ++generation;
@@ -173,7 +173,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     }
 
     loading = true;
-    let result: StoryInteractionsList;
+    let result: StoryInteractionsList | undefined;
     try {
       result = await (isUser ?
         managers.appStoriesManager.getStoryViewsList(peerId, untrack(storyId), {
@@ -268,7 +268,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
             containerProps: {class: styles.stripMedia}
           });
 
-          let element: HTMLDivElement;
+          let element!: HTMLDivElement;
           createEffect(() => {
             if(selected()) {
               element.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -286,7 +286,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
               onClick={() => selectStory(item.id)}
             >
               {container}
-              {item.views?.views_count > 0 && (
+              {item.views && item.views.views_count > 0 && (
                 <span class={styles.stripViews} aria-hidden="true">
                   <IconTsx icon="eye1_filled" />
                   {formatNumber(item.views.views_count, 1)}
@@ -299,7 +299,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     </div>
   );
 
-  const emptyStub = createMemo<{title?: LangPackKey, text: JSX.Element, premium?: boolean}>(() => {
+  const emptyStub = createMemo<{title?: LangPackKey, text: JSX.Element, premium?: boolean} | undefined>(() => {
     if(!isEnd() || items().length) {
       return;
     }
@@ -374,7 +374,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
       text: 'StoryShowBackTo',
       textArgs: [name.cloneNode(true)],
       onClick: act(() => toggleStoriesHidden(false)),
-      verify: () => !blocked && blockedMyStoriesFrom
+      verify: () => !blocked && !!blockedMyStoriesFrom
     }, {
       icon: 'lock',
       text: 'BlockUser',
@@ -391,7 +391,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
         await unblockUser(peerId);
         setOverride(peerId, {blocked: false});
       }),
-      verify: () => !isContact && blocked
+      verify: () => !isContact && !!blocked
     }, {
       icon: 'deleteuser',
       text: 'StoryDeleteContact',
@@ -408,7 +408,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     }];
   };
 
-  let menuItem: StoryInteraction;
+  let menuItem: StoryInteraction | undefined;
   if(isUser) {
     const contextMenu = createContextMenu({
       listenTo: chatlist,
@@ -420,7 +420,8 @@ function StoryViewers(props: StoryViewersPopupOptions & {
       cancelOnOpenFalse: true,
       buttons: [],
       filterButtons: async() => {
-        const buttons = await getViewerMenuButtons(menuItem as Extract<StoryInteraction, {_: 'view'}>);
+        if(menuItem?._ !== 'view') return [];
+        const buttons = await getViewerMenuButtons(menuItem);
         return buttons.filter((button) => (button.verify as () => boolean)());
       }
     });
@@ -437,7 +438,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     if(item._ === 'repost') {
       props.onOpenStory(item.peerId, item.story.id);
     } else if(item._ === 'forward') {
-      props.onOpenMessage(item.peerId, item.message.mid);
+      props.onOpenMessage(item.peerId, item.message.mid ?? item.message.id);
     } else {
       props.onOpenPeer(item.peerId);
     }
@@ -514,8 +515,9 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   );
 
   const footer = () => {
-    if(emptyStub()) {
-      return <Stub stub={emptyStub()} />;
+    const stub = emptyStub();
+    if(stub) {
+      return <Stub stub={stub} />;
     }
 
     if(reactionsOnly() && isEnd() && !premiumFeaturesHidden()) {
@@ -537,7 +539,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   scrollable.append(chatlist, listFooter);
 
   const SortButton = () => {
-    let element: HTMLButtonElement;
+    let element!: HTMLButtonElement;
     const buttons: ButtonMenuItemOptionsVerifiable[] = [
       ...(isUser ? ['reactions', 'recent'] as const : ['reposts', 'recent'] as const).map((mode): ButtonMenuItemOptionsVerifiable => {
         const button: ButtonMenuItemOptionsVerifiable = {

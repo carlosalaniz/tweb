@@ -11,8 +11,9 @@ import createSerializedQueue from '@helpers/createSerializedQueue';
 import clamp from '@helpers/number/clamp';
 import makeError from '@helpers/makeError';
 import noop from '@helpers/noop';
+import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 import withTimeout from '@helpers/schedulers/withTimeout';
-import type {Message, MessageMedia} from '@layer';
+import type {Message, MessageMedia, WidgetQueryType} from '@layer';
 import type {BroadcastEvents} from '@lib/rootScope';
 import AppStorage from '@lib/storage';
 import type {StoredWidgetHeight} from '@lib/widgetSandbox/sizing';
@@ -22,18 +23,36 @@ export type WidgetValues = Record<string, string>;
 
 /** How long a widget's request waits for the bot's answer: twice the server's wait (WIDGET_RESPONSE_TIMEOUT). */
 const WIDGET_REQUEST_TIMEOUT = 30e3;
+// a widget's request or poll fails at once rather than wait out a flood or go again
+const WIDGET_QUERY_OPTIONS = {floodMaxTimeout: 0, noRetry: true as const};
+const getWidgetQuery = (data: string) => ({
+  query_type: {_: 'widgetQueryTypeData', pFlags: {}} as WidgetQueryType,
+  data: new TextEncoder().encode(data)
+});
+const getWidgetPollPeriod = (period: number) => clamp(period || WIDGET_POLL_DEFAULT_PERIOD, WIDGET_POLL_MIN_PERIOD, WIDGET_POLL_MAX_PERIOD);
+// when to ask for shared state again: `period` seconds from now, or a flood's wait after an ask that failed with one
+const getWidgetPollDeadline = (period: number, err?: ApiError) => {
+  const flood = err && getFloodWaitTime(err);
+  return Date.now() + (flood?.hasWaitTime ? flood.waitTime : period) * 1000;
+};
 type WidgetRecord = {values: WidgetValues, message?: MessageScope};
 const HEIGHTS_KEY = 'heights';
+// a bot's profile page keeps its Web Storage per bot, beside the messages' (one record for them all)
+const PROFILES_KEY = 'profiles';
 /**
  * A height as the page keeps it, and on disk what its message is told by too: a message may have a height and nothing
  * in its storage, and a part of the history that goes takes the height as well (one saved before this was kept has
  * none, and goes as its message does, or with the newest kept)
  */
 type StoredHeight = [...StoredWidgetHeight, MessageScope?];
-type WidgetStore = Record<FullMid, WidgetRecord> & {[HEIGHTS_KEY]: StoredHeight[], [STORE_OWNER_KEY]: UserId};
+type WidgetStore = Record<FullMid, WidgetRecord> & {
+  [HEIGHTS_KEY]: StoredHeight[],
+  [PROFILES_KEY]: Record<string, WidgetValues>,
+  [STORE_OWNER_KEY]: UserId
+};
 type SharedStateCarrier = {peerId: PeerId, mid: number};
 type SharedStatePoll = {
-  request?: {promise: Promise<number>, carriers: Map<FullMid, SharedStateCarrier & {state: string}>},
+  request?: {promise: Promise<number>, carriers: Map<FullMid, SharedStateCarrier & {state: string | undefined}>},
   pending: Map<FullMid, SharedStateCarrier>,
   nextAt: number,
   period: number
@@ -47,7 +66,7 @@ const MAX_UNSETTLED_WRITES = 100;
 /** The `localStorage` of HTML widgets: one area per message on disk, deleted with the message, the chat's history, the account and on "Clear cache". The framework enforces the 4 KB quota */
 export default class AppWidgetsManager extends AppManager {
   private storage: AppStorage<WidgetStore, AccountDatabase>;
-  private keys = new OwnedStoreKeys(() => this.storage.getAllKeys(), [HEIGHTS_KEY, STORE_OWNER_KEY]);
+  private keys = new OwnedStoreKeys(() => this.storage.getAllKeys(), [HEIGHTS_KEY, PROFILES_KEY, STORE_OWNER_KEY]);
   private deletions = new MessageDeletions((peerId) => this.appPeersManager.isChannel(peerId));
   /**
    * Every write of the store — a commit, a deletion, the heights, "Clear cache" — one after another: each reads what the
@@ -73,8 +92,9 @@ export default class AppWidgetsManager extends AppManager {
    */
   private sending = new Map<FullMid, {values: WidgetValues, boundAt: number, userId: PeerId}>();
   private sentAs = new Map<FullMid, number>();
-  private expiredQueries = new Map<FullMid, Promise<void>>();
+  private expiredQueries = new Map<string, Promise<void>>();
   private sharedStatePolls = new Map<string, SharedStatePoll>();
+  private profilePolls = new Map<BotId, {nextAt: number, request?: Promise<number>}>();
 
   protected after() {
     this.storage = this.appStoragesManager.getBotStore('widgets');
@@ -115,7 +135,7 @@ export default class AppWidgetsManager extends AppManager {
     return this.unsettledWrites.run(userId);
   }
 
-  private async read<K extends keyof WidgetStore>(key: K): Promise<WidgetStore[K]> {
+  private async read<K extends keyof WidgetStore>(key: K): Promise<WidgetStore[K] | undefined> {
     const userId = this.appStoragesManager.getBotStoresUser();
     await this.appStoragesManager.assertBotStoreSettled('widgets', userId);
     const asked = this.writesAsked;
@@ -130,14 +150,14 @@ export default class AppWidgetsManager extends AppManager {
       await this.appStoragesManager.assertBotStoreSettled('widgets', userId);
       await this.runUnsettledWrites(userId);
       return this.storage.get(key);
-    }).catch((err: ApiError): WidgetStore[K] => {
+    }).catch((err: ApiError): WidgetStore[K] | undefined => {
       if(err?.type === 'STORAGE_OFFLINE') throw err;
       return undefined;
     });
   }
 
   public async getWidgetHeights() {
-    const heights = await this.read(HEIGHTS_KEY).catch((): StoredHeight[] => undefined);
+    const heights = await this.read(HEIGHTS_KEY).catch((): StoredHeight[] | undefined => undefined);
     return heights?.map((entry) => entry.slice(0, 3) as StoredWidgetHeight);
   }
 
@@ -173,6 +193,68 @@ export default class AppWidgetsManager extends AppManager {
     if(changed && (!heights || changed.length !== heights.length || changed.some((entry, i) => entry !== heights[i]))) {
       await this.storage.set({[HEIGHTS_KEY]: changed});
     }
+  }
+
+  /** Throws as `getWidgetStorage` does */
+  public async getProfileWidgetStorage(botId: BotId): Promise<WidgetValues | undefined> {
+    return (await this.read(PROFILES_KEY))?.['' + botId];
+  }
+
+  public setProfileWidgetStorage(botId: BotId, values: WidgetValues) {
+    return this.write(async() => {
+      const profiles = {...(await this.storage.get(PROFILES_KEY))};
+      if(Object.keys(values).length) profiles['' + botId] = values;
+      else delete profiles['' + botId];
+      await this.storage.set({[PROFILES_KEY]: profiles});
+    });
+  }
+
+  public getProfileWidgetQueryAnswer(botId: BotId, data: string) {
+    return this.answerWidgetQuery(`profile_${botId}`, () => this.apiManager.invokeApi('bots.getProfileWidgetQueryAnswer', {
+      bot: this.appUsersManager.getUserInput(botId),
+      ...getWidgetQuery(data)
+    }, WIDGET_QUERY_OPTIONS));
+  }
+
+  /**
+   * A profile page's shared state, asked with the hash it has (the first from the bot's full user): a new one goes into
+   * the cached full user, which tells the page; resolves with when (Date.now(), ms) to ask again. The cadence is the
+   * account's, for every tab: a poll while a request is out joins it, one before the next may go asks nothing
+   */
+  public pollProfileWidgetPublicData(botId: BotId): Promise<number> {
+    const poll = this.profilePolls.get(botId) ?? {nextAt: getWidgetPollDeadline(WIDGET_POLL_DEFAULT_PERIOD)};
+    // the full user brought the shared state: the first ask goes a period later
+    if(!this.profilePolls.has(botId)) this.profilePolls.set(botId, poll);
+    if(poll.request) return poll.request;
+    if(Date.now() < poll.nextAt) return Promise.resolve(poll.nextAt);
+    // a failed ask goes again a period later, a flood's wait later, for every tab
+    return poll.request = this.askProfileWidgetPublicData(botId)
+    .catch((err: ApiError) => getWidgetPollDeadline(WIDGET_POLL_DEFAULT_PERIOD, err))
+    .then((nextAt) => {
+      poll.request = undefined;
+      return poll.nextAt = nextAt;
+    });
+  }
+
+  private async askProfileWidgetPublicData(botId: BotId): Promise<number> {
+    const widget = this.appProfileManager.getCachedFullUser(botId)?.bot_profile_widget;
+    if(!widget) return getWidgetPollDeadline(WIDGET_POLL_DEFAULT_PERIOD);
+    const result = await this.apiManager.invokeApi('bots.getProfileWidgetPublicData', {
+      bot: this.appUsersManager.getUserInput(botId),
+      hash: widget.public_data_hash || 0
+    }, WIDGET_QUERY_OPTIONS);
+    if(result._ === 'messages.widgetPublicData') {
+      // a widget the bot changed meanwhile is a new page with its own state; its chat state changed is the same page
+      this.appProfileManager.modifyBotProfileWidget(botId, (current) => {
+        if(!current) return current;
+        // a refreshed full user brings the same payload in a new array
+        const same = compareUint8Arrays(current.payload, widget.payload) &&
+          current.public_data_hash === widget.public_data_hash;
+        return same ? {...current, public_data: result.data, public_data_hash: result.hash} : current;
+      });
+    }
+
+    return getWidgetPollDeadline(getWidgetPollPeriod(result.period));
   }
 
   /** Throws while it cannot be read as the slot's user's: a widget that took that for an area that keeps nothing would write its area from nothing over what it keeps */
@@ -313,7 +395,10 @@ export default class AppWidgetsManager extends AppManager {
       const heights = await this.storage.get(HEIGHTS_KEY);
       const mids = new Set([
         ...loaded,
-        ...keys.filter((key, i) => records[i]?.message && filter(records[i].message as Message.message)).map((key) => splitFullMid(key).mid),
+        ...keys.filter((key, i) => {
+          const message = records[i]?.message;
+          return !!message && filter(message as Message.message);
+        }).map((key) => splitFullMid(key).mid),
         ...(heights ?? [])
         .filter(([fullMid, , , scope]) => scope && splitFullMid(fullMid as FullMid).peerId === peerId && filter(scope as Message.message))
         .map(([fullMid]) => splitFullMid(fullMid as FullMid).mid)
@@ -332,7 +417,7 @@ export default class AppWidgetsManager extends AppManager {
     this.tellTabsOfDeletion({peerId, maxId});
     // up to a message: of sent ones only (a message being sent gets an id after it, though its temporary one, rounded,
     // falls within)
-    return this.deleteWhere((_peerId, mid) => _peerId === peerId && (maxId === undefined || (isSentMid(mid) && getServerMessageId(mid) <= maxId)));
+    return this.deleteWhere((_peerId, mid) => _peerId === peerId && (maxId === undefined || (isSentMid(mid) && getServerMessageId(mid)! <= maxId)));
   }
 
   /**
@@ -341,14 +426,18 @@ export default class AppWidgetsManager extends AppManager {
    */
   public async getBotWidgetQueryAnswer(peerId: PeerId, mid: number, data: string) {
     if(!isSentMid(mid)) throw makeError('MESSAGE_ID_INVALID');
-    const key = makeFullMid(peerId, mid);
-    if(this.expiredQueries.has(key)) throw makeError('TIMEOUT', 'the request before it is still on its way');
-    const request = this.apiManager.invokeApi('messages.getBotWidgetQueryAnswer', {
+    return this.answerWidgetQuery(makeFullMid(peerId, mid), () => this.apiManager.invokeApi('messages.getBotWidgetQueryAnswer', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid),
-      query_type: {_: 'widgetQueryTypeData', pFlags: {}},
-      data: new TextEncoder().encode(data)
-    }, {floodMaxTimeout: 0, noRetry: true});
+      msg_id: getServerMessageId(mid)!,
+      ...getWidgetQuery(data)
+    }, WIDGET_QUERY_OPTIONS));
+  }
+
+  // a request the widget gave up on still goes out once the connection is back: the next one from the same widget waits
+  // for it to be over, so the bot never gets the two
+  private async answerWidgetQuery<T>(key: string, ask: () => Promise<T>) {
+    if(this.expiredQueries.has(key)) throw makeError('TIMEOUT', 'the request before it is still on its way');
+    const request = ask();
     const answer = await withTimeout(request, WIDGET_REQUEST_TIMEOUT);
     if(!answer) {
       const expired = request.then(noop, noop).finally(() => {
@@ -364,7 +453,7 @@ export default class AppWidgetsManager extends AppManager {
   /** Keeps the cadence for every tab of the account: resolves with when (Date.now(), ms) the next poll should go. A poll while a request is out joins it; one before the next may go asks nothing and writes nothing */
   public async pollWidgetPublicData(peerId: PeerId, mid: number, carriers: SharedStateCarrier[]): Promise<number> {
     const media = this.getWidgetMedia(peerId, mid);
-    if(!media || !isSentMid(mid)) return Date.now() + WIDGET_POLL_DEFAULT_PERIOD * 1000;
+    if(!media || !isSentMid(mid)) return getWidgetPollDeadline(WIDGET_POLL_DEFAULT_PERIOD);
     const key = media.widget_id === undefined ? undefined : '' + media.widget_id;
     let poll = key === undefined ? undefined : this.sharedStatePolls.get(key);
     if(!poll) {
@@ -394,16 +483,16 @@ export default class AppWidgetsManager extends AppManager {
   }
 
   private askWidgetPublicData(peerId: PeerId, mid: number, media: MessageMedia.messageMediaWidget, poll: SharedStatePoll) {
-    const carriers = new Map<FullMid, SharedStateCarrier & {state: string}>();
+    const carriers = new Map<FullMid, SharedStateCarrier & {state: string | undefined}>();
     for(const [fullMid, carrier] of poll.pending) carriers.set(fullMid, {...carrier, state: this.getWidgetSharedState(carrier)});
     poll.pending.clear();
     const asked = this.getWidgetSharedState({peerId, mid});
     const sent = {data: media.public_data ?? '', hash: media.public_data_hash || 0};
     const promise = this.apiManager.invokeApi('messages.getWidgetPublicData', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid),
+      msg_id: getServerMessageId(mid)!,
       hash: sent.hash
-    }, {floodMaxTimeout: 0, noRetry: true}).then((result) => {
+    }, WIDGET_QUERY_OPTIONS).then((result) => {
       const latest = result._ === 'messages.widgetPublicData' ? {data: result.data, hash: result.hash || 0} : sent;
       // An edit to the source message during the poll is newer than either server answer, including a not-modified answer.
       if(this.getWidgetSharedState({peerId, mid}) === asked) {
@@ -417,12 +506,11 @@ export default class AppWidgetsManager extends AppManager {
         }
       }
 
-      poll.period = clamp(result.period || WIDGET_POLL_DEFAULT_PERIOD, WIDGET_POLL_MIN_PERIOD, WIDGET_POLL_MAX_PERIOD);
-      return poll.nextAt = Date.now() + poll.period * 1000;
+      poll.period = getWidgetPollPeriod(result.period);
+      return poll.nextAt = getWidgetPollDeadline(poll.period);
     }, (err: ApiError) => {
       for(const [fullMid, {peerId, mid}] of carriers) if(!poll.pending.has(fullMid)) poll.pending.set(fullMid, {peerId, mid});
-      const flood = getFloodWaitTime(err);
-      return poll.nextAt = Date.now() + (flood.hasWaitTime ? flood.waitTime : poll.period) * 1000;
+      return poll.nextAt = getWidgetPollDeadline(poll.period, err);
     });
     poll.request = {promise, carriers};
     const done = () => {

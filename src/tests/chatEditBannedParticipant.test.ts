@@ -24,7 +24,7 @@ function setup() {
     onChatUpdated: vi.fn()
   }) as AppChatsManager;
 
-  const lastUpdate = () => processLocalUpdate.mock.lastCall[0] as Update.updateChannelParticipant;
+  const lastUpdate = () => processLocalUpdate.mock.lastCall![0] as Update.updateChannelParticipant;
   return {manager, lastUpdate};
 }
 

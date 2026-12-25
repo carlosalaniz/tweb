@@ -51,12 +51,11 @@ export default async function createChatRemovedUsersSource(options: {
         peerType: ['channelParticipants'],
         peerId,
         onSelect: (chosen) => {
-          const participant = popup.selector.participants.get(
-            chosen[0].peerId
-          );
+          const peerId = chosen[0].peerId;
+          const participant = popup.selector?.participants.get(peerId);
           return tab.managers.appChatsManager.kickFromChat(
             chatId,
-            participant
+            participant ?? peerId
           );
         },
         placeholder: 'SearchPlaceholder'

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import type {Chat, ChatBannedRights, ChannelParticipant} from '@layer';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -6,7 +7,7 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {bannedRights} from '@/tests/helpers/bannedRights';
 import {makeSupergroup} from '@/tests/helpers/supergroup';
 
-const mocks = vi.hoisted(() => ({chat: undefined as Chat.channel}));
+const mocks = vi.hoisted(() => ({chat: undefined as Chat.channel | undefined}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: () => mocks.chat, isForum: () => false}}));
 
 let ChatPermissions: typeof import('@components/sidebarRight/tabs/groupPermissions/sharedPermissions')['ChatPermissions'];
@@ -28,7 +29,7 @@ function open({defaults = [], member}: {
   defaults?: Flag[],
   member?: Flag[]
 }) {
-  mocks.chat = makeSupergroup({admin: {ban_users: true, change_info: true}, defaultBanned: flagsSet(defaults)});
+  const chat = mocks.chat = makeSupergroup({admin: {ban_users: true, change_info: true}, defaultBanned: flagsSet(defaults)});
 
   const participant = member && {
     _: 'channelParticipantBanned',
@@ -41,12 +42,12 @@ function open({defaults = [], member}: {
 
   const appendTo = document.body.appendChild(document.createElement('div'));
   const permissions = new ChatPermissions({
-    chatId: mocks.chat.id as ChatId,
+    chatId: chat.id as ChatId,
     listenerSetter: new ListenerSetter(),
     appendTo,
     participant,
     forChat: !member
-  }, undefined);
+  }, undefined as any);
 
   return {permissions, appendTo};
 }
@@ -72,7 +73,7 @@ describe('a group\'s permissions, saved', () => {
     const {permissions, appendTo} = open({defaults: ['send_reactions', 'send_polls']});
     const box = (checked: boolean) => Array.from(appendTo.querySelectorAll<HTMLInputElement>('input[type=checkbox]'))
     .find((input) => input.checked === checked);
-    const plain = box(true);
+    const plain = box(true)!;
     plain.checked = false;
     plain.dispatchEvent(new Event('change'));
 

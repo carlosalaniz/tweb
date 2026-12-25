@@ -19,7 +19,7 @@ export type TimePickerPopupOptions = {
 
 export default function showTimePickerPopup(options: TimePickerPopupOptions): void {
   function Inner() {
-    const context = useContext(PopupContext);
+    const context = useContext(PopupContext)!;
     const listenerSetter = new ListenerSetter();
     untrack(() => context.middlewareHelper).get().onDestroy(() => listenerSetter.removeAll());
 

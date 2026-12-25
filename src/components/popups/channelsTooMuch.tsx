@@ -37,10 +37,10 @@ export async function showChannelsTooMuchPopup() {
       appendTo: popup.body,
       onChange: (value) => {
         if(!value) {
-          mainButton.element.replaceChildren(...mainButtonChildren);
+          mainButton.element?.replaceChildren(...mainButtonChildren);
           mainButton.callback = mainButtonCallback;
         } else if(value) {
-          mainButton.element.replaceChildren(i18n('LeaveCommunities', [value]));
+          mainButton.element?.replaceChildren(i18n('LeaveCommunities', [value]));
           mainButton.callback = async() => {
             const managers = bindManagersToSession(rootScope.managers);
             const peerIds = selector.getSelected();
@@ -54,7 +54,7 @@ export async function showChannelsTooMuchPopup() {
       onFirstRender: () => {
         popup.show();
         selector.checkForTriggers(); // ! due to zero height before mounting
-        selector.scrollable.onAdditionalScroll();
+        selector.scrollable.onAdditionalScroll?.();
       },
       multiSelect: true,
       noSearch: true,
@@ -63,7 +63,7 @@ export async function showChannelsTooMuchPopup() {
       managers: rootScope.managers,
       peerType: [],
       getSubtitleForElement: async(peerId) => {
-        const date = datesMap.get(peerId);
+        const date = datesMap.get(peerId) ?? 0;
         const duration = getServerTime() - date;
         return i18n('InactiveChannel', [
           await rootScope.managers.appPeersManager.isBroadcast(peerId) ?
@@ -85,7 +85,7 @@ export async function showChannelsTooMuchPopup() {
     selector.renderResultsFunc(peerIds);
 
     const mainButton = popup.buttons[0];
-    const mainButtonChildren = [...mainButton.element.children];
+    const mainButtonChildren = [...(mainButton.element?.children ?? [])];
     const mainButtonCallback = mainButton.callback;
   });
 

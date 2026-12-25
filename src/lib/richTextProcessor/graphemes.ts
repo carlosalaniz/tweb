@@ -34,7 +34,7 @@ const MARK = (() => {
   }
 })();
 
-const codePoint = (value?: string) => value?.codePointAt(0);
+const codePoint = (value?: string) => value?.codePointAt(0) ?? -1;
 const isRegionalIndicator = (value?: string) => {
   const point = codePoint(value);
   return point >= 0x1F1E6 && point <= 0x1F1FF;
@@ -99,7 +99,7 @@ const splitMathMarkers = (text: string, splitPlain: (text: string) => string[]) 
   const result: string[] = [];
   const marker = new RegExp(MATH_MARKER_RE.source, MATH_MARKER_RE.flags);
   let offset = 0;
-  let match: RegExpExecArray;
+  let match: RegExpExecArray | null;
   while((match = marker.exec(text))) {
     if(match.index > offset) result.push(...splitPlain(text.slice(offset, match.index)));
     result.push(match[0]);

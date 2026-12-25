@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import ChatRecording from '@components/chat/recording/chatRecording';
@@ -103,8 +104,8 @@ describe('a press outside the composer while a voice message is recorded', () =>
     openMenu(trigger);
     const backdrop = document.querySelector<HTMLElement>('.btn-menu-overlay');
     expect(backdrop).not.toBeNull();
-    press(backdrop);
-    backdrop.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    press(backdrop!);
+    backdrop!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     expect(discard).not.toHaveBeenCalled();
     expect(contextMenuController.isOpened()).toBe(false);
     const elsewhere = document.createElement('div');
@@ -118,7 +119,7 @@ describe('a press outside the composer while a voice message is recorded', () =>
     const trigger = document.createElement('button');
     document.body.append(trigger);
     openMenu(trigger);
-    expect(press(document.querySelector<HTMLElement>('.btn-menu-overlay'))).toBe(false);
+    expect(press(document.querySelector<HTMLElement>('.btn-menu-overlay')!)).toBe(false);
     expect(discard).toHaveBeenCalledTimes(1);
   });
 
@@ -195,7 +196,7 @@ describe('the card\'s ⚙: the Speech to Text settings', () => {
     const row = document.createElement('div');
     tab.container.append(row);
     expect(press(openMenu(row))).toBe(true);
-    press(document.querySelector<HTMLElement>('.btn-menu-overlay'));
+    press(document.querySelector<HTMLElement>('.btn-menu-overlay')!);
     expect(discard).not.toHaveBeenCalled();
   });
 

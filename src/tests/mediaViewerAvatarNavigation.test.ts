@@ -1,15 +1,16 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
 import type {Photo} from '@layer';
 
-const base = vi.hoisted(() => ({thumbnail: undefined as Promise<void>}));
+const base = vi.hoisted(() => ({thumbnail: undefined as Promise<void> | undefined}));
 
 vi.mock('@components/mediaViewer/base', () => ({
   default: class AppMediaViewerBase {
     public setMoverPromise: Promise<void>;
-    public target: {element: HTMLElement, photoId?: string};
+    public target: {element?: HTMLElement, photoId?: string};
     protected isAskedTooLate() {
       return false;
     }

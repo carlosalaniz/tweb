@@ -38,6 +38,7 @@ function seedFixtureMirrors() {
 
   const globalKey = apiManagerProxy.getGlobalHistoryMessagesStorage();
   for(const message of messages) {
+    if(message.peerId === undefined || message.mid === undefined) continue;
     // the proxy reroutes legacy (private-chat) mids to the global storage on read, so mirror into both
     for(const storageKey of [apiManagerProxy.getHistoryMessagesStorage(message.peerId), globalKey]) {
       seedMirror('messages', joinDeepPath(storageKey, message.mid), message);

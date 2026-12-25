@@ -63,9 +63,9 @@ export class AppSelection extends EventListenerBase<{
 }> {
   public selectedMids: Map<PeerId, Set<number>> = new Map();
   public isSelecting = false;
-  private selectionRoles = new WeakMap<HTMLElement, {role: string, tabIndex: string}>();
+  private selectionRoles = new WeakMap<HTMLElement, {role: string, tabIndex: string | null}>();
 
-  public selectedText: string;
+  public selectedText: string | undefined;
 
   protected listenerSetter: ListenerSetter;
   public isScheduled: boolean;
@@ -74,7 +74,7 @@ export class AppSelection extends EventListenerBase<{
   protected onToggleSelection: (forwards: boolean, animate: boolean) => void | Promise<void>;
   protected onUpdateContainer: (cantForward: boolean, cantDelete: boolean, cantSend: boolean) => void;
   protected onCancelSelection: () => void;
-  protected toggleByElement: (bubble: HTMLElement, selected?: boolean) => void;
+  protected toggleByElement?: (bubble: HTMLElement, selected?: boolean) => void;
 
   protected navigationType: NavigationItem['type'];
 
@@ -86,7 +86,7 @@ export class AppSelection extends EventListenerBase<{
   protected lookupBetweenParentClassName: string;
   protected lookupBetweenElementsQuery: string;
 
-  protected doNotAnimate: boolean;
+  protected doNotAnimate: boolean | undefined;
   protected managers: ReadingManagers;
   protected dragThreshold = 0;
 
@@ -110,15 +110,15 @@ export class AppSelection extends EventListenerBase<{
     this.navigationType = 'multiselect-' + randomLong() as any;
   }
 
-  public attachListeners(listenElement: HTMLElement, listenerSetter: ListenerSetter) {
+  public attachListeners(listenElement?: HTMLElement, listenerSetter?: ListenerSetter) {
     if(this.listenElement) {
       this.listenerSetter.removeAll();
     }
 
-    this.listenElement = listenElement;
-    this.listenerSetter = listenerSetter;
+    this.listenElement = listenElement!;
+    this.listenerSetter = listenerSetter!;
 
-    if(!listenElement) {
+    if(!listenElement || !listenerSetter) {
       if(this.navigationType) {
         appNavigationController.removeByType(this.navigationType);
       }
@@ -146,6 +146,21 @@ export class AppSelection extends EventListenerBase<{
   }
 
   /**
+   * Text cannot be selected in `doc` until what is returned is called, or the listeners go with the chat. On the body:
+   * the chat's input is transformed in channels.
+   */
+  private holdTextSelection(doc: Document, onRelease?: VoidFunction) {
+    doc.body.classList.add('no-select');
+    const release = () => {
+      detach();
+      doc.body.classList.remove('no-select');
+      onRelease?.();
+    };
+    const detach = this.listenerSetter.addCleanup(release);
+    return release;
+  }
+
+  /**
    * A finger held on `target` — the touch screen's long press, or one a widget's renderer gave the bubble at the
    * shared gesture policy's moment: the selection starts with its message, or toggles it. The finger is still down.
    * Returns what ends the hold (none: it selects nothing), for a press let go where this document does not see it (in a
@@ -163,15 +178,13 @@ export class AppSelection extends EventListenerBase<{
     this.onTouchLongPress?.();
 
     // * these two lines will fix instant text selection on iOS Safari
-    document.body.classList.add('no-select'); // * need no-select on body because chat-input transforms in channels
     const doc = listenElement.ownerDocument;
-    const release = () => {
-      document.body.classList.remove('no-select');
+    const release = this.holdTextSelection(doc, () => {
       listenElement.removeEventListener('touchend', onTouchEnd, {capture: true});
       listenElement.removeEventListener('touchcancel', release, {capture: true});
       doc.removeEventListener('pointerup', onPointerEnd, {capture: true});
       doc.removeEventListener('pointercancel', onPointerEnd, {capture: true});
-    };
+    });
     const onTouchEnd = (e: TouchEvent) => {
       cancelEvent(e);
       release();
@@ -192,7 +205,7 @@ export class AppSelection extends EventListenerBase<{
     cancelSelection();
     const element = this.getElementFromTarget(target);
     if(element) {
-      this.toggleByElement(element);
+      this.toggleByElement?.(element);
     }
 
     return release;
@@ -274,7 +287,7 @@ export class AppSelection extends EventListenerBase<{
       }
     };
 
-    let canceledSelection = false, travelled = !this.dragThreshold;
+    let release: VoidFunction, travelled = !this.dragThreshold;
     const onMouseMove = (e: MouseEvent) => {
       if(!travelled) {
         if(Math.hypot(e.clientX - startX, e.clientY - startY) < this.dragThreshold) {
@@ -284,28 +297,28 @@ export class AppSelection extends EventListenerBase<{
         travelled = true;
       }
 
-      if(!canceledSelection) {
-        cancelSelection();
-        canceledSelection = true;
-        document.body.classList.add('no-select');
-      }
-
       const element = this.getElementFromTarget(e.target as HTMLElement);
       if(!element) {
         return;
       }
 
       if(this.verifyMouseMoveTarget && !this.verifyMouseMoveTarget(e, element, selecting)) {
+        release?.();
         this.listenerSetter.removeManual(this.listenElement, 'mousemove', onMouseMove);
         this.listenerSetter.removeManual(activeDocument, 'mouseup', onMouseUp, documentListenerOptions);
         return;
+      }
+
+      if(!release) {
+        cancelSelection();
+        release = this.holdTextSelection(activeDocument);
       }
 
       processElement(element);
     };
 
     const onMouseUp = (e: MouseEvent) => {
-      document.body.classList.remove('no-select');
+      release?.();
 
       if(seen.size) {
         // * the click that ends a drag has to be swallowed, or whoever listens for it acts on the
@@ -327,8 +340,8 @@ export class AppSelection extends EventListenerBase<{
     return false;
   }
 
-  protected getKeyFromElement(element: HTMLElement): string {
-    const mid = +element.dataset.mid;
+  protected getKeyFromElement(element: HTMLElement): string | undefined {
+    const mid = element.dataset.mid ? +element.dataset.mid : 0;
     if(!mid || !element.dataset.peerId) {
       return undefined;
     }
@@ -373,7 +386,8 @@ export class AppSelection extends EventListenerBase<{
   }
 
   protected isElementShouldBeSelected(element: HTMLElement) {
-    return this.isMidSelected(element.dataset.peerId.toPeerId(), +element.dataset.mid);
+    const {peerId, mid} = element.dataset;
+    return !!peerId && !!mid && this.isMidSelected(peerId.toPeerId(), +mid);
   }
 
   protected appendCheckbox(element: HTMLElement, checkboxField: CheckboxField) {
@@ -381,9 +395,9 @@ export class AppSelection extends EventListenerBase<{
   }
 
   public toggleElementCheckbox(element: HTMLElement, show: boolean) {
-    const hasCheckbox = !!this.getCheckboxInputFromElement(element);
+    const checkboxInput = this.getCheckboxInputFromElement(element);
     if(show) {
-      if(hasCheckbox) {
+      if(checkboxInput) {
         return false;
       }
 
@@ -406,8 +420,8 @@ export class AppSelection extends EventListenerBase<{
       }
 
       this.appendCheckbox(element, checkboxField);
-    } else if(hasCheckbox) {
-      this.getCheckboxInputFromElement(element).parentElement.remove();
+    } else if(checkboxInput) {
+      checkboxInput.parentElement?.remove();
       const previous = this.selectionRoles.get(element);
       if(previous) {
         element.setAttribute('role', previous.role);
@@ -420,7 +434,7 @@ export class AppSelection extends EventListenerBase<{
     return true;
   }
 
-  protected getCheckboxInputFromElement(element: HTMLElement): HTMLInputElement {
+  protected getCheckboxInputFromElement(element: HTMLElement): HTMLInputElement | undefined {
     const field = element.firstElementChild;
     const input = field?.firstElementChild;
     if(!field?.classList.contains('checkbox-field') || !input?.classList.contains('checkbox-field-input')) {
@@ -476,14 +490,14 @@ export class AppSelection extends EventListenerBase<{
     return flatten([...this.selectedMids.values()].map((set) => [...set])).sort((a, b) => a - b);
   }
 
-  public getSelectedMessages() {
-    const selectedMessagesPromises: Promise<Message.message | Message.messageService>[] = [];
+  public getSelectedMessages(): Promise<(Message.message | Message.messageService)[]> {
+    const selectedMessagesPromises: Promise<Message.message | Message.messageService | undefined>[] = [];
     this.selectedMids.forEach((mids, peerId) => {
       const storageKey = this.getStorageKey(peerId);
       const p = Array.from(mids).map((mid) => this.managers.appMessagesManager.getMessageFromStorage(storageKey, mid));
       selectedMessagesPromises.push(...p);
     });
-    return Promise.all(selectedMessagesPromises);
+    return Promise.all(selectedMessagesPromises).then((messages) => messages.filter((message): message is Message.message | Message.messageService => !!message));
   }
 
   public toggleSelection(toggleCheckboxes = true, forceSelection = false) {
@@ -556,7 +570,7 @@ export class AppSelection extends EventListenerBase<{
   protected updateElementSelection(element: HTMLElement, isSelected: boolean) {
     this.toggleElementCheckbox(element, true);
     const input = this.getCheckboxInputFromElement(element);
-    input.checked = isSelected;
+    if(input) input.checked = isSelected;
 
     this.toggleSelection();
     this.updateContainer();
@@ -637,17 +651,17 @@ export class AppSelection extends EventListenerBase<{
 }
 
 export class SearchSelection extends AppSelection {
-  protected selectionContainer: HTMLElement;
+  protected selectionContainer: HTMLElement | null;
   protected selectionCountEl: HTMLElement;
-  public selectionForwardBtn: HTMLElement;
-  public selectionDeleteBtn: HTMLElement;
+  public selectionForwardBtn: HTMLElement | null;
+  public selectionDeleteBtn: HTMLElement | null;
   public selectionGotoBtn: HTMLElement;
 
   private isPrivate: boolean;
 
   // * plate-scoped: the tab's listenerSetter outlives every selection session,
   // * so plate button listeners must not accumulate there
-  private containerListenerSetter: ListenerSetter;
+  private containerListenerSetter: ListenerSetter | null;
 
   constructor(
     private searchSuper: AppSearchSuper,
@@ -681,8 +695,13 @@ export class SearchSelection extends AppSelection {
   }
 
   public toggleByElement = (element: HTMLElement, selected?: boolean) => {
-    const mid = +element.dataset.mid;
-    const peerId = element.dataset.peerId.toPeerId();
+    const {mid: rawMid, peerId: rawPeerId} = element.dataset;
+    if(rawMid === undefined || rawPeerId === undefined) {
+      return;
+    }
+
+    const mid = +rawMid;
+    const peerId = rawPeerId.toPeerId();
     const isSelected = this.isMidSelected(peerId, mid);
     if(selected !== undefined && selected === isSelected) {
       return;
@@ -699,7 +718,7 @@ export class SearchSelection extends AppSelection {
     const length = this.length();
     replaceContent(this.selectionCountEl, i18n('messages', [length]));
     this.selectionGotoBtn.classList.toggle('hide', length !== 1);
-    this.selectionForwardBtn.classList.toggle('hide', cantForward);
+    this.selectionForwardBtn?.classList.toggle('hide', cantForward);
     this.selectionDeleteBtn && this.selectionDeleteBtn.classList.toggle('hide', cantDelete || this.getDeletePeerId() === undefined);
   };
 
@@ -710,7 +729,7 @@ export class SearchSelection extends AppSelection {
    * there is none
    */
   private getDeletePeerId() {
-    let deletePeerId: PeerId;
+    let deletePeerId: PeerId | undefined;
     for(const peerId of this.selectedMids.keys()) {
       const chatPeerId = peerId === rootScope.myId ? peerId : this.searchSuper.searchContext.peerId;
       if(deletePeerId !== undefined && deletePeerId !== chatPeerId) {
@@ -733,7 +752,7 @@ export class SearchSelection extends AppSelection {
         if(!this.isSelecting) {
           this.containerListenerSetter?.removeAll();
           this.containerListenerSetter = null;
-          this.selectionContainer.remove();
+          this.selectionContainer?.remove();
           this.selectionContainer =
             this.selectionForwardBtn =
             this.selectionDeleteBtn =
@@ -753,23 +772,25 @@ export class SearchSelection extends AppSelection {
     if(this.isSelecting) {
       if(!this.selectionContainer) {
         const BASE_CLASS = 'search-super-selection';
-        this.selectionContainer = document.createElement('div');
-        this.selectionContainer.classList.add(BASE_CLASS + '-container');
+        const selectionContainer = this.selectionContainer = document.createElement('div');
+        selectionContainer.classList.add(BASE_CLASS + '-container');
 
-        this.containerListenerSetter = new ListenerSetter();
+        const containerListenerSetter = this.containerListenerSetter = new ListenerSetter();
 
         const btnCancel = ButtonIcon(`close ${BASE_CLASS}-cancel`, {noRipple: true, ariaLabel: 'Cancel'});
-        attachClickEvent(btnCancel, () => this.cancelSelection(), {listenerSetter: this.containerListenerSetter, once: true});
+        attachClickEvent(btnCancel, () => this.cancelSelection(), {listenerSetter: containerListenerSetter, once: true});
 
         this.selectionCountEl = document.createElement('div');
         this.selectionCountEl.classList.add(BASE_CLASS + '-count');
 
-        const attachClickOptions: AttachClickOptions = {listenerSetter: this.containerListenerSetter};
+        const attachClickOptions: AttachClickOptions = {listenerSetter: containerListenerSetter};
 
         this.selectionGotoBtn = ButtonIcon(`message ${BASE_CLASS}-goto`, {ariaLabel: 'Message.Context.Goto'});
         attachClickEvent(this.selectionGotoBtn, () => {
           const peerId = [...this.selectedMids.keys()][0];
-          const mid = [...this.selectedMids.get(peerId)][0];
+          const mids = this.selectedMids.get(peerId);
+          if(peerId === undefined || !mids) return;
+          const mid = [...mids][0];
           this.cancelSelection();
 
           hotReloadGuard.appImManager.setInnerPeer({
@@ -779,8 +800,8 @@ export class SearchSelection extends AppSelection {
           });
         }, attachClickOptions);
 
-        this.selectionForwardBtn = ButtonIcon(`forward ${BASE_CLASS}-forward`, {ariaLabel: 'Forward'});
-        attachClickEvent(this.selectionForwardBtn, () => {
+        const selectionForwardBtn = this.selectionForwardBtn = ButtonIcon(`forward ${BASE_CLASS}-forward`, {ariaLabel: 'Forward'});
+        attachClickEvent(selectionForwardBtn, () => {
           const obj: {[fromPeerId: PeerId]: number[]} = {};
           for(const [fromPeerId, mids] of this.selectedMids) {
             obj[fromPeerId] = Array.from(mids).sort((a, b) => a - b);
@@ -792,8 +813,8 @@ export class SearchSelection extends AppSelection {
         }, attachClickOptions);
 
         if(this.isPrivate) {
-          this.selectionDeleteBtn = ButtonIcon(`delete danger ${BASE_CLASS}-delete`, {ariaLabel: 'Delete'});
-          attachClickEvent(this.selectionDeleteBtn, () => {
+          const selectionDeleteBtn = this.selectionDeleteBtn = ButtonIcon(`delete danger ${BASE_CLASS}-delete`, {ariaLabel: 'Delete'});
+          attachClickEvent(selectionDeleteBtn, () => {
             const peerId = this.getDeletePeerId();
             if(peerId === undefined) {
               return;
@@ -810,15 +831,15 @@ export class SearchSelection extends AppSelection {
           }, attachClickOptions);
         }
 
-        this.selectionContainer.append(...[
+        selectionContainer.append(...[
           btnCancel,
           this.selectionCountEl,
           this.selectionGotoBtn,
-          this.selectionForwardBtn,
+          selectionForwardBtn,
           this.selectionDeleteBtn
-        ].filter(Boolean));
+        ].filter((el): el is HTMLElement => !!el));
 
-        const transitionElement = this.selectionContainer;
+        const transitionElement = selectionContainer;
         transitionElement.style.opacity = '0';
         this.searchSuper.navScrollableContainer.append(transitionElement);
 
@@ -830,19 +851,19 @@ export class SearchSelection extends AppSelection {
 }
 
 export default class ChatSelection extends AppSelection {
-  protected selectionInputWrapper: HTMLElement;
-  protected selectionContainer: HTMLElement;
-  protected selectionCountEl: HTMLElement;
-  public selectionSendNowBtn: HTMLElement;
-  public selectionForwardBtn: HTMLElement;
-  public selectionDeleteBtn: HTMLElement;
-  public selectionReportBtn: HTMLElement;
+  protected selectionInputWrapper: HTMLElement | null;
+  protected selectionContainer: HTMLElement | null;
+  protected selectionCountEl: HTMLElement | null;
+  public selectionSendNowBtn: HTMLElement | null;
+  public selectionForwardBtn: HTMLElement | null;
+  public selectionDeleteBtn: HTMLElement | null;
+  public selectionReportBtn: HTMLElement | null;
 
-  private reportSelectionData: {option: Uint8Array, text?: string};
-  private selectionContainerForReport: boolean;
+  private reportSelectionData: {option: Uint8Array, text?: string} | undefined;
+  private selectionContainerForReport: boolean | undefined;
 
   // Plate listeners must be released when selection ends because the shared listener setter lives until peer change.
-  private containerListenerSetter: ListenerSetter;
+  private containerListenerSetter: ListenerSetter | null;
 
   private runBandJoins = throttleWith(queueMicrotask, () => this.updateBandJoins());
 
@@ -850,7 +871,7 @@ export default class ChatSelection extends AppSelection {
     return !!this.reportSelectionData;
   }
 
-  private get deletePeerId(): PeerId {
+  private get deletePeerId(): PeerId | undefined {
     if(!this.chat.isOtherChatsSearch) {
       return this.chat.peerId;
     }
@@ -916,7 +937,7 @@ export default class ChatSelection extends AppSelection {
     checkboxField.label.classList.add('bubble-select-checkbox');
 
     if(bubble.classList.contains('document-container')) {
-      bubble.querySelector('.document, .audio').append(checkboxField.label);
+      bubble.querySelector('.document, .audio')?.append(checkboxField.label);
     } else {
       super.appendCheckbox(bubble, checkboxField);
     }
@@ -983,7 +1004,7 @@ export default class ChatSelection extends AppSelection {
   }
 
   public toggleElementCheckbox(bubble: HTMLElement, show: boolean) {
-    if(show && !this.canSelectBubble(bubble)) return;
+    if(show && !this.canSelectBubble(bubble)) return false;
 
     const ret = super.toggleElementCheckbox(bubble, show);
     if(ret) {
@@ -1017,15 +1038,15 @@ export default class ChatSelection extends AppSelection {
       bubble.classList.contains('is-selected') &&
       !bubble.classList.contains('backwards');
 
-    let previous: HTMLElement, previousSelected = false;
+    let previous: HTMLElement | undefined, previousSelected = false;
     for(const bubble of this.renderedBubbles()) {
       if(bubble === previous) {
         continue;
       }
 
       const selected = isSelected(bubble);
-      const joins = selected && previousSelected &&
-        previous.closest('.bubbles-date-group') === bubble.closest('.bubbles-date-group');
+      const joins = !!(selected && previousSelected && previous &&
+        previous.closest('.bubbles-date-group') === bubble.closest('.bubbles-date-group'));
       previous?.classList.toggle('is-band-joined-below', joins);
       bubble.classList.toggle('is-band-joined-above', joins);
       previous = bubble;
@@ -1035,11 +1056,13 @@ export default class ChatSelection extends AppSelection {
     previous?.classList.remove('is-band-joined-below');
   }
 
-  public toggleByElement = (bubble: HTMLElement, selected?: boolean): Promise<void> => {
+  public toggleByElement = (bubble: HTMLElement, selected?: boolean): void | Promise<void> => {
     if(!this.canSelectBubble(bubble)) return;
 
-    const mid = +bubble.dataset.mid;
-    const peerId = bubble.dataset.peerId.toPeerId();
+    const {mid: rawMid, peerId: rawPeerId} = bubble.dataset;
+    if(rawMid === undefined || rawPeerId === undefined) return;
+    const mid = +rawMid;
+    const peerId = rawPeerId.toPeerId();
 
     const isGrouped = bubble.classList.contains('is-grouped');
     if(isGrouped) {
@@ -1105,12 +1128,13 @@ export default class ChatSelection extends AppSelection {
       elements.push(groupContainer);
     }
 
-    return elements.map((element) => {
-      return {
-        mid: +element.dataset.mid,
-        peerId: element.dataset.peerId.toPeerId()
+    return elements.reduce<{mid: number, peerId: PeerId}[]>((acc, element) => {
+      const {mid, peerId} = element.dataset;
+      if(mid !== undefined && peerId !== undefined) {
+        acc.push({mid: +mid, peerId: peerId.toPeerId()});
       }
-    });
+      return acc;
+    }, []);
   }
 
   protected isGroupedMidsSelected(groupContainer: HTMLElement) {
@@ -1119,9 +1143,9 @@ export default class ChatSelection extends AppSelection {
     return mids.length === selectedMids.length;
   }
 
-  protected getCheckboxInputFromElement(bubble: HTMLElement) {
+  protected getCheckboxInputFromElement(bubble: HTMLElement): HTMLInputElement | undefined {
     return bubble.classList.contains('document-container') ?
-      bubble.querySelector('.bubble-select-checkbox > .checkbox-field-input') as HTMLInputElement :
+      bubble.querySelector<HTMLInputElement>('.bubble-select-checkbox > .checkbox-field-input') || undefined :
       super.getCheckboxInputFromElement(bubble);
   }
 
@@ -1143,7 +1167,7 @@ export default class ChatSelection extends AppSelection {
       !bubble.classList.contains('is-outgoing') &&
       // * a message with no id on the server yet, as a bot's answer still streamed in: whatever is done to the
       // * selection names messages to the server
-      !isTempId(+bubble.dataset.mid) &&
+      !(bubble.dataset.mid && isTempId(+bubble.dataset.mid)) &&
       !bubble.classList.contains('is-error') &&
       !bubble.classList.contains('bubble-first') &&
       !bubble.classList.contains('avoid-selection') &&
@@ -1210,22 +1234,23 @@ export default class ChatSelection extends AppSelection {
 
     if(this.isSelecting && !this.selectionContainer) {
       this.selectionContainerForReport = !!this.isReportSelection;
-      this.selectionInputWrapper = document.createElement('div');
-      this.selectionInputWrapper.classList.add('chat-input-wrapper', 'selection-wrapper');
+      const selectionInputWrapper = this.selectionInputWrapper = document.createElement('div');
+      selectionInputWrapper.classList.add('chat-input-wrapper', 'selection-wrapper');
 
-      this.containerListenerSetter = new ListenerSetter();
-      const attachClickOptions: AttachClickOptions = {listenerSetter: this.containerListenerSetter};
+      const containerListenerSetter = this.containerListenerSetter = new ListenerSetter();
+      const attachClickOptions: AttachClickOptions = {listenerSetter: containerListenerSetter};
 
-      this.selectionCountEl = document.createElement('div');
-      this.selectionCountEl.classList.add('selection-container-count');
+      const selectionCountEl = this.selectionCountEl = document.createElement('div');
+      selectionCountEl.classList.add('selection-container-count');
 
+      let selectionContainer: HTMLElement;
       if(this.isReportSelection) {
         const cancelBtn = ButtonIcon('close selection-container-close', {ariaLabel: 'Cancel'});
         attachClickEvent(cancelBtn, () => this.cancelSelection(), attachClickOptions);
 
-        this.selectionReportBtn = Button('btn-primary btn-transparent text-bold chat-input-plate-button selection-container-report');
-        this.selectionReportBtn.append(this.selectionCountEl);
-        attachClickEvent(this.selectionReportBtn, () => {
+        const selectionReportBtn = this.selectionReportBtn = Button('btn-primary btn-transparent text-bold chat-input-plate-button selection-container-report');
+        selectionReportBtn.append(selectionCountEl);
+        attachClickEvent(selectionReportBtn, () => {
           const mids = this.getSelectedMids();
           const data = this.reportSelectionData;
           if(!mids.length || !data) {
@@ -1237,18 +1262,18 @@ export default class ChatSelection extends AppSelection {
           });
         }, attachClickOptions);
 
-        this.selectionContainer = ChatInputPlate({
+        selectionContainer = this.selectionContainer = ChatInputPlate({
           class: 'selection-container',
           left: cancelBtn,
-          center: this.selectionReportBtn
+          center: selectionReportBtn
         }) as HTMLElement;
       } else {
         const countButton = Button('btn-primary btn-transparent text-bold chat-input-plate-button');
-        countButton.append(this.selectionCountEl);
+        countButton.append(selectionCountEl);
         attachClickEvent(countButton, () => this.cancelSelection(), attachClickOptions);
 
-        this.selectionDeleteBtn = ButtonIcon('delete danger selection-container-delete', {ariaLabel: 'Delete'});
-        attachClickEvent(this.selectionDeleteBtn, () => {
+        const selectionDeleteBtn = this.selectionDeleteBtn = ButtonIcon('delete danger selection-container-delete', {ariaLabel: 'Delete'});
+        attachClickEvent(selectionDeleteBtn, () => {
           const peerId = this.deletePeerId;
           if(peerId === undefined) {
             return;
@@ -1266,15 +1291,19 @@ export default class ChatSelection extends AppSelection {
 
         let rightButton: HTMLElement;
         if(this.chat.type === ChatType.Scheduled) {
-          rightButton = this.selectionSendNowBtn = ButtonIcon('send2 selection-container-send', {ariaLabel: 'MessageScheduleSend'});
-          attachClickEvent(this.selectionSendNowBtn, () => {
-            showSendNowPopup(this.chat.peerId, [...this.selectedMids.get(this.chat.peerId)], () => {
+          const selectionSendNowBtn = this.selectionSendNowBtn = ButtonIcon('send2 selection-container-send', {ariaLabel: 'MessageScheduleSend'});
+          rightButton = selectionSendNowBtn;
+          attachClickEvent(selectionSendNowBtn, () => {
+            const mids = this.selectedMids.get(this.chat.peerId);
+            if(!mids) return;
+            showSendNowPopup(this.chat.peerId, [...mids], () => {
               this.cancelSelection();
             });
           }, attachClickOptions);
         } else {
-          rightButton = this.selectionForwardBtn = ButtonIcon('forward selection-container-forward', {ariaLabel: 'Forward'});
-          attachClickEvent(this.selectionForwardBtn, () => {
+          const selectionForwardBtn = this.selectionForwardBtn = ButtonIcon('forward selection-container-forward', {ariaLabel: 'Forward'});
+          rightButton = selectionForwardBtn;
+          attachClickEvent(selectionForwardBtn, () => {
             const obj: {[fromPeerId: PeerId]: number[]} = {};
             for(const [fromPeerId, mids] of this.selectedMids) {
               obj[fromPeerId] = Array.from(mids).sort((a, b) => a - b);
@@ -1286,20 +1315,20 @@ export default class ChatSelection extends AppSelection {
           }, attachClickOptions);
         }
 
-        this.selectionContainer = ChatInputPlate({
+        selectionContainer = this.selectionContainer = ChatInputPlate({
           class: 'selection-container',
-          left: this.selectionDeleteBtn,
+          left: selectionDeleteBtn,
           center: countButton,
           right: rightButton
         }) as HTMLElement;
       }
 
-      this.selectionInputWrapper.style.opacity = '0';
-      this.selectionInputWrapper.append(this.selectionContainer);
-      this.input.inputContainer.append(this.selectionInputWrapper);
+      selectionInputWrapper.style.opacity = '0';
+      selectionInputWrapper.append(selectionContainer);
+      this.input.inputContainer.append(selectionInputWrapper);
 
-      void this.selectionInputWrapper.offsetLeft;
-      this.selectionInputWrapper.style.opacity = '';
+      void selectionInputWrapper.offsetLeft;
+      selectionInputWrapper.style.opacity = '';
     }
   };
 
@@ -1327,7 +1356,7 @@ export default class ChatSelection extends AppSelection {
   private removeSelectionContainer() {
     this.containerListenerSetter?.removeAll();
     this.containerListenerSetter = null;
-    this.selectionInputWrapper.remove();
+    this.selectionInputWrapper?.remove();
     this.selectionInputWrapper =
       this.selectionContainer =
       this.selectionCountEl =

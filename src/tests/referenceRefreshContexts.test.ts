@@ -76,7 +76,7 @@ function setup() {
 describe('stale bytes of a reference refreshed since', () => {
   test('are answered with the fresh ones, the context kept for the next', async() => {
     const {references, photos} = setup();
-    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
+    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE)!;
     await references.refreshReference([1, 2, 3]);
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
 
@@ -89,7 +89,7 @@ describe('stale bytes of a reference refreshed since', () => {
 
   test('are refreshed anew once older bytes are put back', async() => {
     const {references, photos, reloadMessage} = setup();
-    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
+    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE)!;
     await references.refreshReference([1, 2, 3]);
     photos.savePhoto(photo([1, 2, 3]), MESSAGE);
     reloadMessage.mockImplementationOnce(async() => {
@@ -106,7 +106,7 @@ describe('stale bytes of a reference refreshed since', () => {
 describe('a request that carries a copy of the reference', () => {
   test('goes again with the fresh bytes, not the copy\'s', async() => {
     const {references, photos, reloadMessage} = setup();
-    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
+    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE)!;
     const apiFileManager = makeReferenceRequestFileManager((reference) => references.refreshReference(reference));
     const location = {_: 'inputPhotoFileLocation', id: '1', access_hash: '1', file_reference: [1, 2, 3], thumb_size: 'x'};
     const sent: number[][] = [];
@@ -127,7 +127,7 @@ describe('a request that carries a copy of the reference', () => {
 describe('media saved without a context', () => {
   test('still lead a copy of their new bytes to the context they had', () => {
     const {references, photos} = setup();
-    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
+    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE)!;
     photos.savePhoto(photo([4, 5, 6]));
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
 
@@ -137,7 +137,7 @@ describe('media saved without a context', () => {
   test('let their reference go with the last context it had', () => {
     const {references, photos, cancelDownloadByReference} = setup();
     photos.savePhoto(photo([1, 2, 3]));
-    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
+    const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE)!;
 
     expect(references.deleteContext(stored.file_reference, MESSAGE)).toBe(true);
 
@@ -149,7 +149,7 @@ describe('media saved without a context', () => {
 describe('a file reference refreshed by what its media was loaded with', () => {
   test('an avatar has it renewed by its peer\'s full profile', async() => {
     const {references, photos, getProfileByPeerId} = setup();
-    const stored = photos.savePhoto(photo([1, 2, 3]), {type: 'profilePhoto', peerId: PEER_ID});
+    const stored = photos.savePhoto(photo([1, 2, 3]), {type: 'profilePhoto', peerId: PEER_ID})!;
 
     const renewed = await refreshed(references.refreshReference([1, 2, 3]));
 

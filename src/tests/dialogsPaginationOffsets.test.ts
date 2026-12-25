@@ -127,7 +127,7 @@ describe('getDialogsPaginationOffsets', () => {
     ]);
     messages.unshift(makeMessage({userId: 999, topMessage: 5, orderDate: 0, messageDate: NOW - DAY}));
 
-    expect(getDialogsPaginationOffsets(dialogs, messages).date).toBe(NOW);
+    expect(getDialogsPaginationOffsets(dialogs, messages)!.date).toBe(NOW);
   });
 
   test('returns nothing when no dialog can anchor the next page', () => {
@@ -152,7 +152,7 @@ describe('getDialogsPaginationOffsets', () => {
 
     const byLastDialog = loadAll(dialogs, (page) => {
       const {dialogs, messages} = makePage(page);
-      const offsets = getDialogsPaginationOffsets(dialogs, messages);
+      const offsets = getDialogsPaginationOffsets(dialogs, messages)!;
       return {date: offsets.date, id: offsets.id, peerId: +(offsets.peerId as any as number)};
     });
     expect(byLastDialog.size).toBe(TOTAL);

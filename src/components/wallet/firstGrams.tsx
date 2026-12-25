@@ -6,6 +6,7 @@
 
 import rootScope from '@lib/rootScope';
 import {i18n, LangPackKey} from '@lib/langPack';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import Icon from '@components/icon';
 import showFeatureDetailsPopup from '@components/popups/featureDetails';
 import {createGramRate, loadWalletGemSticker} from '@components/wallet/howItWorks';
@@ -32,7 +33,7 @@ export async function showWalletFirstGramsPopup(sticker?: Awaited<ReturnType<typ
       title: i18n('WalletFirstGrams'),
       get subtitle() {
         const value = rate();
-        return value ? i18n('Wallet.First.Rate', [value]) : i18n('WalletFirstGramsActions');
+        return value ? i18n('Wallet.First.Rate', [wrapLeftToRight(value)]) : i18n('WalletFirstGramsActions');
       },
       rows: [{
         icon: 'send2',

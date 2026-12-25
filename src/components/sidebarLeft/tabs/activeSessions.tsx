@@ -172,7 +172,7 @@ const ActiveSessions: Component = () => {
 
       setAuthorizations((list) => list.filter((authorization) => authorization.pFlags.current));
 
-      if(alsoTerminateBot) {
+      if(alsoTerminateBot && bot) {
         await tab.managers.appBusinessManager.updateConnectedBot({
           previousBotId: bot.bot_id as UserId
         });
@@ -262,6 +262,10 @@ const ActiveSessions: Component = () => {
   const ConnectedBotRow = (props: {connectedBot: ConnectedBot.connectedBot}) => {
     const bot = () => props.connectedBot;
     const peerId = () => (bot().bot_id as UserId).toPeerId(false);
+    const date = () => {
+      const timestamp = bot().date;
+      return timestamp ? formatDateAccordingToTodayNew(new Date(timestamp * 1000)) : undefined;
+    };
 
     return (
       <Row
@@ -276,7 +280,7 @@ const ActiveSessions: Component = () => {
         <Row.Media size="40">
           <AvatarNewTsx peerId={peerId()} size={40} />
         </Row.Media>
-        <Row.Title titleRight={bot().date ? formatDateAccordingToTodayNew(new Date(bot().date * 1000)) : undefined}>
+        <Row.Title titleRight={date()}>
           <PeerTitleTsx peerId={peerId()} />
         </Row.Title>
         <Row.Midtitle>

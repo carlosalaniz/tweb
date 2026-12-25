@@ -7,7 +7,11 @@ import {build} from 'vite';
 import {describe, expect, it} from 'vitest';
 
 const require = createRequire(import.meta.url);
-const {default: widgetSandboxPlugin, widgetSandboxQuickjsPlugin} = require('../../scripts/widget-sandbox-plugin.mjs');
+const {
+  default: widgetSandboxPlugin,
+  widgetSandboxQuickjsPlugin,
+  widgetSandboxBundlesPlugin
+} = require('../../scripts/widget-sandbox-plugin.mjs');
 
 const root = resolve(__dirname, '../..');
 const HERE = root + '/src/vendor/widget-sandbox-quickjs/dist/emscripten-module.wasm';
@@ -88,5 +92,23 @@ self.postMessage([quickjs, wasm]);`);
 
   it('would take the other checkout\'s in the worker without the resolver among the worker\'s plugins', async() => {
     expect((await buildWorktree(false)).worker).toContain('quickjs of the other checkout');
+  }, 60_000);
+});
+
+describe('the sandbox bundle\'s virtual module', () => {
+  const bundles = widgetSandboxBundlesPlugin(root);
+
+  it('is resolved by a plugin of its own, which the page\'s plugins hold too', () => {
+    expect(bundles.resolveId('virtual:sandbox-bundle')).toBe('\0virtual:sandbox-bundle');
+    expect(bundles.resolveId('./something-else')).toBeUndefined();
+    expect(widgetSandboxPlugin(root).map((plugin: {name: string}) => plugin.name)).toContain(bundles.name);
+  });
+
+  it('is built for a worker\'s build by that plugin: the shim as a string', async() => {
+    const watched: string[] = [];
+    const out = await bundles.load.call({addWatchFile: (file: string) => watched.push(file)}, '\0virtual:sandbox-bundle');
+    expect(out).toMatch(/^export default "/);
+    expect(out).toContain('__twDispatch');
+    expect(watched.length).toBeGreaterThan(0);
   }, 60_000);
 });

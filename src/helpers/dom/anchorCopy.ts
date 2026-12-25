@@ -13,15 +13,16 @@ export default function anchorCopy(options: Partial<{
   anchor.dir = 'ltr';
 
   let copy: () => void;
-  if(options.mePath) {
-    anchor.href = anchor.innerText = T_ME + options.mePath;
-    copy = () => copyTmeLink(options.mePath);
+  const {mePath, username} = options;
+  if(mePath) {
+    anchor.href = anchor.innerText = T_ME + mePath;
+    copy = () => copyTmeLink(mePath);
   }
 
-  if(options.username) {
-    anchor.href = T_ME + options.username;
-    anchor.innerText = '@' + options.username;
-    copy = () => copyUsername(options.username);
+  if(username) {
+    anchor.href = T_ME + username;
+    anchor.innerText = '@' + username;
+    copy = () => copyUsername(username);
   }
 
   attachClickEvent(anchor, (e) => {

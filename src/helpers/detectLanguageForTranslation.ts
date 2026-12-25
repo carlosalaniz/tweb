@@ -3,7 +3,7 @@ import {useAppSettings} from '@stores/appSettings';
 import {useAppState} from '@stores/appState';
 import getDoNotTranslateLanguages from '@helpers/getDoNotTranslateLanguages';
 
-export default async function detectLanguageForTranslation(text: string): Promise<TranslatableLanguageISO> {
+export default async function detectLanguageForTranslation(text?: string): Promise<TranslatableLanguageISO | undefined> {
   const [appSettings] = useAppSettings();
   const [appState] = useAppState();
   if(

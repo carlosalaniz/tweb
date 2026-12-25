@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const joinMocks = vi.hoisted(() => ({
@@ -27,7 +28,7 @@ function makeCall() {
     iceGatheringState: 'complete',
     signalingState: 'stable',
     connectionState: 'new',
-    remoteDescription: null as RTCSessionDescriptionInit,
+    remoteDescription: null as RTCSessionDescriptionInit | null,
     createOffer: vi.fn(async() => ({type: 'offer' as const, sdp: 'v=0'})),
     createAnswer: vi.fn(async() => ({type: 'answer' as const, sdp: 'v=0 answer'})),
     setLocalDescription: vi.fn(async() => {}),
@@ -89,7 +90,7 @@ describe('Firefox in a voice chat', () => {
 
     expect(connection.setRemoteDescription).toHaveBeenCalledTimes(1);
     expect(lastOffer().type).toBe('offer');
-    const [audio] = parseSdp(lastOffer().sdp).media;
+    const [audio] = parseSdp(lastOffer().sdp!).media;
     expect(audio.mediaType).toBe('audio');
     expect(audio.mid).toBe('0');
     expect(audio.direction).toBe('recvonly');
@@ -106,7 +107,7 @@ describe('Firefox in a voice chat', () => {
     await instance.negotiate();
 
     expect(lastOffer().type).toBe('offer');
-    const section = parseSdp(lastOffer().sdp).media.find((media) => media.mid === participant.mid);
+    const section = parseSdp(lastOffer().sdp!).media.find((media) => media.mid === participant.mid)!;
     expect(section.direction).toBe('sendonly');
     expect(section.attributes.get('ssrc').lines.some((line) => line.startsWith('4242 '))).toBe(true);
 
@@ -122,12 +123,12 @@ describe('Firefox in a voice chat', () => {
 
     left.setDirection('inactive');
     await instance.negotiate();
-    const rejected = parseSdp(lastOffer().sdp).media;
-    expect(rejected.find((media) => media.mid === left.mid).mediaLineParts.port).toBe('0');
+    const rejected = parseSdp(lastOffer().sdp!).media;
+    expect(rejected.find((media) => media.mid === left.mid)!.mediaLineParts.port).toBe('0');
 
     const next = addParticipant(5353);
     await instance.negotiate();
-    const media = parseSdp(lastOffer().sdp).media;
+    const media = parseSdp(lastOffer().sdp!).media;
     expect(media).toHaveLength(rejected.length);
     expect(media.findIndex((section) => section.mid === next.mid)).toBe(rejected.findIndex((section) => section.mid === left.mid));
   });
@@ -151,7 +152,7 @@ describe('a voice chat\'s roster in Firefox', () => {
     expect(negotiations()).toBe(1);
 
     instance.onParticipantUpdate({...participant, pFlags: {left: true}});
-    expect(main.description.getEntryBySource(4242).direction).toBe('inactive');
+    expect(main.description.getEntryBySource(4242)!.direction).toBe('inactive');
     expect(negotiations()).toBe(2);
     instance.cleanup();
   });
@@ -204,7 +205,7 @@ describe('a sender joined without a microphone in Firefox', () => {
 
     const append = manager.appendToConference(conference as any);
     await Promise.resolve();
-    expect(sender.replaceTrack).toHaveBeenCalledWith(undefined);
+    expect(sender.replaceTrack).toHaveBeenCalledWith(null);
     conference.connection.close();
 
     await expect(append).resolves.toBeUndefined();

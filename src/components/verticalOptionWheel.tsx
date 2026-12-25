@@ -39,7 +39,7 @@ export const VerticalOptionWheel = <V, >(props: {
   const [hasDraggedALittle, setHasDraggedALittle] = createSignal(false);
 
   const scrollTop = useScrollPosition(scrollable);
-  const size = useElementSize(scrollable);
+  const size = useElementSize(() => scrollable()!);
 
   const isCleaned = useIsCleaned();
 
@@ -129,8 +129,8 @@ export const VerticalOptionWheel = <V, >(props: {
     }, {passive: true});
   })
 
-  let cancelDeceleration: () => void;
-  let cancelSmoothScroll: () => void;
+  let cancelDeceleration: (() => void) | undefined;
+  let cancelSmoothScroll: (() => void) | undefined;
 
   onCleanup(() => {
     cancelSmoothScroll?.();
@@ -198,7 +198,7 @@ export const VerticalOptionWheel = <V, >(props: {
       speed += lastDiffs[i + 1].diff - lastDiffs[i].diff;
     }
 
-    speed = speed * referenceFrameTime / (endTime - lastItem(lastDiffs).time);
+    speed = speed * referenceFrameTime / (endTime - lastItem(lastDiffs)!.time);
 
     let lastTime = performance.now();
     let lastScrollTop = -1;

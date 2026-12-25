@@ -36,6 +36,7 @@
 #   bash scripts/start-preview.sh --share [--checkout <dir>] [--detach] [--label <words>] [--port <port>]
 #   bash scripts/start-preview.sh --list
 #   bash scripts/start-preview.sh --stop [--port <port>] [--force]
+#   bash scripts/start-preview.sh --prune [hours]
 #
 # Mobile browsers can drop the HMR socket when backgrounded, and Vite reloads the tab on reconnect.
 # The default is the Vite DEV SERVER (hot reload) — and it answers a request
@@ -77,6 +78,9 @@
 #   --stop        drop your lease — on --port, or on every preview you hold —
 #                 and stop each preview nobody else holds. --force stops it
 #                 whoever holds it: a human's call, never an agent's.
+#   --prune [h]   stop unheld previews (never :9001) whose metadata, leases and
+#                 built bundle have seen no activity for at least h hours
+#                 (default 24; 0 stops every currently unheld non-9001 preview).
 #   --id          preview identity; the auth is cached per id.
 #                 Default: the current worktree directory name. Without --id any
 #                 preview of this checkout on the same master seed is reused;
@@ -132,7 +136,7 @@ REPO="$(pwd -P)"
 say() { echo "[start-preview] $*"; }
 die() { echo "[start-preview] $*" >&2; exit 1; }
 
-ACTION=start; DETACH=0; SERVE=0; FORCE=0; LABEL_GIVEN=0
+ACTION=start; DETACH=0; SERVE=0; FORCE=0; LABEL_GIVEN=0; PRUNE_HOURS=24
 ID=""; PORT=""; REMINT=0; NO_WORKER=0; WATCH=0; ASK_HMR=0; ASK_STATIC=0; BUNDLED=0; SHARE=0; CHECKOUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -150,6 +154,10 @@ while [ $# -gt 0 ]; do
     --detach) DETACH=1; shift;;
     --list) ACTION=list; shift;;
     --stop) ACTION=stop; shift;;
+    --prune)
+      ACTION=prune; shift
+      if [ $# -gt 0 ] && [[ "$1" =~ ^[0-9]+$ ]]; then PRUNE_HOURS=$((10#$1)); shift; fi
+      ;;
     --force) FORCE=1; shift;;
     --serve) SERVE=1; shift;;
     *) die "unknown arg: $1";;
@@ -237,10 +245,42 @@ REG="$MAIN/tmp/previews"
 mkdir -p "$REG"
 LEASE_TTL=$((12 * 3600))
 
-kv() { awk -v k="$2" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' "$1" 2>/dev/null || true; }
+kv() {
+  local _line
+  [ -f "$1" ] || return 0
+  while IFS= read -r _line || [ -n "$_line" ]; do
+    case "$_line" in "$2"=*) printf '%s\n' "${_line#*=}"; return 0;; esac
+  done <"$1"
+  return 0
+}
+# One `ps` pass covers reg_sync + list/stop/prune instead of spawning `ps` per entry and lease.
+# Bash <4 (macOS /bin/bash 3.2) falls back to per-pid `ps`; cache is cleared before mutations and wait loops.
+PROC_START_CACHED=0
+if [ "${BASH_VERSINFO[0]:-0}" -ge 4 ]; then declare -A PROC_START_MAP=(); fi
+proc_cache_load() {
+  [ "${BASH_VERSINFO[0]:-0}" -ge 4 ] || return 0
+  PROC_START_MAP=()
+  local p d1 d2 d3 d4 d5
+  while read -r p d1 d2 d3 d4 d5; do
+    [[ "$p" =~ ^[0-9]+$ ]] && [ -n "$d5" ] && PROC_START_MAP[$p]="$d1 $d2 $d3 $d4 $d5"
+  done < <(LC_ALL=C TZ=UTC0 ps -eo pid=,lstart= 2>/dev/null || true)
+  # Only trust the bulk snapshot when our own PID parsed cleanly (handles BSD ps variants).
+  if [ -n "${PROC_START_MAP[$$]:-}" ]; then PROC_START_CACHED=1; else PROC_START_CACHED=0; fi
+}
+proc_cache_clear() { PROC_START_CACHED=0; }
 # In C and UTC: lstart follows TZ (and the locale, on macOS), and the --serve
 # half of --detach runs in tmux's environment rather than its caller's.
-proc_start() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//' || true; }
+proc_start() {
+  if [ "$PROC_START_CACHED" = 1 ]; then
+    if [ -n "${PROC_START_MAP[$1]+x}" ]; then
+      printf '%s\n' "${PROC_START_MAP[$1]}"
+      return 0
+    fi
+    # Dead PIDs short-circuit without spawning `ps`; newly spawned PIDs fall through to live `ps`.
+    [ -d /proc ] && [ ! -d "/proc/$1" ] && return 0
+  fi
+  LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //;s/ $//' || true
+}
 # alive, and the same process: the start time tells it from a later one that reused its pid
 proc_alive() { [ -n "$1" ] && [ -n "$2" ] && [ "$(proc_start "$1")" = "$2" ]; }
 # Read afresh every time: the --serve half of --detach takes the entry over from
@@ -254,7 +294,11 @@ proc_cwd() {
     true
 }
 tree_pids() { local c; echo "$1"; for c in $(pgrep -P "$1" 2>/dev/null || true); do tree_pids "$c"; done; }
-fmt_time() { date -d "@$1" '+%b %e %H:%M' 2>/dev/null || date -r "$1" '+%b %e %H:%M'; }
+if [ "${BASH_VERSINFO[0]:-0}" -ge 5 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 4 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 2 ]; }; then
+  fmt_time() { printf '%(%b %e %H:%M)T\n' "$1"; }
+else
+  fmt_time() { date -d "@$1" '+%b %e %H:%M' 2>/dev/null || date -r "$1" '+%b %e %H:%M'; }
+fi
 
 port_busy() {
   if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP:"$1" -sTCP:LISTEN -t >/dev/null 2>&1
@@ -310,7 +354,11 @@ cleanup() {
   set +e
   [ "$MINT_LOCKED" = 1 ] && rmdir "$MINT_LOCK" 2>/dev/null
   [ -n "$BUILD_PID" ] && kill "$BUILD_PID" 2>/dev/null
-  [ -n "$OWN_LEASE" ] && rm -f "$OWN_LEASE"
+  if [ -n "$OWN_LEASE" ] && [ -f "$OWN_LEASE" ]; then
+    local _d=${OWN_LEASE%/leases/*}
+    [ -d "$_d" ] && printf '%s\n' "$(date +%s)" >"$_d/last-held" 2>/dev/null
+    rm -f "$OWN_LEASE"
+  fi
   if [ -n "$OWN_ENTRY" ] && [ "$(kv "$OWN_ENTRY/meta" PID)" = "$$" ]; then
     [ "$LOCKED" = 1 ] || reg_lock
     [ "$(kv "$OWN_ENTRY/meta" PID)" = "$$" ] && rm -rf "$OWN_ENTRY"
@@ -354,6 +402,7 @@ lease_alive() {
 }
 # $1 = entry dir, $2 = seconds the lease lasts without a renewal (0: while the holder runs)
 lease_take() {
+  proc_cache_clear
   local f="$1/leases/$HOLDER_KEY" now since exp=0
   now=$(date +%s); since=$(kv "$f" SINCE)
   [ "$2" = 0 ] || exp=$((now + $2))
@@ -400,6 +449,7 @@ print_holders() {
 }
 
 entry_write() {
+  proc_cache_clear
   mkdir -p "$1/leases"
   printf '%s\n' "PID=$$" "PSTART=$(proc_start $$)" "PORT=$PORT" "REPO=$REPO" "ID=$ID" "MODE=$MODE" \
     "NO_WORKER=$NO_WORKER" "MASTER=$MASTER_SEED" "STARTED=$(date '+%b %e %H:%M')" "LOG=$LOG_FILE" >"$1/meta.tmp"
@@ -438,6 +488,7 @@ adopt() {
   case "$rootargs" in *--no-worker*) nw=1;; esac
   m=$(printf '%s\n' "$rootargs" | sed -n 's/.*TWEB_MASTER_SEED=\([^ ;|&]*\).*/\1/p')
   case "$m" in '') ;; /*) master=$m;; *) master="$MAIN/tmp/$m";; esac
+  proc_cache_clear
   pst=$(proc_start "$root")
   d="$REG/$port"; mkdir -p "$d/leases"
   printf '%s\n' "PID=$root" "PSTART=$pst" "PORT=$port" "REPO=$cwd" "ID=$(sanitize "$id")" "MODE=$mode" \
@@ -447,13 +498,27 @@ adopt() {
     "SINCE=$(date +%s)" "EXPIRES=0" >"$d/leases/pid-$root"
 }
 
+read_epoch() {
+  local v
+  v=$(cat "$1" 2>/dev/null || echo 0)
+  [[ "$v" =~ ^[0-9]+$ ]] && echo "$v" || echo 0
+}
+
 reg_sync() {
-  local d f p
+  local d f p exp prev now
+  proc_cache_load
+  now=$(date +%s)
   for d in "$REG"/[0-9]*/; do
     d=${d%/}; [ -d "$d" ] || continue
     if ! entry_alive "$d"; then rm -rf "$d"; continue; fi
     for f in "$d"/leases/*; do
-      [ -f "$f" ] && ! lease_alive "$f" && rm -f "$f"
+      [ -f "$f" ] && ! lease_alive "$f" || continue
+      exp=$(kv "$f" EXPIRES)
+      # Record when the last lease actually lapsed so --prune does not reset idle age when reg_sync removes the file.
+      if [ -z "$exp" ] || [ "$exp" = 0 ] || [ "$exp" -gt "$now" ]; then exp=$now; fi
+      prev=$(read_epoch "$d/last-held")
+      [ "$exp" -le "$prev" ] || printf '%s\n' "$exp" >"$d/last-held"
+      rm -f "$f"
     done
   done
   for p in $(listening_ports); do
@@ -492,6 +557,16 @@ stop_tree() {
   done
   # shellcheck disable=SC2086
   kill -KILL $alive 2>/dev/null || true
+}
+
+stop_entry() {
+  proc_cache_clear
+  local pid
+  pid=$(kv "$1/meta" PID)
+  # Remove meta before signalling so a foreground preview's EXIT trap does not deadlock on reg_lock we hold.
+  rm -f "$1/meta"
+  stop_tree "$pid"
+  rm -rf "$1"
 }
 
 if [ "$ACTION" = list ]; then
@@ -541,12 +616,48 @@ if [ "$ACTION" = stop ]; then
     fi
     # Still under the lock: until the port is free, a concurrent run must not
     # adopt the dying server again and hand it out.
-    stop_tree "$(kv "$d/meta" PID)"
-    rm -rf "$d"
+    stop_entry "$d"
     say ":$port stopped"
   done
   reg_unlock
   exit "$RC"
+fi
+
+if [ "$ACTION" = prune ]; then
+  [ -z "$PORT" ] || die "--prune does not take --port (use --stop --port $PORT)"
+  mtime_epoch() { stat -c '%Y' "$1" 2>/dev/null || stat -f '%m' "$1" 2>/dev/null || echo 0; }
+  reg_lock; reg_sync
+  now=$(date +%s)
+  cutoff=$((PRUNE_HOURS * 3600))
+  pruned=0
+  for d in "$REG"/[0-9]*/; do
+    d=${d%/}; [ -f "$d/meta" ] || continue
+    port=$(kv "$d/meta" PORT)
+    [ "$port" != "$MAIN_PORT" ] || continue
+    # --share serves an external link with vite.share.config.ts (no activity tracker): stop explicitly via --stop.
+    [ "$(kv "$d/meta" MODE)" != share ] || continue
+    [ -z "$(holders "$d")" ] || continue
+    latest=$(mtime_epoch "$d/meta")
+    for ts in "$(read_epoch "$d/last-held")" "$(read_epoch "$d/last-used")"; do
+      [ "$ts" -le "$latest" ] || latest=$ts
+    done
+    repo=$(kv "$d/meta" REPO)
+    id=$(kv "$d/meta" ID)
+    for probe in "$repo/tmp/preview-dist/$id/.builds"/*.open "$repo/tmp/preview-dist/$id/.builds"/*.kept; do
+      [ -e "$probe" ] || continue
+      m=$(mtime_epoch "$probe")
+      [ "$m" -le "$latest" ] || latest=$m
+    done
+    idle=$((now - latest))
+    if [ "$idle" -ge "$cutoff" ]; then
+      stop_entry "$d"
+      say ":$port pruned (unheld, idle $((idle / 3600))h)"
+      pruned=$((pruned + 1))
+    fi
+  done
+  reg_unlock
+  [ "$pruned" -gt 0 ] || say "no unheld previews idle >= ${PRUNE_HOURS}h"
+  exit 0
 fi
 
 if [ "$LABEL_GIVEN" = 1 ]; then
@@ -593,6 +704,7 @@ else
       say "it is still starting (minting or building) — waiting for it to answer${log:+, log: $log}"
       for i in $(seq 1 900); do
         port_open "$port" && break
+        proc_cache_clear
         entry_alive "$MATCH" || die "it died while starting${log:+ — see $log}"
         sleep 1
       done
@@ -661,6 +773,7 @@ else
     : >"$LOG_FILE"
     CMD=(env PATH="$PATH" TWEB_MASTER_SEED="$MASTER_SEED" TWEB_SECOND_SEED="$SECOND_SEED")
     [ -z "${TWEB_PREVIEW_REMOTE:-}" ] || CMD+=(TWEB_PREVIEW_REMOTE="$TWEB_PREVIEW_REMOTE")
+    [ -z "${TWEB_PREVIEW_BUILDER_IDLE_MS:-}" ] || CMD+=(TWEB_PREVIEW_BUILDER_IDLE_MS="$TWEB_PREVIEW_BUILDER_IDLE_MS")
     CMD+=(bash "$SCRIPT_REPO/scripts/start-preview.sh" --serve --id "$ID" --port "$PORT")
     [ "$SCRIPT_REPO" = "$REPO" ] || CMD+=(--checkout "$REPO")
     [ "$NO_WORKER" = 0 ] || CMD+=(--no-worker)
@@ -693,15 +806,15 @@ else
     }
     say "starting a preview of $REPO on :$PORT in the background (log: $LOG_FILE)"
     READY=0
-    for i in $(seq 1 900); do
+    for i in $(seq 1 4500); do
       pid=$(kv "$OWN_ENTRY/meta" PID); pst=$(kv "$OWN_ENTRY/meta" PSTART)
       if [ -n "$pid" ] && [ "$pid" != "$$" ]; then
-        proc_alive "$pid" "$pst" || break
         if port_open "$PORT"; then READY=1; break; fi
-      elif ! child_running || [ "$i" -gt 60 ]; then
+        if [ $((i % 5)) -eq 1 ]; then proc_alive "$pid" "$pst" || break; fi
+      elif [ $((i % 5)) -eq 1 ] && { ! child_running || [ "$i" -gt 300 ]; }; then
         break
       fi
-      sleep 1
+      sleep 0.2
     done
     if [ "$READY" = 0 ]; then
       echo "[start-preview] the preview did not come up — tail of $LOG_FILE:" >&2
@@ -719,6 +832,24 @@ else
 fi
 
 # --- serve (a foreground run, or the background half of --detach) -------------
+# Invoke local binaries directly when available (skips pnpm startup overhead and avoids pnpm's
+# verify-deps-before-run check aborting on a worktree's symlinked node_modules).
+bin_cmd() {
+  local name=$1
+  if [ -x "$REPO/node_modules/.bin/$name" ]; then BIN_CMD=("$REPO/node_modules/.bin/$name")
+  elif [ -x "$MAIN/node_modules/.bin/$name" ]; then BIN_CMD=("$MAIN/node_modules/.bin/$name")
+  else BIN_CMD=(pnpm --config.verify-deps-before-run=false exec "$name"); fi
+}
+
+lock_tag() {
+  if command -v sha1sum >/dev/null 2>&1; then printf '%s' "$1" | sha1sum | awk '{print substr($1, 1, 12)}'
+  elif command -v shasum >/dev/null 2>&1; then printf '%s' "$1" | shasum | awk '{print substr($1, 1, 12)}'
+  else printf '%s' "$1" | cksum | awk '{print $1 "-" $2}'; fi
+}
+
+bin_cmd vite
+VITE_CMD=("${BIN_CMD[@]}")
+
 if [ "$SHARE" = 1 ]; then
   print_url "$PORT"
   echo "[start-preview] share: the dev server with no account in the page, serving only what the app loads (vite.share.config.ts)"
@@ -727,7 +858,7 @@ if [ "$SHARE" = 1 ]; then
   # watchers its vite.config.ts starts (lang pack, SCSS types) work in the current directory.
   cd "$REPO"
   exec env TWEB_PREVIEW=1 TWEB_SHARE_PORT="$PORT" TWEB_SHARE_CHECKOUT="$REPO" \
-    pnpm --config.verify-deps-before-run=false exec vite --config "$SCRIPT_REPO/vite.share.config.ts" \
+    "${VITE_CMD[@]}" --config "$SCRIPT_REPO/vite.share.config.ts" \
     --host 127.0.0.1 --port "$PORT" --strictPort
 fi
 
@@ -741,21 +872,38 @@ mint() {
     echo "[start-preview] set TWEB_MASTER_SEED or place tmp/seed.json in the main repo" >&2
     exit 1
   fi
-  MINT_LOCK="$MAIN/tmp/.preview-mint.lock"
-  echo "[start-preview] minting a fresh authorization: $(basename "$2")..."
-  for i in $(seq 1 180); do
-    if mkdir "$MINT_LOCK" 2>/dev/null; then MINT_LOCKED=1; break; fi
-    if [ "$i" = 180 ]; then echo "[start-preview] timed out waiting for mint lock" >&2; exit 1; fi
-    sleep 1
-  done
-  # vitest can exit non-zero on a harmless transport-teardown race even when the
-  # test passed; the real success signal is whether the seed file was written.
-  # `verify-deps-before-run` off for the same reason as the vite run below: in a worktree
-  # node_modules is a symlink and pnpm's pre-run check aborts on it without a TTY.
-  TG_API_TEST=1 TG_API_PROD_DC=1 TG_API_SEED="$1" PREVIEW_SEED_OUT="$2" \
-    pnpm --config.verify-deps-before-run=false test --run src/tests/api/previewAuth || true
-  rmdir "$MINT_LOCK" 2>/dev/null || true
-  MINT_LOCKED=0
+  local out_tag use_flock=0 i
+  out_tag=$(lock_tag "$2")
+  # Per-output lock prevents duplicate writes to the same seed file; serialization of the probe
+  # master-key / 777000 login-code window (including with older worktrees) happens inside
+  # previewAuth.test.ts via .preview-mint.lock under PREVIEW_MINT_CODE_LOCK_DIR.
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>"$MAIN/tmp/.preview-mint-out-$out_tag.lock"
+    flock -w 180 8 || { exec 8>&-; echo "[start-preview] timed out waiting for mint lock" >&2; exit 1; }
+    use_flock=1
+  else
+    MINT_LOCK="$MAIN/tmp/.preview-mint-out-$out_tag.lock.d"
+    for i in $(seq 1 900); do
+      if mkdir "$MINT_LOCK" 2>/dev/null; then MINT_LOCKED=1; break; fi
+      if [ "$i" = 900 ]; then echo "[start-preview] timed out waiting for mint lock" >&2; exit 1; fi
+      sleep 0.2
+    done
+  fi
+  if [ ! -f "$2" ]; then
+    echo "[start-preview] minting a fresh authorization: $(basename "$2")..."
+    # vitest can exit non-zero on a harmless transport-teardown race even when the
+    # test passed; the real success signal is whether the seed file was written.
+    bin_cmd vitest
+    TG_API_TEST=1 TG_API_PROD_DC=1 TG_API_SEED="$1" PREVIEW_SEED_OUT="$2" PREVIEW_MINT_CODE_LOCK_DIR="$MAIN/tmp" \
+      "${BIN_CMD[@]}" run src/tests/api/previewAuth 8>&- || true
+  fi
+  if [ "$use_flock" = 1 ]; then
+    flock -u 8
+    exec 8>&-
+  else
+    rmdir "$MINT_LOCK" 2>/dev/null || true
+    MINT_LOCKED=0
+  fi
   if [ ! -f "$2" ]; then echo "[start-preview] mint failed — $2 not produced" >&2; exit 1; fi
 }
 mint "$MASTER_SEED" "$SEED"
@@ -767,17 +915,13 @@ elif [ "$WATCH" = 1 ]; then MODE_TEXT="static + watch";
 else MODE_TEXT="static"; fi
 echo "[start-preview] id=$ID  port=$PORT  seed=$SEED  no-worker=$NO_WORKER  mode=$MODE_TEXT"
 print_url "$PORT"
-# `verify-deps-before-run` is off on purpose: in a git worktree node_modules is
-# a symlink into the main checkout, and pnpm's pre-run check would try to
-# purge + reinstall it (aborting without a TTY, or wiping the main checkout's
-# modules with one).
 # `--host 127.0.0.1` pins the bind to IPv4 loopback. Vite's default (`localhost`)
 # binds [::1] ONLY on macOS, which made every preview unreachable to anything
 # that dialled the IPv4 literal — a proxy in front of it, for one. Keep the flag
 # and a preview answers whichever form the caller uses, by name or by literal.
 # Still loopback: not exposed to the LAN.
 VITE=(env PREVIEW_SEED="$SEED" PREVIEW_SEED_2="${SECOND_SEED:+$SEED_2}" TWEB_PREVIEW=1 TWEB_NO_WORKER="$NO_WORKER"
-      pnpm --config.verify-deps-before-run=false exec vite --config vite.preview.config.ts)
+      "${VITE_CMD[@]}" --config vite.preview.config.ts)
 
 if [ "$BUNDLED" = 1 ]; then
   echo "[start-preview] full bundle mode: one in-memory bundle for local and remote requests, hot-patched on edit"
@@ -802,13 +946,13 @@ if [ "$WATCH" = 1 ]; then
   "${VITE[@]}" build --outDir "$OUT" --watch >"$LOG" 2>&1 &
   BUILD_PID=$!
   echo "[start-preview] building (watch) -> $OUT   log: $LOG"
-  for i in $(seq 1 600); do
+  for i in $(seq 1 3000); do
     if grep -q 'built in' "$LOG" 2>/dev/null; then break; fi
     if ! kill -0 "$BUILD_PID" 2>/dev/null; then
       echo "[start-preview] build failed — tail of $LOG:" >&2; tail -30 "$LOG" >&2; exit 1
     fi
-    if [ "$i" = 600 ]; then echo "[start-preview] build timed out — see $LOG" >&2; exit 1; fi
-    sleep 1
+    if [ "$i" = 3000 ]; then echo "[start-preview] build timed out — see $LOG" >&2; exit 1; fi
+    sleep 0.2
   done
   echo "[start-preview] first build done — every rebuild reloads the open pages (?autoreload=0 keeps a tab as it is)"
 else

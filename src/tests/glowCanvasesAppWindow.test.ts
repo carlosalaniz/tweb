@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, expect, test, vi} from 'vitest';
 import {setAppWindow} from '@helpers/appWindow';
 import GlowCanvases from '@components/chat/glowCanvases';
@@ -21,7 +22,7 @@ afterEach(() => {
 test('drawn every frame, the frames are the app window\'s: a Document PiP\'s while the app is there', () => {
   const iframe = document.createElement('iframe');
   document.body.append(iframe);
-  const pip = iframe.contentWindow;
+  const pip = iframe.contentWindow!;
   const inPip = vi.fn<(callback: FrameRequestCallback) => number>(() => 1);
   pip.requestAnimationFrame = inPip;
   pip.cancelAnimationFrame = vi.fn();
@@ -48,7 +49,7 @@ test('drawn every frame, the frames are the app window\'s: a Document PiP\'s whi
 test('its canvases are at the device pixels of the window the field is in, a Document PiP\'s on a display of its own', () => {
   const iframe = document.createElement('iframe');
   document.body.append(iframe);
-  const pip = iframe.contentWindow;
+  const pip = iframe.contentWindow!;
   Object.defineProperty(pip, 'devicePixelRatio', {value: 3, configurable: true});
   Object.defineProperty(window, 'devicePixelRatio', {value: 1, configurable: true});
   const field = pip.document.createElement('div');

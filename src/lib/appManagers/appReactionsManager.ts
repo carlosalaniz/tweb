@@ -67,7 +67,7 @@ export type PeerAvailableReactions = {
 
 export type SendReactionOptions = {
   message: Message.message | Message.messageService | ReactionsContext,
-  reaction?: Reaction | AvailableReaction,
+  reaction: Reaction | AvailableReaction,
   onlyLocalWithUpdate?: boolean,
   onlyReturn?: boolean,
   sendAsPeerId?: PeerId,
@@ -85,7 +85,7 @@ const getUpdateReactions = (update: Update) => update._ === 'updateMessageReacti
 
 /** A message's reactions while the user's own are on their way to the server */
 type ReactionsSending = {
-  server: MessageReactions,
+  server: MessageReactions | undefined,
   /** the user's as last sent, the newest first; none once those were refused: the server's are shown as they come */
   chosen?: Reaction[],
   peer: Peer,
@@ -98,12 +98,12 @@ type ReactionsSending = {
 };
 
 export class AppReactionsManager extends AppManager {
-  private availableReactions: AvailableReaction[];
-  private availableEffects: MaybePromise<AvailableEffect[]>;
+  private availableReactions?: AvailableReaction[];
+  private availableEffects?: MaybePromise<AvailableEffect[]>;
   private reactionsSending = new Map<string, ReactionsSending>();
   private staleReactions = new WeakSet<MessageReactions>();
   private reactions: {[key in 'recent' | 'top' | 'tags']?: Reaction[]};
-  private savedReactionsTags: Map<PeerId, MaybePromise<SavedReactionTag[]>>;
+  private savedReactionsTags: Map<PeerId | undefined, MaybePromise<SavedReactionTag[]>>;
   private paidReactionPrivacy?: PaidReactionPrivacy
   private paidReactionsSending = new WeakMap<MessageReactions, {shownBefore: MessageReactions}>();
 
@@ -265,7 +265,7 @@ export class AppReactionsManager extends AppManager {
         {_: 'chatReactionsNone'} :
         chatFull.available_reactions ?? {_: 'chatReactionsNone'};
 
-      let trulyAll: boolean;
+      let trulyAll: boolean | undefined;
       if(chatAvailableReactions._ === 'chatReactionsAll' && !chatAvailableReactions.pFlags.allow_custom) {
         chatAvailableReactions = {
           _: 'chatReactionsSome',
@@ -374,7 +374,7 @@ export class AppReactionsManager extends AppManager {
     });
   }
 
-  private unshiftQuickReactionInner(peerAvailableReactions: PeerAvailableReactions, quickReaction: Reaction | AvailableReaction) {
+  private unshiftQuickReactionInner(peerAvailableReactions: PeerAvailableReactions, quickReaction?: Reaction | AvailableReaction) {
     if(!quickReaction) return peerAvailableReactions;
 
     if(quickReaction._ === 'availableReaction') {
@@ -393,7 +393,7 @@ export class AppReactionsManager extends AppManager {
     unshiftQuickReaction?: boolean
   ): ReturnType<AppReactionsManager['getAvailableReactionsForPeer']> {
     let peerId: PeerId;
-    if(!message) {
+    if(!message?.peerId) {
       peerId = NULL_PEER_ID;
     } else if(message._ === 'messageService') {
       peerId = message.peerId;
@@ -407,7 +407,7 @@ export class AppReactionsManager extends AppManager {
     }
 
     if(peerId === this.appPeersManager.peerId) {
-      const {reactions} = message;
+      const reactions = message?.reactions;
       if(!reactions || reactions.pFlags.reactions_as_tags) {
         return callbackify(this.getTagReactions(), (reactions) => {
           const p: PeerAvailableReactions = {type: 'chatReactionsAll', reactions};
@@ -462,7 +462,7 @@ export class AppReactionsManager extends AppManager {
   }
 
   public getReactionCached(reaction: string) {
-    return this.availableReactions.find((availableReaction) => availableReaction.reaction === reaction);
+    return this.availableReactions?.find((availableReaction) => availableReaction.reaction === reaction);
   }
 
   public getReaction(reaction: string) {
@@ -498,7 +498,7 @@ export class AppReactionsManager extends AppManager {
     return this.apiManager.invokeApiSingleProcess({
       method: 'messages.getMessagesReactions',
       params: {
-        id: mids.map((mid) => getServerMessageId(mid)),
+        id: mids.map((mid) => getServerMessageId(mid)!),
         peer: this.appPeersManager.getInputPeerById(peerId)
       },
       processResult: (updates) => {
@@ -544,7 +544,7 @@ export class AppReactionsManager extends AppManager {
       method: 'messages.getMessageReactionsList',
       params: {
         peer: this.appPeersManager.getInputPeerById(peerId),
-        id: getServerMessageId(mid),
+        id: getServerMessageId(mid)!,
         limit,
         reaction,
         offset
@@ -575,7 +575,7 @@ export class AppReactionsManager extends AppManager {
 
     return this.apiManager.invokeApiSingle('messages.reportReaction', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      id: getServerMessageId(mid),
+      id: getServerMessageId(mid)!,
       reaction_peer: this.appPeersManager.getInputPeerById(participantPeerId)
     });
   }
@@ -583,7 +583,7 @@ export class AppReactionsManager extends AppManager {
   private makeMessageReactionsUpdate(
     peerId: PeerId,
     message: Message.message,
-    reactions: MessageReactions
+    reactions: MessageReactions | undefined
   ): Update.updateMessageReactions {
     const isForum = this.appPeersManager.isForum(peerId);
     const isBotforum = this.appPeersManager.isBotforum(peerId);
@@ -591,10 +591,10 @@ export class AppReactionsManager extends AppManager {
     return {
       _: 'updateMessageReactions',
       peer: this.appPeersManager.getOutputPeer(peerId),
-      msg_id: getServerMessageId(message.mid),
+      msg_id: getServerMessageId(message.mid!)!,
       top_msg_id: threadId ? getServerMessageId(threadId) : undefined,
       saved_peer_id: message.saved_peer_id,
-      reactions
+      reactions: reactions as MessageReactions
     };
   }
 
@@ -616,11 +616,11 @@ export class AppReactionsManager extends AppManager {
     const reactionMids: number[] = [];
 
     for(const message of messages) {
-      if(!message?.reactions) {
+      if(!message?.reactions || message.mid === undefined) {
         continue;
       }
 
-      if(getServerMessageId(message.mid) > 0) {
+      if(getServerMessageId(message.mid)! > 0) {
         reactionMids.push(message.mid);
       }
 
@@ -665,7 +665,7 @@ export class AppReactionsManager extends AppManager {
       method: 'messages.deleteParticipantReaction',
       params: {
         peer: this.appPeersManager.getInputPeerById(peerId),
-        msg_id: getServerMessageId(mid),
+        msg_id: getServerMessageId(mid)!,
         participant: this.appPeersManager.getInputPeerById(participantPeerId)
       },
       processResult: (updates) => {
@@ -702,7 +702,7 @@ export class AppReactionsManager extends AppManager {
       // cleanup can only identify participants present in the truncated local
       // lists, so refresh a bounded set of the newest loaded reaction counters.
       const mids = reactionMids
-      .sort((a, b) => getServerMessageId(b) - getServerMessageId(a))
+      .sort((a, b) => getServerMessageId(b)! - getServerMessageId(a)!)
       .slice(0, DELETE_PARTICIPANT_REACTIONS_REFRESH_LIMIT);
       if(mids.length) {
         this.getMessagesReactions(peerId, mids).catch(noop);
@@ -727,11 +727,11 @@ export class AppReactionsManager extends AppManager {
     });
   }
 
-  private canSeeReactionsList(peerId: PeerId, reactions: MessageReactions) {
+  private canSeeReactionsList(peerId: PeerId, reactions?: MessageReactions) {
     return !!reactions?.pFlags?.can_see_list || !this.appPeersManager.isBroadcast(peerId) || peerId.isUser();
   }
 
-  private sortReactions(reactions: MessageReactions) {
+  private sortReactions(reactions: MessageReactions | undefined) {
     const availableReactions = this.availableReactions;
     if(!reactions || !availableReactions?.length) {
       return;
@@ -756,8 +756,8 @@ export class AppReactionsManager extends AppManager {
 
   private putChosenReactions(
     peerId: PeerId,
-    server: MessageReactions,
-    own: Pick<ReactionsSending, 'chosen' | 'peer' | 'peerId'>,
+    server: MessageReactions | undefined,
+    own: Pick<ReactionsSending, 'peer' | 'peerId'> & {chosen: Reaction[]},
     countsHold?: boolean
   ) {
     const reactions = overlayChosenReactions(server, {
@@ -785,23 +785,27 @@ export class AppReactionsManager extends AppManager {
     }
 
     const sending = this.reactionsSending.get(makeFullMid(message));
-    reactions = keepChosenReactions(sending ? sending.server : message.reactions, reactions);
+    const previous = sending ? sending.server : message.reactions;
+    if(previous) {
+      reactions = keepChosenReactions(previous, reactions);
+    }
     if(!sending) {
       return {reactions};
     }
 
     sending.server = reactions;
-    if(!sending.chosen) {
+    const {chosen} = sending;
+    if(!chosen) {
       return {reactions};
     }
 
     // * the counts of ones sent the same to everyone may have the user's own on their way in them, or not: they are left
     // * as the server tells them (tdesktop's MessageReactions::change takes a `min` one's count, and its own `my`)
-    return {reactions: this.putChosenReactions(message.peerId, reactions, sending, !!reactions?.pFlags.min), own: true};
+    return {reactions: this.putChosenReactions(message.peerId!, reactions, {...sending, chosen}, !!reactions?.pFlags.min), own: true};
   }
 
   public readReactions(message: Message.message | Message.messageService) {
-    const read = (reactions: MessageReactions) => {
+    const read = <T extends MessageReactions | undefined>(reactions: T): T => {
       reactions = copy(reactions);
       reactions?.recent_reactions?.forEach((reaction) => {
         delete reaction.pFlags.unread;
@@ -817,7 +821,7 @@ export class AppReactionsManager extends AppManager {
     return {reactions: read((message as Message.message).reactions), local: !!sending};
   }
 
-  private withStarsShown(server: MessageReactions, shown: MessageReactions): MessageReactions {
+  private withStarsShown(server: MessageReactions | undefined, shown: MessageReactions): MessageReactions | undefined {
     const isPaid = (reactionCount: ReactionCount) => reactionCount.reaction._ === 'reactionPaid';
     const stars = shown.results.find(isPaid);
     if(!stars && !server?.results.some(isPaid)) {
@@ -837,29 +841,33 @@ export class AppReactionsManager extends AppManager {
     onlyLocalWithUpdate,
     onlyReturn,
     sendAsPeerId,
-    count,
+    count = 1,
     reservationId
-  }: SendReactionOptions): Promise<MessageReactions> {
+  }: SendReactionOptions): Promise<MessageReactions | undefined> {
     if(this.appMessagesManager.isEphemeralMessage(message)) {
       return message.reactions;
     }
 
-    if(reaction._ === 'availableReaction') {
-      reaction = {
-        _: 'reactionEmoji',
-        emoticon: reaction.reaction
-      };
-    }
+    const resolvedReaction: Reaction = reaction._ === 'availableReaction' ? {
+      _: 'reactionEmoji',
+      emoticon: reaction.reaction
+    } : reaction;
 
-    const isPaidReaction = reaction._ === 'reactionPaid';
+    const isPaidReaction = resolvedReaction._ === 'reactionPaid';
     const [limit, paidReactionPrivacy] = await Promise.all([
       this.apiManager.getLimit('reactions'),
-      isPaidReaction && this.getPaidReactionPrivacy()
+      isPaidReaction ? this.getPaidReactionPrivacy() : undefined
     ]);
 
-    message = this.appMessagesManager.getMessageByPeer(message.peerId, message.mid) as Message.message;
+    const storedMessage = (message.peerId !== undefined && message.mid !== undefined) ?
+      this.appMessagesManager.getMessageByPeer(message.peerId, message.mid) as Message.message | undefined :
+      undefined;
+    if(!storedMessage || storedMessage.peerId === undefined || storedMessage.mid === undefined) {
+      return;
+    }
 
-    const {peerId, mid} = message;
+    const peerId = storedMessage.peerId;
+    const mid = storedMessage.mid;
     let myPeer: Peer;
     if(sendAsPeerId) {
       myPeer = this.appPeersManager.getOutputPeer(sendAsPeerId);
@@ -868,9 +876,9 @@ export class AppReactionsManager extends AppManager {
     }
     const myPeerId = this.appPeersManager.getPeerId(myPeer);
 
-    const canSeeList = this.canSeeReactionsList(peerId, message.reactions);
-    if(!message.reactions) {
-      message.reactions = {
+    const canSeeList = this.canSeeReactionsList(peerId, storedMessage.reactions);
+    if(!storedMessage.reactions) {
+      storedMessage.reactions = {
         _: 'messageReactions',
         results: [],
         recent_reactions: canSeeList ? [] : undefined,
@@ -880,25 +888,26 @@ export class AppReactionsManager extends AppManager {
       };
     }
 
-    const shownBefore = message.reactions;
+    const shownBefore = storedMessage.reactions;
     const sendingKey: FullMid = makeFullMid(peerId, mid);
-    let reactions: MessageReactions, chosen: Reaction[];
+    let reactions: MessageReactions | undefined, chosen!: Reaction[];
     if(isPaidReaction) {
-      reactions = copy(message.reactions);
-      let reactionCount = reactions.results.find((reactionCount) => reactionsEqual(reactionCount.reaction, reaction as Reaction));
+      reactions = copy(storedMessage.reactions);
+      let reactionCount = reactions.results.find((reactionCount) => reactionsEqual(reactionCount.reaction, resolvedReaction));
       if(!reactionCount) {
-        reactions.results.unshift(reactionCount = {
+        reactionCount = {
           _: 'reactionCount',
           count: 0,
-          reaction
-        });
+          reaction: resolvedReaction
+        };
+        reactions.results.unshift(reactionCount);
       }
 
       reactionCount.count += count;
       reactionCount.chosen_order = -1;
 
       reactions.top_reactors ??= [];
-      let topReactor = findAndSplice(reactions.top_reactors, (topReactor) => topReactor.pFlags.my);
+      let topReactor = findAndSplice(reactions.top_reactors, (topReactor) => !!topReactor.pFlags.my);
       if(!topReactor) {
         topReactor = {
           _: 'messageReactor',
@@ -930,7 +939,7 @@ export class AppReactionsManager extends AppManager {
       if(reactions.recent_reactions) {
         reactions.recent_reactions.unshift({
           _: 'messagePeerReaction',
-          reaction,
+          reaction: resolvedReaction,
           peer_id: myPeer,
           pFlags: {},
           date: tsNow(true)
@@ -941,8 +950,8 @@ export class AppReactionsManager extends AppManager {
       this.sortReactions(reactions);
     } else {
       chosen = getChosenReactions(shownBefore);
-      if(!findAndSplice(chosen, (chosenReaction) => reactionsEqual(chosenReaction, reaction as Reaction))) {
-        chosen.unshift(reaction as Reaction);
+      if(!findAndSplice(chosen, (chosenReaction) => reactionsEqual(chosenReaction, resolvedReaction))) {
+        chosen.unshift(resolvedReaction);
       }
 
       // * the oldest ones beyond the limit make room for a new one - and go with one taken off too, if chosen while the
@@ -961,11 +970,11 @@ export class AppReactionsManager extends AppManager {
       return reactions;
     }
 
-    const showLocalReactions = (reactions: MessageReactions, local = true) => this.apiUpdatesManager.processLocalUpdate({
+    const showLocalReactions = (reactions: MessageReactions | undefined, local = true) => this.apiUpdatesManager.processLocalUpdate({
       _: 'updateMessageReactions',
-      peer: (message as Message.message).peer_id,
-      msg_id: (message as Message.message).id,
-      reactions,
+      peer: storedMessage.peer_id,
+      msg_id: storedMessage.id,
+      reactions: reactions as MessageReactions,
       ...(local && {local})
     });
 
@@ -975,6 +984,7 @@ export class AppReactionsManager extends AppManager {
       return;
     }
 
+    const msgId = getServerMessageId(mid)!;
     const onUpdates = (updates: Updates) => {
       assumeType<Updates.updates>(updates);
 
@@ -985,7 +995,7 @@ export class AppReactionsManager extends AppManager {
           _: 'updateMessageReactions',
           msg_id: msgId,
           peer: this.appPeersManager.getOutputPeer(peerId),
-          reactions: getUpdateReactions(editMessageUpdate),
+          reactions: getUpdateReactions(editMessageUpdate) as MessageReactions,
           pts: editMessageUpdate.pts,
           pts_count: editMessageUpdate.pts_count
         };
@@ -998,8 +1008,8 @@ export class AppReactionsManager extends AppManager {
       });
     };
 
-    const msgId = getServerMessageId(mid);
     if(isPaidReaction) {
+      const paidReactions = reactions!;
       const currentTime = tsNow(true);
 
       const randomPart = Math.floor(Math.random() * Math.pow(2, 32));
@@ -1026,14 +1036,16 @@ export class AppReactionsManager extends AppManager {
       }, () => {
         settle();
         // * nothing was paid (tdesktop: `credits->unlock`): the stars held back are the user's again
-        this.apiUpdatesManager.releaseReservedStars(reservationId, count);
+        if(reservationId) {
+          this.apiUpdatesManager.releaseReservedStars(reservationId, count);
+        }
         // The server can omit posts with no reactions. Carry the original snapshot forward in case the next optimistic send fails too.
-        const next = this.paidReactionsSending.get(reactions);
+        const next = this.paidReactionsSending.get(paidReactions);
         if(next) {
-          this.paidReactionsSending.delete(reactions);
+          this.paidReactionsSending.delete(paidReactions);
           next.shownBefore = sending.shownBefore;
           this.paidReactionsSending.set(next.shownBefore, next);
-        } else if((this.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message)?.reactions === reactions) {
+        } else if((this.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message)?.reactions === paidReactions) {
           showLocalReactions(sending.shownBefore);
         }
 
@@ -1099,7 +1111,7 @@ export class AppReactionsManager extends AppManager {
 
   private preloadGenericAnimations(count = 2) {
     return Promise.resolve(this.appStickersManager.getLocalStickerSet('inputStickerSetEmojiGenericAnimations')).then((messagesStickerSet) => {
-      const documents = (messagesStickerSet.documents as Document.document[]).slice();
+      const documents = ((messagesStickerSet?.documents || []) as Document.document[]).slice();
       const promises: Promise<any>[] = [];
       for(let i = 0; i < count && documents.length; ++i) {
         const [document] = documents.splice(Math.floor(Math.random() * documents.length), 1);
@@ -1112,7 +1124,7 @@ export class AppReactionsManager extends AppManager {
 
   public getRandomGenericAnimation() {
     return callbackify(this.appStickersManager.getLocalStickerSet('inputStickerSetEmojiGenericAnimations'), (messagesStickerSet) => {
-      const documents = messagesStickerSet.documents as Document.document[];
+      const documents = (messagesStickerSet?.documents || []) as Document.document[];
       if(!documents.length) {
         return;
       }
@@ -1135,9 +1147,9 @@ export class AppReactionsManager extends AppManager {
     });
   }
 
-  private setSavedReactionTags(savedPeerId: PeerId, tags: SavedReactionTag[]) {
+  private setSavedReactionTags(savedPeerId: PeerId | undefined, tags: SavedReactionTag[]) {
     this.savedReactionsTags.set(savedPeerId, tags);
-    this.rootScope.dispatchEvent('saved_tags', {savedPeerId, tags});
+    this.rootScope.dispatchEvent('saved_tags', {savedPeerId: savedPeerId as PeerId, tags});
   }
 
   public getSavedReactionTags(savedPeerId?: PeerId, overwrite?: boolean): MaybePromise<SavedReactionTag[]> {
@@ -1167,8 +1179,11 @@ export class AppReactionsManager extends AppManager {
     await this.apiManager.invokeApi('messages.updateSavedReactionTag', {reaction, title});
     const tags = await this.getSavedReactionTags();
     const tag = tags.find((tag) => reactionsEqual(tag.reaction, reaction));
-    if(title) tag.title = title;
-    else delete tag.title;
+    if(tag) {
+      if(title) tag.title = title;
+      else delete tag.title;
+    }
+
     this.apiUpdatesManager.processLocalUpdate({_: 'updateSavedReactionTags', tags});
   }
 
@@ -1182,7 +1197,8 @@ export class AppReactionsManager extends AppManager {
       processResult: (availableEffects) => {
         assumeType<MessagesAvailableEffects.messagesAvailableEffects>(availableEffects);
         availableEffects.documents.forEach((doc, idx, arr) => {
-          arr[idx] = this.appDocsManager.saveDoc(doc, AVAILABLE_EFFECTS_REFERENCE_CONTEXT);
+          const saved = this.appDocsManager.saveDoc(doc, AVAILABLE_EFFECTS_REFERENCE_CONTEXT);
+          if(saved) arr[idx] = saved;
         });
 
         availableEffects.effects.forEach((availableEffect) => {
@@ -1220,7 +1236,7 @@ export class AppReactionsManager extends AppManager {
       return;
     }
 
-    if(savedPeerId === undefined) {
+    if(savedPeerId === undefined && message.saved_peer_id) {
       this.processMessageReactionsChanges({
         message,
         changedResults,
@@ -1322,8 +1338,8 @@ export class AppReactionsManager extends AppManager {
     return this.paidReactionPrivacy;
   }
 
-  private peerIdToPaidReactionPrivacy(peerId: PeerId) {
-    let privacy: PaidReactionPrivacy;
+  private peerIdToPaidReactionPrivacy(peerId?: PeerId): PaidReactionPrivacy | undefined {
+    let privacy: PaidReactionPrivacy | undefined;
     if(peerId === SEND_PAID_REACTION_ANONYMOUS_PEER_ID) {
       privacy = {_: 'paidReactionPrivacyAnonymous'};
     } else if(peerId === this.appPeersManager.peerId) {
@@ -1342,11 +1358,16 @@ export class AppReactionsManager extends AppManager {
 
     return this.apiManager.invokeApi('messages.togglePaidReactionPrivacy', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid),
-      private: this.peerIdToPaidReactionPrivacy(sendAsPeerId)
+      msg_id: getServerMessageId(mid)!,
+      private: this.peerIdToPaidReactionPrivacy(sendAsPeerId) ?? {_: 'paidReactionPrivacyDefault'}
     }).then(() => {
+      const message = this.appMessagesManager.getMessageByPeer(peerId, mid);
+      if(!message) {
+        return;
+      }
+
       this.sendReaction({
-        message: this.appMessagesManager.getMessageByPeer(peerId, mid),
+        message,
         count: 0,
         onlyLocalWithUpdate: true,
         reaction: {_: 'reactionPaid'},

@@ -17,6 +17,7 @@ export function IntersectionObserverTsx(props: {
 
   createEffect(() => {
     const child = childrenEl()
+    if(!child) return
     observer.observe(child)
     onCleanup(() => observer.unobserve(child))
   })

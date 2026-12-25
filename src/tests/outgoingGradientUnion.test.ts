@@ -1,10 +1,11 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {makeOutgoingGradientPath, movePath, OutgoingGradientShape} from '@components/chat/outgoingGradientUnion';
 import {getRadii, Radii} from '@components/chat/bubbleShape';
 
 const TAIL_LTR = 'M8 19H2V2c.193 2.84.876 5.767 2.05 8.782.904 2.325 2.446 4.485 4.625 6.48A1 1 0 0 1 8 19z';
 const TAIL_RTL = 'M3 19h6V2c-.193 2.84-.876 5.767-2.05 8.782-.904 2.325-2.446 4.485-4.625 6.48A1 1 0 0 0 3 19z';
 
-const numbers = (path: string) => path.match(/[+-]?(?:\d*\.\d+|\d+\.?)/g).map(Number);
+const numbers = (path: string) => (path.match(/[+-]?(?:\d*\.\d+|\d+\.?)/g) ?? []).map(Number);
 const radii = (topLeft: number, topRight: number, bottomRight: number, bottomLeft: number): Radii => ({topLeft, topRight, bottomRight, bottomLeft});
 const ways = (path: string) => path.split(/(?=M)/).map((piece) => movePath(piece, 0, 0).way);
 

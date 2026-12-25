@@ -247,7 +247,7 @@ export default class P2PConnectionRecovery {
       return;
     }
 
-    if(this.restartTimer !== undefined && this.restartTimerAt <= at) {
+    if(this.restartTimer !== undefined && this.restartTimerAt !== undefined && this.restartTimerAt <= at) {
       return;
     }
 

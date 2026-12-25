@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {gzipSync} from 'zlib';
 import gzipUncompress from '@helpers/gzipUncompress';
 import pause from '@helpers/schedulers/pause';
@@ -61,7 +62,7 @@ async function download(doc: MyDocument, file: Uint8Array, options: Partial<Down
 }
 
 afterEach(() => {
-  setEnvironment(undefined);
+  setEnvironment(undefined as any);
 });
 
 describe('ApiFileManager.download: SVG pictures', () => {

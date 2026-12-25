@@ -24,8 +24,8 @@ type HandleErrorArgs = {
   error: ApiError;
   messageCount: number;
   repayCallback: RepayRequestCallback;
-  paidStars: number;
-  reservationId: string;
+  paidStars?: number;
+  reservationId?: string;
 };
 
 export type RepayRequest = {
@@ -71,7 +71,9 @@ export default class RepayRequestHandler {
     if(isNaN(requiredStars)) {
       // * nothing was paid, and the tab is not asked to pay again (which lets go of them itself): the stars it held
       // * back for the send are the user's again (a send that held none back lets go of nothing)
-      this.apiUpdatesManager.releaseReservedStars(reservationId, paidStars);
+      if(reservationId && paidStars) {
+        this.apiUpdatesManager.releaseReservedStars(reservationId, paidStars);
+      }
       return;
     }
 
@@ -97,7 +99,7 @@ export default class RepayRequestHandler {
     this.rootScope.dispatchEvent('fulfill_repaid_message', {requestId});
   }
 
-  public confirmRepayRequest(requestId: number, confirmedPaymentResult: ConfirmedPaymentResult) {
+  public confirmRepayRequest(requestId: number, confirmedPaymentResult: ConfirmedPaymentResult | undefined) {
     const repayCallback = this.repayRequests.get(requestId);
     if(!repayCallback) {
       return false;

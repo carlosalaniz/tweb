@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test} from 'vitest';
 import {doubleNodeFrame, setAppWindow} from '@helpers/appWindow';
 import {doubleRaf, fastRaf} from '@helpers/schedulers';
@@ -32,7 +33,7 @@ describe('doubleNodeFrame', () => {
 
   test('the app leaving the window for the tab meanwhile, they are the tab\'s', async() => {
     const {run: {tab: drawTab, other: drawOther}, windows: {other}, node} = tabAndWindow('other');
-    setAppWindow(other);
+    setAppWindow(other!);
 
     const frames = doubleNodeFrame(() => node);
     drawOther();
@@ -51,7 +52,7 @@ describe('doubleNodeFrame', () => {
 
     const frames = doubleNodeFrame(() => node);
     drawTab();
-    moveAppWith(node, other);
+    moveAppWith(node, other!);
     await Promise.resolve();
 
     drawOther();
@@ -67,7 +68,7 @@ describe('doubleNodeFrame', () => {
     const frames = doubleNodeFrame(() => node);
     drawTab();
     fastRaf(() => {
-      moveAppWith(node, other);
+      moveAppWith(node, other!);
     });
     drawTab();
     expect(await settled(frames), 'done with the tab\'s second frame, drawn as the app left it').toBe(false);
@@ -79,7 +80,7 @@ describe('doubleNodeFrame', () => {
 
   test('a node left in the tab while the app is in another window waits for the tab\'s frames', async() => {
     const {run: {tab: drawTab, other: drawOther}, windows: {other}, node} = tabAndWindow('tab');
-    setAppWindow(other);
+    setAppWindow(other!);
 
     const frames = doubleNodeFrame(() => node);
     drawOther();

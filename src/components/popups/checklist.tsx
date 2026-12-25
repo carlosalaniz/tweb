@@ -1,7 +1,7 @@
 import attachPlainMessageEditor from '@components/chat/inputEditor/plainField';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
-import {createSignal, For, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
-import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
+import {createSignal, For, onCleanup, onMount, Show, untrack} from 'solid-js';
+import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 
 import Chat from '@components/chat/chat';
 import Button from '@components/buttonTsx';
@@ -39,10 +39,10 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
 
   type Item = {id: number, existing: boolean, field: InputField, editor: ChatInputEditor};
 
-  let openFocusField: HTMLElement;
+  let openFocusField: HTMLElement | undefined;
 
   function Inner() {
-    const context = useContext(PopupContext);
+    const context = usePopupContext();
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
     const listenerSetter = new ListenerSetter();
@@ -51,7 +51,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
 
     // The fields are built once the app config resolves, where Solid has no
     // owner left to register a cleanup with, so it is registered here.
-    let titleInputEditor: ChatInputEditor;
+    let titleInputEditor: ChatInputEditor | undefined;
     onCleanup(() => {
       titleInputEditor?.destroy();
       items().forEach((item) => item.editor.destroy());
@@ -159,9 +159,10 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
           return;
         }
 
-        let promise: Promise<any>;
+        let promise: Promise<any> | undefined;
         if(appending) {
-          const maxId = editMessage?.media.todo.list.reduce((max, item) => Math.max(max, item.id), 0) ?? 0;
+          if(!editMessage?.mid) return;
+          const maxId = editMessage.media.todo.list.reduce((max, item) => Math.max(max, item.id), 0);
           const newItems = items().filter((v) => !v.existing);
 
           promise = managers.appMessagesManager.appendTodo({
@@ -288,7 +289,7 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
         <PopupElement.Scrollable>
           <Show when={titleInput()}>
             <Section noShadow noDelimiter>
-              {titleInput().container}
+              {titleInput()?.container}
             </Section>
             <Section name="Checklist">
               <For each={items()}>

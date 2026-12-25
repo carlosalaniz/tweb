@@ -51,7 +51,7 @@ export async function bootstrapIm(disposeAuthFlow?: (delay: number) => void): Pr
   disposeAuthFlow?.(1000);
 }
 
-let topLevel: Promise<typeof import('@lib/appDialogsManager')['default']>;
+let topLevel: Promise<typeof import('@lib/appDialogsManager')['default']> | undefined;
 let topLevelFailed = false;
 
 /**

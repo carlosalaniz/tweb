@@ -1,7 +1,6 @@
 import {Chat, User} from '@layer';
-import getPeerEditableUsername from '@appManagers/utils/peers/getPeerEditableUsername';
 
+// bought on Fragment: none of the peer's own (its editable one, a bot's Premium ones)
 export default function isCollectibleUsername(peer: User.user | Chat.channel, username: string) {
-  return !!peer?.usernames?.some((item) => item.username === username) &&
-    username !== getPeerEditableUsername(peer);
+  return !!peer?.usernames?.some((item) => item.username === username && !item.pFlags.editable);
 }

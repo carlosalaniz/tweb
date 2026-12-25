@@ -1,5 +1,5 @@
 import appImManager from '@lib/appImManager';
-import SidebarSlider from '@components/slider';
+import SidebarSlider, {SliderSuperTab} from '@components/slider';
 import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
 import {MOUNT_CLASS_TO} from '@config/debug';
@@ -15,13 +15,13 @@ import noop from '@helpers/noop';
 
 
 export class AppSidebarRight extends SidebarSlider {
-  public sharedMediaTab: AppSharedMediaTab;
+  public sharedMediaTab: AppSharedMediaTab | undefined;
   // * the profile mounted in the column: the one above, or the one it replaces standing in until it is filled
   // * (`replaceSharedMediaTab`). Known to the mounting alone, so nothing that asks for the chat's profile gets another's
-  private shownSharedMediaTab: AppSharedMediaTab;
+  private shownSharedMediaTab: AppSharedMediaTab | undefined;
   // * the stand-in, let go of by its chat meanwhile: it goes once the profile above is in, or the column would stand empty
-  private retiredSharedMediaTab: AppSharedMediaTab;
-  private pendingOpening: object;
+  private retiredSharedMediaTab: AppSharedMediaTab | undefined;
+  private pendingOpening: {animate?: boolean} | undefined;
 
   constructor() {
     super({
@@ -67,6 +67,8 @@ export class AppSidebarRight extends SidebarSlider {
     if(tab && shown) {
       // * one that fails to fill goes up as it is: the column would keep another chat's profile otherwise
       tab.ensureLoaded().catch(() => this.mountCurrentSharedMediaTab(tab));
+    } else if(tab && this.pendingOpening && !shown) {
+      this.toggleSidebar(true, this.pendingOpening.animate);
     }
   }
 
@@ -133,6 +135,14 @@ export class AppSidebarRight extends SidebarSlider {
     tab.destroy();
   }
 
+  public override async selectTab(id: number | SliderSuperTab) {
+    const selected = await super.selectTab(id);
+    if(selected && this.pendingOpening && !document.body.classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME)) {
+      this.toggleSidebar(true, this.pendingOpening.animate);
+    }
+    return selected;
+  }
+
   public isShownOrOpening() {
     return !!this.pendingOpening || document.body.classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME);
   }
@@ -166,7 +176,7 @@ export class AppSidebarRight extends SidebarSlider {
   public toggleSidebar(enable?: boolean, animate?: boolean): Promise<any> {
     const active = document.body.classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME);
     this.pendingOpening = undefined;
-    let willChange: boolean;
+    let willChange = false;
     if(enable !== undefined) {
       if(enable) {
         if(!active) {
@@ -184,8 +194,12 @@ export class AppSidebarRight extends SidebarSlider {
     // * a chat opened while the column was hidden builds its profile after its first frame: the column does not slide
     // * in before the profile is there
     const tab = this.sharedMediaTab;
+    if(!active && !tab && !this.historyTabIds.length) {
+      this.pendingOpening = {animate};
+      return Promise.resolve();
+    }
     if(!active && tab && !tab.isLoaded) {
-      const pending = this.pendingOpening = {};
+      const pending = this.pendingOpening = {animate};
       return tab.ensureLoaded().catch(noop).then(() => {
         if(this.pendingOpening !== pending) return;
         this.pendingOpening = undefined;
@@ -199,13 +213,14 @@ export class AppSidebarRight extends SidebarSlider {
     return this.applySidebarToggle(active, enable, animate);
   }
 
-  private applySidebarToggle(active: boolean, enable: boolean, animate: boolean): Promise<any> {
+  private applySidebarToggle(active: boolean, enable?: boolean, animate?: boolean): Promise<any> {
     if(!active) {
       if(this.sharedMediaTab) {
         this.mountCurrentSharedMediaTab(this.sharedMediaTab);
       }
 
       if(!this.historyTabIds.length) {
+        if(!this.sharedMediaTab) return Promise.resolve();
         this.sharedMediaTab.open();
       }
     }

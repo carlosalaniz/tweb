@@ -10,16 +10,16 @@ export type ListLoaderOptions<T extends {}, P extends {}> = {
   onLoadedMore?: ListLoader<T, P>['onLoadedMore']
 };
 
-export type ListLoaderResult<T extends {}> = {count: number, items: any[]};
+export type ListLoaderResult<T extends {}> = {count: number | null, items: any[]};
 export default class ListLoader<T extends {}, P extends {}> {
-  public current: T;
+  public current: T | undefined;
   public previous: T[] = [];
   public next: T[] = [];
   public count: number;
   public reverse = false; // reverse means next = higher msgid
 
-  protected loadMore: (anchor: T, older: boolean, loadCount: number) => Promise<ListLoaderResult<T>>;
-  protected processItem: (item: P) => T | Promise<T>;
+  protected loadMore: (anchor: T | undefined, older: boolean, loadCount: number) => Promise<ListLoaderResult<T>>;
+  protected processItem: (item: P) => T | undefined | void | Promise<T | undefined | void>;
   protected loadCount = 50;
   protected loadWhenLeft = 20;
 
@@ -28,8 +28,8 @@ export default class ListLoader<T extends {}, P extends {}> {
 
   protected loadedAllUp = false;
   protected loadedAllDown = false;
-  protected loadPromiseUp: Promise<void>;
-  protected loadPromiseDown: Promise<void>;
+  protected loadPromiseUp: Promise<void> | null;
+  protected loadPromiseDown: Promise<void> | null;
 
   constructor(options: ListLoaderOptions<T, P>) {
     safeAssign(this, options);
@@ -54,7 +54,7 @@ export default class ListLoader<T extends {}, P extends {}> {
   }
 
   public go(length: number, dispatchJump = true) {
-    let items: T[], item: T;
+    let items: T[], item: T | undefined;
     if(length > 0) {
       items = this.next.splice(0, length);
       item = items.pop();
@@ -90,8 +90,10 @@ export default class ListLoader<T extends {}, P extends {}> {
   }
 
   protected unsetCurrent(toPrevious: boolean) {
-    if(toPrevious) this.previous.push(this.current);
-    else this.next.unshift(this.current);
+    if(this.current !== undefined) {
+      if(toPrevious) this.previous.push(this.current);
+      else this.next.unshift(this.current);
+    }
 
     this.current = undefined;
   }
@@ -126,10 +128,10 @@ export default class ListLoader<T extends {}, P extends {}> {
   public load(older: boolean) {
     if(older ? this.loadedAllDown : this.loadedAllUp) return Promise.resolve();
 
-    let promise = older ? this.loadPromiseDown : this.loadPromiseUp;
-    if(promise) return promise;
+    const existingPromise = older ? this.loadPromiseDown : this.loadPromiseUp;
+    if(existingPromise) return existingPromise;
 
-    let anchor: T;
+    let anchor: T | undefined;
     if(older) {
       anchor = this.reverse ? this.previous[0] : this.next[this.next.length - 1];
     } else {
@@ -137,7 +139,7 @@ export default class ListLoader<T extends {}, P extends {}> {
     }
 
     anchor ??= this.current;
-    promise = this.loadMore(anchor, older, this.loadCount).then(async(result) => {
+    const promise = this.loadMore(anchor, older, this.loadCount).then(async(result) => {
       if((older ? this.loadPromiseDown : this.loadPromiseUp) !== promise) {
         return;
       }

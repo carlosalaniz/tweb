@@ -17,11 +17,11 @@ import {makeGridMediaAccessible} from '@helpers/dom/mediaPreviewAccessibility';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
-import onQuoteClick, {isCutByFoldedQuote} from '@helpers/dom/onQuoteClick';
-import {isUnderHiddenSpoiler} from '@helpers/dom/linkPress';
-import {carryMessageSpoilerReveal} from '@components/messageSpoilerOverlay';
+import onQuoteClick, {FOLDABLE_QUOTE_SELECTOR, keepFoldCutControlsInert} from '@helpers/dom/onQuoteClick';
+import {carryMessageSpoilerReveal, findSpoilersContainer} from '@components/messageSpoilerOverlay';
+import {restartReveal} from '@components/messageSpoilerOverlay/reveal';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
-import {createAppWindowFrameScheduler, requestAppWindowFrame} from '@helpers/appWindow';
+import {createAppWindowFrameScheduler} from '@helpers/appWindow';
 import getNewsPostText, {getNewsShownText, getNewsSnippet} from '@components/news/postText';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
@@ -43,7 +43,7 @@ import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import createListenerSetter from '@helpers/solid/createListenerSetter';
 import PhotoTsx from '@components/wrappers/photoTsx';
 import VideoTsx from '@components/wrappers/videoTsx';
-import wrapMediaSpoiler, {onMediaSpoilerClick} from '@components/wrappers/mediaSpoiler';
+import wrapMediaSpoiler, {captureVideoFocus, coverVideoButton, isMediaSpoilerRevealed, onMediaSpoilerClick, removeSpoiler, resumeSpoilerVideo} from '@components/wrappers/mediaSpoiler';
 import {getNewsCover, isNewsCoverMedia, NewsAd, NewsPost} from '@components/news/feed';
 import {cutNewsText, getNewsBubbleParts, getNewsGallery, hasNewsBubbleMedia, NewsBubble, NewsBubblePart, NewsBubbles, NewsBubbleText} from '@components/news/bubbleHost';
 import wrapMessageForReply from '@components/wrappers/messageForReply';
@@ -207,7 +207,7 @@ function usePostText(post: NewsPost, options: Parameters<typeof wrapNewsText>[2]
     return snippet && query?.() ? getNewsSnippet(whole, query()) : whole;
   };
 
-  const element = !drawn ? (): HTMLElement => undefined : createMemo(() => {
+  const element: Accessor<HTMLElement | undefined> = !drawn ? () => undefined : createMemo(() => {
     const fragment = wrapNewsText(source(), createMiddleware().get(), options);
     if(!fragment) {
       return;
@@ -251,13 +251,13 @@ const queueTextSwap = (swap: TextSwap) => {
   textSwapFrame();
 };
 
-let resizedBoxes: {box: HTMLElement, fromHeight: number, isCurrent: () => boolean}[];
+let resizedBoxes: {box: HTMLElement, fromHeight: number, isCurrent: () => boolean}[] | undefined;
 function followNewHeight(box: HTMLElement, fromHeight: number, isCurrent: () => boolean) {
   if(!resizedBoxes) {
-    resizedBoxes = [];
+    const pending: {box: HTMLElement, fromHeight: number, isCurrent: () => boolean}[] = resizedBoxes = [];
     queueMicrotask(() => {
-      const boxes = resizedBoxes.filter((item) => item.isCurrent());
       resizedBoxes = undefined;
+      const boxes = pending.filter((item) => item.isCurrent());
       const heights = boxes.map(({box}) => box.offsetHeight);
       boxes.forEach(({box, fromHeight}, idx) => swapIn(box, fromHeight, false, heights[idx]));
     });
@@ -267,12 +267,12 @@ function followNewHeight(box: HTMLElement, fromHeight: number, isCurrent: () => 
 }
 
 const NEWS_CARD_CONTROLS = 'button, [role="button"], a[href]';
-export const newsControlsOfKind = (root: Element, kind: string) => {
+export const newsControlsOfKind = (root: Element, kind: string | undefined) => {
   return Array.from(root.querySelectorAll<HTMLElement>(NEWS_CARD_CONTROLS)).filter((control) => control.classList[0] === kind);
 };
-const isNewsControlReachable = (control: HTMLElement) => !!control && !control.closest('[inert]');
+const isNewsControlReachable = (control?: HTMLElement): control is HTMLElement => !!control && !control.closest('[inert]');
 export const focusNewsControl = (card: HTMLElement, control?: HTMLElement) => {
-  const takes = (candidate: HTMLElement) => {
+  const takes = (candidate?: HTMLElement) => {
     if(!isNewsControlReachable(candidate)) return false;
     candidate.focus({preventScroll: true});
     return candidate.ownerDocument.activeElement === candidate;
@@ -284,7 +284,7 @@ export const focusNewsControl = (card: HTMLElement, control?: HTMLElement) => {
 function NewsTextBox(props: {
   ref?: (element: HTMLDivElement) => void,
   class: string,
-  element: Accessor<HTMLElement>,
+  element: Accessor<HTMLElement | undefined>,
   beforeReplace?: (from: Element, to: HTMLElement) => void,
   resizes?: boolean,
   grows?: () => number | undefined
@@ -299,7 +299,7 @@ function NewsTextBox(props: {
     const swap = ++swaps;
     const growsFrom = props.grows?.();
     const grows = growsFrom !== undefined;
-    let animate = false, fromHeight: number, restoreFocus: () => void;
+    let animate = false, fromHeight: number | undefined, restoreFocus: (() => void) | undefined;
     queueTextSwap({
       measure: () => {
         if(swap !== swaps) return;
@@ -389,6 +389,11 @@ function NewsMediaCover(props: {
 }) {
   const middleware = createMiddleware().get();
   const [cover, setCover] = createSignal<HTMLElement>();
+  // The cover's own cleanup checks whether it was revealed before we remove the focused button.
+  if(props.video && Modes.a11y) middleware.onClean(() => {
+    const spoiler = cover();
+    if(spoiler?.contains(spoiler.ownerDocument.activeElement)) removeSpoiler(spoiler);
+  });
   wrapMediaSpoiler({
     media: props.media,
     middleware,
@@ -432,7 +437,7 @@ function NewsPlayingVideo(props: {
   message?: Message.message,
   autoDownload?: ChatAutoDownloadSettings
 }) {
-  let video: HTMLVideoElement;
+  let video: HTMLVideoElement | undefined;
   onCleanup(() => video && clearMediaElementSource(video));
 
   return (
@@ -464,6 +469,7 @@ function NewsMediaBox(props: {
   photoBox: number,
   ratio: number,
   fit?: boolean,
+  peek?: boolean,
   still?: boolean,
   playing?: boolean,
   style?: JSX.CSSProperties,
@@ -479,13 +485,23 @@ function NewsMediaBox(props: {
     equals: (a, b) => !!a === !!b && a?.sensitive === b?.sensitive
   });
   const coverWidth = Math.min(props.photoBox, MEDIA_REFERENCE_WIDTH);
-  const [covered, setCovered] = createSignal(!untrack(concealment));
-  let box: HTMLElement;
+  const [player, setPlayer] = createSignal<{video?: HTMLVideoElement}>();
+  const initiallyCovered = !!untrack(concealment);
+  const [covered, setCovered] = createSignal(!initiallyCovered);
+  let resume = initiallyCovered;
+  let box!: HTMLElement;
+  let restoreFocus: ReturnType<typeof captureVideoFocus>;
   // Keep the image hidden until the replacement cover has painted, including when sensitive content is hidden
   // again.
   createEffect(on(concealment, (value) => {
+    restoreFocus = value && captureVideoFocus(box);
     setCovered(!value);
-    if(!value && props.onOpen) makeGridMediaAccessible(box, media);
+    if(!value) {
+      const video = player()?.video;
+      if(resume && video) resumeSpoilerVideo(video, box);
+      resume = false;
+      if(props.onOpen) makeGridMediaAccessible(box, media);
+    }
   }, {defer: true}));
   const {lazyLoadQueue} = useContext(NewsCardContext);
   const autoDownload = useNewsAutoDownload(props.part);
@@ -493,25 +509,30 @@ function NewsMediaBox(props: {
   const playsNativeGif = !props.still && cover.video?.mime_type === 'image/gif' && canAutoplayDocument(cover.video);
   const playsVideo = !!cover.video && !props.still && cover.video.type !== 'round' &&
     (!!props.part.message || canAutoplayDocument(cover.video));
-  const [player, setPlayer] = createSignal<{video?: HTMLVideoElement}>();
-  const videoProps = () => ({
+  const videoProps = (video: MyDocument) => ({
     class: mediaClass,
-    doc: cover.video,
+    doc: video,
     message: props.part.message,
     boxWidth: 0,
     boxHeight: 0,
     lazyLoadQueue,
-    photoSize: playsNativeGif ? getNativeGifSize(cover.video) : size,
+    photoSize: playsNativeGif ? getNativeGifSize(video) : size,
     withPreview: !props.part.message,
     withoutPreloader: true,
     autoDownload: autoDownload()
   });
 
-  const onCoverReady = () => {
+  const onCoverReady = (cover: HTMLElement) => {
+    coverVideoButton(box, cover);
+    if(resume) cover.middlewareHelper?.get().onClean(() => {
+      if(isMediaSpoilerRevealed(cover)) resume = false;
+    });
     setCovered(true);
     if(props.onOpen && !box.hasAttribute('role')) {
       makeGridMediaAccessible(box, media);
     }
+    restoreFocus?.(cover);
+    restoreFocus = undefined;
   };
 
   const still = (photo: Photo.photo | Document.document) => (
@@ -535,7 +556,7 @@ function NewsMediaBox(props: {
     const mediaSpoiler = box.querySelector<HTMLElement>('.media-spoiler-container');
     if(mediaSpoiler) {
       onMediaSpoilerClick({mediaSpoiler, event: e});
-    } else {
+    } else if(props.onOpen) {
       props.onOpen(props.fit && box.querySelector<HTMLElement>(`:scope > .${mediaClass}`) || box);
     }
   };
@@ -546,55 +567,61 @@ function NewsMediaBox(props: {
         box = element;
         props.onOpen && !untrack(concealment) && makeGridMediaAccessible(element, media);
       }}
-      class={classNames(props.class, props.onOpen && styles.postMediaOpen, !covered() && 'is-spoiler-pending')}
+      class={classNames(props.class, props.onOpen && styles.postMediaOpen)}
+      classList={{'is-spoiler-pending': !covered()}}
       style={props.style}
-      onClick={props.onOpen && onClick}
+      onClick={props.onOpen || props.peek ? onClick : undefined}
     >
       {props.children}
-      <Show when={cover.video} fallback={still(cover.photo)}>
+      <Show when={cover.video} fallback={cover.photo && still(cover.photo)} keyed>{(video) => (
         <Show
           when={playsVideo}
           fallback={
             <>
               {/* The round video wrapper creates and loads its player even for previews. */}
-              <Show when={cover.video.type !== 'round'} fallback={still(cover.video)}>
-                <VideoTsx {...videoProps()} onlyPreview noPlayButton />
+              <Show when={video.type !== 'round'} fallback={still(video)}>
+                <VideoTsx {...videoProps(video)} onlyPreview noPlayButton />
               </Show>
-              <Show when={props.playing && !concealment() && cover.video.type !== 'round' && canPlayOnHover(cover.video, autoDownload())}>
-                <NewsPlayingVideo class={mediaClass} video={cover.video} message={props.part.message} autoDownload={autoDownload()} />
+              <Show when={props.playing && !concealment() && video.type !== 'round' && canPlayOnHover(video, autoDownload())}>
+                <NewsPlayingVideo class={mediaClass} video={video} message={props.part.message} autoDownload={autoDownload()} />
               </Show>
             </>
           }
         >
           <VideoTsx
-            {...videoProps()}
+            {...videoProps(video)}
             group={NEWS_ANIMATION_GROUP}
-            canAutoplay={canAutoplayDocument(cover.video)}
+            inlinePlayer={props.fit && props.onOpen && props.part.message ? {host: box, news: true} : undefined}
+            canAutoplay={canAutoplayDocument(video)}
             noAutoplayAttribute={!!concealment()}
             playMarkOnly
             onResult={(result) => setPlayer({video: result.video instanceof HTMLVideoElement ? result.video : undefined})}
           />
         </Show>
-      </Show>
-      <Show when={(!playsVideo || player()) && concealment()} keyed>{(shown) => (
-        <NewsMediaCover
-          media={media}
-          sensitive={shown.sensitive}
-          revealable={!!props.onOpen}
-          inButton={box.hasAttribute('role')}
-          width={coverWidth}
-          height={Math.min(MEDIA_MAX_HEIGHT, coverWidth / props.ratio)}
-          video={player()?.video}
-          onReady={onCoverReady}
-        />
       )}</Show>
+      <Show when={(!playsVideo || player()) && concealment()} keyed>{(shown) => {
+        const video = player()?.video;
+        if(video?.autoplay) resume = true;
+        return (
+          <NewsMediaCover
+            media={media}
+            sensitive={shown.sensitive}
+            revealable={!!(props.onOpen || props.peek)}
+            inButton={box.hasAttribute('role')}
+            width={coverWidth}
+            height={Math.min(MEDIA_MAX_HEIGHT, coverWidth / props.ratio)}
+            video={video}
+            onReady={onCoverReady}
+          />
+        );
+      }}</Show>
     </div>
   );
 }
 
-function NewsPostMedia(props: {parts: NewsMediaPart[], onOpen?: (index: number, element: HTMLElement) => void}) {
+function NewsPostMedia(props: {parts: NewsMediaPart[], peek?: boolean, onOpen?: (index: number, element: HTMLElement) => void}) {
   const parts = props.parts.slice(0, MESSAGES_ALBUM_MAX_SIZE);
-  const open = (index: number) => props.onOpen && ((element: HTMLElement) => props.onOpen(index, element));
+  const open = (index: number) => props.onOpen && ((element: HTMLElement) => props.onOpen?.(index, element));
 
   if(parts.length === 1) {
     const media = getNewsMedia(parts[0].media);
@@ -610,6 +637,7 @@ function NewsPostMedia(props: {parts: NewsMediaPart[], onOpen?: (index: number, 
         photoBox={640}
         ratio={ratio}
         fit
+        peek={props.peek}
         onOpen={open(0)}
       >
         <Show when={sided}>
@@ -645,6 +673,7 @@ function NewsPostMedia(props: {parts: NewsMediaPart[], onOpen?: (index: number, 
           style={getAlbumItemPlace(item, width, height, ALBUM_ITEM_SPACING)}
           photoBox={Math.round(Math.max(item.geometry.width, item.geometry.height) * scale)}
           ratio={item.geometry.width / item.geometry.height}
+          peek={props.peek}
           onOpen={open(index())}
         />
       )}</For>
@@ -659,13 +688,13 @@ function getNewsMedia(media: MessageMedia) {
 
 function getMediaRatio(media: MessageMedia) {
   const cover = getNewsCover(media);
-  let width: number, height: number;
+  let width: number | undefined, height: number | undefined;
   if(cover.video) {
     width = cover.video.w;
     height = cover.video.h;
-  } else {
+  } else if(cover.photo) {
     const sizes = cover.photo.sizes.filter((size) => size._ === 'photoSize' || size._ === 'photoSizeProgressive');
-    const largest = sizes[sizes.length - 1] as {w: number, h: number};
+    const largest = sizes[sizes.length - 1] as {w: number, h: number} | undefined;
     width = largest?.w;
     height = largest?.h;
   }
@@ -690,7 +719,7 @@ function wrapNewsText(
 
 export function NewsCompactCell(props: NewsPostProps) {
   const message = props.post.message;
-  const peerId = message.peerId;
+  const peerId = message.peerId!;
   const time = useShortTime(message.date, props.now);
   const text = usePostText(props.post, {compact: true}, true);
   const label = text.label;
@@ -731,9 +760,9 @@ export function NewsCompactCell(props: NewsPostProps) {
         <text.Badge />
       </div>
       <NewsTextBox ref={highlightMatches} class={styles.text} element={text.element} />
-      <Show when={props.post.media}>
-        <NewsCellThumb part={{media: props.post.media.media, message: props.post.media}} playing={hover.playing()} />
-      </Show>
+      <Show when={props.post.media} keyed>{(mediaMessage) => (
+        mediaMessage.media && <NewsCellThumb part={{media: mediaMessage.media, message: mediaMessage}} playing={hover.playing()} />
+      )}</Show>
     </article>
   );
 }
@@ -743,7 +772,6 @@ function NewsCellThumb(props: {part: NewsMediaPart, playing?: boolean}) {
 }
 
 const BUBBLE_LATE = 1000;
-const FOLDABLE_CONTROLS = 'a, button, input, select, summary, textarea, [role="button"], [role="checkbox"]';
 const BUBBLE_REPLACE_WAIT = 300;
 
 /** `missing` also covers slow renders: show plain text until the bubble arrives. */
@@ -751,8 +779,8 @@ function useNewsBubble(post: Accessor<NewsPost>, text: Accessor<NewsBubbleText>,
   const {bubbles, query, loadPromises} = useContext(NewsCardContext);
   const [bubble, setBubble] = createSignal<NewsBubble>();
   const [missing, setMissing] = createSignal(false);
-  let shown: NewsBubble;
-  const replace = (next: NewsBubble) => {
+  let shown: NewsBubble | undefined;
+  const replace = (next: NewsBubble | undefined) => {
     const previous = shown;
     shown = next;
     setBubble(next);
@@ -768,7 +796,7 @@ function useNewsBubble(post: Accessor<NewsPost>, text: Accessor<NewsBubbleText>,
     }
 
     let alive = true;
-    const show = (drawn: NewsBubble) => {
+    const show = (drawn: NewsBubble | undefined) => {
       if(!alive) {
         drawn?.destroy();
         return;
@@ -780,7 +808,7 @@ function useNewsBubble(post: Accessor<NewsPost>, text: Accessor<NewsBubbleText>,
       });
       if(drawn) Promise.all(drawn.promises).catch(noop);
     };
-    const showReady = (drawn: NewsBubble) => {
+    const showReady = (drawn: NewsBubble | undefined) => {
       if(!shown || !drawn?.promises.length) {
         show(drawn);
         return;
@@ -811,7 +839,7 @@ function useNewsBubble(post: Accessor<NewsPost>, text: Accessor<NewsBubbleText>,
 
 export function NewsExpandedPost(props: NewsPostProps) {
   const message = props.post.message;
-  const peerId = message.peerId;
+  const peerId = message.peerId!;
   const {viewsOf, wholePosts} = useContext(NewsCardContext);
   const views = () => viewsOf ? viewsOf(message) : message.views;
   const time = useShortTime(message.date, props.now);
@@ -845,42 +873,16 @@ export function NewsExpandedPost(props: NewsPostProps) {
   });
   const headElement = () => head.element() ?? fallback();
   const gallery = createMemo(() => getNewsGallery(props.post));
-  // A fold can cut controls inside nested quotes. Restore only controls made inert here.
+  // A fold can cut controls inside nested quotes.
   createEffect(() => {
     const element = head.element();
     if(!Modes.a11y || !element) return;
-    const madeInert = new Set<HTMLElement>();
-    const update = () => {
-      const controls = Array.from(element.querySelectorAll<HTMLElement>(FOLDABLE_CONTROLS));
-      const cuts = controls.map((control) => isCutByFoldedQuote(control));
-      controls.forEach((control, idx) => {
-        if(cuts[idx] && !control.inert) {
-          control.inert = true;
-          madeInert.add(control);
-        } else if(!cuts[idx] && madeInert.delete(control)) {
-          control.inert = false;
-        }
-      });
-    };
-    update();
-    const cancelFrame = requestAppWindowFrame(update);
-    const observer = new MutationObserver(update);
-    observer.observe(element, {attributes: true, attributeFilter: ['class'], subtree: true});
-    // The fold class changes at transition start, but clipping is final only at the end.
-    const onFolded = (e: TransitionEvent) => (e.target as Element).classList?.contains('quote-like-collapsable') && update();
-    element.addEventListener('transitionend', onFolded);
-    onCleanup(() => {
-      cancelFrame();
-      observer.disconnect();
-      element.removeEventListener('transitionend', onFolded);
-    });
+    onCleanup(keepFoldCutControlsInert(element));
   });
 
   const onQuotePress = (e: MouseEvent) => {
     if(props.peek) return;
-    const target = e.target as HTMLElement;
-    if(target.closest('.spoiler') && isUnderHiddenSpoiler(target)) return;
-    const quote = target.closest<HTMLElement>('.quote-like-collapsable');
+    const quote = (e.target as HTMLElement).closest<HTMLElement>('.quote-like-collapsable');
     quote && onQuoteClick(e, quote);
   };
 
@@ -906,7 +908,7 @@ export function NewsExpandedPost(props: NewsPostProps) {
     props.onOpen(props.post);
   };
 
-  let article: HTMLElement, headBox: HTMLElement, restBox: HTMLElement, growing: number;
+  let article!: HTMLElement, headBox: HTMLElement | undefined, restBox: HTMLElement | undefined, growing: number | undefined;
   const showRest = () => {
     // Hold the old height until the full bubble arrives so the card doesn't shrink before expanding.
     const button = article.querySelector<HTMLElement>(`.${styles.showMore}`);
@@ -916,6 +918,8 @@ export function NewsExpandedPost(props: NewsPostProps) {
       headBox.style.minHeight = growing + 'px';
     }
 
+    const shown = headBox?.firstElementChild;
+    if(shown) restartReveal(findSpoilersContainer(shown));
     setShowAll(true);
     wholePosts?.add(props.post.key);
     props.onExpand?.(props.post);
@@ -933,7 +937,7 @@ export function NewsExpandedPost(props: NewsPostProps) {
         article = element;
         element.addEventListener(CLICK_EVENT_NAME, onQuotePress, {capture: true});
       }}
-      class={classNames(styles.post, isPostProtected(props.post) && 'no-forwards')}
+      class={classNames(styles.post, props.peek && 'is-news-peek', isPostProtected(props.post) && 'no-forwards')}
       data-news-key={props.post.key}
       data-news-cut={isCut() ? '' : undefined}
       data-peer-id={peerId}
@@ -962,12 +966,12 @@ export function NewsExpandedPost(props: NewsPostProps) {
           </span>
           <span class={styles.postMeta}>
             <text.Badge />
-            <Show when={views()}>
+            <Show when={views()}>{(count) => (
               <span class={styles.views}>
                 <IconTsx icon="channelviews_filled" class={styles.viewsIcon} />
-                {formatNumber(views(), 1)}
+                {formatNumber(count(), 1)}
               </span>
-            </Show>
+            )}</Show>
             <span class={styles.time} dir="auto">{time()}</span>
             <IconTsx icon="next" class={styles.postChevron} />
           </span>
@@ -990,8 +994,10 @@ export function NewsExpandedPost(props: NewsPostProps) {
               showRest();
               if(Modes.a11y) {
                 const box = article.querySelector<HTMLElement>(`.${styles.postBubble}`);
-                box.setAttribute('tabindex', '-1');
-                box.focus({preventScroll: true});
+                if(box) {
+                  box.setAttribute('tabindex', '-1');
+                  box.focus({preventScroll: true});
+                }
               }
             }}
           >
@@ -1008,8 +1014,9 @@ export function NewsExpandedPost(props: NewsPostProps) {
         </Show>
         <Show when={gallery().length}>
           <NewsPostMedia
-            parts={gallery().map((message) => ({media: message.media, message}))}
-            onOpen={props.onOpenMedia && ((index, element) => props.peek || props.onOpenMedia(props.post, index, element))}
+            parts={gallery().flatMap((message) => message.media ? [{media: message.media, message}] : [])}
+            peek={props.peek}
+            onOpen={!props.peek && props.onOpenMedia ? (index, element) => props.onOpenMedia?.(props.post, index, element) : undefined}
           />
         </Show>
       </div>
@@ -1019,8 +1026,7 @@ export function NewsExpandedPost(props: NewsPostProps) {
 
 const NEWS_BUBBLE_OWN = 'a, button, .spoiler, [role="button"], .reply, .webpage, .document-container, .audio, ' +
   'audio-element, .poll, poll-element, .reply-markup, .media-round, .attachment, .peer-title, .name, .factcheck, ' +
-  '.media-spoiler-container, .bubble [data-sticker-emoji], .quote-like-collapsable.is-truncated, ' +
-  '.quote-like-collapsable.is-expanded';
+  `.media-spoiler-container, .bubble [data-sticker-emoji], ${FOLDABLE_QUOTE_SELECTOR}`;
 
 type NewsAdProps = {
   item: NewsAd,
@@ -1072,9 +1078,10 @@ function NewsAdBadge(props: {ad: SponsoredMessage.sponsoredMessage, menu: NewsAd
 
 function useAdCard(props: NewsAdProps) {
   const ad = props.item.ad;
+  const media = ad.media && isNewsCoverMedia(ad.media) ? ad.media : undefined;
   return {
     ad,
-    hasMedia: !!ad.media && isNewsCoverMedia(ad.media),
+    media,
     article: {
       'data-news-key': props.item.key,
       'aria-label': ad.title
@@ -1083,9 +1090,9 @@ function useAdCard(props: NewsAdProps) {
 }
 
 export function NewsCompactAd(props: NewsAdProps) {
-  const {ad, hasMedia, article} = useAdCard(props);
+  const {ad, media, article} = useAdCard(props);
   return (
-    <article {...article} {...useFeedPosition(() => props.item.key)} class={classNames(styles.cell, !hasMedia && styles.cellNoThumb)}>
+    <article {...article} {...useFeedPosition(() => props.item.key)} class={classNames(styles.cell, !media && styles.cellNoThumb)}>
       <A11yButton
         class={styles.cellButton}
         ripple
@@ -1098,15 +1105,15 @@ export function NewsCompactAd(props: NewsAdProps) {
         <NewsAdBadge ad={ad} menu={props.menu} />
       </div>
       <div class={styles.text} dir="auto">{wrapNewsText(ad, createMiddleware().get(), {compact: true})}</div>
-      <Show when={hasMedia}>
-        <NewsCellThumb part={{media: ad.media, peerId: props.item.peerId}} />
-      </Show>
+      <Show when={media} keyed>{(adMedia) => (
+        <NewsCellThumb part={{media: adMedia, peerId: props.item.peerId}} />
+      )}</Show>
     </article>
   );
 }
 
 export function NewsExpandedAd(props: NewsAdProps) {
-  const {ad, hasMedia, article} = useAdCard(props);
+  const {ad, media, article} = useAdCard(props);
   return (
     <article
       {...article}
@@ -1132,9 +1139,9 @@ export function NewsExpandedAd(props: NewsAdProps) {
         <div class={classNames(styles.postText, 'spoilers-container')} dir="auto">
           {wrapNewsText(ad, createMiddleware().get())}
         </div>
-        <Show when={hasMedia}>
-          <NewsPostMedia parts={[{media: ad.media, peerId: props.item.peerId}]} onOpen={() => props.onOpen(ad, true)} />
-        </Show>
+        <Show when={media} keyed>{(adMedia) => (
+          <NewsPostMedia parts={[{media: adMedia, peerId: props.item.peerId}]} onOpen={() => props.onOpen(ad, true)} />
+        )}</Show>
       </div>
     </article>
   );

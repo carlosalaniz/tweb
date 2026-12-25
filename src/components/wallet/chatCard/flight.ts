@@ -42,7 +42,7 @@ export function flyWalletGemIntoChat(launch: AmountSceneLaunch, randomId: string
   const place = (x: number, y: number) => canvas.style.transform = `translate(${x - FLY_CANVAS / 2}px, ${y - FLY_CANVAS / 2}px)`;
   place(fromX, fromY);
 
-  let created: number, started: number, target: WalletChatCardTarget, finished = false;
+  let created: number | undefined, started: number | undefined, target: WalletChatCardTarget | undefined, finished = false;
   const finish = () => {
     finished = true;
     detach();
@@ -59,7 +59,7 @@ export function flyWalletGemIntoChat(launch: AmountSceneLaunch, randomId: string
   const land = () => {
     finish();
     canvas.remove();
-    target.land(gem);
+    target?.land(gem);
   };
 
   const frame = (now: number) => {

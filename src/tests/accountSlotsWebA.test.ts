@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {storage, clearStorage} from '@/tests/helpers/sessionStorageFake';
 
 vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false, resolveDeferred: () => {}}}));
@@ -119,7 +120,7 @@ describe('the DC of a slot', () => {
     const apiManager = await createApiManager(3);
     expect(await apiManager.getBaseDcId()).toBe(App.baseDcId);
 
-    expect(apiManager.setBaseDcId(dcId)).toBe(false);
+    expect(apiManager.setBaseDcId(dcId as number)).toBe(false);
     await AccountController.whenUpdated(3);
 
     expect(await apiManager.getBaseDcId()).toBe(App.baseDcId);

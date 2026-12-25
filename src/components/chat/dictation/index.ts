@@ -70,7 +70,7 @@ import {
   setDictationVariant
 } from '@lib/dictation/dictationPreferences';
 import {downloadDictationModel, getDownloadingDictationModels, onDictationDownloadsChange} from '@lib/dictation/modelDownloads';
-import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {getAccountSession, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {getDictationLanguageName, getLanguageName} from '@components/chat/dictation/languageNames';
 import {attachDictationLanguageMenu, getDictationLanguageButtons} from '@components/chat/dictation/languagePill';
 import formatBytes from '@helpers/formatBytes';
@@ -141,17 +141,17 @@ export default class ComposerDictation {
   private lang: string;
   private spokenLang: string;
   private detecting: boolean;
-  private pickedLang: string;
+  private pickedLang: string | undefined;
   private candidates: string[] = [];
   private langs: string[] = [];
   private webSpeechLangs = new Set<string>();
   private serverLangs = new Set<string>();
-  private webSpeechLang: string;
-  private plan: DictationPlan;
-  private abortController: AbortController;
+  private webSpeechLang: string | undefined;
+  private plan: DictationPlan | undefined;
+  private abortController: AbortController | undefined;
   private loading = false;
-  private modelLoad: object;
-  private loaded: ModelDownloadProgress;
+  private modelLoad: object | undefined;
+  private loaded: ModelDownloadProgress | undefined;
   private placeholderShown = false;
   private attempt = 0;
   // * bumped by every start only (`turn`): a cancel that starts nothing (an availability refresh, a covered chat) leaves
@@ -159,33 +159,33 @@ export default class ComposerDictation {
   private ownership = 0;
   private switchGeneration = 0;
   private refreshGeneration = 0;
-  private session: DictationSession;
-  private stream: MediaStream;
-  private disposeMicrophone: () => void;
-  private captureContext: AudioContext;
-  private levelContext: AudioContext;
-  private levelAnalyser: StreamRmsAnalyser;
-  private levelInterval: number;
+  private session: DictationSession | undefined;
+  private stream: MediaStream | undefined;
+  private disposeMicrophone: (() => void) | undefined;
+  private captureContext: AudioContext | undefined;
+  private levelContext: AudioContext | undefined;
+  private levelAnalyser: StreamRmsAnalyser | undefined;
+  private levelInterval: number | undefined;
   private hasText = false;
   private sendHeld = false;
-  private writer: DictationWriter;
+  private writer: DictationWriter | undefined;
   private silenceTimeout: number;
   private stopTimeout: number;
-  private handedOffAttempt: number;
+  private handedOffAttempt: number | undefined;
   private effect: DictationEffect;
   private effectWriter: DictationWriter;
   private punctuating = false;
   private allowed = true;
-  private unwatchEdits: () => void;
-  private unwatchField: () => void;
+  private unwatchEdits: (() => void) | undefined;
+  private unwatchField: (() => void) | undefined;
   private screen: DictationScreen;
-  private enhance: EnhanceControl;
-  private rewrite: AiRewriteEffect;
+  private enhance: EnhanceControl | undefined;
+  private rewrite: AiRewriteEffect | undefined;
   private rewriting = false;
   private enhanceBusy = false;
   private enhanceGeneration = 0;
-  private unwatchReady: () => void;
-  private escapeItem: NavigationItem;
+  private unwatchReady: (() => void) | undefined;
+  private escapeItem: NavigationItem | undefined;
 
   constructor(private options: ComposerDictationOptions) {
     const {middleware} = options;
@@ -387,9 +387,13 @@ export default class ComposerDictation {
     this.screen?.setPhase('listening');
     this.updateLanguage();
     const startEditor = this.options.getEditor();
+    if(!startEditor) {
+      this.cancel();
+      return;
+    }
     this.watchEdits(startEditor);
 
-    let plan: DictationPlan, installed: boolean, chosen: string[] = [];
+    let plan: DictationPlan | undefined, installed = false, chosen: string[] = [];
     try {
       chosen = await this.getChosen();
       plan = await (chosen.length ?
@@ -434,7 +438,7 @@ export default class ComposerDictation {
 
     const microphone = acquireStream({audio: getAudioConstraints()});
     this.disposeMicrophone = microphone.dispose;
-    let stream: MediaStream;
+    let stream: MediaStream | undefined;
     try {
       stream = await microphone.promise;
     } catch(err) {
@@ -445,7 +449,7 @@ export default class ComposerDictation {
 
     if(!stream) return;
     const editor = this.options.getEditor();
-    if(!isCurrent() || !this.canStart() || editor !== startEditor) {
+    if(!isCurrent() || !this.canStart() || !editor || editor !== startEditor) {
       microphone.dispose();
       if(isCurrent()) this.cancel();
       return;
@@ -497,9 +501,10 @@ export default class ComposerDictation {
         onUpdate: (finalText, interimText, joins, reset) => {
           if(!isCurrent()) return;
           const editor = this.options.getEditor();
-          const written = editor && (reset ?
-            this.writer.rewrite(editor, finalText, interimText, joins) :
-            this.writer.update(editor, finalText, interimText, false, joins));
+          const {writer} = this;
+          const written = editor && writer && (reset ?
+            writer.rewrite(editor, finalText, interimText, joins) :
+            writer.update(editor, finalText, interimText, false, joins));
           if(!written) {
             this.onDisturbed();
             return;
@@ -543,7 +548,7 @@ export default class ComposerDictation {
     return picked.filter((lang) => !!getDictationModel(lang) || this.webSpeechLangs.has(getWebSpeechTag(lang)));
   }
 
-  private getWebSpeechPlan(chosen: string[]): DictationPlan {
+  private getWebSpeechPlan(chosen: string[]): DictationPlan | undefined {
     const lang = chosen.length ? getLocalSpeechRecognition() && getWebSpeechTag(chosen[0]) : this.webSpeechLang;
     return lang ? {engine: 'webSpeech', lang} : undefined;
   }
@@ -643,7 +648,7 @@ export default class ComposerDictation {
   private updatePlaceholder() {
     const {setPlaceholder} = this.options;
     if(!setPlaceholder) return;
-    let placeholder: HTMLElement;
+    let placeholder: HTMLElement | undefined;
     if(this.state === 'idle') {
       if(!this.placeholderShown) return;
       placeholder = undefined;
@@ -663,8 +668,8 @@ export default class ComposerDictation {
     this.stopLevel();
     // Keep Discard available while the stopped recognizer is still waiting for its initial model download.
     this.screen?.setPhase('finishing', this.loading);
-    this.session.stop();
-    const timeout = getStopTimeout(this.plan);
+    this.session?.stop();
+    const timeout = this.plan ? getStopTimeout(this.plan) : undefined;
     if(timeout === undefined) return;
     const attempt = this.attempt;
     this.stopTimeout = window.setTimeout(() => {
@@ -879,7 +884,7 @@ export default class ComposerDictation {
     this.screen?.setLanguage((this.detecting && !this.pickedLang) ? undefined : lang);
   }
 
-  private enterReady(writer: DictationWriter, keepCaret?: boolean) {
+  private enterReady(writer: DictationWriter | undefined, keepCaret?: boolean) {
     const editor = this.options.getEditor();
     const wrote = !!writer && !!editor && writer.hasWritten() && !!editor.getRichValue(false).value.trim();
     if(!this.screen || !wrote) {
@@ -908,7 +913,7 @@ export default class ComposerDictation {
 
   private async showEnhance(editor: ChatInputEditor) {
     const {enhance: enhanceOptions, managers} = this.options;
-    if(this.enhance || !this.isEnhanceAllowed()) return;
+    if(this.enhance || !enhanceOptions || !managers || !enhanceOptions.isAllowed()) return;
     const generation = ++this.enhanceGeneration;
     const {visuals} = this.options;
     const input = visuals?.input ?? editor.input;
@@ -1121,7 +1126,7 @@ export default class ComposerDictation {
     const isCurrent = () => generation === this.switchGeneration && attempt === this.attempt && session === this.session && this.state === 'listening';
     this.pickedLang = getDictationTag(lang);
     this.updateLanguage();
-    let plan: DictationPlan, installed: boolean;
+    let plan: DictationPlan | undefined, installed = false;
     try {
       plan = await planChosenDictation([lang], this.candidates);
       await downloaded;
@@ -1132,7 +1137,7 @@ export default class ComposerDictation {
 
     if(!isCurrent()) return;
     this.pickedLang = undefined;
-    if(!installed || plan.engine !== 'tinyasr') {
+    if(!installed || plan?.engine !== 'tinyasr') {
       this.updateLanguage();
       toastModelDownloadFailed(getDictationTag(lang));
       return;
@@ -1143,7 +1148,7 @@ export default class ComposerDictation {
     this.endDetection();
     this.endModelLoad();
     this.updatePlaceholder();
-    session.setLanguage({modelId: plan.model.id, languages: plan.languages});
+    session?.setLanguage?.({modelId: plan.model.id, languages: plan.languages});
   }
 
   private pickVariant(base: string, tag: string) {
@@ -1154,10 +1159,10 @@ export default class ComposerDictation {
   private async downloadModel(lang: string, signal?: AbortSignal) {
     if(!getDictationModel(lang)) return;
     // * the account the pick was made in: one the tab switched away from meanwhile downloads nothing through the next
-    const accountSession = getManagersSession(this.options.managers);
+    const accountSession = this.options.managers ? getManagersSession(this.options.managers) : getAccountSession();
     try {
       const model = pickDictationModel(lang, await getInstalledTinyAsrModels());
-      if(await getTinyAsrModelStatus(model.id) !== 'missing' || isSessionLeaving(accountSession)) return;
+      if(!model || await getTinyAsrModelStatus(model.id) !== 'missing' || isSessionLeaving(accountSession)) return;
       await downloadDictationModel(model.id, {manual: true, missingOnly: true, signal});
     } catch(err) {
       if(signal?.aborted) return;

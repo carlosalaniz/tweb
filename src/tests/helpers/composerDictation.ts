@@ -1,6 +1,5 @@
 import {useChatInputEditorHarness, TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
 import ComposerDictation, {type ComposerDictationOptions} from '@components/chat/dictation';
-import type {DictationEffectOptions} from '@components/chat/dictation/dictationEffect';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
@@ -72,21 +71,20 @@ export function useComposerDictation() {
     document.body.append(button);
     const listenerSetter = new ListenerSetter();
     const middlewareHelper = getMiddleware();
-    let visuals: Pick<DictationEffectOptions, 'field' | 'textBox' | 'input' | 'holdHeight'>;
-    let field: HTMLElement;
+    let visuals: ComposerDictationOptions['visuals'];
+    let field: HTMLElement | undefined;
+    let screen: ComposerDictationOptions['screen'];
     if(options.visuals || options.screen) {
       field = document.createElement('div');
       field.append(input);
       document.body.append(field);
       if(options.visuals) visuals = {field, textBox: field, input, holdHeight: () => {}};
-    }
-
-    let screen: ComposerDictationOptions['screen'];
-    if(options.screen) {
-      const sendButton = document.createElement('button');
-      const emojiButton = document.createElement('button');
-      field.append(emojiButton, sendButton);
-      screen = {field, sendButton, emojiButton};
+      if(options.screen) {
+        const sendButton = document.createElement('button');
+        const emojiButton = document.createElement('button');
+        field.append(emojiButton, sendButton);
+        screen = {field, sendButton, emojiButton};
+      }
     }
 
     const made: {dictation?: ComposerDictation} = {};

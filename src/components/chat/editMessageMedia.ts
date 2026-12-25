@@ -26,20 +26,20 @@ export function getOpenMediaPayload(media: MessageMedia | null | undefined) {
   if(media._ === 'messageMediaDocument' && media.document?._ === 'document') return getOpenMediaVideoPayload(media.document);
 }
 
-export function canEditMediaWithEditor(media: MessageMedia) {
+export function canEditMediaWithEditor(media: MessageMedia | null | undefined) {
   return !!getOpenMediaPayload(media);
 }
 
 /** Says nothing about the right to edit the message itself: callers still pass `appMessagesManager.canEditMessage`. */
 export function canEditMessageMediaWithEditor(message: Message.message | null | undefined) {
-  return getMediaTypeForMessage(message) === 'media' && canEditMediaWithEditor(message.media);
+  return getMediaTypeForMessage(message) === 'media' && canEditMediaWithEditor(message?.media);
 }
 
 export function getEditMediaLangKey(message: Message.message | null | undefined): LangPackKey {
   return message?.media?._ === 'messageMediaPhoto' ? 'EditThisPhoto' : 'EditThisVideo';
 }
 
-export function getOpenMediaPhotoPayload(photo: Photo.photo): OpenMediaPayload {
+export function getOpenMediaPhotoPayload(photo: Photo.photo): OpenMediaPayload | undefined {
   const photoSizes = photo.sizes.slice().filter((size) => (size as PhotoSize.photoSize).w) as PhotoSize.photoSize[];
   photoSizes.sort((a, b) => b.size - a.size);
   const fullPhotoSize = photoSizes?.[0];
@@ -57,7 +57,7 @@ export function getOpenMediaPhotoPayload(photo: Photo.photo): OpenMediaPayload {
   };
 }
 
-export function getOpenMediaVideoPayload(document: Document.document): OpenMediaPayload {
+export function getOpenMediaVideoPayload(document: Document.document): OpenMediaPayload | undefined {
   if(!document.size || document.size > MAX_EDITABLE_VIDEO_SIZE) return;
 
   return {

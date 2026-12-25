@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AUTH_KEY, SIGNED_IN, storage, states, harness, load, resetLoadState, resetOf} from '@/tests/helpers/loadStateHarness';
 import App from '@config/app';
 

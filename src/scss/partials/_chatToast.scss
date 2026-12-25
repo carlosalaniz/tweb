@@ -18,6 +18,19 @@
     text-decoration: underline;
   }
 
+  &-button {
+    overflow: hidden;
+    white-space: nowrap;
+    margin-inline-start: 1.5rem;
+    padding: .25rem .5rem;
+    border-radius: .375rem;
+    font-size: var(--font-size-14);
+    font-weight: var(--font-weight-bold);
+    color: rgb(142, 222, 255);
+
+    @include hover(rgba(142, 222, 255, .075), background-color, false);
+  }
+
   &.tooltip {
     // absolute (not the .tooltip default of fixed): anchors to #column-center like .topbar, so the gap is the same at every breakpoint
     position: absolute;

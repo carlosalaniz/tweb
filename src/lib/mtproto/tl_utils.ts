@@ -17,10 +17,10 @@ import {safeBigInt} from '@helpers/bigInt/bigIntConstants';
 import {bigIntToSigned, bigIntToUnsigned} from '@helpers/bigInt/bigIntConversion';
 import makeError from '@helpers/makeError';
 
-const boolFalse = +Schema.API.constructors.find((c) => c.predicate === 'boolFalse').id;
-const boolTrue = +Schema.API.constructors.find((c) => c.predicate === 'boolTrue').id;
-const vector = +Schema.API.constructors.find((c) => c.predicate === 'vector').id;
-export const gzipPacked = +Schema.MTProto.constructors.find((c) => c.predicate === 'gzip_packed').id;
+const boolFalse = +Schema.API.constructors.find((c) => c.predicate === 'boolFalse')!.id;
+const boolTrue = +Schema.API.constructors.find((c) => c.predicate === 'boolTrue')!.id;
+const vector = +Schema.API.constructors.find((c) => c.predicate === 'vector')!.id;
+export const gzipPacked = +Schema.MTProto.constructors.find((c) => c.predicate === 'gzip_packed')!.id;
 
 // * using slice to have a new buffer, otherwise the buffer will be copied to main thread
 const sliceMethod: 'slice' | 'subarray' = 'slice';
@@ -330,7 +330,7 @@ class TLSerialization {
     const schema = this.mtproto ? Schema.MTProto : Schema.API;
     const predicate = obj['_'];
     let isBare = false;
-    const constructorData: MTProtoConstructor = schema.constructors.find((c) => c.predicate === predicate);
+    const constructorData = schema.constructors.find((c) => c.predicate === predicate);
 
     if(isBare = (type.charAt(0) === '%')) {
       type = type.substr(1);
@@ -355,7 +355,7 @@ class TLSerialization {
 
   private storeBody(obj: any, constructorData: MTProtoConstructor | MTProtoMethod, field: string) {
     const pFlags = obj.pFlags || obj;
-    let flagsHandler: {[paramName: string]: {flags: number, offset?: number}};
+    let flagsHandler: {[paramName: string]: {flags: number, offset: number}} | undefined;
     for(const param of constructorData.params) {
       let type = param.type;
 
@@ -365,7 +365,7 @@ class TLSerialization {
         const fieldBit = condType[0].split('.');
 
         if(condType[1] === 'true' ? pFlags?.[param.name] : obj[param.name] !== undefined) {
-          flagsHandler[fieldBit[0]].flags |= 1 << +fieldBit[1];
+          flagsHandler![fieldBit[0]].flags |= 1 << +fieldBit[1];
         } else {
           continue;
         }
@@ -374,26 +374,29 @@ class TLSerialization {
       }
 
       const isFlagHandler = type === '#';
+      let flagEntry: {flags: number, offset: number} | undefined;
       if(isFlagHandler) {
-        (flagsHandler ??= {})[param.name] = {flags: 0};
+        flagEntry = (flagsHandler ??= {})[param.name] = {flags: 0, offset: 0};
       } else if(!isOptional && obj[param.name] === undefined) {
         console.error('Param ' + param.name + ' is undefined', constructorData, obj);
       }
 
       const result = this.storeObject(
-        isFlagHandler ? flagsHandler[param.name].flags : obj[param.name],
+        flagEntry ? flagEntry.flags : obj[param.name],
         type,
         field + '[' + param.name + ']'
       );
 
-      if(isFlagHandler) {
-        flagsHandler[param.name].offset = result as number;
+      if(flagEntry) {
+        flagEntry.offset = result as number;
       }
     }
 
-    for(const paramName in flagsHandler) {
-      const {flags, offset} = flagsHandler[paramName];
-      this.intView[offset] = flags;
+    if(flagsHandler) {
+      for(const paramName in flagsHandler) {
+        const {flags, offset} = flagsHandler[paramName];
+        this.intView[offset] = flags;
+      }
     }
   }
 }
@@ -656,7 +659,7 @@ class TLDeserialization<FetchLongAs extends Long> {
     }
 
     const schema = this.mtproto ? Schema.MTProto : Schema.API;
-    let constructorData: MTProtoConstructor = null;
+    let constructorData: MTProtoConstructor | undefined;
     let fallback = false;
 
     if(type.charAt(0) === '%') {
@@ -703,7 +706,7 @@ class TLDeserialization<FetchLongAs extends Long> {
           if(+schemaFallback.constructors[i].id === constructorCmp) {
             constructorData = schemaFallback.constructors[i];
 
-            delete this.mtproto;
+            this.mtproto = false;
             fallback = true;
             break;
           }
@@ -713,7 +716,7 @@ class TLDeserialization<FetchLongAs extends Long> {
       if(!constructorData) {
         console.error('Constructor not found:', constructorCmp);
 
-        let int1: number, int2: number;
+        let int1: number | undefined, int2: number | undefined;
         try {
           int1 = this.fetchInt(field);
           int2 = this.fetchInt(field);

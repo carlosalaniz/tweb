@@ -4,7 +4,7 @@ import {QUOTE_ENTITY_TYPES} from '@lib/richQuote';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 
-export default function getRichSelection(target: HTMLElement, range = target.ownerDocument.defaultView.getSelection().getRangeAt(0)) {
+export default function getRichSelection(target: HTMLElement, range = target.ownerDocument.defaultView!.getSelection()!.getRangeAt(0)) {
   // * what reads as a single character — an emoji's image, a custom emoji, whatever it draws inside
   const isAtom = (node: Node) => !node.hasChildNodes() || !!(node as HTMLElement).dataset?.stickerEmoji;
   // * a boundary on an element goes into what it stands at, down to the text: a needle put between a block's
@@ -15,7 +15,7 @@ export default function getRichSelection(target: HTMLElement, range = target.own
       const child = node.childNodes[isEnd ? offset - 1 : offset];
       if(!child || (child.nodeType !== child.TEXT_NODE && child.nodeType !== child.ELEMENT_NODE) || isAtom(child)) break;
       node = child;
-      offset = isEnd ? (child.nodeType === child.TEXT_NODE ? child.nodeValue.length : child.childNodes.length) : 0;
+      offset = isEnd ? (child.nodeType === child.TEXT_NODE ? (child.nodeValue || '').length : child.childNodes.length) : 0;
     }
 
     return [node, offset];
@@ -29,14 +29,15 @@ export default function getRichSelection(target: HTMLElement, range = target.own
   const needle = '\x02';
   const container = findUpClassName(target, 'spoilers-container');
   const skipSelectors: string[] = ['.reply'];
-  const s = skipSelectors.map((selector) => {
+  const s: [Text, Element][] = [];
+  for(const selector of skipSelectors) {
     const element = container.querySelector(selector);
     if(element) {
       const textNode = document.createTextNode('');
       element.replaceWith(textNode);
-      return [textNode, element];
+      s.push([textNode, element]);
     }
-  }).filter(Boolean);
+  }
 
   // * a boundary left between an element's children (an atom, or nothing, stands there) goes in between
   // * them; one on an atom, before or after it. The end first: a needle put in at the start would move
@@ -44,11 +45,11 @@ export default function getRichSelection(target: HTMLElement, range = target.own
   const insertNeedle = (node: Node, offset: number) => {
     const needleNode = document.createTextNode(needle);
     if(!isAtom(node)) node.insertBefore(needleNode, node.childNodes[offset] ?? null);
-    else node.parentNode.insertBefore(needleNode, offset === 0 ? node : node.nextSibling);
+    else node.parentNode?.insertBefore(needleNode, offset === 0 ? node : node.nextSibling);
     return needleNode;
   };
 
-  let insertedStartNode: Text, insertedEndNode: Text;
+  let insertedStartNode: Text | undefined, insertedEndNode: Text | undefined;
   if(endValue === null) {
     insertedEndNode = insertNeedle(endContainer, endOffset);
   }
@@ -57,11 +58,11 @@ export default function getRichSelection(target: HTMLElement, range = target.own
     insertedStartNode = insertNeedle(startContainer, startOffset);
   }
 
-  if(startContainer === endContainer && !insertedStartNode) {
+  if(startContainer === endContainer && startValue !== null) {
     startContainer.nodeValue = startValue.slice(0, startOffset) + needle + startValue.slice(startOffset, endOffset) + needle + startValue.slice(endOffset);
   } else {
-    if(!insertedEndNode) endContainer.nodeValue = endValue.slice(0, endOffset) + needle + endValue.slice(endOffset);
-    if(!insertedStartNode) startContainer.nodeValue = startValue.slice(0, startOffset) + needle + startValue.slice(startOffset);
+    if(endValue !== null) endContainer.nodeValue = endValue.slice(0, endOffset) + needle + endValue.slice(endOffset);
+    if(startValue !== null) startContainer.nodeValue = startValue.slice(0, startOffset) + needle + startValue.slice(startOffset);
   }
   const {value: valueBefore} = getRichValueWithCaret(container);
   const startIndex = valueBefore.indexOf(needle);
@@ -75,17 +76,19 @@ export default function getRichSelection(target: HTMLElement, range = target.own
   const value = valueAfter.slice(startIndex, endIndex);
   for(let i = 0; i < entities.length; ++i) {
     const entity = entities[i];
-    const startOffset = entity.offset;
-    const endOffset = startOffset + entity.length;
+    const startOffset = entity.offset ?? 0;
+    const length = entity.length ?? 0;
+    const endOffset = startOffset + length;
     if(endOffset < startIndex || startOffset >= endIndex || !QUOTE_ENTITY_TYPES.has(entity._)) {
       entities.splice(i--, 1);
       continue;
     }
 
-    entity.offset = Math.max(startOffset - startIndex, 0);
+    const nextOffset = Math.max(startOffset - startIndex, 0);
+    entity.offset = nextOffset;
     const distance = Math.max(startIndex - startOffset, 0);
-    const maxLength = endIndex - startIndex - entity.offset;
-    entity.length = Math.min(entity.length - distance, maxLength);
+    const maxLength = endIndex - startIndex - nextOffset;
+    entity.length = Math.min(length - distance, maxLength);
   }
 
   s.forEach(([textNode, element]) => textNode.replaceWith(element));

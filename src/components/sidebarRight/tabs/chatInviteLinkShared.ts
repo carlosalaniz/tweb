@@ -65,7 +65,7 @@ export class ChatInviteLink extends InviteLink {
       this.subtitle.classList.toggle('hide', isUsername || !chatInvite?.usage);
     }
 
-    let hasSomething: LangPackKey;
+    let hasSomething: LangPackKey | undefined;
     if(!isUsername) {
       if(chatInvite.pFlags.revoked) {
         this.onButtonClick = () => this.options.actions.deleteLink();
@@ -78,7 +78,7 @@ export class ChatInviteLink extends InviteLink {
 
     if(!hasSomething) {
       hasSomething = 'ShareLink';
-      this.onButtonClick = undefined;
+      this.onButtonClick = () => this.shareLink();
     }
 
     this.buttonText.replaceChildren(i18n(hasSomething));
@@ -180,7 +180,7 @@ export function getChatInvitesLoader({
   const lists: List[] = [{isEnd: false, revision: 0}, {isEnd: false, revision: 0}];
   const knownLinks: Set<string> = new Set();
 
-  const remember = (link: string) => {
+  const remember = (link?: string) => {
     if(link) {
       knownLinks.add(link);
     }
@@ -202,7 +202,7 @@ export function getChatInvitesLoader({
     });
   };
 
-  const loadMore = async(revoked: boolean): Promise<ChatInvite[]> => {
+  const loadMore = async(revoked: boolean): Promise<ChatInvite[] | undefined> => {
     const list = lists[+revoked];
     if(list.isEnd) {
       return;

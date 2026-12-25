@@ -19,11 +19,11 @@ test('a bot\'s new menu button replaces the one its loaded profile had, and the 
   const {userFull, dispatchEvent, updateMenuButton} = await setup(true);
 
   updateMenuButton(webAppMenuButton);
-  expect(userFull.bot_info.menu_button).toEqual(webAppMenuButton);
+  expect(userFull.bot_info!.menu_button).toEqual(webAppMenuButton);
   expect(dispatchEvent).toHaveBeenCalledWith('user_full_update', BOT_ID);
 
   updateMenuButton({_: 'botMenuButtonDefault'});
-  expect(userFull.bot_info.menu_button).toEqual({_: 'botMenuButtonDefault'});
+  expect(userFull.bot_info!.menu_button).toEqual({_: 'botMenuButtonDefault'});
 });
 
 test('a bot whose profile is not loaded gets its menu button with the profile', async() => {

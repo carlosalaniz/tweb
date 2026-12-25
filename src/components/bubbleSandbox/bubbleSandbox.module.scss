@@ -151,6 +151,12 @@
   margin-bottom: .25rem;
 }
 
+.section {
+  margin: .5rem 0;
+  padding-top: .5rem;
+  border-top: 1px solid var(--border-color);
+}
+
 .settingLabel {
   width: 4.5rem;
   color: var(--secondary-text-color);
@@ -164,4 +170,18 @@
 
 .picking :global(.bubble) {
   cursor: crosshair;
+}
+
+.skeletonHidden,
+:global(.bubble.is-date.is-fake).skeletonHidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.topPreviewHost {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
 }

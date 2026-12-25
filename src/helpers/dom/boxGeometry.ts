@@ -4,6 +4,13 @@ export const boxHeight = (box: DOMRectMinified) => box.bottom - box.top;
 export const centerX = (box: DOMRectMinified) => (box.left + box.right) / 2;
 export const centerY = (box: DOMRectMinified) => (box.top + box.bottom) / 2;
 
+export function layOut(element: HTMLElement, box: DOMRectMinified) {
+  element.style.left = `${box.left}px`;
+  element.style.top = `${box.top}px`;
+  element.style.width = `${boxWidth(box)}px`;
+  element.style.height = `${boxHeight(box)}px`;
+}
+
 export function boxAround(boxes: DOMRectMinified[]): DOMRectMinified {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for(const box of boxes) {

@@ -28,6 +28,8 @@ export default function normalizeLinkUrl(value: string) {
   const raw = value.trim();
   if(!raw || /\s/.test(raw)) return;
   if(raw[0] === '#') return /^#[^#]+$/.test(raw) ? raw : undefined;
+  // a relative address has no host: `https:///help` is the site `help`
+  if(/^[/.?]/.test(raw)) return;
 
   const hasProtocol = /^[a-z][a-z\d+.-]*:/i.test(raw);
   const normalized = hasProtocol ? raw : `https://${raw}`;

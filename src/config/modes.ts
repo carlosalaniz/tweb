@@ -15,7 +15,7 @@ export {KEPT_FLAGS, getKeptFlags, isFlagInURL, type KeptFlag};
 // * own, where switching one would start a second SharedWorker for the same accounts. 'spoiler2' is read by nothing
 // * now (the dust is everyone's spoiler), but a tab whose address still carries it must share the others' worker;
 // * 'noOpusDred' is read by the page's calls alone, 'snapshot' by the page's chat list alone
-const PAGE_ONLY_FLAGS: ReadonlySet<string> = new Set(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred', 'snapshot']);
+const PAGE_ONLY_FLAGS: ReadonlySet<string> = new Set(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred', 'snapshot', 'inlineVideo']);
 
 export function isPageOnlyFlag(flag: string) {
   return PAGE_ONLY_FLAGS.has(flag);
@@ -48,7 +48,7 @@ export function getLoadedWorkerFlags(): KeptFlag[] {
 }
 
 export function getURLWithoutFlags(flags: Iterable<string>) {
-  let url: URL;
+  let url: URL | undefined;
   for(const flag of flags) {
     if(!isFlagInURL(flag)) continue;
     url ??= new URL(location.href);

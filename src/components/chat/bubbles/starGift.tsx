@@ -12,7 +12,7 @@ import {Sparkles} from '@components/sparkles';
 import classNames from '@helpers/string/classNames';
 import {I18nTsx} from '@helpers/solid/i18n';
 import {MyStarGift} from '@appManagers/appGiftsManager';
-import {HIDDEN_PEER_ID} from '@appManagers/constants';
+import {HIDDEN_PEER_ID, NULL_PEER_ID} from '@appManagers/constants';
 import {StarGiftBadge} from '@components/stargifts/stargiftBadge';
 import {StarGiftBackdrop} from '@components/stargifts/stargiftBackdrop';
 import {MyDocument} from '@appManagers/appDocsManager';
@@ -36,26 +36,29 @@ export function StarGiftBubble(props: {
 }) {
   const message = createMemo(() => {
     if(props.gift.raw._ === 'starGiftUnique') {
+      const attrs = props.gift.collectibleAttributes;
       return (
         <div class={/* @once */ styles.uniqueGiftInfo}>
           <div class={/* @once */ styles.uniqueGiftTitle}>
             {getCollectibleName(props.gift.raw)}
           </div>
 
-          <div class={/* @once */ styles.uniqueGiftProps}>
-            <I18nTsx class={/* @once */ styles.uniqueGiftPropName} key="StarGiftModel" />
-            <div class={/* @once */ styles.uniqueGiftPropValue}>
-              {props.gift.collectibleAttributes.model.name}
+          {attrs && (
+            <div class={/* @once */ styles.uniqueGiftProps}>
+              <I18nTsx class={/* @once */ styles.uniqueGiftPropName} key="StarGiftModel" />
+              <div class={/* @once */ styles.uniqueGiftPropValue}>
+                {attrs.model.name}
+              </div>
+              <I18nTsx class={/* @once */ styles.uniqueGiftPropName} key="StarGiftBackdrop" />
+              <div class={/* @once */ styles.uniqueGiftPropValue}>
+                {attrs.backdrop.name}
+              </div>
+              <I18nTsx class={/* @once */ styles.uniqueGiftPropName} key="StarGiftPattern" />
+              <div class={/* @once */ styles.uniqueGiftPropValue}>
+                {attrs.pattern.name}
+              </div>
             </div>
-            <I18nTsx class={/* @once */ styles.uniqueGiftPropName} key="StarGiftBackdrop" />
-            <div class={/* @once */ styles.uniqueGiftPropValue}>
-              {props.gift.collectibleAttributes.backdrop.name}
-            </div>
-            <I18nTsx class={/* @once */ styles.uniqueGiftPropName} key="StarGiftPattern" />
-            <div class={/* @once */ styles.uniqueGiftPropValue}>
-              {props.gift.collectibleAttributes.pattern.name}
-            </div>
-          </div>
+          )}
         </div>
       )
     }
@@ -97,7 +100,7 @@ export function StarGiftBubble(props: {
           key="StarGiftDefaultMessageConvertableOut"
           args={[
             `${props.gift.raw.convert_stars}`,
-            <PeerTitleTsx peerId={props.ownerId} />
+            <PeerTitleTsx peerId={props.ownerId ?? NULL_PEER_ID} />
           ]}
         />
       );
@@ -108,7 +111,7 @@ export function StarGiftBubble(props: {
     ) : (
       <I18nTsx
         key="StarGiftDefaultMessageOut"
-        args={<PeerTitleTsx peerId={props.ownerId} />}
+        args={<PeerTitleTsx peerId={props.ownerId ?? NULL_PEER_ID} />}
       />
     );
   });
@@ -192,22 +195,29 @@ export function UniqueStarGiftWebPageBox(props: {
       role="button"
       tabindex={Modes.a11y ? 0 : undefined}
       aria-label={/* @once */ I18n.format('ActionGiftPremiumView', true)}
-      onClick={(evt) => simulateClickEvent(evt.target.closest('.webpage-quote'))}
+      onClick={(evt) => {
+        const quote = evt.target.closest<HTMLElement>('.webpage-quote');
+        if(quote) simulateClickEvent(quote);
+      }}
       onKeyDown={buttonKeyDown}
     >
-      <StarGiftBackdrop
-        class={/* @once */ styles.webPageBackdrop}
-        canvasClass={/* @once */ styles.webPageBackdropCanvas}
-        backdrop={props.gift.collectibleAttributes.backdrop}
-        patternEmoji={props.gift.collectibleAttributes.pattern.document as MyDocument}
-      />
-      <StickerTsx
-        class={/* @once */ styles.webPageSticker}
-        width={120}
-        height={120}
-        extraOptions={props.wrapStickerOptions}
-        sticker={props.gift.collectibleAttributes.model.document as MyDocument}
-      />
+      {props.gift.collectibleAttributes && (
+        <>
+          <StarGiftBackdrop
+            class={/* @once */ styles.webPageBackdrop}
+            canvasClass={/* @once */ styles.webPageBackdropCanvas}
+            backdrop={props.gift.collectibleAttributes.backdrop}
+            patternEmoji={props.gift.collectibleAttributes.pattern.document as MyDocument}
+          />
+          <StickerTsx
+            class={/* @once */ styles.webPageSticker}
+            width={120}
+            height={120}
+            extraOptions={props.wrapStickerOptions}
+            sticker={props.gift.collectibleAttributes.model.document as MyDocument}
+          />
+        </>
+      )}
     </div>
   )
 }

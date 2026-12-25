@@ -1,52 +1,72 @@
-import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
+import type {AiChatStyleRequest, ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
+import {AiChatStyle, isSameAiComposeTone} from '@appManagers/utils/aiTones/aiChatStyle';
+import {getInputAiComposeToneKey} from '@appManagers/utils/aiTones/getAiComposeToneKey';
 import type {MessageEntity} from '@layer';
-import getPeerThreadKey from '@appManagers/utils/messages/getPeerThreadKey';
 import LETTER_REG_EXP from '@helpers/string/letterRegExp';
-import {parseStoredJSON} from '@helpers/storedChoice';
-import I18n, {LangPackKey} from '@lib/langPack';
+import I18n from '@lib/langPack';
+import {getEnhanceLanguageName} from '@components/chat/dictation/enhance/styles';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 
-/** Kept in the account's state, by account and chat, not in the settings: those are read before the passcode is entered, so it would not encrypt them */
-export type AiSendStyle = Pick<ComposeMessageWithAiArgs, 'customPrompt' | 'toneNameOrId' | 'proofRead' | 'translateTo' | 'emojify'> & {
+/** The request a chat rewrites every message it sends with, the server keeping it for the chat (AiTonesManager.setChatStyle) */
+export type AiSendStyle = AiChatStyleRequest & {
   toneTitle?: string
 };
 
-type AiSendStyleRequestKey = Exclude<keyof AiSendStyle, 'toneTitle'>;
-const REQUEST_KEYS: AiSendStyleRequestKey[] = ['customPrompt', 'toneNameOrId', 'proofRead', 'translateTo', 'emojify'];
+const REQUEST_KEYS: Array<keyof AiChatStyleRequest> = ['toneNameOrId', 'proofRead', 'translateTo', 'emojify'];
 
-export function getAiSendStyleOfRequest(request: ComposeMessageWithAiArgs, toneTitle?: string): AiSendStyle {
-  if(!request) return;
-  let style: AiSendStyle;
+/** The Prompt chip chosen, a prompt written or not (the style tab asks for an empty one then) */
+export function asksPrompt(request: ComposeMessageWithAiArgs | undefined) {
+  return request?.customPrompt !== undefined;
+}
+
+/** Nothing for a prompt: the server keeps none */
+export function getAiSendStyleOfRequest(request: ComposeMessageWithAiArgs | undefined, toneTitle?: string): AiSendStyle | undefined {
+  if(!request || asksPrompt(request)) return;
+  let style: AiSendStyle | undefined;
   for(const key of REQUEST_KEYS) {
     const value = request[key];
     if(value) (style ??= {})[key] = value as never;
   }
 
-  if(style?.toneNameOrId && !style.customPrompt && toneTitle) style.toneTitle = toneTitle;
+  // * the tone as the chat's style names it, where the request has it: another's may be in no list
+  if(style?.toneNameOrId && request.tone) style.tone = request.tone;
+  if(style?.toneNameOrId && toneTitle) style.toneTitle = toneTitle;
   return style;
 }
 
-export function isSameAiSendStyle(a: AiSendStyle, b: AiSendStyle) {
+export function getAiSendStyleOfChatStyle({style, toneKey, toneTitle}: AiChatStyle): AiSendStyle {
+  const {tone} = style;
+  return {
+    // * a copy: the state's mirror changes the stored one in place, and a send compares the one it asked with
+    tone: tone && {...tone},
+    toneNameOrId: toneKey ?? (tone ? getInputAiComposeToneKey(tone) : undefined),
+    toneTitle,
+    translateTo: style.to_lang,
+    emojify: style.pFlags.emojify,
+    proofRead: style.pFlags.proofread
+  };
+}
+
+export const namesTone = (style: AiSendStyle | undefined) => !!(style?.tone || style?.toneNameOrId);
+
+/** By what is asked; by the tones themselves where both have one: one by its link may be named only once it is found */
+export function isSameAiSendStyle(a: AiSendStyle | undefined, b: AiSendStyle | undefined) {
   if(!a || !b) return !a === !b;
-  return REQUEST_KEYS.every((key) => (a[key] || undefined) === (b[key] || undefined));
+  if(namesTone(a) !== namesTone(b)) return false;
+  const byTones = !!(a.tone && b.tone);
+  return REQUEST_KEYS.every((key) => (byTones && key === 'toneNameOrId') || (a[key] || undefined) === (b[key] || undefined)) &&
+    (!a.tone || !b.tone || isSameAiComposeTone(a.tone, b.tone));
 }
 
-/** Kept as a string: an object would be merged by the state's store, keeping the keys of the style before */
-export function keepAiSendStyle(style: AiSendStyle | undefined) {
-  return style ? JSON.stringify(style) : undefined;
-}
-
-export function readKeptAiSendStyle(kept: string | undefined): AiSendStyle {
-  if(typeof(kept) !== 'string') return;
-  return parseStoredJSON(kept);
-}
-
-export function getAiSendStyleKey(accountPeerId: PeerId, peerId: PeerId, threadId?: number) {
-  return `${accountPeerId}:${getPeerThreadKey(peerId, threadId)}`;
+/** The editor's tab a request is made on: a tone with a fix is a style's, as tdesktop opens it */
+export function getAiSendStyleTab(style: AiSendStyle | undefined): 'translate' | 'style' | 'fix' {
+  if(style?.translateTo) return 'translate';
+  return style?.proofRead && !namesTone(style) && !style.emojify ? 'fix' : 'style';
 }
 
 // * what the parser finds that nothing rewrites, and that takes the rest of its word with it: a link (the parser stops
 // * a long one short), an email, a bot command
+type CuttingEntity = MessageEntity.messageEntityUrl | MessageEntity.messageEntityEmail | MessageEntity.messageEntityBotCommand;
 const CUTTING_ENTITIES: Set<MessageEntity['_']> = new Set([
   'messageEntityUrl',
   'messageEntityEmail',
@@ -76,7 +96,7 @@ export function hasTextToRewrite(text: string) {
   const trimmed = text.trim();
   if(!trimmed) return false;
   const entities = parseEntities(trimmed)
-  .filter((entity) => CUTTING_ENTITIES.has(entity._))
+  .filter((entity): entity is CuttingEntity => CUTTING_ENTITIES.has(entity._))
   .sort((a, b) => a.offset - b.offset);
   if(entities[0]?._ === 'messageEntityBotCommand' && !entities[0].offset) return false;
 
@@ -85,7 +105,8 @@ export function hasTextToRewrite(text: string) {
     if(LINK_START_REG_EXP.test(word.replace(OPENING_REG_EXP, ''))) continue;
     const end = start + word.length;
     while(next < entities.length && entities[next].offset + entities[next].length <= start) ++next;
-    const cut = entities[next]?.offset < end ? entities[next] : undefined;
+    const nextEntity = entities[next];
+    const cut = nextEntity && nextEntity.offset < end ? nextEntity : undefined;
     rest += withoutTags(cut ? word.slice(0, Math.max(0, cut.offset - start)) : word) + ' ';
   }
 
@@ -93,20 +114,27 @@ export function hasTextToRewrite(text: string) {
 }
 
 export function formatAiSendStyleLabel(style: AiSendStyle): string {
-  let label: string;
-  if(style.customPrompt) {
-    label = I18n.format('AiEditor.ApplyOnSend.Label.Prompt', true);
-  } else if(style.toneNameOrId) {
-    label = I18n.format('AiEditor.ApplyOnSend.Label.Style', true, [style.toneTitle || style.toneNameOrId]);
-  } else if(style.translateTo) {
-    const language = I18n.format(`Language.${style.translateTo}` as LangPackKey, true);
+  let label: string | undefined;
+  // * a tone is named by its title only: one another device chose may not have been found yet. A language may be one
+  // * another client chose and this one's pack has no name for
+  const language = style.translateTo && getEnhanceLanguageName(style.translateTo);
+  // * a title of its author's, in a direction of its own: isolated, so that it does not reorder the words around it
+  const toneTitle = style.toneTitle && '\u2068' + style.toneTitle + '\u2069';
+  if(toneTitle && language) {
+    label = I18n.format('AiEditor.ApplyOnSend.Label.StyledTranslate', true, [toneTitle, language]);
+  } else if(toneTitle) {
+    label = I18n.format('AiEditor.ApplyOnSend.Label.Style', true, [toneTitle]);
+  } else if(language) {
     label = I18n.format('AiEditor.ApplyOnSend.Label.Translate', true, [language]);
   } else if(style.proofRead) {
     label = I18n.format('AiEditor.ApplyOnSend.Label.Fix', true);
   }
 
-  if(!style.emojify) return label;
-  return label ?
-    I18n.format('AiEditor.ApplyOnSend.Label.WithEmoji', true, [label]) :
-    I18n.format('Emoji', true);
+  if(style.emojify) {
+    return label ?
+      I18n.format('AiEditor.ApplyOnSend.Label.WithEmoji', true, [label]) :
+      I18n.format('Emoji', true);
+  }
+
+  return label ?? I18n.format('AiEditor.Title', true);
 }

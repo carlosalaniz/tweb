@@ -15,7 +15,7 @@ import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSpli
 import throttle from '@helpers/schedulers/throttle';
 import Animated from '@helpers/solid/animations';
 import classNames from '@helpers/string/classNames';
-import I18n, {LangPackKey} from '@lib/langPack';
+import {_i18n, LangPackKey} from '@lib/langPack';
 import SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
 import {Accessor, createEffect, createSignal, onCleanup, Show, untrack} from 'solid-js';
 import {Portal} from 'solid-js/web';
@@ -58,7 +58,7 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
   {
     const _additionalClass = additionalClass + '-confirm';
     const contentClass = _additionalClass + '-content';
-    let contentWrapper: HTMLDivElement;
+    let contentWrapper!: HTMLDivElement;
     const inner = () => (
       <Animated
         type="cross-fade"
@@ -79,7 +79,7 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
 
     if(btnConfirm) {
       btnConfirm.classList.add(_additionalClass);
-      if(!btnConfirm.hasAttribute('aria-label')) btnConfirm.setAttribute('aria-label', I18n.format('Send', true));
+      if(!btnConfirm.hasAttribute('aria-label')) _i18n(btnConfirm, 'Send', undefined, 'aria-label');
 
       <Portal
         mount={btnConfirm}
@@ -93,13 +93,15 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
     } else {
       <Button
         {...(props.btnProps || {})}
-        aria-label={props.btnProps?.['aria-label'] || I18n.format('Send', true)}
+        ariaLabel="Send"
         ref={(ref) => {
           btnConfirm = ref;
-          (props.btnProps?.ref as any)(ref);
+          if(typeof(props.btnProps?.ref) === 'function') {
+            props.btnProps.ref(ref);
+          }
         }}
         primaryFilled
-        class={classNames(_additionalClass, props.btnProps.class)}
+        class={classNames(_additionalClass, props.btnProps?.class)}
         noRipple
       >
         <div ref={contentWrapper} class={contentClass}>
@@ -108,18 +110,19 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
       </Button>;
     }
 
-    let prevWidth: number;
+    let prevWidth: number | undefined;
     createEffect(() => {
       props.stars?.();
       queueMicrotask(() => {
         const last = contentWrapper?.lastElementChild as HTMLElement | null;
-        if(!last?.offsetWidth) return;
-        const style = getComputedStyle(btnConfirm);
+        const btn = btnConfirm;
+        if(!last?.offsetWidth || !btn) return;
+        const style = getComputedStyle(btn);
         const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
         const minWidth = parseFloat(style.minWidth) || 0;
         const currentWidth = Math.max(last.offsetWidth + padding, minWidth);
         if(prevWidth !== undefined && prevWidth !== currentWidth && liteMode.isAvailable('animations')) {
-          btnConfirm.animate([
+          btn.animate([
             {width: prevWidth + 'px'},
             {width: currentWidth + 'px'}
           ], {
@@ -156,7 +159,7 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
       props.listenerSetter.add(inputField.input)('input', throttle(() => {
         const {value} = getRichValueWithCaret(inputField.input);
         const trimmed = value.trim();
-        props.onInput(!!trimmed, trimmed ? value.length : 0);
+        props.onInput?.(!!trimmed, trimmed ? value.length : 0);
       }, 120, true));
     }
   }
@@ -176,8 +179,9 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
       emoticonsDropdown.getElement().style.transformOrigin = 'var(--transform-origin-inline-start) 100%';
     },
     getOpenPosition: () => {
-      if(!container()) return {top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0};
-      const rect = container().getBoundingClientRect();
+      const containerEl = container();
+      if(!containerEl) return {top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0};
+      const rect = containerEl.getBoundingClientRect();
       const cloned = cloneDOMRect(rect);
       cloned.left = rect.left;
       cloned.top = rect.top - 420 - 8;
@@ -193,6 +197,13 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
 
   props.ref?.(inputField);
 
+  const aiReady = () => {
+    const ai = props.ai;
+    const containerEl = inputFieldContainer();
+    const appendToEl = container();
+    return ai && containerEl && appendToEl ? {ai, container: containerEl, appendTo: appendToEl} : undefined;
+  };
+
   return (
     <div
       ref={setContainer}
@@ -205,19 +216,21 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
       </div>
       {inputField.label}
       {btnConfirm}
-      {props.ai && (
-        <SolidJSHotReloadGuardProvider>
-          <AiEditorButton
-            class='simple-message-input-ai-button'
-            context={props.ai}
-            container={inputFieldContainer()}
-            appendTo={container()}
-            canSend={false}
-            inputField={inputField}
-            onApply={(text) => inputField.setValueSilently(text)}
-          />
-        </SolidJSHotReloadGuardProvider>
-      )}
+      <Show when={aiReady()}>
+        {(ready) => (
+          <SolidJSHotReloadGuardProvider>
+            <AiEditorButton
+              class='simple-message-input-ai-button'
+              context={ready().ai}
+              container={ready().container}
+              appendTo={ready().appendTo}
+              canSend={false}
+              inputField={inputField}
+              onApply={(text) => inputField.setValueSilently(text)}
+            />
+          </SolidJSHotReloadGuardProvider>
+        )}
+      </Show>
     </div>
   );
 };

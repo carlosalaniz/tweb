@@ -264,7 +264,7 @@ export function savePayloadsEqual(a: ReactionsSavePayload, b: ReactionsSavePaylo
 
 export type PickedEmoji = {docId?: DocId, emoji?: string};
 
-export function pickedEmojiToReaction(emoji: PickedEmoji, catalog: ChatReactionsCatalogItem[]): Reaction {
+export function pickedEmojiToReaction(emoji: PickedEmoji, catalog: ChatReactionsCatalogItem[]): Reaction | undefined {
   if(emoji.docId) {
     return docIdToReaction(emoji.docId, (docId) => catalog.find((item) => item.docId === docId)?.emoticon);
   }
@@ -292,7 +292,7 @@ export function fieldTokenToReaction(token: PickedEmoji, {catalog, activeEmotico
   }
 
   let reaction = pickedEmojiToReaction(token, catalog);
-  if(!reaction && paidShown && !token.docId && cleanEmoji(token.emoji) === cleanEmoji(PAID_PLAIN_EMOJI)) {
+  if(!reaction && paidShown && !token.docId && token.emoji && cleanEmoji(token.emoji) === cleanEmoji(PAID_PLAIN_EMOJI)) {
     reaction = {_: 'reactionPaid'};
   }
 
@@ -343,7 +343,7 @@ export function editChannelField(
 
   const kept = [...previous.slice(0, prefix), ...previous.slice(previous.length - suffix)];
   let free = countFreeReactions(kept);
-  let refused: 'limit';
+  let refused: 'limit' | undefined;
   const inserted: Reaction[] = [];
   let insertedBeforeCaret = 0;
   const insertedTokens = tokens.slice(prefix, tokens.length - suffix);
@@ -400,6 +400,8 @@ export function isReactionTyping(data: string | null | undefined, options: Param
 
   const emojis = parseEntities(data).filter((entity) => entity._ === 'messageEntityEmoji');
   return !!emojis.length && emojis.every((entity) => {
-    return !!fieldTokenToReaction({emoji: data.substr(entity.offset, entity.length)}, options);
+    return entity.offset !== undefined &&
+      entity.length !== undefined &&
+      !!fieldTokenToReaction({emoji: data.substr(entity.offset, entity.length)}, options);
   });
 }

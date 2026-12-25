@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 
@@ -34,16 +35,17 @@ describe('the archive\'s Mark all as read', () => {
     const reading = deferred();
     mocks.markFolderAsRead.mockReset().mockReturnValue(reading.promise);
     const button = getArchiveContextMenuButtons().find((button) => button.text === 'MarkAllAsRead');
+    if(!button) throw new Error('MarkAllAsRead button not found');
 
-    expect(await button.verify(), 'offered with unread chats in the archive').toBe(true);
+    expect(await button.verify!(), 'offered with unread chats in the archive').toBe(true);
 
-    button.onClick(new MouseEvent('click'));
+    button.onClick!(new MouseEvent('click'));
     await pause(0);
     expect(mocks.markFolderAsRead).toHaveBeenCalledTimes(1);
-    expect(await button.verify(), 'offered while the archive is being read').toBe(false);
+    expect(await button.verify!(), 'offered while the archive is being read').toBe(false);
 
     settle(reading);
     await pause(0);
-    expect(await button.verify(), 'offered again once the reading is over').toBe(true);
+    expect(await button.verify!(), 'offered again once the reading is over').toBe(true);
   });
 });

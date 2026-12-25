@@ -21,7 +21,7 @@ export function ColorsPanel(props: {
   selectedId: Accessor<number | undefined>,
   onPick: (option: ShareThemeBackdropOption | undefined) => void
 }) {
-  let grid: HTMLDivElement;
+  let grid!: HTMLDivElement;
   const options = createMemo(() => colorOptions(props.backdrops()));
   const isSelected = (option: ShareThemeBackdropOption | undefined) => {
     const id = props.selectedId();

@@ -69,7 +69,7 @@ const BusinessChatLinksTab = () => {
         <MediaHeader.Subtitle>{i18n('BusinessLinksInfo')}</MediaHeader.Subtitle>
       </MediaHeader>
       <Show when={links()}>
-        <BusinessChatLinksList links={links()} />
+        {(links) => <BusinessChatLinksList links={links()} />}
       </Show>
     </>
   );
@@ -80,7 +80,7 @@ export default BusinessChatLinksTab;
 async function editLinkMessage(
   managers: AppManagers,
   link?: ChatLink
-): Promise<Pick<BusinessChatLinkDraft, 'message' | 'entities'>> {
+): Promise<Pick<BusinessChatLinkDraft, 'message' | 'entities'> | undefined> {
   const {message_length_max: maxLength} = await managers.apiManager.getConfig();
   const inputField = new InputField({
     placeholder: 'BusinessLinksEnter',
@@ -90,7 +90,7 @@ async function editLinkMessage(
   });
   const editor = attachPlainMessageEditor(inputField.input);
   if(link?.message) {
-    inputField.setValueSilently({text: link.message, entities: link.entities});
+    inputField.setValueSilently({text: link.message, entities: link.entities ?? []});
   }
 
   try {
@@ -109,7 +109,7 @@ async function editLinkMessage(
   }
 }
 
-async function editLinkName(link: ChatLink): Promise<string> {
+async function editLinkName(link: ChatLink): Promise<string | undefined> {
   const inputField = new InputField({
     label: 'BusinessLinksNamePlaceholder',
     plainText: true,
@@ -288,10 +288,9 @@ function createSimpleLinksCaption(managers: AppManagers) {
   };
 
   return createMemo((): JSX.Element => {
-    const links = [
-      username && makeLink(username),
-      phoneLinkAllowed() && makeLink('+' + user.phone)
-    ].filter(Boolean);
+    const links: HTMLAnchorElement[] = [];
+    if(username) links.push(makeLink(username));
+    if(phoneLinkAllowed() && user?.phone) links.push(makeLink('+' + user.phone));
     if(!links.length) return;
     return i18n(links.length > 1 ? 'BusinessLinksFooterTwoLinks' : 'BusinessLinksFooterOneLink', links);
   });

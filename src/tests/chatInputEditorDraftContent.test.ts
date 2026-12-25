@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputEditorNodes';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
@@ -108,12 +109,12 @@ describe('chat input editor draft content', () => {
         id,
         items: [{id: `${id}-0`, progress: 0, state: 'uploading', type: 'photo'}],
         previewUrls: [`blob:${id}`],
-        selection: {from: 0, to: tiptap.state.doc.firstChild.nodeSize, type: 'node'}
+        selection: {from: 0, to: tiptap.state.doc.firstChild!.nodeSize, type: 'node'}
       })).toBe(true);
 
       const content = deriveEditorDraftContent(editor);
-      expect(content.richMessage?.input.blocks).toEqual(before.input.blocks);
-      expect(content.richMessage?.output.photos).toEqual(before.output.photos);
+      expect(content.richMessage?.input.blocks).toEqual(before!.input.blocks);
+      expect(content.richMessage?.output.photos).toEqual(before!.output.photos);
     } finally {
       editor.destroy();
       input.remove();

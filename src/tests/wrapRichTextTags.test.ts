@@ -1,21 +1,28 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/richTextDom';
 import {describe, expect, test, vi} from 'vitest';
 import {MessageEntity} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
-import wrapRichText from '@lib/richTextProcessor/wrapRichText';
+import wrapRichText, {makeQuoteCollapsable} from '@lib/richTextProcessor/wrapRichText';
+import {emitResize} from '@/tests/mocks/resizeObserver';
+import deferred from '@/tests/helpers/deferred';
+import sequentialDom from '@helpers/sequentialDom';
+import type {CodeHighlight} from '@/codeHighlighter';
 
 vi.mock('@lib/apiManagerProxy', () => ({default: {addEventListener: () => {}, getState: () => Promise.resolve({})}}));
 
 const codeMocks = vi.hoisted(() => ({highlightCode: vi.fn()}));
 vi.mock('@/codeLanguages', () => ({
-  CodeLanguageAliases: {ts: 'TypeScript'},
+  resolveCodeLanguage: (language: string) => language === 'ts' ? {name: 'TypeScript'} : undefined,
   highlightCode: codeMocks.highlightCode
 }));
 
 
 function wrapTag(text: string, type: 'messageEntityHashtag' | 'messageEntityCashtag') {
   const entities: MessageEntity[] = [{_: type, offset: 0, length: text.length}];
-  return wrapRichText(text, {entities}).querySelector('a.anchor-hashtag');
+  const anchor = wrapRichText(text, {entities}).querySelector('a.anchor-hashtag');
+  if(!anchor) throw new Error(`Expected anchor-hashtag for ${text}`);
+  return anchor;
 }
 
 describe('wrapRichText tags', () => {
@@ -46,18 +53,19 @@ describe('wrapRichText tags', () => {
     wrapRichText('const x', {entities: [entity], noCodeHighlight: true});
     expect(codeMocks.highlightCode).not.toHaveBeenCalled();
 
-    let resolveHighlight: (html: string) => void;
-    codeMocks.highlightCode.mockReturnValueOnce(new Promise<string>((resolve) => resolveHighlight = resolve));
+    const highlight = deferred<CodeHighlight>();
+    codeMocks.highlightCode.mockReturnValueOnce(highlight.promise);
     const middlewareHelper = getMiddleware();
     const fragment = wrapRichText('const x', {
       entities: [entity],
       middleware: middlewareHelper.get()
     });
     const code = fragment.querySelector('code');
+    if(!code) throw new Error('Expected code element');
     expect(code.textContent).toBe('const x');
 
     middlewareHelper.destroy();
-    resolveHighlight('<b>stale</b>');
+    highlight.resolve({html: '<b>stale</b>', language: 'TypeScript'});
     await Promise.resolve();
     await Promise.resolve();
     expect(code.innerHTML).toBe('const x');
@@ -105,9 +113,40 @@ describe('wrapRichText quotes', () => {
     const text = 'quoted text';
     const entities: MessageEntity[] = [{_: 'messageEntityBlockquote', offset: 0, length: text.length, pFlags: {collapsed: true}}];
 
-    let wrapped: ReturnType<typeof wrapRichText>;
+    let wrapped!: ReturnType<typeof wrapRichText>;
     expect(() => wrapped = wrapRichText(text, {entities})).not.toThrow();
     expect(wrapped.querySelector('blockquote.quote-block')?.textContent).toBe(text);
     expect(wrapped.querySelector('.quote-like-collapse')).toBeNull();
+  });
+});
+
+describe('a collapsable quote', () => {
+  // * a quote of 60 px with its content, as tall as `scrollHeight` says
+  const mountQuote = (scrollHeight: () => number) => {
+    const quote = document.createElement('blockquote');
+    const content = document.createElement('div');
+    quote.append(content);
+    document.body.append(quote);
+    Object.defineProperty(quote, 'scrollHeight', {get: scrollHeight});
+    const stop = makeQuoteCollapsable(quote, content);
+    emitResize(quote, {contentRect: {top: 0, bottom: 60, height: 60}});
+    return {quote, content, stop: () => (stop(), quote.remove())};
+  };
+
+  test('is measured again as its content grows, though the quote held to its height keeps its size', async() => {
+    let scrollHeight = 60;
+    const {quote, content, stop} = mountQuote(() => scrollHeight);
+    await Promise.resolve();
+    expect(quote.classList.contains('is-truncated')).toBe(false);
+
+    // * a streamed block: the content is taller than the quote shows, and the quote now folds — in the next frame
+    scrollHeight = 90;
+    emitResize(content);
+    await Promise.resolve();
+    expect(quote.classList.contains('is-truncated')).toBe(false);
+    await sequentialDom.mutate();
+    expect(quote.classList.contains('is-truncated')).toBe(true);
+    expect(quote.style.getPropertyValue('--quote-max-height')).toBe('90px');
+    stop();
   });
 });

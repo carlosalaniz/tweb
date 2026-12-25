@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {vi} from 'vitest';
 
 const state = vi.hoisted(() => ({touch: false}));

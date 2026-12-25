@@ -2,7 +2,7 @@
 
 .input-search {
   --border-width: 1px;
-  --height: 44px;
+  --height: #{$input-search-height};
   --border-radius: calc(var(--height) / 2);
   --icon-left-add-offset: .1875rem;
   --icon-left-offset: calc(.8125rem + var(--icon-left-add-offset));

@@ -47,24 +47,27 @@ export function isPagingSlideshowTarget(target: EventTarget) {
 }
 
 export default function Slideshow<T>(props: SlideshowProps<T>) {
-  let container: HTMLDivElement;
-  let itemsContainer: HTMLDivElement;
-  let swipeHandler: SwipeHandler;
+  let container!: HTMLDivElement;
+  let itemsContainer!: HTMLDivElement;
+  let swipeHandler: SwipeHandler | undefined;
 
-  const clampIndex = (value: number) => Math.max(0, Math.min(value, Math.max(0, props.items.length - 1)));
+  const items = () => props.items ?? [];
+  const clampIndex = (value: number) => Math.max(0, Math.min(value, Math.max(0, items().length - 1)));
   const getItemKey = (item: T) => props.getItemKey ? props.getItemKey(item) : item;
   const initialIndex = clampIndex(props.initialIndex || 0);
   const [index, setIndex] = createSignal(initialIndex);
   const [isSwiping, setIsSwiping] = createSignal(false);
   const [noTransition, setNoTransition] = createSignal(false);
-  let selectedKey = props.items.length ? getItemKey(props.items[initialIndex]) : undefined;
-  let hasSelectedKey = !!props.items.length;
+  const initialItems = items();
+  let selectedKey = initialItems.length ? getItemKey(initialItems[initialIndex]) : undefined;
+  let hasSelectedKey = !!initialItems.length;
 
   const selectIndex = (value: number) => {
+    const currentItems = items();
     const nextIndex = clampIndex(value);
     // Set the key before the index. The selection effect would otherwise restore the previous item as soon as the index changes.
-    if(props.items.length) {
-      selectedKey = getItemKey(props.items[nextIndex]);
+    if(currentItems.length) {
+      selectedKey = getItemKey(currentItems[nextIndex]);
       hasSelectedKey = true;
     } else {
       selectedKey = undefined;
@@ -74,7 +77,7 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
     return nextIndex;
   };
 
-  const getCount = () => props.items.length;
+  const getCount = () => items().length;
 
   const setTranslate = (value: string) => {
     itemsContainer.style.transform = TRANSLATE_TEMPLATE.replace('{x}', value);
@@ -89,7 +92,7 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
     const last = samples[samples.length - 1];
     if(!last || performance.now() - last.time > VELOCITY_WINDOW) return 0;
     const first = samples.find((sample) => last.time - sample.time <= VELOCITY_WINDOW);
-    return last.time > first.time ? (last.offset - first.offset) / (last.time - first.time) : 0;
+    return first && last.time > first.time ? (last.offset - first.offset) / (last.time - first.time) : 0;
   };
 
   // * The click a drag ends with is the drag's. Taken before anything inside sees it: an item opens
@@ -171,7 +174,7 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
   });
 
   createEffect(() => {
-    const keys = props.items.map(getItemKey);
+    const keys = items().map(getItemKey);
     const currentIndex = index();
     let nextIndex = props.activeIndex === undefined && hasSelectedKey ?
       keys.findIndex((key) => Object.is(key, selectedKey)) :
@@ -254,7 +257,7 @@ export default function Slideshow<T>(props: SlideshowProps<T>) {
       >
         <For each={props.items}>{(item, i) => {
           const away = () => i() !== index();
-          let element: HTMLDivElement;
+          let element!: HTMLDivElement;
           if(Modes.a11y) createEffect(() => {
             element.inert = away();
           });

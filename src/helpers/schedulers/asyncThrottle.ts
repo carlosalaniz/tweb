@@ -4,16 +4,21 @@ export default function asyncThrottle<Callback extends(...args: any[]) => Promis
 ) {
   type Args = Parameters<Callback>;
 
-  let lastArgs: Args;
-  let timeoutId: number;
+  let lastArgs: Args | undefined;
+  let timeoutId: number | undefined;
   let wasCalledWhileRunning = false;
 
   function runAfterTimeout() {
     timeoutId = self.setTimeout(() => {
       wasCalledWhileRunning = false;
+      const args = lastArgs;
+      if(!args) {
+        timeoutId = undefined;
+        return;
+      }
 
       // * a run that failed lets the next ones go as well, or nothing would run again; its failure is not caught here
-      callback(...lastArgs)?.finally(() => {
+      callback(...args)?.finally(() => {
         timeoutId = undefined;
         if(wasCalledWhileRunning) runAfterTimeout();
       });

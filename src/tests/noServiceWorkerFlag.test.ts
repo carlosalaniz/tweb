@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import pause from '@helpers/schedulers/pause';
 import {setKeptFlags} from '@config/modes';

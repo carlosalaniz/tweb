@@ -35,7 +35,7 @@ export function createPosterFromVideo(video: HTMLVideoElement): ReturnType<typeo
         // * a "video" with no picture (sound alone in an .mp4) cannot be drawn: that is the poster's answer too
         createPosterFromMedia(video).then(resolve, reject);
 
-        video.onseeked = undefined;
+        video.onseeked = null;
       };
 
       setCurrentTime(video, 0);

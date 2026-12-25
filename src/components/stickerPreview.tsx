@@ -22,14 +22,14 @@ export type StickerPreviewProps = {
 export const StickerPreview = (props: StickerPreviewProps) => {
   const {rootScope, wrapSticker} = useHotReloadGuard();
 
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
 
   onMount(() => {
     const middleware = createMiddleware().get();
 
     (async() => {
-      const doc = props.doc ?? await rootScope.managers.appDocsManager.getDoc(props.docId);
-      if(!middleware()) return;
+      const doc = props.doc ?? (props.docId !== undefined ? await rootScope.managers.appDocsManager.getDoc(props.docId) : undefined);
+      if(!doc || !middleware()) return;
 
       wrapSticker({
         div: container,

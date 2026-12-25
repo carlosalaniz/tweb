@@ -1,4 +1,5 @@
 import {createEffect, createResource, JSX, on} from 'solid-js';
+import wrapLeftToRight from '@helpers/dom/wrapLeftToRight';
 import classNames from '@helpers/string/classNames';
 import {MessageEntity, ReplyMarkup} from '@layer';
 import {generateTail} from '@components/chat/utils';
@@ -9,11 +10,10 @@ import ReplyMarkupLayout from '@components/chat/bubbleParts/replyMarkupLayout';
 
 function ViaUsername(props: {botId: BotId}) {
   const [resource, ctx] = createResource(async() => {
-    const via = document.createElement('span');
-    via.innerText = '@' + (await rootScope.managers.appPeersManager.getPeerUsername(props.botId.toPeerId()));
+    const via = wrapLeftToRight('@' + (await rootScope.managers.appPeersManager.getPeerUsername(props.botId.toPeerId())));
     via.classList.add('peer-title');
-    return via
-  })
+    return via;
+  });
 
   createEffect(on(() => props.botId, () => ctx.refetch()));
 
@@ -35,13 +35,13 @@ export function BubbleLayout(props: {
   attachment?: JSX.Element
   replyMarkup?: ReplyMarkup.replyInlineMarkup
 }) {
-  const renderVia = () => (
+  const renderVia = () => props.via ? (
     <span class="is-via">
       <I18nTsx key="ViaBot" />
       {' '}
       <ViaUsername botId={props.via.toPeerId()} />
     </span>
-  )
+  ) : undefined;
 
   return (
     <div
@@ -51,7 +51,7 @@ export function BubbleLayout(props: {
         props.out ? 'is-out' : 'is-in',
         (props.group === 'first' || props.group === 'single') && 'is-group-first',
         (props.group === 'last' || props.group === 'single') && 'is-group-last',
-        (props.via || props.name) && 'must-have-name',
+        !!(props.via || props.name) && 'must-have-name',
         props.justMedia && 'just-media',
         props.replyMarkup && 'with-reply-markup',
         props.class
@@ -78,8 +78,8 @@ export function BubbleLayout(props: {
           ))}
           {props.attachment}
           {(props.text || props.content) && (
-            <div class={classNames('message spoilers-container', props.attachment && 'mt-shorter')} dir="auto">
-              {props.content ?? wrapRichText(props.text, {entities: props.textEntities})}
+            <div class={classNames('message spoilers-container', !!props.attachment && 'mt-shorter')} dir="auto">
+              {props.content ?? (props.text ? wrapRichText(props.text, {entities: props.textEntities}) : undefined)}
             </div>
           )}
           {props.tail && generateTail()}

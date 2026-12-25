@@ -9,8 +9,9 @@ export function isRichMessageTarget(target: EventTarget) {
   return !!findUpClassName(target, styles.RichMessage);
 }
 
+/** A button of the page, drawn as a pill or as a link of its text */
 export function isRichMessageButtonTarget(target: EventTarget) {
-  return !!findUpClassName(target, styles.PageButton);
+  return !!(target as Element)?.closest?.(`.${styles.PageButton}, .${styles.PageButtonTextLink}`);
 }
 
 export function isRichMessageTableTarget(target: EventTarget) {

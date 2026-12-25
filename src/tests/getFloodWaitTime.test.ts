@@ -13,6 +13,6 @@ describe('getFloodWaitTime', () => {
 
   it('has no wait for a failure without a type, instead of throwing', () => {
     expect(getFloodWaitTime(new Error('network') as any as ApiError)).toEqual({hasWaitTime: false});
-    expect(getFloodWaitTime(undefined)).toEqual({hasWaitTime: false});
+    expect(getFloodWaitTime(undefined as any)).toEqual({hasWaitTime: false});
   });
 });

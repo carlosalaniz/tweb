@@ -11,7 +11,7 @@ import {useCropOffset} from './useCropOffset';
 
 
 function drawAdjustedImage(gl: WebGLRenderingContext) {
-  const context = useMediaEditorContext();
+  const context = useMediaEditorContext()!;
   const {editorState, mediaState} = context;
 
   const payload = editorState.renderingPayload;
@@ -24,12 +24,15 @@ function drawAdjustedImage(gl: WebGLRenderingContext) {
 }
 
 export default function ImageCanvas() {
-  const {editorState, mediaState, mediaSrc, mediaType, actions, isEditingForAvatar} = useMediaEditorContext();
+  const {editorState, mediaState, mediaSrc, mediaType, actions, isEditingForAvatar} = useMediaEditorContext()!;
 
   const cropOffset = useCropOffset();
 
   const canvas = (
-    <canvas width={editorState.canvasSize[0] * editorState.pixelRatio} height={editorState.canvasSize[1] * editorState.pixelRatio} />
+    <canvas
+      width={(editorState.canvasSize?.[0] ?? 0) * editorState.pixelRatio}
+      height={(editorState.canvasSize?.[1] ?? 0) * editorState.pixelRatio}
+    />
   ) as HTMLCanvasElement;
 
   const gl = canvas.getContext('webgl', {
@@ -38,22 +41,26 @@ export default function ImageCanvas() {
 
   editorState.imageCanvas = canvas;
 
-  const ownedDrawAdjustedImage = withCurrentOwner(() => drawAdjustedImage(gl));
+  const ownedDrawAdjustedImage = withCurrentOwner(() => {
+    if(gl) drawAdjustedImage(gl);
+  });
 
-  const ownedInitVideoPlayback = withCurrentOwner(() =>
-    initVideoPlayback({gl, drawAdjustedImage: ownedDrawAdjustedImage})
-  );
+  const ownedInitVideoPlayback = withCurrentOwner(() => {
+    if(gl) initVideoPlayback({gl, drawAdjustedImage: ownedDrawAdjustedImage});
+  });
 
   const middleware = createMiddleware().get();
 
   async function init() {
+    if(!gl) return;
     const payload = await initWebGL({gl, mediaSrc, mediaType, videoTime: mediaState.currentVideoTime, middleware});
     if(!middleware() || !payload) return;
 
     batch(() => {
+      const mediaRatio = payload.media.width / payload.media.height;
       editorState.renderingPayload = payload;
       editorState.mediaSize = [payload.media.width, payload.media.height];
-      editorState.mediaRatio = payload.media.width / payload.media.height;
+      editorState.mediaRatio = mediaRatio;
 
       if(!mediaState.videoQuality) {
         const videoQuality = snapToAvailableQuality(payload.media.height);
@@ -66,7 +73,7 @@ export default function ImageCanvas() {
       if(isEditingForAvatar && !mediaState.currentImageRatio) {
         const squareRatio = 1;
 
-        const [w1, h1] = snapToViewport(editorState.mediaRatio, cropOffset().width, cropOffset().height);
+        const [w1, h1] = snapToViewport(mediaRatio, cropOffset().width, cropOffset().height);
         const [w2, h2] = snapToViewport(squareRatio, cropOffset().width, cropOffset().height);
 
         mediaState.scale = getCoverScale(w1, h1, w2, h2);
@@ -103,7 +110,7 @@ export default function ImageCanvas() {
   });
 
   createEffect(() => {
-    drawAdjustedImage(gl);
+    if(gl) drawAdjustedImage(gl);
   });
 
   onCleanup(() => {

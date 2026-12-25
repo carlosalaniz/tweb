@@ -25,7 +25,7 @@ const env = vi.hoisted(() => ({
   getTranscriptionModels: vi.fn(),
   account: 'a',
   boundIn: [] as string[],
-  NodeBlob: undefined as typeof import('node:buffer').Blob
+  NodeBlob: undefined as typeof import('node:buffer').Blob | undefined
 }));
 
 beforeAll(async() => {
@@ -65,7 +65,7 @@ vi.mock('@lib/rootScope', () => ({
 
           env.progressListeners.forEach((listener) => listener({fileName, done: bytes.length}));
           // Use Node's Blob so the Response used by the model store can read its bytes.
-          return new env.NodeBlob([bytes]);
+          return new env.NodeBlob!([bytes]);
         },
         cancelDownload: (fileName: string) => {
           env.cancelled.push(fileName);
@@ -73,7 +73,8 @@ vi.mock('@lib/rootScope', () => ({
         },
         waitForDownload: () => {},
         stopWaitingForDownload(waiterId: string) {
-          const fileName = env.fileNames[env.waiters.get(waiterId)];
+          const id = env.waiters.get(waiterId);
+          const fileName = id ? env.fileNames[id] : undefined;
           if(fileName) this.cancelDownload(fileName);
         }
       }
@@ -155,7 +156,7 @@ const stored = () => [...(cacheStorage.stores.get('tinyasr-models')?.entries.key
 const isDocumentKey = (url: string, documentId: string) => url.startsWith(DOC + documentId + '/');
 
 async function unreferenced() {
-  const cache = cacheStorage.stores.get('tinyasr-models');
+  const cache = cacheStorage.stores.get('tinyasr-models')!;
   const manifest: {lines: Record<string, {key: string}>} = await (await cache.match('https://tinyasr.invalid/manifest.json'))?.json();
   const keys = new Set(Object.values(manifest?.lines || {}).map((line) => line.key));
   return [...cache.entries.keys()].filter((url) => url !== 'https://tinyasr.invalid/manifest.json' && !keys.has(url));
@@ -239,8 +240,8 @@ describe('tinyasr models from the server', () => {
     const tinyasr = await load();
     await tinyasr.installTinyAsr('fa');
     const {readInstalledFile} = await import('@lib/dictation/tinyasr/modelStore');
-    expect((await readInstalledFile('fa')).file).toMatchObject({documentId: 'fa1', gzip: false, bytes: FA});
-    expect((await readInstalledFile('silero-vad')).file).toMatchObject({documentId: 'vad1', gzip: true});
+    expect((await readInstalledFile('fa'))!.file).toMatchObject({documentId: 'fa1', gzip: false, bytes: FA});
+    expect((await readInstalledFile('silero-vad'))!.file).toMatchObject({documentId: 'vad1', gzip: true});
   });
 
   test.each<[string, typeof env.serve[string]]>([
@@ -295,26 +296,26 @@ describe('tinyasr models from the server', () => {
     expect(await updated.getDownloadBytes('fa')).toBe(FA + 1);
 
     const {readInstalledFile} = await import('@lib/dictation/tinyasr/modelStore');
-    expect((await readInstalledFile('fa')).file.documentId).toBe('fa1');
+    expect((await readInstalledFile('fa'))!.file.documentId).toBe('fa1');
 
     env.serve.fa2 = {bytes: 3};
     await expect(updated.installTinyAsr('fa')).rejects.toBeTruthy();
     expect(stored()).toEqual(['fa1', 'vad1']);
-    expect((await readInstalledFile('fa')).file.documentId).toBe('fa1');
+    expect((await readInstalledFile('fa'))!.file.documentId).toBe('fa1');
 
     delete env.serve.fa2;
-    const cache = cacheStorage.stores.get('tinyasr-models');
+    const cache = cacheStorage.stores.get('tinyasr-models')!;
     const put = vi.spyOn(cache, 'put');
     const remove = vi.spyOn(cache, 'delete');
     await updated.installTinyAsr('fa');
-    const order = (spy: typeof put | typeof remove, is: (url: string) => boolean) => spy.mock.invocationCallOrder[
+    const order = (spy: {mock: {invocationCallOrder: number[], calls: readonly (readonly [string | {url: string}, ...unknown[]])[]}}, is: (url: string) => boolean) => spy.mock.invocationCallOrder[
       spy.mock.calls.findIndex(([request]) => is(typeof(request) === 'string' ? request : request.url))
     ];
     const ofDocument = (documentId: string) => (url: string) => isDocumentKey(url, documentId);
     expect(order(put, ofDocument('fa2'))).toBeLessThan(order(remove, ofDocument('fa1')));
     expect(order(put, (url) => url === 'https://tinyasr.invalid/manifest.json')).toBeLessThan(order(remove, ofDocument('fa1')));
     expect(stored()).toEqual(['fa2', 'vad1']);
-    expect((await readInstalledFile('fa')).file.documentId).toBe('fa2');
+    expect((await readInstalledFile('fa'))!.file.documentId).toBe('fa2');
     expect(await updated.getTinyAsrModelStatus('fa')).toBe('installed');
   });
 
@@ -339,7 +340,7 @@ describe('tinyasr models from the server', () => {
     }
 
     const {readInstalledFile} = await import('@lib/dictation/tinyasr/modelStore');
-    expect((await readInstalledFile('fa')).file.documentId).toBe('fa1');
+    expect((await readInstalledFile('fa'))!.file.documentId).toBe('fa1');
     expect(stored()).toEqual(['fa1', 'vad1']);
     expect(await unreferenced()).toEqual([]);
   });
@@ -355,11 +356,11 @@ describe('tinyasr models from the server', () => {
     const other = await load();
     await other.installTinyAsr('fa');
     const {readInstalledFile} = await import('@lib/dictation/tinyasr/modelStore');
-    expect((await readInstalledFile('fa')).file.documentId).toBe('fa2');
+    expect((await readInstalledFile('fa'))!.file.documentId).toBe('fa2');
 
-    env.releases.get('fa1')();
+    env.releases.get('fa1')!();
     await expect(outdated).rejects.toBeTruthy();
-    expect((await readInstalledFile('fa')).file.documentId).toBe('fa2');
+    expect((await readInstalledFile('fa'))!.file.documentId).toBe('fa2');
     expect(stored()).toEqual(['fa2', 'vad1']);
     expect(await other.getTinyAsrModelStatus('fa')).toBe('installed');
   });
@@ -370,7 +371,7 @@ describe('tinyasr models from the server', () => {
     keepList(LIST.map((item) => item.documentId === 'fa1' ? entry('fa2', ['fa'], FA + 1) : item));
     const updated = await load();
     const {readInstalledFile} = await import('@lib/dictation/tinyasr/modelStore');
-    const cache = cacheStorage.stores.get('tinyasr-models');
+    const cache = cacheStorage.stores.get('tinyasr-models')!;
     const match = cache.match.bind(cache);
     let swapped = false;
     vi.spyOn(cache, 'match').mockImplementation(async(url: string) => {
@@ -381,7 +382,7 @@ describe('tinyasr models from the server', () => {
 
       return match(url);
     });
-    expect((await readInstalledFile('fa')).file.documentId).toBe('fa2');
+    expect((await readInstalledFile('fa'))!.file.documentId).toBe('fa2');
   });
 
   test('Delete All Languages takes every file with it', async() => {
@@ -433,8 +434,8 @@ describe('tinyasr models from the server', () => {
     const progress = vi.fn();
     onTinyAsrDownloadsChange(changes);
     onTinyAsrDownloadsProgress(progress);
-    let report: (loaded: number, total: number) => void;
-    let finish: () => void;
+    let report!: (loaded: number, total: number) => void;
+    let finish!: () => void;
     const done = shareTinyAsrTransfer({kind: 'install', modelId: 'fa', missingOnly: false, owner: {}}, (transfer) => {
       report = transfer.report;
       return new Promise((resolve) => finish = resolve);
@@ -460,14 +461,14 @@ describe('tinyasr models from the server', () => {
       throw new Error('network');
     });
     await expect(failed).rejects.toThrow('network');
-    let finish: () => void;
+    let finish!: () => void;
     const file = shareTinyAsrTransfer({kind: 'file', documentId: 'doc2', owner}, () => new Promise((resolve) => finish = resolve));
     finish();
     await file;
     expect(changes).toHaveBeenCalledTimes(4);
     expect(installs).not.toHaveBeenCalled();
 
-    let finishInstall: () => void;
+    let finishInstall!: () => void;
     const install = shareTinyAsrTransfer({kind: 'install', modelId: 'fa', missingOnly: false, owner}, () => new Promise((resolve) => finishInstall = resolve));
     expect(installs).toHaveBeenCalledTimes(1);
     finishInstall();
@@ -479,7 +480,7 @@ describe('tinyasr models from the server', () => {
     const {onTinyAsrDownloadsProgress, shareTinyAsrTransfer} = await transfers();
     const progress = vi.fn();
     onTinyAsrDownloadsProgress(progress);
-    let finish: () => void;
+    let finish: (() => void) | undefined;
     const owner = {};
     const done = shareTinyAsrTransfer({kind: 'install', modelId: 'fa', missingOnly: false, owner}, (install) => shareTinyAsrTransfer(
       {kind: 'file', documentId: 'doc', owner},
@@ -491,7 +492,7 @@ describe('tinyasr models from the server', () => {
     ));
     await vi.waitFor(() => expect(finish).toBeDefined());
     expect(progress).toHaveBeenCalledTimes(1);
-    finish();
+    finish!();
     await done;
   });
 
@@ -507,12 +508,12 @@ describe('tinyasr models from the server', () => {
     const install = downloadDictationModel('fa', {manual: true, onProgress: (loaded, total) => progress.push([loaded, total])});
     await vi.waitFor(() => expect(progress.length).toBeGreaterThan(0));
     // * VAD came with the session: the install needs only the pack
-    expect(getDictationModelDownload('fa').total).toBe(FA);
+    expect(getDictationModelDownload('fa')!.total).toBe(FA);
 
     session.abort();
     await expect(ready).rejects.toMatchObject({name: 'AbortError'});
     expect(env.cancelled).toEqual([]);
-    env.releases.get('fa1')();
+    env.releases.get('fa1')!();
     await install;
     expect(env.downloaded.filter((id) => id === 'fa1')).toHaveLength(1);
     expect(progress[progress.length - 1]).toEqual([FA, FA]);
@@ -530,7 +531,7 @@ describe('tinyasr models from the server', () => {
     left.abort();
     await expect(leaving).rejects.toMatchObject({name: 'AbortError'});
     expect(env.cancelled).toEqual([]);
-    env.releases.get('fa1')();
+    env.releases.get('fa1')!();
     await staying;
     expect(env.downloaded.filter((id) => id === 'fa1')).toHaveLength(1);
     expect(await tinyasr.isTinyAsrInstalled('fa')).toBe(true);
@@ -548,7 +549,7 @@ describe('tinyasr models from the server', () => {
 
   async function expectDeleteDuringWrite(installer: Tab, deleter: Tab) {
     const put = FakeCache.prototype.put;
-    let cleared: Promise<void>;
+    let cleared: Promise<void> | undefined;
     const spy = vi.spyOn(FakeCache.prototype, 'put').mockImplementation(async function(this: FakeCache, url: string, response: Response) {
       if(url.startsWith(DOC) && !cleared) cleared = deleter.deleteAllTinyAsrModels();
       await put.call(this, url, response);
@@ -577,7 +578,7 @@ describe('tinyasr models from the server', () => {
       const {isTinyAsrDownloading} = await transfers();
       // * the install's first look at the device waits until the other tab's clear has been heard of
       const open = cacheStorage.open.bind(cacheStorage);
-      let heard: () => void;
+      let heard!: () => void;
       const gate = new Promise<void>((resolve) => heard = resolve);
       vi.spyOn(cacheStorage, 'open').mockImplementationOnce(async(name) => {
         await gate;
@@ -658,7 +659,7 @@ describe('tinyasr models from the server', () => {
     const late = await load();
     const early = await load();
     const put = FakeCache.prototype.put;
-    let release: () => void;
+    let release!: () => void;
     let hung = false;
     const spy = vi.spyOn(FakeCache.prototype, 'put').mockImplementation(async function(this: FakeCache, url: string, response: Response) {
       if(!hung && url.includes('fa1')) {
@@ -753,7 +754,7 @@ describe('tinyasr models from the server', () => {
     env.account = 'b';
     const second = tinyasr.installTinyAsr('fa');
     await vi.waitFor(() => expect(env.downloaded.filter((id) => id === 'fa1')).toHaveLength(2));
-    env.releases.get('fa1')();
+    env.releases.get('fa1')!();
     await second;
     expect(await tinyasr.isTinyAsrInstalled('fa')).toBe(true);
   });
@@ -879,7 +880,7 @@ describe('tinyasr models from the server', () => {
         env.serve.lid1 = {hang: true};
         env.downloaded = [];
         tinyasr = await load();
-        let status: string;
+        let status: string | undefined;
         tinyasr.ensureTinyAsrModels(['en', 'ru', 'uk'], {explicit: true, lid: true}).then((value) => status = value);
         // * (not vi.waitFor, which moves the faked clock)
         while(!env.downloaded.length) await new Promise((resolve) => setImmediate(resolve));
@@ -899,14 +900,14 @@ describe('tinyasr models from the server', () => {
         env.serve.lid1 = {hang: true};
         const tinyasr = await load();
         const progress: number[] = [];
-        let status: string;
+        let status: string | undefined;
         tinyasr.ensureTinyAsrModels(['en', 'ru', 'uk'], {explicit: true, lid: true, onProgress: (loaded) => progress.push(loaded)})
         .then((value) => status = value);
         while(!env.releases.has('lid1')) await new Promise((resolve) => setImmediate(resolve));
         await vi.advanceTimersByTimeAsync(tinyasr.TINYASR_FILE_LID_WAIT);
         expect(status).toBe('ready');
         const told = progress.length;
-        env.releases.get('lid1')();
+        env.releases.get('lid1')!();
         await vi.waitFor(() => expect(env.downloaded).toContain('lid1'));
         for(let i = 0; i < 10; ++i) await new Promise((resolve) => setImmediate(resolve));
         expect(progress).toHaveLength(told);
@@ -992,7 +993,7 @@ describe('tinyasr models from the server', () => {
       await vi.waitFor(() => expect(env.releases.has('fa2')).toBe(true));
       const install = tinyasr.installTinyAsr('fa');
       await flush();
-      env.releases.get('fa2')();
+      env.releases.get('fa2')!();
       await install;
       expect(env.downloaded).toEqual(['fa2']);
       expect(await tinyasr.getTinyAsrModelStatus('fa')).toBe('installed');

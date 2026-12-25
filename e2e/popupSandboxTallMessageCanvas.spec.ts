@@ -18,7 +18,7 @@ type Probe = {
   dpr: number,
   height: () => number,
   opacity?: (index: number) => string,
-  tileSizes?: () => number[],
+  tileSizes: () => number[],
   sent?: () => {glyphs: number[], unwraps: SentUnwrap[], resets: number},
   revealFor?: (duration: number) => void
 };
@@ -40,9 +40,10 @@ const skipWorkerEmoji = (browserName: string) => test.skip(browserName === 'webk
 
 const watchCanvasSizes = (page: Page) => page.evaluate(() => {
   for(const name of ['width', 'height']) {
-    const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, name);
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, name)!;
+    const set = descriptor.set!;
     Object.defineProperty(HTMLCanvasElement.prototype, name, {...descriptor, set(this: HTMLCanvasElement, value: number) {
-      descriptor.set.call(this, value);
+      set.call(this, value);
       (window as any).onCanvasSize?.(this);
     }});
   }
@@ -80,7 +81,7 @@ async function putWorkerEmoji(page: Page, top: number) {
     compositor.invokeCompositorVoid('setOffsets', {batch: [{rendererId: renderer.rendererId, groups: [{groupId: 'test', offsets: [top, left, size]}]}]});
     (window as any).sendEmojiFrame = (color: string) => {
       const frame = new OffscreenCanvas(64, 64);
-      const context = frame.getContext('2d');
+      const context = frame.getContext('2d')!;
       context.fillStyle = color;
       context.fillRect(0, 0, 64, 64);
       const bitmap = frame.transferToImageBitmap();
@@ -214,13 +215,13 @@ test('a tall message keeps its spoilers\' pixels only near the screen, and a spo
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
   await page.waitForTimeout(600); // * the text under a drawn spoiler is let show 400 ms after it is drawn
   expect(await pixels(page)).toBeLessThanOrEqual(budget(dpr));
-  expect(await page.evaluate(() => window.tallCanvasProbe.opacity(-1))).toBe('0');
+  expect(await page.evaluate(() => window.tallCanvasProbe.opacity!(-1))).toBe('0');
 
   await scrollTo(page, height);
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
   await page.waitForTimeout(600);
   expect(await pixels(page)).toBeLessThanOrEqual(budget(dpr));
-  expect(await page.evaluate(() => window.tallCanvasProbe.opacity(0))).toBe('0');
+  expect(await page.evaluate(() => window.tallCanvasProbe.opacity!(0))).toBe('0');
 
   await scrollTo(page, Math.round(height / 2));
   await page.waitForTimeout(600);
@@ -235,13 +236,13 @@ test('a tap reveals every band of a tall message from one moment, and a band tha
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
 
   const tapTop = async() => {
-    const box = await page.locator('.spoiler-text').first().boundingBox();
+    const box = (await page.locator('.spoiler-text').first().boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   };
 
   await tapTop();
-  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent().glyphs.length)).toBe(1);
-  const {glyphs: [first], unwraps} = await page.evaluate(() => window.tallCanvasProbe.sent());
+  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent!().glyphs.length)).toBe(1);
+  const {glyphs: [first], unwraps} = await page.evaluate(() => window.tallCanvasProbe.sent!());
   expect(unwraps.length).toBeGreaterThan(1);
   expect(typeof(unwraps[0].startTime)).toBe('number');
   expect(new Set(unwraps.map(({startTime}) => startTime)).size).toBe(1);
@@ -249,10 +250,10 @@ test('a tap reveals every band of a tall message from one moment, and a band tha
   await scrollTo(page, Math.round(height / 2));
   await page.waitForTimeout(600);
   await scrollTo(page, 0);
-  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent().resets), {timeout: 40_000}).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent!().resets), {timeout: 40_000}).toBeGreaterThan(0);
 
   await tapTop();
-  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent().glyphs)).toEqual([first, first]);
+  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent!().glyphs)).toEqual([first, first]);
 });
 
 test('a band of a tall message that stays near the screen keeps its spoiler canvas as the next one comes near, at a width of no whole pixels (drawn on the page)', async({page, browserName}) => {
@@ -291,7 +292,7 @@ test('a reveal over several bands of a tall spoiler measures its letters once', 
   });
 
   await page.mouse.click(40, SCREEN / 2);
-  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent().glyphs.length)).toBe(2);
+  await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent!().glyphs.length)).toBe(2);
   const {measured, distinct} = await page.evaluate(() => {
     const measured: string[] = (window as any).measuredRanges;
     return {measured: measured.length, distinct: new Set(measured).size};
@@ -335,7 +336,7 @@ for(const kind of ['offscreen', 'page'] as const) {
           addCustomEmojis: new Map([['1', new Set([element])]]),
           lazyLoadQueue: {push: ({div}: {div: HTMLElement}) => {
             const rect = div.getBoundingClientRect();
-            const view = div.closest('.scrollable').getBoundingClientRect();
+            const view = div.closest('.scrollable')!.getBoundingClientRect();
             resolve(rect.top < view.bottom && rect.bottom > view.top && rect.width > 0);
           }}
         });
@@ -411,7 +412,7 @@ async function putPageEmoji(page: Page, top: number, {fading = false} = {}) {
     const renderer = window.tallEmojiRenderer;
     const source = document.createElement('canvas');
     source.width = source.height = 64;
-    const context = source.getContext('2d');
+    const context = source.getContext('2d')!;
     context.fillStyle = '#f00';
     context.fillRect(0, 0, 64, 64);
     const video = document.createElement('video');
@@ -546,8 +547,8 @@ test('a tall spoiler whose bands go far in the middle of a reveal keeps nothing 
   };
 
   const before = await workerMemory();
-  await page.evaluate(() => window.tallCanvasProbe.revealFor(120_000));
-  const box = await page.locator('.spoiler-text').first().boundingBox();
+  await page.evaluate(() => window.tallCanvasProbe.revealFor!(120_000));
+  const box = (await page.locator('.spoiler-text').first().boundingBox())!;
   await page.mouse.click(box.x + 20, Math.max(box.y, 0) + 10);
   await page.waitForTimeout(1000);
   const revealing = await workerMemory();
@@ -598,7 +599,7 @@ test('an emoji of a tall field on the line between two bands flies whole', async
     const {getFieldEmoji} = await window.e2eImport('/src/components/chat/sendFlights.ts');
     const renderer = window.tallEmojiRenderer;
     Array.from(renderer.querySelectorAll('canvas') as NodeListOf<HTMLCanvasElement>).filter((canvas) => canvas.width).forEach((canvas, index) => {
-      const context = canvas.getContext('2d');
+      const context = canvas.getContext('2d')!;
       context.fillStyle = index ? '#00f' : '#f00';
       context.fillRect(0, 0, canvas.width, canvas.height);
     });

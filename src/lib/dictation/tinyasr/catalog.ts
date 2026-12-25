@@ -111,7 +111,7 @@ export type TinyAsrCatalog = {
 
 export function buildTinyAsrCatalog(entries: TinyAsrCatalogEntry[], libraryVersion: number): TinyAsrCatalog {
   const usable = entries.filter((entry) => entry.languages?.length && entry.documentId && !(entry.version > libraryVersion));
-  const helper = (id: TinyAsrHelperId): TinyAsrFile => {
+  const helper = (id: TinyAsrHelperId): TinyAsrFile | undefined => {
     const entry = usable.find((entry) => entry.languages.includes(id));
     return entry && {...entry, id};
   };
@@ -125,13 +125,13 @@ export function buildTinyAsrCatalog(entries: TinyAsrCatalogEntry[], libraryVersi
 
   const models = dropSuperseded(packs);
   for(const base of new Set(models.flatMap((model) => getBases(model.languages)))) {
-    let best: TinyAsrModel, bestQuality = 0;
+    let best: TinyAsrModel | undefined, bestQuality = 0;
     for(const model of models) {
       const quality = getQuality(model, base);
       if(quality > bestQuality) [best, bestQuality] = [model, quality];
     }
 
-    best.bases.push(base);
+    best?.bases.push(base);
   }
 
   return {models, vad: helper(TINYASR_VAD), lid: helper(TINYASR_LID)};
@@ -206,17 +206,14 @@ export function getTinyAsrModel(langOrTag: string) {
     getBaseModel(getBaseLanguage(langOrTag));
 }
 
-/** Never empty: with nothing left, the model's first language (an empty list would let tinyasr try every language of the model). */
-export function resolveModelLanguages(modelLanguages: string[], requested: string[]) {
-  const out: string[] = [];
+export function resolveModelLanguage(modelLanguages: string[], requested: string[]) {
   for(const lang of requested) {
     const tag = modelLanguages.find((tag) => sameTag(tag, lang)) ||
       modelLanguages.find((tag) => sameTag(tag, toPackTag(lang))) ||
       getLocaleVariant(modelLanguages.filter((tag) => getBaseLanguage(tag) === getBaseLanguage(lang)), lang) ||
       orderVariants(modelLanguages, getBaseLanguage(lang))[0];
-    if(tag && !out.includes(tag)) out.push(tag);
+    if(tag) return tag;
   }
 
-  if(!out.length && modelLanguages.length) out.push(modelLanguages[0]);
-  return out;
+  return modelLanguages[0];
 }

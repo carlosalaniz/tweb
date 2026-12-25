@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
@@ -24,7 +25,7 @@ function setup({
   const chat = {
     peer,
     peerId,
-    threadId,
+    threadId: threadId as number | undefined,
     isForum: !!peer.pFlags.forum,
     get isForumTopic() {return !!(this.isForum && this.threadId);},
     isMonoforum,

@@ -7,6 +7,7 @@ import {AppSelection} from '@components/chat/selection';
 import {createSignal} from 'solid-js';
 import {LangPackKey} from '../../lib/langPack';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import findUpClassName from '@helpers/dom/findUpClassName';
 
 export function toastStoryPinnedToProfile(managers: ReadingManagers, peerId: PeerId, pin: boolean) {
   if(peerId.isUser()) {
@@ -53,20 +54,14 @@ export class StoriesSelection extends AppSelection {
     super({
       managers: options.managers,
       verifyTarget: (e, target) => !!target && this.isSelecting,
-      getElementFromTarget: (target) => {
-        let el: HTMLElement = target;
-        while(el && !el.classList.contains('search-super-item')) {
-          el = el.parentElement;
-        }
-        return el;
-      },
+      getElementFromTarget: (target) => findUpClassName(target, 'search-super-item'),
       targetLookupClassName: 'search-super-item',
       lookupBetweenParentClassName: 'tabs-tab',
       lookupBetweenElementsQuery: '.search-super-item'
     });
 
-    this.isStoriesArchive = options.isArchive;
-    this.forPicker = options.forPicker;
+    this.isStoriesArchive = !!options.isArchive;
+    this.forPicker = !!options.forPicker;
     this.mainContainer = options.container;
 
     const [selecting, setSelecting] = createSignal(false);
@@ -95,10 +90,11 @@ export class StoriesSelection extends AppSelection {
     if(!size && !forceSelection) return;
 
     // `forceSelection` enters selection mode with nothing selected yet (the album picker opens that
-    // way), so there is no peer and no mids — `cantPinDeleteStories` answers "can't" for an empty
-    // list, which is what an empty selection means.
+    // way), so there is no peer and no mids — nothing can be pinned or deleted.
     const peerId = this.selectedMids.keys().next().value;
-    const r = await this.managers.appStoriesManager.cantPinDeleteStories(peerId, Array.from(this.selectedMids.get(peerId) ?? []));
+    const r = peerId !== undefined ?
+      await this.managers.appStoriesManager.cantPinDeleteStories(peerId, Array.from(this.selectedMids.get(peerId) ?? [])) :
+      {cantPin: true, cantDelete: true};
     this._setCount(this.length());
     this._setCantPin(r.cantPin);
     this._setCantDelete(r.cantDelete);
@@ -118,8 +114,13 @@ export class StoriesSelection extends AppSelection {
   }
 
   public toggleByElement = (element: HTMLElement) => {
-    const mid = +element.dataset.mid;
-    const peerId = element.dataset.peerId.toPeerId();
+    const {mid: rawMid, peerId: rawPeerId} = element.dataset;
+    if(rawMid === undefined || rawPeerId === undefined) {
+      return;
+    }
+
+    const mid = +rawMid;
+    const peerId = rawPeerId.toPeerId();
 
     if(!this.toggleMid(peerId, mid)) {
       return;
@@ -137,10 +138,10 @@ export class StoriesSelection extends AppSelection {
     return [];
   }
 
-  public onDeleteStoriesClick = async(ids?: number[], peerId?: PeerId) => {
+  public onDeleteStoriesClick = async(_ids?: number[], _peerId?: PeerId) => {
     const managers = bindManagersToSession(this.managers);
-    peerId ??= this.getSelectedStoriesPeerId();
-    ids ||= [...this.selectedMids.get(peerId)];
+    const peerId = _peerId ?? this.getSelectedStoriesPeerId();
+    const ids = _ids || this.getSelectedStoryIds(peerId);
     await confirmationPopup({
       titleLangKey: ids.length === 1 ? 'DeleteStoryTitle' : 'DeleteStoriesTitle',
       descriptionLangKey: ids.length === 1 ? 'DeleteStorySubtitle' : 'DeleteStoriesSubtitle',
@@ -154,10 +155,10 @@ export class StoriesSelection extends AppSelection {
     managers.appStoriesManager.deleteStories(peerId, ids);
   };
 
-  public onPinStoriesClick = (ids: number[], pin: boolean, peerId?: PeerId) => {
+  public onPinStoriesClick = (_ids: number[] | undefined, pin: boolean, _peerId?: PeerId) => {
     const managers = bindManagersToSession(this.managers);
-    peerId ??= this.getSelectedStoriesPeerId();
-    ids ||= [...this.selectedMids.get(peerId)];
+    const peerId = _peerId ?? this.getSelectedStoriesPeerId();
+    const ids = _ids || this.getSelectedStoryIds(peerId);
     const promise = managers.appStoriesManager.togglePinned(peerId, ids, pin);
     this.cancelSelection();
     promise.then(async() => {
@@ -181,14 +182,14 @@ export class StoriesSelection extends AppSelection {
     });
   };
 
-  public onPinStoriesToTopClick = (ids?: number[], pin: boolean = true, peerId?: PeerId) => {
-    peerId ??= this.getSelectedStoriesPeerId();
-    ids ||= [...this.selectedMids.get(peerId)];
+  public onPinStoriesToTopClick = (_ids?: number[], pin: boolean = true, _peerId?: PeerId) => {
+    const peerId = _peerId ?? this.getSelectedStoriesPeerId();
+    const ids = _ids || this.getSelectedStoryIds(peerId);
     const promise = this.managers.appStoriesManager.togglePinnedToTop(peerId, ids, pin);
     this.cancelSelection();
     promise.catch((err: ApiError) => {
       if(err.type === 'STORY_ID_TOO_MANY') {
-        toastNew({langPackKey: 'StoriesPinLimit', langPackArguments: [+err.message]});
+        toastNew({langPackKey: 'StoriesPinLimit', langPackArguments: [Number(err.message)]});
       }
     });
   };
@@ -198,7 +199,7 @@ export class StoriesSelection extends AppSelection {
 
     this.mainContainer.classList.toggle('is-selecting', forwards);
     if(!forwards) {
-      this.selectedText = undefined;
+      this.selectedText = '';
     }
   };
 }

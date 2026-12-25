@@ -20,10 +20,9 @@
 # else holds it. The queue is off on CI, on machines without flock(1) (macOS),
 # and with TWEB_TEST_QUEUE=0.
 #
-# A Playwright run's servers are up before it asks for its turn: Playwright
-# starts its webServers before globalSetup, so the roughly 25 seconds the
-# sandbox suites' server takes to build its bundle are never spent holding
-# workers — but a waiting run keeps that server (6-7 GB) for as long as it waits.
+# A Playwright run starts its dev/bundle servers inside globalSetup AFTER acquiring
+# its queue slot (scripts/testQueue.ts `deferredWebServers`), so queued runs hold
+# no gigabyte Vite servers while waiting for their turn.
 #
 #
 # Beside the budget (backfill). A waiting run of at most NARROWED workers, or a
@@ -48,10 +47,11 @@
 #     never goes beside it;
 #   * the CPUs, averaged over the last 6 s of /proc/stat, have two CPUs idle for
 #     each of this run's workers, plus a margin of an eighth of the CPUs, and
-#     /proc/meminfo has a GiB for each of its browsers available above a floor of
-#     15% of the memory. (A narrowed test:popups of 4 workers took 8-9 CPUs here,
-#     its servers with it — up before it waits, see above. A full run's busy
-#     phase never has a 6 s lull of that much; its idle tail has it all along.)
+#     /proc/meminfo has a GiB for each of its browsers (plus EXTRA_MEM for its
+#     deferred servers and any still-ramping runs' EXTRA_MEM) available above a
+#     floor of 15% of the memory. (A narrowed test:popups of 4 workers took 8-9
+#     CPUs here, its servers with it. A full run's busy phase never has a 6 s
+#     lull of that much; its idle tail has it all along.)
 #     A run started in the last 30 s does not show its load yet, so its workers
 #     count as taken too. The memory available is also what the limits of the
 #     run's cgroup and those above it leave (cgroup v2). A run that may use
@@ -115,6 +115,7 @@ count SLACK_ASKED "${TWEB_TEST_QUEUE_SLACK:-}" "$SLACK"
 [ "$SLACK_ASKED" -gt "$SLACK" ] || SLACK=$SLACK_ASKED
 CPU_PER_WORKER10=20 # tenths of a CPU
 MEM_PER_WORKER=1024 # MiB
+count EXTRA_MEM "${TWEB_TEST_QUEUE_EXTRA_MEM:-}" 0
 WINDOW=6            # seconds of CPU time the idle CPUs are averaged over
 RAMP=30             # seconds a run that started takes to show its load
 POLL=${TWEB_TEST_QUEUE_POLL:-2}
@@ -126,7 +127,7 @@ unlock() { exec 9>&-; }
 tick() { printf -v NOW '%(%s)T' -1; }
 age() { local s=$(( NOW - $1 )); printf -v AGE '%dm%02ds' $((s / 60)) $((s % 60)); }
 
-fresh() { NEED=1 LABEL='?' CHECKOUT='?' SINCE=$NOW STATE=waiting STARTED='' PRIORITY='' BACKFILL='' OWN_BUDGET='' PARTIAL='' ASK=''; }
+fresh() { NEED=1 LABEL='?' CHECKOUT='?' SINCE=$NOW STATE=waiting STARTED='' PRIORITY='' BACKFILL='' OWN_BUDGET='' PARTIAL='' ASK='' TICKET_EXTRA_MEM=''; }
 
 # the workers a run would take beside the budget: a partial one goes there with no more than its own copy's NARROWED
 beside() { BESIDE=$NEED; [ -z "$PARTIAL" ] || [ "$BESIDE" -le "$PARTIAL" ] || BESIDE=$PARTIAL; }
@@ -144,7 +145,7 @@ load() {
   local k v
   fresh
   while IFS='=' read -r k v; do
-    case $k in NEED|LABEL|CHECKOUT|SINCE|STATE|STARTED|PRIORITY|BACKFILL|OWN_BUDGET|PARTIAL|ASK) printf -v "$k" '%s' "$v" ;; esac
+    case $k in NEED|LABEL|CHECKOUT|SINCE|STATE|STARTED|PRIORITY|BACKFILL|OWN_BUDGET|PARTIAL|ASK) printf -v "$k" '%s' "$v" ;; EXTRA_MEM) TICKET_EXTRA_MEM=$v ;; esac
   done <"$1"
   [ -z "$PARTIAL" ] || [ "$STATE" = running ] || [ -z "$ASK" ] || NEED=$ASK
   beside
@@ -157,7 +158,7 @@ load() {
 store() {
   local need=$NEED ask=''
   [ -z "$PARTIAL" ] || [ "$STATE" = running ] || need=1 ask=$NEED
-  printf '%s\n' "NEED=$need" "LABEL=$LABEL" "CHECKOUT=$CHECKOUT" "SINCE=$SINCE" "STATE=$STATE" ${STARTED:+"STARTED=$STARTED"} ${PRIORITY:+"PRIORITY=$PRIORITY"} ${BACKFILL:+"BACKFILL=$BACKFILL"} ${OWN_BUDGET:+"OWN_BUDGET=$OWN_BUDGET"} ${PARTIAL:+"PARTIAL=$PARTIAL"} ${ask:+"ASK=$ask"} >"$1"
+  printf '%s\n' "NEED=$need" "LABEL=$LABEL" "CHECKOUT=$CHECKOUT" "SINCE=$SINCE" "STATE=$STATE" ${STARTED:+"STARTED=$STARTED"} ${PRIORITY:+"PRIORITY=$PRIORITY"} ${BACKFILL:+"BACKFILL=$BACKFILL"} ${OWN_BUDGET:+"OWN_BUDGET=$OWN_BUDGET"} ${PARTIAL:+"PARTIAL=$PARTIAL"} ${ask:+"ASK=$ask"} ${TICKET_EXTRA_MEM:+"EXTRA_MEM=$TICKET_EXTRA_MEM"} >"$1"
 }
 
 # the ticket of run $1 into t, or none; under the queue's lock
@@ -188,6 +189,7 @@ hold() {
   tick
   fresh
   NEED=$3 LABEL=$4 OWN_BUDGET=$BUDGET
+  [ "$EXTRA_MEM" -le 0 ] || TICKET_EXTRA_MEM=$EXTRA_MEM
   [ "${TWEB_TEST_QUEUE_PRIORITY:-}" != 1 ] || PRIORITY=1
   [ "${TWEB_TEST_QUEUE_PARTIAL:-}" != 1 ] || PARTIAL=$NARROWED
   [ "$NEED" -ge 1 ] 2>/dev/null || NEED=1
@@ -371,7 +373,7 @@ backfill_ok() {
   else
     cpus=$(( (BESIDE + ramp) * CPU_PER_WORKER10 + NCPU * 10 / 8 ))
     memory known
-    mem=$(( MEM_TOTAL * 15 / 100 + (BESIDE + ramp) * MEM_PER_WORKER ))
+    mem=$(( MEM_TOTAL * 15 / 100 + (BESIDE + ramp) * MEM_PER_WORKER + EXTRA_MEM + ramp_mem ))
     if [ "$IDLE10" -lt "$cpus" ]; then
       WHY="$((IDLE10 / 10)) of $NCPU CPUs are idle, it needs $(( (cpus + 9) / 10 ))"
     elif [ "$MEM_AVAIL" -lt "$mem" ]; then
@@ -382,7 +384,7 @@ backfill_ok() {
 }
 
 wait_turn() {
-  local id=$1 pid=$2 start t x first first_need first_budget first_num ramp prio filler how grant room seen=0 key said="" said_at=0
+  local id=$1 pid=$2 start t x first first_need first_budget first_num ramp ramp_mem prio filler how grant room seen=0 key said="" said_at=0
   local -a ahead keys cand_num cand_need cand_budget
   tick; start=$NOW
   WHO=$pid
@@ -398,14 +400,17 @@ wait_turn() {
       [ $(( NOW - start )) -lt 60 ] || die "the holder never put this run in the queue"
       sleep 0.2; continue
     fi
-    seen=1; RESERVED=0 FILLED=0 FILLED_RUNS=0 ramp=0 first="" first_need=0 first_budget="" first_num="" prio="" filler=""
+    seen=1; RESERVED=0 FILLED=0 FILLED_RUNS=0 ramp=0 ramp_mem=0 first="" first_need=0 first_budget="" first_num="" prio="" filler=""
     ahead=(); keys=(); cand_num=(); cand_need=(); cand_budget=()
     for x in "$Q"/t-*; do
       [ -e "$x" ] || continue
       load "$x"
       if [ "$STATE" = running ]; then
         count_running
-        [ $(( NOW - ${STARTED:-0} )) -ge "$RAMP" ] || ramp=$(( ramp + NEED ))
+        if [ $(( NOW - ${STARTED:-0} )) -lt "$RAMP" ]; then
+          ramp=$(( ramp + NEED ))
+          [[ ${TICKET_EXTRA_MEM:-} =~ ^[0-9]+$ ]] && ramp_mem=$(( ramp_mem + TICKET_EXTRA_MEM ))
+        fi
         ahead+=("running $DESC — for $AGE"); keys+=("r$NUM")
       else
         [ -n "$first" ] || { first=$x; first_need=$NEED; first_budget=$OWN_BUDGET; first_num=$NUM; }

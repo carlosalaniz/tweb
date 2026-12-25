@@ -19,7 +19,7 @@ export default function getRangeContentRect(range: Range): DOMRectEditable {
     bottom = Math.max(bottom, rect.bottom);
   };
 
-  const doc = root.ownerDocument;
+  const doc = root.ownerDocument || (root.nodeType === Node.DOCUMENT_NODE ? root as Document : document);
   const walker = doc.createTreeWalker(
     root,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,

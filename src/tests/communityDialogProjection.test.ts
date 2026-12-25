@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 vi.mock('@lib/appImManager', () => ({
   default: {}
 }));
@@ -141,7 +142,7 @@ describe('Community dialog projection counts', () => {
       {peerId: 1 as PeerId},
       {peerId: 2 as PeerId}
     ] as Dialog[];
-    const folder: {count: number} = {count: null};
+    const folder: {count: number | null} = {count: null};
     const storage = new DialogsStorage();
 
     Object.assign(storage as any, {

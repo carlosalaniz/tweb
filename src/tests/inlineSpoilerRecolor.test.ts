@@ -1,23 +1,22 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
+import {setAppWindow} from '@helpers/appWindow';
+import {appendFrame, moveAppWith} from '@/tests/helpers/appWindowFrame';
+import {resetDocumentVisibility, setDocumentVisibility} from '@/tests/helpers/documentVisibility';
 
 const mocks = vi.hoisted(() => ({
-  worker: false,
   dpr: 2,
   frames: [] as FrameRequestCallback[],
   resized: new Map<Element, (entry: ResizeObserverEntry) => void>(),
   listeners: new Map<string, () => void>(),
-  reconnect: new Map<HTMLElement, (element: HTMLElement) => void>(),
+  getAnimations: vi.fn(),
   tint: vi.fn(),
   draw: vi.fn()
 }));
 
-vi.mock('@components/animationIntersector', () => ({default: {}}));
-vi.mock('@components/bluffSpoilerController', () => ({default: {
-  isWorkerSimSupported: () => mocks.worker,
-  observeReconnection: (element: HTMLElement, callback: (element: HTMLElement) => void) => mocks.reconnect.set(element, callback)
-}}));
+vi.mock('@components/animationIntersector', () => ({default: {getAnimations: mocks.getAnimations}}));
 vi.mock('@helpers/dom/customProperties', () => ({default: {getPropertyAsColor: (color: string) => color}}));
-vi.mock('@lib/lottie/lottiePlayer', () => ({applyColorOnContext: mocks.tint}));
+vi.mock('@helpers/canvas/applyColorOnContext', () => ({default: mocks.tint}));
 vi.mock('@components/messageSpoilerOverlay/drawImageFromSource', () => ({drawImageFromSource: mocks.draw}));
 vi.mock('@components/resizeObserver', () => ({
   observeResize: (element: Element, callback: (entry: ResizeObserverEntry) => void) => {
@@ -32,10 +31,14 @@ vi.mock('@lib/rootScope', () => ({default: {
 vi.mock('@helpers/themeController', () => ({default: {isNight: () => false}}));
 
 import DotRenderer from '@components/dotRenderer';
+import BluffSpoilerController from '@components/bluffSpoilerController';
 
 const cleanups: Array<() => void> = [];
 
 beforeEach(() => {
+  vi.useFakeTimers({toFake: ['setInterval', 'clearInterval']});
+  setDocumentVisibility('visible');
+  mocks.getAnimations.mockReset().mockReturnValue([{}]);
   mocks.dpr = 2;
   mocks.frames.length = 0;
   mocks.tint.mockClear();
@@ -44,26 +47,37 @@ beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({clearRect: vi.fn()} as any);
 });
 
-afterEach(() => {
+function collectSpoilers() {
+  const deref = vi.spyOn(WeakRef.prototype, 'deref').mockReturnValue(undefined);
+  setDocumentVisibility('visible', true);
+  vi.advanceTimersByTime(250);
+  deref.mockRestore();
+}
+
+afterEach(async() => {
   cleanups.splice(0).forEach((cleanup) => cleanup());
+  setAppWindow(window);
+  await Promise.resolve();
+  collectSpoilers();
+  resetDocumentVisibility();
   vi.restoreAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   mocks.resized.clear();
   mocks.listeners.clear();
-  mocks.reconnect.clear();
   document.documentElement.style.removeProperty('--secondary-text-color');
   document.body.replaceChildren();
 });
 
 function setup(worker: boolean, readyResult: MaybePromise<boolean> = true) {
-  mocks.worker = worker;
+  vi.spyOn(BluffSpoilerController, 'isWorkerSimSupported').mockReturnValue(worker);
   const overlayUpdate = vi.fn();
   vi.spyOn(DotRenderer, 'attachTextSpoilerOverlay').mockImplementation((options) => {
-    cleanups.push(options.onDestroy);
+    if(options.onDestroy) cleanups.push(options.onDestroy);
     return {dpr: mocks.dpr, readyResult, overlay: {update: overlayUpdate}} as any;
   });
   vi.spyOn(DotRenderer, 'attachTextSpoilerTarget').mockImplementation((options) => {
-    cleanups.push(options.onDestroy);
+    if(options.onDestroy) cleanups.push(options.onDestroy);
     return {dpr: mocks.dpr, readyResult, sourceCanvas: document.createElement('canvas')} as any;
   });
   const container = document.createElement('div');
@@ -112,12 +126,12 @@ test.each([false, true])('keeps full geometry updates for resize and theme chang
   const host = setup(worker);
   host.clearMeasurements();
   host.bounds.width = 160;
-  mocks.resized.get(host.canvas)({target: host.canvas} as unknown as ResizeObserverEntry);
+  mocks.resized.get(host.canvas)!({target: host.canvas} as unknown as ResizeObserverEntry);
   expect(host.elementBounds).toHaveBeenCalled();
   expect(host.canvas.style.width).toBe('160px');
   host.clearMeasurements();
   host.bounds.width = 180;
-  mocks.listeners.get('theme_changed')();
+  mocks.listeners.get('theme_changed')!();
   expect(host.elementBounds).toHaveBeenCalled();
   expect(host.canvas.style.width).toBe('180px');
 });
@@ -133,12 +147,12 @@ test('takes a palette colour from its current inline declaration without compute
   expect(host.overlayUpdate).toHaveBeenLastCalledWith(expect.objectContaining({particleColor: '#123456'}));
 
   document.documentElement.style.setProperty('--secondary-text-color', '#654321');
-  mocks.listeners.get('theme_changed')();
+  mocks.listeners.get('theme_changed')!();
   expect(host.overlayUpdate).toHaveBeenLastCalledWith(expect.objectContaining({particleColor: '#654321'}));
 });
 
 test.each([false, true])('remembers a color set before geometry is ready (worker=%s)', async(worker) => {
-  let resolve: (ready: boolean) => void;
+  let resolve!: (ready: boolean) => void;
   const ready = new Promise<boolean>((_resolve) => resolve = _resolve);
   const host = setup(worker, ready);
   DotRenderer.setInlineSpoilersTextColor(host.container, '#fff');
@@ -152,20 +166,81 @@ test.each([false, true])('remembers a color set before geometry is ready (worker
   }
 });
 
-test.each([false, true])('remeasures a reconnected target with its new DPR and remembered color (worker=%s)', (worker) => {
+test.each([false, true])('waits for visibility to reconnect with the new DPR and remembered color (worker=%s)', (worker) => {
   const host = setup(worker);
   DotRenderer.setInlineSpoilersTextColor(host.container, '#fff');
-  cleanups.shift()();
+  vi.advanceTimersByTime(1000);
+  expect(mocks.getAnimations).toHaveBeenCalledTimes(4);
+  mocks.getAnimations.mockClear();
+  setDocumentVisibility('hidden', true);
+  host.element.remove();
+  cleanups.shift()!();
+  host.container.append(host.element);
+  mocks.getAnimations.mockReturnValueOnce([]);
   mocks.dpr = 1;
-  const canvas = host.element.querySelector('canvas');
+  const canvas = host.element.querySelector('canvas')!;
   if(canvas !== host.canvas) {
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(host.bounds);
   }
-  mocks.reconnect.get(host.element)(host.element);
+  vi.advanceTimersByTime(60_000);
+  expect(mocks.getAnimations.mock.calls).toHaveLength(0);
+  expect(vi.getTimerCount()).toBe(0);
+  setDocumentVisibility('visible', true);
+  expect(mocks.getAnimations).toHaveBeenCalledOnce();
   if(worker) {
     expect(host.overlayUpdate).toHaveBeenLastCalledWith(expect.objectContaining({particleColor: '#fff', width: 100}));
   } else {
     expect(canvas.width).toBe(100);
     expect(mocks.tint).toHaveBeenLastCalledWith(expect.anything(), '#fff', 0, 0, 101, 21);
   }
+  vi.advanceTimersByTime(1000);
+  expect(mocks.getAnimations).toHaveBeenCalledTimes(5);
+  expect(cleanups).toHaveLength(1);
+});
+
+test('a spoiler first seen in a hidden tab follows the document and timer of the PiP window and back', async() => {
+  setDocumentVisibility('hidden');
+  const {container, element} = setup(false);
+  expect(vi.getTimerCount()).toBe(0);
+  element.remove();
+  cleanups.shift()!();
+  mocks.getAnimations.mockReturnValueOnce([]);
+
+  const pip = appendFrame().contentWindow!;
+  const visibility = vi.spyOn(pip.document, 'visibilityState', 'get').mockReturnValue('visible');
+  const start = vi.spyOn(pip, 'setInterval').mockImplementation(window.setInterval);
+  const stop = vi.spyOn(pip, 'clearInterval').mockImplementation(window.clearInterval);
+  moveAppWith(container, pip);
+  container.append(element);
+  await Promise.resolve();
+  expect(start).toHaveBeenCalledOnce();
+  expect(mocks.getAnimations).toHaveBeenCalledOnce();
+  expect(cleanups).toHaveLength(1);
+  mocks.getAnimations.mockClear();
+  setDocumentVisibility('visible', true);
+  vi.advanceTimersByTime(1000);
+  expect(mocks.getAnimations).toHaveBeenCalledTimes(4);
+
+  visibility.mockReturnValue('hidden');
+  pip.document.dispatchEvent(new Event('visibilitychange'));
+  expect(stop).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+  moveAppWith(container, window);
+  await Promise.resolve();
+  expect(mocks.getAnimations).toHaveBeenCalledTimes(5);
+  expect(vi.getTimerCount()).toBe(1);
+});
+
+test('one timer serves all spoilers and stops following visibility once all are collected', () => {
+  setup(false);
+  setup(false);
+  expect(vi.getTimerCount()).toBe(1);
+  vi.advanceTimersByTime(250);
+  expect(mocks.getAnimations).toHaveBeenCalledTimes(2);
+  collectSpoilers();
+  expect(vi.getTimerCount()).toBe(0);
+  const start = vi.spyOn(window, 'setInterval');
+  setDocumentVisibility('hidden', true);
+  setDocumentVisibility('visible', true);
+  expect(start).not.toHaveBeenCalled();
 });

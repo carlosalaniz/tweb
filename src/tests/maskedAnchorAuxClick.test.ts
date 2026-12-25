@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {listenForMaskedAnchorAuxClicks} from '@helpers/addAnchorListener';
 import withAppInFrame from '@/tests/helpers/appWindowFrame';
 

@@ -12,6 +12,7 @@
  */
 
 import type {Mock} from 'vitest';
+import {hotReloadGuard, registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
@@ -47,6 +48,86 @@ vi.mock('@stores/contentSettings', () => ({
   })
 }));
 vi.mock('@stores/stars', () => ({default: () => () => 0}));
+
+// Heavy popups, bubble cards, media wrappers, and Chat subtrees that bubbles.ts / chat.ts
+// import at top level but only touch at call time; stubbing them avoids pulling in the whole app.
+const {stubDefault, stubClass} = vi.hoisted(() => ({
+  stubDefault: () => ({default: vi.fn()}),
+  stubClass: () => ({default: class {}})
+}));
+vi.mock('@components/popups/datePicker', stubDefault);
+vi.mock('@components/confirmationPopup', stubDefault);
+vi.mock('@components/clearHistory', () => ({clearHistoryDaysWithConfirmation: vi.fn()}));
+vi.mock('@components/popups/stickers', stubDefault);
+vi.mock('@components/popups/payment', () => ({createPaymentPopup: vi.fn()}));
+vi.mock('@components/popups/giftLink', stubDefault);
+vi.mock('@components/popups/aboutAd', stubDefault);
+vi.mock('@components/popups/contactDetails', stubDefault);
+vi.mock('@components/popups/createContact', stubDefault);
+vi.mock('@components/popups/newMedia', () => ({getCurrentNewMediaPopup: vi.fn()}));
+vi.mock('@components/popups/starGiftInfo', stubDefault);
+vi.mock('@components/popups/boost', stubDefault);
+vi.mock('@components/wallet/chatCard', stubDefault);
+vi.mock('@components/chat/bubbles/starGift', () => ({StarGiftBubble: vi.fn(), UniqueStarGiftWebPageBox: vi.fn()}));
+vi.mock('@components/chat/bubbles/premiumGift', () => ({PremiumGiftBubble: vi.fn()}));
+vi.mock('@components/chat/bubbles/chatThemeGift', () => ({ChatThemeGiftBubble: vi.fn()}));
+vi.mock('@components/chat/bubbles/chatWallPaper', () => ({ChatWallPaperBubble: vi.fn()}));
+vi.mock('@components/chat/bubbles/unknownUser', () => ({UnknownUserBubble: vi.fn()}));
+vi.mock('@components/chat/bubbles/checklist', () => ({ChecklistBubble: vi.fn()}));
+vi.mock('@components/chat/bubbles/suggestBirthday', () => ({SuggestBirthdayBubble: vi.fn()}));
+vi.mock('@components/chat/bubbles/starGiftOffer', () => ({showStarGiftOfferButtons: vi.fn(), StarGiftOfferBubble: vi.fn(), StarGiftOfferReplyMarkup: vi.fn()}));
+vi.mock('@components/chat/bubbles/noForwardsRequest', () => ({NoForwardsRequestContent: vi.fn(), NoForwardsRequestReplyMarkup: vi.fn()}));
+vi.mock('@components/chat/bubbles/communityChanged', () => ({CommunityChangedServiceBubble: vi.fn()}));
+vi.mock('@components/chat/giveaway', () => ({default: vi.fn(), getGiftAssetName: vi.fn(), onGiveawayClick: vi.fn()}));
+vi.mock('@components/chat/similarChannels', stubClass);
+vi.mock('@components/stories/preview', () => ({StoryPreview: class {}, wrapStoryMedia: vi.fn()}));
+vi.mock('@components/mediaPeek', () => ({default: vi.fn(), getMediaPeekDocSource: vi.fn(), getMessageMediaPeekSource: vi.fn()}));
+vi.mock('@components/mediaPeek/sources', () => ({findRegisteredMediaPeekElement: vi.fn(), getRegisteredMediaPeekSource: vi.fn()}));
+vi.mock('@components/chat/bubbleParts/dice', stubDefault);
+vi.mock('@components/chat/bubbleParts/botforumNewTopic', stubDefault);
+vi.mock('@components/chat/bubbleParts/paidServiceMessage', stubDefault);
+vi.mock('@components/chat/bubbleParts/suggestPostServiceMessage', () => ({default: vi.fn(), checkIfNotMePosted: vi.fn()}));
+vi.mock('@components/chat/bubbleParts/suggestedPostReplyMarkup', () => ({default: vi.fn(), canHaveSuggestedPostReplyMarkup: vi.fn()}));
+vi.mock('@components/chat/bubbleParts/serviceMediaBubble', stubDefault);
+vi.mock('@components/chat/bubbleParts/continueLastTopicReplyMarkup', stubDefault);
+vi.mock('@components/chat/bubbleParts/unsupportedMessagePlate', stubDefault);
+vi.mock('@components/wrappers/album', stubDefault);
+vi.mock('@components/wrappers/document', () => ({default: vi.fn(), DOCUMENT_OPENED_EVENT: 'document-opened'}));
+vi.mock('@components/wrappers/groupedDocuments', stubDefault);
+vi.mock('@components/wrappers/geo', stubDefault);
+vi.mock('@components/wrappers/callBubble', stubDefault);
+vi.mock('@components/wrappers/messageActionTextNew', stubDefault);
+vi.mock('@components/wrappers/messageActionTextNewUnsafe', () => ({wrapTopicIcon: vi.fn()}));
+vi.mock('@components/instantView/details', () => ({expandTextMatchDetails: vi.fn()}));
+vi.mock('@components/slideshow', () => ({isPagingSlideshowTarget: () => false}));
+vi.mock('@components/sparkles', () => ({Sparkles: vi.fn()}));
+vi.mock('@components/tooltip', stubDefault);
+vi.mock('@components/dotRenderer', stubClass);
+vi.mock('@components/chat/contextMenu', stubClass);
+vi.mock('@components/chat/input', () => ({default: class {}, CHAT_INPUT_BASE_HEIGHT: 48}));
+vi.mock('@components/chat/selection', stubClass);
+vi.mock('@components/chat/topbar', stubClass);
+vi.mock('@components/chat/search', stubClass);
+vi.mock('@components/chat/topbarSearch', stubDefault);
+vi.mock('@components/sidebarRight/tabs/sharedMediaTab', stubClass);
+vi.mock('@components/chat/gradientRenderer', stubClass);
+vi.mock('@components/chat/bubbles/chatBackground', () => ({ChatBackgroundTransition: class {}}));
+vi.mock('@components/chat/priceChangedInterceptor', stubClass);
+vi.mock('@components/popups/pickUser', () => ({default: vi.fn(), showSharingPickerPopup: vi.fn(), showPickUser3Popup: vi.fn()}));
+vi.mock('@components/popups/createPoll/emojiDropdownButton', () => ({default: vi.fn(), createPollEmojiDropdownButton: vi.fn()}));
+vi.mock('@components/popups/createPoll/stickersDropdown', () => ({useStickersDropdown: vi.fn()}));
+vi.mock('@components/popups/createPoll/mediaAttachment', () => ({default: vi.fn(), PollMediaAttachment: vi.fn()}));
+vi.mock('@components/popups/requestPeer', stubDefault);
+vi.mock('@components/popups/createBot', stubDefault);
+vi.mock('@components/popups/pollLink', () => ({default: vi.fn(), showPollLinkPopup: vi.fn()}));
+vi.mock('@components/mediaViewer', () => ({default: class {}, onMediaCaptionClick: vi.fn()}));
+vi.mock('@components/mediaViewer/openAt', stubDefault);
+vi.mock('@components/popups/forward', stubDefault);
+vi.mock('@components/popups/peer', stubDefault);
+vi.mock('@components/popups/reportMessages', stubDefault);
+vi.mock('@components/popups/deleteMessages', stubDefault);
+vi.mock('@components/popups/shareUrl', stubDefault);
+vi.mock('@components/emoticonsDropdown', () => ({EmoticonsDropdown: class {}, default: class {}}));
 
 /**
  * Importing the whole bubbles graph costs far more than the default hook
@@ -148,4 +229,24 @@ export function makeHiddenLinksRefreshHarness(ChatBubbles: ChatBubblesClass, opt
     ...options.fields
   });
   return {harness, safeRenderMessage: harness.safeRenderMessage as Mock};
+}
+
+export function useMockAppMediaViewer() {
+  const openMedia = vi.fn();
+  const setSearchContext = vi.fn();
+  let prevAppMediaViewer: typeof hotReloadGuard.AppMediaViewer;
+
+  beforeAll(() => {
+    prevAppMediaViewer = hotReloadGuard.AppMediaViewer;
+    registerHotReloadGuard({AppMediaViewer: class {
+      setSearchContext = setSearchContext.mockReturnValue(this);
+      openMedia = openMedia;
+    } as any});
+  });
+
+  afterAll(() => {
+    hotReloadGuard.AppMediaViewer = prevAppMediaViewer;
+  });
+
+  return {openMedia, setSearchContext};
 }

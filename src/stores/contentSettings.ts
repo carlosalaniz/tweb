@@ -1,7 +1,14 @@
 import {createEffect, createMemo, createRoot, createSignal} from 'solid-js';
-import {useAppState} from '@stores/appState';
+import {appState, useAppState} from '@stores/appState';
 import {IgnoredRestrictionReasons, makeIgnoredRestrictionReasons, setIgnoredRestrictionReasons} from '@helpers/restrictions';
 import {hotEffect} from '@helpers/hotModule';
+import isSensitiveContentBlocked from '@helpers/isSensitiveContentBlocked';
+
+// the sensitive restriction holds only where the account may not lift it (appPrivacyManager.isSensitiveBlocked)
+export const isAccountSensitiveBlocked = () => isSensitiveContentBlocked(
+  !!appState.accountContentSettings?.value?.pFlags.sensitive_can_change,
+  !!appState.appConfig?.need_age_video_verification
+);
 
 export default function useContentSettings() {
   const [appState] = useAppState();

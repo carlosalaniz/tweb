@@ -93,19 +93,19 @@ export function wrapRoundVideoBubble({
   // * the row turning back into the round is under way: asked again meanwhile (its control, the transcription called
   // * off), it is the same collapse — a second one would draw on the canvas the first removes
   let isCollapsing = false;
-  let retryOnDevice: (managers: AppManagers, middleware: Middleware) => void;
+  let retryOnDevice: ((managers: AppManagers, middleware: Middleware) => void) | undefined;
   let changesAfterMorph: (() => void)[] = [];
   // Keep cancelled text mounted until collapse finishes so the bubble keeps its starting height for the morph.
-  let textToRemoveOnCollapse: HTMLElement;
+  let textToRemoveOnCollapse: HTMLElement | undefined;
   const removeTextOfCollapse = () => {
     textToRemoveOnCollapse?.remove();
     textToRemoveOnCollapse = undefined;
   };
 
-  let animatedCanvas: HTMLCanvasElement;
+  let animatedCanvas: HTMLCanvasElement | undefined;
 
   const listenerSetter = new ListenerSetter();
-  bubble.middlewareHelper.get().onClean(() => {
+  bubble.middlewareHelper!.get().onClean(() => {
     listenerSetter.removeAll();
     collapseAfterMorph = false;
     changesAfterMorph = [];
@@ -118,6 +118,7 @@ export function wrapRoundVideoBubble({
     const currentFrameVideo = mediaContainer.querySelector('.media-video') as HTMLVideoElement;
     const currentFrameCanvas = mediaContainer.querySelector('.video-round-canvas') as HTMLCanvasElement;
     const ctx = animatedCanvas.getContext('2d');
+    if(!ctx) return;
 
     const globalMedia = await globalMediaDeferred;
     if(!animatedCanvas) return;
@@ -170,15 +171,19 @@ export function wrapRoundVideoBubble({
   }
 
   async function hideAudio() {
-    if(isCollapsing || !getBubblesContainer()) return;
+    const bubblesContainer = getBubblesContainer();
+    if(isCollapsing || !bubblesContainer) return;
     isCollapsing = true;
-    if(!liteMode.isAvailable('motion') || !animatedCanvas) {
+    const canvas = animatedCanvas;
+    const initialThumbBcr = liteMode.isAvailable('motion') && canvas ?
+      audioMessageContainer.querySelector('.audio-thumb')?.getBoundingClientRect() :
+      undefined;
+    if(!canvas || !initialThumbBcr) {
       swapFormInPlace(false, () => isCollapsing = false);
       return;
     }
 
     const coords = insideBubbleContainerCoords();
-    const initialThumbBcr = audioMessageContainer.querySelector('.audio-thumb')?.getBoundingClientRect();
     const initialThumbLeft = coords.x(initialThumbBcr.left + initialThumbBcr.width / 2);
     const initialThumbTop = coords.y(initialThumbBcr.top + initialThumbBcr.height / 2);
     const initialThumbSize = initialThumbBcr.width;
@@ -195,12 +200,12 @@ export function wrapRoundVideoBubble({
 
     drawCurrentFrame()
 
-    animatedCanvas.style.left = initialThumbLeft + 'px';
-    animatedCanvas.style.top = initialThumbTop + 'px';
-    animatedCanvas.style.width = initialThumbSize + 'px';
-    animatedCanvas.style.height = initialThumbSize + 'px';
-    animatedCanvas.style.borderRadius = '50%';
-    getBubblesContainer().append(animatedCanvas);
+    canvas.style.left = initialThumbLeft + 'px';
+    canvas.style.top = initialThumbTop + 'px';
+    canvas.style.width = initialThumbSize + 'px';
+    canvas.style.height = initialThumbSize + 'px';
+    canvas.style.borderRadius = '50%';
+    bubblesContainer.append(canvas);
 
     transcribe.style.removeProperty('display');
     moveFocus(audioMessageContainer, transcribe);
@@ -239,10 +244,10 @@ export function wrapRoundVideoBubble({
         const targetTop = coords.y(targetBcr.top + targetBcr.height / 2);
         const targetSize = targetBcr.width;
 
-        animatedCanvas.style.left = lerp(initialThumbLeft, targetLeft, progress) + 'px';
-        animatedCanvas.style.top = lerp(initialThumbTop, targetTop, progress) + 'px';
-        animatedCanvas.style.width = lerp(initialThumbSize, targetSize, progress) + 'px';
-        animatedCanvas.style.height = lerp(initialThumbSize, targetSize, progress) + 'px';
+        canvas.style.left = lerp(initialThumbLeft, targetLeft, progress) + 'px';
+        canvas.style.top = lerp(initialThumbTop, targetTop, progress) + 'px';
+        canvas.style.width = lerp(initialThumbSize, targetSize, progress) + 'px';
+        canvas.style.height = lerp(initialThumbSize, targetSize, progress) + 'px';
 
         content.style.height = lerp(initialHeight, targetHeight, progress) + 'px';
         content.style.width = lerp(initialWidth, targetWidth, progress) + 'px';
@@ -261,7 +266,7 @@ export function wrapRoundVideoBubble({
         easing: simpleEasing,
         onEnd: () => {
           isCollapsing = false;
-          animatedCanvas.remove();
+          canvas.remove();
           animatedCanvas = undefined;
 
           audioMessageContainer.style.display = 'none';
@@ -309,7 +314,7 @@ export function wrapRoundVideoBubble({
     return made ? undefined : promise;
   }
 
-  let changeInFlight: Promise<void>;
+  let changeInFlight: Promise<void> | undefined;
   function trackChange(promise: Promise<void> | void) {
     if(!promise) return;
     const tracked: Promise<void> = promise.catch(noop).finally(() => {
@@ -338,7 +343,7 @@ export function wrapRoundVideoBubble({
     const content = mountTranscriptionContent(transcribedText);
     middleware.onClean(content.dispose);
     markTranscriptOnDevice(transcribedText, true);
-    let nextContent: TranscriptionContentState;
+    let nextContent: TranscriptionContentState | undefined;
     const setContent = (update: TranscriptionContentState) => {
       const isQueued = !!nextContent;
       nextContent = update;
@@ -399,7 +404,7 @@ export function wrapRoundVideoBubble({
   }
 
   function transcribeInCloud(managers: AppManagers) {
-    return managers.appMessagesManager.transcribeAudio(getMessage(), true).then((result) => result.text, (): string => undefined);
+    return managers.appMessagesManager.transcribeAudio(getMessage(), true).then((result) => result.text, (): string | undefined => undefined);
   }
 
   function resetTranscription(transcribedText: HTMLElement) {
@@ -432,7 +437,7 @@ export function wrapRoundVideoBubble({
     if(isTranscribeDisabled || isCollapsing) return;
     isTranscribeDisabled = true;
     const managers = bindManagersToSession(rootScope.managers);
-    const middleware = bubble.middlewareHelper.get();
+    const middleware = bubble.middlewareHelper!.get();
 
     if(hasAddedTranscription) {
       retryOnDevice?.(managers, middleware);
@@ -448,13 +453,14 @@ export function wrapRoundVideoBubble({
         stopSpinner();
         isTranscribeDisabled = false;
       };
-      let sent: Message.message, transcription: MessageTranscription,
+      let transcription: MessageTranscription,
         stored: Awaited<ReturnType<MessageTranscription['getStoredLocalTranscription']>>,
         route: Awaited<ReturnType<typeof resolveMessageTranscriptionRoute>> | 'stored';
       try {
-        sent = await whenSent();
+        const sent = await whenSent();
         if(!middleware()) return;
-        const hasAudioRow = !!sent && await getAudioRow(sent);
+        if(!sent) return release();
+        const hasAudioRow = await getAudioRow(sent);
         if(!middleware()) return;
         if(!hasAudioRow) return release();
 
@@ -482,7 +488,7 @@ export function wrapRoundVideoBubble({
       if(route === 'device') {
         transcribeOnDevice(transcription, transcribedText, managers, middleware).finally(() => stopSpinner());
       } else {
-        const text = route === 'stored' ? stored.text : await transcribeInCloud(managers);
+        const text = route === 'stored' ? stored?.text : await transcribeInCloud(managers);
         if(text) transcribedText.innerText = text;
         else transcribedText.append(getTranscriptionErrorText());
 
@@ -494,7 +500,8 @@ export function wrapRoundVideoBubble({
       transcribedText.append(createElementFromMarkup(`<span class="clearfix"></span>`));
     }
 
-    if(!middleware() || !getBubblesContainer()) {
+    const bubblesContainer = getBubblesContainer();
+    if(!middleware() || !bubblesContainer) {
       isTranscribeDisabled = false;
       return;
     }
@@ -514,23 +521,23 @@ export function wrapRoundVideoBubble({
 
     const coords = insideBubbleContainerCoords();
 
-    animatedCanvas = document.createElement('canvas');
-    animatedCanvas.width = initialSize;
-    animatedCanvas.height = initialSize;
+    const canvas = animatedCanvas = document.createElement('canvas');
+    canvas.width = initialSize;
+    canvas.height = initialSize;
     drawCurrentFrame();
 
-    animatedCanvas.style.position = 'absolute';
-    animatedCanvas.style.zIndex = '1000';
-    animatedCanvas.style.transform = 'translate(-50%, -50%)';
+    canvas.style.position = 'absolute';
+    canvas.style.zIndex = '1000';
+    canvas.style.transform = 'translate(-50%, -50%)';
     const initialLeft = coords.x(bcr.left + bcr.width / 2);
     const initialTop = coords.y(bcr.top + bcr.height / 2);
-    animatedCanvas.style.left = initialLeft + 'px';
-    animatedCanvas.style.top = initialTop + 'px';
-    animatedCanvas.style.width = initialSize + 'px';
-    animatedCanvas.style.height = initialSize + 'px';
-    animatedCanvas.style.borderRadius = '50%';
+    canvas.style.left = initialLeft + 'px';
+    canvas.style.top = initialTop + 'px';
+    canvas.style.width = initialSize + 'px';
+    canvas.style.height = initialSize + 'px';
+    canvas.style.borderRadius = '50%';
 
-    getBubblesContainer().append(animatedCanvas);
+    bubblesContainer.append(canvas);
 
 
     const initialHeight = content.clientHeight;
@@ -618,14 +625,16 @@ export function wrapRoundVideoBubble({
         (progress) => {
           const coords = insideBubbleContainerCoords();
           const targetBcr = audioMessageContainer.querySelector('.audio-thumb')?.getBoundingClientRect();
-          const targetLeft = coords.x(targetBcr.left + targetBcr.width / 2);
-          const targetTop = coords.y(targetBcr.top + targetBcr.height / 2);
-          const targetSize = targetBcr.width;
+          if(targetBcr) {
+            const targetLeft = coords.x(targetBcr.left + targetBcr.width / 2);
+            const targetTop = coords.y(targetBcr.top + targetBcr.height / 2);
+            const targetSize = targetBcr.width;
 
-          animatedCanvas.style.left = lerp(initialLeft, targetLeft, progress) + 'px';
-          animatedCanvas.style.top = lerp(initialTop, targetTop, progress) + 'px';
-          animatedCanvas.style.width = lerp(initialSize, targetSize, progress) + 'px';
-          animatedCanvas.style.height = lerp(initialSize, targetSize, progress) + 'px';
+            canvas.style.left = lerp(initialLeft, targetLeft, progress) + 'px';
+            canvas.style.top = lerp(initialTop, targetTop, progress) + 'px';
+            canvas.style.width = lerp(initialSize, targetSize, progress) + 'px';
+            canvas.style.height = lerp(initialSize, targetSize, progress) + 'px';
+          }
 
           content.style.height = lerp(initialHeight, targetHeight, progress) + 'px';
           content.style.width = lerp(initialWidth, targetWidth, progress) + 'px';
@@ -643,25 +652,25 @@ export function wrapRoundVideoBubble({
           onEnd: async() => {
             isTranscribeDisabled = false;
 
-            animatedCanvas.style.opacity = '1';
-            animatedCanvas.style.transition = '.2s';
+            canvas.style.opacity = '1';
+            canvas.style.transition = '.2s';
 
             content.style.removeProperty('overflow');
             bubbleTail?.style.removeProperty('transform');
             bubbleTail?.style.removeProperty('margin-inline-end');
 
             await doubleRaf();
-            animatedCanvas.style.opacity = '0';
+            canvas.style.opacity = '0';
             await pause(200);
-            animatedCanvas.remove();
+            canvas.remove();
             content.style.removeProperty('width');
             content.style.removeProperty('height');
             content.style.removeProperty('border-radius');
             audioMessageContainer.style.removeProperty('width');
             audioMessageContainer.style.removeProperty('height');
 
-            animatedCanvas.style.removeProperty('transition');
-            animatedCanvas.style.removeProperty('opacity');
+            canvas.style.removeProperty('transition');
+            canvas.style.removeProperty('opacity');
 
             bubbleTail?.style.removeProperty('transition');
             endMorph(middleware);
@@ -684,14 +693,14 @@ export function wrapRoundVideoBubble({
 
   // * the row the round turns into, built once from the message as it is once it went: the one being sent plays nothing
   // * (its row has no playback of its own), and the chat cannot rebuild a row it does not know of
-  let audioRow: Promise<boolean>;
+  let audioRow: Promise<boolean> | undefined;
   function getAudioRow(sent: Message.message) {
     return audioRow ??= (async() => {
       const globalMedia = await globalMediaDeferred;
 
       const audioElement = await wrapDocument({
         message: sent as any,
-        middleware: bubble.middlewareHelper.get(),
+        middleware: bubble.middlewareHelper!.get(),
         customAudioToTextButton: closeButton,
         shouldWrapAsVoice: true,
         globalMedia,

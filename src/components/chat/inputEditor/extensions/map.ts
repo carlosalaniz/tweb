@@ -31,7 +31,7 @@ const RICH_MEDIA_NODE_VIEW_ATTRIBUTES = new Set([
 
 function parsedRichMap(element: HTMLElement) {
   const parsed = parsedOpaqueRichBlock(element);
-  const block = parsed && parsed.block as PageBlock | undefined;
+  const block = parsed ? parsed.block as PageBlock | undefined : undefined;
   if(block?._ !== 'pageBlockMap' && block?._ !== 'inputPageBlockMap') return false;
   return {
     block,

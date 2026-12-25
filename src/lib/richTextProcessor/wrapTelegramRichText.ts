@@ -4,7 +4,7 @@ import {encodeInlineMath} from '@helpers/math/mathMarker';
 import type {LocalTextWithEntities} from '@types';
 
 type Options = {
-  webPageId: Long,
+  webPageId?: Long,
   url: string,
   anchorPrefix: string,
   displayTextDiff?: boolean
@@ -24,7 +24,7 @@ type Output = LocalTextWithEntities & {
 };
 
 // Every part adds to one output where it stands: a part returning its own, copied into its parent's, was copied again at every level above.
-function processRichText(richText: RichText, options: Options): TextWithEntities {
+function processRichText(richText: RichText, options?: Options): TextWithEntities {
   const output: Output = {text: '', entities: []};
   appendRichText(richText, options, output);
   return {
@@ -34,7 +34,7 @@ function processRichText(richText: RichText, options: Options): TextWithEntities
   };
 }
 
-function appendRichText(richText: RichText, options: Options, output: Output): void {
+function appendRichText(richText: RichText, options: Options | undefined, output: Output): void {
   switch(richText._) {
     case 'textEmpty':
       return;
@@ -270,14 +270,16 @@ function appendRichText(richText: RichText, options: Options, output: Output): v
   }
 }
 
+const PLACEHOLDER_ENTITY: MessageEntity = {_: 'messageEntityUnknown', offset: 0, length: 0};
+
 function wrapEntity(
   innerRichText: RichText,
   createEntity: (offset: number, length: number) => MessageEntity,
-  options: Options,
+  options: Options | undefined,
   output: Output
 ): void {
   const offset = output.text.length;
-  const index = output.entities.push(undefined) - 1;
+  const index = output.entities.push(PLACEHOLDER_ENTITY) - 1;
   appendRichText(innerRichText, options, output);
   output.entities[index] = createEntity(offset, output.text.length - offset);
 }

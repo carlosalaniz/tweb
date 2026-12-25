@@ -32,7 +32,7 @@ type RichTextMark =
   'underline' |
   'url';
 
-const RICH_TEXT_MARK_BY_TYPE: {[type in RichText['_']]?: RichTextMark} = {
+const RICH_TEXT_MARK_BY_TYPE = {
   textBold: 'bold',
   textItalic: 'italic',
   textUnderline: 'underline',
@@ -44,7 +44,7 @@ const RICH_TEXT_MARK_BY_TYPE: {[type in RichText['_']]?: RichTextMark} = {
   textSpoiler: 'spoiler',
   textMentionName: 'mentionName',
   textDate: 'date'
-};
+} as const satisfies Partial<Record<RichText['_'], RichTextMark>>;
 
 // one link mark at a time, and a mention's takes its place (a date takes no other mark at all)
 const LINK_LIKE_MARKS: RichTextMark[] = ['anchor', 'mentionName', 'url'];
@@ -248,7 +248,7 @@ function isEditableCaption(caption: PageBlock.pageBlockPhoto['caption']) {
 
 function loadsWithLink(text: RichText, marks: ReadonlySet<RichTextMark> = new Set()): boolean {
   if(isLinkText(text) || isTargetOverText(text) && withAnchorMark(text, marks)) return true;
-  const mark = RICH_TEXT_MARK_BY_TYPE[text._];
+  const mark = (RICH_TEXT_MARK_BY_TYPE as Partial<Record<RichText['_'], RichTextMark>>)[text._];
   const childMarks = mark ? new Set([...marks, mark]) : marks;
   return someRichTextChild(text, (child) => loadsWithLink(child, childMarks));
 }

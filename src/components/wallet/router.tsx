@@ -51,7 +51,7 @@ const WalletScreenContext = createContext<number>();
 export function createWalletRouter<Name extends string>(
   initial: Name,
   above?: {name: Name, params?: any},
-  prepare?: (name: Name) => Promise<unknown> | void,
+  prepare?: (name: Name) => Promise<unknown> | boolean | void,
   shown?: Accessor<boolean>
 ) {
   let lastId = 0;
@@ -68,11 +68,11 @@ export function createWalletRouter<Name extends string>(
   const leaveGuards: Map<number, WalletLeaveGuard> = new Map();
   const entranceHolds: Map<number, Promise<unknown>[]> = new Map();
   let asking = false;
-  let root: HTMLElement;
-  let current: Running;
+  let root: HTMLElement | undefined;
+  let current: Running | undefined;
   let alive = true;
   let navigationReady = !shown || shown();
-  let follow: Animation;
+  let follow: Animation | undefined;
   const heights: Map<HTMLElement, number> = new Map();
 
   const current_ = () => stack()[stack().length - 1];
@@ -94,7 +94,7 @@ export function createWalletRouter<Name extends string>(
     setRunning(false);
   };
 
-  const slide = (from: HTMLElement, to: HTMLElement, direction: 1 | -1, done: () => void) => {
+  const slide = (from: HTMLElement | undefined, to: HTMLElement | undefined, direction: 1 | -1, done: () => void) => {
     settle();
     const easedHeight = follow?.playState === 'running' && root ? root.offsetHeight : undefined;
     follow?.cancel();
@@ -371,6 +371,7 @@ export function createWalletRouter<Name extends string>(
 
   const guardLeave = (guard: WalletLeaveGuard) => {
     const id = useContext(WalletScreenContext);
+    if(id === undefined) return;
     leaveGuards.set(id, guard);
     onCleanup(() => {
       if(leaveGuards.get(id) === guard) leaveGuards.delete(id);
@@ -379,6 +380,7 @@ export function createWalletRouter<Name extends string>(
 
   const holdEntrance = (promise: Promise<unknown>) => {
     const id = useContext(WalletScreenContext);
+    if(id === undefined) return;
     const holds = entranceHolds.get(id) || [];
     holds.push(promise);
     entranceHolds.set(id, holds);

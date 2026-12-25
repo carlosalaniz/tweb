@@ -1,4 +1,5 @@
 import StickerType from '@config/stickerType';
+import canvasToBlob from '@helpers/canvas/canvasToBlob';
 import fillUnderJpeg from '@helpers/canvas/fillUnderJpeg';
 import {getResultImageType} from '@components/mediaEditor/utils';
 import {MediaEditorContextValue} from '@components/mediaEditor/context';
@@ -54,12 +55,11 @@ export default async function renderToImage({
   });
 
   // canvas.toBlob() defaults to PNG: a large image is ~10MB and the server rejects it as a photo (PHOTO_SAVE_FILE_INVALID)
-  const result = await new Promise<MediaEditorFinalResultPayload>((resolve) =>
-    resultCanvas.toBlob(blob => resolve({
-      blob,
-      hasSound: false
-    }), imageType, imageQuality)
-  );
+  const blob = await canvasToBlob(resultCanvas, imageType, imageQuality);
+  const result: MediaEditorFinalResultPayload = {
+    blob,
+    hasSound: false
+  };
 
   return {
     preview: dontCreatePreview ? undefined : result.blob,

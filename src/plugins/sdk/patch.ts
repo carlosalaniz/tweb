@@ -76,7 +76,7 @@ export function patchMethod<Self = any, Args extends any[] = any[], Result = any
     if(!active) return original.apply(this, args);
 
     if(patch.before) {
-      const replaced = isolated('before', () => patch.before(this, args));
+      const replaced = isolated('before', () => patch.before!(this, args));
       if(Array.isArray(replaced)) args = replaced as Args;
     }
 
@@ -85,7 +85,7 @@ export function patchMethod<Self = any, Args extends any[] = any[], Result = any
       original.apply(this, args);
 
     if(patch.after) {
-      const replaced = isolated('after', () => patch.after(this, result, args));
+      const replaced = isolated('after', () => patch.after!(this, result, args));
       if(replaced !== undefined) result = replaced as Result;
     }
 

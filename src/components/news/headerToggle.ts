@@ -13,6 +13,7 @@ const EASE = 'cubic-bezier(.45, 0, .3, 1)';
 
 function scrollThrough(filled: SVGSVGElement) {
   const content = filled.querySelector<SVGGElement>('[data-scroll]');
+  if(!content) return;
   [filled, content].forEach((element) => element.getAnimations().forEach((animation) => animation.cancel()));
   content.animate([
     {transform: 'translateY(0)'},

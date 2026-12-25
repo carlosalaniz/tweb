@@ -8,6 +8,7 @@
  *   <key>/meta.json             peer, coverage (minId..maxId, complete), topics
  *   <key>/messages.jsonl        one ArchivedMessage per line, ascending id
  *   <key>/transcript/YYYY-MM.md readable transcript, regenerated from the jsonl
+ *   <key>/media/<msgId>-<name>  the messages' files (see mediaFiles)
  * where <key> is user<id> / chat<id> / channel<id>.
  *
  * Every run pulls what is new since the last one (re-reading the newest TAIL
@@ -29,15 +30,20 @@
  *   TG_ARCHIVE_FULL  1 = re-read everything; messages gone from the server
  *                    are kept and marked deleted
  *   TG_ARCHIVE_DRY   1 = only resolve the peer and print what would be archived
+ *   TG_ARCHIVE_MEDIA 0 = no files; otherwise every message read gets the files
+ *                    it lacks on disk
+ *   TG_ARCHIVE_MEDIA_MAX  largest file downloaded, MB (default 100)
  */
 
-import {existsSync, mkdirSync, readFileSync, readdirSync} from 'fs';
+import {closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync} from 'fs';
 import {homedir} from 'os';
 import {join, resolve as resolvePath} from 'path';
-import type {Chat, Dialog, InputPeer, Message, MessagesDialogs, MessagesMessages, Peer, User} from '@layer';
+import type {Chat, Dialog, InputMessage, InputPeer, Message, MessagesDialogs, MessagesMessages, Peer, UploadFile, User} from '@layer';
 import {createTestClient, AccountSeed} from './harness';
 import {installNodeEnv} from './nodeEnv';
 import writeAtomic from '@/tests/helpers/writeAtomic';
+import {getFileNameByLocation} from '@helpers/fileName';
+import {MediaFile, mediaFiles} from '@/tests/api/chatArchiveMedia';
 import {
   ArchiveContext,
   ArchivedMessage,
@@ -61,6 +67,10 @@ const MAX = Number(process.env.TG_ARCHIVE_MAX) || 50_000;
 const FULL = process.env.TG_ARCHIVE_FULL === '1';
 const DRY = process.env.TG_ARCHIVE_DRY === '1';
 const SINCE = process.env.TG_ARCHIVE_SINCE;
+const MB = 1024 * 1024;
+const MEDIA = process.env.TG_ARCHIVE_MEDIA !== '0';
+const MEDIA_MAX = (Number(process.env.TG_ARCHIVE_MEDIA_MAX) || 100) * MB;
+const MEDIA_DIR = 'media';
 
 const PAGE = 100;
 const TAIL = 200;
@@ -103,11 +113,24 @@ type Target = Pick<Meta, 'key' | 'type' | 'title' | 'username' | 'ids' | 'access
  * or in any manager, can edit, delete, leave, join or mark a chat as read.
  */
 const READ_ONLY_METHODS = new Set([
+  // every request waits for a PFS temporary key, which is ready only after this call (tempAuthKeys.makeOne)
+  'help.getNearestDc',
   'users.getUsers',
   'contacts.resolveUsername',
   'messages.getChats',
   'messages.getDialogs',
-  'messages.getHistory'
+  'messages.getHistory',
+  // a rich message comes cut short (pFlags.part) until its rest is asked for
+  'messages.getRichMessage',
+  // files, and a message read again when its file reference has expired
+  'upload.getFile',
+  'messages.getMessages',
+  'channels.getMessages',
+  // a file on another DC: the session's authorization carried there, as every client does before its first download
+  'auth.exportAuthorization',
+  'auth.importAuthorization',
+  // a private chat that restricts saving content says so on its user's full profile
+  'users.getFullUser'
 ]);
 
 const apiCalls = {sent: new Map<string, number>(), blocked: new Map<string, number>()};
@@ -133,7 +156,7 @@ function logApiCalls() {
 }
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function readJson<T>(path: string): T {
+function readJson<T>(path: string): T | undefined {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
 }
 
@@ -142,7 +165,7 @@ function readMetas() {
   return readdirSync(ROOT, {withFileTypes: true})
   .filter((entry) => entry.isDirectory())
   .map((entry) => readJson<Meta>(join(ROOT, entry.name, 'meta.json')))
-  .filter(Boolean);
+  .filter((meta): meta is Meta => Boolean(meta));
 }
 
 function peerKeys(spec: PeerSpec) {
@@ -174,7 +197,7 @@ function targetFromPeer(peer: Peer, users: User[] = [], chats: Chat[] = []): Tar
       accessHash: String(user.access_hash),
       inputPeer: user.pFlags.self ?
         {_: 'inputPeerSelf'} :
-        {_: 'inputPeerUser', user_id: user.id, access_hash: user.access_hash}
+        {_: 'inputPeerUser', user_id: user.id, access_hash: user.access_hash ?? 0}
     };
   }
 
@@ -202,7 +225,7 @@ function targetFromPeer(peer: Peer, users: User[] = [], chats: Chat[] = []): Tar
       username: chat.username || chat.usernames?.find((username) => username.pFlags.active)?.username,
       ids: {tweb: '-' + chat.id, botApi: '-100' + chat.id},
       accessHash: String(chat.access_hash),
-      inputPeer: {_: 'inputPeerChannel', channel_id: chat.id, access_hash: chat.access_hash}
+      inputPeer: {_: 'inputPeerChannel', channel_id: chat.id, access_hash: chat.access_hash ?? 0}
     };
   }
 
@@ -214,8 +237,8 @@ describeOrSkip('tg chat archive', () => {
   let seed: AccountSeed, seedFile: string;
 
   beforeAll(async() => {
-    const remembered = process.env.TG_ARCHIVE_SEED_EXPLICIT === '1' ? undefined : archivedSeed(parsePeerSpec(PEER));
-    seedFile = remembered || resolvePath(seedPath);
+    const remembered = process.env.TG_ARCHIVE_SEED_EXPLICIT === '1' ? undefined : archivedSeed(parsePeerSpec(PEER!));
+    seedFile = remembered || resolvePath(seedPath!);
     if(remembered) log(`reading with the session this chat was archived with: ${remembered}`);
     seed = JSON.parse(readFileSync(seedFile, 'utf8'));
     // before the managers boot: they fire their startup requests right away
@@ -232,20 +255,20 @@ describeOrSkip('tg chat archive', () => {
 
   const invoke: typeof client.apiManager.invokeApi = (...args) => client.apiManager.invokeApi(...args);
 
-  function cachedTarget(keys: string[]): Target {
+  function cachedTarget(keys: string[]): Target | undefined {
     for(const key of keys) {
       const meta = readJson<Meta>(join(ROOT, key, 'meta.json'));
       if(!meta || meta.accountUserId !== seed.userId) continue;
       const id = key.replace(/^\D+/, '');
       const inputPeer: InputPeer = meta.type === 'saved' ? {_: 'inputPeerSelf'} :
-        key.startsWith('user') ? {_: 'inputPeerUser', user_id: +id, access_hash: meta.accessHash} :
+        key.startsWith('user') ? {_: 'inputPeerUser', user_id: +id, access_hash: meta.accessHash ?? 0} :
         key.startsWith('chat') ? {_: 'inputPeerChat', chat_id: +id} :
-        {_: 'inputPeerChannel', channel_id: +id, access_hash: meta.accessHash};
+        {_: 'inputPeerChannel', channel_id: +id, access_hash: meta.accessHash ?? 0};
       return {...meta, inputPeer};
     }
   }
 
-  async function findInDialogs(matches: (peer: Peer) => boolean): Promise<Target> {
+  async function findInDialogs(matches: (peer: Peer) => boolean): Promise<Target | undefined> {
     for(const folderId of [0, 1]) {
       let offsetDate = 0, offsetId = 0, offsetPeer: InputPeer = {_: 'inputPeerEmpty'}, scanned = 0;
       for(;;) {
@@ -296,7 +319,7 @@ describeOrSkip('tg chat archive', () => {
     if(spec.kind === 'chatOrChannel') {
       const result = await invoke('messages.getChats', {id: [+spec.id]}).catch((): undefined => undefined);
       const chat = result?.chats.find((chat) => chat._ === 'chat' && String(chat.id) === spec.id);
-      if(chat) return targetFromPeer({_: 'peerChat', chat_id: chat.id}, [], result.chats);
+      if(chat && result) return targetFromPeer({_: 'peerChat', chat_id: chat.id}, [], result.chats);
     }
 
     log('not archived before — looking the peer up in the dialog list…');
@@ -309,10 +332,12 @@ describeOrSkip('tg chat archive', () => {
   }
 
   test('archive', async() => {
-    const target = await resolve(parsePeerSpec(PEER));
+    const target = await resolve(parsePeerSpec(PEER!));
     const [selfUser] = await invoke('users.getUsers', {id: [{_: 'inputUserSelf'}]});
     const selfRef = {key: 'user' + selfUser.id, name: selfUser._ === 'user' ? userName(selfUser) : 'me'};
     const {flattenRichMessageContent} = await import('@lib/richMessage');
+    // upload.getFile takes a limit that divides 1 MB and an offset that is a multiple of it
+    const {MAX_DOWNLOAD_FILE_PART_SIZE: FILE_PART} = await import('@appManagers/apiFileManager');
     const ctx: ArchiveContext = {
       peers: new Map([[selfRef.key, selfRef]]),
       chat: {key: target.key, name: target.title, username: target.username},
@@ -321,7 +346,16 @@ describeOrSkip('tg chat archive', () => {
     };
     ctx.peers.set(target.key, ctx.chat);
 
-    let serverCount: number;
+    let serverCount: number | undefined;
+    // whether the chat restricts saving content (then none of its files are downloaded); while it is unknown there is
+    // no file work at all, so the stored links stay as they are
+    let noForwards: boolean | undefined = target.inputPeer._ === 'inputPeerSelf' ? false : undefined;
+    const takeProtection = (chats: Chat[]) => {
+      const chat = chats.find((chat): chat is Chat.chat | Chat.channel => {
+        return (chat._ === 'chat' || chat._ === 'channel') && (chat._ === 'chat' ? 'chat' : 'channel') + chat.id === target.key;
+      });
+      if(chat) noForwards = !!chat.pFlags.noforwards;
+    };
     const getHistoryPage = async(offsetId: number, limit = PAGE) => {
       const result: MessagesMessages = await invoke('messages.getHistory', {
         peer: target.inputPeer,
@@ -335,6 +369,7 @@ describeOrSkip('tg chat archive', () => {
       });
       if(result._ === 'messages.messagesNotModified') return [];
       savePeers(ctx, result.users, result.chats);
+      takeProtection(result.chats);
       // a slice may answer INT_MAX for "count unknown" (seen on basic groups)
       const count = 'count' in result ? result.count : result.messages.length;
       if(count < 0x7FFFFFFF) serverCount ??= count;
@@ -426,6 +461,125 @@ describeOrSkip('tg chat archive', () => {
       writeAtomic(metaPath, JSON.stringify(meta, null, 2) + '\n');
       return list;
     };
+    // the folder is this account's before any file lands in it: the first checkpoint may be thousands of messages away
+    if(!previous) save();
+
+    const peer = target.inputPeer;
+    // a request the server keeps failing with 500 is retried until then: the message or file it is for fails, not the run
+    const retryForAMinute = () => ({stopTime: Date.now() + 60_000});
+
+    const messageIn = (result: MessagesMessages, id: number) => {
+      if(result._ === 'messages.messagesNotModified') return;
+      return result.messages.find((message): message is Message.message => message._ === 'message' && message.id === id);
+    };
+
+    /** Whether the message holds all of its rich message now: not when the rest did not come, or came from a later edit. */
+    const completeRichMessage = async(message: Message.message) => {
+      let reason = 'edited meanwhile';
+      const result: MessagesMessages | undefined = await invoke('messages.getRichMessage', {peer: target.inputPeer, id: message.id}, retryForAMinute()).catch((error: ApiError): undefined => {
+        reason = error.type;
+        return undefined;
+      });
+      const full = result && messageIn(result, message.id);
+      if(full?.rich_message && full.edit_date === message.edit_date) {
+        message.rich_message = full.rich_message;
+        return true;
+      }
+
+      log(`#${message.id}: the rest of its rich message did not come (${reason}) — archived cut short, its files left for a later run`);
+      return false;
+    };
+
+    const fetchMessage = async(id: number) => {
+      const ids: InputMessage[] = [{_: 'inputMessageID', id}];
+      const result: MessagesMessages = peer._ === 'inputPeerChannel' ?
+        await invoke('channels.getMessages', {channel: {_: 'inputChannel', channel_id: peer.channel_id, access_hash: peer.access_hash}, id: ids}, retryForAMinute()) :
+        await invoke('messages.getMessages', {id: ids}, retryForAMinute());
+      if(result._ !== 'messages.messagesNotModified') takeProtection(result.chats);
+      const message = messageIn(result, id);
+      if(message?.rich_message?.pFlags.part && !(await completeRichMessage(message))) return;
+      return message;
+    };
+
+    const files = {downloaded: 0, bytes: 0, tooLarge: [] as string[], failed: [] as string[]};
+    if(MEDIA && peer._ === 'inputPeerUser') {
+      const full = await invoke('users.getFullUser', {id: {_: 'inputUser', user_id: peer.user_id, access_hash: peer.access_hash}}, retryForAMinute()).catch((error: ApiError): undefined => {
+        log(`the chat's full profile did not come (${error.type})`);
+        return undefined;
+      });
+      if(full) noForwards = !!(full.full_user.pFlags.noforwards_my_enabled || full.full_user.pFlags.noforwards_peer_enabled);
+    }
+
+    const download = async(file: MediaFile, path: string, messageId: number) => {
+      // every final name starts with the message id, so a dotted one is never another file's
+      const part = join(dir, MEDIA_DIR, '.' + file.name + '.part');
+      const fd = openSync(part, 'w');
+      let offset = 0, refreshed = false, done = false;
+      try {
+        for(;;) {
+          let result: UploadFile;
+          try {
+            result = await invoke('upload.getFile', {location: file.location, offset, limit: FILE_PART}, {dcId: file.dcId, ...retryForAMinute()});
+          } catch(error) {
+            if(refreshed || !/^FILE_REFERENCE_/.test((error as ApiError).type)) throw error;
+            refreshed = true;
+            const fresh = await fetchMessage(messageId);
+            const key = getFileNameByLocation(file.location);
+            const refreshedFile = fresh && mediaFiles(fresh, noForwards).find((item) => getFileNameByLocation(item.location) === key);
+            if(!refreshedFile) throw error;
+            file = refreshedFile;
+            continue;
+          }
+
+          if(result._ !== 'upload.file') throw new Error(result._);
+          // a file of unknown size is held to the limit as it comes
+          if(offset + result.bytes.length > MEDIA_MAX) throw new Error(`over ${MEDIA_MAX / MB} MB`);
+          if(writeSync(fd, result.bytes) !== result.bytes.length) throw new Error('short write');
+          offset += result.bytes.length;
+          if(result.bytes.length < FILE_PART || (file.size && offset >= file.size)) break;
+        }
+        if(file.size && offset !== file.size) throw new Error(`got ${offset} of ${file.size} bytes`);
+        done = true;
+      } finally {
+        closeSync(fd);
+        if(done) renameSync(part, path);
+        else rmSync(part, {force: true});
+      }
+
+      return offset;
+    };
+
+    /** Downloads what the message carries and is not on disk yet; the record lists what is. */
+    const fetchFiles = async(message: Message.message, record: ArchivedMessage) => {
+      const paths: string[] = [];
+      for(const file of mediaFiles(message, noForwards)) {
+        // a refetch for the file before may have found the chat protected since
+        if(noForwards) break;
+        const relative = MEDIA_DIR + '/' + file.name;
+        const path = join(dir, relative);
+        if(existsSync(path) && (!file.size || statSync(path).size === file.size)) {
+          paths.push(relative);
+          continue;
+        }
+
+        if(file.size && file.size > MEDIA_MAX) {
+          files.tooLarge.push(`#${message.id} ${file.name} (${Math.round(file.size / MB)} MB)`);
+          continue;
+        }
+
+        mkdirSync(join(dir, MEDIA_DIR), {recursive: true});
+        try {
+          files.bytes += await download(file, path, message.id);
+          ++files.downloaded;
+          paths.push(relative);
+        } catch(error) {
+          files.failed.push(`#${message.id} ${file.name}: ${(error as ApiError).type || (error as Error).message}`);
+        }
+      }
+
+      if(paths.length) record.files = paths;
+      else delete record.files;
+    };
 
     /**
      * Pages down from offsetId (0 = the newest message). Stops at the start of
@@ -440,11 +594,18 @@ describeOrSkip('tg chat archive', () => {
 
         let oldestTs = Infinity;
         for(const message of messages) {
+          let whole = true;
+          if(message._ === 'message' && message.date >= sinceTs && message.rich_message?.pFlags.part) {
+            whole = await completeRichMessage(message);
+          }
+
           const archived = archiveMessage(message, ctx);
           if(!archived) continue;
           oldestTs = Math.min(oldestTs, archived.ts);
           if(archived.ts < sinceTs) continue;
-          store.set(archived.id, mergeArchivedMessage(store.get(archived.id), archived));
+          const record = mergeArchivedMessage(store.get(archived.id), archived);
+          store.set(archived.id, record);
+          if(MEDIA && noForwards !== undefined && whole && message._ === 'message') await fetchFiles(message, record);
           seen.add(archived.id);
           lowest = Math.min(lowest, archived.id);
           meta.maxId = Math.max(meta.maxId ?? 0, archived.id);
@@ -476,7 +637,7 @@ describeOrSkip('tg chat archive', () => {
       log(`first sync — reading up to ${MAX} messages${since ? ` since ${since}` : ''}`);
       read = (await backfill(0, MAX)).fetched;
     } else {
-      const oldMaxId = meta.maxId;
+      const oldMaxId = meta.maxId!;
       const top = await walk(0, FULL ? MAX : Infinity, FULL ? undefined : (lowest, fetched) => lowest <= oldMaxId && fetched >= TAIL);
       read = top.fetched;
       if(top.reachedStart) {
@@ -500,7 +661,7 @@ describeOrSkip('tg chat archive', () => {
 
       if(!meta.complete) {
         log(`backfilling older history from #${meta.minId}`);
-        read += (await backfill(meta.minId, MAX)).fetched;
+        read += (await backfill(meta.minId ?? 0, MAX)).fetched;
       }
     }
 
@@ -515,6 +676,14 @@ describeOrSkip('tg chat archive', () => {
     writeIndex();
 
     logApiCalls();
+    if(MEDIA && noForwards === undefined) {
+      log('files: left as they were — whether the chat restricts saving content is unknown');
+    } else if(MEDIA) {
+      const onDisk = list.reduce((count, message) => count + (message.files?.length ?? 0), 0);
+      log(`files: ${files.downloaded} downloaded (${(files.bytes / MB).toFixed(1)} MB), ${onDisk} on disk in all`);
+      if(files.tooLarge.length) log(`over ${MEDIA_MAX / MB} MB, not downloaded (--media-max N --full to take them): ${files.tooLarge.join(', ')}`);
+      if(files.failed.length) log(`failed (--full retries them): ${files.failed.join('; ')}`);
+    }
     log(`done: read ${read}, archived ${list.length}${meta.serverCount ? ` of ${meta.serverCount}` : ''}, ` +
       `${meta.complete ? (since ? `complete since ${since}` : 'complete') : `older history pending below #${meta.minId} — run again to continue`}`);
     log(`→ ${dir}`);
@@ -524,7 +693,7 @@ describeOrSkip('tg chat archive', () => {
 function writeIndex() {
   const metas = readMetas().sort((a, b) => (b.syncedAt || '').localeCompare(a.syncedAt || ''));
 
-  const day = (iso: string) => iso?.slice(0, 10) ?? '—';
+  const day = (iso?: string) => iso?.slice(0, 10) ?? '—';
   const rows = metas.map((meta) => [
     meta.title.replace(/\|/g, '\\|') + (meta.username ? ` (@${meta.username})` : ''),
     meta.type,

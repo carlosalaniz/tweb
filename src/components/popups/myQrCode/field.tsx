@@ -35,7 +35,7 @@ function createCanvas(width: number, height: number) {
   canvas.height = Math.round(height * dpr);
   canvas.style.width = width + 'px';
   canvas.style.height = height + 'px';
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d')!;
   ctx.scale(dpr, dpr);
   return {canvas, ctx};
 }
@@ -72,8 +72,10 @@ async function paintGiftField(appearance: Appearance, width: number, height: num
       }
     }
 
-    for(const node of models) {
-      drawRotated(ctx, node, (size) => ctx.drawImage(model, -size / 2, -size / 2, size, size));
+    if(model) {
+      for(const node of models) {
+        drawRotated(ctx, node, (size) => ctx.drawImage(model, -size / 2, -size / 2, size, size));
+      }
     }
 
     return canvas;
@@ -143,21 +145,22 @@ function createLiveEmojiField(options: {
     const div = document.createElement('div');
     players.append(div);
     if(!emoji.documentId) {
-      const image = new Image();
-      image.onload = () => middleware() && options.onLoad();
-      image.src = getStandardEmojiUrl(emoji.emoticon);
-      div.append(image);
+      if(emoji.emoticon) {
+        const image = new Image();
+        image.onload = () => middleware() && options.onLoad();
+        image.src = getStandardEmojiUrl(emoji.emoticon);
+        div.append(image);
+      }
       return div;
     }
 
     managers.appEmojiManager.getCustomEmojiDocument(emoji.documentId)
-    .then((doc) => {
+    .then(async(doc) => {
+      if(!doc) return;
       if(isTextColorEmoji(doc)) tinted[index] = createCanvas(LIVE_EMOJI_SIZE, LIVE_EMOJI_SIZE);
-      return doc;
-    })
-    .then((doc) => wrapSticker({doc, div, middleware, width: LIVE_EMOJI_SIZE, height: LIVE_EMOJI_SIZE, play: liteMode.isAvailable('motion'), loop: true, group: 'none', withThumb: false, exportLoad: 2, noOffscreen: true}))
-    .then(({load}) => load())
-    .then((loaded) => {
+      const {load} = await wrapSticker({doc, div, middleware, width: LIVE_EMOJI_SIZE, height: LIVE_EMOJI_SIZE, play: liteMode.isAvailable('motion'), loop: true, group: 'none', withThumb: false, exportLoad: 2, noOffscreen: true});
+      if(!load) return;
+      const loaded = await load();
       if(!middleware()) return;
       // Chrome holds a muted video that autoplays out of sight on its first frame, as the players stand here: a video
       // emoji is played by the script, which it lets run
@@ -177,7 +180,7 @@ function createLiveEmojiField(options: {
   });
 
   type Frame = HTMLCanvasElement | HTMLVideoElement | HTMLImageElement;
-  const elements: Frame[] = [];
+  const elements: (Frame | null | undefined)[] = [];
   const frameOf = (index: number) => {
     const element = elements[index] ??= holders[index]?.querySelector<Frame>('canvas, video, img');
     if(!element) return;
@@ -235,7 +238,7 @@ function createLiveEmojiField(options: {
       target.setTransform(cos, sin, -sin, cos, placed.x * dpr, placed.y * dpr);
       if(frame) {
         target.drawImage(frame, -size / 2, -size / 2, size, size);
-      } else {
+      } else if(emoji.emoticon) {
         target.font = `${size * 0.85}px ${FontFamily}`;
         target.fillText(emoji.emoticon, 0, 0);
       }
@@ -273,8 +276,8 @@ export function PatternField(props: {
   canDrag: (target: HTMLElement) => boolean,
   fieldRef?: (get: () => HTMLCanvasElement | undefined) => void
 }) {
-  let host: HTMLDivElement;
-  let mover: HTMLDivElement;
+  let host!: HTMLDivElement;
+  let mover!: HTMLDivElement;
   let stack: ReturnType<typeof createLayerStack<HTMLCanvasElement>>;
   let motion: ReturnType<typeof attachFieldMotion>;
   let middleware = getMiddleware();
@@ -283,7 +286,7 @@ export function PatternField(props: {
 
   onMount(() => {
     stack = createLayerStack(mover);
-    motion = attachFieldMotion(host.parentElement, mover, props.canDrag);
+    motion = attachFieldMotion(host.parentElement ?? host, mover, props.canDrag);
   });
 
   createEffect(on([props.opened, () => liteMode.isAvailable('motion')], () => motion?.refresh(), {defer: true}));
@@ -346,7 +349,7 @@ export function PatternField(props: {
     (size ? paintGiftField(appearance, size.width, size.height, current) : Promise.resolve(undefined)).then((canvas) => {
       if(!current()) return;
       stack.set(canvas);
-      motion.update(canvas && {
+      motion.update(canvas && size && {
         surfaceWidth: width,
         surfaceHeight: height,
         canvasWidth: size.width,

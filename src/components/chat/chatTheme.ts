@@ -11,7 +11,7 @@ export type GiftTheme = Theme.theme & {giftTheme: ChatTheme.chatThemeUniqueGift}
 // * the background tells themes apart by reference — one object per gift keeps it from redrawing
 const giftThemes: Map<string, GiftTheme> = new Map();
 
-export function getGiftChatThemeSlug(chatTheme: ChatTheme) {
+export function getGiftChatThemeSlug(chatTheme: ChatTheme | undefined) {
   return chatTheme?._ === 'chatThemeUniqueGift' ? (chatTheme.gift as StarGift.starGiftUnique).slug : undefined;
 }
 
@@ -30,7 +30,7 @@ export function getChatThemeKey(chatTheme: ChatTheme | undefined) {
   return emoticon ? cleanEmoji(emoticon) : '';
 }
 
-export function getThemeByEmoticon(emoticon: string) {
+export function getThemeByEmoticon(emoticon: string | undefined) {
   if(!emoticon) {
     return;
   }

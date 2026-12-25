@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import OverlayClickHandler from '@helpers/overlayClickHandler';
 import '@/tests/helpers/a11yLayer';
 

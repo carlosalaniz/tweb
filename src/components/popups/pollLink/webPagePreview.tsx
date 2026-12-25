@@ -40,13 +40,13 @@ export default function PollLinkWebPagePreview(props: {
 }) {
   const {appImManager} = useHotReloadGuard();
   const [rendered, setRendered] = createSignal(false);
-  let container: HTMLDivElement;
+  let container!: HTMLDivElement;
 
   createEffect(() => {
     const media = props.media;
     const middlewareHelper = createMiddleware();
     const middleware = middlewareHelper.get();
-    let box: HTMLAnchorElement;
+    let box: HTMLAnchorElement | undefined;
 
     setRendered(false);
     container.replaceChildren();
@@ -67,11 +67,14 @@ export default function PollLinkWebPagePreview(props: {
       box = renderedBox;
       makeWebPagePreviewMediaResponsive(box);
       box.addEventListener('click', handleClick);
-      container.replaceChildren(...[box, getLinkSpoilerRevealButton(box)].filter(Boolean));
+      const revealButton = getLinkSpoilerRevealButton(box);
+      if(revealButton) container.replaceChildren(box, revealButton);
+      else container.replaceChildren(box);
       setRendered(true);
     }).catch((): undefined => undefined);
 
     const handleClick = (event: MouseEvent) => {
+      if(!box) return;
       const target = event.target instanceof Element ? event.target : undefined;
       const nestedAnchor = target?.closest('a');
       if(nestedAnchor && nestedAnchor !== box) {

@@ -37,7 +37,7 @@ export const getSettingsPages = pages;
 const loadMenuRow = () => import('@/plugins/sdk/pluginsSettingsEntry');
 const PluginsSettingsEntry = lazy(loadMenuRow);
 
-let removeMenuRow: () => void;
+let removeMenuRow: (() => void) | undefined;
 
 export function registerSettingsPage(page: PluginSettingsPage, owner = 'anonymous'): () => void {
   const entry: PluginSettingsPageEntry = {...page, owner};

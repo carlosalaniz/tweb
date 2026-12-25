@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {popupElement} from '@/tests/mocks/popupElement';
 import '@helpers/peerIdPolyfill';
 import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';

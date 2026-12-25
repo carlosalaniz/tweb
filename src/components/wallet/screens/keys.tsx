@@ -36,7 +36,7 @@ export default function WalletKeysScreen() {
       return;
     }
 
-    let description: DocumentFragment;
+    let description: DocumentFragment | undefined;
     try {
       const {readWalletLoss, describeWalletLoss} = await import('@lib/wallet/logoutLoss');
       const loss = await readWalletLoss(store.session.vault.ownerId, () => store.managers.appWalletManager.getCachedStatus(), {currentOnly: true});

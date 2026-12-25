@@ -326,6 +326,12 @@
   }
 }
 
+.input-select {
+  .input-field-input {
+    @include input-field-ui-end-padding(2.75rem);
+  }
+}
+
 .input-field-password {
   .input-field-input {
     padding-inline-end: 2.5rem;

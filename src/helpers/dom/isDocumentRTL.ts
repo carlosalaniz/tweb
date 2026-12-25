@@ -12,5 +12,5 @@ export default function isDocumentRTL(doc: Document = document) {
  * the document's does not tell. A style read: for a key press or a gesture, not for every frame.
  */
 export function isElementRTL(element: Element) {
-  return element.ownerDocument.defaultView.getComputedStyle(element).direction === 'rtl';
+  return element.ownerDocument.defaultView?.getComputedStyle(element).direction === 'rtl';
 }

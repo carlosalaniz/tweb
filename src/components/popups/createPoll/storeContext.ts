@@ -134,7 +134,11 @@ export type CreatePollContextValue = CreatePollContextExtra & {
 
 export const CreatePollContext = createContext<CreatePollContextValue>();
 
-export const useCreatePollContext = () => useContext(CreatePollContext);
+export const useCreatePollContext = (): CreatePollContextValue => {
+  const context = useContext(CreatePollContext);
+  if(!context) throw new Error('CreatePollContext is not available');
+  return context;
+};
 
 export const createPollStoreContextValue = (extra: CreatePollContextExtra): CreatePollContextValue => {
   const [store, setStore] = createStore<CreatePollStore>({
@@ -176,7 +180,7 @@ export const createPollStoreContextValue = (extra: CreatePollContextExtra): Crea
 
     const firstChecked = untrack(() => store.pollOptions.findIndex((option) => option.checked));
 
-    setStore('pollOptions', (option) => option.checked, 'checked', false);
+    setStore('pollOptions', (option) => !!option.checked, 'checked', false);
 
     if(firstChecked !== -1) {
       setStore('pollOptions', firstChecked, 'checked', true);

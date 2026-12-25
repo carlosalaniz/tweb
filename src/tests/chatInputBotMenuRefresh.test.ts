@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
@@ -9,6 +10,7 @@ import deferred from '@/tests/helpers/deferred';
 import type {UserFull} from '@layer';
 import Modes from '@config/modes';
 import I18n from '@lib/langPack';
+import {applyCachedLangPack} from '@/tests/helpers/localLangPack';
 import {BOT_ID, makeBotFullWithMenuButton, makeBotInfo, makeUserFull, startCommand, webAppMenuButton} from '@/tests/helpers/profileManager';
 import {makeAnsweringManagers} from '@/tests/helpers/answeringManagers';
 import {layoutChat, makeLayoutComposer} from '@/tests/helpers/composerLayout';
@@ -28,8 +30,10 @@ function listen(input: any) {
 }
 
 function botControls() {
+  const botCommandsToggle = document.createElement('div');
   return {
-    botCommandsToggle: document.createElement('div'),
+    botCommandsToggle,
+    botCommandsLabel: new I18n.IntlElement({element: botCommandsToggle, key: 'Chat.BotCommands', property: 'aria-label'}),
     botCommandsIcon: document.createElement('span'),
     botCommandsView: document.createElement('span'),
     botCommands: {toggle: vi.fn(), container: document.createElement('div')},
@@ -208,10 +212,12 @@ test('an open commands list closes when the bot has none left, as when a menu bu
   expect(toggle).not.toHaveBeenCalled();
 });
 
-test('the bot\'s controls already shown are not drawn again; a changed menu button is', () => {
+test('the bot\'s controls already shown are not drawn again; a changed menu button is', async() => {
   const controls = botControls();
   const {updateBotCommandsToggle} = controls;
   const input = controlsComposer(controls);
+  document.body.append(controls.botCommandsToggle);
+  onTestFinished(() => controls.botCommandsToggle.remove());
 
   const profile = makeBotFullWithMenuButton(webAppMenuButton);
   input.updateBotCommands(profile);
@@ -220,18 +226,34 @@ test('the bot\'s controls already shown are not drawn again; a changed menu butt
   expect(updateBotCommandsToggle).toHaveBeenCalledTimes(1);
 
   const moved = structuredClone(profile);
-  (moved.bot_info.menu_button as any).url += '?v=2';
+  (moved.bot_info!.menu_button as any).url += '?v=2';
   input.updateBotCommands(moved);
   expect(updateBotCommandsToggle).toHaveBeenCalledTimes(2);
-  expect(input.botMenuButton.url).toBe((moved.bot_info.menu_button as any).url);
+  expect(input.botMenuButton.url).toBe((moved.bot_info!.menu_button as any).url);
 
   const commandsOnly = makeUserFull(BOT_ID, makeBotInfo(BOT_ID, startCommand));
   input.updateBotCommands(commandsOnly);
-  const format = vi.spyOn(I18n, 'format').mockReturnValue('Команды бота');
-  onTestFinished(() => format.mockRestore());
+  onTestFinished(() => I18n.applyDirection('en'));
+  await applyCachedLangPack('ru', {'Chat.BotCommands': 'Команды бота'});
   input.updateBotCommands(structuredClone(commandsOnly));
   expect(input.botCommandsToggle.getAttribute('aria-label')).toBe('Команды бота');
   expect(updateBotCommandsToggle).toHaveBeenCalledTimes(3);
+});
+
+test('a detached commands toggle refreshes its aria-label after a language switch when a bot with commands opens', async() => {
+  onTestFinished(() => I18n.applyDirection('en'));
+  await applyCachedLangPack('en', {'Chat.BotCommands': 'Bot commands'});
+
+  const controls = botControls();
+  const input = controlsComposer(controls);
+  expect(controls.botCommandsToggle.isConnected).toBe(false);
+  expect(controls.botCommandsToggle.getAttribute('aria-label')).toBe('Bot commands');
+
+  await applyCachedLangPack('ru', {'Chat.BotCommands': 'Команды бота'});
+  expect(controls.botCommandsToggle.getAttribute('aria-label')).toBe('Bot commands');
+
+  input.updateBotCommands(makeUserFull(BOT_ID, makeBotInfo(BOT_ID, startCommand)));
+  expect(controls.botCommandsToggle.getAttribute('aria-label')).toBe('Команды бота');
 });
 
 test('a menu button that comes while the commands list loads keeps the list from opening under it', async() => {

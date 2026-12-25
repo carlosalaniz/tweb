@@ -60,8 +60,8 @@ const CLASS_NAME = 'chat-input';
 export default class ChatRecording {
   private recorder: any;
   private videoRecorder: NativeVideoRecorder;
-  private waveformAnalyser: VoiceWaveformAnalyser;
-  private liveWaveformAnalyser: LiveWaveformAnalyser;
+  private waveformAnalyser: VoiceWaveformAnalyser | undefined;
+  private liveWaveformAnalyser: LiveWaveformAnalyser | undefined;
   public active = false;
   // Use the recorder chosen at session start so changing the saved voice or video preference cannot change which recorder is stopped.
   private recordingType: 'voice' | 'video' = 'voice';
@@ -72,30 +72,30 @@ export default class ChatRecording {
   private destroyed = false;
   private recordStartTime = 0;
   private recordAccumulatedMs = 0;
-  private recordingOverlayListener: Listener;
-  private outsideGuardHolds = new Map<object, () => Element>();
+  private recordingOverlayListener: Listener | undefined;
+  private outsideGuardHolds = new Map<object, (() => Element) | undefined>();
   private recordingTarget: () => boolean;
   private targetGeneration = 0;
-  private recordingNavigationItem: NavigationItem;
+  private recordingNavigationItem: NavigationItem | undefined;
   private recordingModeMenu: ReturnType<typeof createContextMenu>;
   private voiceRecordingPanel: VoiceRecordingPanel;
-  private videoRecordingPanel: VideoRecordingPanelHandle;
-  private playbackAudio: HTMLAudioElement;
-  private playbackObjectUrl: string;
-  private playbackRafId: number;
+  private videoRecordingPanel: VideoRecordingPanelHandle | undefined;
+  private playbackAudio: HTMLAudioElement | undefined;
+  private playbackObjectUrl: string | undefined;
+  private playbackRafId: number | undefined;
   private playbackMiddleware = getMiddleware();
-  private voiceMenuClickGuard: (e: MouseEvent) => void;
-  private videoPlaybackObjectUrl: string;
+  private voiceMenuClickGuard: ((e: MouseEvent) => void) | undefined;
+  private videoPlaybackObjectUrl: string | undefined;
   // Audio tap for the live waveform during video recording. The MediaRecorder
   // doesn't expose PCM, so we open a parallel AudioContext on a CLONE of the
   // stream's audio track (tapping the original track that MediaRecorder is
   // recording starves both consumers → silent recording + flat waveform).
-  private videoAudioContext: AudioContext;
-  private videoWaveformStream: MediaStream;
-  private videoPlaybackRafId: number;
+  private videoAudioContext: AudioContext | undefined;
+  private videoWaveformStream: MediaStream | undefined;
+  private videoPlaybackRafId: number | undefined;
   // The camera of a finished round video is let go after its preview has faded; a recording
   // started before that must not have its own camera let go by this timer.
-  private videoReleaseTimeout: ReturnType<typeof setTimeout>;
+  private videoReleaseTimeout: ReturnType<typeof setTimeout> | undefined;
   private videoLimitReached = false;
   // True from the moment a recording is requested until start() resolves —
   // blocks a duplicate start during the camera warm-up wait.
@@ -107,16 +107,16 @@ export default class ChatRecording {
   // Set when a left-button long-press on the record button opens the mode-switch
   // menu, so the click that ends the press doesn't also start a recording.
   private recordModeLongPressed = false;
-  private pinnedEphemeralSendingParams: MessageSendingParams;
+  private pinnedEphemeralSendingParams: MessageSendingParams | undefined;
   // whether the recording goes as an ephemeral message, kept till it has stopped: the pinned params are taken
   // as its data comes, and the native recorders hand their data over before they say they have stopped
   private recordingEphemeral = false;
 
-  private releaseMediaPlayback: () => void;
-  private liveText: VoiceLiveText;
-  private liveTextNode: AudioNode;
+  private releaseMediaPlayback: (() => void) | undefined;
+  private liveText: VoiceLiveText | undefined;
+  private liveTextNode: AudioNode | undefined;
   private afterStop: (() => void)[] = [];
-  private voiceForbidden: 'rights' | 'privacy' | false;
+  private voiceForbidden: 'rights' | 'privacy' | false | undefined;
   private voiceForbiddenRequest = 0;
 
   constructor(private input: ChatInput) {
@@ -139,8 +139,8 @@ export default class ChatRecording {
 
     if(this.videoRecorder) {
       // * a story's reply is recorded over the stories viewer, which stands above the chat
-      this.videoRecordingPanel = createVideoRecordingPanel(isStory);
-      getOverlayRoot().append(this.videoRecordingPanel.element);
+      const panel = this.videoRecordingPanel = createVideoRecordingPanel(isStory);
+      getOverlayRoot().append(panel.element);
     }
 
     this.setupRecordingModeMenu();
@@ -259,9 +259,10 @@ export default class ChatRecording {
 
     if(this.videoRecorder) {
       this.videoRecorder.onstop = () => {
-        const circle = this.videoRecordingPanel?.element.querySelector<HTMLElement>('.video-recording-circle');
-        if(circle && this.isStoppedToSend()) {
-          this.input.chat.bubbles?.sendFlights?.captureRound({circle, video: this.videoRecordingPanel.previewVideo});
+        const videoPanel = this.videoRecordingPanel;
+        const circle = videoPanel?.element.querySelector<HTMLElement>('.video-recording-circle');
+        if(videoPanel && circle && this.isStoppedToSend()) {
+          this.input.chat.bubbles?.sendFlights?.captureRound({circle, video: videoPanel.previewVideo});
         }
 
         this.setRecording(false);
@@ -584,7 +585,9 @@ export default class ChatRecording {
       this.voiceRecordingPanel?.setSeekable(false);
       this.liveWaveformAnalyser?.setPaused(false);
       this.waveformAnalyser?.setPaused(false);
-      this.videoRecordingPanel?.startLivePreview(this.videoRecorder.stream);
+      if(this.videoRecorder.stream) {
+        this.videoRecordingPanel?.startLivePreview(this.videoRecorder.stream);
+      }
       this.startVideoRecordingTimerLoop();
     } else {
       this.recordAccumulatedMs += Date.now() - this.recordStartTime;
@@ -637,14 +640,14 @@ export default class ChatRecording {
   // already track for progress + seeking math.
   private getVideoPreviewDurationSec() {
     const video = this.videoRecordingPanel?.previewVideo;
-    return getKnownDuration(video?.duration) || this.recordAccumulatedMs / 1000;
+    return getKnownDuration(video?.duration ?? 0) || this.recordAccumulatedMs / 1000;
   }
 
   private startVideoPlaybackFromSnapshot() {
     const snapshot = this.videoRecorder?.getSnapshot();
     if(!snapshot || !snapshot.size || !this.videoRecordingPanel) return;
     this.stopVideoPlayback();
-    this.videoPlaybackObjectUrl = URL.createObjectURL(snapshot);
+    const videoPlaybackObjectUrl = this.videoPlaybackObjectUrl = URL.createObjectURL(snapshot);
     const video = this.videoRecordingPanel.previewVideo;
     video.srcObject = null;
     // Unmute for preview (it was muted while mirroring the live camera to
@@ -654,7 +657,7 @@ export default class ChatRecording {
     video.volume = 1;
     video.removeAttribute('muted');
     video.loop = false;
-    video.src = this.videoPlaybackObjectUrl;
+    video.src = videoPlaybackObjectUrl;
     const setPlaying = (p: boolean) => {
       this.videoRecordingPanel?.setPlaying(p);
       this.voiceRecordingPanel?.setPlaying(p);
@@ -833,7 +836,7 @@ export default class ChatRecording {
     // * it shows (the settings' offer of Premium, whose View opens it)
     if(findUpClassName(target, 'popup') || findUpClassName(target, 'toast')) return true;
     for(const getSurface of this.outsideGuardHolds.values()) {
-      if(getSurface()?.contains(target)) return true;
+      if(getSurface?.()?.contains(target)) return true;
     }
 
     return false;
@@ -856,13 +859,13 @@ export default class ChatRecording {
     }
     if(!active || !this.active) return;
 
-    this.voiceMenuClickGuard = (e: MouseEvent) => {
+    const guard = this.voiceMenuClickGuard = (e: MouseEvent) => {
       if(findUpClassName(e.target as HTMLElement, 'btn-menu')) return;
       cancelEvent(e);
       if(contextMenuController.isOpened()) contextMenuController.close();
     };
     // On the active window's document so the guard still works in a Document PiP window.
-    getAppWindow().document.addEventListener('click', this.voiceMenuClickGuard, {capture: true});
+    getAppWindow().document.addEventListener('click', guard, {capture: true});
   }
 
   // (Send Without Sound / Schedule / Send When Online). Must stop the ACTIVE
@@ -984,20 +987,27 @@ export default class ChatRecording {
       this.playbackRafId = requestAnimationFrame(onTick);
     };
 
+    const cancelPlaybackRaf = () => {
+      if(this.playbackRafId !== undefined) {
+        cancelAnimationFrame(this.playbackRafId);
+        this.playbackRafId = undefined;
+      }
+    };
+
     audio.addEventListener('play', () => {
       this.voiceRecordingPanel?.setPlaying(true);
-      cancelAnimationFrame(this.playbackRafId);
+      cancelPlaybackRaf();
       this.playbackRafId = requestAnimationFrame(onTick);
     });
     audio.addEventListener('pause', () => {
       this.voiceRecordingPanel?.setPlaying(false);
-      cancelAnimationFrame(this.playbackRafId);
+      cancelPlaybackRaf();
     });
     audio.addEventListener('ended', () => {
       this.voiceRecordingPanel?.setPlaying(false);
       this.voiceRecordingPanel?.setPlaybackProgress(undefined);
       this.voiceRecordingPanel?.setTimer(this.formatRecordingTimer(this.recordAccumulatedMs));
-      cancelAnimationFrame(this.playbackRafId);
+      cancelPlaybackRaf();
     });
 
     if(seekProgress != null) {
@@ -1250,7 +1260,8 @@ export default class ChatRecording {
       if(this.dictateInstead(restriction)) return;
       if(restriction === 'rights') {
         const flag: ChatRights = 'send_voices';
-        toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]});
+        const langPackKey = POSTING_NOT_ALLOWED_MAP[flag];
+        if(langPackKey) toastNew({langPackKey});
       } else {
         toastNew({
           langPackKey: 'Chat.SendVoice.PrivacyError',
@@ -1292,8 +1303,8 @@ export default class ChatRecording {
 
       const sourceNode: MediaStreamAudioSourceNode = this.recorder.sourceNode;
       this.waveformAnalyser = new VoiceWaveformAnalyser(sourceNode);
-      this.liveWaveformAnalyser = new LiveWaveformAnalyser(sourceNode);
-      this.liveWaveformAnalyser.onpeak = (peak) => {
+      const liveWaveformAnalyser = this.liveWaveformAnalyser = new LiveWaveformAnalyser(sourceNode);
+      liveWaveformAnalyser.onpeak = (peak) => {
         this.voiceRecordingPanel?.pushPeak(peak);
         this.liveText?.setLevel(peak);
       };
@@ -1345,7 +1356,8 @@ export default class ChatRecording {
     const canSend = isEphemeral || !isAnyChat || await this.input.chat.canSend(flag);
     if(this.isRecordingTargetGone()) return;
     if(!canSend) {
-      toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]});
+      const langPackKey = POSTING_NOT_ALLOWED_MAP[flag];
+      if(langPackKey) toastNew({langPackKey});
       return;
     }
 
@@ -1388,7 +1400,9 @@ export default class ChatRecording {
     // Pipe the live camera into the 360x360 preview and reveal the circle only
     // once the first frame is actually painted — revealing immediately would
     // fade in a black circle while the camera spins up.
-    this.videoRecordingPanel?.startLivePreview(this.videoRecorder.stream);
+    if(this.videoRecorder.stream) {
+      this.videoRecordingPanel?.startLivePreview(this.videoRecorder.stream);
+    }
 
     this.setupVideoWaveform();
 
@@ -1427,17 +1441,17 @@ export default class ChatRecording {
     const audioTracks = this.videoRecorder.stream.getAudioTracks();
     if(!audioTracks.length) return;
     try {
-      this.videoAudioContext = new AudioContext();
+      const videoAudioContext = this.videoAudioContext = new AudioContext();
       // Created after `await getUserMedia`, i.e. outside the original click
       // gesture, so it may start suspended — without resuming, the
       // ScriptProcessor never fires and the waveform stays flat.
-      startAudioContext(this.videoAudioContext).catch(() => {});
+      startAudioContext(videoAudioContext).catch(() => {});
       // Clone the audio track because sharing it between MediaRecorder and Web Audio can silence either consumer.
-      this.videoWaveformStream = new MediaStream([audioTracks[0].clone()]);
-      const source = this.videoAudioContext.createMediaStreamSource(this.videoWaveformStream);
+      const videoWaveformStream = this.videoWaveformStream = new MediaStream([audioTracks[0].clone()]);
+      const source = videoAudioContext.createMediaStreamSource(videoWaveformStream);
       this.waveformAnalyser = new VoiceWaveformAnalyser(source);
-      this.liveWaveformAnalyser = new LiveWaveformAnalyser(source);
-      this.liveWaveformAnalyser.onpeak = (peak) => {
+      const liveWaveformAnalyser = this.liveWaveformAnalyser = new LiveWaveformAnalyser(source);
+      liveWaveformAnalyser.onpeak = (peak) => {
         if(this.recordingType === 'video') this.voiceRecordingPanel?.pushPeak(peak);
       };
     } catch(e) {

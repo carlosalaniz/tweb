@@ -59,14 +59,14 @@ export default class MarkupTooltip {
   private extendedDelimiter: HTMLElement;
   private aiButton: HTMLElement;
   private aiDelimiter: HTMLElement;
-  private hideTimeout: number;
+  private hideTimeout: number | undefined;
   private addedListener = false;
   private mouseSelectionActive = false;
   private waitingForMouseUp = false;
   private selectionChangeQueued = false;
-  private savedEditorSelection: ChatInputEditorSelection;
+  private savedEditorSelection: ChatInputEditorSelection | undefined;
   private mouseUpCounter: number = 0;
-  private input: HTMLElement;
+  private input: HTMLElement | undefined;
 
   private onMenuToggle = (open: boolean) => {
     if(open) tooltipController.closeAll();
@@ -92,7 +92,7 @@ export default class MarkupTooltip {
     return this.INSTANCE ||= new MarkupTooltip();
   }
 
-  private init() {
+  private init: (() => void) | null = () => {
     tooltipController.register(() => this.hide());
     contextMenuController.addEventListener('toggle', this.onMenuToggle);
 
@@ -176,7 +176,7 @@ export default class MarkupTooltip {
         attachClickEvent(button, (e) => {
           cancelEvent(e);
           const {input} = this;
-          void openCreateLinkPopupForInput(input);
+          if(input) void openCreateLinkPopupForInput(input);
           this.hide();
         });
       } else if(type === 'date') {
@@ -186,7 +186,7 @@ export default class MarkupTooltip {
         });
       } else {
         const apply = (restoreSelection = false) => {
-          if(!this.input?.isConnected || restoreSelection && !this.resetSelection()) return;
+          if(!this.input || !this.input.isConnected || restoreSelection && !this.resetSelection()) return;
           applyMarkdown({input: this.input, type});
           // Applying advanced the document, so the selection saved before it is
           // stale. Without re-saving, a second markup applied from the keyboard
@@ -280,11 +280,12 @@ export default class MarkupTooltip {
     window.addEventListener('resize', () => {
       this.hide();
     });
-  }
+  };
 
   public showDatePicker() {
     this.saveRange();
     const {input} = this;
+    if(!input) return;
     const editorSelection = this.savedEditorSelection;
     const contentIsCurrent = captureInputContent(input, getChatInputEditor(input));
     const markup = getMarkupInSelection(['date']);
@@ -315,8 +316,8 @@ export default class MarkupTooltip {
   }
 
   private resetSelection(
-    input: HTMLElement = this.input,
-    editorSelection: ChatInputEditorSelection = this.savedEditorSelection
+    input: HTMLElement | undefined = this.input,
+    editorSelection: ChatInputEditorSelection | undefined = this.savedEditorSelection
   ) {
     if(!input?.isConnected || !editorSelection) return false;
     const editor = getChatInputEditor(input);
@@ -329,8 +330,9 @@ export default class MarkupTooltip {
   }
 
   private saveRange() {
-    const input = this.input || getAppWindow().document.activeElement as HTMLElement;
-    const editor = input && getChatInputEditor(input);
+    const input = this.input || getAppWindow().document.activeElement as HTMLElement | null;
+    if(!input) return;
+    const editor = getChatInputEditor(input);
     if(!editor) return;
 
     this.input = input;
@@ -399,15 +401,17 @@ export default class MarkupTooltip {
   }
 
   private setTooltipPosition() {
+    const {input} = this;
+    if(!input) return;
     const selection = document.getSelection();
     if(!selection?.rangeCount) return;
     const range = selection.getRangeAt(0);
 
-    const rowsWrapper = findUpClassName(this.input, 'simple-message-input-container') ||
-      findUpClassName(this.input, 'rows-wrapper') ||
-      findUpClassName(this.input, 'input-message-container') ||
-      findUpClassName(this.input, 'input-field') ||
-      this.input?.closest('[data-markup-tooltip-host]');
+    const rowsWrapper = findUpClassName(input, 'simple-message-input-container') ||
+      findUpClassName(input, 'rows-wrapper') ||
+      findUpClassName(input, 'input-message-container') ||
+      findUpClassName(input, 'input-field') ||
+      input.closest('[data-markup-tooltip-host]');
 
     if(!rowsWrapper) return;
 
@@ -418,8 +422,8 @@ export default class MarkupTooltip {
     const width = this.getWidth(inputRect.width);
 
     const visibleRect = getVisibleRect(
-      undefined,
-      this.input,
+      input,
+      input,
       false,
       selectionRect
     );
@@ -427,7 +431,7 @@ export default class MarkupTooltip {
     this.container.style.maxWidth = inputRect.width + 'px';
     this.container.style.width = width + 'px';
 
-    const {newHeight = 0, oldHeight = newHeight} = this.input as any;
+    const {newHeight = 0, oldHeight = newHeight} = input as any;
 
     if(!visibleRect) {
       return;
@@ -451,7 +455,7 @@ export default class MarkupTooltip {
     const limit = Math.min(this.width, maxWidth);
     const rtl = isDocumentRTL();
     const rowRect = this.row.getBoundingClientRect();
-    let previousCenter: number;
+    let previousCenter: number | undefined;
     for(const button of this.row.children) {
       if(!button.classList.contains('btn-icon') || button.classList.contains('hide')) continue;
       const rect = button.getBoundingClientRect();
@@ -606,7 +610,7 @@ export default class MarkupTooltip {
     }
   }
 
-  public canFormatInput(input: Element) {
+  public canFormatInput(input: Element | null | undefined) {
     if(!input) return false;
     const formatting = getInputFormattingTypes(input);
     return formatting === 'all' || !!formatting.size;
@@ -623,9 +627,9 @@ export default class MarkupTooltip {
       // ProseMirror commits its TextSelection from the same native
       // selectionchange event. Read it after every listener for that event has
       // run, otherwise a mouse drag is checked against the previous cursor.
-      const activeElement = doc.activeElement as HTMLElement;
+      const activeElement = doc.activeElement as HTMLElement | null;
       if(this.input?.isConnected && this.container?.contains(activeElement)) return;
-      if(this.input ? activeElement !== this.input : !this.canFormatInput(activeElement)) {
+      if(!activeElement || (this.input ? activeElement !== this.input : !this.canFormatInput(activeElement))) {
         this.hide();
         return;
       }
@@ -658,7 +662,7 @@ export default class MarkupTooltip {
       } else if(this.container && this.container.classList.contains('is-visible')) {
         this.setActiveMarkupButton();
         this.setTooltipPosition();
-      } else if(this.mouseSelectionActive || this.input.matches(':active')) {
+      } else if(this.mouseSelectionActive || activeElement.matches(':active')) {
         this.setMouseUpEvent();
       } else {
         this.show();
@@ -696,7 +700,7 @@ export default class MarkupTooltip {
 
     bindActiveWindowListener((w) => w.document, 'beforeinput', (e) => {
       if(e.inputType === 'historyRedo' || e.inputType === 'historyUndo') {
-        e.target.addEventListener('input', () => this.setActiveMarkupButton(), {once: true});
+        e.target?.addEventListener('input', () => this.setActiveMarkupButton(), {once: true});
       }
     });
 

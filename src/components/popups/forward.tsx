@@ -27,6 +27,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {copyStoryLink} from '@components/stories/share';
 import toHHMMSS from '@helpers/string/toHHMMSS';
+import noop from '@helpers/noop';
 
 async function resolveChatRightsActions(peerIdMids: {[fromPeerId: PeerId]: number[]}): Promise<ChatRights[]> {
   const messagesPromises = Object.keys(peerIdMids).map((peerId) => {
@@ -111,7 +112,8 @@ export default async function showForwardPopup(
   onClose?: () => void,
   story?: ForwardPopupStory,
   videoTimestamp?: number,
-  withMyScore?: boolean
+  withMyScore?: boolean,
+  onLinkCopied?: () => void
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   const chatRightsActions: ChatRights[] = story ? ['send_media'] : peerIdMids ? await resolveChatRightsActions(peerIdMids) : [];
@@ -119,7 +121,7 @@ export default async function showForwardPopup(
     chatRightsActions.push('send_plain');
   }
 
-  let canCopyLink = false, messageCount = 0, storyMedia: InputMedia.inputMediaStory, username: string;
+  let canCopyLink = false, messageCount = 0, storyMedia: InputMedia.inputMediaStory | undefined, username: string | undefined;
   if(story) {
     messageCount = 1;
     canCopyLink = !!story.canCopyLink;
@@ -203,6 +205,10 @@ export default async function showForwardPopup(
       return;
     }
 
+    if(!peerIdMids) {
+      return;
+    }
+
     const fromPeerIdStr = Object.keys(peerIdMids)[0];
     const fromPeerId = fromPeerIdStr.toPeerId();
     const mid = peerIdMids[fromPeerIdStr as any as number][0];
@@ -220,6 +226,7 @@ export default async function showForwardPopup(
 
     copyTextToClipboard(url);
     toastNew({langPackKey: 'LinkCopied'});
+    onLinkCopied?.();
     handle.hide();
   };
 
@@ -239,10 +246,12 @@ export default async function showForwardPopup(
       }
     }
 
-    let success: boolean;
+    let success: boolean | undefined;
     if(openChat) {
       await hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
-      hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore);
+      if(peerIdMids) {
+        hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore);
+      }
     } else {
       const result = await ChatInput.sendMessageWithForward({
         inputField,
@@ -363,7 +372,7 @@ export default async function showForwardPopup(
         }
       }
 
-      let langPackKey: LangPackKey, langPackArguments: FormatterArguments;
+      let langPackKey: LangPackKey | undefined, langPackArguments: FormatterArguments | undefined;
       if(sentToPeerIds.size === 1 && [...sentToPeerIds.values()][0] === rootScope.myId) {
         langPackKey = story ? 'StorySharedToSavedMessages' : messageCount > 1 ? 'FwdMessagesToSavedMessages' : 'FwdMessageToSavedMessages';
       } else if(sentToPeerIds.size) {
@@ -387,7 +396,7 @@ export default async function showForwardPopup(
       }
 
       if(!openChat && succeeded.length !== chosen.length) {
-        handle.selector.removeBatch(succeeded.map(({key}) => key));
+        handle.selector?.removeBatch(succeeded.map(({key}) => key));
         throw new Error();
       }
     };
@@ -398,7 +407,7 @@ export default async function showForwardPopup(
     peerType: ['dialogs', 'contacts'],
     onSelect,
     onChange: () => {
-      const selected = handle.selector.getSelected() ?? [];
+      const selected = handle.selector?.getSelected() ?? [];
       const peerIds = selected.filter((k): k is PeerId => k.isPeerId());
       starsState.set('selectedPeers', peerIds);
       updateSendMenuPeerParams();
@@ -418,7 +427,12 @@ export default async function showForwardPopup(
     ...(useIsFrozen() && {
       getMoreCustom: async() => {
         const appConfig = useAppConfig();
-        const peer = await rootScope.managers.appUsersManager.resolveUsername(appConfig.freeze_appeal_url.split('/').pop());
+        const username = appConfig.freeze_appeal_url?.split('/').pop();
+        if(!username) {
+          return {result: [], isEnd: true};
+        }
+
+        const peer = await rootScope.managers.appUsersManager.resolveUsername(username);
         return {
           result: [peer.id.toPeerId(peer._ !== 'user')],
           isEnd: true
@@ -469,7 +483,7 @@ export default async function showForwardPopup(
       listenerSetter.removeAll();
       sendMenuMiddleware.destroy();
       starsStateDispose?.();
-      handle.selector && (handle.selector.onStarsAmountUpdate = undefined);
+      handle.selector && (handle.selector.onStarsAmountUpdate = noop);
       onClose?.();
     },
     btnConfirmOnEnter: () => btnRef

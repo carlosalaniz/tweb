@@ -132,11 +132,11 @@ export class WalletCardScroll {
   private measured = false;
 
   private scrollTop = 0;
-  private cancelFrame: () => void;
+  private cancelFrame?: () => void;
   private flying = false;
   private folded = false;
   private programmatic = false;
-  private cancelSettle: () => void;
+  private cancelSettle?: () => void;
   private resizeObserver: ResizeObserver;
   private destroyed = false;
 
@@ -250,7 +250,7 @@ export class WalletCardScroll {
     const design = card.design;
     const slot = rectOf(card.gemSlot, design);
     const amount = rectOf(card.amount, design), fraction = rectOf(card.fraction, design);
-    const amountBox = rectOf(card.amount.parentElement, design);
+    const amountBox = rectOf(card.amount.parentElement || card.amount, design);
     this.textD = rect(amount.x, amountBox.y, fraction.x + fraction.w - amount.x, amountBox.h);
     this.lineD = amountBox;
     this.iconD = slot;
@@ -265,7 +265,7 @@ export class WalletCardScroll {
     this.navTextRect = rect(text.x - this.navP.x, text.y - this.navP.y, text.w, text.h);
     const title = rectOf(header.title, top);
     this.titleBottom = title.y + title.h;
-    this.headerBottom = header.title.parentElement.offsetHeight;
+    this.headerBottom = header.title.parentElement?.offsetHeight ?? 0;
 
     this.layoutFlight();
     this.makeRoom();
@@ -480,7 +480,7 @@ export class WalletCardScroll {
     card.balance.style.visibility = card.fiat.style.visibility = card.gemClip.style.visibility = visibility;
     flight.root.hidden = !flying;
     if(flying) this.syncText();
-    card.card?.setGemMirror(flying ? flight.gem : null);
+    card.card?.setGemMirror(flying ? flight.gem ?? null : null);
   }
 
   private setFolded(folded: boolean) {

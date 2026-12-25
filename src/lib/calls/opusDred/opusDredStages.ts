@@ -16,7 +16,7 @@ export type OpusDredSendUpdate = {
 };
 
 export type OpusDredReport = {
-  send?: DredSenderStats & {description: string},
+  send?: DredSenderStats & {description?: string},
   receive?: DredReceiverStats & {streams: number},
   errors: number,
   failure?: string
@@ -52,8 +52,8 @@ function sumInto<T extends Record<string, number>>(total: T, add: T) {
 }
 
 export default class OpusDredStages {
-  private library: OpusLibrary;
-  private setup: OpusDredSetup;
+  private library: OpusLibrary | undefined;
+  private setup: OpusDredSetup | undefined;
   private senders = new Set<DredSender>();
   private receiveStages = new Set<Map<number, Stream>>();
   private lossFigure = new AdaptiveLossFigure();
@@ -105,7 +105,7 @@ export default class OpusDredStages {
   }
 
   public createSendStage(): OpusDredStage<[mimeType?: string]> {
-    let sender: DredSender;
+    let sender: DredSender | undefined;
     let errors = 0;
     const release = () => {
       if(!sender) return;
@@ -116,14 +116,15 @@ export default class OpusDredStages {
 
     return {
       process: (packet, mimeType) => {
+        const library = this.library;
         const send = this.active?.send;
-        if(!send || errors >= MAX_ERRORS || !isOpus(mimeType)) {
+        if(!library || !send || errors >= MAX_ERRORS || !isOpus(mimeType)) {
           return;
         }
 
         try {
           if(!sender) {
-            sender = new DredSender(this.library, send);
+            sender = new DredSender(library, send);
             this.senders.add(sender);
             this.adapt(sender);
           }
@@ -150,7 +151,8 @@ export default class OpusDredStages {
     let errors = 0;
     return {
       process: (packet, metadata) => {
-        if(!this.active?.receive || errors >= MAX_ERRORS || !isOpus(metadata.mimeType)) {
+        const library = this.library;
+        if(!library || !this.active?.receive || errors >= MAX_ERRORS || !isOpus(metadata.mimeType)) {
           return;
         }
 
@@ -165,7 +167,7 @@ export default class OpusDredStages {
         let stream = streams.get(ssrc);
         try {
           if(!stream) {
-            stream = {receiver: new DredReceiver(this.library), lastAt: arrivedAt};
+            stream = {receiver: new DredReceiver(library), lastAt: arrivedAt};
             streams.set(ssrc, stream);
           }
 
@@ -191,7 +193,7 @@ export default class OpusDredStages {
     const report: OpusDredReport = {errors: this.errors, failure: this.failure};
     if(this.setup?.send) {
       const stats = {...this.finishedSenderStats} as DredSenderStats;
-      let description: string;
+      let description: string | undefined;
       for(const sender of this.senders) {
         sumInto(stats, sender.stats);
         description = sender.description;

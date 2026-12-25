@@ -46,7 +46,7 @@ export function getProfilePhotoActions(options: {
       return {canSetMain: !isCurrent && photoId !== options.fallbackPhotoId, canReport: false};
     }
 
-    const isPersonal = isCurrent && !!(currentPhoto as UserProfilePhoto.userProfilePhoto).pFlags?.personal;
+    const isPersonal = isCurrent && !!(currentPhoto as UserProfilePhoto.userProfilePhoto | undefined)?.pFlags?.personal;
     return {canSetMain: false, canReport: peerId !== SERVICE_PEER_ID && !isPersonal};
   }
 
@@ -54,8 +54,8 @@ export function getProfilePhotoActions(options: {
   return {canSetMain: canChangeInfo && !isCurrent, canReport: !canChangeInfo};
 }
 
-function isCurrentPhoto(currentPhoto: UserProfilePhoto | ChatPhoto, photoId: Photo.photo['id']) {
-  return (currentPhoto as UserProfilePhoto.userProfilePhoto)?.photo_id === photoId;
+function isCurrentPhoto(currentPhoto: UserProfilePhoto | ChatPhoto | undefined, photoId: Photo.photo['id']) {
+  return (currentPhoto as UserProfilePhoto.userProfilePhoto | undefined)?.photo_id === photoId;
 }
 
 function getPeerCurrentPhoto(peerId: PeerId) {

@@ -16,6 +16,7 @@ export default class LazyLoadQueueRepeat extends LazyLoadQueueIntersector {
       const {target, visible} = item;
 
       const queueItem = this.elementsMap.get(target);
+      if(!queueItem) return;
       queueItem.visible = visible;
 
       if(visible) {

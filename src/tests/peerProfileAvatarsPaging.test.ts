@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, it, expect, vi} from 'vitest';
 import noop from '@helpers/noop';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';

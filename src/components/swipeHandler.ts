@@ -95,23 +95,23 @@ export default class SwipeHandler {
   private onFirstSwipe: (e: EE) => void;
   private onReset: (e?: Event) => void;
   private onStart: () => void;
-  private onZoom: (details: ZoomDetails) => void;
+  private onZoom?: (details: ZoomDetails) => void;
   private onDrag: (e: EE, captureEvent: E, details: {dragOffsetX: number, dragOffsetY: number}, cancelDrag: (x: boolean, y: boolean) => void) => void;
-  private onDoubleClick: (details: {centerX: number, centerY: number}) => void;
+  private onDoubleClick?: (details: {centerX: number, centerY: number}) => void;
   private cursor: 'grabbing' | 'move' | 'row-resize' | 'col-resize' | 'nesw-resize' | 'nwse-resize' | 'ne-resize' | 'se-resize' | 'sw-resize' | 'nw-resize' | 'n-resize' | 'e-resize' | 's-resize' | 'w-resize' | '';
   private cancelEvent: boolean;
   private listenerOptions: ListenerOptions;
   private setCursorTo: HTMLElement | (() => HTMLElement);
-  private cursorTarget: HTMLElement;
+  private cursorTarget: HTMLElement | undefined;
 
-  private isMouseDown: boolean;
+  private isMouseDown: boolean | undefined;
   private tempId: number;
-  private endListener: Listener;
+  private endListener: Listener | undefined;
 
   private hadMove: boolean;
-  private eventUp: E;
-  private xDown: number;
-  private yDown: number;
+  private eventUp: E | undefined;
+  private xDown: number | undefined;
+  private yDown: number | undefined;
   private xAdded: number;
   private yAdded: number;
 
@@ -181,7 +181,7 @@ export default class SwipeHandler {
 
       if(this.onDoubleClick) {
         this.listenerSetter.add(this.element)('dblclick', (e) => {
-          this.onDoubleClick({centerX: e.pageX, centerY: e.pageY});
+          this.onDoubleClick?.({centerX: e.pageX, centerY: e.pageY});
         });
       }
     }
@@ -208,6 +208,7 @@ export default class SwipeHandler {
   public add(x: number, y: number) {
     this.xAdded = x;
     this.yAdded = y;
+    if(!this.eventUp) return;
     this.handleMove({
       clientX: this.eventUp.clientX,
       clientY: this.eventUp.clientY,
@@ -338,7 +339,7 @@ export default class SwipeHandler {
 
     this.isMouseDown = true;
 
-    let firstMove: MouseEvent;
+    let firstMove: MouseEvent | undefined;
     if(this.withDelay && !IS_TOUCH_SUPPORTED) {
       const options = {...MOUSE_MOVE_OPTIONS, once: true};
       const deferred = deferredPromise<void>();
@@ -440,8 +441,9 @@ export default class SwipeHandler {
   };
 
   protected handleWheel = (e: WheelEvent) => {
+    const wheelEvent = e as WheelEvent & {target: EventTarget};
     if(!this.hadMove && this.verifyTouchTarget) {
-      const result = this.verifyTouchTarget(e);
+      const result = this.verifyTouchTarget(wheelEvent);
       if(result !== undefined && !result) {
         this.reset(e);
         return;
@@ -453,7 +455,7 @@ export default class SwipeHandler {
     this.log('wheel');
 
     if(this.onDoubleClick && Object.is(e.deltaX, -0) && Object.is(e.deltaY, -0) && e.ctrlKey) {
-      this.onWheelCapture(e);
+      this.onWheelCapture(wheelEvent);
       this.onDoubleClick({centerX: e.pageX, centerY: e.pageY});
       this.reset();
       return;
@@ -465,13 +467,13 @@ export default class SwipeHandler {
         this.reset();
       }
 
-      this.onWheelZoom(e);
+      this.onWheelZoom(wheelEvent);
     } else {
-      this.handleWheelDrag(e);
+      this.handleWheelDrag(wheelEvent);
     }
   };
 
-  protected handleWheelDrag = (e: WheelEvent) => {
+  protected handleWheelDrag = (e: WheelEvent & {target: EventTarget}) => {
     this.log('wheel drag');
 
     this.onWheelCapture(e);
@@ -489,7 +491,7 @@ export default class SwipeHandler {
     });
   };
 
-  protected onWheelCapture = (e: WheelEvent) => {
+  protected onWheelCapture = (e: WheelEvent & {target: EventTarget}) => {
     if(this.hadMove) return;
     this.log('wheel capture');
     this.handleStart(e);
@@ -497,7 +499,7 @@ export default class SwipeHandler {
     this.initialTouchCenter = {x: e.x, y: e.y};
   };
 
-  protected onWheelZoom = (e: WheelEvent) => {
+  protected onWheelZoom = (e: WheelEvent & {target: EventTarget}) => {
     if(!this.onZoom) return;
     this.log('wheel zoom');
     this.onWheelCapture(e);

@@ -39,8 +39,10 @@ export async function compileInlineScript(file: string, {rootDir, minify, devVer
     supported: {'inline-script': true}
   });
 
-  for(const input in result.metafile?.inputs) {
-    inputs.add(path.resolve(rootDir, input));
+  if(inputs) {
+    for(const input in result.metafile?.inputs) {
+      inputs.add(path.resolve(rootDir, input));
+    }
   }
 
   return result.outputFiles[0].text.trim();

@@ -68,8 +68,7 @@
 // In the in-app browser the page's scroller takes the keyboard focus (an article), but the page
 // paints over the scroller's own ring, so the page wears it instead.
 :global(.scrollable):focus-visible > .InstantView {
-  outline: var(--focus-ring-width) solid var(--focus-ring-color);
-  outline-offset: var(--focus-ring-offset);
+  @include projected-focus-ring;
 }
 
 .InstantView {
@@ -663,6 +662,11 @@
   cursor: pointer;
 }
 
+.Media:global(.ckin__fullscreen) {
+  max-height: none;
+  aspect-ratio: auto;
+}
+
 .MediaFrame {
   :global(.bubble) & {
     --media-frame-width: 1px;
@@ -700,6 +704,10 @@
   --border-end-start-radius: inherit;
   --border-end-end-radius: inherit;
   @include bubble-corners(end);
+}
+
+:global(.bubble.has-floating-time):has(.LastMedia:global(.show-controls)) :global(.time.is-floating) {
+  @include hidden-floating-time;
 }
 
 .Embed {
@@ -1003,13 +1011,6 @@
     pointer-events: auto;
   }
 
-  // a date in the label takes the button's colour and presses the button, not the date's menu
-  :global(.formatted-date) {
-    color: inherit;
-    text-decoration: none;
-    cursor: inherit;
-  }
-
   // the label's pieces go on to the next line as words do: kept on one, they run out of the message or squeeze into a column of letters
   &Inline {
     display: inline-flex;
@@ -1026,6 +1027,33 @@
     opacity: .5;
     cursor: default;
     pointer-events: none;
+  }
+}
+
+// a date in a button's label takes the button's colour and presses the button, not the date's menu
+.PageButton,
+.PageButtonText {
+  :global(.formatted-date) {
+    color: inherit;
+    text-decoration: none;
+    cursor: inherit;
+  }
+}
+
+// a button styled as a link (`richButtonStyle.link`) is text of the paragraph, and what its label shows takes no press
+// of its own, as in a pill
+.PageButtonTextLabel {
+  pointer-events: none;
+}
+
+// one that can be pressed looks and presses as the text's links do (helpers/dom/linkPress.ts)
+.PageButtonTextLink {
+  color: var(--primary-color);
+  cursor: pointer;
+
+  // the text's links in a message are underlined (_chatBubble.scss, `.anchor-url`)
+  :global(.bubble) & {
+    text-decoration: underline;
   }
 }
 
@@ -1277,4 +1305,8 @@
       width: 100%;
     }
   }
+}
+
+.Blocks [data-reveal-hidden] {
+  display: none !important;
 }

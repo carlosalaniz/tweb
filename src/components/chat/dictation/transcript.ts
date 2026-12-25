@@ -37,12 +37,12 @@ export default class DictationTranscript {
   // * the space a final phrase put before a word that follows the transcript: not part of `stable`, so the next phrase
   // * may end without it (a comma); the last phrase keeps it
   private spaced = false;
-  private original: string;
+  private original: string | undefined;
   private generation = 0;
   private revision = 0;
   private heardUntil = 0;
-  private enhancedUntil: number;
-  private unfinished: {text: string, at: number};
+  private enhancedUntil: number | undefined;
+  private unfinished: {text: string, at: number} | undefined;
 
   constructor(private formatText: TranscriptFormat, private getUnfinished?: TranscriptUnfinished) {}
 
@@ -88,8 +88,9 @@ export default class DictationTranscript {
       from = this.base.length;
     }
 
-    if(this.enhancedUntil !== undefined && words) {
-      const after = (list: TinyAsrWord[]) => list.filter((word) => (word.start + word.end) / 2 > this.enhancedUntil);
+    const {enhancedUntil} = this;
+    if(enhancedUntil !== undefined && words) {
+      const after = (list: TinyAsrWord[]) => list.filter((word) => (word.start + word.end) / 2 > enhancedUntil);
       words = {final: after(words.final), interim: after(words.interim)};
       finalText = joinWords(words.final);
       interimText = joinWords(words.interim);
@@ -104,7 +105,7 @@ export default class DictationTranscript {
     return {from, final: !!finalText};
   }
 
-  private appendFinal(text: string, join: boolean, last: boolean) {
+  private appendFinal(text: string, join?: boolean, last?: boolean) {
     this.spaced = false;
     if(this.unfinished) {
       this.final = this.final.slice(0, this.unfinished.at);
@@ -123,8 +124,10 @@ export default class DictationTranscript {
     this.final += written;
     if(!last) {
       const unfinished = this.getUnfinished?.(text);
-      const held = holdUnfinishedCommand(text, written, unfinished, (head) => this.format(head, before, join));
-      if(held) this.unfinished = {text: unfinished, at: at + held.settled.length};
+      if(unfinished) {
+        const held = holdUnfinishedCommand(text, written, unfinished, (head) => this.format(head, before, join));
+        if(held) this.unfinished = {text: unfinished, at: at + held.settled.length};
+      }
     }
 
     return this.base.length + at;
@@ -164,9 +167,10 @@ export default class DictationTranscript {
   }
 
   public revert() {
-    if(this.original === undefined) return false;
-    this.moveUnfinished(this.original.length);
-    this.final = this.original + this.final;
+    const {original} = this;
+    if(original === undefined) return false;
+    this.moveUnfinished(original.length);
+    this.final = original + this.final;
     this.base = '';
     this.original = this.enhancedUntil = undefined;
     ++this.revision;
@@ -190,7 +194,7 @@ export default class DictationTranscript {
     ++this.generation;
   }
 
-  private format(text: string, stable: string, join: boolean, after = '') {
+  private format(text: string, stable: string, join?: boolean, after = '') {
     if(!text) return '';
     const before = this.lead + stable;
     return joinToPrevious(this.formatText(text, before, after), before, join);
@@ -198,5 +202,5 @@ export default class DictationTranscript {
 }
 
 function leadOf(text: string) {
-  return text.match(/^\s*/)[0];
+  return text.match(/^\s*/)?.[0] ?? '';
 }

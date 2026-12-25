@@ -1,16 +1,17 @@
 
-export type UniformMap = Record<string, WebGLUniformLocation>;
+export type UniformMap = Record<string, WebGLUniformLocation | null>;
 
 export function createProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): WebGLProgram {
   const compile = (type: number, source: string) => {
     const shader = gl.createShader(type);
+    if(!shader) throw new Error('Failed to create shader');
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
     if(!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
       const log = gl.getShaderInfoLog(shader);
       const lines = source.split('\n').map((l, i) => `${i + 1}: ${l}`).join('\n');
       console.error(log, '\n', lines);
-      throw new Error(log);
+      throw new Error(log ?? undefined);
     }
     return shader;
   };
@@ -18,7 +19,7 @@ export function createProgram(gl: WebGL2RenderingContext, vertexSource: string, 
   gl.attachShader(program, compile(gl.VERTEX_SHADER, vertexSource));
   gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragmentSource));
   gl.linkProgram(program);
-  if(!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  if(!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? undefined);
   return program;
 }
 
@@ -27,6 +28,7 @@ export function uniformLocations(gl: WebGL2RenderingContext, program: WebGLProgr
   const count: number = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
   for(let i = 0; i < count; i++) {
     const info = gl.getActiveUniform(program, i);
+    if(!info) continue;
     out[info.name] = gl.getUniformLocation(program, info.name);
     if(info.name.endsWith('[0]')) out[info.name.slice(0, -3)] = out[info.name];
   }

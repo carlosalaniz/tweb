@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {fastRaf, fastRafConventional, fastRafPromise} from '@helpers/schedulers';
 import {drawnByHand} from '@/tests/helpers/animationFrames';

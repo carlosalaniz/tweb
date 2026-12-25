@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {describe, expect, test} from 'vitest';
 import type {MessageEntity, TextWithEntities} from '@layer';
 import type {SolidInlineText as SolidInlineTextType} from '@components/chat/bubbleParts/solidMessageText';
@@ -53,10 +54,10 @@ type Harness = {
 
 function mount(initial: TextWithEntities, visibleGraphemes: number): Harness {
   const host = document.createElement('div');
-  let setValue: (value: TextWithEntities) => void;
-  let setVisible: (visible: number) => void;
-  let setPhase: (phase: 'streaming' | 'final') => void;
-  let setRevision: (revision: number) => void;
+  let setValue!: (value: TextWithEntities) => void;
+  let setVisible!: (visible: number) => void;
+  let setPhase!: (phase: 'streaming' | 'final') => void;
+  let setRevision!: (revision: number) => void;
   let revision = 1;
 
   const dispose = render(() => {
@@ -80,7 +81,7 @@ function mount(initial: TextWithEntities, visibleGraphemes: number): Harness {
 
   const bumpRevision = () => setRevision(++revision);
   return {
-    root: host.firstElementChild,
+    root: host.firstElementChild!,
     setValue,
     setVisible,
     setPhase,
@@ -105,17 +106,17 @@ describe('solid message text against the real wrapRichText markup', () => {
 
     const pre = harness.root.querySelector('pre');
     expect(pre).not.toBeNull();
-    expect(pre.querySelector('code')).not.toBeNull();
-    expect(pre.querySelector('code').textContent).toBe('code');
+    expect(pre!.querySelector('code')).not.toBeNull();
+    expect(pre!.querySelector('code')!.textContent).toBe('code');
 
     const spoiler = harness.root.querySelector('.spoiler');
     expect(spoiler).not.toBeNull();
-    expect(spoiler.querySelector('.spoiler-text')).not.toBeNull();
-    expect(spoiler.querySelector('.spoiler-text').textContent).toBe('quiet');
+    expect(spoiler!.querySelector('.spoiler-text')).not.toBeNull();
+    expect(spoiler!.querySelector('.spoiler-text')!.textContent).toBe('quiet');
 
     const quote = harness.root.querySelector('blockquote.quote-block');
     expect(quote).not.toBeNull();
-    expect(quote.textContent).toContain('cited');
+    expect(quote!.textContent).toContain('cited');
 
     // The incremental renderer indexes wrappers by entity ordinal, so wrapRichText must emit exactly one wrapper per structural entity.
     expect(harness.root.querySelectorAll('pre')).toHaveLength(1);
@@ -134,8 +135,8 @@ describe('solid message text against the real wrapRichText markup', () => {
     }]);
     const harness = mount(makePre('abc'), 3);
 
-    const pre = harness.root.querySelector('pre');
-    const code = pre.querySelector('code');
+    const pre = harness.root.querySelector('pre')!;
+    const code = pre.querySelector('code')!;
     expect(code.textContent).toBe('abc');
 
     harness.push(makePre('abcdef'), 6);
@@ -157,8 +158,8 @@ describe('solid message text against the real wrapRichText markup', () => {
     const harness = mount(makeSpoiler('sec'), 8);
 
     const prose = harness.root.firstChild;
-    const spoiler = harness.root.querySelector('.spoiler');
-    const spoilerText = spoiler.querySelector('.spoiler-text');
+    const spoiler = harness.root.querySelector('.spoiler')!;
+    const spoilerText = spoiler.querySelector('.spoiler-text')!;
     expect(spoilerText.textContent).toBe('sec');
 
     harness.push(makeSpoiler('secret'), 11);
@@ -180,7 +181,7 @@ describe('solid message text against the real wrapRichText markup', () => {
     }]);
     const harness = mount(makeQuote('quo'), 8);
 
-    const quote = harness.root.querySelector('blockquote.quote-block');
+    const quote = harness.root.querySelector('blockquote.quote-block')!;
     expect(quote.textContent).toContain('quo');
 
     harness.push(makeQuote('quoted line'), 16);
@@ -200,8 +201,8 @@ describe('solid message text against the real wrapRichText markup', () => {
     const harness = mount(makeTwo('two'), 11);
 
     const [firstPre, secondPre] = Array.from(harness.root.querySelectorAll('pre'));
-    expect(firstPre.querySelector('code').textContent).toBe('one');
-    expect(secondPre.querySelector('code').textContent).toBe('two');
+    expect(firstPre.querySelector('code')!.textContent).toBe('one');
+    expect(secondPre.querySelector('code')!.textContent).toBe('two');
 
     harness.push(makeTwo('twofold'), 15);
 
@@ -209,8 +210,8 @@ describe('solid message text against the real wrapRichText markup', () => {
     expect(pres).toHaveLength(2);
     expect(pres[0]).toBe(firstPre);
     expect(pres[1]).toBe(secondPre);
-    expect(firstPre.querySelector('code').textContent).toBe('one');
-    expect(secondPre.querySelector('code').textContent).toBe('twofold');
+    expect(firstPre.querySelector('code')!.textContent).toBe('one');
+    expect(secondPre.querySelector('code')!.textContent).toBe('twofold');
 
     harness.dispose();
   });
@@ -227,7 +228,7 @@ describe('solid message text against the real wrapRichText markup', () => {
     ]), 16);
 
     expect(harness.root.querySelectorAll('.spoiler')).toHaveLength(1);
-    expect(harness.root.querySelector('.spoiler').textContent).toBe('hiXXen');
+    expect(harness.root.querySelector('.spoiler')!.textContent).toBe('hiXXen');
     expect(harness.root.textContent).toBe('lead hiXXen tail');
 
     harness.dispose();
@@ -247,7 +248,7 @@ describe('solid message text against the real wrapRichText markup', () => {
 
     expect(harness.root.querySelector('a')).toBe(anchor);
     expect(harness.root.querySelectorAll('pre')).toHaveLength(1);
-    expect(harness.root.querySelector('pre').querySelector('code').textContent).toBe('code');
+    expect(harness.root.querySelector('pre')!.querySelector('code')!.textContent).toBe('code');
 
     harness.dispose();
   });
@@ -314,7 +315,7 @@ describe('a streamed quote that closes with a line break draws as a fresh one', 
     ]);
     const harness = mount(source, 1);
     for(let visible = 2; visible <= 9; ++visible) harness.setVisible(visible);
-    const unfolded = harness.root.querySelector('blockquote');
+    const unfolded = harness.root.querySelector('blockquote')!;
     unfolded.classList.add('is-expanded');
     for(let visible = 10; visible <= source.text.length; ++visible) harness.setVisible(visible);
     harness.setPhase('final');
@@ -369,7 +370,7 @@ describe('a streamed link around a growing entity', () => {
       {_: 'messageEntitySpoiler', offset: 5, length: tail.length}
     ]);
     const harness = mount(make('sec'), 8);
-    const spoiler = harness.root.querySelector('.spoiler');
+    const spoiler = harness.root.querySelector('.spoiler')!;
     harness.push(make('secret'), 11);
     expect(harness.root.querySelector('.spoiler')).toBe(spoiler);
     expect(spoiler.textContent).toBe('secret');

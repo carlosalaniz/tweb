@@ -97,16 +97,17 @@
       transition: max-height var(--transition-standard-in);
     }
 
+    // * its own button only: a quote in it folds by itself
     &.is-expanded {
       max-height: var(--quote-max-height);
 
-      .quote-like-collapse:after {
+      > .quote-like-collapse:after {
         transform: rotate(180deg);
       }
     }
 
     &:not(.is-truncated):not(.is-expanded) {
-      .quote-like-collapse {
+      > .quote-like-collapse {
         display: none;
       }
     }

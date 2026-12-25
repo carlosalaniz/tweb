@@ -112,8 +112,8 @@ const REPAINTED_CHANGES: {[name in RowsChangeName]: boolean} = {
   autoDelete: true
 };
 
-function dropKeptUntil<K>(kept: Map<K, {seq: number}>, since: number) {
-  kept && mapDeleteWhere(kept, (key) => kept.get(key).seq <= since);
+function dropKeptUntil<K>(kept: Map<K, {seq: number}> | undefined, since: number) {
+  kept && mapDeleteWhere(kept, (key) => kept.get(key)!.seq <= since);
 }
 export type PossibleDialog = AnyDialog | MonoforumDialog;
 
@@ -138,18 +138,18 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   protected appDialogsManager: AppDialogsManager;
   protected listenerSetter: ListenerSetter;
   protected middlewareHelper: MiddlewareHelper;
-  protected loadDialogsPromise: Promise<{cached: boolean, renderPromise: AutonomousDialogList['loadDialogsRenderPromise']}>;
-  protected loadDialogsRenderPromise: Promise<void>;
-  protected placeholder: DialogsPlaceholder;
+  protected loadDialogsPromise: Promise<{cached: boolean, renderPromise: AutonomousDialogList['loadDialogsRenderPromise']}> | undefined;
+  protected loadDialogsRenderPromise: Promise<void> | undefined;
+  protected placeholder: DialogsPlaceholder | undefined;
   protected log: ReturnType<typeof logger>;
   protected placeholderOptions: ConstructorParameters<typeof DialogsPlaceholder>[0];
-  private placeholderHold: Promise<void>;
+  private placeholderHold: Promise<void> | undefined;
 
   /** Every event that brings or takes a dialog, and every page request, is counted (`eventSeq`); a row shows the data of the count that painted it last (`rowSeqs`), and the newer wins. Kept lazily - a list is also made without its constructor (the tests) */
   private eventSeq: number;
   private rowSeqs: Map<DialogKey, number>;
   private pendingEvents: Map<DialogKey, {seq: number, dialog?: T}>;
-  private pagesInFlight: Set<{since: number}>;
+  private pagesInFlight: Set<{since: number}> | undefined;
   private rowsBeingAdded: Map<DialogKey, number>;
   private pendingChanges: Map<string, RowsChange>;
   private changeSeqs: Map<string, {all?: number, rows: Map<DialogKey, number>}>;
@@ -157,12 +157,12 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   private paintedDialogs: WeakMap<object, PossibleDialog>;
   protected pageFetched: boolean;
 
-  protected cursorFetcher = new SequentialCursorFetcher((cursor: number) => this.loadDialogs(cursor));
+  protected cursorFetcher = new SequentialCursorFetcher<number | undefined>((cursor) => this.loadDialogs(cursor));
   protected hasReachedTheEnd = false;
 
   protected skipMigrated = true;
 
-  private refetchTimeout: number;
+  private refetchTimeout: number | undefined;
 
   public get isLoadedToTheEnd() {
     return this.hasReachedTheEnd;
@@ -373,7 +373,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     painted.then(onPainted, onPainted);
   }
 
-  public paintUnreadFrom(lookup: Promise<PossibleDialog>, dialogElement: DialogElement) {
+  public paintUnreadFrom(lookup: Promise<PossibleDialog | undefined>, dialogElement: DialogElement) {
     lookup.then((dialog) => {
       if(dialog) this.appDialogsManager.setUnreadMessagesN({dialog, dialogElement});
     }, noop);
@@ -461,7 +461,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       const item = built.get(key);
       const event = pendingEvents?.get(key);
       const fresher = event && event.seq > since ? event : undefined;
-      const dialog: PossibleDialog = fresher ? fresher.dialog : pageDialog;
+      const dialog: PossibleDialog | undefined = fresher ? fresher.dialog : pageDialog;
       const seq = fresher ? fresher.seq : since;
       handledKeys.add(key);
 
@@ -495,7 +495,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
         continue;
       }
 
-      if(!dialog || (fresher && !this.isDialogOfList(fresher.dialog))) {
+      if(!dialog || (fresher && (!fresher.dialog || !this.isDialogOfList(fresher.dialog)))) {
         toDiscard.push(item);
         continue;
       }
@@ -508,7 +508,8 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
           continue;
         }
 
-        item.index = getDialogIndex(dialog, this.indexKey);
+        const nextIndex = getDialogIndex(dialog, this.indexKey);
+        if(nextIndex !== undefined) item.index = nextIndex;
       }
 
       // * the page's row goes in with the newest data: one an event is building for the key meanwhile does not
@@ -597,7 +598,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     const bottomIndex = last?.index;
     const dialogIndex = getDialogIndex(dialog, this.indexKey);
 
-    return !last || dialogIndex >= bottomIndex || this.hasReachedTheEnd;
+    return !last || (dialogIndex !== undefined && dialogIndex >= bottomIndex) || this.hasReachedTheEnd;
   }
 
   public onChatsScroll() {
@@ -612,7 +613,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     const placeholder = this.placeholder = new DialogsPlaceholder(this.placeholderOptions);
     const getRectFrom = this.getRectFromForPlaceholder();
     placeholder.attach({
-      container: this.sortedList.list.parentElement,
+      container: this.sortedList.list.parentElement!,
       getRectFrom,
       onRemove: () => {
         if(this.placeholder === placeholder) {
@@ -628,7 +629,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return placeholder;
   }
 
-  private loadDialogsDeferred: CancellablePromise<SequentialCursorFetcherResult<number>>;
+  private loadDialogsDeferred: CancellablePromise<SequentialCursorFetcherResult<number | undefined>> | undefined;
 
   private async loadDialogs(offsetIndex?: number) {
     this.loadDialogsDeferred?.reject();
@@ -643,7 +644,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       this.detachPlaceholder();
     });
 
-    return this.loadDialogsDeferred;
+    return deferred;
   }
 
   public getDialogKey(dialog: T): DialogKey {
@@ -658,7 +659,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     throw NOT_IMPLEMENTED_ERROR;
   }
 
-  public getDialogFromElement(element: HTMLElement): Promise<T> {
+  public getDialogFromElement(element: HTMLElement): Promise<T | undefined> {
     throw NOT_IMPLEMENTED_ERROR;
   }
 
@@ -706,10 +707,10 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
 
   protected dialogsFetcher(
     managers: ReadingManagers,
-    offsetIndex: number,
+    offsetIndex: number | undefined,
     limit: number,
     forceLocal?: boolean
-  ): Promise<{dialogs: PossibleDialog[], count: number, isEnd: boolean}> {
+  ): Promise<{dialogs: PossibleDialog[], count: number | null, isEnd: boolean}> {
     return managers.dialogsStorage.getDialogs({
       offsetIndex,
       limit,
@@ -719,7 +720,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     });
   }
 
-  protected async loadDialogsInner(args: LoadDialogsInnerArgs): Promise<SequentialCursorFetcherResult<number>> {
+  protected async loadDialogsInner(args: LoadDialogsInnerArgs): Promise<SequentialCursorFetcherResult<number | undefined>> {
     const isFirstLoad = this.appDialogsManager.isFirstDialogsLoad && !args.offsetIndex;
     if(isFirstLoad) {
       this.appDialogsManager.isFirstDialogsLoad = false;
@@ -766,7 +767,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   private async loadPage(
     {offsetIndex, removePlaceholder = true, canFinish}: LoadDialogsInnerArgs,
     shouldRefetch: boolean
-  ): Promise<SequentialCursorFetcherResult<number>> {
+  ): Promise<SequentialCursorFetcherResult<number | undefined>> {
     /** The first page is shown from what the worker keeps, with no round trip - a short one too; the server is awaited only when the worker has none of it and does not know the list to be empty */
     const flight = {since: this.nextEventSeq()};
     (this.pagesInFlight ??= new Set()).add(flight);
@@ -781,7 +782,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     {offsetIndex, removePlaceholder, canFinish}: LoadDialogsInnerArgs,
     shouldRefetch: boolean,
     flight: {since: number}
-  ): Promise<SequentialCursorFetcherResult<number>> {
+  ): Promise<SequentialCursorFetcherResult<number | undefined>> {
     const managers = bindManagersToSession(this.managers);
     const limit = shouldRefetch ? this.guessFirstPageCount() : this.guessLoadCount();
     const fetchPage = async(forceLocal?: boolean) => {
@@ -805,21 +806,24 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
           const {totalCount} = await this.loadDialogsInner({
             canFinish: () => id === this.refetchTimeout
           });
-          this.cursorFetcher.setFetchedItemsCount(totalCount);
+          if(totalCount !== undefined) {
+            this.cursorFetcher.setFetchedItemsCount(totalCount);
+          }
         } catch{}
       }, 500);
     }
 
     const newOffsetIndex = result.dialogs.reduce((prev, curr) => {
       const index = getDialogIndex(curr, this.indexKey);
-      return index < prev ? index : prev;
+      return index !== undefined && index < prev ? index : prev;
     }, offsetIndex || Infinity);
 
     const built = new Map<DialogKey, DeferredItem>();
     await Promise.all(result.dialogs.map(async(dialog) => {
       const key = this.getDialogKey(dialog as T);
       if(!this.sortedList.getDialogElement(key)) {
-        built.set(key, await this.sortedList.createItemForKey(key, dialog));
+        const item = await this.sortedList.createItemForKey(key, dialog);
+        built.set(key, {...item, index: item.index ?? 0});
       }
     }));
 
@@ -860,7 +864,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   public async setTyping(dialog: T) {
     const key = this.getDialogKey(dialog);
     const dom = this.getDialogDom(key);
-    if(!dom) {
+    if(!dom || dialog.peerId === undefined) {
       return;
     }
 

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import {catchError, createRoot} from 'solid-js';
 import {buildFromWallPapers} from '@components/sidebarLeft/tabs/background';

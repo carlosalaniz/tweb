@@ -19,6 +19,7 @@ export const PollWebPageMedia = (props: {
 }) => {
   const {HotReloadGuard} = useHotReloadGuard();
   const contextProps = usePollMessageContentProps();
+  if(!contextProps) throw new Error('PollMessageContentPropsContext is not provided');
 
   const openPreview = (trigger: HTMLElement) => {
     if(!props.webPage.url) return;

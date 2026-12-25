@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it} from 'vitest';
 import {DETAILS_CONTENT_CLASS, expandDetailsAncestors, expandTextMatchDetails, registerDetails} from '@components/instantView/details';
 

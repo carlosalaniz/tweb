@@ -19,7 +19,7 @@ declare global {
       unhandled(): ManagerCall[]
     };
     /** Where `openStory` (or any work started the same way) parks the outcome for `waitForPageOutcome`. */
-    popupSandboxOutcome: {error: string} | undefined;
+    popupSandboxOutcome: {error: string | null} | undefined;
     /** What `addFullScreenTarget` puts in full screen, and what has been in full screen since, `none` for leaving it */
     fullScreenTarget: HTMLElement;
     fullScreenEntries: string[];
@@ -27,6 +27,62 @@ declare global {
 }
 
 const OPEN_TIMEOUT = 30_000;
+
+const SWEEP_TRANSACTION_REPS = new Set([
+  'transaction/stars/media',
+  'transaction/gram/media',
+  'transaction/stars/reaction',
+  'transaction/stars/upgrade',
+  'transaction/history-stars-self',
+  'transaction/history-gram-channel',
+  'transaction/subscription-minute',
+  'transaction/subscription-list'
+]);
+
+const SWEEP_WALLET_REPS = new Set([
+  'wallet/main',
+  'wallet/profileCard',
+  'wallet/earnings',
+  'wallet/empty',
+  'wallet/receiveAddress',
+  'wallet/recipient',
+  'wallet/sendToUser',
+  'wallet/transaction/chat',
+  'wallet/amount',
+  'wallet/confirm',
+  'wallet/collectibles',
+  'wallet/collectible',
+  'wallet/vault/create',
+  'wallet/backup/phrase',
+  'wallet/tonConnect/connect'
+]);
+
+/**
+ * Keeps every normal story and a diverse representative sample of the combinatorial `transaction/*`
+ * and `wallet/*` sub-state suites; pass `FULL_SWEEP=1` to walk every single story.
+ */
+export function selectSweepStories<T extends string | {id: string}>(stories: T[], full = !!process.env.FULL_SWEEP): T[] {
+  if(full) return stories;
+  return stories.filter((story) => {
+    const id = typeof story === 'string' ? story : story.id;
+    if(id.startsWith('transaction/')) return SWEEP_TRANSACTION_REPS.has(id);
+    if(id.startsWith('wallet/')) return SWEEP_WALLET_REPS.has(id);
+    return true;
+  });
+}
+
+export function trackBrowserErrors(page: Page) {
+  const pageErrors: string[] = [];
+  const renderErrors: string[] = [];
+  page.on('pageerror', (error) => pageErrors.push(error.stack || error.message || String(error)));
+  // Our Solid fork reports render failures separately from window.onerror.
+  page.on('console', (message) => {
+    if(message.type() === 'error' && message.text().startsWith('solid error')) {
+      renderErrors.push(message.text().split('\n')[0]);
+    }
+  });
+  return {pageErrors, renderErrors};
+}
 
 /** One part of a story sweep split to run in parallel: every Nth story, so the heavy groups (transactions, calls) spread over all of them. */
 export function takeStoryPart<T>(stories: T[], part: number, parts: number) {
@@ -51,9 +107,10 @@ export function nextFrames(page: Page) {
 }
 
 export function popupSettled(page: Page, selector = '.popup') {
-  return page.waitForFunction((selector) => document.querySelector(selector)
-  .getAnimations({subtree: true})
-  .every((animation) => animation.playState !== 'running'), selector);
+  return page.waitForFunction((selector) => {
+    const popup = document.querySelector(selector);
+    return !!popup && popup.getAnimations({subtree: true}).every((animation) => animation.playState !== 'running');
+  }, selector);
 }
 
 /**
@@ -93,7 +150,7 @@ export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = 
  * So the work starts from a synchronous evaluate that parks the outcome on the page, polled with short synchronous
  * evaluates that never leave a pending promise with the debugger.
  */
-export async function openStory(page: Page, id: string): Promise<string> {
+export async function openStory(page: Page, id: string): Promise<string | null> {
   await page.evaluate((storyId) => {
     window.popupSandboxOutcome = undefined;
     window.popupSandbox.open(storyId).then(
@@ -120,7 +177,7 @@ export function setServerTimeOffset(page: Page, offset: number) {
 }
 
 /** The message the work a synchronous evaluate started threw with, or null, once it parked its outcome in `window.popupSandboxOutcome`. */
-export async function waitForPageOutcome(page: Page, timeout = OPEN_TIMEOUT): Promise<string> {
+export async function waitForPageOutcome(page: Page, timeout = OPEN_TIMEOUT): Promise<string | null> {
   const deadline = Date.now() + timeout;
   for(;;) {
     const outcome = await page.evaluate(() => window.popupSandboxOutcome);
@@ -132,7 +189,7 @@ export async function waitForPageOutcome(page: Page, timeout = OPEN_TIMEOUT): Pr
 
 export function countPaintedPixels(canvas: Locator) {
   return canvas.evaluate((canvas: HTMLCanvasElement) => {
-    const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    const {data} = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
     let painted = 0;
     for(let i = 3; i < data.length; i += 4) if(data[i]) ++painted;
     return painted;
@@ -165,13 +222,17 @@ export async function closeStory(page: Page, story: Pick<Story, 'surface'>, {tim
   return true;
 }
 
-export async function openNewMediaStory(page: Page, id: string, {a11y = false}: {a11y?: boolean} = {}) {
-  await preparePopupSandbox(page, false, {a11y});
+export async function openNewMediaPopup(page: Page, id: string) {
   expect(await openStory(page, id)).toBeNull();
   const popup = page.locator('.popup-new-media.active');
   await expect(popup).toBeVisible();
   await popupSettled(page, '.popup-new-media.active');
   return popup;
+}
+
+export async function openNewMediaStory(page: Page, id: string, {a11y = false}: {a11y?: boolean} = {}) {
+  await preparePopupSandbox(page, false, {a11y});
+  return openNewMediaPopup(page, id);
 }
 
 /**
@@ -254,6 +315,7 @@ export function parseColor(value: string) {
   const srgb = value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);
   if(srgb) return [+srgb[1], +srgb[2], +srgb[3], srgb[4] === undefined ? 1 : +srgb[4]];
   const rgb = value.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/);
+  if(!rgb) throw new Error(`Unsupported color: ${value}`);
   return [+rgb[1] / 255, +rgb[2] / 255, +rgb[3] / 255, rgb[4] === undefined ? 1 : +rgb[4]];
 }
 

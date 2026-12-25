@@ -46,6 +46,7 @@ export default function showCallLinkPopup(options: CallLinkPopupOptions) {
   };
 
   const revoke = async() => {
+    if(!callId) return;
     const {appGroupCallsManager} = bindManagersToSession(rootScope.managers);
     await confirmationPopup({
       titleLangKey: 'RevokeLink',

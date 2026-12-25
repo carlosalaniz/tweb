@@ -6,6 +6,7 @@
 
 import findUpClassName from '@helpers/dom/findUpClassName';
 import makeIcon from '@components/icon';
+import I18n, {LangPackKey} from '@lib/langPack';
 
 export type CodeBlockClickTarget = {
   code: HTMLElement,
@@ -13,7 +14,7 @@ export type CodeBlockClickTarget = {
   isWrapToggle: boolean
 };
 
-export function createCodeHeaderButton(icon: Icon, className: string) {
+export function createCodeHeaderButton(icon: Icon, className: string, label: LangPackKey) {
   const button = document.createElement('button');
   button.type = 'button';
   button.contentEditable = 'false';
@@ -22,6 +23,7 @@ export function createCodeHeaderButton(icon: Icon, className: string) {
     'hover-primary-effect',
     className
   );
+  button.setAttribute('aria-label', I18n.format(label, true));
   const iconElement = makeIcon(icon);
   iconElement.setAttribute('aria-hidden', 'true');
   button.append(iconElement);

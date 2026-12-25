@@ -78,7 +78,7 @@ export default class TAxisX {
 
     const isPointHasWidth = opts.graphStyle === 'bar' || opts.graphStyle === 'step';
 
-    const space = (state.zoomMode && opts.data.details ?
+    const space = (state.zoomMode && opts.data.details?.maxXTickLength !== undefined ?
       opts.data.details.maxXTickLength :
       opts.data.maxXTickLength) * 9;
 
@@ -126,10 +126,13 @@ export default class TAxisX {
       x2End = Math.floor(getXIndex(x, x2End));
     }
 
-    let dtOffset: number;
-    if(zoomMode) {
-      const tmp1 = Math.max(x[this.opts.state.detailInd1], this.opts.state.xMainMin);
-      const tmp2 = Math.min(x[this.opts.state.detailInd2], this.opts.state.xMainMax);
+    const detailInd1 = this.opts.state.detailInd1;
+    const detailInd2 = this.opts.state.detailInd2;
+    const hasDetailInds = detailInd1 !== undefined && detailInd2 !== undefined;
+    let dtOffset = 0;
+    if(zoomMode && hasDetailInds) {
+      const tmp1 = Math.max(x[detailInd1], this.opts.state.xMainMin);
+      const tmp2 = Math.min(x[detailInd2], this.opts.state.xMainMax);
       dtOffset = Math.round((tmp2 - tmp1) / this.opts.data.mainPeriodLen) + (isPointHasWidth ? 0 : 1);
     }
 
@@ -138,13 +141,15 @@ export default class TAxisX {
       let prefix = 'm';
 
       if(zoomMode) {
-        if(i < this.opts.state.detailInd1) {
+        if(!hasDetailInds) {
+          shown = false;
+        } else if(i < detailInd1) {
           shown = (i % skipEachMain) === 0 && zoomMorph < 1;
-        } else if(i <= this.opts.state.detailInd2) {
-          shown = (Math.max(i - this.opts.state.detailInd1, 0) % skipEachDetail) === 0;
+        } else if(i <= detailInd2) {
+          shown = (Math.max(i - detailInd1, 0) % skipEachDetail) === 0;
           prefix = 'd';
         } else {
-          shown = (Math.max(i - (this.opts.state.detailInd2 - this.opts.state.detailInd1 + 1 - dtOffset), 0) % skipEachMain) === 0 && zoomMorph < 1;
+          shown = (Math.max(i - (detailInd2 - detailInd1 + 1 - dtOffset), 0) % skipEachMain) === 0 && zoomMorph < 1;
         }
       }
 
@@ -226,7 +231,7 @@ export default class TAxisX {
     if(opts.data.datesRange[x1End] === opts.data.datesRange[x2End]) {
       datesStr = opts.data.datesRange[x1End];
     } else {
-      datesStr = opts.data.datesRange[x1End] + ' — ' + opts.data.datesRange[x2End];
+      datesStr = `\u2068${opts.data.datesRange[x1End]}\u2069 — \u2068${opts.data.datesRange[x2End]}\u2069`;
     }
 
     let fontSize = opts.settings.DATES_FONT_SIZE;

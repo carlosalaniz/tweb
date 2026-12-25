@@ -73,7 +73,7 @@ async function pinnedOrderAfterDrag({managers, filterId, key, reordered, to}: {
   const moved = movePinnedKey(
     order,
     key,
-    to > 0 ? reordered[to - 1] : undefined,
+    reordered[to - 1],
     reordered[to + 1]
   );
   if(!moved) {

@@ -34,6 +34,7 @@ import {NULL_PEER_ID, UserAuth} from '@appManagers/constants';
 import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerBase';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
+import type {BotMediaAccess} from '@appManagers/appBotsManager';
 
 export type FulfilledReservedStars = {[reservationId: string]: number};
 
@@ -68,6 +69,7 @@ export type BroadcastEvents = {
   'peer_settings': {peerId: PeerId, settings: PeerSettings},
   'chat_automation_update': ConnectedBot.connectedBot | undefined,
   'bot_connection_reviews_update': BotConnectionReview[],
+  'bot_media_access': {botId: BotId, access: BotMediaAccess},
   'peer_stories': {peerId: PeerId, available: boolean},
   'peer_stories_hidden': {peerId: PeerId, hidden: boolean},
 
@@ -81,7 +83,7 @@ export type BroadcastEvents = {
 
   'dialog_draft': {peerId: PeerId, dialog: Dialog | ForumTopic, drop: boolean, draft: MyDraftMessage | undefined},
   'dialog_unread': {peerId: PeerId, dialog: Dialog | ForumTopic},
-  'dialog_flush': {peerId: PeerId, dialog: Dialog},
+  'dialog_flush': {peerId: PeerId, dialog: Dialog | undefined},
   'dialog_drop': AnyDialog,
   'dialog_migrate': {migrateFrom: PeerId, migrateTo: PeerId},
   'dialog_notify_settings': Dialog | ForumTopic,
@@ -126,7 +128,7 @@ export type BroadcastEvents = {
   'stories_stories': PeerStories,
   'stories_read': {peerId: PeerId, maxReadId: number},
   'stories_downloaded': {peerId: PeerId, ids: number[]},
-  'stories_position': {peerId: PeerId, position: StoriesListPosition},
+  'stories_position': {peerId: PeerId, position: StoriesListPosition | undefined},
   'stories_stealth_mode': StoriesStealthMode,
   'story_album_created': {peerId: PeerId, albumId: number, albums: StoryAlbum[]},
   'story_album_updated': {peerId: PeerId, albumId: number, addStories?: StoryItem.storyItem[], deleteStories?: number[], albums: StoryAlbum[]},

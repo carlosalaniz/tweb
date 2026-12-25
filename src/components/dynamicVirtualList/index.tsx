@@ -357,12 +357,13 @@ export const DynamicVirtualList = <T, El extends HTMLElement>(
   });
 
   createEffect(() => {
-    if(!props.onNearBottom) return;
+    const onNearBottom = props.onNearBottom;
+    if(!onNearBottom) return;
 
     if(scrollTop() + clientHeight() >= height() - props.nearBottomThreshold) {
-      untrack(() => props.onNearBottom());
+      untrack(onNearBottom);
     }
-  })
+  });
 
   const Item = createItemComponent({
     component: () => props.Item,

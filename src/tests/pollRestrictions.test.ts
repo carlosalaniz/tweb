@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AppPollsManager} from '@appManagers/appPollsManager';
 import {CreatePollContextValue, CreatePollStore} from '@components/popups/createPoll/storeContext';
 import {canSubmitPoll, getFinalPayload, validateCountryRestriction} from '@components/popups/createPoll/utils';
@@ -139,11 +140,12 @@ describe('poll restrictions', () => {
       ]
     });
 
-    expect(results.results.map(({voters}) => voters)).toEqual([10, 2, 30]);
-    expect(results.results[0].pFlags.chosen).toBe(true);
-    expect(results.results[1].pFlags.correct).toBe(true);
-    expect(results.results[2].pFlags).toMatchObject({correct: true});
-    expect(results.results[2].pFlags.chosen).toBeUndefined();
+    expect(results.results).toBeDefined();
+    expect(results.results!.map(({voters}) => voters)).toEqual([10, 2, 30]);
+    expect(results.results![0].pFlags.chosen).toBe(true);
+    expect(results.results![1].pFlags.correct).toBe(true);
+    expect(results.results![2].pFlags).toMatchObject({correct: true});
+    expect(results.results![2].pFlags.chosen).toBeUndefined();
     expect(results.pFlags).toMatchObject({
       min: true,
       can_view_stats: true,

@@ -1,4 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
+import {makeTextUrlProbeBlock, renderTextUrlVerdict} from '@/tests/helpers/richLinkProbe';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 
 afterEach(() => {
@@ -85,6 +87,16 @@ describe('wrapUrl Telegram links', () => {
     expect(wrapUrl('https://t.me/contact/AbC123_-').onclick).toBe('contact');
     expect(wrapUrl('tg://contact?token=AbC123').onclick).toBe('tg_contact');
     expect(wrapUrl('https://t.me/contact').onclick).toBe('im');
+  });
+
+  test('sends a bot invite link to its own handler, not to a username', () => {
+    vi.stubGlobal('im', vi.fn());
+    vi.stubGlobal('botinvite', vi.fn());
+    vi.stubGlobal('tg_botinvite', vi.fn());
+
+    expect(wrapUrl('https://t.me/botinvite/some_bot').onclick).toBe('botinvite');
+    expect(wrapUrl('tg://botinvite?username=some_bot').onclick).toBe('tg_botinvite');
+    expect(wrapUrl('https://t.me/botinvite').onclick).toBe('im');
   });
 });
 
@@ -187,5 +199,35 @@ describe('wrapUrl wallet links', () => {
   test('sends ton://transfer to the wallet', () => {
     vi.stubGlobal('ton_transfer', vi.fn());
     expect(wrapUrl('ton://transfer/UQA8RRt6mUoTcShtSDlxDvF1SX6Femu9dMCB-ZTK3uQ-aU_k?amount=1').onclick).toBe('ton_transfer');
+  });
+});
+
+describe('wrapUrl iv branch re-validates the decoded URL', () => {
+  const renderVerdict = (url: string, webpageId: string | number) => (
+    renderTextUrlVerdict(makeTextUrlProbeBlock(url, webpageId))
+  );
+
+  test('a safe textUrl carrying javascript: never reaches href', () => {
+    const verdict = renderVerdict('javascript:alert(document.domain)', '1');
+    expect(verdict.safe).toBe(true);
+    expect(verdict.href.startsWith('javascript:')).toBe(false);
+  });
+
+  test('a legitimate IV link is untouched', () => {
+    const verdict = renderVerdict('https://telegram.org/blog', '1');
+    expect(verdict.safe).toBe(true);
+    expect(verdict.href).toBe('https://telegram.org/blog');
+  });
+
+  test('webpage_id 0 keeps the link out of the iv branch entirely', () => {
+    const verdict = renderVerdict('javascript:alert(document.domain)', 0);
+    expect(verdict.safe).toBe(false);
+    expect(verdict.href.startsWith('javascript:')).toBe(false);
+  });
+
+  test('a stringified "0" webpage_id is not mistaken for a real webpage', () => {
+    const verdict = renderVerdict('javascript:alert(document.domain)', '0');
+    expect(verdict.safe).toBe(false);
+    expect(verdict.href.startsWith('javascript:')).toBe(false);
   });
 });

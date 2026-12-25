@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import {createSignal} from 'solid-js';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -12,7 +13,7 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 registerHotReloadGuard({showStarsPopup: mocks.showStarsPopup});
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   dispose = undefined;

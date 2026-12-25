@@ -1,12 +1,14 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {render} from 'solid-js/web';
 import {createSignal} from 'solid-js';
-import {Message, Page, PageButton, PageCaption, RichMessage, RichText} from '@layer';
+import {Message, Page, PageBlock, PageButton, PageCaption, RichMessage, RichText} from '@layer';
 import {InstantViewBlocks, type InstantViewRichTextOptions} from '@components/instantView';
 import {expandTextMatchDetails} from '@components/instantView/details';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
-import {ADDRESS_ENDING_IN_ANOTHER, details, linkButton} from '@/tests/helpers/richText';
+import {ADDRESS_ENDING_IN_ANOTHER, blockquoteBlocks, callback, concat, details, linkButton, linkStyled, paragraph, textUrl} from '@/tests/helpers/richText';
+import {RICH_TEXT_BUTTON_SELECTOR} from '@lib/richTextProcessor/richTextButtons';
 import Modes from '@config/modes';
-import {RichMessageBubble, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
+import {RichMessageBubble, isRichMessageButtonTarget, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
 import {
   getMaximumHeightMediaSize,
   getPageButtonClasses,
@@ -32,7 +34,7 @@ const mocks = vi.hoisted(() => ({
     onClick: mocks.pageButtonClick
   })),
   documentProps: vi.fn((_props: any) => {}),
-  customEmojiRendererAdds: vi.fn((_textColor: string, _docIds: string[]) => {}),
+  customEmojiRendererAdds: vi.fn((_textColor: string | undefined, _docIds: string[]) => {}),
   wrapMediaSpoiler: vi.fn(async(_options: any) => {
     const element = document.createElement('div');
     element.className = 'media-spoiler-container';
@@ -149,6 +151,7 @@ vi.mock('@components/tooltip', () => ({
 
 vi.mock('@components/wrappers/mediaSpoiler', () => ({
   default: mocks.wrapMediaSpoiler,
+  captureVideoFocus: vi.fn(),
   onMediaSpoilerClick: mocks.onMediaSpoilerClick
 }));
 
@@ -157,6 +160,24 @@ vi.mock('@components/wrappers/keyboardButton', () => ({
 }));
 
 const text = (value: string): RichText => ({_: 'textPlain', text: value});
+type MountOptions = {
+  chat?: any,
+  message?: Message.message,
+  richTextOptions?: InstantViewRichTextOptions,
+  unfoldQuotes?: boolean
+};
+const mountBlocks = (container: HTMLElement, blocks: Page.page['blocks'], options: MountOptions = {}) => render(() => (
+  <InstantViewBlocks
+    webPageId={0}
+    page={page(blocks)}
+    chat={options.chat}
+    message={options.message}
+    richTextOptions={options.richTextOptions}
+    unfoldQuotes={options.unfoldQuotes}
+    openNewPage={() => {}}
+    collapse={() => {}}
+  />
+), container);
 const page = (blocks: Page.page['blocks']): Page.page => ({
   _: 'page',
   pFlags: {},
@@ -340,7 +361,7 @@ describe('Instant View lists', () => {
       />
     ), container);
 
-    const list = container.querySelector('ol');
+    const list = container.querySelector('ol')!;
     const items = Array.from(list.querySelectorAll('li'));
     const numberSelector = `.${instantViewStyles.ListItemNumber}`;
     expect(list.reversed).toBe(true);
@@ -480,7 +501,7 @@ describe('Instant View rich rendering', () => {
       />
     ), container);
 
-    const reference = container.querySelector('.tg-reference');
+    const reference = container.querySelector('.tg-reference')!;
     expect(reference.id).not.toBe('fn-note');
     expect(reference.id.endsWith('fn-note')).toBe(true);
     expect(document.getElementById('fn-note')).toBeNull();
@@ -528,7 +549,7 @@ describe('Instant View rich rendering', () => {
     ), container);
 
     const button = container.querySelector(`.${instantViewStyles.DetailsSummary}`) as HTMLButtonElement;
-    const content = document.getElementById(button.getAttribute('aria-controls')) as HTMLDivElement;
+    const content = document.getElementById(button.getAttribute('aria-controls')!) as HTMLDivElement;
     expect(button.tagName).toBe('BUTTON');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     expect(content.getAttribute('role')).toBe('region');
@@ -571,12 +592,39 @@ describe('Instant View rich rendering', () => {
     ), container);
 
     const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>(`.${instantViewStyles.DetailsSummary}`));
-    const contents = buttons.map((button) => document.getElementById(button.getAttribute('aria-controls')));
+    const contents = buttons.map((button) => document.getElementById(button.getAttribute('aria-controls')!)!);
     expect(expandTextMatchDetails(container, {type: 'quote', text: 'Quoted words'})).toBe(true);
     expect(buttons.map((button) => button.getAttribute('aria-expanded'))).toEqual(['true', 'true', 'false']);
     expect(contents.map((content) => content.classList.contains(instantViewStyles.DetailsContentOpen))).toEqual([true, true, false]);
     expect(contents.map((content) => content.inert)).toEqual([false, false, true]);
     expect(contents.map((content) => content.style.transition)).toEqual(['', '', '']);
+  });
+
+  test('unfolds the folded quote a highlighted match is in, the quote of blocks kept from before its flags too', async() => {
+    dispose = mountBlocks(container, [
+      blockquoteBlocks([paragraph(text('First')), paragraph(text('Quoted words'))], {collapsed: true}),
+      {_: 'pageBlockBlockquoteBlocks', blocks: [paragraph(text('Older'))], caption: {_: 'textEmpty'}} as PageBlock
+    ]);
+    await Promise.resolve();
+
+    const [folded, older] = Array.from(container.querySelectorAll('blockquote'));
+    expect(older.textContent).toBe('Older');
+    expect(older.classList.contains('quote-like-collapsable')).toBe(false);
+    folded.classList.add('is-truncated');
+    expect(expandTextMatchDetails(container, {type: 'quote', text: 'Quoted words'})).toBe(false);
+    expect(folded.classList.contains('is-expanded')).toBe(true);
+  });
+
+  test.each([
+    ['a chat\'s preview', {chat: {isPreview: true}}],
+    ['a page shown without presses (the AI editor\'s preview)', {unfoldQuotes: true}]
+  ])('shows a folded quote whole in %s, which takes no presses', async(_, options) => {
+    dispose = mountBlocks(container, [blockquoteBlocks([paragraph(text('All of it'))], {collapsed: true})], options);
+    await Promise.resolve();
+
+    const quote = container.querySelector('blockquote')!;
+    expect(quote.classList.contains('quote-like-collapsable')).toBe(false);
+    expect(quote.querySelector('.quote-like-collapse')).toBeNull();
   });
 
   test('renders pullquotes with the same structural classes as the editor', () => {
@@ -627,7 +675,7 @@ describe('Instant View rich rendering', () => {
 
   test('plays an audio of a rich message from that message, in a slot of its own', () => {
     const audio = {_: 'document', id: 7, type: 'audio', attributes: []} as any;
-    const file = {_: 'document', id: 8, type: undefined as string, attributes: []} as any;
+    const file = {_: 'document', id: 8, type: undefined as string | undefined, attributes: []} as any;
     const otherAudio = {_: 'document', id: 9, type: 'audio', attributes: []} as any;
     const caption = (): PageCaption => ({_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}});
     const blocks: Page.page['blocks'] = [
@@ -783,6 +831,9 @@ describe('Instant View rich rendering', () => {
 
 describe('Instant View buttons (layer 229)', () => {
   const crown: RichText = {_: 'textCustomEmoji', document_id: '7', alt: '👑'};
+  // * a pointer's click (detail 1): one with no detail is a keyboard's
+  const click = (element: Element, detail = 1) => element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail}));
+  const inMessage = () => ({chat: {peerId: 1}, message: {_: 'message', mid: 5, peerId: 1} as Message.message});
   let container: HTMLDivElement;
   let dispose: () => void;
 
@@ -797,21 +848,8 @@ describe('Instant View buttons (layer 229)', () => {
     document.body.replaceChildren();
   });
 
-  const renderBlocks = (
-    blocks: Page.page['blocks'],
-    context: {chat?: any, message?: Message.message, richTextOptions?: InstantViewRichTextOptions} = {}
-  ) => {
-    dispose = render(() => (
-      <InstantViewBlocks
-        webPageId={0}
-        page={page(blocks)}
-        chat={context.chat}
-        message={context.message}
-        richTextOptions={context.richTextOptions}
-        openNewPage={() => {}}
-        collapse={() => {}}
-      />
-    ), container);
+  const renderBlocks = (blocks: Page.page['blocks'], options?: MountOptions) => {
+    dispose = mountBlocks(container, blocks, options);
   };
 
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -828,11 +866,11 @@ describe('Instant View buttons (layer 229)', () => {
           style: {_: 'richButtonStyle', pFlags: {bg_primary: true}}
         },
         {_: 'pageButton', text: text('Soon'), type: {_: 'inlineButtonTypeDisabled'}},
-        {_: 'pageButton', text: text('Press'), type: {_: 'inlineButtonTypeCallback', pFlags: {}, data: new Uint8Array([1])}}
+        {_: 'pageButton', text: text('Press'), type: callback(1)}
       ]
     }]);
 
-    const row = container.querySelector(`.${instantViewStyles.PageButtonRow}`);
+    const row = container.querySelector(`.${instantViewStyles.PageButtonRow}`)!;
     expect(row.classList.contains(instantViewStyles.PageButtonRowCenter)).toBe(true);
     const [site, soon, press] = Array.from(row.children) as HTMLElement[];
     expect(site.tagName).toBe('A');
@@ -854,7 +892,7 @@ describe('Instant View buttons (layer 229)', () => {
       ]
     }]);
 
-    const [empty, blank, site] = Array.from(container.querySelector(`.${instantViewStyles.PageButtonRow}`).children);
+    const [empty, blank, site] = Array.from(container.querySelector(`.${instantViewStyles.PageButtonRow}`)!.children);
     expect(empty.classList.contains(instantViewStyles.PageButtonEmpty)).toBe(true);
     expect(blank.classList.contains(instantViewStyles.PageButtonEmpty)).toBe(true);
     expect(site.classList.contains(instantViewStyles.PageButtonEmpty)).toBe(false);
@@ -878,7 +916,7 @@ describe('Instant View buttons (layer 229)', () => {
 
     expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('primary-text-color', ['5']);
     expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('white', ['7']);
-    const button = container.querySelector<HTMLElement>('[data-rich-button]');
+    const button = container.querySelector<HTMLElement>('[data-rich-button]')!;
     expect(button.querySelector(':scope > div:not(.c-ripple)')).not.toBeNull();
   });
 
@@ -941,12 +979,12 @@ describe('Instant View buttons (layer 229)', () => {
       />
     ), container);
 
-    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`);
+    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`)!;
     expect(button.disabled).toBe(true);
 
-    setDisplayed(row({_: 'inlineButtonTypeCallback', pFlags: {}, data: new Uint8Array([1])}));
-    await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`).disabled).toBe(false));
-    expect(container.querySelector(`.${instantViewStyles.PageButton}`).classList.contains(instantViewStyles.PageButtonDisabled)).toBe(false);
+    setDisplayed(row(callback(1)));
+    await vi.waitFor(() => expect(container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`)!.disabled).toBe(false));
+    expect(container.querySelector(`.${instantViewStyles.PageButton}`)!.classList.contains(instantViewStyles.PageButtonDisabled)).toBe(false);
   });
 
   test('a label of nothing but custom emoji is no text either', () => {
@@ -968,10 +1006,10 @@ describe('Instant View buttons (layer 229)', () => {
       text: {_: 'textConcat', texts: [text('Press '), copy, text(' please')]}
     }]);
 
-    const button = container.querySelector<HTMLElement>('[data-rich-button]');
+    const button = container.querySelector<HTMLElement>('[data-rich-button]')!;
     expect(button.textContent).toBe('Copy');
     expect(button.classList.contains(instantViewStyles.PageButtonInline)).toBe(true);
-    expect(button.parentElement.textContent).toBe('Press Copy please');
+    expect(button.parentElement!.textContent).toBe('Press Copy please');
 
     simulateClickEvent(button);
     await flush();
@@ -989,8 +1027,8 @@ describe('Instant View buttons (layer 229)', () => {
       text: {_: 'textButton', text: text('Site'), type: {_: 'inlineButtonTypeUrl', url: 'https://telegram.org'}}
     }]);
 
-    const button = container.querySelector<HTMLElement>('[data-rich-button]');
-    const link = button.querySelector('a');
+    const button = container.querySelector<HTMLElement>('[data-rich-button]')!;
+    const link = button.querySelector('a')!;
     link.removeAttribute('onclick');
     const opened = vi.fn((e: Event) => e.preventDefault());
     link.addEventListener('click', opened);
@@ -1019,7 +1057,7 @@ describe('Instant View buttons (layer 229)', () => {
     const buttons = Array.from(container.querySelectorAll<HTMLElement>(`.${instantViewStyles.PageButtonRow} > *`));
     expect(buttons).toHaveLength(3);
     for(const button of buttons) {
-      const label = button.querySelector(`.${instantViewStyles.PageButtonLabel}`);
+      const label = button.querySelector(`.${instantViewStyles.PageButtonLabel}`)!;
       expect(label.textContent).toBe(address);
       expect(label.querySelector('a, [data-rich-button]')).toBeNull();
     }
@@ -1028,20 +1066,120 @@ describe('Instant View buttons (layer 229)', () => {
   });
 
   test('inside a message a callback button answers through that message', async() => {
-    const chat = {peerId: 1};
-    const message = {_: 'message', mid: 5, peerId: 1} as Message.message;
+    const context = inMessage();
     renderBlocks([{
       _: 'pageBlockButtonRow',
       pFlags: {},
-      buttons: [{_: 'pageButton', text: text('Press'), type: {_: 'inlineButtonTypeCallback', pFlags: {}, data: new Uint8Array([1])}}]
-    }], {chat, message});
+      buttons: [{_: 'pageButton', text: text('Press'), type: callback(1)}]
+    }], context);
 
-    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`);
+    const button = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.PageButton}`)!;
     expect(button.disabled).toBe(false);
     button.click();
     await flush();
-    expect(mocks.getRichPageButtonHandler).toHaveBeenCalledWith(expect.objectContaining({chat, message}));
+    expect(mocks.getRichPageButtonHandler).toHaveBeenCalledWith(expect.objectContaining(context));
     expect(mocks.pageButtonClick).toHaveBeenCalledTimes(1);
+  });
+
+  test('in a message a folded quote is left to the chat, which folds it on a touch screen\'s press', async() => {
+    renderBlocks([blockquoteBlocks([paragraph(text('quote'))], {collapsed: true})], inMessage());
+    await flush();
+
+    const quote = container.querySelector('blockquote')!;
+    quote.classList.add('is-expanded');
+    quote.querySelector(`.${instantViewStyles.Paragraph}`)!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    expect(quote.classList.contains('is-expanded')).toBe(true);
+  });
+
+  test('a callback button styled as a link is a link of the text, its emoji the text\'s; a disabled one is its label', async() => {
+    renderBlocks([paragraph(concat(
+      linkStyled(text('Press'), callback(1)),
+      text(' '),
+      linkStyled(crown, callback(2)),
+      text(' '),
+      linkStyled(text('Soon'), {_: 'inlineButtonTypeDisabled'}),
+      text(' '),
+      // * only a callback button can be a link: another keeps its pill
+      linkStyled(text('Copy'), {_: 'inlineButtonTypeCopy', copy_text: 'x'})
+    ))], inMessage());
+    await flush();
+
+    const [press, emoji, soon, copy] = Array.from(container.querySelectorAll<HTMLElement>(RICH_TEXT_BUTTON_SELECTOR));
+    for(const element of [press, emoji]) {
+      expect(element.classList.contains(instantViewStyles.PageButtonTextLink)).toBe(true);
+      expect(element.classList.contains(instantViewStyles.PageButton)).toBe(false);
+      expect(element.hasAttribute('data-text-link')).toBe(true);
+      expect(element.getAttribute('role')).toBe('button');
+      // * the chat leaves a button's presses to it, a double click's reply among them
+      expect(isRichMessageButtonTarget(element)).toBe(true);
+    }
+    expect(isRichMessageButtonTarget(soon)).toBe(false);
+    expect(emoji.querySelector('.custom-emoji-renderer, canvas')).toBeNull();
+    expect(mocks.customEmojiRendererAdds).toHaveBeenCalledWith('primary-text-color', ['7']);
+    expect(soon.classList.contains(instantViewStyles.PageButtonTextLink)).toBe(false);
+    expect(soon.classList.contains(instantViewStyles.PageButtonInline)).toBe(false);
+    expect(soon.hasAttribute('role')).toBe(false);
+    expect(soon.hasAttribute('data-text-link')).toBe(false);
+    expect(copy.classList.contains(instantViewStyles.PageButtonInline)).toBe(true);
+
+    // * text that can be selected: pressed on its click, not on a touch device's mousedown, which starts a selection
+    emoji.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true}));
+    await flush();
+    expect(mocks.pageButtonClick).not.toHaveBeenCalled();
+    click(emoji);
+    await flush();
+    expect(mocks.getRichPageButtonHandler).toHaveBeenCalledWith(expect.objectContaining({
+      button: expect.objectContaining({type: expect.objectContaining({data: new Uint8Array([2])})})
+    }));
+    expect(mocks.pageButtonClick).toHaveBeenCalledTimes(1);
+
+    // * a press that ends a selection of its text only selects
+    const selection = document.getSelection()!;
+    selection.selectAllChildren(press);
+    click(press);
+    await flush();
+    expect(mocks.pageButtonClick).toHaveBeenCalledTimes(1);
+    // * a key presses it all the same
+    click(press, 0);
+    await flush();
+    expect(mocks.pageButtonClick).toHaveBeenCalledTimes(2);
+    // * a pill's text cannot be selected: a selection running across it does not keep it from being pressed
+    selection.selectAllChildren(container);
+    simulateClickEvent(copy);
+    await flush();
+    expect(mocks.pageButtonClick).toHaveBeenCalledTimes(3);
+    selection.removeAllRanges();
+  });
+
+  test('a button\'s label holds no link of its own: the button takes the press, and Tab; what it reads keeps its direction', async() => {
+    const label = concat(
+      text('Mail '),
+      {_: 'textEmail', text: text('me'), email: 'me@example.com'},
+      text(' or '),
+      {_: 'textPhone', text: text('+1 234'), phone: '+1234'},
+      text(' or '),
+      textUrl(text('read'), 'https://example.com/'),
+      text(' '),
+      {_: 'textMentionName', text: text('Ada'), user_id: 1},
+      text(' '),
+      {_: 'textAutoUrl', text: text('telegram.org')}
+    );
+    renderBlocks([paragraph(concat(
+      linkStyled(label, callback(1)),
+      text(' '),
+      linkStyled(label, {_: 'inlineButtonTypeDisabled'}),
+      text(' '),
+      {_: 'textButton', text: label, type: callback(2)}
+    ))], inMessage());
+    await flush();
+
+    const buttons = Array.from(container.querySelectorAll<HTMLElement>(RICH_TEXT_BUTTON_SELECTOR));
+    expect(buttons).toHaveLength(3);
+    for(const button of buttons) {
+      expect(button.textContent).toBe('Mail me or +1 234 or read Ada telegram.org');
+      expect(button.querySelector('a')).toBeNull();
+      expect(Array.from(button.querySelectorAll('[dir="ltr"]'), (element) => element.textContent)).toContain('+1 234');
+    }
   });
 });
 
@@ -1155,7 +1293,7 @@ describe('RichMessageBubble partial hydration', () => {
     await Promise.resolve();
     expect(mocks.getRichMessage).not.toHaveBeenCalled();
 
-    more.click();
+    more!.click();
     await vi.waitFor(() => expect(container.textContent).toContain('Full message'));
     expect(container.textContent).not.toContain('Preview');
     expect(container.querySelector(`.${instantViewStyles.RichMessageMore}`)).toBeNull();
@@ -1189,10 +1327,10 @@ describe('RichMessageBubble partial hydration', () => {
       />
     ), container);
 
-    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`);
+    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`)!;
     more.focus();
     more.click();
-    await vi.waitFor(() => expect(document.activeElement.textContent).toBe('Full message'));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('Full message'));
     Modes.a11y = a11y;
   });
 
@@ -1222,7 +1360,7 @@ describe('RichMessageBubble partial hydration', () => {
       />
     ), container);
 
-    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    container.querySelector('a.anchor-url')!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     expect(mocks.getRichMessage).toHaveBeenCalledOnce();
     await vi.waitFor(() => expect(scrollToElement).toHaveBeenCalledOnce());
     expect(container.textContent).toContain('The end');
@@ -1253,7 +1391,7 @@ describe('RichMessageBubble partial hydration', () => {
       />
     ), container);
 
-    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    container.querySelector('a.anchor-url')!.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     await vi.waitFor(() => expect(mocks.showTooltip).toHaveBeenCalledOnce());
     expect(mocks.showTooltip.mock.calls[0][0].textElement.textContent).toBe('Footnote definition');
     expect(mocks.showTooltip.mock.calls[0][0].element.isConnected).toBe(true);

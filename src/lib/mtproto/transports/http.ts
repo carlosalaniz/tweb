@@ -6,7 +6,7 @@ import MTTransport, {getMaxPacketLength} from '@lib/mtproto/transports/transport
 import Modes from '@config/modes';
 import transportController from '@lib/mtproto/transports/controller';
 
-const TEST_DROPPING_REQUESTS: TrueDcId = undefined;
+const TEST_DROPPING_REQUESTS: TrueDcId | undefined = undefined;
 
 export default class HTTP implements MTTransport {
   public noScheduler: boolean;

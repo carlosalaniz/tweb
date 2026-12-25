@@ -50,9 +50,10 @@ const _useLockScreenShortcut = () => {
   createEffect(() => {
     if(locked() || !enabled() || !shortcutEnabled()) return;
 
-    if(!shortcutKeys()?.length) return;
+    const keys = shortcutKeys();
+    if(!keys?.length) return;
 
-    const combo = [...shortcutKeys(), 'KeyL'].join('+');
+    const combo = [...keys, 'KeyL'].join('+');
 
     const isShiftLockShortcut = combo === 'Shift+KeyL';
     hotReloadGuard.appImManager.isShiftLockShortcut = isShiftLockShortcut;
@@ -83,10 +84,9 @@ const _useLockScreenShortcut = () => {
 
 
 const useLockScreenShortcut = () => {
-  let dispose: () => void;
-  createRoot((_dispose) => {
-    dispose = _dispose;
+  const dispose = createRoot((_dispose) => {
     _useLockScreenShortcut();
+    return _dispose;
   });
 
   return {dispose};

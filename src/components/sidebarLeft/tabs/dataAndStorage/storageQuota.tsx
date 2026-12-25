@@ -127,14 +127,14 @@ function getContentSizeFromHeaders(headers: Headers): number {
 
 const SizeWithFallback = (props: {
   resource: Resource<unknown>;
-  value: number;
+  value: number | undefined;
 }) => (
   <Switch>
     <Match when={props.resource.loading}>
       <I18nTsx key='Loading' />
     </Match>
     <Match when={props.resource.state === 'ready'}>
-      {formatBytes(props.value, decimalsForFormatBytes)}
+      {formatBytes(props.value ?? 0, decimalsForFormatBytes)}
     </Match>
     <Match when>
       <I18nTsx key='StorageQuota.FailedToCalculate' />

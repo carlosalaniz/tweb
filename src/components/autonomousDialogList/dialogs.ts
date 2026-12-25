@@ -49,7 +49,7 @@ type CommunityProjection = {
   communityId: ChatId,
   dialogs: Array<{
     peerId: PeerId,
-    folderId: number,
+    folderId?: number,
     filterIndex?: number
   }>,
   pinned: boolean,
@@ -118,7 +118,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   private filterPinnedPeerIds = new Set<PeerId>();
   private communityProjectionDestroyed = false;
   // * kept here, not by the rows the list holds, which it drops far out of sight
-  private keptPeerIds: Set<PeerId>;
+  private keptPeerIds?: Set<PeerId>;
   private keptBuild = 0;
 
   constructor({filterId, ...args}: ConstructorArgs) {
@@ -133,7 +133,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
           element.HotReloadGuard = SolidJSHotReloadGuardProvider;
 
           element.feedProps({
-            state: this.archiveDialogState.state
+            state: this.archiveDialogState!.state
           });
 
           return element;
@@ -180,7 +180,9 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
           this.paintUnreadFrom(managers.appMessagesManager.getDialogOnly(peerId), dialogElement);
         }
 
-        await this.refreshOnlineStatus(managers, userId, dialogElement.dom.avatarEl.node);
+        if(dialogElement.dom.avatarEl) {
+          await this.refreshOnlineStatus(managers, userId, dialogElement.dom.avatarEl.node);
+        }
       }, peerId);
     });
 
@@ -260,7 +262,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       }
 
       for(const [peerId, {dialog, topics}] of dialogs) {
-        if(!isDialog(dialog)) {
+        if(!dialog || !isDialog(dialog)) {
           continue;
         }
 
@@ -274,17 +276,18 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
         return;
       }
 
+      const peerId = dialog.peerId!;
       const key = this.getDialogKey(dialog);
       if(
         REAL_FOLDERS.has(this.filterId) &&
-        this.projectedPeerIds.has(dialog.peerId) &&
+        this.projectedPeerIds.has(peerId) &&
         !this.sortedList.has(key)
       ) {
         this.sortedList.adjustTotalCount(-1);
       } else {
         this.dropDialog(key);
       }
-      this.appDialogsManager.processContact(dialog.peerId);
+      this.appDialogsManager.processContact(peerId);
     });
 
     this.listenerSetter.add(rootScope)('dialog_unread', ({dialog}) => {
@@ -391,7 +394,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   public isUserOnline(managers: ReadingManagers, userId: UserId) {
-    return managers.appUsersManager.getUserStatus(userId).then((status) => status?._ === 'userStatusOnline');
+    return managers.appUsersManager.getUserStatus(userId).then((status) => !!(status && status._ === 'userStatusOnline'));
   }
 
   public async refreshOnlineStatus(managers: ReadingManagers, userId: UserId, element: HTMLElement, stillShown?: () => boolean) {
@@ -425,7 +428,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       filter as typeof filter & {pinnedPeerIds?: PeerId[]}
     ).pinnedPeerIds;
     this.filterPinnedPeerIds = new Set(pinnedPeerIds || []);
-    const scrollable = new Scrollable(null, 'CL', 500);
+    const scrollable = new Scrollable(undefined, 'CL', 500);
     scrollable.container.dataset.filterId = '' + filterId;
 
     const indexKey = getDialogIndexKey(filter.localId);
@@ -461,12 +464,13 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   public testDialogForFilter(dialog: Dialog) {
-    const collapsedCommunityId = this.getCollapsedCommunityId(dialog.peerId);
+    const peerId = dialog.peerId!;
+    const collapsedCommunityId = this.getCollapsedCommunityId(peerId);
     if(
       collapsedCommunityId &&
       (
         REAL_FOLDERS.has(this.filterId) ||
-        !this.filterPinnedPeerIds.has(dialog.peerId)
+        !this.filterPinnedPeerIds.has(peerId)
       )
     ) {
       return false;
@@ -476,7 +480,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       return false;
     }
 
-    return !this.isUnreadOnly || !!this.keptPeerIds?.has(dialog.peerId);
+    return !this.isUnreadOnly || !!this.keptPeerIds?.has(peerId);
   }
 
   protected async dialogsFetcher(managers: ReadingManagers, offsetIndex: number, limit: number, forceLocal?: boolean) {
@@ -570,10 +574,10 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
             communityId,
             dialogs: dialog.dialogs
             .filter((dialog) => {
-              return dialog.migratedTo === undefined;
+              return dialog.migratedTo === undefined && dialog.peerId !== undefined;
             })
             .map((dialog) => ({
-              peerId: dialog.peerId,
+              peerId: dialog.peerId!,
               folderId: dialog.folder_id,
               filterIndex: getDialogIndex(dialog, this.indexKey)
             })),
@@ -694,7 +698,9 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
 
       for(const dialog of item.dialogs) {
         const {peerId, folderId} = dialog;
-        peerFolderIds.set(peerId, folderId);
+        if(folderId !== undefined) {
+          peerFolderIds.set(peerId, folderId);
+        }
         const hiddenInFilter = isInFolder(dialog) &&
           (REAL_FOLDERS.has(this.filterId) || !this.filterPinnedPeerIds.has(peerId));
         if(!hiddenInFilter) {
@@ -811,12 +817,17 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   public async validateListForFilter() {
     this.sortedList.getAllDialogElementsMap().forEach(async(_, key) => {
       const dialog = await rootScope.managers.appMessagesManager.getDialogOnly(key);
+      if(!dialog) {
+        return;
+      }
+
       if(!this.testDialogForFilter(dialog)) {
+        const peerId = dialog.peerId!;
         if(
           REAL_FOLDERS.has(this.filterId) &&
-          this.getCollapsedCommunityId(dialog.peerId)
+          this.getCollapsedCommunityId(peerId)
         ) {
-          this.sortedList.delete(dialog.peerId, false);
+          this.sortedList.delete(peerId, false);
         } else {
           this.deleteDialog(dialog);
         }
@@ -825,27 +836,28 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   protected applyDialogUpdate(dialog: Dialog, seq: number) {
-    const collapsedCommunityId = this.getCollapsedCommunityId(dialog.peerId);
+    const peerId = dialog.peerId!;
+    const collapsedCommunityId = this.getCollapsedCommunityId(peerId);
     if(
       collapsedCommunityId &&
       (
         REAL_FOLDERS.has(this.filterId) ||
-        !this.filterPinnedPeerIds.has(dialog.peerId)
+        !this.filterPinnedPeerIds.has(peerId)
       )
     ) {
       if(
         REAL_FOLDERS.has(this.filterId) &&
-        this.sortedList.has(dialog.peerId)
+        this.sortedList.has(peerId)
       ) {
-        this.sortedList.delete(dialog.peerId, false);
-      } else if(this.getDialogElement(dialog.peerId)) {
+        this.sortedList.delete(peerId, false);
+      } else if(this.getDialogElement(peerId)) {
         this.deleteDialog(dialog);
       }
       return;
     }
 
     if(!this.testDialogForFilter(dialog)) {
-      if(this.getDialogElement(dialog.peerId)) {
+      if(this.getDialogElement(peerId)) {
         this.deleteDialog(dialog);
       }
 
@@ -869,13 +881,14 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       return;
     }
 
+    const {element} = callIcon;
     SetTransition({
-      element: dom.callIcon.element,
+      element,
       className: 'is-visible',
       forwards: visible,
       duration: BADGE_TRANSITION_TIME,
       onTransitionEnd: visible ? undefined : () => {
-        dom.callIcon.element.remove();
+        element.remove();
         dom.callIcon = undefined;
         listEl.classList.remove('has-group-call-icon');
       },
@@ -933,9 +946,10 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
 
       const isUnreadAvatarBadgeMounted = !!dom.unreadAvatarBadge;
       dialogElement.createUnreadAvatarBadge();
+      const unreadAvatarBadge = dom.unreadAvatarBadge!;
       dialogElement.toggleBadgeByKey('unreadAvatarBadge', true, isUnreadAvatarBadgeMounted);
-      setRollingText({element: dom.unreadAvatarBadge, text: unreadContent, direction: 0, animate: false});
-      const unreadAvatarBadgeClassList = dom.unreadAvatarBadge.classList;
+      setRollingText({element: unreadAvatarBadge, text: unreadContent, direction: 0, animate: false});
+      const unreadAvatarBadgeClassList = unreadAvatarBadge.classList;
       const unreadBadgeClassList = dom.unreadBadge.classList;
       reuseClassNames.forEach((className) => {
         unreadAvatarBadgeClassList.toggle(className, unreadBadgeClassList.contains(className));
@@ -948,11 +962,11 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   public getDialogKeyFromElement(element: HTMLElement) {
-    return +element.dataset.peerId;
+    return +element.dataset.peerId!;
   }
 
   public getDialogFromElement(element: HTMLElement) {
-    return rootScope.managers.appMessagesManager.getDialogOnly(element.dataset.peerId.toPeerId());
+    return rootScope.managers.appMessagesManager.getDialogOnly(element.dataset.peerId!.toPeerId());
   }
 
   protected paintRowState(dialogElement: DialogElement, dialog: Dialog) {
@@ -983,6 +997,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   protected onFirstPageCommitted() {
+    if(this.isActive) this.appDialogsManager.warmAfterListShown?.();
     const archiveDialogState = this.archiveDialogState;
     if(archiveDialogState?.state.isReady() && archiveDialogState.hasArchiveDialog()) {
       this.onHasArchiveDialogChanged(true);

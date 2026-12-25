@@ -47,7 +47,7 @@ export class SlicedCachedFetcher<T> {
     if(remainingLimit && !dontFetch) {
       const lastCachedItem = lastItem(result);
       // Include the last cached item in the next fetch so the overlapping slices merge.
-      const cachedOffsetId = lastCachedItem ? (BigInt(lastItem(result)) + BigInt(1)).toString() : undefined;
+      const cachedOffsetId = lastCachedItem ? (BigInt(lastCachedItem) + BigInt(1)).toString() : undefined;
 
       const additionalLimit = lastCachedItem ? 1 : 0;
       const fetchLimit = remainingLimit + additionalLimit;
@@ -81,7 +81,7 @@ export class SlicedCachedFetcher<T> {
 
     const items = result
     .filter(id => String(id) !== String(offsetId))
-    .map(id => this.cachedItemsMap.get(String(id)));
+    .map(id => this.cachedItemsMap.get(String(id))!);
 
     return {
       items,

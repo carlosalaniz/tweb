@@ -85,10 +85,10 @@ export class DictationLanguagePill {
 
   /** `lang`: the tag listened in; none while the language is being detected */
   public setLanguage(lang: string | undefined) {
-    const detecting = !lang;
-    const name = detecting ? undefined : getDictationLanguageName(lang);
+    const name = lang ? getDictationLanguageName(lang) : undefined;
+    const detecting = name === undefined;
     this.name.classList.toggle(styles.detecting, detecting);
-    if(detecting) {
+    if(name === undefined) {
       this.name.replaceChildren(i18n('Dictation.Detecting'));
       this.name.removeAttribute('dir');
     } else {
@@ -97,7 +97,7 @@ export class DictationLanguagePill {
     }
 
     this.element.setAttribute('aria-label', I18n.format('Dictation.ChangeLanguage', true, [
-      detecting ? I18n.format('Dictation.Detecting', true) : name
+      name ?? I18n.format('Dictation.Detecting', true)
     ]));
   }
 }

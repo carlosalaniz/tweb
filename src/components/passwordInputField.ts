@@ -21,8 +21,10 @@ export class PasswordInputHelpers {
     stealthy.tabIndex = -1;
     stealthy.setAttribute('aria-hidden', 'true');
     stealthy.type = 'password';
-    input.parentElement.prepend(stealthy);
-    input.parentElement.insertBefore(stealthy.cloneNode(), input.nextSibling);
+    if(input.parentElement) {
+      input.parentElement.prepend(stealthy);
+      input.parentElement.insertBefore(stealthy.cloneNode(), input.nextSibling);
+    }
 
     const toggleVisible = this.toggleVisible = Button('toggle-visible', {noRipple: true, ariaLabel: 'AccDescr.ShowPassword', asDiv: !Modes.a11y});
     toggleVisible.setAttribute('aria-pressed', 'false');

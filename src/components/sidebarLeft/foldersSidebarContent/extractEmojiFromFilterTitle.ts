@@ -1,4 +1,4 @@
-import {MessageEntity, TextWithEntities} from '@layer';
+import {TextWithEntities} from '@layer';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 
 
@@ -8,8 +8,8 @@ export type ExtractEmojiFromFilterTitleResult = {
   emoji?: string;
 };
 
-function canBeRemoved(len: number, entity: MessageEntity.messageEntityCustomEmoji  | MessageEntity.messageEntityEmoji) {
-  return entity.offset === 0 || entity.offset + entity.length === len;
+function canBeRemoved(len: number, offset: number, length: number) {
+  return offset === 0 || offset + length === len;
 }
 
 export default function extractEmojiFromFilterTitle(textWithEntities: TextWithEntities.textWithEntities): ExtractEmojiFromFilterTitleResult {
@@ -20,21 +20,27 @@ export default function extractEmojiFromFilterTitle(textWithEntities: TextWithEn
   const includedEmojis = emojis.length ? emojis : otherEmojis;
   const [emojiEntity] = includedEmojis;
 
-  if(includedEmojis.length !== 1 || !canBeRemoved(text.length, emojiEntity)) return {
+  if(
+    includedEmojis.length !== 1 ||
+    emojiEntity.offset === undefined ||
+    emojiEntity.length === undefined ||
+    !canBeRemoved(text.length, emojiEntity.offset, emojiEntity.length)
+  ) return {
     text: textWithEntities
   };
 
+  const {offset, length} = emojiEntity;
   const resultingTextWithEntities: TextWithEntities.textWithEntities = {
     _: 'textWithEntities',
-    text: (text.slice(0, emojiEntity.offset) + text.slice(emojiEntity.offset + emojiEntity.length)).trim(),
+    text: (text.slice(0, offset) + text.slice(offset + length)).trim(),
     entities: []
   };
 
-  let docId: DocId;
-  let emoji: string;
+  let docId: DocId | undefined;
+  let emoji: string | undefined;
 
   if(emojiEntity._ === 'messageEntityCustomEmoji') docId = emojiEntity.document_id;
-  if(emojiEntity._ === 'messageEntityEmoji') emoji = text.slice(emojiEntity.offset, emojiEntity.offset + emojiEntity.length);
+  if(emojiEntity._ === 'messageEntityEmoji') emoji = text.slice(offset, offset + length);
 
   return {
     text: resultingTextWithEntities,

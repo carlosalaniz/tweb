@@ -21,9 +21,19 @@ export const EASE_OUT_BACK = 'cubic-bezier(.34, 1.56, .64, 1)';
 
 export function getTransition(
   type: TransitionType,
+  forwards: boolean,
+  keyframes: Keyframe[]
+): Transition<number> & {keyframes: Keyframe[]};
+export function getTransition(
+  type: TransitionType,
+  forwards?: boolean,
+  keyframes?: Keyframe[]
+): Transition<number> & {keyframes?: Keyframe[]};
+export function getTransition(
+  type: TransitionType,
   forwards = true,
   keyframes?: Keyframe[]
-): Transition<number> & {keyframes: any[]} {
+): Transition<number> & {keyframes?: Keyframe[]} {
   const transition = Transitions[type];
 
   if(!forwards && keyframes) {

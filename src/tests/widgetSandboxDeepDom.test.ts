@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
@@ -9,7 +10,7 @@ import {instantiateSuspendable} from 'widget-sandbox/host/suspend';
 import {Validator} from 'widget-sandbox/host/validator';
 import {LIMIT_DEFAULTS} from 'widget-sandbox/shared/protocol';
 import pause from '@helpers/schedulers/pause';
-import {skeletonValidator} from '@/tests/helpers/widgetSandboxDepth';
+import {skeletonValidator} from '@/tests/helpers/widgetSandboxShim';
 import {createPreparedEngines} from '@/tests/helpers/widgetSandboxEngines';
 import {limitMessages, renderWidget, type Posted} from '@/tests/helpers/widgetSandboxRenderer';
 

@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 const fakes = vi.hoisted(() => ({
   apiManagerProxy: {
     invoke: vi.fn(async(..._args: any[]): Promise<any> => undefined),
@@ -5,7 +6,7 @@ const fakes = vi.hoisted(() => ({
     changePasscodeInWorker: <T>(invoke: () => Promise<T>) => invoke(),
     serviceMessagePort: undefined as any,
     isServiceWorkerAttached: false,
-    tellServiceWorker: (type: any, payload: any): Promise<unknown> => undefined
+    tellServiceWorker: (type: any, payload: any): Promise<unknown> => Promise.resolve()
   },
   rootScope: {dispatchEvent: vi.fn()},
   stored: {} as Record<string, any>,
@@ -44,6 +45,7 @@ import {getBootSnapshotEpoch, getBootSnapshotKey} from '@lib/bootSnapshot/common
 import {seedBootSnapshots, storedBootSnapshots} from '@/tests/helpers/bootSnapshots';
 import {storeBootSnapshot} from '@lib/bootSnapshot/lock';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
+import portTasks from '@/tests/helpers/portTasks';
 
 const asked = () => fakes.apiManagerProxy.invoke.mock.calls.map(([type]) => type);
 async function enablePasscodeHeldAtWorker() {
@@ -85,7 +87,9 @@ describe('the passcode without a service worker', () => {
     await expect(usePasscodeActions().enablePasscode('1234')).rejects.toMatchObject({type: 'CANCELED'});
 
     expect(fakes.stored.passcode).toBeUndefined();
-    const [, payload] = fakes.apiManagerProxy.invoke.mock.calls.find(([type]) => type === 'toggleUsingPasscode');
+    const call = fakes.apiManagerProxy.invoke.mock.calls.find(([type]) => type === 'toggleUsingPasscode');
+    expect(call).toBeDefined();
+    const [, payload] = call!;
     expect(payload.toStore).toEqual({
       verificationHash: expect.any(Uint8Array),
       verificationSalt: expect.any(Uint8Array),
@@ -183,7 +187,7 @@ describe('the passcode without a service worker', () => {
     const posted = vi.spyOn(port as any, 'postMessage').mockImplementation(() => {});
     port.attachSendPort({postMessage: () => {}} as any);
     await vi.waitFor(() => expect(posted).toHaveBeenCalled());
-    const told = posted.mock.calls.flatMap(([, task]: any[]) => task.type === 'batch' ? task.payload : [task]).map((task: any) => task.payload?.type);
+    const told = portTasks(posted).map((task: any) => task.payload?.type);
     expect(told).toEqual(TURNING_ON);
   });
 

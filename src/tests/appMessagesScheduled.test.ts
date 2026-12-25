@@ -1,0 +1,409 @@
+import '@helpers/peerIdPolyfill';
+import {SliceEnd} from '@helpers/slicedArray';
+import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
+import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManager';
+import {AppPhotosManager} from '@appManagers/appPhotosManager';
+import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
+import type {Message, MessagesMessages, Peer, Photo} from '@layer';
+import {logger, LogTypes} from '@lib/logger';
+import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
+import {ReferencesStorage} from '@lib/storages/references';
+import photo from '@/tests/helpers/referencePhoto';
+import makeSpyLogger from '@/tests/helpers/spyLogger';
+
+describe('a scheduled message deleted or sent', () => {
+  const channelId = 77 as ChatId;
+  const peerId = channelId.toPeerId(true);
+  const mid = MESSAGE_ID_OFFSET + 5;
+
+  function setup() {
+    const manager = new AppMessagesManager();
+    const scheduled = (manager as any).createMessageStorage(peerId, 'scheduled');
+    scheduled.set(mid, {
+      _: 'message',
+      id: 5,
+      mid,
+      peerId,
+      pFlags: {out: true, is_scheduled: true},
+      date: 0,
+      message: 'later',
+      reply_to: {_: 'messageReplyHeader', pFlags: {}, reply_to_msg_id: MESSAGE_ID_OFFSET + 2, reply_to_top_id: MESSAGE_ID_OFFSET + 2}
+    } as Message.message);
+
+    const dispatchEvent = vi.fn();
+    Object.assign(manager as any, {
+      rootScope: {dispatchEvent},
+      scheduledMessagesStorage: {[peerId]: scheduled},
+      deletedMessages: new Set(),
+      missingMessages: new Set(),
+      appMessagesIdsManager: new AppMessagesIdsManager(),
+      appPeersManager: {getPeerId: () => peerId}
+    });
+    for(const method of ['invalidateRichMessage', 'handleReleasingMessage', 'getThreadKey']) {
+      vi.spyOn(manager as any, method).mockImplementation(() => {});
+    }
+    const updateMessageRepliesIfNeeded = vi.spyOn(manager as any, 'updateMessageRepliesIfNeeded').mockImplementation(() => {});
+    vi.spyOn(manager, 'getMessageFromStorage').mockImplementation((target: any, id: number) => target.get(id));
+    vi.spyOn(manager, 'deleteMessageFromStorage').mockImplementation((target: any, id: number) => target.delete(id));
+
+    return {manager, scheduled, dispatchEvent, updateMessageRepliesIfNeeded};
+  }
+
+  test('takes nothing of the history message with the same id', () => {
+    const {manager, scheduled, dispatchEvent, updateMessageRepliesIfNeeded} = setup();
+
+    (manager as any).onUpdateDeleteScheduledMessages({
+      _: 'updateDeleteScheduledMessages',
+      peer: {_: 'peerChannel', channel_id: channelId},
+      messages: [5]
+    });
+
+    expect(scheduled.has(mid)).toBe(false);
+    expect(dispatchEvent).toHaveBeenCalledWith('scheduled_delete', {peerId, mids: [mid]});
+    expect((manager as any).deletedMessages.has(`${peerId}_${mid}`)).toBe(false);
+    expect(updateMessageRepliesIfNeeded).not.toHaveBeenCalled();
+  });
+});
+
+describe('the media of a scheduled message', () => {
+  const PEER: Peer = {_: 'peerUser', user_id: 42};
+  const PEER_ID = (42 as UserId).toPeerId(false);
+  const ID = 7;
+
+  const message = (media: Photo.photo): Message.message => ({
+    _: 'message', pFlags: {}, id: ID, peer_id: PEER, date: 0, message: '',
+    media: {_: 'messageMediaPhoto', pFlags: {}, photo: media}
+  });
+
+  function setup() {
+    const manager = new AppMessagesManager();
+    const references = new ReferencesStorage();
+    const photos = new AppPhotosManager();
+    const log = makeSpyLogger();
+
+    const scheduledNow: MessagesMessages = {
+      _: 'messages.messages', messages: [message(photo('scheduled', [4, 5, 6]))], chats: [], users: [], topics: []
+    };
+    const invokeApiSingle = vi.fn(async(method: string): Promise<MessagesMessages> => {
+      if(method === 'messages.getScheduledMessages') return scheduledNow;
+      throw new Error('unexpected ' + method);
+    });
+
+    Object.assign(references, {log, appMessagesManager: manager, apiFileManager: {cancelDownloadByReference: vi.fn()}});
+    Object.assign(photos, {photos: {}, referencesStorage: references});
+    Object.assign(manager as any, {
+      appMessagesIdsManager: new AppMessagesIdsManager(),
+      appPhotosManager: photos,
+      referencesStorage: references,
+      apiManager: {invokeApiSingle},
+      appChatsManager: {isBroadcast: () => false},
+      appPeersManager: {
+        peerId: (1 as UserId).toPeerId(false),
+        getPeerId: () => PEER_ID,
+        getInputPeerById: () => ({_: 'inputPeerUser', user_id: 42, access_hash: '0'}),
+        registerMessagePeers: vi.fn(),
+        saveApiPeers: vi.fn()
+      },
+      timeManager: {getServerTimeOffset: () => 0, getServerTime: () => 0},
+      setMessageUnreadByDialog: vi.fn(),
+      setMessageToStorage: (storage: MessagesStorage, message: Message.message) => storage.set(message.mid!, message),
+      scheduledMessagesStorage: {}
+    });
+
+    const history = (manager as any).createMessageStorage(PEER_ID, 'history') as MessagesStorage;
+    manager.saveMessage(message(photo('sent', [9, 9, 9])), {storage: history});
+
+    const scheduled = manager.getScheduledMessagesStorage(PEER_ID);
+    manager.saveMessage(message(photo('scheduled', [1, 2, 3])), {storage: scheduled, isScheduled: true});
+
+    return {manager, references, photos, history, scheduled, invokeApiSingle};
+  }
+
+  it('renews its expired file reference from the scheduled messages', async() => {
+    const {references, photos, scheduled, invokeApiSingle} = setup();
+    const stored = photos.getPhoto('scheduled');
+
+    const renewed = await references.refreshReference([1, 2, 3]);
+
+    expect([...renewed]).toEqual([4, 5, 6]);
+    expect(invokeApiSingle).toHaveBeenCalledOnce();
+    expect(invokeApiSingle).toHaveBeenCalledWith('messages.getScheduledMessages', {
+      peer: {_: 'inputPeerUser', user_id: 42, access_hash: '0'},
+      id: [ID]
+    });
+    expect(photos.getPhoto('scheduled')).toBe(stored);
+    expect([...stored.file_reference]).toEqual([4, 5, 6]);
+    expect((scheduled.get(ID) as Message.message).pFlags.is_scheduled).toBe(true);
+    expect([...photos.getPhoto('sent').file_reference]).toEqual([9, 9, 9]);
+  });
+
+  it('is not brought back by a late answer once sent or deleted, or once the cache is cleared', async() => {
+    for(const goAway of ['delete', 'clear'] as const) {
+      const {manager, scheduled, invokeApiSingle} = setup();
+      let answer!: () => void;
+      invokeApiSingle.mockImplementationOnce(() => new Promise((resolve) => answer = () => resolve({
+        _: 'messages.messages', messages: [message(photo('scheduled', [4, 5, 6]))], chats: [], users: [], topics: []
+      })));
+
+      const promise = manager.reloadScheduledMessage(PEER_ID, ID);
+      await Promise.resolve();
+      expect(invokeApiSingle).toHaveBeenCalledOnce();
+      if(goAway === 'delete') scheduled.delete(ID);
+      else (manager as any).scheduledMessagesStorage = {};
+      answer();
+
+      expect(await promise).toBeUndefined();
+      expect(manager.getScheduledMessagesStorage(PEER_ID).has(ID)).toBe(false);
+    }
+  });
+
+  it('keeps an edit saved while the request is on its way, newer than the answer', async() => {
+    const {manager, photos, scheduled, invokeApiSingle} = setup();
+    let answer!: () => void;
+    invokeApiSingle.mockImplementationOnce(() => new Promise((resolve) => answer = () => resolve({
+      _: 'messages.messages', messages: [message(photo('scheduled', [4, 5, 6]))], chats: [], users: [], topics: []
+    })));
+
+    const promise = manager.reloadScheduledMessage(PEER_ID, ID);
+    await Promise.resolve();
+    manager.saveMessage({...message(photo('scheduled', [7, 7, 7])), message: 'edited'}, {storage: scheduled, isScheduled: true});
+    const edited = scheduled.get(ID);
+    answer();
+
+    expect(await promise).toBe(edited);
+    expect(scheduled.get(ID)).toBe(edited);
+    expect((edited as Message.message).message).toBe('edited');
+    expect([...photos.getPhoto('scheduled').file_reference]).toEqual([7, 7, 7]);
+  });
+
+  it('asks nothing for a message no longer kept', async() => {
+    const {manager, scheduled, invokeApiSingle} = setup();
+    scheduled.delete(ID);
+
+    expect(await manager.reloadScheduledMessage(PEER_ID, ID)).toBeUndefined();
+    expect(invokeApiSingle).not.toHaveBeenCalled();
+  });
+
+  it('lets go of its own references only, once it is gone', () => {
+    const {manager, references, scheduled} = setup();
+
+    (manager as any).handleReleasingMessage(scheduled.get(ID), scheduled);
+
+    expect(references.getContexts([1, 2, 3])[0]).toBeUndefined();
+    expect([...references.getContexts([9, 9, 9])[0]!]).toEqual([{type: 'message', peerId: PEER_ID, messageId: ID}]);
+  });
+});
+
+describe('scheduled messages partial storage', () => {
+  const PEER_ID = (100 as ChatId).toPeerId(true);
+
+  function setup() {
+    const manager = new AppMessagesManager();
+    const invokeApiSingle = vi.fn(async() => ({
+      _: 'messages.messages',
+      messages: [{_: 'message', id: 1, pFlags: {}}, {_: 'message', id: 2, pFlags: {}}],
+      users: [],
+      chats: []
+    }));
+    Object.assign(manager as any, {
+      scheduledMessagesStorage: {},
+      apiManager: {invokeApiSingle},
+      appPeersManager: {isMonoforum: () => false, getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: 100, access_hash: '1'})},
+      appUsersManager: {saveApiUsers: () => {}},
+      appChatsManager: {saveApiChats: () => {}}
+    });
+    vi.spyOn(manager as any, 'canSendToPeer').mockResolvedValue(true);
+    vi.spyOn(manager, 'saveMessages').mockImplementation((messages: any[], {storage}: any) => {
+      messages.forEach((message) => storage.set(message.mid = message.id, Object.assign(message, {peerId: PEER_ID})));
+      return messages;
+    });
+    return {manager, invokeApiSingle};
+  }
+
+  test('asks for the scheduled messages a storage holds only some of', async() => {
+    const {manager, invokeApiSingle} = setup();
+    manager.getScheduledMessagesStorage(PEER_ID).set(5, {_: 'message', id: 5} as any);
+
+    const mids = await manager.getScheduledMessages(PEER_ID);
+
+    expect(invokeApiSingle).toHaveBeenCalledWith('messages.getScheduledHistory', expect.anything());
+    expect(mids).toEqual(expect.arrayContaining([1, 2, 5]));
+  });
+
+  test('does not ask again once the list is loaded', async() => {
+    const {manager, invokeApiSingle} = setup();
+    await manager.getScheduledMessages(PEER_ID);
+
+    expect(await manager.getScheduledMessages(PEER_ID)).toEqual([1, 2]);
+    expect(invokeApiSingle).toHaveBeenCalledTimes(1);
+  });
+
+  test('finishes a scheduled send whose message the list brought first', async() => {
+    const {manager} = setup();
+    const dispatchEvent = vi.fn();
+    Object.assign(manager as any, {
+      rootScope: {dispatchEvent},
+      appPeersManager: {...(manager as any).appPeersManager, isChannel: () => true},
+      appMessagesIdsManager: {generateMessageId: (id: number) => id},
+      pendingByMessageId: {[makeFullMid(PEER_ID, 1)]: 'random'},
+      pendingByRandomId: {random: {peerId: PEER_ID, tempId: 0.001, storage: manager.getScheduledMessagesStorage(PEER_ID)}}
+    });
+    vi.spyOn(manager as any, 'getMessagePeer').mockReturnValue(PEER_ID);
+    vi.spyOn(manager as any, 'releaseEditedMessageRichMedia').mockReturnValue(false);
+    vi.spyOn(manager as any, 'handleEditedMessage').mockImplementation(() => {});
+    vi.spyOn(manager as any, 'adoptStreamedMessageDraft').mockImplementation(() => {});
+    const finalize = vi.spyOn(manager, 'finalizePendingMessage').mockReturnValue({} as any);
+    await manager.getScheduledMessages(PEER_ID);
+
+    (manager as any).onUpdateNewScheduledMessage({_: 'updateNewScheduledMessage', message: {_: 'message', id: 1, pFlags: {}}});
+
+    expect(finalize).toHaveBeenCalledWith('random', expect.objectContaining({id: 1}));
+    expect(dispatchEvent).not.toHaveBeenCalledWith('message_edit', expect.anything());
+  });
+});
+
+describe('scheduled send failures and cancellations', () => {
+  const peerId = (42 as UserId).toPeerId(false);
+  const PHOTOS = {_: 'inputMessagesFilterPhotos'} as const;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function putPending(manager: AppMessagesManager, storage: MessagesStorage, randomId: string, fields: Partial<Message.message>) {
+    const tempId = manager.generateTempMessageId(peerId);
+    const message = {
+      _: 'message',
+      id: tempId,
+      mid: tempId,
+      peerId,
+      date: 0,
+      message: '',
+      random_id: randomId,
+      storageKey: storage.key,
+      pFlags: {out: true, is_outgoing: true},
+      ...fields
+    } as any as Message.message & {mid: number};
+    manager.setMessageToStorage(storage, message);
+    (manager as any).pendingByRandomId[randomId] = {peerId, tempId, storage};
+    return message;
+  }
+
+  function setup() {
+    vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: vi.fn()} as any);
+
+    const manager = new AppMessagesManager();
+    manager.clear(true);
+    const dispatchEvent = vi.fn();
+    const processLocalUpdate = vi.fn();
+    Object.assign(manager as any, {
+      log: logger('MESSAGES', LogTypes.None),
+      pendingByRandomId: {},
+      pendingTopMsgs: {},
+      tempMids: {},
+      appMessagesIdsManager: new AppMessagesIdsManager(),
+      apiUpdatesManager: {processLocalUpdate},
+      appPeersManager: {isChannel: () => false, isBroadcast: () => false, isMonoforum: () => false, isBotforum: () => false},
+      appChatsManager: {isForum: () => false},
+      rootScope: {dispatchEvent}
+    });
+    vi.spyOn(manager, 'getDialogOnly').mockReturnValue(undefined);
+    const handleReleasingMessage = vi.spyOn(manager as any, 'handleReleasingMessage').mockImplementation(() => {});
+
+    const photos = manager.getSearchStorage({peerId, inputFilter: PHOTOS});
+    photos.history.first.setEnd(SliceEnd.Both);
+    photos.count = 0;
+
+    const scheduled = manager.getScheduledMessagesStorage(peerId);
+    const schedule = (randomId: string, groupedId?: string) => {
+      const message = putPending(manager, scheduled, randomId, {
+        grouped_id: groupedId,
+        pFlags: {out: true, is_outgoing: true, is_scheduled: true},
+        media: {_: 'messageMediaPhoto', pFlags: {}, photo: {_: 'photo', id: randomId, sizes: []} as any}
+      });
+      if(groupedId) {
+        const album = (manager as any).groupedMessagesStorage[groupedId] ??= (manager as any).createMessageStorage(peerId, 'grouped');
+        manager.setMessageToStorage(album, message);
+      }
+
+      return message;
+    };
+
+    const message = schedule('7');
+    return {manager, dispatchEvent, processLocalUpdate, handleReleasingMessage, photos, scheduled, schedule, message, tempId: message.mid};
+  }
+
+  describe('a scheduled message', () => {
+    test('whose send fails stays in the scheduled list only', () => {
+      const {manager, photos, scheduled, tempId, message} = setup();
+
+      (manager as any).onMessagesSendError([message], {type: 'SCHEDULE_TOO_MUCH'});
+
+      expect(scheduled.get(tempId)?.error).toEqual({type: 'SCHEDULE_TOO_MUCH'});
+      expect(manager.getHistoryMessagesStorage(peerId).has(tempId)).toBe(false);
+      expect([...photos.history.first]).toEqual([]);
+    });
+
+    test('whose send is called off leaves the scheduled list, and nothing else is told of it', () => {
+      const {manager, dispatchEvent, processLocalUpdate, scheduled, tempId, message} = setup();
+
+      expect(manager.cancelPendingMessage(message.random_id)).toBe(true);
+
+      expect(scheduled.has(tempId)).toBe(false);
+      expect(dispatchEvent).toHaveBeenCalledWith('scheduled_delete', {peerId, mids: [tempId]});
+      expect(processLocalUpdate).not.toHaveBeenCalled();
+    });
+
+    test('of an album whose send is called off leaves it, the album told what is left of it first', () => {
+      const {manager, dispatchEvent, scheduled, schedule} = setup();
+      const first = schedule('8', '100');
+      const second = schedule('9', '100');
+
+      manager.cancelPendingMessage(first.random_id);
+
+      expect(scheduled.has(second.mid)).toBe(true);
+      const events = dispatchEvent.mock.calls.filter(([name]) => name === 'grouped_edit' || name === 'scheduled_delete');
+      expect(events.map(([name, details]) => [name, details.deletedMids ?? details.mids, details.messages?.map((message: Message.message) => message.mid)])).toEqual([
+        ['grouped_edit', [first.mid], [second.mid]],
+        ['scheduled_delete', [first.mid], undefined]
+      ]);
+    });
+
+    test('whose send is called off to be sent again is released once, keeping its media', () => {
+      const {manager, handleReleasingMessage, tempId, message} = setup();
+
+      manager.cancelPendingMessage(message.random_id, true);
+
+      expect(handleReleasingMessage.mock.calls.map(([released, , preserveMedia]: any[]) => [released.mid, preserveMedia])).toEqual([[tempId, true]]);
+    });
+
+    test('whose send is called off is not put back by its send failing afterwards', () => {
+      const {manager, scheduled, tempId, message} = setup();
+
+      manager.cancelPendingMessage(message.random_id);
+      manager.toggleError(message, {type: 'UPLOAD_CANCELED'});
+
+      expect(scheduled.has(tempId)).toBe(false);
+      expect(manager.getHistoryMessagesStorage(peerId).has(tempId)).toBe(false);
+    });
+  });
+
+  describe('a message whose send fails', () => {
+    test('is marked failed where it is, and not put back once its send is called off', () => {
+      const {manager} = setup();
+      const history = manager.getHistoryMessagesStorage(peerId);
+      const sending = (randomId: string) => putPending(manager, history, randomId, {message: 'hi'});
+
+      const failed = sending('10');
+      const calledOff = sending('11');
+      vi.spyOn(manager, 'processLocalDeleteMessages').mockImplementation(() => {});
+      manager.cancelPendingMessage(calledOff.random_id);
+      manager.toggleError(failed, {type: 'SLOWMODE_WAIT_10'});
+      manager.toggleError(calledOff, {type: 'SLOWMODE_WAIT_10'});
+
+      expect(history.get(failed.mid)?.error).toEqual({type: 'SLOWMODE_WAIT_10'});
+      expect(history.has(calledOff.mid)).toBe(false);
+    });
+  });
+});

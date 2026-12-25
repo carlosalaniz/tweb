@@ -5,7 +5,7 @@ import {stopStreamTracks} from '@lib/calls/helpers/stopTrack';
  * `take` hands them to an adopting call, `dispose` stops them on every other path.
  */
 export default class ScreenCaptureTransfer {
-  private stream: MediaStream;
+  private stream: MediaStream | undefined;
   private onEnded: () => void;
 
   constructor(stream: MediaStream) {

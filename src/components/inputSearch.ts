@@ -1,7 +1,7 @@
 import {onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ListenerSetter from '@helpers/listenerSetter';
-import I18n, {LangPackKey, i18n} from '@lib/langPack';
+import {LangPackKey, i18n, _i18n} from '@lib/langPack';
 import ButtonIcon from '@components/buttonIcon';
 import ConnectionStatusComponent from '@components/connectionStatus';
 import Icon from '@components/icon';
@@ -20,14 +20,14 @@ export default class InputSearch {
 
   public prevValue = '';
   // the debounce runs in the window the app is in (the tab's own is held back in a PiP window); a move into or out of PiP, whose closing would take the timer with it, makes the change at once
-  private cancelTimeout: () => void;
-  private debounced: () => void;
-  private unbindWindowChange: () => void;
-  public onChange: (value: string) => void;
-  public onClear: (e?: MouseEvent, wasEmpty?: boolean) => void;
-  public onDebounce: (start: boolean) => void;
-  public onBack: () => void;
-  public onEnter: (value: string) => void;
+  private cancelTimeout?: () => void;
+  private debounced?: () => void;
+  private unbindWindowChange?: () => void;
+  public onChange?: (value: string) => void;
+  public onClear?: (e?: MouseEvent, wasEmpty?: boolean) => void;
+  public onDebounce?: (start: boolean) => void;
+  public onBack?: () => void;
+  public onEnter?: (value: string) => void;
 
   private statusPreloader: ProgressivePreloader;
   private currentLangPackKey: LangPackKey;
@@ -35,11 +35,11 @@ export default class InputSearch {
 
   private listenerSetter: ListenerSetter;
   private debounceTime: number;
-  private verifyDebounce: (value: string, prevValue: string) => boolean;
+  private verifyDebounce?: (value: string, prevValue: string) => boolean;
 
-  private alwaysShowClear: boolean;
-  private arrowBack: boolean;
-  private noPlaceholderAnimation: boolean;
+  private alwaysShowClear?: boolean;
+  private arrowBack?: boolean;
+  private noPlaceholderAnimation?: boolean;
 
   constructor(options: {
     placeholder?: LangPackKey,
@@ -91,7 +91,7 @@ export default class InputSearch {
 
     const searchIcon = this.searchIcon = this.createIcon('search', 'input-search-icon');
     const clearBtn = this.clearBtn = this.createButtonIcon('close', 'input-search-clear');
-    clearBtn.setAttribute('aria-label', I18n.format('Clear', true));
+    _i18n(clearBtn, 'Clear', undefined, 'aria-label');
 
     this.listenerSetter.add(input)('input', this.onInput);
     this.listenerSetter.add(input)('keydown', this.onKeyDown);
@@ -114,7 +114,9 @@ export default class InputSearch {
 
     this.container.append(searchIcon, clearBtn);
 
-    this.setArrowBack(options.arrowBack);
+    if(options.arrowBack !== undefined) {
+      this.setArrowBack(options.arrowBack);
+    }
   }
 
   public setArrowBack = (arrowBack: boolean) => {
@@ -126,7 +128,9 @@ export default class InputSearch {
     if(arrowBack && !this.backBtn) {
       this.backBtn = this.createButtonIcon('arrow_prev', 'input-search-icon', 'input-search-back');
       this.container.append(this.backBtn);
-      attachClickEvent(this.backBtn, this.onBack, {listenerSetter: this.listenerSetter, cancelMouseDown: true});
+      attachClickEvent(this.backBtn, () => {
+        this.onBack?.();
+      }, {listenerSetter: this.listenerSetter, cancelMouseDown: true});
     }
 
     this.searchIcon.classList.toggle('hide', arrowBack);
@@ -142,10 +146,6 @@ export default class InputSearch {
 
   public createIcon(icon: Icon, ...args: string[]) {
     return Icon(icon, 'input-search-part', ...args);
-  }
-
-  public isLoading() {
-    return this.container.classList.contains('is-connecting');
   }
 
   public toggleLoading(loading: boolean) {
@@ -175,7 +175,7 @@ export default class InputSearch {
     });
   }
 
-  public setPlaceholder = (langPackKey: LangPackKey, args?: any[]) => {
+  public setPlaceholder = (langPackKey: LangPackKey) => {
     if(this.currentLangPackKey === langPackKey) return;
     this.currentLangPackKey = langPackKey;
 
@@ -192,14 +192,14 @@ export default class InputSearch {
       });
     }
 
-    this.currentPlaceholder = i18n(langPackKey, args);
-    this.currentPlaceholder.classList.add(...[
-      'input-search-placeholder',
-      !this.noPlaceholderAnimation && 'will-animate'
-    ].filter(Boolean));
+    this.currentPlaceholder = i18n(langPackKey);
+    this.currentPlaceholder.classList.add('input-search-placeholder');
+    if(!this.noPlaceholderAnimation) {
+      this.currentPlaceholder.classList.add('will-animate');
+    }
     this.container.append(this.currentPlaceholder);
 
-    this.input.setAttribute('aria-label', I18n.format(langPackKey, true, args));
+    _i18n(this.input, langPackKey, undefined, 'aria-label');
   };
 
   onInput = () => {
@@ -213,24 +213,25 @@ export default class InputSearch {
     this.prevValue = value;
     if(this.verifyDebounce?.(value, prevValue) === false) {
       this.clearTimeout(false);
-      this.onChange(value);
+      this.onChange?.(value);
       return;
     }
 
     this.clearTimeout(true);
     this.debounced = () => {
       this.onDebounce?.(false);
-      this.onChange(value);
+      this.onChange?.(value);
     };
     this.cancelTimeout = setAppWindowTimeout(this.flushDebounce, this.debounceTime);
     this.unbindWindowChange ??= onBeforeAppWindowChange(this.flushDebounce);
   };
 
   onKeyDown = (e: KeyboardEvent) => {
-    if(e.key !== 'Enter' || !this.onEnter) return;
+    const {onEnter} = this;
+    if(e.key !== 'Enter' || !onEnter) return;
     const value = this.value;
     if(!value) return;
-    this.onEnter(value);
+    onEnter(value);
   };
 
   onClearClick = (e?: MouseEvent) => {

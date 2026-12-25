@@ -10,7 +10,7 @@ import {i18n, LangPackKey} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import {putPreloader} from '@components/putPreloader';
-import Table, {TablePeer} from '@components/table';
+import Table, {TablePeer, TableRow} from '@components/table';
 import {toastNew} from '@components/toast';
 import type {PopupPaymentOptions, PopupPaymentResult} from '@components/popups/payment';
 import paymentErrorLangKey from '@components/popups/paymentErrorLangKey';
@@ -73,14 +73,14 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
   const isOutGift = !!transaction?.pFlags.gift && getStarsTransactionPresentation(transaction).outgoing;
   const form = paymentForm || transaction;
 
-  let peerId: PeerId;
+  let peerId: PeerId = NULL_PEER_ID;
   if(chatInvite || paymentForm?._ === 'payments.paymentFormStarGift') {
     peerId = NULL_PEER_ID;
   } else if(paymentForm) {
     peerId = paymentForm.bot_id.toPeerId(false);
   } else if(subscription) {
     peerId = getPeerId(subscription.peer);
-  } else if(transaction.peer._ === 'starsTransactionPeer') {
+  } else if(transaction?.peer._ === 'starsTransactionPeer') {
     peerId = getPeerId(transaction.peer.peer);
   }
 
@@ -144,7 +144,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
   };
 
   const reloadForm = async() => {
-    if(!paymentForm) {
+    if(!paymentForm || !inputInvoice) {
       return;
     }
 
@@ -154,6 +154,10 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
   // * the user pays only a price they have seen: a form in another currency fails the purchase, a
   // * different amount is asked about again — and every reload is checked against the last agreed one
   const confirmFormPrice = async() => {
+    if(!expectedPrice || !paymentForm) {
+      return true;
+    }
+
     const {currency, prices: [{amount}]} = paymentForm.invoice;
     if(currency !== expectedPrice.currency) {
       result = 'failed';
@@ -203,7 +207,17 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
       }
     }
 
-    const itemPrice = paymentForm ? +paymentForm.invoice.prices[0].amount : (chatInvite ? +chatInvite.subscription_pricing.amount : +subscription.pricing.amount);
+    const rawItemPrice = paymentForm ?
+      paymentForm.invoice.prices[0].amount :
+      chatInvite ?
+        chatInvite.subscription_pricing?.amount :
+        subscription?.pricing.amount;
+    if(rawItemPrice === undefined) {
+      failPayment(makeError(undefined));
+      return;
+    }
+
+    const itemPrice = +rawItemPrice;
 
     setPaying(true);
     result = 'pending';
@@ -223,10 +237,12 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           throw makeError('BALANCE_TOO_LOW');
         }
 
-        await managers.appPaymentsManager.sendStarsForm(
-          inputInvoice,
-          (paymentForm as PaymentsPaymentForm.paymentsPaymentFormStars)?.form_id || chatInvite.subscription_form_id
-        );
+        const formId = (paymentForm as PaymentsPaymentForm.paymentsPaymentFormStars)?.form_id || chatInvite?.subscription_form_id;
+        if(!inputInvoice || formId === undefined) {
+          throw makeError(undefined);
+        }
+
+        await managers.appPaymentsManager.sendStarsForm(inputInvoice, formId);
       }
     } catch(err) {
       const type = (err as ApiError).type;
@@ -311,11 +327,12 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           photo: form?._ === 'payments.paymentFormStarGift' ? undefined : form?.photo as WebDocument.webDocument
         });
 
+        let media: HTMLDivElement | undefined = result.media;
         if(boost) {
-          result.media = undefined;
+          media = undefined;
         } else if(transaction && (transaction.pFlags.gift || transaction.giveaway_post_id || transaction.premium_gift_months)) {
           const size = 128;
-          result.media = await wrapLocalSticker({
+          media = await wrapLocalSticker({
             width: size,
             height: size,
             assetName: transaction.premium_gift_months ? getGiftAssetName(transaction.premium_gift_months * 30) : transaction.amount._ === 'starsTonAmount' ? 'Diamond' : 'Gift3',
@@ -326,16 +343,16 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
             container.classList.add('popup-stars-pay-sticker');
             container.style.width = container.style.height = size + 'px';
             // A decorative first frame must not delay opening a receipt (the container is still detached).
-            void promise.catch(() => {
+            void promise?.catch(() => {
               if(middleware()) container.replaceChildren(IconTsx({icon: transaction.amount._ === 'starsTonAmount' ? 'gram_filled' : 'gift'}) as HTMLElement);
             });
             return container as HTMLDivElement;
           });
         } else {
-          result.media.classList.add('popup-stars-pay-item');
+          media.classList.add('popup-stars-pay-item');
         }
 
-        return result;
+        return {title: result.title, media};
       })(),
       (async() => {
         if(!transaction) return;
@@ -348,6 +365,11 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     ]);
 
     if(!middleware()) {
+      return;
+    }
+
+    if(!isReceipt && chatInvite && !chatInvite.subscription_pricing) {
+      failPayment(makeError(undefined));
       return;
     }
 
@@ -371,24 +393,26 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
       if(paymentForm) {
         const labeledPrice = paymentForm.invoice.prices[0];
         amount = isTon ? formatNanoton(labeledPrice.amount, 9, false) : labeledPrice.amount;
-      } else if(chatInvite) {
+      } else if(chatInvite?.subscription_pricing) {
         amount = chatInvite.subscription_pricing.amount;
       } else if(subscription) {
         amount = subscription.pricing.amount;
-      } else {
+      } else if(transaction) {
         amount = formatStarsAmountExact(transaction.amount);
+      } else {
+        amount = 0;
       }
 
       const Footer = () => {
-        let confirmText: JSX.Element, confirmColor: 'danger', confirmIcon: Icon;
-        let caption: JSX.Element, fulfillKey: LangPackKey;
+        let confirmText: JSX.Element, confirmColor: 'danger' | undefined, confirmIcon: Icon | undefined;
+        let caption: JSX.Element, fulfillKey: LangPackKey | undefined;
 
         if(isReceipt) {
           confirmText = i18n('OK');
         } else if(chatInvite) {
           confirmText = i18n('Stars.Subscribe.Button');
           caption = <div class="popup-footer-caption">{i18n('Stars.Subscribe.Terms')}</div>;
-        } else if(subscription) {
+        } else if(subscription && subscriptionPresentation) {
           if(subscription.pFlags.bot_canceled) {
             confirmText = i18n('OK');
           } else if(subscription.pFlags.canceled) {
@@ -410,6 +434,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
         }
 
         const onFulfill = async() => {
+          if(!subscription) return;
           setFulfilling(true);
           try {
             await managers.appPaymentsManager.fulfillStarsSubscription(subscription.id);
@@ -458,9 +483,10 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
 
         let noStarsChange = false;
         let title: JSX.Element, subtitle: JSX.Element;
-        if(transaction && !boost) {
+        if(transaction && presentation && !boost) {
           title = presentation.kind === 'payment' && transaction.title ? wrapEmojiText(transaction.title) : i18n(presentation.titleKey, presentation.titleArgs);
-          subtitle = (transaction.description || (presentation.kind === 'subscription' && transaction.title)) && wrapEmojiText(transaction.description || transaction.title);
+          const subtitleText = transaction.description || (presentation.kind === 'subscription' ? transaction.title : undefined);
+          subtitle = subtitleText && wrapEmojiText(subtitleText);
           if(['messages', 'live'].includes(presentation.kind) && presentation.incoming && !transaction.pFlags.refund) {
             const commission = transaction.starref_commission_permille;
             subtitle = commission === undefined ? undefined : i18n('PaidMessages.YouReceiveWithCommissionNotice', [(1000 - commission) / 10]);
@@ -491,14 +517,14 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
             subtitle = (
               <span class="popup-stars-pay-boosts">
                 <IconTsx icon="boost_filled" />
-                {i18n('BoostingBoostsCountTitle', [boost.multiplier || 1])}
+                {i18n('BoostingBoostsCountTitle', [boost?.multiplier || 1])}
               </span>
             );
             noStarsChange = true;
           }
         } else if(form?._ === 'payments.paymentFormStarGift') {
           title = i18n('StarsConfirmPurchaseTitle');
-          subtitle = i18n(inputInvoice._ === 'inputInvoiceStarGiftTransfer' ? (isTon ? 'Stars.Transaction.ConfirmGramTransfer' : 'StarGiftConfirmTransferText') : (isTon ? 'Stars.Transaction.ConfirmGramPurchase' : 'StarGiftConfirmPurchaseText'), [amount]);
+          subtitle = i18n(inputInvoice?._ === 'inputInvoiceStarGiftTransfer' ? (isTon ? 'Stars.Transaction.ConfirmGramTransfer' : 'StarGiftConfirmTransferText') : (isTon ? 'Stars.Transaction.ConfirmGramPurchase' : 'StarGiftConfirmPurchaseText'), [amount]);
         } else if(inputInvoice?._ === 'inputInvoiceStarGiftDropOriginalDetails') {
           title = i18n('StarGiftDropOriginalDetailsTitle');
           subtitle = i18n('StarGiftDropOriginalDetailsText');
@@ -527,9 +553,9 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
 
         const messagePeerId = transaction && getStarsTransactionMessagePeerId(transaction, ledgerPeerId || rootScope.myId, rootScope.myId);
         const messageMid = transaction && (transaction.giveaway_post_id || transaction.msg_id);
-        const messageAnchor = messagePeerId && messageMid && anchorCallback((e) => {
+        const messageAnchor = messagePeerId && messageMid ? anchorCallback((e) => {
           hidePopupsWithCallback(() => hotReloadGuard.appImManager.setInnerPeer({peerId: messagePeerId, lastMsgId: messageMid}), e);
-        });
+        }) : undefined;
         if(messageAnchor) messageAnchor.append(link || i18n('Message'));
 
         const makeTablePeer = (tablePeerId: PeerId) => TablePeer({
@@ -538,7 +564,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
             hidePopupsWithCallback(() => {
               hotReloadGuard.appImManager.setInnerPeer({
                 peerId: tablePeerId,
-                stack: message ? {
+                stack: message?.peerId !== undefined && message.mid !== undefined ? {
                   peerId: message.peerId,
                   mid: message.mid
                 } : undefined
@@ -551,30 +577,38 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
 
         const transactionIdSpan = transactionId && (<span dir="ltr" onClick={onTransactionClick}>{wrapRichText(transactionId, {entities: [{_: 'messageEntityCode', length: transactionId.length, offset: 0}]})}</span>);
 
-        let tableContent: Parameters<typeof Table>[0]['content'];
-        if(subscription) {
+        let tableContent: TableRow[] | undefined;
+        if(subscription && subscriptionPresentation) {
           tableContent = [
             ['Stars.Subscription', tablePeer],
             ['Stars.Subscription.Subscribed', formatFullSentTime(subscription.until_date - subscription.pricing.period)],
-            [subscriptionPresentation.dateLabelKey, formatFullSentTime(subscription.until_date)],
-            subscriptionPresentation.statusKey && ['StarGiftStatus', i18n(subscriptionPresentation.statusKey)]
+            [subscriptionPresentation.dateLabelKey, formatFullSentTime(subscription.until_date)]
           ];
-        } else if(transaction && !boost) {
+          if(subscriptionPresentation.statusKey) {
+            tableContent.push(['StarGiftStatus', i18n(subscriptionPresentation.statusKey)]);
+          }
+        } else if(transaction && presentation && !boost) {
           const ownerId = ledgerPeerId || rootScope.myId;
           const amountElement = (value: StarsTransaction['amount']) => <StarsChange reverse noSign inline stars={formatStarsAmountExact(value)} ton={value._ === 'starsTonAmount'} />;
           const provider = starsTransactionProviders[transaction.peer._];
-          const hasAffiliate = transaction.starref_peer && !['messages', 'live', 'resale', 'offer'].includes(presentation.kind);
+          const affiliatePeer = !['messages', 'live', 'resale', 'offer'].includes(presentation.kind) ? transaction.starref_peer : undefined;
           let peerLabel: LangPackKey = presentation.incoming ? 'BoostingFrom' : 'BoostingTo';
           if(presentation.kind === 'affiliate') peerLabel = 'Stars.Transaction.MiniApp';
-          else if(hasAffiliate) peerLabel = 'Stars.Transaction.Referred';
+          else if(affiliatePeer) peerLabel = 'Stars.Transaction.Referred';
           else if(presentation.kind === 'resale') peerLabel = presentation.outgoing ? 'Stars.Transaction.BoughtFrom' : 'Stars.Transaction.SoldTo';
           tableContent = [
-            peerId ? [peerLabel, tablePeer] : presentation.anonymousGift ? ['BoostingFrom', i18n('Stars.Transaction.UnknownPeer')] : ['Stars.Via', i18n(provider || 'Stars.Transaction.Unsupported')],
-            transaction.giveaway_post_id && ['BoostingTo', makeTablePeer(ownerId)],
-            transaction.giveaway_post_id && ['BoostingGift', amountElement(transaction.amount)],
-            messageAnchor && [transaction.giveaway_post_id ? 'BoostingReason' : transaction.extended_media?.length ? 'StarsTransactionMedia' : 'Message', messageAnchor]
+            peerId ? [peerLabel, tablePeer] : presentation.anonymousGift ? ['BoostingFrom', i18n('Stars.Transaction.UnknownPeer')] : ['Stars.Via', i18n(provider || 'Stars.Transaction.Unsupported')]
           ];
-          if(presentation.kind === 'affiliate' || hasAffiliate) {
+          if(transaction.giveaway_post_id) {
+            tableContent.push(
+              ['BoostingTo', makeTablePeer(ownerId)],
+              ['BoostingGift', amountElement(transaction.amount)]
+            );
+          }
+          if(messageAnchor) {
+            tableContent.push([transaction.giveaway_post_id ? 'BoostingReason' : transaction.extended_media?.length ? 'StarsTransactionMedia' : 'Message', messageAnchor]);
+          }
+          if(presentation.kind === 'affiliate' || affiliatePeer) {
             tableContent.push(['BoostingReason', i18n('Stars.Transaction.AffiliateProgram')]);
           }
           const gift = transaction.stargift;
@@ -595,8 +629,8 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
               tableContent.push(['StarGiftAvailability', i18n('StarGiftAvailabilityValue2', [gift.availability_remains || 0, gift.availability_total])]);
             }
           }
-          if(hasAffiliate) {
-            tableContent.push(['Stars.Transaction.Referrer', makeTablePeer(getPeerId(transaction.starref_peer))]);
+          if(affiliatePeer) {
+            tableContent.push(['Stars.Transaction.Referrer', makeTablePeer(getPeerId(affiliatePeer))]);
           }
           if(transaction.starref_amount) {
             tableContent.push(['Stars.Transaction.CommissionAmount', amountElement(transaction.starref_amount)]);
@@ -619,12 +653,16 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           if(transaction.ads_proceeds_from_date !== undefined && transaction.ads_proceeds_to_date !== undefined) {
             tableContent.push(['Stars.Transaction.RevenuePeriod', <>{formatFullSentTime(transaction.ads_proceeds_from_date)}{' — '}{formatFullSentTime(transaction.ads_proceeds_to_date)}</>]);
           }
-          tableContent.push(transactionIdSpan && ['StarsTransactionID', transactionIdSpan], ['StarsTransactionDate', formatFullSentTime(transaction.date, undefined, true)]);
+          if(transactionIdSpan) {
+            tableContent.push(['StarsTransactionID', transactionIdSpan]);
+          }
+          tableContent.push(['StarsTransactionDate', formatFullSentTime(transaction.date, undefined, true)]);
           if(presentation.statusKey) tableContent.push(['StarGiftStatus', i18n(presentation.statusKey)]);
           if(!transaction.pFlags.pending && !transaction.pFlags.failed) {
             if(transaction.transaction_date) tableContent.push(['Stars.Transaction.Completed', formatFullSentTime(transaction.transaction_date, undefined, true)]);
-            if(transaction.transaction_url && /^https?:\/\//i.test(transaction.transaction_url)) {
-              const anchor = anchorCallback(() => safeWindowOpen(transaction.transaction_url));
+            const transactionUrl = transaction.transaction_url;
+            if(transactionUrl && /^https?:\/\//i.test(transactionUrl)) {
+              const anchor = anchorCallback(() => safeWindowOpen(transactionUrl));
               anchor.append(i18n('Stars.Transaction.View'));
               tableContent.push(['Stars.Transaction.Blockchain', anchor]);
             }
@@ -632,13 +670,19 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
         } else if(transaction?.giveaway_post_id) {
           messageAnchor?.replaceChildren(i18n('BoostingGiveaway'));
           tableContent = [
-            ['BoostingFrom', tablePeer],
-            transaction.id && ['BoostingTo', makeTablePeer(rootScope.myId)],
-            [transaction.id ? 'BoostingGift' : 'Giveaway.Prize', i18n('Stars', [formatStarsAmount(transaction.amount)])],
-            ['BoostingReason', messageAnchor],
-            transaction.id && ['StarsTransactionID', transactionIdSpan],
-            ['StarsTransactionDate', formatFullSentTime((form as PaymentsPaymentReceipt.paymentsPaymentReceiptStars).date, undefined, true)]
+            ['BoostingFrom', tablePeer]
           ];
+          if(transaction.id) {
+            tableContent.push(['BoostingTo', makeTablePeer(rootScope.myId)]);
+          }
+          tableContent.push(
+            [transaction.id ? 'BoostingGift' : 'Giveaway.Prize', i18n('Stars', [formatStarsAmount(transaction.amount)])],
+            ['BoostingReason', messageAnchor]
+          );
+          if(transaction.id) {
+            tableContent.push(['StarsTransactionID', transactionIdSpan]);
+          }
+          tableContent.push(['StarsTransactionDate', formatFullSentTime((form as PaymentsPaymentReceipt.paymentsPaymentReceiptStars).date, undefined, true)]);
         } else if(isReceipt) {
           tableContent = [
             peerId ? [
@@ -668,7 +712,8 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
                         (messageMedia as MessageMedia.messageMediaDocument).document as Document.document;
                     });
 
-                    const standaloneMessage = await managers.appMessagesManager.generateStandaloneOutgoingMessage(messagePeerId || peerId);
+                    const targetPeerId = messagePeerId || peerId;
+                    const standaloneMessage = await managers.appMessagesManager.generateStandaloneOutgoingMessage(targetPeerId);
                     standaloneMessage.media = {
                       _: 'messageMediaPaidMedia',
                       extended_media: extendedMedia.map((messageMedia) => {
@@ -676,14 +721,19 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
                       }),
                       stars_amount: 0
                     };
-                    standaloneMessage.id = getServerMessageId(transaction.msg_id);
+                    standaloneMessage.id = transaction.msg_id ? getServerMessageId(transaction.msg_id) : 0;
                     standaloneMessage.mid = transaction.msg_id;
 
-                    const targets: AppMediaViewer['target'][] = media.map((media, index) => {
-                      return {element: null as HTMLElement, mid: standaloneMessage.mid, peerId: standaloneMessage.peerId, index, message: standaloneMessage};
+                    const targetMid = standaloneMessage.mid ?? standaloneMessage.id;
+                    const targets: NonNullable<AppMediaViewer['target']>[] = media.map((media, index) => {
+                      return {
+                        element: index === 0 ? avatar : null,
+                        mid: targetMid,
+                        peerId: standaloneMessage.peerId ?? targetPeerId,
+                        index,
+                        message: standaloneMessage
+                      };
                     });
-
-                    targets[0].element = avatar;
 
                     new hotReloadGuard.AppMediaViewer(true)
                     .setSearchContext({peerId: 0, inputFilter: {_: 'inputMessagesFilterEmpty'}, useSearch: false})
@@ -712,9 +762,9 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
             </MediaHeader>
             {tableContent && (
               <>
-                <Table class="popup-stars-pay-table" content={tableContent.filter(Boolean)} />
+                <Table class="popup-stars-pay-table" content={tableContent} />
                 <div class="popup-stars-pay-tos">{i18n(isTon ? 'Stars.Transaction.GramTOS' : 'Stars.TransactionTOS')}</div>
-                {subscription && (
+                {subscription && subscriptionPresentation && (
                   <div class={classNames('popup-stars-pay-tos', 'popup-stars-pay-tos2', subscriptionPresentation.statusKey && 'danger')}>{
                     i18n(
                       subscriptionPresentation.captionKey,
@@ -744,7 +794,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
         >
           <PopupElement.Header>
             <PopupElement.CloseButton />
-            {!isReceipt && (!subscription || subscriptionPresentation.expired) && <StarsBalance ton={isTon} />}
+            {!isReceipt && (!subscription || subscriptionPresentation?.expired) && <StarsBalance ton={isTon} />}
           </PopupElement.Header>
           <PopupElement.Body class={isReceipt ? 'is-receipt' : undefined}>
             <PopupElement.Scrollable>

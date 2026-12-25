@@ -29,9 +29,10 @@ export function alignDrawnText(element: HTMLElement, text: string) {
 }
 
 export function getTextOffset(pieces: TextSegment[], node: Node, offset: number, isEnd: boolean) {
-  const point = node.ownerDocument.createRange();
+  const doc = node.ownerDocument || (node.nodeType === node.DOCUMENT_NODE ? node as Document : document);
+  const point = doc.createRange();
   point.setStart(node, offset);
-  let previous: TextSegment;
+  let previous: TextSegment | undefined;
   for(const piece of pieces) {
     if(!piece.atomic && piece.node === node) {
       return piece.start + offset;
@@ -39,7 +40,7 @@ export function getTextOffset(pieces: TextSegment[], node: Node, offset: number,
 
     // a boundary at an edge of what an atomic piece draws is outside it; inside, the piece goes whole
     if(piece.atomic && piece.node.contains(node)) {
-      const drawn = node.ownerDocument.createRange();
+      const drawn = doc.createRange();
       drawn.selectNodeContents(piece.node);
       drawn.setEnd(node, offset);
       if(!drawn.toString()) return piece.start;
@@ -81,7 +82,7 @@ export function isBeyondOnlyTime(range: Range, element: Element) {
 }
 
 const isTextTail = (node: Node) => {
-  if(node.nodeType !== node.ELEMENT_NODE) return !node.textContent.trim();
+  if(node.nodeType !== node.ELEMENT_NODE) return !node.textContent?.trim();
   const element = node as Element;
   return element.matches(NOT_TEXT) ||
     getComputedStyle(element).userSelect === 'none' ||
@@ -122,7 +123,7 @@ export function getSingleTextSelection(range: Range, selector: string): SingleTe
     ends :
     getElementOfNode(range.commonAncestorContainer)?.querySelectorAll<HTMLElement>(selector) ?? [];
 
-  let found: SingleTextSelection;
+  let found: SingleTextSelection | undefined;
   for(const element of candidates) {
     if(!range.intersectsNode(element)) continue;
     const cut = cutSelectionTo(range, element);
@@ -135,7 +136,7 @@ export function getSingleTextSelection(range: Range, selector: string): SingleTe
 }
 
 function getSelectedSource(range: Range) {
-  for(let node = range.commonAncestorContainer; node; node = node.parentNode) {
+  for(let node: Node | null = range.commonAncestorContainer; node; node = node.parentNode) {
     if(sources.has(node)) return node;
   }
 
@@ -147,9 +148,9 @@ function getSelectedSource(range: Range) {
 function onCopy(e: ClipboardEvent) {
   const range = getCopiedRange(e);
   const element = range && getSelectedSource(range);
-  const source = element && sources.get(element)();
+  const source = element && sources.get(element)?.();
   const pieces = source?.text && alignDrawnText(element as HTMLElement, source.text);
-  if(!pieces) {
+  if(!range || !source || !pieces) {
     return;
   }
 
@@ -175,12 +176,13 @@ export function getCopiedRange(e: ClipboardEvent) {
 }
 
 export function writeCopy(e: ClipboardEvent, copied: {text: string, html: string}) {
+  if(!e.clipboardData) return;
   e.clipboardData.setData('text/plain', copied.text);
   e.clipboardData.setData('text/html', copied.html);
   e.preventDefault();
 }
 
-let listen = () => {
+let listen: (() => void) | undefined = () => {
   bindActiveWindowListener((w) => w.document, 'copy', onCopy);
   listen = undefined;
 };

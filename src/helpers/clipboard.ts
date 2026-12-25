@@ -19,7 +19,7 @@ export function canWriteClipboardItem(mimeType: string, appWindow = getAppWindow
   const {ClipboardItemConstructor, clipboard} = getClipboardContext(appWindow);
   return !!(
     ClipboardItemConstructor &&
-    clipboard?.write &&
+    typeof(clipboard?.write) === 'function' &&
     (!ClipboardItemConstructor.supports || ClipboardItemConstructor.supports(mimeType))
   );
 }
@@ -63,14 +63,14 @@ function fallbackCopyTextToClipboard(
   textArea.style.position = 'fixed';
 
   // with the keyboard layer, the focus the copy borrows goes back where it was (a dialog's Copy)
-  const focused = Modes.a11y ? document.activeElement as HTMLElement : undefined;
+  const focused = Modes.a11y ? document.activeElement as HTMLElement | null : undefined;
   document.body.appendChild(textArea);
   textArea.focus();
   textArea.select();
 
   try {
     document.execCommand('copy');
-    appWindow.getSelection().removeAllRanges();
+    appWindow.getSelection()?.removeAllRanges();
   } catch(err) {
     console.error('unable to copy', err);
     if(options?.rethrow) {
@@ -78,7 +78,7 @@ function fallbackCopyTextToClipboard(
     }
   } finally {
     document.body.removeChild(textArea);
-    refocusIfLost(focused);
+    if(focused) refocusIfLost(focused);
   }
 }
 

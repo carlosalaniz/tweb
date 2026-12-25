@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {AUTH_KEY, SIGNED_IN, storage, states, harness, load, resetLoadState, resetOf, tabTakesPasscode} from '@/tests/helpers/loadStateHarness';
 import {keptAsJSON} from '@/tests/helpers/sessionStorageFake';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
@@ -45,7 +46,7 @@ describe('a tab that took the passcode for on or off before it was turned the ot
   const ENCRYPTABLE: readonly string[] = SIGN_IN_KEYS;
   const encrypted: Record<string, any> = {};
   const routed = keptAsJSON((key) => ENCRYPTABLE.includes(key) && tabTakesPasscode() ? encrypted : storage.values);
-  const original = {get: storage.get.getMockImplementation(), set: storage.set.getMockImplementation(), delete: storage.delete.getMockImplementation()};
+  const original = {get: storage.get.getMockImplementation()!, set: storage.set.getMockImplementation()!, delete: storage.delete.getMockImplementation()!};
 
   beforeEach(() => {
     for(const key in encrypted) delete encrypted[key];

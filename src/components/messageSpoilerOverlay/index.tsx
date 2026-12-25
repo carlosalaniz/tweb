@@ -181,7 +181,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
   });
 
 
-  let failTimeout: number;
+  let failTimeout: number | undefined;
   createEffect(() => {
     if(spanRects().length) return;
 
@@ -216,9 +216,9 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     const tile: Tile = {
       index,
       canvas,
-      ctx: useWorker ? undefined : canvas.getContext('2d'),
+      ctx: useWorker ? undefined : canvas.getContext('2d') ?? undefined,
       offScreenCanvas,
-      offScreenCtx: offScreenCanvas?.getContext('2d')
+      offScreenCtx: offScreenCanvas?.getContext('2d') ?? undefined
     };
 
     tiles.set(index, tile);
@@ -259,7 +259,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
       animationGroup: props.animationGroup,
       canvas: tile.canvas,
       draw: () => drawTile(tile),
-      sources: [tile.offScreenCanvas],
+      sources: tile.offScreenCanvas ? [tile.offScreenCanvas] : [],
       middleware: middlewareHelper.get()
     });
     tile.animation = initResult.animation;
@@ -306,9 +306,10 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
     const {top, to} = getTileBounds(tile);
     const height = Math.min(Math.ceil(size.height / OVERLAY_HEIGHT_STEP) * OVERLAY_HEIGHT_STEP, to) - top;
+    const tileDpr = tile.dpr ?? dpr();
     return {
-      width: Math.round(size.width * tile.dpr),
-      height: Math.round(Math.max(0, height) * tile.dpr)
+      width: Math.round(size.width * tileDpr),
+      height: Math.round(Math.max(0, height) * tileDpr)
     };
   }
 
@@ -355,11 +356,14 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
       tile.glyphsKey = key;
       stale.push(tile);
-      targets.push({left: rect.left, top: rect.top + getBandTop(tile.index), width, height, dpr: tile.dpr});
+      targets.push({left: rect.left, top: rect.top + getBandTop(tile.index), width, height, dpr: tile.dpr ?? dpr()});
     }
 
     const bitmaps = stale.length ? drawGlyphMasks(props.messageElement, targets) : [];
-    stale.forEach((tile, index) => bitmaps[index] && tile.overlayHandle.glyphs(bitmaps[index]));
+    stale.forEach((tile, index) => {
+      const bitmap = bitmaps[index];
+      if(bitmap) tile.overlayHandle?.glyphs(bitmap);
+    });
   }
 
   // the overlay follows a frame behind the layout, so the text under it stays hidden while the message resizes: a spoiler coming out from under a clip was readable for that frame
@@ -374,7 +378,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
   function resetBeforeResize() {
     for(const tile of tiles.values()) {
       if(useWorker) tile.overlayHandle?.clear();
-      else tile.ctx.clearRect(0, 0, tile.canvas.width, tile.canvas.height);
+      else tile.ctx?.clearRect(0, 0, tile.canvas.width, tile.canvas.height);
     }
 
     setSpanRects([]);
@@ -398,7 +402,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
       // whole pixels: a canvas never keeps a fraction, which would be given to it again
       const height = isNear(tile.index) ? Math.floor(getBandHeight(tile.index, size.height) * dpr()) : 0;
       const width = height ? Math.floor(size.width * dpr()) : 0;
-      resizeCanvas(tile.offScreenCanvas, width, height);
+      if(tile.offScreenCanvas) resizeCanvas(tile.offScreenCanvas, width, height);
       if(resizeCanvas(tile.canvas, width, height) && height) resized.push(tile);
     }
 
@@ -463,17 +467,24 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     if(!spanRects().length) return;
 
     const pressed = getPressPoint(point);
-    setClickCoordinates([pressed.x, pressed.y]);
-    setMaxDist(computeMaxDistToMargin(pressed, spanRects()) + 20);
+    const coords: [number, number] = [pressed.x, pressed.y];
+    const dist = computeMaxDistToMargin(pressed, spanRects()) + 20;
+    setClickCoordinates(coords);
+    setMaxDist(dist);
 
     props.messageElement.classList.remove('is-hovering-spoiler');
 
     pushGlyphs();
 
     // the worker mirrors the same curve for the pixels; this animation keeps driving the visibility class and the click guards
-    const startTime = Date.now(), duration = getTimeForDist(maxDist(), useWorker);
+    const startTime = Date.now(), duration = getTimeForDist(dist, useWorker);
     tiles.forEach((tile) => {
-      tile.overlayHandle?.unwrap({coords: getTileCoordinates(tile), maxDist: maxDist(), duration, startTime});
+      tile.overlayHandle?.unwrap({
+        coords: [coords[0], coords[1] - getBandTop(tile.index)],
+        maxDist: dist,
+        duration,
+        startTime
+      });
     });
 
     cancelAnimation = animateValue(0, 1, duration, setUnwrapProgress, {
@@ -534,7 +545,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     }, 200);
   }
 
-  function getTileCoordinates(tile: Tile): [number, number] {
+  function getTileCoordinates(tile: Tile): [number, number] | undefined {
     const coordinates = clickCoordinates();
     return coordinates && [coordinates[0], coordinates[1] - getBandTop(tile.index)];
   }
@@ -544,6 +555,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
   }
 
   function drawTile(tile: Tile) {
+    if(!tile.ctx) return;
     tile.ctx.clearRect(0, 0, tile.canvas.width, tile.canvas.height);
     drawSpoilerRects(tile);
     drawClippingCircle(tile);
@@ -555,6 +567,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
   function drawSpoilerRects(tile: Tile) {
     const {ctx, offScreenCanvas, offScreenCtx} = tile;
+    if(!ctx) return;
     const bg = backgroundColor();
     const rects = getTileRects(tile);
     const progress = unwrapProgress();
@@ -573,7 +586,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
       ctx.fillStyle = rect.color || bg;
       ctx.fillRect(...timesDpr(x, y, dw, dh));
 
-      if(!sourceCanvas) continue;
+      if(!sourceCanvas || !offScreenCanvas || !offScreenCtx) continue;
 
       offScreenCtx.clearRect(...timesDpr(x, y, dw, dh));
       if(!initialCoords) {
@@ -611,7 +624,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     const {ctx} = tile;
     const initialCoords = getTileCoordinates(tile);
     const radius = maxDist();
-    if(!initialCoords || !radius) return;
+    if(!ctx || !initialCoords || !radius) return;
 
     const progress = unwrapProgress();
 
@@ -637,14 +650,17 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
 const overlayControls = new WeakMap<Element, MessageSpoilerOverlayControls>();
 
+export const findSpoilersContainer = (root: Element) => root.classList.contains('spoilers-container') ?
+  root as HTMLElement : root.querySelector<HTMLElement>('.message.spoilers-container, .attachment.spoilers-container');
+
 export function carryMessageSpoilerReveal(from: Element, to: HTMLElement) {
-  const message = (root: Element) => root.classList.contains('spoilers-container') ?
-    root as HTMLElement : root.querySelector<HTMLElement>('.message.spoilers-container, .attachment.spoilers-container');
-  const deadline = textSpoilerDeadline(message(from));
-  if(!(deadline > Date.now())) return;
-  const next = message(to);
+  const fromMessage = findSpoilersContainer(from);
+  const deadline = fromMessage ? textSpoilerDeadline(fromMessage) : undefined;
+  if(!deadline || !(deadline > Date.now())) return;
+  const next = findSpoilersContainer(to);
   if(!next) return;
-  const controls = overlayControls.get(next.querySelector(':scope > .message-spoiler-overlay'));
+  const overlay = next.querySelector(':scope > .message-spoiler-overlay');
+  const controls = overlay ? overlayControls.get(overlay) : undefined;
   if(controls) controls.revealUntil(deadline);
   else showTextSpoiler(next, false, deadline);
 }

@@ -5,6 +5,7 @@ import labelControl from '@helpers/dom/labelControl';
 export default function RangeSettingSelector(props: {
   textLeft: JSX.Element,
   textRight: (value: number) => JSX.Element,
+  ariaValueText?: string,
   step: number
   value: number
   minValue: number
@@ -29,6 +30,7 @@ export default function RangeSettingSelector(props: {
       </div>
       <RangeSelector
         inputRef={(el) => labelControl(el, nameRef)}
+        ariaValueText={props.ariaValueText}
         step={props.step}
         min={props.minValue}
         max={props.maxValue}

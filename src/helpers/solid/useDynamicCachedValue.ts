@@ -1,13 +1,13 @@
 import {createMemo, createRoot, Accessor, onCleanup} from 'solid-js';
 
-type T = Partial<{
+type CacheEntry = {
   count: number,
   factory: () => any,
   value: any,
   dispose: () => void
-}>;
+};
 
-const cache = new Map<string, T>();
+const cache = new Map<string, CacheEntry>();
 
 /**
  * `cacheKey` is global to the app, so spell it out — never build it from a function's `.name`: the
@@ -20,9 +20,9 @@ export default function useDynamicCachedValue<T>(cacheKey: Accessor<string>, fac
 
     if(!entry) {
       let failed = false;
-      entry = {count: 0, factory};
-      entry.value = createRoot((dispose) => {
-        entry.dispose = dispose;
+      let entryDispose!: () => void;
+      const value = createRoot((dispose) => {
+        entryDispose = dispose;
         try {
           return factory();
         } catch(err) {
@@ -37,21 +37,23 @@ export default function useDynamicCachedValue<T>(cacheKey: Accessor<string>, fac
       // returns undefined instead. Caching that would hand the failure to every later caller for
       // the rest of the session, so let the next one build afresh.
       if(failed) {
-        return entry.value;
+        return value;
       }
 
+      entry = {count: 0, factory, value, dispose: entryDispose};
       cache.set(currentKey, entry);
     }
 
-    ++entry.count;
+    const activeEntry = entry;
+    ++activeEntry.count;
 
     onCleanup(() => {
-      if(!--entry.count) {
-        entry.dispose();
+      if(!--activeEntry.count) {
+        activeEntry.dispose();
         cache.delete(currentKey);
       }
     });
 
-    return entry.value;
+    return activeEntry.value;
   });
 }

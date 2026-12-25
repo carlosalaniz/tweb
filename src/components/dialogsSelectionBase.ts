@@ -1,4 +1,4 @@
-import {Accessor, createSignal, JSX, Setter} from 'solid-js';
+import {Accessor, createEffect, createSignal, JSX, Setter} from 'solid-js';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import confirmationPopup, {PopupConfirmationOptions} from '@components/confirmationPopup';
@@ -7,8 +7,11 @@ import type CheckboxField from '@components/checkboxField';
 import {AppSelection} from '@components/chat/selection';
 import SetTransition from '@components/singleTransition';
 import {DRAG_SLACK, PINNED_DIALOG_CLASS_NAME, REORDERABLE_LIST_CLASS_NAME} from '@components/dialogsPinnedReorder';
+import Modes from '@config/modes';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
+import contextMenuController from '@helpers/contextMenuController';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
 import {mountSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import pause from '@helpers/schedulers/pause';
@@ -36,7 +39,7 @@ const PLATE_FADE_TIME = 200;
 /** `--transition-standard-in-time`, which the rows' styles animate with */
 const ROWS_ANIMATION_TIME = 300;
 
-function moveListClass(className: string, previous: HTMLElement, list: HTMLElement) {
+function moveListClass(className: string, previous: HTMLElement | undefined, list: HTMLElement | undefined) {
   if(previous && previous !== list) {
     previous.classList.remove(className);
   }
@@ -96,15 +99,17 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
 
   protected compactPlate = false;
 
-  private header: HTMLElement;
-  private plate: HTMLElement;
-  private disposePlate: () => void;
-  private plateListenerSetter: ListenerSetter;
-  private count: Accessor<number>;
-  private setCount: Setter<number>;
-  private reorderableList: HTMLElement;
-  private animatingList: HTMLElement;
-  private animatingTimeout: number;
+  private header?: HTMLElement;
+  private inertHeader?: HTMLElement;
+  private plate?: HTMLElement;
+  private plateMenu?: HTMLElement;
+  private disposePlate?: () => void;
+  private plateListenerSetter?: ListenerSetter;
+  private count?: Accessor<number>;
+  private setCount?: Setter<number>;
+  private reorderableList?: HTMLElement;
+  private animatingList?: HTMLElement;
+  private animatingTimeout?: number;
   private leavingRows: Map<HTMLElement, number> = new Map();
   private middlewareHelper: MiddlewareHelper = getMiddleware();
 
@@ -145,6 +150,10 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
   protected abstract perform(action: Action, direction: boolean): MaybePromise<boolean | void>;
 
   private async performFromMenu(action: Action) {
+    if(!this.length()) {
+      return;
+    }
+
     const direction = this.actions[action];
     if(direction === undefined) {
       return;
@@ -155,10 +164,10 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
     }
   }
 
-  protected async confirmDeletion(options: Omit<PopupConfirmationOptions, 'button'>): Promise<boolean[]> {
+  protected async confirmDeletion(options: Omit<PopupConfirmationOptions, 'button'>): Promise<boolean[] | undefined> {
     try {
-      const checked = await confirmationPopup({...options, button: {langKey: 'Delete', isDanger: true}});
-      return (checked as boolean[]) || [];
+      const checked: unknown = await confirmationPopup({...options, button: {langKey: 'Delete', isDanger: true}});
+      return Array.isArray(checked) ? (checked as boolean[]) : [];
     } catch{
       return undefined;
     }
@@ -273,6 +282,22 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
     if(forwards) {
       this.header = this.getHeader();
       this.createPlate();
+      if(Modes.a11y && this.header && !this.header.inert) {
+        this.header.inert = true;
+        this.inertHeader = this.header;
+      }
+    } else {
+      if(this.plateMenu) {
+        contextMenuController.closeIfOpenedFrom(this.plateMenu);
+      }
+      if(this.inertHeader) {
+        this.inertHeader.inert = false;
+        this.inertHeader = undefined;
+      }
+    }
+
+    if(!this.plate) {
+      return;
     }
 
     SetTransition({
@@ -285,10 +310,10 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
           return;
         }
 
-        this.plateListenerSetter.removeAll();
-        this.plate.remove();
-        this.disposePlate();
-        this.plate = this.disposePlate = this.plateListenerSetter = undefined;
+        this.plateListenerSetter?.removeAll();
+        this.plate?.remove();
+        this.disposePlate?.();
+        this.plate = this.plateMenu = this.disposePlate = this.plateListenerSetter = undefined;
       }
     });
   };
@@ -323,13 +348,14 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
       return;
     }
 
-    this.plateListenerSetter = new ListenerSetter();
+    const listenerSetter = this.plateListenerSetter = new ListenerSetter();
 
     const items = this.getMenuItems();
-    const menu = items.length === 1 ? undefined : ButtonMenuToggle({
+    const menu = this.plateMenu = items.length === 1 ? undefined : ButtonMenuToggle({
       buttonOptions: {noRipple: true},
-      listenerSetter: this.plateListenerSetter,
+      listenerSetter,
       direction: 'bottom-left',
+      canOpen: () => !!this.length(),
       // asked right before the menu is built, so `verify` answers off a fresh answer
       onOpenBefore: () => this.updateActions(),
       buttons: items.map(({action, direction, icon, text, danger}) => ({
@@ -337,7 +363,7 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
         text,
         danger,
         onClick: () => this.performFromMenu(action),
-        verify: () => this.actions[action] === direction
+        verify: () => !!this.length() && this.actions[action] === direction
       }))
     });
     menu?.classList.add('sidebar-header-right');
@@ -350,6 +376,16 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
         this.count = this.setCount = undefined;
       });
 
+      const isDisabled = () => !count();
+      if(menu) {
+        createEffect(() => {
+          const disabled = isDisabled();
+          menu.classList.toggle('btn-disabled', disabled);
+          if(menu instanceof HTMLButtonElement) menu.disabled = disabled;
+          else setAriaDisabled(menu, disabled);
+        });
+      }
+
       return DialogsSelectionHeader({
         countLangKey: this.countLangKey,
         compact: this.compactPlate,
@@ -357,25 +393,29 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
           return count();
         },
         onCancel: () => this.cancelSelection(),
-        actions: menu || this.renderActionButton(items[0])
+        actions: menu || this.renderActionButton(items[0], isDisabled)
       });
     }, this.middlewareHelper.get());
 
     this.plate = mounted.element;
     this.disposePlate = mounted.dispose;
-    this.header.after(this.plate);
+    this.header?.after(this.plate);
 
     // reflow, so the bar is first seen transparent and the fade has something to start from
     void this.plate.offsetWidth;
   }
 
-  private renderActionButton({action, icon, text}: DialogsSelectionMenuItem<Action>): JSX.Element {
+  private renderActionButton({action, icon, text}: DialogsSelectionMenuItem<Action>, isDisabled: Accessor<boolean>): JSX.Element {
     return ButtonIconTsx({
       class: 'sidebar-header-right',
       icon,
       noRipple: true,
+      get disabled() {
+        return isDisabled();
+      },
       'aria-label': I18n.format(text, true),
       onClick: async() => {
+        if(!this.length()) return;
         await this.updateActions();
         this.performFromMenu(action);
       }
@@ -384,7 +424,7 @@ export abstract class DialogsSelectionBase<Action extends string = string> exten
 
   protected async updateContainer(forceSelection = false) {
     const count = this.length();
-    if(!count) {
+    if(!count && !forceSelection) {
       return;
     }
 

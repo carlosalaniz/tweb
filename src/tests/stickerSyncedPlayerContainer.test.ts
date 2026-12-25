@@ -1,4 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {beforeAll, describe, expect, it, vi} from 'vitest';
+import '@/tests/mocks/customEmojiRenderer';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type wrapStickerType from '@components/wrappers/sticker';
 import type LottieLoaderType from '@lib/lottie/lottieLoader';
@@ -7,15 +9,6 @@ import {getMiddleware} from '@helpers/middleware';
 import makeAnimatedCustomEmoji from '@/tests/mocks/customEmojiDocument';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 
-// * read off a canvas as the module loads, which jsdom cannot draw
-vi.mock('@environment/webpSupport', () => ({default: true}));
-vi.mock('@environment/webAssemblyBaselineSupport', () => ({default: true}));
-// * the worker bridge: nothing cached, no workers started
-vi.mock('@lib/apiManagerProxy', () => ({
-  default: new Proxy({getCacheContext: () => ({})} as Record<PropertyKey, any>, {
-    get: (target, key) => target[key] ?? ((): undefined => undefined)
-  })
-}));
 vi.mock('@lib/appDownloadManager', () => ({default: {downloadMedia: async() => new Blob()}}));
 vi.mock('@lib/lottie/lottiePlayer', async() => {
   const {default: EventListenerBase} = await import('@helpers/eventListenerBase');
@@ -79,7 +72,7 @@ const load = async(element: HTMLElement, options: Partial<Parameters<typeof wrap
     ...options
   });
 
-  return load() as ReturnType<typeof lottieLoader.loadAnimationWorker>;
+  return load!() as ReturnType<typeof lottieLoader.loadAnimationWorker>;
 };
 
 describe('the player of a custom emoji', () => {

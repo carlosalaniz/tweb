@@ -8,7 +8,7 @@ import {splitGraphemesFallback} from '@lib/richTextProcessor/graphemes';
 
 export type WordSpan = {start: number, end: number};
 
-let segmenter: Intl.Segmenter | null;
+let segmenter: Intl.Segmenter | null | undefined;
 function getSegmenter() {
   if(segmenter === undefined) {
     segmenter = typeof(Intl) !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, {granularity: 'word'}) : null;
@@ -36,7 +36,7 @@ export function splitWords(text: string, from = 0) {
           start = at;
         }
 
-        previousWordLike = isWordLike;
+        previousWordLike = !!isWordLike;
       }
     } else {
       let previousSpaceless = false, offset = 0;

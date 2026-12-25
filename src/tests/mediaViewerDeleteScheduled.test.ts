@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@helpers/peerIdPolyfill';
 import {ChatType} from '@components/chat/chatType';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';

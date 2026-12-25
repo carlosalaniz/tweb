@@ -34,6 +34,11 @@ export type WalletContextValue = {
 
 export const WalletContext = createContext<WalletContextValue>();
 
-export function useWallet() {
-  return useContext(WalletContext);
+export function useWallet(): WalletContextValue {
+  const context = useContext(WalletContext);
+  if(!context) {
+    throw new Error('WalletContext is not provided');
+  }
+
+  return context;
 }

@@ -50,11 +50,16 @@ export default async function computeSRP(password: string, state: AccountPasswor
     return padArray(bytes, 256);
   }
 
-  if(state.srp_B.length < 248 || state.srp_B.length > 256) {
-    throw new Error('[SRP] invalid srp_B length: ' + state.srp_B.length);
+  const {srp_B, srp_id} = state;
+  if(!srp_B || srp_B.length < 248 || srp_B.length > 256) {
+    throw new Error('[SRP] invalid srp_B length: ' + srp_B?.length);
   }
 
-  const B = bigIntFromBytes(state.srp_B);
+  if(srp_id === undefined) {
+    throw new Error('[SRP] missing srp_id');
+  }
+
+  const B = bigIntFromBytes(srp_B);
   if(!B.greater(bigInt.zero) || !B.lesser(p)) {
     throw new Error('[SRP] srp_B out of range');
   }
@@ -108,7 +113,7 @@ export default async function computeSRP(password: string, state: AccountPasswor
 
   const out: InputCheckPasswordSRP.inputCheckPasswordSRP = {
     _: 'inputCheckPasswordSRP',
-    srp_id: state.srp_id,
+    srp_id,
     A: new Uint8Array(a_for_hash),
     M1
   };

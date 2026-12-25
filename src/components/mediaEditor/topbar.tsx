@@ -12,9 +12,9 @@ import {processHistoryItem} from '@components/mediaEditor/utils';
 import A11yButton from '@components/a11yButton';
 
 export default function Topbar(props: {onClose: () => void; onFinish: () => void}) {
-  const {canFinish, mediaState, editorState} = useMediaEditorContext();
+  const {canFinish, mediaState, editorState} = useMediaEditorContext()!;
 
-  let doneButton: HTMLElement;
+  let doneButton!: HTMLElement;
 
 
   function processHistory(history: HistoryItem[], otherHistory: HistoryItem[]) {

@@ -31,6 +31,7 @@ const StickersAndEmoji: Component = () => {
   const promiseCollector = usePromiseCollector();
   const [quickReactionDoc, {refetch: refetchQuickReaction}] = createResource(async() => {
     const reaction = await tab.managers.appReactionsManager.getQuickReaction();
+    if(!reaction) return;
     return reaction._ === 'availableReaction' ?
       reaction.static_icon :
       tab.managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id);
@@ -48,7 +49,7 @@ const StickersAndEmoji: Component = () => {
     const promises: Promise<any>[] = [];
 
     {
-      let suggestStickersRow: HTMLElement;
+      let suggestStickersRow!: HTMLElement;
 
       const map: {[k in typeof appSettings.stickers.suggest]: LangPackKey} = {
         all: 'SuggestStickersAll',
@@ -64,15 +65,17 @@ const StickersAndEmoji: Component = () => {
       const section = unwrapSolidElement(
         <Section caption="LoopAnimatedStickersInfo">
           <Show when={archivedCount()}>
-            <Row clickable={() => tab.slider.createTab(hotReloadGuard.tabs.AppArchivedStickersTab).open()}>
-              <Row.Icon icon="archive" />
-              <Row.Title
-                titleRight={numberThousandSplitter(archivedCount())}
-                titleRightSecondary
-              >
-                {i18n('ArchivedStickers')}
-              </Row.Title>
-            </Row>
+            {(count) => (
+              <Row clickable={() => tab.slider.createTab(hotReloadGuard.tabs.AppArchivedStickersTab).open()}>
+                <Row.Icon icon="archive" />
+                <Row.Title
+                  titleRight={numberThousandSplitter(count())}
+                  titleRightSecondary
+                >
+                  {i18n('ArchivedStickers')}
+                </Row.Title>
+              </Row>
+            )}
           </Show>
           <Row
             havePadding
@@ -282,7 +285,9 @@ const StickersAndEmoji: Component = () => {
         list: stickersContent,
         middleware: tab.middlewareHelper.get(),
         onSort: (idx, newIdx) => {
-          const order = Array.from(stickersContent.children).map((el) => (el as HTMLElement).dataset.id);
+          const order = Array.from(stickersContent.children)
+          .map((el) => (el as HTMLElement).dataset.id)
+          .filter((id): id is string => id !== undefined);
           tab.managers.appStickersManager.reorderStickerSets(order);
         }
       });

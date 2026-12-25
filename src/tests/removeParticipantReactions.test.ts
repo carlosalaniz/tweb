@@ -39,7 +39,7 @@ describe('removeParticipantReactions', () => {
       reactions,
       participantPeerId: peerId(1),
       knownReaction: fire
-    });
+    })!;
 
     expect(updated.results).toEqual([
       {_: 'reactionCount', reaction: fire, count: 2},
@@ -72,7 +72,7 @@ describe('removeParticipantReactions', () => {
       reactions,
       participantPeerId: peerId(1),
       knownReaction: fire
-    });
+    })!;
 
     expect(updated.results[0].count).toBe(4);
     expect(updated.results[1].count).toBe(1);
@@ -92,7 +92,7 @@ describe('removeParticipantReactions', () => {
       reactions,
       participantPeerId: peerId(1),
       knownReaction: paid
-    });
+    })!;
 
     expect(updated.results[0].count).toBe(2);
   });
@@ -111,7 +111,7 @@ describe('removeParticipantReactions', () => {
       reactions,
       participantPeerId: peerId(1),
       knownReaction: paid
-    });
+    })!;
 
     expect(updated.results[0].count).toBe(4);
   });

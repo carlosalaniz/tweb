@@ -10,7 +10,7 @@ import rootScope from '@lib/rootScope';
 export default function SponsoredToggle(props: {managers: AppManagers}) {
   const managers = props.managers;
   const [saved, {mutate}] = createResource(() => managers.appProfileManager.getProfile(rootScope.myId.toUserId())
-  .then((userFull) => userFull ? !!userFull.pFlags?.sponsored_enabled : undefined, (): boolean => undefined));
+  .then((userFull) => userFull ? !!userFull.pFlags?.sponsored_enabled : undefined, (): boolean | undefined => undefined));
   const [pending, setPending] = createSignal<boolean>();
 
   const enabled = () => pending() ?? saved();

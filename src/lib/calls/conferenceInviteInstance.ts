@@ -21,20 +21,20 @@ export default class ConferenceInviteInstance extends EventListenerBase<{
 }> {
   public readonly isOutgoing = false;
   public readonly wasTryingToJoin = false;
-  public readonly connectedAt: number = undefined;
+  public readonly connectedAt: number | undefined = undefined;
   public readonly duration = 0;
 
   public readonly interlocutorUserId: UserId;
   public readonly msgId: number;
   public readonly conferenceId: string;
   public readonly participants: PeerId[];
-  public readonly accountNumber: ActiveAccountNumber;
-  public readonly managers: AppManagers;
-  public readonly myId: PeerId;
+  public readonly accountNumber: ActiveAccountNumber | undefined;
+  public readonly managers: AppManagers | undefined;
+  public readonly myId: PeerId | undefined;
 
   private log: ReturnType<typeof logger>;
   private state: CALL_STATE;
-  private heldCall: CallHold;
+  private heldCall: CallHold | undefined;
   private onAccept: ConferenceInviteInstanceOptions['onAccept'];
   private onDecline: ConferenceInviteInstanceOptions['onDecline'];
 
@@ -51,7 +51,7 @@ export default class ConferenceInviteInstance extends EventListenerBase<{
     this.managers = options.managers;
     this.myId = options.myId;
     // * no call yet, so no id: it is held for what a reload would end
-    this.heldCall = this.accountNumber && holdCall(this.accountNumber);
+    this.heldCall = this.accountNumber ? holdCall(this.accountNumber) : undefined;
 
     this.log = logger('CONFERENCE-INVITE-' + this.msgId);
     this.state = CALL_STATE.PENDING;

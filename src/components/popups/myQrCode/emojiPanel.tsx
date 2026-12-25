@@ -35,19 +35,19 @@ export function EmojiPanel(props: {
   size: Accessor<{width: number, height: number}>,
   onPick: (docId: DocId) => void
 }) {
-  let host: HTMLDivElement;
-  let tab: EmojiTab;
+  let host!: HTMLDivElement;
+  let tab: EmojiTab | undefined;
   const free = new Set<DocId>();
 
   onMount(() => {
-    tab = new EmojiTab({
+    const emojiTab = tab = new EmojiTab({
       managers: props.managers,
       isStandalone: true,
       noRegularEmoji: true,
       noSearch: true,
       packsAfterMainSets: true,
       freeCustomEmoji: free,
-      styles: {...EmoticonsTabStyles.Emoji, gapX: EMOJI_GAP, gapY: EMOJI_GAP},
+      styles: {...EmoticonsTabStyles.Emoji!, gapX: EMOJI_GAP, gapY: EMOJI_GAP},
       // the presets' set only names slot 4's snowflake: a slow answer must not hold back what was picked before
       mainSets: () => [Promise.race([loadPresetIds(props.managers), pause(PRESETS_WAIT).then(() => resolvePresetIds())]).then((presets) => {
         presets.forEach((id) => free.add(id));
@@ -59,17 +59,17 @@ export function EmojiPanel(props: {
         props.onPick(docId);
       }
     });
-    tab.getContainerSize = props.size;
-    tab.textColor = () => CHOSEN_EMOJI_COLOR;
-    tab.container.classList.remove('tabs-tab');
-    host.append(tab.container);
-    tab.init();
-    onCleanup(() => tab.destroy());
+    emojiTab.getContainerSize = props.size;
+    emojiTab.textColor = () => CHOSEN_EMOJI_COLOR;
+    emojiTab.container.classList.remove('tabs-tab');
+    host.append(emojiTab.container);
+    emojiTab.init();
+    onCleanup(() => emojiTab.destroy());
   });
 
   // the picks on show are marked, and stay usable whoever picked them: a theme already served is not a Premium act
   createEffect(() => {
-    const docIds = props.emojis().map((emoji) => emoji.documentId).filter(Boolean);
+    const docIds = props.emojis().map((emoji) => emoji.documentId).filter((id): id is DocId => Boolean(id));
     docIds.forEach((id) => free.add(id));
     tab?.setActiveDocIds(docIds);
   });
@@ -82,7 +82,7 @@ function ChosenEmoji(props: {emoji: ThemeEmoji}) {
   onCleanup(() => middlewareHelper.destroy());
 
   if(!props.emoji.documentId) {
-    return <img class={styles.chosenImage} src={getStandardEmojiUrl(props.emoji.emoticon)} alt="" />;
+    return props.emoji.emoticon ? <img class={styles.chosenImage} src={getStandardEmojiUrl(props.emoji.emoticon)} alt="" /> : null;
   }
 
   return (
@@ -103,7 +103,7 @@ type StripItem = {key: string, emoji: ThemeEmoji, fresh: boolean, leaving: Acces
 
 function stripItem(emoji: ThemeEmoji, fresh: boolean): StripItem {
   const [leaving, setLeaving] = createSignal(false);
-  return {key: themeEmojiKey(emoji), emoji, fresh, leaving, setLeaving};
+  return {key: themeEmojiKey(emoji) ?? '', emoji, fresh, leaving, setLeaving};
 }
 
 /**
@@ -125,7 +125,7 @@ export function ChosenEmojiStrip(props: {
     setItems((previous) => {
       const byKey = new Map(previous.map((item) => [item.key, item]));
       const next: StripItem[] = emojis.map((emoji) => {
-        const item = byKey.get(themeEmojiKey(emoji));
+        const item = byKey.get(themeEmojiKey(emoji) ?? '');
         if(item) {
           item.setLeaving(false);
           return item;
@@ -160,7 +160,7 @@ function StripIsland(props: {
   onRemove: (emoji: ThemeEmoji) => void,
   onGone: (item: StripItem) => void
 }) {
-  let island: HTMLDivElement;
+  let island!: HTMLDivElement;
   const animated = () => liteMode.isAvailable('motion');
   // the island going with the last emoji, one for all that go together: an emoji coming back or a new one keeps it
   let exit: Animation | undefined;
@@ -184,7 +184,7 @@ function StripIsland(props: {
     <div ref={island} class={styles.chosenStrip} role="group" aria-label={I18n.format('Emoji', true)}>
       <For each={props.items()}>
         {(item) => {
-          let cell: HTMLButtonElement;
+          let cell!: HTMLButtonElement;
           // the last one going takes the island with it
           const leave = () => {
             const last = props.items().every((other) => other.leaving());
@@ -221,12 +221,17 @@ function StripIsland(props: {
             .then((doc) => setEmoticon(doc?.stickerEmojiRaw), noop);
           }
 
+          const ariaLabel = () => {
+            const value = emoticon();
+            return value ? I18n.format('QRCode.RemoveEmoji', true, [value]) : I18n.format('Remove', true);
+          };
+
           return (
             <button
               ref={cell}
               type="button"
               class={styles.chosenEmoji}
-              aria-label={emoticon() ? I18n.format('QRCode.RemoveEmoji', true, [emoticon()]) : I18n.format('Remove', true)}
+              aria-label={ariaLabel()}
               disabled={item.leaving()}
               onClick={() => props.onRemove(item.emoji)}
             >

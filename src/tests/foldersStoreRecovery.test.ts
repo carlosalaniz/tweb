@@ -148,7 +148,7 @@ describe('folders store under a burst of folder events', () => {
     await hydrating;
     await pause(0);
 
-    expect(store.folderItems[1].notifications.count).toBe(5);
+    expect(store.folderItems[1].notifications?.count).toBe(5);
   });
 
   it('publishes no tab for a folder removed while the first tabs were being read', async() => {
@@ -181,7 +181,7 @@ describe('folders store under a burst of folder events', () => {
     await hydrating;
     await pause(0);
 
-    expect(store.folderItems[0].notifications.count).toBe(3);
+    expect(store.folderItems[0].notifications?.count).toBe(3);
   });
 
   it('takes a reload that found folders added and removed elsewhere as the worker has it, in its order', async() => {
@@ -254,7 +254,7 @@ describe('folders store under a burst of folder events', () => {
     await mocks.release({lastFirst: true});
     await updated;
 
-    expect(store.folderItems[1].notifications.count).toBe(2);
+    expect(store.folderItems[1].notifications?.count).toBe(2);
   });
 
   it('lets a hydration neither bring back a folder removed meanwhile nor drop one added meanwhile', async() => {

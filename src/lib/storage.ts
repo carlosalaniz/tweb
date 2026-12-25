@@ -7,6 +7,7 @@
 
 import {Database} from '@config/databases';
 import DEBUG, {MOUNT_CLASS_TO} from '@config/debug';
+import toArray from '@helpers/array/toArray';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import makeError from '@helpers/makeError';
 import {IS_WORKER} from '@helpers/context';
@@ -26,24 +27,24 @@ export default class AppStorage<
 > {
   private static STORAGES: AppStorage<any, Database<any>>[] = [];
 
-  private storage: StorageLayer;
-  private storagePromise: Promise<StorageLayer>;
+  private storage: StorageLayer | undefined;
+  private storagePromise: Promise<StorageLayer> | undefined;
 
   private cache: Partial<Storage>;
   private useStorage: boolean;
   private savingFreezed: boolean;
 
-  private getPromises: Map<keyof Storage, CancellablePromise<Storage[keyof Storage]>>;
-  private strictGetPromises: Map<keyof Storage, CancellablePromise<Storage[keyof Storage]>>;
+  private getPromises: Map<keyof Storage, CancellablePromise<Storage[keyof Storage] | undefined>>;
+  private strictGetPromises: Map<keyof Storage, CancellablePromise<Storage[keyof Storage] | undefined>>;
   private getThrottled: () => void;
 
   private keysToSet: Set<keyof Storage>;
   private saveThrottled: () => void;
   private saveDeferred: CancellablePromise<void>;
-  private saved: Promise<unknown>;
-  private savedTo: StorageLayer;
-  private deleted: Promise<unknown>;
-  private failedSinceCommitted: {error: unknown};
+  private saved: Promise<unknown> | undefined;
+  private savedTo: StorageLayer | undefined;
+  private deleted: Promise<unknown> | undefined;
+  private failedSinceCommitted: {error: unknown} | undefined;
 
   private keysToDelete: Set<keyof Storage>;
   private deleteThrottled: () => void;
@@ -69,7 +70,7 @@ export default class AppStorage<
 
     const store = db.stores.find(store => store.name === storeName);
     this.isEncryptable = !!store?.encryptedName;
-    this.isSharedEncrypted = this.isEncryptable && !!store.sharedEncrypted;
+    this.isSharedEncrypted = this.isEncryptable && !!store?.sharedEncrypted;
     this.encryptedStoreName = store?.encryptedName;
 
     if(AppStorage.STORAGES.length) {
@@ -256,12 +257,13 @@ export default class AppStorage<
     return this.cache[key];
   }
 
-  public setToCache(key: keyof Storage, value: Storage[typeof key]) {
-    return this.cache[key] = value;
+  public setToCache<T extends keyof Storage, V extends Partial<Storage>[T]>(key: T, value: V): V {
+    this.cache[key] = value;
+    return value;
   }
 
   // Strict callers need to retry a deletion when the disk cannot be read. An empty result would make the deletion look complete.
-  public async get<T extends keyof Storage>(key: T, useCache = true, strict?: boolean): Promise<Storage[T]> {
+  public async get<T extends keyof Storage>(key: T, useCache = true, strict?: boolean): Promise<Storage[T] | undefined> {
     if(this.cache.hasOwnProperty(key) && useCache) {
       return this.getFromCache(key);
     } else if(strict && !this.useStorage) {
@@ -271,7 +273,7 @@ export default class AppStorage<
       const r = promises.get(key);
       if(r) return r as any;
 
-      const p = deferredPromise<Storage[T]>();
+      const p = deferredPromise<Storage[T] | undefined>();
       promises.set(key, p as any);
 
       this.getThrottled();
@@ -296,7 +298,7 @@ export default class AppStorage<
   public async getAllEntries(fresh?: boolean) {
     const storage = await this.getStorage();
     if(fresh && storage instanceof EncryptedStorageLayer) {
-      const entries = await storage.getAllEntries(true).catch((): IDBStorage.Entries => undefined);
+      const entries = await storage.getAllEntries(true).catch(() => undefined);
       if(entries) {
         return entries;
       }
@@ -435,7 +437,7 @@ export default class AppStorage<
     keptEncrypted: (keyof Storage & string)[] = [],
     written?: Partial<Storage>
   ) {
-    const keptKeys = [].concat(kept) as (keyof Storage & string)[];
+    const keptKeys = toArray(kept);
     const cached = keptKeys.map((key) => this.cache[key]);
     this.forgetCache();
     keptKeys.forEach((key, idx) => {
@@ -526,7 +528,7 @@ export default class AppStorage<
       // an unreadable store is left alone rather than wiped, `encryptLeftovers` picks it up on the next open
       const entries = await plainStorage.getAllEntries().catch((err) => {
         this.log.error('toggle encrypted read error', err);
-        return undefined as IDBStorage.Entries;
+        return undefined;
       });
 
       await encryptedStorage.mergeDecrypted(Object.fromEntries(entries || []));
@@ -547,7 +549,7 @@ export default class AppStorage<
       .then(() => encryptedStorage.getAllEntries())
       .catch((err) => {
         this.log.error('toggle decrypted read error', err);
-        return undefined as IDBStorage.Entries;
+        return undefined;
       });
 
       if(entries?.length) {

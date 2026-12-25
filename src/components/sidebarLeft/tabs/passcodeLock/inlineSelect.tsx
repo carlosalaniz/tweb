@@ -2,6 +2,7 @@ import {Component, createEffect, createMemo, createSelector, createSignal, For, 
 import {Portal} from 'solid-js/web';
 import {Transition} from 'solid-transition-group';
 import {animateValue, simpleEasing} from '@helpers/animateValue';
+import clamp from '@helpers/number/clamp';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
 import {keepMe} from '@helpers/keepMe';
@@ -18,15 +19,15 @@ const InlineSelect: Component<{
   value: any;
   onChange: (value: any) => void;
   options: {value: any; label: () => JSX.Element}[];
-  parent: HTMLElement;
+  parent?: HTMLElement;
 }> = (props) => {
-  let valueEl: HTMLDivElement;
+  let valueEl!: HTMLDivElement;
 
   const value = createMemo(() => props.options.find((option) => option.value === props.value)?.label);
 
   const [valueLabel, setValueLabel] = createSignal<JSX.Element>(); // Doesn't work without intermediary signal
   createEffect(() => {
-    setValueLabel(value()());
+    setValueLabel(value()?.());
   });
 
   const isSelected = createSelector(() => props.value);
@@ -62,7 +63,14 @@ const InlineSelect: Component<{
     const optionBottom = optionTop + selectedOptionRect.height;
     const distToOptionCenter = optionTop + selectedOptionRect.height / 2;
 
-    const x = valueRect.left + valueRect.width / 2;
+    const innerRect = (selectEl.firstElementChild as HTMLElement)?.getBoundingClientRect();
+    const halfWidth = (innerRect?.width ?? selectRect.width) / 2;
+    const margin = 8;
+    const minX = halfWidth + margin;
+    const maxX = window.innerWidth - halfWidth - margin;
+    const x = minX > maxX ?
+      window.innerWidth / 2 :
+      clamp(valueRect.left + valueRect.width / 2, minX, maxX);
     let y = valueRect.top + valueRect.height / 2 - distToOptionCenter;
 
     const isOverflowing = y + selectRect.height > window.innerHeight || y < 0;
@@ -113,10 +121,11 @@ const InlineSelect: Component<{
   };
 
   const onMouseMove = (e: MouseEvent) => {
-    const toCheck = [props.parent, selectEl()];
-    if(!toCheck.every(Boolean)) return;
+    const parent = props.parent;
+    const select = selectEl();
+    if(!parent || !select) return;
 
-    const isOutside = toCheck.every((el) => {
+    const isOutside = [parent, select].every((el) => {
       const rect = el.getBoundingClientRect();
       const max = Math.max(
         rect.left - e.clientX,

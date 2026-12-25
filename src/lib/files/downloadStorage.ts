@@ -25,6 +25,10 @@ export default class DownloadStorage implements FileStorage {
     };
 
     const serviceMessagePort = appManagersManager.getServiceMessagePort();
+    if(!serviceMessagePort) {
+      throw makeError('PORT_DISCONNECTED');
+    }
+
     // * the download is the service worker's of now, and fails with it (an update replacing it), not waits for good
     const serviceWorkerPort = appManagersManager.getServiceWorkerPort();
     const promise = serviceMessagePort.invoke('download', {

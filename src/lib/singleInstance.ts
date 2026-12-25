@@ -46,10 +46,10 @@ export class SingleInstance extends EventListenerBase<{
   private started: boolean;
   private masterInstance: boolean;
   private deactivateTimeout: number;
-  private deactivated: InstanceDeactivateReason;
+  private deactivated: InstanceDeactivateReason | undefined;
   private log = logger('INSTANCE');
   private interclientBroadcastChannel: BroadcastChannel;
-  private releaseLock: () => void;
+  private releaseLock: (() => void) | undefined;
 
   constructor() {
     super(false);
@@ -212,7 +212,7 @@ export class SingleInstance extends EventListenerBase<{
 
     let isAnotherAlive: boolean;
     if(locks) {
-      const held = new Set((await locks.query()).held.map((lock) => lock.name));
+      const held = new Set((await locks.query()).held?.map((lock) => lock.name));
       if(this.deactivated) {
         return;
       }

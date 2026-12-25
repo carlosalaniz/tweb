@@ -65,7 +65,9 @@ type DeprecatedStorageValues = {
 
 const sessionStorage = new LocalStorageController<StorageValues & DeprecatedStorageValues>([...SIGN_IN_KEYS], (value) => {
   const account = value as Partial<StoredAccountSessionData>;
-  return typeof(account) === 'object' && account ? DC_IDS.map((dcId) => account[`dc${dcId}_auth_key`]).filter(Boolean) : [];
+  return typeof(account) === 'object' && account ?
+    DC_IDS.map((dcId) => account[`dc${dcId}_auth_key`]).filter((key): key is string => Boolean(key)) :
+    [];
 });
 
 MOUNT_CLASS_TO.appStorage = sessionStorage;

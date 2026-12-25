@@ -2,6 +2,8 @@ import AppNewsManager from '@appManagers/appNewsManager';
 import '@helpers/peerIdPolyfill';
 import {createRoot} from 'solid-js';
 import {createNewsFeed, NewsFeed} from '@components/news/feed';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
+import deferred from '@/tests/helpers/deferred';
 
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: (): undefined => undefined}}));
 
@@ -21,7 +23,13 @@ const forYouBatch = (ids: number[], recommendationId = 1) => ({
 
 function setup(stored?: any, knownChat = false) {
   const manager = new AppNewsManager();
-  const storage = {get: vi.fn(async() => stored), set: vi.fn(), getAllKeys: vi.fn(async(): Promise<string[]> => []), delete: vi.fn()};
+  const written = new Map<string, any>();
+  const storage = {
+    get: vi.fn(async(key: string) => written.has(key) ? written.get(key) : stored),
+    set: vi.fn((values: Record<string, any>) => Object.entries(values).forEach(([key, value]) => written.set(key, value))),
+    getAllKeys: vi.fn(async(): Promise<string[]> => []),
+    delete: vi.fn()
+  };
   const saveApiPeers = vi.fn();
   Object.assign(manager as any, {
     forYouStorage: storage,
@@ -49,6 +57,14 @@ const keptIds = (storage: {set: any}) => {
   return newsForYou.batches.map((batch: any) => batch.items.flatMap((item: any) => {
     return (item.message ? [item.message] : item.messages).map((message: any) => message.id);
   }));
+};
+
+const item = (...messages: any[]) => ({_: 'feedItemMessageGroup', messages});
+const batch = (recommendationId: number, ...items: any[]) => ({...forYouBatch([], recommendationId), items});
+const answering = (answers: any[]) => {
+  const {manager} = setup(undefined);
+  Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(answers.shift())});
+  return manager;
 };
 
 describe('For you kept on this device', () => {
@@ -158,7 +174,7 @@ describe('For you kept on this device', () => {
     const hundred = (from: number) => Array.from({length: 100}, (_, i) => from + i);
     const {manager, storage} = setup({userId: ME, batches: [forYouBatch(hundred(1)), forYouBatch(hundred(1)), forYouBatch(hundred(501))]});
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(forYouBatch(hundred(1)))});
-    await manager.getForYou({limit: 100, refresh: true});
+    await manager.getForYou({limit: 40});
     await manager.getForYouSnapshot();
     expect(keptIds(storage).map((ids: number[]) => ids[0])).toEqual([1, 501]);
   });
@@ -187,25 +203,25 @@ describe('For you kept on this device', () => {
     expect(written.batches[0].items[0].message.media.photo.file_reference).toEqual({_bytes: [1, 2, 3]});
 
     const restored = setup(written);
-    let saved: any[];
+    let saved!: any[];
     Object.assign((restored.manager as any).appMessagesManager, {saveMessages: (messages: any[]): any[] => (saved = messages, [])});
     await restored.manager.getForYouSnapshot();
     const bytes = saved[0].media.photo.file_reference;
     expect(ArrayBuffer.isView(bytes) && Array.from(bytes as Uint8Array)).toEqual([1, 2, 3]);
   });
 
-  test('keeps a post a refresh gives again where it stood: the refresh keeps only the posts new to what is kept', async() => {
+  test('keeps a post a batch gives again where it stood: the batch keeps only the posts new to what is kept', async() => {
     const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1, 2, 3])]});
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(forYouBatch([6, 1, 7]))});
-    await manager.getForYou({limit: 100, refresh: true});
+    await manager.getForYou({limit: 40});
     await (manager as any).forYou;
-    expect(keptIds(storage)).toEqual([[6, 7], [1, 2, 3]]);
+    expect(keptIds(storage)).toEqual([[1, 2, 3], [6, 7]]);
   });
 
   test('shows a post it keeps that is cached as cached (newer reactions, views), and asks about a channel read anew', async() => {
     const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1, 2])]});
     const cached = {...channelMessage(1), mid: 1, peerId: CHANNEL_PEER, message: 'cached'};
-    let saved: any[];
+    let saved!: any[];
     Object.assign((manager as any).appMessagesManager, {
       getMessageByPeer: (peerId: PeerId, mid: number) => mid === 1 ? cached : undefined,
       saveMessages: (messages: any[]): any[] => (saved = messages).map((message) => ({...message, mid: message.id, peerId: CHANNEL_PEER}))
@@ -236,7 +252,7 @@ describe('For you kept on this device', () => {
     const edited = forYouBatch([1]);
     (edited.items[0] as any).message = {...channelMessage(1), message: 'edited', edit_date: 5000};
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(edited)});
-    await manager.getForYou({limit: 100, refresh: true});
+    await manager.getForYou({limit: 40});
     await (manager as any).forYou;
     const newsForYou = lastKept(storage);
     expect(newsForYou.batches.map((batch: any) => batch.items.map((item: any) => item.message.message))).toEqual([['edited', 'post 2']]);
@@ -244,7 +260,7 @@ describe('For you kept on this device', () => {
 
   test('keeps a batch only for the user who asked for it: one signed in meanwhile does not get it', async() => {
     const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1])]});
-    let answer: () => void;
+    let answer!: () => void;
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: ({processResult}: any) => new Promise((resolve) => {
       answer = () => resolve(processResult(forYouBatch([50])));
     })});
@@ -350,7 +366,7 @@ describe('For you kept on this device', () => {
 
   test('keeps none of a batch on its way that a reading meanwhile confirmed is not there, and gives none back', async() => {
     const {manager, storage} = setup({userId: ME, batches: []});
-    let answer: () => void;
+    let answer!: () => void;
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: ({method, processResult}: any) => {
       if(method === 'channels.getMessages') {
         return Promise.resolve(processResult({_: 'messages.channelMessages', messages: [{_: 'messageEmpty', id: 2}], chats: [], users: []}));
@@ -393,7 +409,7 @@ describe('For you kept on this device', () => {
 
   test('marks nothing for the user signed in by the time a vote of the one before is answered', async() => {
     const {manager} = setup({userId: ME, batches: [forYouBatch([1, 2])]});
-    let answer: () => void;
+    let answer!: () => void;
     Object.assign((manager as any).apiManager, {invokeApi: () => new Promise((resolve) => answer = () => resolve(true))});
     Object.assign(manager as any, {appPeersManager: {...(manager as any).appPeersManager, getInputPeerById: () => ({})}});
     const setDismissed = vi.spyOn(manager as any, 'setForYouDismissed');
@@ -421,35 +437,33 @@ describe('For you kept on this device', () => {
     const asking = forYouBatch([1, 2], 2);
     asking.items = [...asking.items, {_: 'feedItemInterestCategories'}] as any;
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(asking)});
-    await manager.getForYou({limit: 100, refresh: true});
+    await manager.getForYou({limit: 40});
     await (manager as any).forYou;
     expect(lastKept(storage).batches.map((batch: any) => batch.items.map((item: any) => item._))).toEqual([
-      ['feedItemMessageGroup', 'feedItemMessageGroup', 'feedItemInterestCategories'],
-      ['feedItemMessage', 'feedItemMessage']
+      ['feedItemMessage', 'feedItemMessage'],
+      ['feedItemMessageGroup', 'feedItemMessageGroup', 'feedItemInterestCategories']
     ]);
     Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(asking)});
-    await manager.getForYou({limit: 100, refresh: true});
+    await manager.getForYou({limit: 40});
     await (manager as any).forYou;
     expect(lastKept(storage).batches.length).toBe(2);
   });
 
   test('keeps a channel\'s full record in the batches that stay when the batch that brought it goes past the limit', async() => {
     const ids = (from: number) => Array.from({length: 100}, (_, idx) => from + idx);
-    const full = forYouBatch(ids(1));
+    const minimal = (from: number) => {
+      const batch = forYouBatch(ids(from));
+      batch.chats = [{_: 'channel', id: CHANNEL_ID, title: 'min', pFlags: {min: true}}] as any;
+      return batch;
+    };
+    const full = forYouBatch(ids(1001));
     full.chats = [{_: 'channel', id: CHANNEL_ID, access_hash: '1', title: 'full', pFlags: {}}] as any;
-    const {manager, storage} = setup({userId: ME, batches: [full]});
-    let from = 1000;
-    Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => {
-      const minimal = forYouBatch(ids(from += 1000));
-      minimal.chats = [{_: 'channel', id: CHANNEL_ID, title: 'min', pFlags: {min: true}}] as any;
-      return processResult(minimal);
-    }});
-    for(let refresh = 0; refresh < 3; ++refresh) {
-      await manager.getForYou({limit: 100, refresh: true});
-      await (manager as any).forYou;
-    }
+    const {manager, storage} = setup({userId: ME, batches: [minimal(1), minimal(101), minimal(201)]});
+    Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(full)});
+    await manager.getForYou({limit: 40});
+    await (manager as any).forYou;
 
-    expect(keptIds(storage).map((batchIds: number[]) => batchIds[0])).toEqual([4000, 3000, 2000]);
+    expect(keptIds(storage).map((batchIds: number[]) => batchIds[0])).toEqual([1, 101, 201]);
     expect(lastKept(storage).batches.map((batch: any) => batch.chats[0].title)).toEqual(['full', 'full', 'full']);
   });
 
@@ -501,17 +515,18 @@ describe('For you kept on this device', () => {
     expect(await manager.getForYouSnapshot()).toEqual([]);
   });
 
-  test('takes a batch below what is kept, a refresh\'s above it, and keeps no more than the first 300 posts', async() => {
+  test('takes a batch below what is kept, a refresh\'s in place of all of it, and keeps no more than the first 300 posts', async() => {
     const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1])]});
     await manager.getForYou({limit: 40});
     await manager.getForYouSnapshot();
     expect(keptIds(storage)).toEqual([[1], [50]]);
     await manager.getForYou({limit: 100, refresh: true});
     await manager.getForYouSnapshot();
-    expect(keptIds(storage)).toEqual([[90], [1], [50]]);
+    expect(keptIds(storage)).toEqual([[90]]);
+    const writes = storage.set.mock.calls.length;
     await manager.getForYou({limit: 10, query: 'cats'});
     await manager.getForYouSnapshot();
-    expect(storage.set).toHaveBeenCalledTimes(2);
+    expect(storage.set).toHaveBeenCalledTimes(writes);
 
     const full = setup({userId: ME, batches: [forYouBatch(Array.from({length: 300}, (_, i) => i + 1))]});
     await full.manager.getForYou({limit: 40});
@@ -520,33 +535,83 @@ describe('For you kept on this device', () => {
   });
 });
 
+describe('For you started afresh', () => {
+  test('ranks each post of a batch, every part of a group its own, the interests between them uncounted', async() => {
+    const single = (id: number) => ({_: 'feedItemMessage', message: channelMessage(id)});
+    const manager = answering([batch(4, single(1), item(part(2), part(3)), {_: 'feedItemInterestCategories'}, single(4))]);
+    const batch4 = await manager.getForYou({limit: 100});
+    const ranks = (origins: Record<string, any>) => [1, 2, 3, 4].map((id) => origins[makeFullMid(CHANNEL_PEER, id)]);
+    expect(ranks(batch4.origins!)).toEqual([1, 2, 3, 4].map((rank) => ({id: 4, rank})));
+    const [kept] = await manager.getForYouSnapshot();
+    expect(ranks(kept.origins!)).toEqual(ranks(batch4.origins!));
+  });
+
+  test('a fresh feed takes the place of what is kept once it comes, what the user dismissed staying dismissed', async() => {
+    const dismissed = makeFullMid(CHANNEL_PEER, 2);
+    const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1, 2])], dismissed: [dismissed]});
+    const answer = deferred<any>();
+    Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(await answer.promise)});
+    const fresh = manager.getForYou({limit: 100, refresh: true});
+    await (manager as any).forYou;
+    expect(storage.set).not.toHaveBeenCalled();
+    answer.resolve(forYouBatch([2, 3], 2));
+    await fresh;
+    await (manager as any).forYou;
+    expect(keptIds(storage)).toEqual([[2, 3]]);
+    expect(lastKept(storage).dismissed).toEqual([dismissed]);
+  });
+
+  test('an empty fresh feed leaves nothing of the old one kept', async() => {
+    const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1])]});
+    Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(forYouBatch([], 2))});
+    await manager.getForYou({limit: 100, refresh: true});
+    await (manager as any).forYou;
+    expect(keptIds(storage)).toEqual([]);
+  });
+
+  test('lets go of posts the feed dropped unseen, and tells when For you was last in front of the user', async() => {
+    const {manager, storage} = setup({userId: ME, batches: [forYouBatch([1, 2, 3])]});
+    expect(await manager.getForYouState()).toEqual({seenAt: undefined, kept: true});
+    manager.dropForYouPosts([2, 3].map((id) => makeFullMid(CHANNEL_PEER, id)));
+    await (manager as any).forYou;
+    expect(keptIds(storage)).toEqual([[1]]);
+    manager.markForYouSeen(5000);
+    expect((await manager.getForYouState()).seenAt).toBe(5000);
+  });
+
+  test('asks for the feed\'s ads for a Premium user too', async() => {
+    const {manager} = setup(undefined);
+    const invokeApi = vi.fn(async() => ({_: 'messages.sponsoredMessagesEmpty'}));
+    Object.assign((manager as any).apiManager, {invokeApi});
+    Object.assign((manager as any).rootScope, {premium: true});
+    Object.assign((manager as any).appMessagesManager, {saveSponsoredMessages: (result: any) => result});
+    await manager.getSponsoredMessages(true);
+    expect(invokeApi).toHaveBeenCalledWith('feed.getSponsoredMessages', {for_you: true});
+  });
+});
+
 describe('For you shown again', () => {
   const feedOf = (manager: AppNewsManager, prepare?: (feed: NewsFeed) => void) => {
     const managers = {appNewsManager: {
       getSponsoredMessages: async() => ({_: 'messages.sponsoredMessagesEmpty'}),
       getForYou: (options: any) => manager.getForYou(options),
-      getForYouSnapshot: () => manager.getForYouSnapshot()
+      getForYouSnapshot: () => manager.getForYouSnapshot(),
+      getForYouState: () => manager.getForYouState()
     }} as any;
     const feed: NewsFeed = createRoot(() => createNewsFeed({managers, tab: 'forYou', query: '', prepare: prepare && (() => prepare(feed))}));
     return feed;
   };
-  const cards = (feed: NewsFeed) => feed.posts().map((post) => [post.parts.map((part) => part.id), post.recommendation.id, post.recommendation.rank]);
+  const cards = (feed: NewsFeed) => feed.posts().map((post) => [post.parts.map((part) => part.id), post.recommendation!.id, post.recommendation!.rank]);
 
-  const item = (...messages: any[]) => ({_: 'feedItemMessageGroup', messages});
-  const batch = (recommendationId: number, ...items: any[]) => ({...forYouBatch([], recommendationId), items});
-  const answering = (answers: any[]) => {
-    const {manager} = setup(undefined);
-    Object.assign((manager as any).apiManager, {invokeApiSingleProcess: async({processResult}: any) => processResult(answers.shift())});
-    return manager;
-  };
   const restartOf = async(manager: AppNewsManager) => {
+    manager.markForYouSeen(Date.now());
     const restored = feedOf(manager);
     await restored.loadMore();
-    expect(restored.restored()).toBe(true);
+    expect(restored.outdated()).toBe(false);
     return restored;
   };
 
-  test('after a restart has the cards it had, its posts grouped as they were shown', async() => {
+  test('after a restart has the cards it had, its posts grouped as they were shown, a fresh feed\'s alone', async() => {
     const answers = [
       batch(1, item(channelMessage(1)), item(channelMessage(2))),
       batch(2, item(channelMessage(2), channelMessage(3)), item(channelMessage(1), channelMessage(3), channelMessage(4))),
@@ -559,7 +624,7 @@ describe('For you shown again', () => {
     await live.loadMore();
     await live.refresh();
     await live.loadMore();
-    expect(cards(live).map(([ids]) => ids)).toEqual([[5], [21, 22], [1, 4, 6], [2, 3], [7]]);
+    expect(cards(live).map(([ids]) => ids)).toEqual([[5], [21, 22], [1, 6], [7]]);
     expect(cards(await restartOf(manager))).toEqual(cards(live));
   });
 

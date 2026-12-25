@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import {logger, LogTypes} from '@lib/logger';
 import {ChatType} from '@components/chat/chatType';

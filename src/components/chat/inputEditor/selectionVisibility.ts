@@ -40,7 +40,7 @@ export function getChatInputTextViewport(scroller: HTMLElement): VerticalRect | 
 
 function measureTextViewport(scroller: HTMLElement, wrapper: HTMLElement | null): VerticalRect | undefined {
   const scrollerRect = scroller.getBoundingClientRect();
-  const style = scroller.ownerDocument.defaultView.getComputedStyle(scroller);
+  const style = (scroller.ownerDocument.defaultView || window).getComputedStyle(scroller);
   const topToolbar = wrapper?.querySelector<HTMLElement>(
     '.message-input-editor-toolbar-top'
   );

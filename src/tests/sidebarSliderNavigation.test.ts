@@ -1,4 +1,6 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import deferred from '@/tests/helpers/deferred';
 import {makeQuietSidebarSlider, makeSidebarSlider} from '@/tests/helpers/sidebarSlider';
 import pause from '@helpers/schedulers/pause';
 import appNavigationController from '@components/appNavigationController';
@@ -76,9 +78,31 @@ describe('SidebarSlider closeTabsUntilTab', () => {
 
     await expect(slider.closeTabsUntilTab({id: 'missing'} as any))
     .resolves.toBe(false);
+    await expect(slider.closeTabsUntilTab(undefined as any))
+    .resolves.toBe(false);
 
     expect(history).toEqual([tab]);
     expect(onCloseTab).not.toHaveBeenCalled();
+  });
+
+  it('stops closing tabs if the target disappears during an async close confirmation', async() => {
+    const confirmation = deferred<void>();
+    const base: TestTab = {id: 'base'};
+    const target: TestTab = {id: 'target'};
+    const top: TestTab = {
+      id: 'top',
+      isConfirmationNeededOnClose: () => confirmation.promise
+    };
+    const history = [base, target, top];
+    const {onCloseTab, slider} = createSlider(history);
+
+    const closing = slider.closeTabsUntilTab(target as any);
+    history.splice(history.indexOf(target), 1);
+    confirmation.resolve();
+
+    await expect(closing).resolves.toBe(false);
+    expect(onCloseTab).not.toHaveBeenCalled();
+    expect(history).toEqual([base, top]);
   });
 });
 

@@ -19,7 +19,7 @@ test.describe('a jump in a chat', () => {
 
   test.use({viewport: {width: 1280, height: 800}});
 
-  let found: Chat | null;
+  let found: Chat | null | undefined;
 
   test.beforeEach(async({page}) => {
     test.setTimeout(4 * 60_000);
@@ -30,8 +30,8 @@ test.describe('a jump in a chat', () => {
   });
 
   test('made while the last one still loads, goes where it was asked', async({page}) => {
-    await open(page, found.peerId);
-    const [first, second] = [found.mids[HISTORY_DEPTH / 2], found.mids[found.mids.length - 1]];
+    await open(page, found!.peerId);
+    const [first, second] = [found!.mids[HISTORY_DEPTH / 2], found!.mids[found!.mids.length - 1]];
     await page.evaluate(({first, second}) => {
       const chat = (window as any).appImManager.chat;
       chat.setMessageId({lastMsgId: first, lastMsgPeerId: chat.peerId});
@@ -43,8 +43,8 @@ test.describe('a jump in a chat', () => {
   });
 
   test('made after the last one rendered its target nearby, goes there and shows the list', async({page}) => {
-    await open(page, found.peerId);
-    const [first, second] = [found.mids[found.mids.length - 10], found.mids[found.mids.length - 11]];
+    await open(page, found!.peerId);
+    const [first, second] = [found!.mids[found!.mids.length - 10], found!.mids[found!.mids.length - 11]];
     const detached = await page.evaluate(({first, second}) => new Promise<boolean>((resolve) => {
       const chat = (window as any).appImManager.chat;
       chat.setMessageId({lastMsgId: first, lastMsgPeerId: chat.peerId});
@@ -67,8 +67,8 @@ test.describe('a jump in a chat', () => {
   });
 
   test('made while the chat opens, is made once it has', async({page}) => {
-    await open(page, found.otherPeerId);
-    const target = found.mids[found.mids.length - 1];
+    await open(page, found!.otherPeerId);
+    const target = found!.mids[found!.mids.length - 1];
     const opening = await page.evaluate(({peerId, target}) => new Promise<boolean>((resolve) => {
       const appImManager = (window as any).appImManager;
       appImManager.setInnerPeer({peerId});
@@ -84,14 +84,14 @@ test.describe('a jump in a chat', () => {
         resolve(opening);
       };
       wait();
-    }), {peerId: found.peerId, target});
+    }), {peerId: found!.peerId, target});
     expect(opening, 'the jump was asked for while the chat opened').toBe(true);
 
     await expectShown(page, target);
   });
 
   test('is not cut short by the viewport slice due after a scroll', async({page}) => {
-    await open(page, found.peerId);
+    await open(page, found!.peerId);
     const outOfSight = await page.evaluate(async() => {
       const {bubbles} = (window as any).appImManager.chat;
       for(let i = 0; i < 20 && !bubbles.getViewportSlice(true).invisibleTop.length; ++i) {
@@ -103,7 +103,7 @@ test.describe('a jump in a chat', () => {
       return bubbles.getViewportSlice(true).invisibleTop.length;
     });
     expect(outOfSight, 'bubbles out of sight above for the slice to cut').toBeGreaterThan(0);
-    const target = found.mids[found.mids.length - 1];
+    const target = found!.mids[found!.mids.length - 1];
     await page.evaluate((target) => new Promise<void>((resolve) => {
       const chat = (window as any).appImManager.chat;
       const {bubbles} = chat;
@@ -125,7 +125,7 @@ test.describe('a jump in a chat', () => {
   });
 });
 
-async function findChat(page: Page): Promise<Chat> {
+async function findChat(page: Page): Promise<Chat | undefined> {
   return page.evaluate(async({limit, depth}) => {
     const managers = (window as any).appImManager.managers;
     const {dialogs} = await managers.dialogsStorage.getDialogs({filterId: 0, limit});

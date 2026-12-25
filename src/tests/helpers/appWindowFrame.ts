@@ -9,9 +9,10 @@ export function appendFrame() {
 
 export default function withAppInFrame(callback: (win: Window) => void) {
   const frame = appendFrame();
+  const win = frame.contentWindow!;
   try {
-    setAppWindow(frame.contentWindow);
-    callback(frame.contentWindow);
+    setAppWindow(win);
+    callback(win);
   } finally {
     setAppWindow(window);
     frame.remove();
@@ -23,7 +24,7 @@ export default function withAppInFrame(callback: (win: Window) => void) {
  * frames by default — and a node in either. `leaveWindows` after the test puts everything back
  */
 export function tabAndWindow(nodeIn: 'tab' | 'other' = 'tab', byHand = drawnByHand) {
-  const other = appendFrame().contentWindow;
+  const other = appendFrame().contentWindow!;
   const windows = {tab: window, other};
   const run = {tab: byHand(), other: byHand(other)};
   const node = windows[nodeIn].document.createElement('div');

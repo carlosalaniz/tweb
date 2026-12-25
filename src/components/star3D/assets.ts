@@ -35,7 +35,7 @@ export function getStar3DPoster(kind: StarKind, theme: StarTheme) {
   };
 }
 
-let loading: Promise<StarAssets>;
+let loading: Promise<StarAssets> | undefined;
 
 export function loadStar3DAssets() {
   return loading ??= Promise.all([

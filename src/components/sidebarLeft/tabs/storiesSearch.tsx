@@ -36,12 +36,12 @@ function Place(props: {area: MediaArea}) {
     address = venue.address;
   } else {
     const parts = (props.area as MediaArea.mediaAreaGeoPoint).address;
-    address = parts && [
+    address = parts ? [
       parts.street,
       parts.city,
       parts.state,
       parts.country_iso2 && getPollCountryName(parts.country_iso2)
-    ].filter(Boolean).join(', ');
+    ].filter(Boolean).join(', ') : '';
   }
 
   return (

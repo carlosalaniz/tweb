@@ -44,7 +44,7 @@ function processBlurNext(
   canvas.width = width;
   canvas.height = height;
 
-  const ctx = canvas.getContext('2d', {alpha: false, ...getContextSettings(width, height)});
+  const ctx = canvas.getContext('2d', {alpha: false, ...getContextSettings(width, height)})!;
   if(IS_CANVAS_FILTER_SUPPORTED) {
     ctx.filter = `blur(${radius}px)`;
     ctx.drawImage(img, -radius * 2, -radius * 2, canvas.width + radius * 4, canvas.height + radius * 4);
@@ -114,7 +114,7 @@ export default function blur(dataUri: string, radius: number = RADIUS, iteration
     const {width, height} = source;
     canvas.width = width;
     canvas.height = height;
-    canvas.getContext('2d', getContextSettings(width, height)).drawImage(source, 0, 0);
+    canvas.getContext('2d', getContextSettings(width, height))!.drawImage(source, 0, 0);
   };
 
   if(cached.ready) {

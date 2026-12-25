@@ -1,5 +1,5 @@
 import cutWithEllipsis from '@helpers/string/cutWithEllipsis';
-import {createMemo, createRoot, createSignal, For, Show} from 'solid-js';
+import {createEffect, createMemo, createRoot, createSignal, For, on, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 import {unwrap} from 'solid-js/store';
 import {Message, MessageMedia, MessageReactions} from '@layer';
@@ -23,6 +23,15 @@ import {readStoredJSON} from '@helpers/storedChoice';
 import type {MyMessage} from '@appManagers/appMessagesManager';
 import type {StreamedMessageDraft} from '@appManagers/utils/messages/streamedMessageDrafts';
 import type Chat from '@components/chat/chat';
+import getBubbleFullMid from '@components/chat/getBubbleFullMid';
+import ChatLoadingSkeleton, {
+  ChatSkeletonOptions,
+  ChatSkeletonVariant,
+  getTopPaginationHeight,
+  measureAboveAnchorBottomPadding,
+  SKELETON_OVERLAY_PADDING
+} from '@components/chat/loadingSkeleton';
+import type Scrollable from '@components/scrollable';
 import {
   buildMessage,
   DimensionId,
@@ -59,6 +68,32 @@ const LATE_REPLY_AFTER = 1500;
 const STREAM_EVERY = 160;
 const SPEEDS = [1, 0.5, 0.25, 0.1];
 const LEVELS: AnimationLevel[] = [0, 1, 2];
+const SKELETON_MODE_LABELS = {
+  off: 'Off',
+  overlay: 'Overlay',
+  above: 'Above',
+  top: 'Top'
+} as const;
+const SKELETON_VARIANT_LABELS: Record<'auto' | ChatSkeletonVariant, string> = {
+  auto: 'Auto',
+  dm: 'DM',
+  group: 'Group',
+  channel: 'Channel',
+  outgoing: 'Notes'
+};
+const SKELETON_STYLE_LABELS = {
+  auto: 'Auto',
+  bubbles: 'Bubbles',
+  bubbleless: 'Bubbleless'
+} as const;
+type SkeletonMode = keyof typeof SKELETON_MODE_LABELS;
+type SkeletonVariantChoice = keyof typeof SKELETON_VARIANT_LABELS;
+type SkeletonStyleChoice = keyof typeof SKELETON_STYLE_LABELS;
+type SkeletonOverride = {variant?: SkeletonVariantChoice, style?: SkeletonStyleChoice};
+const SKELETON_MODES = Object.keys(SKELETON_MODE_LABELS) as SkeletonMode[];
+const SKELETON_VARIANTS = Object.keys(SKELETON_VARIANT_LABELS) as SkeletonVariantChoice[];
+const SKELETON_STYLES = Object.keys(SKELETON_STYLE_LABELS) as SkeletonStyleChoice[];
+const SKELETON_TRANSITION_HOLD = 750;
 const AUTO_CHANGE = 250;
 const AUTO_PAUSE = 700;
 
@@ -80,7 +115,7 @@ function getChat(): Chat {
   return hotReloadGuard.appImManager?.chat;
 }
 
-function asMessage(message: MyMessage) {
+function asMessage(message: MyMessage | undefined) {
   return message?._ === 'message' && !message.pending ? message : undefined;
 }
 
@@ -93,7 +128,7 @@ function getTargetMessage(target: Target) {
   return asMessage(apiManagerProxy.getMessageFromStorage(target.storageKey, target.mid));
 }
 
-function mirrorMessage(target: Pick<Target, 'storageKey' | 'mid'>, message: Message.message) {
+function mirrorMessage(target: Pick<Target, 'storageKey' | 'mid'>, message: Message.message | undefined) {
   // A chat's history can contain only the ID of a message whose object lives in the global history mirror.
   const storageKey = target.storageKey.endsWith('history') && isGlobalHistoryMessageId(target.mid) ?
     apiManagerProxy.getGlobalHistoryMessagesStorage() :
@@ -122,7 +157,7 @@ function getChatMedia(chat: Chat, bubbles: HTMLElement[]) {
   const media: StateContext['media'] = {};
   for(const bubble of bubbles) {
     const found = getBubbleMessage(chat, bubble)?.media;
-    const kind: MediaKind = found?._ === 'messageMediaPhoto' ? 'photo' :
+    const kind: MediaKind | undefined = found?._ === 'messageMediaPhoto' ? 'photo' :
       found?._ === 'messageMediaWebPage' ? 'webpage' :
       found?._ !== 'messageMediaDocument' || bubble.classList.contains('round') ? undefined :
       bubble.classList.contains('video') ? 'video' :
@@ -134,10 +169,11 @@ function getChatMedia(chat: Chat, bubbles: HTMLElement[]) {
   return media;
 }
 
-function makeTarget(chat: Chat, bubble: HTMLElement): Target {
+function makeTarget(chat: Chat, bubble: HTMLElement): Target | undefined {
   const message = getBubbleMessage(chat, bubble);
+  if(!message || message.peerId === undefined || message.mid === undefined) return;
   const bubbles = getBubbles(chat);
-  let previousMid: number;
+  let previousMid: number | undefined;
   for(let index = bubbles.indexOf(bubble) - 1; index >= 0 && !previousMid; --index) {
     previousMid = getBubbleMessage(chat, bubbles[index])?.mid;
   }
@@ -152,7 +188,7 @@ function makeTarget(chat: Chat, bubble: HTMLElement): Target {
   };
 }
 
-function diffReactions(before: MessageReactions, after: MessageReactions) {
+function diffReactions(before: MessageReactions | undefined, after: MessageReactions | undefined) {
   const beforeResults = before?.results || [];
   const afterResults = after?.results || [];
   const find = (results: typeof beforeResults, result: typeof beforeResults[number]) => {
@@ -179,7 +215,7 @@ function describeEdit(before: Message.message, after: Message.message) {
  * Every animation the page starts plays at this speed (the transitions run on WAAPI); CSS ones keep theirs —
  * DevTools' Animations panel slows those too
  */
-let restoreAnimate: () => void;
+let restoreAnimate: (() => void) | undefined;
 function setAnimationSpeed(rate: number) {
   restoreAnimate?.();
   restoreAnimate = undefined;
@@ -194,7 +230,7 @@ function setAnimationSpeed(rate: number) {
   restoreAnimate = () => Element.prototype.animate = animate;
 }
 
-let close: () => void;
+let close: (() => void) | undefined;
 
 function showBubbleSandbox() {
   if(close) return;
@@ -218,7 +254,7 @@ function showBubbleSandbox() {
     const [picking, setPicking] = createSignal(false);
     const [auto, setAuto] = createSignal(false);
     const [collapsed, setCollapsed] = createSignal(!!stored.collapsed);
-    const [speed, setSpeed] = createSignal(SPEEDS.includes(stored.speed) ? stored.speed : 1);
+    const [speed, setSpeed] = createSignal(stored.speed !== undefined && SPEEDS.includes(stored.speed) ? stored.speed : 1);
     const [shuffled, setShuffled] = createSignal<DimensionId[]>(
       stored.shuffled || dimensions.filter((dimension) => dimension.shuffle).map((dimension) => dimension.id)
     );
@@ -241,7 +277,7 @@ function showBubbleSandbox() {
       isVoice: target.isVoice
     });
 
-    const selectedTargets = () => selected().map((key) => known.get(key)).filter(Boolean);
+    const selectedTargets = () => selected().map((key) => known.get(key)).filter((target): target is Target => !!target);
     const context = createMemo(() => {
       const target = selectedTargets()[0];
       return target && getContext(target);
@@ -262,8 +298,8 @@ function showBubbleSandbox() {
       const built = buildMessage(dimensions, message, next, getContext(target));
       mirrorMessage(target, deepEqual(next, ORIGINAL_STATE) ? message : built);
       const shown = target.shown ?? message;
-      let edit: string;
-      if(shown.views !== built.views) {
+      let edit: string | undefined;
+      if(shown.views !== built.views && built.views !== undefined) {
         rootScope.dispatchEventSingle('messages_views', [{peerId: target.peerId, mid: target.mid, views: built.views}]);
       }
 
@@ -316,7 +352,8 @@ function showBubbleSandbox() {
         }, LATE_REPLY_AFTER);
       }
 
-      const transcription = getOption(dimensions.find(({id}) => id === 'voice'), next.voice).transcription;
+      const voiceDimension = dimensions.find(({id}) => id === 'voice');
+      const transcription = voiceDimension && getOption(voiceDimension, next.voice).transcription;
       if(target.isVoice && transcription && target.transcribed !== next.voice) {
         rootScope.dispatchEventSingle('message_transcribed', {peerId: target.peerId, mid: target.mid, ...transcription});
         target.transcribed = next.voice;
@@ -330,7 +367,7 @@ function showBubbleSandbox() {
       const targets = ensureTargets();
       if(!keepHistory && !deepEqual(next, state())) setPrevious(state());
       setState(next);
-      const edits = targets.map((target) => showIn(target, next, force)).filter(Boolean);
+      const edits = targets.map((target) => showIn(target, next, force)).filter((edit): edit is string => !!edit);
       const counts = new Map<string, number>();
       edits.forEach((edit) => counts.set(edit, (counts.get(edit) || 0) + 1));
       setReport(edits.length ?
@@ -359,7 +396,10 @@ function showBubbleSandbox() {
       }
     };
 
-    const back = () => previous() && apply(previous());
+    const back = () => {
+      const prev = previous();
+      if(prev) apply(prev);
+    };
 
     const putBack = (force?: boolean) => {
       for(const target of known.values()) {
@@ -384,6 +424,7 @@ function showBubbleSandbox() {
       if(!deepEqual(state(), ORIGINAL_STATE)) setPrevious(state());
       setState(ORIGINAL_STATE);
       putBack();
+      if(skeletonMode() !== 'off') stopSkeleton(true);
       setReport('Put back');
     };
 
@@ -392,6 +433,7 @@ function showBubbleSandbox() {
       const keys = add ? [...selected()] : [];
       for(const bubble of bubbles) {
         const target = makeTarget(chat, bubble);
+        if(!target) continue;
         const key = getKey(target);
         if(!known.has(key)) known.set(key, target);
         const index = keys.indexOf(key);
@@ -461,7 +503,7 @@ function showBubbleSandbox() {
       const author = target && (target.original ?? getTargetMessage(target));
       if(!chat || !author) return;
 
-      const mids = getBubbles(chat).map((bubble) => +bubble.dataset.mid).filter(Number.isFinite);
+      const mids = getBubbles(chat).map((bubble) => +(bubble.dataset.mid ?? NaN)).filter(Number.isFinite);
       const tempId = +(Math.max(0, ...mids) + 0.0099).toFixed(4);
       const date = Math.floor(Date.now() / 1000);
       const draft = {
@@ -519,7 +561,7 @@ function showBubbleSandbox() {
       });
     };
 
-    let autoTimeout: number;
+    let autoTimeout: number | undefined;
     const runAuto = () => {
       shuffle();
       autoTimeout = window.setTimeout(runAuto, AUTO_CHANGE / speed() + AUTO_PAUSE);
@@ -541,10 +583,361 @@ function showBubbleSandbox() {
       apply(state(), {force: true, keepHistory: true});
     };
 
+    const sandboxSkeleton = new ChatLoadingSkeleton(
+      hotReloadGuard.appImManager.appChatBackground
+    );
+    const [skeletonMode, setSkeletonMode] = createSignal<SkeletonMode>('off');
+    const [skeletonVariant, setSkeletonVariant] = createSignal<SkeletonVariantChoice>('auto');
+    const [skeletonStyle, setSkeletonStyle] = createSignal<SkeletonStyleChoice>('auto');
+    const [transitioning, setTransitioning] = createSignal(false);
+    let lastOverlayMode: 'overlay' | 'above' = 'overlay';
+    let transitionTimer: number | undefined;
+    let hiddenElements: Array<{element: HTMLElement, prevInert: boolean}> = [];
+    let forcedBgTarget: {element: HTMLElement, prevBackground: string} | undefined;
+    const SKELETON_OBSERVER_KEY = Symbol('bubbleSandboxSkeleton');
+    let lockedScrollTarget: {element: HTMLElement, prevOverflowY: string} | undefined;
+    let frozenObserver: Chat['bubbles']['observer'] | undefined;
+    let clippedScrollable: {element: HTMLElement, prevClipPath: string, prevInert: boolean} | undefined;
+    let topPreviewHost: HTMLDivElement | undefined;
+    let topPreviewAnchor: HTMLDivElement | undefined;
+    let skeletonChat: Chat | undefined;
+    let aboveAnchor: HTMLElement | undefined;
+    let aboveHasRoom = true;
+
+    const restoreHiddenElements = () => {
+      for(const {element, prevInert} of hiddenElements) {
+        element.classList.remove(styles.skeletonHidden);
+        element.inert = prevInert;
+      }
+      hiddenElements = [];
+      if(lockedScrollTarget) {
+        lockedScrollTarget.element.style.overflowY = lockedScrollTarget.prevOverflowY;
+        lockedScrollTarget = undefined;
+      }
+      if(frozenObserver) {
+        frozenObserver.toggleObservingNew(false, SKELETON_OBSERVER_KEY);
+        frozenObserver = undefined;
+      }
+      aboveAnchor = undefined;
+      aboveHasRoom = true;
+    };
+
+    const hideElement = (element: HTMLElement) => {
+      hiddenElements.push({element, prevInert: element.inert});
+      element.classList.add(styles.skeletonHidden);
+      element.inert = true;
+    };
+
+    const hideOverlayContent = (bubbles: Chat['bubbles']) => {
+      hideElement(bubbles.scrollable.container);
+      for(const placeholder of Array.from(bubbles.container.querySelectorAll<HTMLElement>(':scope > .bubble'))) {
+        hideElement(placeholder);
+      }
+      if(bubbles.observer && !frozenObserver) {
+        bubbles.observer.toggleObservingNew(true, SKELETON_OBSERVER_KEY);
+        frozenObserver = bubbles.observer;
+      }
+    };
+
+    const teardownTopPreview = () => {
+      sandboxSkeleton.hideTopPagination(false);
+      topPreviewHost?.remove();
+      if(clippedScrollable) {
+        clippedScrollable.element.style.clipPath = clippedScrollable.prevClipPath;
+        clippedScrollable.element.inert = clippedScrollable.prevInert;
+        clippedScrollable = undefined;
+      }
+    };
+
+    const syncForcedBackground = (chat: Chat | undefined, enable: boolean) => {
+      const target = enable && chat && !chat.isBubbleless ? chat.bubbles.container : undefined;
+      if(forcedBgTarget && forcedBgTarget.element !== target) {
+        forcedBgTarget.element.style.background = forcedBgTarget.prevBackground;
+        forcedBgTarget = undefined;
+      }
+      if(target && !forcedBgTarget) {
+        forcedBgTarget = {element: target, prevBackground: target.style.background};
+        target.style.background = 'var(--bubbleless-page-color)';
+      }
+    };
+
+    const resolveSkeletonOptions = (chat: Chat): ChatSkeletonOptions => {
+      const styleChoice = skeletonStyle();
+      const bubblelessOverride = styleChoice === 'auto' ? undefined : styleChoice === 'bubbleless';
+      const base = chat.bubbles.getLoadingSkeletonOptions(bubblelessOverride);
+      const variantChoice = skeletonVariant();
+      if(variantChoice === 'auto') {
+        return base;
+      }
+
+      return {
+        variant: variantChoice,
+        hasAvatar: variantChoice === 'group' || (base.bubbleless && variantChoice === 'dm'),
+        bubbleless: base.bubbleless
+      };
+    };
+
+    const cancelSkeletonTransition = () => {
+      clearTimeout(transitionTimer);
+      transitionTimer = undefined;
+      setTransitioning(false);
+    };
+
+    const stopSkeleton = (animate = true) => {
+      cancelSkeletonTransition();
+      skeletonChat = undefined;
+      restoreHiddenElements();
+      syncForcedBackground(undefined, false);
+      sandboxSkeleton.hide(animate);
+      teardownTopPreview();
+      setSkeletonMode('off');
+    };
+
+    const hideGroupOrBubble = (element: HTMLElement) => {
+      hideElement(element);
+      // OutgoingGradientUnion only observes class mutations on `.bubble.is-out` parts, not outer groups.
+      if(!element.classList.contains('bubble')) {
+        for(const outBubble of Array.from(element.querySelectorAll<HTMLElement>('.bubble.is-out'))) {
+          hideElement(outBubble);
+        }
+      }
+    };
+
+    const hideAboveAnchor = (chat: Chat, anchor: HTMLElement) => {
+      const dateGroup = anchor.closest<HTMLElement>('.bubbles-date-group');
+      if(!dateGroup) return;
+
+      for(const group of Array.from(chat.bubbles.chatInner.children)) {
+        if(group === dateGroup) break;
+        if(group instanceof HTMLElement && group.classList.contains('bubbles-date-group')) {
+          hideGroupOrBubble(group);
+        }
+      }
+
+      const groupChild = anchor.closest<HTMLElement>('.bubbles-group') || anchor;
+      for(const child of Array.from(dateGroup.children)) {
+        if(child === groupChild) break;
+        if(child instanceof HTMLElement) hideGroupOrBubble(child);
+      }
+
+      if(groupChild !== anchor) {
+        for(const child of Array.from(groupChild.children)) {
+          if(child === anchor) break;
+          if(child instanceof HTMLElement && child.classList.contains('bubble')) {
+            hideElement(child);
+          }
+        }
+      }
+    };
+
+    const applySkeleton = (mode: SkeletonMode = 'off', opts?: SkeletonOverride) => {
+      if(opts?.variant) setSkeletonVariant(opts.variant);
+      if(opts?.style) setSkeletonStyle(opts.style);
+
+      if(mode === 'off') {
+        stopSkeleton(true);
+        setReport('Skeleton off');
+        return;
+      }
+
+      cancelSkeletonTransition();
+      if(mode === 'overlay' || mode === 'above') {
+        lastOverlayMode = mode;
+      }
+
+      const chat = getChat();
+      if(!chat?.bubbles?.scrollable?.container) {
+        stopSkeleton(false);
+        setReport('Open a chat first');
+        return;
+      }
+
+      const prevMode = skeletonMode();
+      const sameMode = prevMode === mode && skeletonChat === chat;
+      const options = resolveSkeletonOptions(chat);
+      const {bubbles} = chat;
+      const {scrollable} = bubbles;
+
+      if(!sameMode) {
+        restoreHiddenElements();
+        if(mode !== 'top') {
+          teardownTopPreview();
+        } else {
+          sandboxSkeleton.hide(false);
+        }
+      }
+
+      skeletonChat = chat;
+      setSkeletonMode(mode);
+      syncForcedBackground(chat, options.bubbleless);
+
+      const suffix = `${options.variant}${options.bubbleless ? ', bubbleless' : ''}`;
+      if(mode === 'overlay') {
+        if(!sameMode) {
+          hideOverlayContent(bubbles);
+        }
+        sandboxSkeleton.show(
+          bubbles.container,
+          scrollable.container,
+          {
+            ...options,
+            getTopPadding: () => chat.chatPaddingTop[0]() + SKELETON_OVERLAY_PADDING,
+            getBottomPadding: () => chat.chatPaddingBottom[0]() + SKELETON_OVERLAY_PADDING
+          },
+          scrollable.container
+        );
+        setReport(`Skeleton: overlay (${suffix})`);
+      } else if(mode === 'above') {
+        if(!sameMode) {
+          aboveAnchor = getVisibleBubbles(chat).pop();
+          if(aboveAnchor) {
+            aboveHasRoom = measureAboveAnchorBottomPadding(
+              bubbles.container,
+              aboveAnchor,
+              chat.chatPaddingTop[0](),
+              chat.chatPaddingBottom[0]()
+            ) >= 0;
+            hideAboveAnchor(chat, aboveAnchor);
+            lockedScrollTarget = {
+              element: scrollable.container,
+              prevOverflowY: scrollable.container.style.overflowY
+            };
+            scrollable.container.style.overflowY = 'hidden';
+            const thumbContainer = scrollable.container.querySelector<HTMLElement>(':scope > .scrollable-thumb-container');
+            if(thumbContainer) {
+              hideElement(thumbContainer);
+            }
+          } else {
+            hideOverlayContent(bubbles);
+          }
+        }
+
+        const anchor = aboveAnchor;
+        sandboxSkeleton.show(
+          bubbles.container,
+          scrollable.container,
+          {
+            ...options,
+            getTopPadding: () => chat.chatPaddingTop[0]() + SKELETON_OVERLAY_PADDING,
+            getBottomPadding: () => {
+              if(!anchor?.isConnected) {
+                return chat.chatPaddingBottom[0]() + SKELETON_OVERLAY_PADDING;
+              }
+              const next = measureAboveAnchorBottomPadding(
+                bubbles.container,
+                anchor,
+                chat.chatPaddingTop[0](),
+                chat.chatPaddingBottom[0]()
+              );
+              return next < 0 ? bubbles.container.clientHeight : next;
+            }
+          },
+          scrollable.container
+        );
+        setReport(
+          !anchor ?
+            `Skeleton: no visible bubble — showing overlay (${suffix})` :
+            aboveHasRoom ?
+              `Skeleton: above #${anchor.dataset.mid} (${suffix})` :
+              'Skeleton: last bubble fills viewport'
+        );
+      } else {
+        // Preview top pagination in an isolated host + clip-path instead of scrolling live history
+        // so IntersectionObserver never counts unseen views or saves a fake reading position.
+        if(!topPreviewHost || !topPreviewAnchor) {
+          topPreviewHost = document.createElement('div');
+          topPreviewHost.className = styles.topPreviewHost;
+          topPreviewAnchor = document.createElement('div');
+          topPreviewHost.append(topPreviewAnchor);
+        }
+        const topPadding = Math.round(chat.chatPaddingTop[0]());
+        topPreviewAnchor.style.height = topPadding + 'px';
+        if(topPreviewHost.parentElement !== bubbles.container) {
+          bubbles.container.insertBefore(topPreviewHost, scrollable.container);
+        }
+
+        if(!clippedScrollable || clippedScrollable.element !== scrollable.container) {
+          if(clippedScrollable) {
+            clippedScrollable.element.style.clipPath = clippedScrollable.prevClipPath;
+            clippedScrollable.element.inert = clippedScrollable.prevInert;
+          }
+          clippedScrollable = {
+            element: scrollable.container,
+            prevClipPath: scrollable.container.style.clipPath,
+            prevInert: scrollable.container.inert
+          };
+        }
+        const topHeight = getTopPaginationHeight(options.variant, options.bubbleless);
+        scrollable.container.style.clipPath = `inset(${topPadding + topHeight}px 0 0 0)`;
+        scrollable.container.inert = true;
+
+        sandboxSkeleton.showTopPagination(
+          {container: topPreviewHost} as unknown as Scrollable,
+          topPreviewAnchor,
+          options,
+          scrollable.container,
+          false
+        );
+        setReport(`Skeleton: top pagination (${suffix})`);
+      }
+    };
+
+    const revealSkeleton = () => {
+      const mode = skeletonMode();
+      const chat = skeletonChat;
+      if(mode === 'off' || !chat) {
+        cancelSkeletonTransition();
+        return;
+      }
+
+      if(mode === 'top') {
+        stopSkeleton(true);
+        setReport('Skeleton: top pagination cleared');
+        return;
+      }
+
+      const isAboveWithAnchor = mode === 'above' && !!aboveAnchor?.isConnected;
+      const anchor = isAboveWithAnchor ? aboveAnchor : getVisibleBubbles(chat).pop();
+      const anchorFullMid = anchor?.isConnected ? getBubbleFullMid(anchor) : undefined;
+      // Arm `zoom-fade` before unhiding so bubbles never flash at full opacity for a frame.
+      chat.bubbles.playLadderAppearance(anchorFullMid, isAboveWithAnchor);
+      stopSkeleton(true);
+      setReport(`Skeleton: revealed (${mode})`);
+    };
+
+    const playSkeletonTransition = (mode?: Exclude<SkeletonMode, 'off'>) => {
+      if(transitioning()) {
+        stopSkeleton(true);
+        setReport('Skeleton transition cancelled');
+        return;
+      }
+
+      if(!mode && skeletonMode() !== 'off') {
+        revealSkeleton();
+        return;
+      }
+
+      const targetMode = mode || lastOverlayMode;
+      applySkeleton(targetMode);
+      if(skeletonMode() === 'off') {
+        return;
+      }
+
+      setTransitioning(true);
+      transitionTimer = window.setTimeout(() => {
+        transitionTimer = undefined;
+        setTransitioning(false);
+        revealSkeleton();
+      }, SKELETON_TRANSITION_HOLD);
+    };
+
+    createEffect(on(I18n.isRTL, () => sandboxSkeleton.updateLayout(), {defer: true}));
+
     // Restore the fixtures before the old chat stops handling its message events.
     const onPeerChanging = () => {
       toggleAuto(false);
       stopStream();
+      stopSkeleton(false);
       putBack();
       known.clear();
       setSelected([]);
@@ -602,7 +995,7 @@ function showBubbleSandbox() {
           >
             {collapsed() ? '▸' : '▾'} Bubble states
           </button>
-          <button class={styles.close} title="Close and put the bubbles back" aria-label="Close" onClick={() => close()}>
+          <button class={styles.close} title="Close and put the bubbles back" aria-label="Close" onClick={() => close?.()}>
             ×
           </button>
         </div>
@@ -649,7 +1042,10 @@ function showBubbleSandbox() {
                       <button
                         class={styles.option}
                         aria-pressed={getOption(dimension, state()[dimension.id]) === option}
-                        disabled={!!context() && option.isDisabled?.(context())}
+                        disabled={(() => {
+                          const ctx = context();
+                          return !!ctx && option.isDisabled?.(ctx);
+                        })()}
                         onClick={() => setOption(dimension.id, option.id)}
                       >
                         {option.label}
@@ -711,6 +1107,42 @@ function showBubbleSandbox() {
           </div>
           <div class={styles.report} aria-live="polite">{report()}</div>
 
+          <div class={styles.section}>
+            <Choice
+              label="Skeleton"
+              values={SKELETON_MODES}
+              value={skeletonMode()}
+              name={(mode) => SKELETON_MODE_LABELS[mode]}
+              onChange={(mode) => applySkeleton(mode)}
+            />
+            <Show when={skeletonMode() !== 'off'}>
+              <Choice
+                label="Variant"
+                values={SKELETON_VARIANTS}
+                value={skeletonVariant()}
+                name={(variant) => SKELETON_VARIANT_LABELS[variant]}
+                onChange={(variant) => applySkeleton(skeletonMode(), {variant})}
+              />
+              <Choice
+                label="Style"
+                values={SKELETON_STYLES}
+                value={skeletonStyle()}
+                name={(style) => SKELETON_STYLE_LABELS[style]}
+                onChange={(style) => applySkeleton(skeletonMode(), {style})}
+              />
+            </Show>
+            <div class={styles.actions}>
+              <button
+                class={styles.action}
+                aria-pressed={transitioning()}
+                title="Show the skeleton briefly, then fade it out while the real bubbles enter with the opening ladder"
+                onClick={() => playSkeletonTransition()}
+              >
+                {skeletonMode() !== 'off' && !transitioning() ? 'Reveal' : 'Transition'}
+              </button>
+            </div>
+          </div>
+
           <Choice
             label="Level"
             values={LEVELS}
@@ -747,6 +1179,8 @@ function showBubbleSandbox() {
       close = undefined;
       toggleAuto(false);
       stopStream();
+      stopSkeleton(false);
+      sandboxSkeleton.destroy();
       setPickingAndListen(false);
       appImManager.removeEventListener('peer_changing', onPeerChanging);
       const editedAsChanged = !!useAppConfig()?.message_primary_edited_date !== initialEditedAsTime;
@@ -776,6 +1210,8 @@ function showBubbleSandbox() {
       back,
       restore,
       stream: (stop?: boolean) => stop ? stopStream() : stream(),
+      skeleton: applySkeleton,
+      skeletonTransition: (mode?: Exclude<SkeletonMode, 'off'>) => playSkeletonTransition(mode),
       select: (bubbles: HTMLElement[], add?: boolean) => select(bubbles, add),
       close: () => close?.()
     };
@@ -796,7 +1232,7 @@ hotEffect(import.meta.hot, () => {
 
   return () => {
     if(!close) return;
-    import.meta.hot.data.reopen = true;
+    if(import.meta.hot) import.meta.hot.data.reopen = true;
     close();
   };
 });

@@ -78,7 +78,7 @@ type WalletWindowHandle = {
   confirmClose?: () => Promise<void> | void
 };
 
-let opened: WalletWindowHandle;
+let opened: WalletWindowHandle | undefined;
 
 function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWindowHandle, onReady: () => void}) {
   const popup = usePopupContext();
@@ -126,9 +126,10 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
   });
 
   if(options.send) {
-    openSend(options.send).catch(() => false).then((opened) => {
+    const send = options.send;
+    openSend(send).catch(() => false).then((opened) => {
       props.onReady();
-      if(opened && options.send.userId) setKeyWanted(true);
+      if(opened && send.userId) setKeyWanted(true);
     });
   } else {
     withTimeout(store.known, STATUS_WAIT).then(props.onReady);

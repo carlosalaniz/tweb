@@ -23,7 +23,7 @@ const Gifs: Component = () => {
   let nextOffset = '';
   let loadedAll = false;
   let gifBotPeerId: PeerId;
-  let searchPromise: ReturnType<AppInlineBotsManager['getInlineResults']>;
+  let searchPromise: ReturnType<AppInlineBotsManager['getInlineResults']> | null = null;
 
   const reset = () => {
     searchPromise = null;
@@ -48,7 +48,7 @@ const Gifs: Component = () => {
       }
 
       searchPromise = null;
-      nextOffset = next_offset;
+      nextOffset = next_offset ?? '';
       if(newSearch) {
         gifsDiv.replaceChildren();
       }
@@ -76,7 +76,7 @@ const Gifs: Component = () => {
     if(!target) return;
 
     const fileId = target.dataset.docId;
-    if(await appImManager.chat.input.sendMessageWithDocument({document: fileId, target})) {
+    if(fileId && await appImManager.chat.input.sendMessageWithDocument({document: fileId, target})) {
       if(mediaSizes.isMobile) {
         appSidebarRight.onCloseBtnClick();
       }

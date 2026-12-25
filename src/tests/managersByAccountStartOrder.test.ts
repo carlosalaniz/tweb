@@ -11,7 +11,7 @@ type Reset = Awaited<ResetStoragesPromise>;
 const made: number[] = [];
 const storagesRead: number[] = [];
 const started: number[] = [];
-const deviceModelAtStart: Record<number, string> = {};
+const deviceModelAtStart: Record<number, string | undefined> = {};
 const resets: Record<number, Reset> = {};
 const userAtStart: Record<number, UserId> = {};
 

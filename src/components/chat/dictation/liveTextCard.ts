@@ -80,15 +80,15 @@ export default class LiveTextCard {
   private caret: HTMLElement;
   private send: LiveTextSend;
   private effect: DictationTextEffect;
-  private glow: DictationGlow;
-  private fadingGlow: DictationGlow;
+  private glow: DictationGlow | undefined;
+  private fadingGlow: DictationGlow | undefined;
   private stableLength = 0;
   private lit = false;
   private busy = false;
   private removed = false;
   private opened = false;
   private risen = false;
-  private rise: {animations: Animation[], cancelTimer: () => void, offWindow: () => void, drop?: HTMLElement};
+  private rise: {animations: Animation[], cancelTimer: () => void, offWindow: () => void, drop?: HTMLElement} | undefined;
   // * a point of iOS's, in px (read once)
   private pt: number;
 
@@ -121,7 +121,6 @@ export default class LiveTextCard {
     scroller.className = `${styles.scroller} no-scrollbar`;
     this.textElement = document.createElement('span');
     this.textElement.id = `live-text-${++idCounter}`;
-    this.textElement.dir = 'auto';
     this.textNode = document.createTextNode('');
     this.caret = document.createElement('span');
     this.caret.className = styles.caret;
@@ -142,7 +141,7 @@ export default class LiveTextCard {
 
     // * where the pointer went down: a drag over the text is a selection's even when no selection is left of it (new
     // * words replace the text under it) and it ends on the span it started on
-    let pressedAt: {x: number, y: number, slop: number};
+    let pressedAt: {x: number, y: number, slop: number} | undefined;
     scroller.addEventListener('pointerdown', (e) => {
       pressedAt = {x: e.clientX, y: e.clientY, slop: e.pointerType === 'mouse' ? EDIT_TAP_SLOP : EDIT_TAP_SLOP_TOUCH};
     }, {passive: true});
@@ -396,7 +395,10 @@ export default class LiveTextCard {
       );
     }
 
-    animations.push(...[this.settingsButton, this.pill.element].map((island) => animateIslandIn(island, ISLAND_MOTION, {delay})).filter(Boolean));
+    for(const island of [this.settingsButton, this.pill.element]) {
+      const animation = animateIslandIn(island, ISLAND_MOTION, {delay});
+      if(animation) animations.push(animation);
+    }
     if(this.rise) this.rise.animations.push(...animations);
     if(!delay) this.open();
   }

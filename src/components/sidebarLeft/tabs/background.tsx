@@ -1,7 +1,7 @@
 import {createEffect, createResource, createSignal, on, onCleanup, onMount, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 import {averageColor, averageColorFromCanvas} from '@helpers/averageColor';
-import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
+import deferredPromise, {bindPromiseToDeferred, CancellablePromise} from '@helpers/cancellablePromise';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import Modes from '@config/modes';
 import findUpClassName from '@helpers/dom/findUpClassName';
@@ -38,15 +38,19 @@ import LazyLoadQueue from '@components/lazyLoadQueue';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import noop from '@helpers/noop';
 
-const needBlur = (wallPaper: WallPaper, respectPattern = true) => {
-  const blur = (wallPaper as WallPaper.wallPaper)?.settings?.pFlags?.blur;
+const needBlur = (wallPaper: WallPaper | undefined, respectPattern = true) => {
+  const blur = wallPaper?.settings?.pFlags?.blur;
   return !!(blur && (!respectPattern || !(wallPaper as WallPaper.wallPaper).pFlags.pattern));
 };
 
 export const getWallPaperKey = (wallPaper: WallPaper) => '' + wallPaper.id;
 export const WALLPAPER_FILE_TYPES = 'image/x-png,image/png,image/jpeg';
-const getWallPaperKeyFromTheme = (theme: AppTheme) => '' + (getWallPaperKey(themeController.getThemeSettings(theme)?.wallpaper) || '');
+const getWallPaperKeyFromTheme = (theme: AppTheme) => {
+  const wallPaper = themeController.getThemeSettings(theme)?.wallpaper;
+  return wallPaper ? getWallPaperKey(wallPaper) : '';
+};
 
 // kept on `AppBackgroundTab`: callers reach it through `themeController.AppBackgroundTab`
 
@@ -163,14 +167,22 @@ export class AppBackgroundTab {
 
   public static setBackgroundDocument = (
     wallPaper: WallPaper,
-    themeSettings?: AppThemeSettings
+    themeSettings?: AppThemeSettings,
+    onBeforeApply?: () => void
   ) => {
     const managers = bindManagersToSession(rootScope.managers);
     const _tempId = ++AppBackgroundTab.tempId;
-    const middleware = () => _tempId === AppBackgroundTab.tempId;
+    let canceled = false;
+    const middleware = () => !canceled && _tempId === AppBackgroundTab.tempId;
 
     const doc = (wallPaper as WallPaper.wallPaper).document as MyDocument;
     const deferred = deferredPromise<void>();
+    // Cancel only this application locally: forwarding cancel into AppDownloadManager would also abort the shared wallpaper grid tile preview download.
+    deferred.cancel = () => {
+      if(canceled) return;
+      canceled = true;
+      deferred.reject({type: 'DOWNLOAD_CANCELED'});
+    };
     let download: Promise<void> | ReturnType<AppDownloadManager['downloadMediaURL']>;
     const downloadWallPaper = () => appDownloadManager.downloadMediaURL({
       media: doc,
@@ -180,7 +192,6 @@ export class AppBackgroundTab {
     if(doc) {
       download = downloadWallPaper();
       deferred.addNotifyListener = download.addNotifyListener.bind(download);
-      deferred.cancel = download.cancel;
     } else {
       download = Promise.resolve();
     }
@@ -192,10 +203,10 @@ export class AppBackgroundTab {
       }
 
       const hadSettings = !!themeSettings;
-      themeSettings ??= themeController.getThemeSettings(themeController.getTheme());
+      const resolvedThemeSettings = themeSettings ?? themeController.getThemeSettings(themeController.getTheme());
       // an explicit themeSettings comes only from applyNewTheme, already blended; direct calls on tinted base blend here
       if(!hadSettings && themeController.getTheme().name === 'tinted') {
-        wallPaper = blendWallpaperForTinted(wallPaper, themeSettings.accent_color);
+        wallPaper = blendWallpaperForTinted(wallPaper, resolvedThemeSettings.accent_color);
       }
       const onReady = (url?: string) => {
         let getPixelPromise: Promise<Uint8ClampedArray>;
@@ -210,7 +221,7 @@ export class AppBackgroundTab {
         const slug = (wallPaper as WallPaper.wallPaper).slug;
         Promise.all([
           getPixelPromise,
-          ChatBackgroundStore.saveWallPaperToCache(slug, url)
+          url ? ChatBackgroundStore.saveWallPaperToCache(slug, url) : undefined
         ]).then(([pixel]) => {
           if(!middleware()) {
             deferred.resolve();
@@ -220,20 +231,21 @@ export class AppBackgroundTab {
           const hsla = highlightingColor(Array.from(pixel) as any);
 
           if(hadSettings) {
-            // applyNewTheme passes a mutable settings object and persists it afterwards, so update that object in place.
-            themeSettings.wallpaper = wallPaper;
-            themeSettings.highlightingColor = hsla;
+            // applyNewTheme passes a mutable settings object; update it and install the theme synchronously before applyCurrentTheme reads it.
+            resolvedThemeSettings.wallpaper = wallPaper;
+            resolvedThemeSettings.highlightingColor = hsla;
+            onBeforeApply?.();
           } else {
             // themeSettings is a readonly Solid store node: assigning to it is silently dropped, so persist through the store setter (it updates synchronously, which applyCurrentTheme below needs)
             themeController.setWallpaperForCurrentTheme(wallPaper, hsla);
           }
 
-          hotReloadGuard.appImManager.applyCurrentTheme({
+          return hotReloadGuard.appImManager.applyCurrentTheme({
             slug,
             backgroundUrl: url,
             broadcastEvent: true
-          }).then(deferred.resolve.bind(deferred));
-        });
+          }).then(() => deferred.resolve());
+        }).catch(deferred.reject.bind(deferred));
       };
 
       if(!doc) {
@@ -270,8 +282,10 @@ export class AppBackgroundTab {
         }, 200);
       } else if(middleware()) {
         onReady(cacheContext.url);
+      } else {
+        deferred.resolve();
       }
-    });
+    }).catch(deferred.reject.bind(deferred));
 
     return deferred;
   };
@@ -293,7 +307,7 @@ export function buildFromWallPapers(build: (wallPapers: WallPaper[]) => void) {
   // offline the list does not come: the grid keeps what the cache gave it, and a failed resource read in the effect below would throw
   const [wallPapersResource] = createResource(() => rootScope.managers.appThemesManager.getWallPapers().catch((err) => {
     console.error('wallpapers: cannot load the list', err);
-    return undefined as WallPaper[];
+    return undefined;
   }));
   createEffect(on(wallPapersResource, (wallPapers) => {
     if(!wallPapers) return;
@@ -430,15 +444,40 @@ const ChatBackground = () => {
     await setAppSettings('themes', unwrap(appSettings).themes);
   };
 
-  const setBackgroundDocument = async(
+  const setBackgroundDocument = (
     wallPaper: WallPaper,
     themeSettings?: AppThemeSettings
-  ) => {
-    if(!blurDisabled()) {
-      await changeWallPaperBlur(wallPaper, blur());
+  ): CancellablePromise<void> => {
+    if(blurDisabled()) {
+      return AppBackgroundTab.setBackgroundDocument(wallPaper, themeSettings);
     }
 
-    return AppBackgroundTab.setBackgroundDocument(wallPaper, themeSettings);
+    const deferred = deferredPromise<void>();
+    let inner: CancellablePromise<void> | undefined;
+    let canceled = false;
+    deferred.cancel = () => {
+      if(canceled) return;
+      canceled = true;
+      if(inner) {
+        inner.cancel?.();
+      } else {
+        deferred.reject({type: 'DOWNLOAD_CANCELED'});
+      }
+    };
+
+    changeWallPaperBlur(wallPaper, blur()).then(() => {
+      if(canceled) {
+        return;
+      }
+
+      inner = AppBackgroundTab.setBackgroundDocument(wallPaper, themeSettings);
+      inner.addNotifyListener((...args) => deferred.notifyAll?.(...args));
+      bindPromiseToDeferred(inner, deferred);
+    }, (err) => {
+      if(!canceled) deferred.reject(err);
+    });
+
+    return deferred;
   };
 
   const setActive = () => {
@@ -463,9 +502,12 @@ const ChatBackground = () => {
 
   const onUploadClick = () => {
     const managers = bindManagersToSession(rootScope.managers);
-    AppBackgroundTab.pickWallPaperFile(managers).then(async(picked) => {
+    AppBackgroundTab.pickWallPaperFile(managers).then((picked) => {
       if(!picked) return;
       const {wallPaper, file} = picked;
+      const added = addWallPaper(wallPaper, false);
+      if(!added) return;
+      const {container} = added;
 
       const uploadPromise = managers.appDocsManager.uploadWallPaper(wallPaper.id);
       const uploadDeferred: CancellablePromise<any> = appDownloadManager.getNewDeferredForUpload(file.name, uploadPromise);
@@ -478,7 +520,7 @@ const ChatBackground = () => {
         clicked.delete(key);
         wallPaperGrid.rekey(container, wallPaper);
 
-        setBackgroundDocument(wallPaper).then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
+        setBackgroundDocument(wallPaper).then(() => deferred.resolve(), deferred.reject.bind(deferred));
       }, deferred.reject.bind(deferred));
 
       const key = getWallPaperKey(wallPaper);
@@ -501,7 +543,6 @@ const ChatBackground = () => {
         tryAgainOnFail: false
       });
 
-      const {container} = await addWallPaper(wallPaper, false);
       clicked.add(key);
 
       preloader.attach(container, false, deferred);
@@ -516,24 +557,26 @@ const ChatBackground = () => {
   };
 
   const onBlurChange = async(blur: boolean) => {
-    await changeWallPaperBlur(getActiveThemeSettings().wallpaper, blur);
+    const activeWallPaper = getActiveThemeSettings()?.wallpaper;
+    if(!activeWallPaper) return;
+    await changeWallPaperBlur(activeWallPaper, blur);
 
     setTimeout(() => {
-      const active = grid.querySelector('.active') as HTMLElement;
+      const active = grid.querySelector<HTMLElement>('.active');
       if(!active) return;
 
       const wallpaper = wallPaperGrid.getWallPaper(active);
-      if((wallpaper as WallPaper.wallPaper).pFlags.pattern || wallpaper._ === 'wallPaperNoFile') {
+      if(!wallpaper || wallpaper._ === 'wallPaperNoFile' || wallpaper.pFlags.pattern) {
         return;
       }
 
-      setBackgroundDocument(wallpaper);
+      setBackgroundDocument(wallpaper).catch(noop);
     }, 100);
   };
 
   const onGridClick = (wallPaper: WallPaper, target: HTMLElement) => {
     if(wallPaper._ === 'wallPaperNoFile') {
-      setBackgroundDocument(wallPaper);
+      setBackgroundDocument(wallPaper).catch(noop);
       return;
     }
 
@@ -549,6 +592,7 @@ const ChatBackground = () => {
 
     const load = async() => {
       const promise = setBackgroundDocument(wallPaper);
+      promise.catch(noop);
       const cacheContext = await rootScope.managers.thumbsStorage.getCacheContext(doc);
       if(!cacheContext.url || needBlur(wallPaper)) {
         preloader.attach(target, true, promise);

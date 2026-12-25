@@ -9,7 +9,7 @@ function makeManager() {
   const manager = new AppBotsManager() as any;
   manager.appStoragesManager = SETTLED_BOT_STORES;
   manager.webAppStorage = {
-    get: async(key: string): Promise<string> => (await pause(1), stored.get(key)),
+    get: async(key: string): Promise<string | undefined> => (await pause(1), stored.get(key)),
     set: async(values: Record<string, string>) => {
       await pause(1);
       for(const key in values) stored.set(key, values[key]);
@@ -19,7 +19,7 @@ function makeManager() {
   };
 
   const deviceKeys = () => [...stored.keys()].filter((key) => key.startsWith(`${BOT_ID}:device:`));
-  const used = () => +stored.get(`${BOT_ID}:internal:deviceStorageUsed`);
+  const used = () => Number(stored.get(`${BOT_ID}:internal:deviceStorageUsed`));
   return {manager: manager as AppBotsManager, deviceKeys, used};
 }
 
@@ -34,7 +34,7 @@ describe('AppBotsManager: a Mini App\'s device storage', () => {
 
     expect(errors.filter(Boolean)).toEqual([]);
     expect(deviceKeys()).toHaveLength(30);
-    expect(used()).toBe(deviceKeys().reduce((sum, key) => sum + key.split(':').pop().length + 'value'.length, 0));
+    expect(used()).toBe(deviceKeys().reduce((sum, key) => sum + key.split(':').pop()!.length + 'value'.length, 0));
   });
 
   it('keeps to its 5 MB when the app stores much at once, and counts what it holds', async() => {

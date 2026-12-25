@@ -16,7 +16,7 @@ export type AlbumOptions = {
 };
 
 export function getAlbumMediaSize(media: Photo.photo | Document.document): AlbumOptions['items'][number] {
-  return media._ === 'photo' ? choosePhotoSize(media, 480, 480) as AlbumOptions['items'][number] : {w: media.w, h: media.h};
+  return media._ === 'photo' ? choosePhotoSize(media, 480, 480) as AlbumOptions['items'][number] : {w: media.w ?? 0, h: media.h ?? 0};
 }
 
 export function resetAlbumItemCorners(div: HTMLElement) {
@@ -42,10 +42,10 @@ export function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: Alb
   const layout = new Layouter(items, maxWidth, minWidth, spacing, maxHeight).layout();
 
   const widthItem = layout.find((item) => item.sides & RectPart.Right);
-  const width = widthItem.geometry.width + widthItem.geometry.x;
+  const width = widthItem ? widthItem.geometry.width + widthItem.geometry.x : 0;
 
   const heightItem = layout.find((item) => item.sides & RectPart.Bottom);
-  const height = heightItem.geometry.height + heightItem.geometry.y;
+  const height = heightItem ? heightItem.geometry.height + heightItem.geometry.y : 0;
 
   return {layout, width, height, stacked: false};
 }

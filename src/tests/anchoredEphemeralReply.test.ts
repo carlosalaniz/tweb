@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatBubbles from '@components/chat/bubbles';
@@ -40,7 +41,7 @@ async function menuOffersReply(message: Message.message) {
     isLegacy: false,
     managers: {appMessagesManager: {canEditMessage: async() => false}}
   });
-  return !!await buttons.get('Reply').verify();
+  return !!await buttons.get('Reply')!.verify();
 }
 
 function gestureRepliesTo(message: Message.message) {

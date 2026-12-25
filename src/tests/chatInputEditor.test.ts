@@ -1,10 +1,19 @@
-import {useChatInputEditorHarness, TiptapEditorInternals, findEntity} from '@/tests/helpers/chatInputEditorHarness';
+// @vitest-environment ./src/tests/domEnv.ts
+import {useChatInputEditorHarness, TiptapEditorInternals, findEntity, tableDocument} from '@/tests/helpers/chatInputEditorHarness';
+import DictationWriter from '@components/chat/dictation/dictationWriter';
 import createChatInputEditor from '@components/chat/inputEditor';
-import reloadChatInputEditor from '@components/chat/inputEditor/reload';
+import {CHAT_INPUT_EXTENSIONS, PLAIN_MESSAGE_EXTENSIONS, TIPTAP_BASE_EXTENSIONS} from '@components/chat/inputEditor/extensions';
+import {PLAIN_MESSAGE_MARK_NAMES, PLAIN_MESSAGE_NODE_NAMES} from '@components/chat/inputEditor/plainSchema';
+import reloadChatInputEditor, {createChatInputEditorReloadScheduler} from '@components/chat/inputEditor/reload';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import {createRichMediaPreviewUrl} from '@components/chat/inputEditor/mediaPreviewUrl';
+import preserveEditorSelectionOnToolbarButton, {
+  isEditorSelectionPreservingTarget
+} from '@components/chat/inputEditor/toolbarButton';
 import type {ChatInputEditorInputEvent} from '@components/chat/inputEditor/types';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
+import getVerticalVisibilityAdjustment from '@helpers/dom/getVerticalVisibilityAdjustment';
+import isRTL from '@helpers/string/isRTL';
 import type {MessageEntity, PageBlock, Photo, RichMessage} from '@layer';
 
 describe('Tiptap chat input editor: Core', () => {
@@ -114,7 +123,7 @@ describe('Tiptap chat input editor: Core', () => {
     expect(editor.getLegacyValueIfLossless()).toBeUndefined();
   });
 
-  test('keeps a quote of paragraphs collapsed in a rich message and sends it collapsed (layer 229)', () => {
+  test('keeps a quote of paragraphs collapsed in a rich message and sends it collapsed as its paragraphs', () => {
     const {editor, input} = mountEditor();
     editor.setDocument({
       type: 'doc',
@@ -138,17 +147,19 @@ describe('Tiptap chat input editor: Core', () => {
       attrs: {collapsed: true, rich: true}
     });
     expect(editor.getRichMessage().input.blocks[0]).toEqual({
-      _: 'pageBlockBlockquote',
+      _: 'pageBlockBlockquoteBlocks',
       pFlags: {collapsed: true},
-      text: {_: 'textPlain', text: 'Hidden\nlines'},
+      blocks: [
+        {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'Hidden'}},
+        {_: 'pageBlockParagraph', text: {_: 'textPlain', text: 'lines'}}
+      ],
       caption: {_: 'textEmpty'}
     });
     const quote = input.querySelector<HTMLElement>('[data-chat-input-blockquote]')!;
     expect(quote.querySelector('.input-collapsible-quote')).not.toBeNull();
     expect(editor.toggleBlockquoteCollapsed(quote)).toBe(true);
-    expect(editor.getRichMessage().input.blocks[0]).toMatchObject({
-      _: 'pageBlockBlockquoteBlocks'
-    });
+    expect(editor.getRichMessage().input.blocks[0]).toMatchObject({_: 'pageBlockBlockquoteBlocks'});
+    expect((editor.getRichMessage().input.blocks[0] as PageBlock.pageBlockBlockquoteBlocks).pFlags).toEqual({});
 
     editor.setDocument({
       type: 'doc',
@@ -161,7 +172,7 @@ describe('Tiptap chat input editor: Core', () => {
     expect(editor.getMode()).toBe('plain');
   });
 
-  test('unfolds a rich quote that holds other blocks: only a quote of paragraphs can be sent collapsed', () => {
+  test('keeps a rich quote that holds other blocks folded, and sends it folded', () => {
     const {editor, input} = mountEditor();
     editor.setDocument({
       type: 'doc',
@@ -181,12 +192,18 @@ describe('Tiptap chat input editor: Core', () => {
     expect(editor.getMode()).toBe('rich');
     expect(editor.getDocument().content?.[0]).toMatchObject({
       type: 'blockquote',
-      attrs: {collapsed: false, rich: true}
+      attrs: {collapsed: true, rich: true}
+    });
+    expect(editor.getRichMessage().input.blocks[0]).toMatchObject({
+      _: 'pageBlockBlockquoteBlocks',
+      pFlags: {collapsed: true},
+      blocks: [{_: 'pageBlockList'}]
     });
     const quote = input.querySelector<HTMLElement>('[data-chat-input-blockquote]')!;
-    expect(quote.querySelector('.input-collapsible-quote')).toBeNull();
-    expect(editor.toggleBlockquoteCollapsed(quote)).toBe(false);
-    expect(quote.querySelector('.chat-input-quote-toggle')).toBeNull();
+    expect(quote.querySelector('.input-collapsible-quote')).not.toBeNull();
+    expect(quote.querySelector('.chat-input-quote-toggle')).not.toBeNull();
+    expect(editor.toggleBlockquoteCollapsed(quote)).toBe(true);
+    expect(editor.getDocument().content?.[0].attrs?.collapsed).toBe(false);
   });
 
   test('gives a foldable quote a real switch, which keeps its place and follows the quote', () => {
@@ -578,5 +595,346 @@ describe('Tiptap chat input editor: Core', () => {
     expect(applyMarkdown({input, type: 'bold'})).toBe(true);
     expect(applyMarkup).toHaveBeenCalledWith({type: 'bold', href: undefined, dateSuffix: undefined});
     expect(findEntity(editor.getRichValue().entities, 'messageEntityBold')).toMatchObject({offset: 0, length: 5});
+  });
+
+  test('the caret at the end of a draft that ends in a table: in its last cell, or after it for what is added (dictation)', () => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    expect(editor.setDocument(tableDocument([['A', 'B']], false))).toBe(true);
+    expect(tiptap.state.doc.lastChild!.type.name).toBe('paragraph');
+
+    editor.focusAtEnd(false);
+    expect(tiptap.state.selection.$from.parent.textContent).toBe('B');
+
+    editor.focusAtEnd(false, true);
+    const {$from} = tiptap.state.selection;
+    expect($from.depth).toBe(1);
+    expect($from.parent).toBe(tiptap.state.doc.lastChild);
+  });
+
+  test('dictation keeps the caret the composer put after a trailing table: the words never go into its last cell', () => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    expect(editor.setDocument(tableDocument([['A', 'B']], false))).toBe(true);
+    editor.focusAtEnd(false, true);
+    const writer = new DictationWriter(editor);
+    expect(writer.update(editor, 'hello', '')).toBe(true);
+    expect(tiptap.state.doc.firstChild!.textContent).toBe('AB');
+    expect(tiptap.state.doc.child(1).textContent.trim()).toBe('hello');
+
+    const {editor: other} = mountEditor();
+    const otherTiptap = (other as TiptapEditorInternals).editor;
+    expect(other.setDocument(tableDocument([['A', 'B']], false))).toBe(true);
+    const otherWriter = new DictationWriter(other);
+    expect(otherWriter.update(other, 'there', '')).toBe(true);
+    expect(otherTiptap.state.doc.firstChild!.textContent).toBe('AB');
+    expect(otherTiptap.state.doc.child(1).textContent.trim()).toBe('there');
+  });
+});
+
+describe('composition-safe editor reload', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function mountScheduler() {
+    const input = document.createElement('div');
+    let composing = false;
+    const scheduler = createChatInputEditorReloadScheduler(input, () => composing);
+    const start = () => composing = true;
+    const end = () => {
+      composing = false;
+      input.dispatchEvent(new CompositionEvent('compositionend'));
+    };
+    return {end, scheduler, start};
+  }
+
+  test('runs immediately outside composition and coalesces pending reloads', () => {
+    const {end, scheduler, start} = mountScheduler();
+    const first = vi.fn();
+    const stale = vi.fn();
+    const latest = vi.fn();
+    scheduler.run(first);
+    expect(first).toHaveBeenCalledOnce();
+    start();
+    scheduler.run(stale);
+    end();
+    scheduler.run(latest);
+    expect(latest).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(stale).not.toHaveBeenCalled();
+    expect(latest).toHaveBeenCalledOnce();
+    scheduler.destroy();
+  });
+
+  test('defers a reload requested only after compositionend', () => {
+    const {end, scheduler, start} = mountScheduler();
+    const reload = vi.fn();
+    start();
+    end();
+    scheduler.run(reload);
+    expect(reload).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(reload).toHaveBeenCalledOnce();
+    scheduler.destroy();
+  });
+
+  test('waits for a new composition that starts during the settling delay', () => {
+    const {end, scheduler, start} = mountScheduler();
+    const reload = vi.fn();
+    start();
+    scheduler.run(reload);
+    end();
+    start();
+    vi.runAllTimers();
+    expect(reload).not.toHaveBeenCalled();
+    end();
+    vi.runAllTimers();
+    expect(reload).toHaveBeenCalledOnce();
+    scheduler.destroy();
+  });
+
+  test('drops pending reloads and future events after disposal', () => {
+    const {end, scheduler, start} = mountScheduler();
+    const reload = vi.fn();
+    start();
+    scheduler.run(reload);
+    end();
+    scheduler.destroy();
+    vi.runAllTimers();
+    end();
+    scheduler.run(reload);
+    vi.runAllTimers();
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('plain message schema', () => {
+  const {mountEditor} = useChatInputEditorHarness();
+  const names = (type: string) => PLAIN_MESSAGE_EXTENSIONS
+  .filter((extension) => extension.type === type)
+  .map((extension) => extension.name);
+
+  test('carries every node and mark a plain message can represent', () => {
+    expect(new Set(names('node'))).toEqual(new Set(['doc', ...PLAIN_MESSAGE_NODE_NAMES]));
+    const marks = new Set(PLAIN_MESSAGE_MARK_NAMES);
+    // inlineQuote belongs to the mode check only. No extension installs it as a schema mark.
+    marks.delete('inlineQuote');
+    expect(new Set(names('mark'))).toEqual(marks);
+  });
+
+  test('leaves out everything a caption cannot carry', () => {
+    const all = [...TIPTAP_BASE_EXTENSIONS, ...CHAT_INPUT_EXTENSIONS];
+    const dropped = all
+    .filter((extension) => !PLAIN_MESSAGE_EXTENSIONS.includes(extension))
+    .map((extension) => extension.name);
+
+    expect(dropped).toEqual(expect.arrayContaining([
+      'heading', 'pullquote', 'details', 'chatTableWrapper', 'tableCell', 'tableHeader',
+      'richMedia', 'richMap', 'richFooter', 'richDivider', 'richAnchor', 'inlineRichAnchor',
+      'blockMath', 'inlineMath', 'opaqueRichBlock', 'taskList', 'taskItem',
+      'highlight', 'subscript', 'superscript',
+      'chatBlockReorder', 'chatRichBlockEditing', 'chatRichMediaUploadHistory', 'tableKit'
+    ]));
+    expect(dropped).not.toEqual(expect.arrayContaining([...PLAIN_MESSAGE_NODE_NAMES]));
+  });
+
+  test('a plain field stays in plain mode and serializes to text and entities', () => {
+    const {editor} = mountEditor(undefined, {plainOnly: true});
+    editor.setTextWithEntities('Caption', [{_: 'messageEntityBold', offset: 0, length: 7}]);
+    expect(editor.getMode()).toBe('plain');
+
+    const value = editor.getRichValue(true);
+    expect(value.value).toBe('Caption');
+    expect(value.entities).toEqual([{_: 'messageEntityBold', offset: 0, length: 7}]);
+    expect(editor.getLegacyValueIfLossless()).toBeTruthy();
+  });
+
+  test('refuses a rich block instead of accepting one it cannot send', () => {
+    const {editor} = mountEditor(undefined, {plainOnly: true});
+    expect(editor.setDocument({
+      type: 'doc',
+      content: [{type: 'heading', attrs: {level: 2}, content: [{type: 'text', text: 'Title'}]}]
+    })).toBe(false);
+    expect(editor.isEmpty()).toBe(true);
+    expect(editor.getMode()).toBe('plain');
+  });
+});
+
+describe('chat input editor direction', () => {
+  const {mountEditor} = useChatInputEditorHarness();
+
+  test('a draft is laid out in the direction it is sent in, an empty one in the field\'s', () => {
+    const {editor, input} = mountEditor();
+    input.setAttribute('dir', 'auto');
+
+    editor.setTextWithEntities('Hello, world.');
+    expect(input.dir).toBe('ltr');
+
+    editor.setTextWithEntities('مرحبا بالعالم');
+    expect(input.dir).toBe('rtl');
+
+    editor.setTextWithEntities('123');
+    expect(input.dir).toBe('ltr');
+
+    editor.setTextWithEntities('😀 مرحبا');
+    expect(input.dir).toBe('rtl');
+
+    editor.setTextWithEntities('');
+    expect(input.getAttribute('dir')).toBe('auto');
+  });
+
+  test('emoji, icons and variation selectors decide no direction', () => {
+    expect(isRTL('😀 مرحبا')).toBe(true);
+    expect(isRTL('❤️ שלום')).toBe(true);
+    expect(isRTL('😀 hello')).toBe(false);
+    expect(isRTL('hello مرحبا')).toBe(false);
+    expect(isRTL('漢字 مرحبا')).toBe(false);
+  });
+
+  test('the draft\'s direction is the one its rich message is sent with', () => {
+    const {editor, input} = mountEditor();
+
+    for(const document of [
+      {type: 'doc', content: [{type: 'paragraph'}, {type: 'paragraph', content: [{type: 'text', text: 'שלום, world'}]}]},
+      {type: 'doc', content: [{type: 'heading', attrs: {level: 2}, content: [{type: 'text', text: 'Title'}]}, {type: 'paragraph', content: [{type: 'text', text: 'نص'}]}]},
+      {type: 'doc', content: [{type: 'blockquote', content: [{type: 'paragraph', content: [{type: 'text', text: 'مرحبا'}]}]}, {type: 'paragraph', content: [{type: 'text', text: 'Hi'}]}]},
+      {type: 'doc', content: [{type: 'blockquote', attrs: {collapsed: true}, content: [
+        {type: 'paragraph', content: [{type: 'text', text: '123'}]},
+        {type: 'paragraph', content: [{type: 'text', text: 'مرحبا'}]}
+      ]}]},
+      {type: 'doc', content: [{type: 'paragraph', content: [{type: 'text', text: '❤️ שלום'}]}]},
+      {type: 'doc', content: [{type: 'paragraph', content: [
+        {type: 'richButton', attrs: {action: 'copy', copyText: 'x', label: [{type: 'text', text: 'Hello'}]}},
+        {type: 'text', text: ' مرحبا'}
+      ]}]}
+    ]) {
+      expect(editor.setDocument(document)).toBe(true);
+      const {output} = editor.getRichMessage();
+      expect(input.dir).toBe(output.pFlags.rtl ? 'rtl' : 'ltr');
+    }
+  });
+});
+
+describe('chat input editor toolbar button and selection visibility', () => {
+  const viewport = {top: 56, bottom: 244};
+
+  test('cancels mousedown before the button handler without swallowing it', () => {
+    const button = document.createElement('button');
+    preserveEditorSelectionOnToolbarButton(button);
+    const handler = vi.fn((event: MouseEvent) => {
+      expect(event.defaultPrevented).toBe(true);
+    });
+    button.addEventListener('mousedown', handler);
+
+    const event = new MouseEvent('mousedown', {
+      bubbles: true,
+      cancelable: true
+    });
+    expect(button.dispatchEvent(event)).toBe(false);
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  test('marks the button and its contents as selection-preserving targets', () => {
+    const button = document.createElement('button');
+    const icon = document.createElement('span');
+    button.append(icon);
+    preserveEditorSelectionOnToolbarButton(button);
+
+    expect(isEditorSelectionPreservingTarget(button)).toBe(true);
+    expect(isEditorSelectionPreservingTarget(icon)).toBe(true);
+    expect(isEditorSelectionPreservingTarget(document.body)).toBe(false);
+  });
+
+  test('computes vertical visibility adjustments for carets and tall blocks', () => {
+    expect(getVerticalVisibilityAdjustment({top: 40, bottom: 58}, viewport)).toBe(-16);
+    expect(getVerticalVisibilityAdjustment({top: 240, bottom: 260}, viewport)).toBe(16);
+    expect(getVerticalVisibilityAdjustment({top: 100, bottom: 118}, viewport)).toBe(0);
+    expect(getVerticalVisibilityAdjustment({top: 30, bottom: 300}, viewport)).toBe(-26);
+    expect(getVerticalVisibilityAdjustment({top: 100, bottom: 310}, viewport)).toBe(44);
+  });
+});
+
+describe('Tiptap chat input editor: replacing a range with lines that join the text around it', () => {
+  const {mountEditor} = useChatInputEditorHarness();
+
+  function mountAt(value: string, position: number) {
+    const {editor} = mountEditor();
+    editor.setTextWithEntities(value);
+    (editor as TiptapEditorInternals).editor.commands.setTextSelection(position);
+    return editor;
+  }
+
+  test('splits the line at the caret: the first line continues it, the last one runs into the rest', () => {
+    const editor = mountAt('AC', 2);
+    const {from, to} = editor.captureSelection();
+    expect(editor.replaceDocumentRange(from, to, ' x\nB', [], {joinLines: true})).toBe(true);
+    const {value, caretPos} = editor.getRichValue(false, true);
+    expect(value).toBe('A x\nBC');
+    expect(caretPos).toBe('A x\nB'.length);
+    editor.undo();
+    expect(editor.getRichValue(false, false).value).toBe('AC');
+  });
+
+  test('a lone line break is a new line at the caret, an empty one between is an empty line', () => {
+    const atEnd = mountAt('A', 2);
+    let {from, to} = atEnd.captureSelection();
+    atEnd.replaceDocumentRange(from, to, '\n', [], {joinLines: true});
+    expect(atEnd.getRichValue(false, false).value).toBe('A\n');
+
+    const paragraph = mountAt('A', 2);
+    ({from, to} = paragraph.captureSelection());
+    paragraph.replaceDocumentRange(from, to, '\n\nB', [], {joinLines: true});
+    expect(paragraph.getRichValue(false, false).value).toBe('A\n\nB');
+  });
+
+  test('without it, lines still stand as paragraphs of their own', () => {
+    const editor = mountAt('A', 2);
+    const {from, to} = editor.captureSelection();
+    editor.replaceDocumentRange(from, to, ' x\nB');
+    expect(editor.getRichValue(false, false).value).toBe('A\n x\nB');
+  });
+
+  test('in a block of code a line break stays a line of that block, and so does the text after it', () => {
+    const {editor} = mountEditor();
+    editor.setTextWithEntities('oneEND', [{_: 'messageEntityPre', offset: 0, length: 6, language: ''}]);
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    tiptap.commands.setTextSelection(4);
+    expect(tiptap.state.selection.$from.parent.type.name).toBe('codeBlock');
+    const {from, to} = editor.captureSelection();
+    expect(editor.replaceDocumentRange(from, to, '\nTwo', [], {joinLines: true})).toBe(true);
+    const blocks = editor.getDocument().content;
+    expect(blocks).toHaveLength(1);
+    expect(blocks![0].type).toBe('codeBlock');
+    expect(tiptap.state.doc.firstChild!.textContent).toBe('one\nTwoEND');
+    expect(editor.captureSelection().from).toBe(from + '\nTwo'.length);
+    editor.undo();
+    expect(tiptap.state.doc.firstChild!.textContent).toBe('oneEND');
+  });
+
+  test('in a field of inline content only a line break stays in the field, as a hard break', () => {
+    const {editor} = mountEditor();
+    const tiptap = (editor as TiptapEditorInternals).editor;
+    tiptap.commands.setContent({type: 'doc', content: [{
+      type: 'blockquote',
+      attrs: {collapsed: false},
+      content: [
+        {type: 'paragraph', content: [{type: 'text', text: 'Body'}]},
+        {type: 'blockquoteCaption', content: [{type: 'text', text: 'AB'}]}
+      ]
+    }]});
+    const quote = () => tiptap.state.doc.firstChild!;
+    const caption = quote().lastChild!;
+    expect(caption.type.name).toBe('blockquoteCaption');
+    const at = 1 + quote().firstChild!.nodeSize + 1 + 1;
+    tiptap.commands.setTextSelection(at);
+    expect(tiptap.state.selection.$from.parent.type.name).toBe('blockquoteCaption');
+    const blocksBefore = tiptap.state.doc.childCount;
+    const {from, to} = editor.captureSelection();
+    expect(editor.replaceDocumentRange(from, to, ' one\nTwo ', [], {joinLines: true})).toBe(true);
+    expect(tiptap.state.doc.childCount).toBe(blocksBefore);
+    expect(quote().childCount).toBe(2);
+    expect(quote().firstChild!.textContent).toBe('Body');
+    expect(quote().lastChild!.type.name).toBe('blockquoteCaption');
+    expect(quote().lastChild!.textBetween(0, quote().lastChild!.content.size, '', '|')).toBe('A one|Two B');
   });
 });

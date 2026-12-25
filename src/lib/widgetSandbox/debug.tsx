@@ -109,7 +109,7 @@ export async function inject(names?: string | string[], options: InjectOptions =
   chatInner.append(section);
 
   if(fixtures.length === 1) {
-    let bubble: FakeBubble, flipping = false;
+    let bubble: FakeBubble | undefined, flipping = false;
     const show = async(index: number) => {
       if(flipping) return;
       flipping = true;
@@ -165,10 +165,10 @@ async function bench(options: Omit<BenchOptions, 'container'> = {}) {
   }
 }
 
-let keptWidgets: {modeId: string, add: (count: number) => Promise<string[]>, stop: () => Promise<void>, container: HTMLElement};
+let keptWidgets: {modeId: string, add: (count: number) => Promise<string[]>, stop: () => Promise<void>, container: HTMLElement} | undefined;
 
 async function keepBenchWidgets(modeId: string, count: number) {
-  if(keptWidgets?.modeId !== modeId) {
+  if(!keptWidgets || keptWidgets.modeId !== modeId) {
     await dropBenchWidgets();
     const container = benchBox();
     keptWidgets = {modeId, container, ...await (await loadBench()).keepBenchWidgets(modeId, container)};

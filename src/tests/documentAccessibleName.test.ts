@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import '@/tests/helpers/a11yLayer';
 import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixture';
@@ -25,7 +26,7 @@ beforeAll(async() => {
 async function nameOf(doc: Omit<Partial<MyDocument>, 'mime_type'> & {mime_type: string}) {
   const element = await wrapDocument(fileInMessage(doc));
   document.body.append(element);
-  return element.querySelector('.document-ico').getAttribute('aria-label');
+  return element.querySelector('.document-ico')!.getAttribute('aria-label');
 }
 
 describe('the button of a file in a message', () => {

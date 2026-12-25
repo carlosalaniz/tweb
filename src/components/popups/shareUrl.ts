@@ -31,7 +31,7 @@ export type ShareUrlOptions = {
 export type ShareTarget = {peerId: PeerId, threadId?: number, monoforumThreadId?: PeerId};
 
 export type ShareToPeersOptions = Omit<ShareUrlOptions, 'url'> & Pick<PopupPickUserOptions, 'footer' | 'onChange'> & {
-  send: (managers: AppManagers, target: ShareTarget, confirmedPaymentResult: ConfirmedPaymentResult) => void,
+  send: (managers: AppManagers, target: ShareTarget, confirmedPaymentResult: ConfirmedPaymentResult | undefined) => void,
   chatRightsActions?: PopupPickUserOptions['chatRightsActions']
 };
 
@@ -88,7 +88,7 @@ export function shareToPeers(options: ShareToPeersOptions) {
 export default function shareUrlToPeers(options: ShareUrlOptions): void {
   const {url} = options;
   const readUrl = typeof(url) === 'function' ? url : () => url;
-  let sendingUrl: string;
+  let sendingUrl: string | undefined;
 
   const copyFooter = options.multiSelect && createCopyLinkFooter({
     confirmLangKey: 'Send',

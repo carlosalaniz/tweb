@@ -33,9 +33,9 @@ function makeServer(knownPermAuthKeys: MTAuthKey[], refusedBindings = 0) {
   const isKnown = (authKey: MTAuthKey) => known.has(bytesToHex(authKey.key));
   const server = {
     refusedBindings,
-    boundTo: undefined as MTAuthKey,
+    boundTo: undefined as MTAuthKey | undefined,
     madeAnew: 0,
-    whileMaking: undefined as () => void,
+    whileMaking: undefined as (() => void) | undefined,
     halted: false
   };
   const answer = <T>(promise: () => Promise<T>) => server.halted ? new Promise<T>(() => {}) : promise();
@@ -54,7 +54,7 @@ function makeServer(knownPermAuthKeys: MTAuthKey[], refusedBindings = 0) {
       }),
       wrapApiCall: (): Promise<any> => {
         if(options.authKey === options.permAuthKey && !isKnown(options.permAuthKey)) {
-          options.onAuthKeyNotFound();
+          options.onAuthKeyNotFound?.();
           return new Promise(() => {});
         }
 
@@ -114,14 +114,14 @@ describe('a permanent auth key the server has forgotten', () => {
 
     await whenReady(getTempAuthKeys(false));
     expect(dc.server.madeAnew).toBe(1);
-    expect(bytesToHex(dc.server.boundTo.key)).not.toBe(bytesToHex(forgotten.key));
-    const newPermAuthKey = dc.server.boundTo;
+    expect(bytesToHex(dc.server.boundTo!.key)).not.toBe(bytesToHex(forgotten.key));
+    const newPermAuthKey = dc.server.boundTo!;
     expect(accounts.data[`dc${DC_ID}_auth_key`]).toBe(bytesToHex(newPermAuthKey.key));
     expect(accounts.data.auth_key_fingerprint).toBe(getAuthKeyFingerprint(bytesToHex(newPermAuthKey.key)));
 
     await whenReady(getTempAuthKeys(true));
     expect(dc.server.madeAnew).toBe(1);
-    expect(dc.server.boundTo.key).toEqual(newPermAuthKey.key);
+    expect(dc.server.boundTo!.key).toEqual(newPermAuthKey.key);
   });
 
   test('is made anew once for both clusters of the DC failing together', async() => {
@@ -175,7 +175,7 @@ describe('a permanent auth key the server has forgotten', () => {
 
     await whenReady(getTempAuthKeys(false));
     expect(dc.server.madeAnew).toBe(1);
-    expect(dc.server.boundTo.key).toEqual(anothers.key);
+    expect(dc.server.boundTo!.key).toEqual(anothers.key);
     expect(accounts.data[`dc${FILES_DC_ID}_auth_key`]).toBe(bytesToHex(anothers.key));
     dc.server.halted = true;
   });

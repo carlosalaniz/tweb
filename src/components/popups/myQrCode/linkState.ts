@@ -62,7 +62,7 @@ export default function createQrLink(options: {
 
   const plainUrl = createMemo(() => {
     switch(kind()) {
-      case 'username': return buildTelegramUserQrUrl(username);
+      case 'username': return username ? buildTelegramUserQrUrl(username) : '';
       case 'phone': return buildPhoneUrl(peer.phone ?? '');
       case 'contact': return contact()?.url ?? '';
       default: return '';
@@ -73,8 +73,8 @@ export default function createQrLink(options: {
 
   const caption = createMemo<Caption | undefined>(() => {
     switch(kind()) {
-      case 'username': return linkCaption('username', username);
-      case 'phone': return linkCaption('phone', peer.phone);
+      case 'username': return username ? linkCaption('username', username) : undefined;
+      case 'phone': return peer.phone ? linkCaption('phone', peer.phone) : undefined;
     }
   });
 

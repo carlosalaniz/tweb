@@ -11,6 +11,7 @@ async function shot(page: Page, name: string) {
 function isOnTop(page: Page, selector: string) {
   return page.evaluate((selector) => {
     const element = [...document.querySelectorAll<HTMLElement>(selector)].pop();
+    if(!element) return false;
     const rect = element.getBoundingClientRect();
     const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
     return !!top && element.contains(top);
@@ -49,14 +50,15 @@ for(const direction of ['ltr', 'rtl'] as const) test(`The fee pill says its pric
   const pill = page.locator('.popup button:has-text("fee")');
   await expect(pill).toBeVisible();
   const look = await pill.evaluate((button) => {
-    const star = button.querySelector('.tgico');
+    const star = button.querySelector('.tgico')!;
     const textBox = (match: RegExp) => {
       const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-      while(walker.nextNode()) if(match.test(walker.currentNode.textContent)) {
+      while(walker.nextNode()) if(match.test(walker.currentNode.textContent ?? '')) {
         const range = document.createRange();
         range.selectNodeContents(walker.currentNode);
         return range.getBoundingClientRect();
       }
+      throw new Error(`No text matching ${match}`);
     };
     const starBox = star.getBoundingClientRect(), digitsBox = textBox(/\d/), wordsBox = textBox(/[a-z]/i);
     const middle = (box: DOMRect) => (box.top + box.bottom) / 2;
@@ -97,6 +99,7 @@ test('The fee menu stands over the QR screen', async({page}) => {
   await shot(page, 'desktop-fee-menu');
   expect(await isOnTop(page, '.btn-menu.active')).toBe(true);
   const [menuBox, pillBox] = await Promise.all([page.locator('.btn-menu.active').boundingBox(), free.boundingBox()]);
+  if(!menuBox || !pillBox) throw new Error('Expected menu and pill bounding boxes');
   expect(Math.abs(menuBox.x + menuBox.width / 2 - (pillBox.x + pillBox.width / 2))).toBeLessThan(1);
   expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(pillBox.y);
 });
@@ -110,7 +113,7 @@ test('The free pill\'s sparks rest while a panel hides it, and go when the motio
   await page.locator('.popup button:has-text("fee")').click();
   const sparks = page.locator('.popup [class*="_sparks_"]');
   const picture = () => sparks.evaluate((canvas: HTMLCanvasElement) => {
-    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
     let sum = 0;
     for(let i = 3; i < data.length; i += 4) sum = (sum * 31 + data[i]) % 1e9;
     return sum;
@@ -145,8 +148,8 @@ test('The free pill\'s sparks rest while a panel hides it, and go when the motio
   await page.waitForTimeout(700);
   const {front, width, left} = await fill.evaluate((element: HTMLElement) => {
     const xs = [...element.style.clipPath.matchAll(/(-?[\d.]+)px -?[\d.]+px/g)].map((match) => +match[1]);
-    const text = element.parentElement.textContent;
-    return {front: Math.max(...xs), width: element.offsetWidth, left: +text.match(/0:(\d\d)/)[1]};
+    const text = element.parentElement!.textContent;
+    return {front: Math.max(...xs), width: element.offsetWidth, left: +text.match(/0:(\d\d)/)![1]};
   });
   expect(left).toBeLessThan(56);
   expect(front).toBeLessThan((width + 10) * (left + 1) / 60 + 1);
@@ -163,7 +166,7 @@ test('The screen opens where it stands, the controls growing in', async({page}) 
     const step = (now: number) => {
       const container = document.querySelector('.popup.active .popup-container');
       const card = container?.querySelector('[class*="_card_"]'), close = container?.querySelector('.popup-close');
-      if(card && close) {
+      if(container && card && close) {
         start ??= now;
         const box = card.getBoundingClientRect(), top = box.top - container.getBoundingClientRect().top;
         frames.push({still: new DOMMatrix(getComputedStyle(container).transform).isIdentity, card: scaleOf(card), close: scaleOf(close), top, width: box.width, height: box.height});
@@ -189,7 +192,7 @@ test('The code builds itself once the screen has faded in, not under the fade', 
   await preparePopupSandbox(page, false);
   const frames = page.evaluate(() => new Promise<{opacity: number, inked: number}[]>((resolve) => {
     const frames: {opacity: number, inked: number}[] = [];
-    const probe = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+    const probe = document.createElement('canvas').getContext('2d', {willReadFrequently: true})!;
     probe.canvas.width = probe.canvas.height = 48;
     let start: number;
     const step = (now: number) => {
@@ -218,6 +221,7 @@ test('The code builds itself once the screen has faded in, not under the fade', 
   const whole = Math.max(...sampled.map((frame) => frame.inked));
   expect(whole).toBeGreaterThan(300);
   const shown = sampled.find((frame) => frame.opacity > 0.99);
+  if(!shown) throw new Error('Expected popup to reach full opacity');
   expect(shown.inked).toBeLessThan(whole * 0.1);
   const after = sampled.slice(sampled.indexOf(shown));
   expect(after.some((frame) => frame.inked > whole * 0.2 && frame.inked < whole * 0.9)).toBe(true);
@@ -233,8 +237,8 @@ test('A panel moves the card up over a transition, and a resize with it open put
     const tops: number[] = [];
     const start = performance.now();
     const step = () => {
-      const surface = document.querySelector('.popup.active [class*="_surface_"]');
-      const card = surface.querySelector('[class*="_cardPlace_"]');
+      const surface = document.querySelector('.popup.active [class*="_surface_"]')!;
+      const card = surface.querySelector('[class*="_cardPlace_"]')!;
       tops.push(card.getBoundingClientRect().top - surface.getBoundingClientRect().top);
       if(performance.now() - start < duration) requestAnimationFrame(step);
       else resolve(tops);
@@ -266,7 +270,7 @@ test('The code builds itself into the very picture of the code', async({page}) =
     const side = intro.canvas.width;
     const last = document.createElement('canvas');
     last.width = last.height = side;
-    const lastContext = last.getContext('2d');
+    const lastContext = last.getContext('2d')!;
     await new Promise<void>((resolve) => {
       let done = false;
       intro.play(() => {
@@ -284,8 +288,9 @@ test('The code builds itself into the very picture of the code', async({page}) =
 
     const code = document.createElement('canvas');
     code.width = code.height = side;
-    code.getContext('2d').drawImage(rendered.canvas, 0, 0, side, side);
-    const a = lastContext.getImageData(0, 0, side, side).data, b = code.getContext('2d').getImageData(0, 0, side, side).data;
+    const codeContext = code.getContext('2d')!;
+    codeContext.drawImage(rendered.canvas, 0, 0, side, side);
+    const a = lastContext.getImageData(0, 0, side, side).data, b = codeContext.getImageData(0, 0, side, side).data;
     let count = 0;
     for(let i = 3; i < a.length; i += 4) {
       if(Math.abs(a[i] - b[i]) > 64) ++count;
@@ -308,17 +313,20 @@ test('The chosen emoji stand at the bottom of their panel, and a panel keeps its
   await page.waitForTimeout(600);
   await shot(page, 'desktop-emoji-strip');
   const [stripBox, sheetBox] = await Promise.all([strip.boundingBox(), page.locator('#qr-sheet').boundingBox()]);
+  if(!stripBox || !sheetBox) throw new Error('Expected strip and sheet bounding boxes');
   expect(stripBox.y + stripBox.height).toBeLessThan(sheetBox.y + sheetBox.height);
   expect(sheetBox.y + sheetBox.height - (stripBox.y + stripBox.height)).toBeLessThan(30);
   expect(await isOnTop(page, '#qr-sheet [class*="_chosenStrip_"]')).toBe(true);
   const art = await strip.locator('[class*="_chosenEmojiArt_"]').first().boundingBox();
+  if(!art) throw new Error('Expected chosen emoji art bounding box');
   expect([art.width, art.height]).toEqual([26, 26]);
 
   const shownWhileClosing = await page.evaluate(() => new Promise<boolean>((resolve) => {
     document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true}));
     requestAnimationFrame(() => {
       const content = document.querySelector<HTMLElement>('#qr-sheet [data-panel="emoji"]');
-      resolve(!content.hidden && getComputedStyle(document.getElementById('qr-sheet')).visibility === 'visible');
+      const sheet = document.getElementById('qr-sheet');
+      resolve(!!content && !content.hidden && !!sheet && getComputedStyle(sheet).visibility === 'visible');
     });
   }));
   expect(shownWhileClosing).toBe(true);
@@ -385,20 +393,21 @@ for(const width of [1280, 414]) test(`The emoji sheet: the dropdown's tabs in wh
   await expect(tab).toHaveCSS('color', /^rgba?\(255, 255, 255/);
   await expect(tab).toHaveCSS('background-color', /^rgba\(255, 255, 255,/);
   const tabBox = await tab.boundingBox();
+  if(!tabBox) throw new Error('Expected active tab bounding box');
   expect(Math.abs(tabBox.width - tabBox.height)).toBeLessThan(0.5);
   expect(await host.evaluate((element) => {
     const preloader = document.createElement('div');
     preloader.className = 'preloader';
     preloader.innerHTML = '<svg class="preloader-circular" viewBox="25 25 50 50"><circle class="preloader-path" cx="50" cy="50" r="20" fill="none"/></svg>';
-    element.querySelector('.emoticons-content').append(preloader);
-    const stroke = getComputedStyle(preloader.querySelector('circle')).stroke;
+    element.querySelector('.emoticons-content')!.append(preloader);
+    const stroke = getComputedStyle(preloader.querySelector('circle')!).stroke;
     preloader.remove();
     return stroke;
   })).toBe('rgb(255, 255, 255)');
 
   const grid = await host.evaluate((element) => {
     const cells = [...element.querySelectorAll('.super-emoji')].map((cell) => cell.getBoundingClientRect());
-    const below = cells.find((cell) => cell.top > cells[0].top + 1);
+    const below = cells.find((cell) => cell.top > cells[0].top + 1)!;
     const packs = [...element.querySelectorAll<HTMLElement>('.super-emojis')].map((pack) => {
       const rects = [...pack.querySelectorAll('.super-emoji')].map((cell) => cell.getBoundingClientRect());
       return Math.max(...rects.map((rect) => rect.bottom)) - Math.min(...rects.map((rect) => rect.top)) - parseFloat(pack.style.minHeight);
@@ -429,8 +438,8 @@ for(const width of [1280, 414]) test(`The emoji sheet: the dropdown's tabs in wh
   expect(Math.max(...widths)).toBeLessThanOrEqual(26);
 
   const look = () => cell.evaluate((element) => {
-    const alpha = (color: string) => +color.match(/([\d.]+)\)$/)[1];
-    const renderer = element.closest('.emoticons-container').querySelector('.custom-emoji-renderer');
+    const alpha = (color: string) => +color.match(/([\d.]+)\)$/)![1];
+    const renderer = element.closest('.emoticons-container')!.querySelector('.custom-emoji-renderer')!;
     return {
       lit: alpha(getComputedStyle(element).backgroundColor),
       over: +getComputedStyle(element, '::after').zIndex > +getComputedStyle(renderer).zIndex
@@ -470,9 +479,10 @@ async function openPattern(page: Page) {
   await page.waitForSelector('.popup.active');
   await page.waitForTimeout(1500);
   const surface = await page.locator('.popup.active [class*="_surface_"]').boundingBox();
+  if(!surface) throw new Error('Expected QR surface bounding box');
   const changed = () => page.evaluate(() => {
-    const canvas = [...document.querySelectorAll<HTMLCanvasElement>('.popup.active [class*="_fieldMover_"] canvas')].pop();
-    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const canvas = [...document.querySelectorAll<HTMLCanvasElement>('.popup.active [class*="_fieldMover_"] canvas')].pop()!;
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
     const last = (window as any).__qrField as Uint8ClampedArray;
     (window as any).__qrField = data;
     let differ = 0;
@@ -548,7 +558,7 @@ test('A video emoji plays in the pattern, though its player stands out of sight'
   const playing = await page.evaluate(async() => {
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 64;
-    const paint = canvas.getContext('2d');
+    const paint = canvas.getContext('2d')!;
     const recorder = new MediaRecorder(canvas.captureStream(30), {mimeType: 'video/webm;codecs=vp9'});
     const chunks: Blob[] = [];
     recorder.ondataavailable = (event) => chunks.push(event.data);
@@ -585,12 +595,13 @@ test('A video emoji plays in the pattern, though its player stands out of sight'
     const {default: showMyQrCodePopup} = await window.e2eImport('/src/components/popups/myQrCode.tsx');
     await showMyQrCodePopup(rootScope.myId);
 
-    let video: HTMLVideoElement;
+    let video: HTMLVideoElement | undefined;
     for(let i = 0; i < 50 && !video?.readyState; ++i) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       video = [...document.querySelectorAll('video')].find((element) => !element.closest('.popup'));
     }
 
+    if(!video) throw new Error('Expected offscreen video element');
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const from = video.currentTime;
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -614,7 +625,7 @@ test('The theme\'s own gift comes with the first page of the others, not alone b
       appProfileManager: {getCachedShareTheme: () => ({_: 'shareThemeGift', stargift: copy(42).raw, theme_settings: [] as any[]})},
       appGiftsManager: {
         wrapGift: (gift: any) => ({...base, raw: gift}),
-        getProfileGifts: () => new Promise((resolve) => setTimeout(() => resolve({next: undefined as string, gifts, count: gifts.length, collections: [] as any[]}), 800))
+        getProfileGifts: () => new Promise((resolve) => setTimeout(() => resolve({next: undefined as string | undefined, gifts, count: gifts.length, collections: [] as any[]}), 800))
       }
     });
     window.popupSandbox.closePopups();
@@ -637,7 +648,7 @@ test('The theme\'s own gift comes with the first page of the others, not alone b
 
 test('A picture saved before the emoji\'s pictures came is not kept for the saves after', async({page}) => {
   await page.setViewportSize({width: 1280, height: 800});
-  let release: () => void;
+  let release!: () => void;
   const arrived = new Promise<void>((resolve) => release = resolve);
   await page.route('**/assets/img/emoji/**', async(route) => {
     await arrived;
@@ -674,7 +685,7 @@ test('The motion switched off while the screen opens leaves the pattern drawn', 
   });
   await page.waitForTimeout(2000);
   const inked = await page.locator('.popup.active [class*="_fieldMover_"] canvas').last().evaluate((canvas: HTMLCanvasElement) => {
-    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
     let lit = 0;
     for(let i = 3; i < data.length; i += 4 * 16) if(data[i] > 128) ++lit;
     return lit;
@@ -691,7 +702,7 @@ test('The code builds on the frames of the window it stands in, while the tab\'s
     const other = document.createElement('iframe');
     document.body.append(other);
     const intro = createQrIntro(rendered.canvas, rendered.modules, 224, '#5468e0');
-    other.contentDocument.body.append(intro.canvas);
+    other.contentDocument!.body.append(intro.canvas);
     const tabFrame = window.requestAnimationFrame;
     window.requestAnimationFrame = () => 0;
     try {

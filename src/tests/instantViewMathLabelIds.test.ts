@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {hydrateInlineMath, renderLatexInto} from '@components/instantViewMath';
 import {getMiddleware} from '@helpers/middleware';
@@ -9,7 +10,7 @@ import {getMiddleware} from '@helpers/middleware';
 vi.mock('@helpers/math/loadTemml', () => ({
   default: () => Promise.resolve({
     render: (source: string, element: HTMLElement) => {
-      const label = source.match(/\\label\{([^}]+)\}/)[1];
+      const label = source.match(/\\label\{([^}]+)\}/)![1];
       element.innerHTML = `<math><mtable><mtr id="${label}"><mtd></mtd></mtr>` +
         `<mrow class="tml-ref" href="#${label}"></mrow></mtable></math>`;
     }
@@ -33,9 +34,9 @@ describe('rendered LaTeX labels', () => {
     const element = await render('a=b \\tag{1}\\label{electronHelpers}');
 
     expect(document.getElementById('electronHelpers')).toBeNull();
-    const id = element.querySelector('[id]').getAttribute('id');
+    const id = element.querySelector('[id]')!.getAttribute('id');
     expect(id).toMatch(/^tml-label-\d+-electronHelpers$/);
-    expect(element.querySelector('[href]').getAttribute('href')).toEqual('#' + id);
+    expect(element.querySelector('[href]')!.getAttribute('href')).toEqual('#' + id);
   });
 
   test('a label cannot collide with an id the app already owns', async() => {
@@ -51,8 +52,8 @@ describe('rendered LaTeX labels', () => {
     const first = await render('a=b \\tag{1}\\label{eq}');
     const second = await render('c=d \\tag{2}\\label{eq}');
 
-    expect(first.querySelector('[id]').getAttribute('id'))
-    .not.toEqual(second.querySelector('[id]').getAttribute('id'));
+    expect(first.querySelector('[id]')!.getAttribute('id'))
+    .not.toEqual(second.querySelector('[id]')!.getAttribute('id'));
   });
 
   test('a stale streamed formula cannot mutate its detached generation', async() => {

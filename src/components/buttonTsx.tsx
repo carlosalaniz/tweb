@@ -3,9 +3,9 @@ import {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
 import {IconTsx} from '@components/iconTsx';
 import classNames from '@helpers/string/classNames';
 import RippleElement from '@components/rippleElement';
-import iconButtonLabel from '@helpers/dom/iconButtonLabel';
+import {getIconButtonLabelKey} from '@helpers/dom/iconButtonLabel';
 import Modes from '@config/modes';
-import {I18nTsx} from '@helpers/solid/i18n';
+import {I18nTsx, localizedAriaLabelRef} from '@helpers/solid/i18n';
 
 type ButtonAccessibilityProps = Pick<JSX.ButtonHTMLAttributes<HTMLButtonElement>,
   | 'aria-hidden'
@@ -37,21 +37,26 @@ const Button = (props: Partial<{
   onClick: (e: MouseEvent) => any,
   text: LangPackKey,
   textArgs: FormatterArguments,
+  ariaLabel: LangPackKey,
   noRipple: boolean,
   rippleSquare: boolean,
   onlyMobile: boolean,
   tabIndex: number
 }> & ButtonAccessibilityProps = {}): JSX.Element => {
-  let disabled: Accessor<boolean>, setDisabled: Setter<boolean>;
-  if(props.disabled !== undefined) {
-    disabled = createMemo(() => props.disabled);
-  } else {
-    [disabled, setDisabled] = createSignal(false);
-  }
+  const [disabled, setDisabled]: [Accessor<boolean>, Setter<boolean> | undefined] = props.disabled !== undefined ?
+    [createMemo(() => !!props.disabled), undefined] :
+    createSignal(false);
+
+  const ariaLabelRef = localizedAriaLabelRef(props);
 
   return (
     <RippleElement
-      ref={props.ref as Ref<any>}
+      ref={(element: HTMLElement) => {
+        ariaLabelRef?.(element);
+        if(typeof props.ref === 'function') {
+          props.ref(element);
+        }
+      }}
       component={props.as || 'button'}
       type={!props.as || props.as === 'button' ? 'button' : undefined}
       class={classNames(
@@ -65,7 +70,7 @@ const Button = (props: Partial<{
       disabled={disabled()}
       onClick={props.onClick && setDisabled ? ((e: any) => {
         try {
-          const result = props.onClick(e);
+          const result = props.onClick?.(e);
           if(result instanceof Promise) {
             setDisabled(true);
             result.finally(() => {
@@ -80,7 +85,7 @@ const Button = (props: Partial<{
       rippleSquare={props.rippleSquare}
       tabIndex={props.tabIndex}
       aria-hidden={props['aria-hidden']}
-      aria-label={props['aria-label']}
+      aria-label={ariaLabelRef ? undefined : props['aria-label']}
       aria-labelledby={props['aria-labelledby']}
       aria-pressed={props['aria-pressed']}
       aria-expanded={props['aria-expanded']}
@@ -120,13 +125,14 @@ Button.Icon = (props: {icon: Icon} & Partial<{
   class: string,
   disabled: boolean,
   noRipple: boolean,
-  tabIndex: number
+  tabIndex: number,
+  ariaLabel: LangPackKey
 }> & ButtonAccessibilityProps) => {
   return (
     <Button
       {...props}
       class={classNames('btn-icon', props.icon, props.class)}
-      aria-label={props['aria-label'] || iconButtonLabel(props.icon)}
+      ariaLabel={props.ariaLabel || getIconButtonLabelKey(props.icon)}
       tabIndex={props.tabIndex ?? (Modes.a11y ? undefined : -1)}
     />
   );

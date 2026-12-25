@@ -26,8 +26,8 @@ export function getWalletLoss(current: WalletCustodyRecord | undefined, parked: 
   const state = status?.presence === 'ready' ? status.state : undefined;
   const servedAddress = state ? canonicalTonAddress(state.address) : '';
   const known = !!servedAddress;
-  const servedKey = known ? bytesToHex(state.public_key) : '';
-  const backed = known && !!state.pFlags.backup_enabled;
+  const servedKey = known && state ? bytesToHex(state.public_key) : '';
+  const backed = known && !!state?.pFlags.backup_enabled;
   const seen = new Set<string>();
   for(const record of [current, ...parked]) {
     if(!record || seen.has(record.recordId)) continue;
@@ -70,10 +70,10 @@ export async function readWalletLoss(
   } = {}
 ): Promise<WalletLoss> {
   const vault = new WalletVault(userId);
-  let current: WalletCustodyRecord, parked: WalletCustodyRecord[];
+  let current: WalletCustodyRecord | undefined, parked: WalletCustodyRecord[];
   try {
     const [stored, storedParked] = await Promise.all([vault.getCustody(), vault.getParkedCustody()]);
-    const withSecret = async(record: WalletCustodyRecord) => {
+    const withSecret = async(record: WalletCustodyRecord | undefined): Promise<WalletCustodyRecord | undefined> => {
       if(!record || !(await vault.hasSecret(record.secretRef))) {
         return;
       }
@@ -86,7 +86,7 @@ export async function readWalletLoss(
     };
 
     current = await withSecret(stored);
-    parked = options.currentOnly ? [] : (await Promise.all(storedParked.map(withSecret))).filter(Boolean);
+    parked = options.currentOnly ? [] : (await Promise.all(storedParked.map(withSecret))).filter((record): record is WalletCustodyRecord => !!record);
   } catch(err) {
     return {unbacked: 0, parked: 0, rotating: 0, unknown: true};
   }
@@ -95,7 +95,7 @@ export async function readWalletLoss(
     return getWalletLoss(undefined, []);
   }
 
-  const status = await getStatus().catch((): WalletStatus => undefined);
+  const status = await getStatus().catch((): WalletStatus | undefined => undefined);
   return getWalletLoss(current, parked, status);
 }
 

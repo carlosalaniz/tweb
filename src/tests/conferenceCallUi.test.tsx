@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createSignal, Show} from 'solid-js';
 import {render} from 'solid-js/web';
@@ -101,8 +102,8 @@ describe('conference call controls accessibility', () => {
       <CallButton class="test-call" label={label()} icon="close" noRipple onClick={onClick} />
     ), host);
 
-    const button = host.querySelector('button');
-    const text = host.querySelector('.call-button-text');
+    const button = host.querySelector('button')!;
+    const text = host.querySelector('.call-button-text')!;
     expect(button.type).toBe('button');
     expect(button.classList).toContain('test-call-button');
     expect(text.id).not.toBe('');
@@ -126,7 +127,7 @@ describe('conference call controls accessibility', () => {
       <CallButton class="test-call" label="Call.Camera" color="red" active={on()} pressed={on()} onClick={() => {}} />
     ), host);
 
-    const button = host.querySelector('button');
+    const button = host.querySelector('button')!;
     expect(button.classList).toContain('rp');
     expect(button.classList).toContain('test-call-button-red');
     expect(button.getAttribute('aria-pressed')).toBe('false');
@@ -148,8 +149,8 @@ describe('conference call controls accessibility', () => {
       <CallButton class="test-call" label="VoiceChat.Leave" noRipple disabled={disabled()} busy={busy()} onClick={onClick} />
     ), host);
 
-    const container = host.firstElementChild;
-    const button = host.querySelector('button');
+    const container = host.firstElementChild!;
+    const button = host.querySelector('button')!;
     expect(button.disabled).toBe(true);
     expect(container.classList).toContain('btn-disabled');
 
@@ -290,7 +291,7 @@ describe('conference verification and entry UI', () => {
 
     expect(host.querySelectorAll('.encryption-badge-reel')).toHaveLength(0);
     expect(host.querySelectorAll('.encryption-badge-emoji-pending')).toHaveLength(4);
-    expect(host.querySelector('.encryption-badge-card').textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(host.querySelector('.encryption-badge-card')!.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
     dispose();
   });
 
@@ -328,28 +329,28 @@ describe('conference verification and entry UI', () => {
     }).element;
 
     const invitation = wrap({_: 'messageActionConferenceCall', pFlags: {}, call_id: '7'});
-    expect(invitation.querySelector('.bubble-call-title').textContent)
+    expect(invitation.querySelector('.bubble-call-title')!.textContent)
     .toBe('Chat.Service.ConferenceCall.Invitation');
     expect(invitation.querySelector('button')).toBeNull();
     expect(invitation.querySelector('.bubble-call-arrow-green')).not.toBeNull();
 
     const ongoing = wrap({_: 'messageActionConferenceCall', pFlags: {active: true}, call_id: '7'});
-    expect(ongoing.querySelector('.bubble-call-title').textContent)
+    expect(ongoing.querySelector('.bubble-call-title')!.textContent)
     .toBe('Chat.Service.ConferenceCall.Ongoing');
 
     const missed = wrap({_: 'messageActionConferenceCall', pFlags: {missed: true}, call_id: '7'});
-    expect(missed.querySelector('.bubble-call-title').textContent)
+    expect(missed.querySelector('.bubble-call-title')!.textContent)
     .toBe('Chat.Service.ConferenceCall.Missed');
     expect(missed.querySelector('.bubble-call-arrow-red')).not.toBeNull();
 
     const declined = wrap({_: 'messageActionConferenceCall', pFlags: {missed: true}, call_id: '7'}, true);
-    expect(declined.querySelector('.bubble-call-title').textContent)
+    expect(declined.querySelector('.bubble-call-title')!.textContent)
     .toBe('Chat.Service.ConferenceCall.Declined');
 
     const ended = wrap({_: 'messageActionConferenceCall', pFlags: {}, call_id: '7', duration: 65});
-    expect(ended.querySelector('.bubble-call-title').textContent)
+    expect(ended.querySelector('.bubble-call-title')!.textContent)
     .toBe('Chat.Service.ConferenceCall.Incoming');
-    expect(ended.querySelector('.bubble-call-subtitle').textContent).toContain('Minutes');
+    expect(ended.querySelector('.bubble-call-subtitle')!.textContent).toContain('Minutes');
   });
 
   it('leads the status line with the call time and adds the duration after it', () => {
@@ -358,7 +359,7 @@ describe('conference verification and entry UI', () => {
       isOut: false,
       mid: 456,
       date: CALL_DATE
-    }).element.querySelector('.bubble-call-status').textContent;
+    }).element.querySelector('.bubble-call-status')!.textContent;
 
     expect(status({_: 'messageActionConferenceCall', pFlags: {missed: true}, call_id: '7'}))
     .toBe(CALL_TIME);
@@ -374,7 +375,7 @@ describe('conference verification and entry UI', () => {
       isOut: !!isOut,
       mid: 456,
       date: CALL_DATE
-    }).element.querySelector('.bubble-call-title').textContent;
+    }).element.querySelector('.bubble-call-title')!.textContent;
 
     const call = (reason: string, video?: boolean) => ({
       _: 'messageActionPhoneCall',

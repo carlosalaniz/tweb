@@ -49,11 +49,19 @@ export class AppInlineBotsManager extends AppManager {
 
       botResults.results.forEach((result) => {
         if(result._ === 'botInlineMediaResult') {
-          result.document = this.appDocsManager.saveDoc(result.document);
-          result.photo = this.appPhotosManager.savePhoto(result.photo);
+          if(result.document) {
+            result.document = this.appDocsManager.saveDoc(result.document);
+          }
+          if(result.photo) {
+            result.photo = this.appPhotosManager.savePhoto(result.photo);
+          }
         } else {
-          result.content = this.appWebDocsManager.saveWebDocument(result.content);
-          result.thumb = this.appWebDocsManager.saveWebDocument(result.thumb);
+          if(result.content) {
+            result.content = this.appWebDocsManager.saveWebDocument(result.content);
+          }
+          if(result.thumb) {
+            result.thumb = this.appWebDocsManager.saveWebDocument(result.thumb);
+          }
         }
 
         this.inlineResults[generateQId(queryId, result.id)] = result;
@@ -104,7 +112,7 @@ export class AppInlineBotsManager extends AppManager {
     }
   }
 
-  public switchInlineQuery(peerId: PeerId, threadId: number, botId: BotId, query: string) {
+  public switchInlineQuery(peerId: PeerId, threadId: number | undefined, botId: BotId, query: string) {
     const message = '@' + this.appPeersManager.getPeerUsername(botId.toPeerId()) + ' ' + query;
     this.appDraftsManager.setDraft(peerId, threadId, message);
   }
@@ -130,7 +138,7 @@ export class AppInlineBotsManager extends AppManager {
 
     return this.apiManager.invokeApi('messages.getBotCallbackAnswer', {
       peer: this.appPeersManager.getInputPeerById(peerId),
-      msg_id: getServerMessageId(mid),
+      msg_id: getServerMessageId(mid)!,
       data,
       game
     }, {/* timeout: 1,  */stopTime: -1, noErrorBox: true});
@@ -183,7 +191,7 @@ export class AppInlineBotsManager extends AppManager {
     } else {
       let caption = '';
       let widgetCaption: Parameters<AppMessagesManager['sendOther']>[0]['caption'];
-      let inputMedia: Parameters<AppMessagesManager['sendOther']>[0]['inputMedia'], messageMedia: MessageMedia;
+      let inputMedia: Parameters<AppMessagesManager['sendOther']>[0]['inputMedia'], messageMedia: MessageMedia | undefined;
       const sendMessage = inlineResult.send_message;
       switch(sendMessage._) {
         case 'botInlineMessageMediaAuto': {
@@ -191,7 +199,7 @@ export class AppInlineBotsManager extends AppManager {
 
           if(inlineResult.type === 'game') {
             let gamePhoto: Photo = {_: 'photoEmpty', id: 0};
-            let gameDocument: Document;
+            let gameDocument: Document | undefined;
 
             if(inlineResult._ === 'botInlineMediaResult') {
               if(inlineResult.photo) gamePhoto = inlineResult.photo as Photo;
@@ -316,7 +324,7 @@ export class AppInlineBotsManager extends AppManager {
               shipping_address_requested: sendMessage.pFlags.shipping_address_requested,
               test: sendMessage.pFlags.test
             },
-            start_param: undefined
+            start_param: ''
           };
 
           break;

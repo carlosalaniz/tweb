@@ -288,30 +288,29 @@ export default class P2PCallStats {
 
   private processReport(report: RTCStatsReport) {
     const pair = findSelectedCandidatePair(report);
-    // Unknown until a pair is selected (and, without the browser's estimate,
-    // until a second sample of it) — a 0 there would read as no signal.
-    let sendBitrateKbps: number | undefined;
-    if(pair) {
-      const local: StatsEntry | undefined = report.get(pair.localCandidateId);
-      const remote: StatsEntry | undefined = report.get(pair.remoteCandidateId);
-      if(local && remote) {
-        this.updateNetworkState({
-          route: {
-            local: local.candidateType === 'relay' ? 'turn' : 'p2p',
-            remote: remote.candidateType === 'relay' ? 'turn' : 'p2p'
-          },
-          connection: {
-            local: describeCandidate(local),
-            remote: describeCandidate(remote)
-          }
-        });
-      }
-
-      sendBitrateKbps = this.getSendBitrateKbps(pair);
-    } else {
+    if(!pair) {
       this.lastPairBytes = undefined;
+      return;
     }
 
+    const local: StatsEntry | undefined = report.get(pair.localCandidateId);
+    const remote: StatsEntry | undefined = report.get(pair.remoteCandidateId);
+    if(local && remote) {
+      this.updateNetworkState({
+        route: {
+          local: local.candidateType === 'relay' ? 'turn' : 'p2p',
+          remote: remote.candidateType === 'relay' ? 'turn' : 'p2p'
+        },
+        connection: {
+          local: describeCandidate(local),
+          remote: describeCandidate(remote)
+        }
+      });
+    }
+
+    // Unknown until a pair is selected (and, without the browser's estimate,
+    // until a second sample of it) — a 0 there would read as no signal.
+    const sendBitrateKbps = this.getSendBitrateKbps(pair);
     if(sendBitrateKbps === undefined) {
       return;
     }

@@ -27,7 +27,7 @@ describeOrSkip('basic group: messages from the other member and from another ses
     const testDc = process.env.TG_API_PROD_DC !== '1';
     const A = await createTestClient({seed: loadSeed(seedAPath), accountNumber: 1, testDc});
     const B = await createTestClient({seed: loadSeed(seedBPath), accountNumber: 2, testDc});
-    const A2 = await createTestClient({seed: loadSeed(seedA2Path), accountNumber: 3, testDc});
+    const A2 = await createTestClient({seed: loadSeed(seedA2Path!), accountNumber: 3, testDc});
     const clients = {A, B, A2};
 
     // * a stray AUTH_KEY_DUPLICATED/SESSION_REVOKED would log the seed out on every dc
@@ -35,7 +35,7 @@ describeOrSkip('basic group: messages from the other member and from another ses
       (client.managers.apiManager as any).logOut = () => console.warn(`  [${tag}] logOut suppressed`);
     }
 
-    let chatId: ChatId;
+    let chatId: ChatId | undefined;
     try {
       const [[aMe], [bMe]] = await Promise.all([
         A.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}) as Promise<any[]>,
@@ -71,7 +71,8 @@ describeOrSkip('basic group: messages from the other member and from another ses
         return realProcessor(updates);
       });
 
-      ({chatId} = await managersA.appChatsManager.createChat('tweb-test-offline-gap ' + Date.now(), [bMe.id]));
+      const created = await managersA.appChatsManager.createChat('tweb-test-offline-gap ' + Date.now(), [bMe.id]);
+      chatId = created.chatId;
       const peerId = chatId.toPeerId(true);
       const inputPeer = {_: 'inputPeerChat' as const, chat_id: chatId};
       console.log('[setup] chat', chatId);
@@ -138,7 +139,7 @@ describeOrSkip('basic group: messages from the other member and from another ses
       console.log('[before]', getLocal());
 
       const runScenario = async(name: string, goAway: boolean) => {
-        const lastSeenId = managersA.dialogsStorage.getDialogOnly(peerId).top_message;
+        const lastSeenId = managersA.dialogsStorage.getDialogOnly(peerId)!.top_message;
         applied.length = dropped.length = 0;
         away = goAway;
 

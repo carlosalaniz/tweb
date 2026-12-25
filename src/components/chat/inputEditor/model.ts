@@ -16,6 +16,7 @@ import type {TiptapMark} from '@components/chat/inputEditor/types';
 
 type ProseMirrorNode = Editor['state']['doc'];
 type ProseMirrorMark = ProseMirrorNode['marks'][number];
+type PositionedMessageEntity = MessageEntity & {offset: number, length: number};
 
 type TextLine = {
   end: number,
@@ -35,7 +36,7 @@ type TextPositionPoint = {
   text: number
 };
 
-export function isTrailingPlaceholderNode(node?: ProseMirrorNode) {
+export function isTrailingPlaceholderNode(node?: ProseMirrorNode | null) {
   return !!node && node.type.name === 'paragraph' && node.content.size === 0;
 }
 
@@ -43,7 +44,7 @@ export function isTrailingPlaceholderNode(node?: ProseMirrorNode) {
 export function clampSelectionOutsideTrailingPlaceholder(tr: Transaction) {
   const original = tr.selection;
   const trailing = tr.doc.lastChild;
-  if(original.empty || tr.doc.childCount < 2 || !isTrailingPlaceholderNode(trailing)) return false;
+  if(original.empty || tr.doc.childCount < 2 || !trailing || !isTrailingPlaceholderNode(trailing)) return false;
 
   const end = tr.doc.content.size - trailing.nodeSize;
   if(original.from >= end || original.to <= end) return false;
@@ -60,7 +61,7 @@ export function clampSelectionOutsideTrailingPlaceholder(tr: Transaction) {
 
 export function withoutTrailingPlaceholder(doc: ProseMirrorNode) {
   const trailing = doc.lastChild;
-  if(!isTrailingPlaceholderNode(trailing)) return doc;
+  if(!trailing || !isTrailingPlaceholderNode(trailing)) return doc;
   if(doc.childCount === 1) {
     const paragraph = trailing.type.createAndFill();
     return paragraph ? doc.type.create(doc.attrs, paragraph) : doc;
@@ -83,7 +84,7 @@ const INLINE_MARK_ORDER = [
   'formattedDate'
 ];
 
-function entityEnd(entity: MessageEntity) {
+function entityEnd(entity: PositionedMessageEntity) {
   return entity.offset + entity.length;
 }
 
@@ -108,12 +109,14 @@ function isBlockEntity(entity: MessageEntity, blockEntities: Set<MessageEntity>)
   return blockEntities.has(entity);
 }
 
-function normalizeEntities(text: string, entities: MessageEntity[] = []) {
-  return entities.filter((entity) => (
+function normalizeEntities(text: string, entities: MessageEntity[] = []): PositionedMessageEntity[] {
+  return entities.filter((entity): entity is PositionedMessageEntity => (
+    typeof(entity.offset) === 'number' &&
+    typeof(entity.length) === 'number' &&
     entity.length > 0 &&
     entity.offset >= 0 &&
     entity.offset < text.length &&
-    entityEnd(entity) <= text.length
+    entity.offset + entity.length <= text.length
   ));
 }
 
@@ -158,7 +161,7 @@ function entityToMark(entity: MessageEntity): TiptapMark | undefined {
 }
 
 function activeMarks(
-  entities: MessageEntity[],
+  entities: PositionedMessageEntity[],
   start: number,
   end: number,
   blockEntities: Set<MessageEntity>
@@ -173,6 +176,8 @@ function activeMarks(
   if(single) {
     marks = marks.filter((mark) => mark === single || mark.type === 'inlineQuote');
   }
+  // a text holds a mark of a kind once: `__a *b* c__` is italic twice over `b`
+  marks = marks.filter((mark, index) => marks.findIndex((other) => other.type === mark.type) === index);
 
   marks.sort((a, b) => INLINE_MARK_ORDER.indexOf(a.type) - INLINE_MARK_ORDER.indexOf(b.type));
   return marks;
@@ -180,7 +185,7 @@ function activeMarks(
 
 function inlineContent(
   text: string,
-  entities: MessageEntity[],
+  entities: PositionedMessageEntity[],
   start: number,
   end: number,
   blockEntities: Set<MessageEntity>
@@ -204,33 +209,42 @@ function inlineContent(
     }
   });
 
+  // the entities over each piece kept as the pieces go, and the next boundary too: a line of thousands of marks read
+  // once, not once a piece
+  const byOffset = relevant.slice().sort((a, b) => a.offset - b.offset);
+  let active: PositionedMessageEntity[] = [], entered = 0, boundary = 0;
   let offset = start;
   while(offset < end) {
+    while(entered < byOffset.length && byOffset[entered].offset <= offset) active.push(byOffset[entered++]);
+    active = active.filter((entity) => entityEnd(entity) > offset);
+    while(boundary < sortedBoundaries.length && sortedBoundaries[boundary] <= offset) ++boundary;
     const customEmoji = customEmojiByOffset.get(offset);
-    const emojiEnd = customEmoji && entityEnd(customEmoji);
-    const emoji = customEmoji && emojiEnd <= end && text.slice(offset, emojiEnd);
-    // * the field draws a custom emoji as its picture alone: over anything but one emoji it is not one (nor is it to
-    // * the server), and what it covers stays text, in sight
-    if(emoji && SINGLE_EMOJI_REG_EXP.test(emoji)) {
-      content.push({
-        type: 'customEmoji',
-        attrs: {
-          documentId: customEmoji.document_id,
-          emoji
-        },
-        marks: activeMarks(relevant, offset, emojiEnd, blockEntities)
-      });
-      offset = emojiEnd;
-      continue;
+    if(customEmoji) {
+      const emojiEnd = entityEnd(customEmoji);
+      const emoji = emojiEnd <= end && text.slice(offset, emojiEnd);
+      // * the field draws a custom emoji as its picture alone: over anything but one emoji it is not one (nor is it to
+      // * the server), and what it covers stays text, in sight
+      if(emoji && SINGLE_EMOJI_REG_EXP.test(emoji)) {
+        content.push({
+          type: 'customEmoji',
+          attrs: {
+            documentId: customEmoji.document_id,
+            emoji
+          },
+          marks: activeMarks(active, offset, emojiEnd, blockEntities)
+        });
+        offset = emojiEnd;
+        continue;
+      }
     }
 
-    const next = sortedBoundaries.find((boundary) => boundary > offset) ?? end;
+    const next = sortedBoundaries[boundary] ?? end;
     const value = text.slice(offset, next);
     if(value) {
       content.push({
         type: 'text',
         text: value,
-        marks: activeMarks(relevant, offset, next, blockEntities)
+        marks: activeMarks(active, offset, next, blockEntities)
       });
     }
     offset = next;
@@ -254,7 +268,7 @@ function splitLines(text: string) {
 
 function paragraph(
   text: string,
-  entities: MessageEntity[],
+  entities: PositionedMessageEntity[],
   line: TextLine,
   blockEntities: Set<MessageEntity>
 ): JSONContent {
@@ -266,7 +280,7 @@ function paragraph(
 
 function parseParagraphs(
   text: string,
-  entities: MessageEntity[],
+  entities: PositionedMessageEntity[],
   lines: TextLine[],
   startIndex: number,
   endIndex: number,
@@ -291,7 +305,7 @@ function parseParagraphs(
 
 function parsePreformattedLine(
   text: string,
-  entities: MessageEntity[],
+  entities: PositionedMessageEntity[],
   lines: TextLine[],
   startIndex: number,
   preformatted: MessageEntity.messageEntityPre[],
@@ -464,7 +478,7 @@ export function normalizeBlockOnlyQuotes(document: JSONContent): JSONContent {
 export function telegramTextToTiptapInlineContent(text: string, sourceEntities: MessageEntity[] = []) {
   const entities = normalizeEntities(text, sourceEntities)
   .filter((entity) => entity._ !== 'messageEntityBlockquote')
-  .map((entity): MessageEntity => entity._ === 'messageEntityPre' ?
+  .map((entity): PositionedMessageEntity => entity._ === 'messageEntityPre' ?
     {_: 'messageEntityCode', offset: entity.offset, length: entity.length} : entity);
   const blockEntities = new Set<MessageEntity>();
   return splitLines(text).flatMap((line, index): JSONContent[] => [
@@ -530,7 +544,7 @@ export function telegramTextToTiptap(text: string, sourceEntities: MessageEntity
   });
 }
 
-function markToEntity(mark: ProseMirrorMark, offset: number, length: number): MessageEntity | undefined {
+function markToEntity(mark: ProseMirrorMark, offset: number, length: number): PositionedMessageEntity | undefined {
   switch(mark.type.name) {
     case 'bold':
       return {_: 'messageEntityBold', offset, length};
@@ -592,12 +606,12 @@ function codeBlockAfter(blocks: Array<{node: ProseMirrorNode}>, index: number): 
 }
 
 function firstTextPosition(node: ProseMirrorNode, position: number): number {
-  if(node.isTextblock || !node.childCount) return position + 1;
+  if(node.isTextblock || !node.firstChild) return position + 1;
   return firstTextPosition(node.firstChild, position + 1);
 }
 
 function lastTextPosition(node: ProseMirrorNode, position: number): number {
-  if(node.isTextblock || !node.childCount) return position + node.nodeSize - 1;
+  if(node.isTextblock || !node.lastChild) return position + node.nodeSize - 1;
   let lastOffset = 0;
   node.forEach((_child, offset) => lastOffset = offset);
   return lastTextPosition(node.lastChild, position + 1 + lastOffset);
@@ -623,7 +637,7 @@ export function tiptapToTelegram(
   const entities: MessageEntity[] = [];
   const points: TextPositionPoint[] = [];
   const segments: TextPositionSegment[] = [];
-  const lastEntityByMark = new Map<string, MessageEntity>();
+  const lastEntityByMark = new Map<string, PositionedMessageEntity>();
   // * where a code block's own last newline ended the text, the block last serialized: that line is ended already,
   // * and so is a quote the code block ends; and that code's language
   let preNewlineEnd = -1, preNewlineLanguage: string;

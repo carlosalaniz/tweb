@@ -34,7 +34,7 @@ const EXPIRY_MARGIN = 2;
 export default function SignQRCard(_props: {spec: Spec}) {
   const {accountNumber, managers, navigate, toIm} = useAuthFlow();
 
-  let stickerHost: HTMLDivElement;
+  let stickerHost!: HTMLDivElement;
   let preloader: HTMLElement | undefined;
   let stopped = false;
 
@@ -92,7 +92,10 @@ export default function SignQRCard(_props: {spec: Spec}) {
       stopped ||
       (canShow && !(await canShow())) ||
       !canvas.isConnected ||
-      canvases().some((element) => (element as HTMLElement).style.visibility !== 'hidden' && isNewer(paintOrders.get(element), order))
+      canvases().some((element) => {
+        const elementOrder = paintOrders.get(element);
+        return (element as HTMLElement).style.visibility !== 'hidden' && !!elementOrder && isNewer(elementOrder, order);
+      })
     ) {
       canvas.remove();
       return false;
@@ -106,7 +109,10 @@ export default function SignQRCard(_props: {spec: Spec}) {
       preloader = undefined;
     }
 
-    canvases().forEach((element) => isNewer(order, paintOrders.get(element)) && element.remove());
+    canvases().forEach((element) => {
+      const elementOrder = paintOrders.get(element);
+      if(elementOrder && isNewer(order, elementOrder)) element.remove();
+    });
 
     lastDrawnToken = token;
     lastDrawnGen = gen;
@@ -132,7 +138,9 @@ export default function SignQRCard(_props: {spec: Spec}) {
   async function iterate(QRCodeStyling: Promise<any>, isLoop: boolean): Promise<boolean> {
     try {
       const userIds = await AccountController.getUserIds();
-      let loginToken = await managers.appAccountManager.exportLoginToken(userIds.map((userId) => userId.toUserId()));
+      let loginToken = await managers.appAccountManager.exportLoginToken(
+        userIds.filter((userId): userId is PeerId => userId !== undefined).map((userId) => userId.toUserId())
+      );
 
       if(loginToken._ === 'auth.loginTokenMigrateTo') {
         if(!migratedDcId) {

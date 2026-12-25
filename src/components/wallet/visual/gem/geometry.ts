@@ -2,6 +2,7 @@
 // LuxDiamondSparkleGeometry from the iOS demo. Computed once on load: an
 // octagon with broad facets, rounded edges and corners.
 
+import {STONE_VERTEX_FLOATS} from '@components/wallet/visual/gem/shaders';
 import {v3, mat4, Mat4, Vec2, Vec3, Vec4} from '@components/wallet/visual/math';
 
 export const ROUNDING = 0.055;
@@ -65,7 +66,7 @@ export function starProjection(aspect: number, zoom: number): Mat4 {
 
 // Vertex: position (3), normal (3), surface (4): xy — weights of the table
 // and the crown on the roundings, z — facet kind, w — sector.
-export const VERTEX_FLOATS = 10;
+export const VERTEX_FLOATS = STONE_VERTEX_FLOATS;
 
 type MeshVertex = number[];
 
@@ -182,8 +183,12 @@ function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Arra
       const a = faces[face][i], b = faces[face][(i + 1) % faces[face].length];
       incidentFaces[a].push(face);
       const k = key(a, b);
-      if(!edgeFaces.has(k)) edgeFaces.set(k, {a: Math.min(a, b), b: Math.max(a, b), faces: []});
-      edgeFaces.get(k).faces.push(face);
+      let edge = edgeFaces.get(k);
+      if(!edge) {
+        edge = {a: Math.min(a, b), b: Math.max(a, b), faces: []};
+        edgeFaces.set(k, edge);
+      }
+      edge.faces.push(face);
     }
   }
 
@@ -230,6 +235,7 @@ function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Arra
   const sortedEdges = [...edgeFaces.values()].sort((x, y) => x.a === y.a ? x.b - y.b : x.a - y.a);
   for(const edge of sortedEdges) {
     const arc = arcs.get(key(edge.faces[0], edge.faces[1]));
+    if(!arc) continue;
     const A = edge.a, B = edge.b;
     const steps = Math.max(1, Math.ceil(Math.sqrt(v3.dist2(sharpPoints[A], sharpPoints[B])) / 0.10));
     const rows: MeshVertex[][] = [];
@@ -274,8 +280,9 @@ function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Arra
     for(let i = 0; i < cyc.length; i++) {
       const a = cyc[i], b = cyc[(i + 1) % cyc.length];
       const e = edgeFaces.get(key(a, b));
-      const arcIndex = face === Math.min(e.faces[0], e.faces[1]) ? 0 : segments;
       const rows = edgeRows.get(key(a, b));
+      if(!e || !rows) continue;
+      const arcIndex = face === Math.min(e.faces[0], e.faces[1]) ? 0 : segments;
       const ordered = a < b ? rows : rows.slice().reverse();
       for(let r = 0; r < ordered.length - 1; r++)
         rim.push(vertex(pos(ordered[r][arcIndex]), n, kind, (face - 1) % 8));
@@ -297,6 +304,7 @@ function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Arra
     for(let i = 0; i < ordered.length; i++) {
       const a = ordered[i], b = ordered[(i + 1) % ordered.length];
       const samples = arcs.get(key(a, b));
+      if(!samples) continue;
       const arc = a < b ? samples : samples.slice().reverse();
       for(let j = 0; j < segments; j++) {
         const sample = (side: number, row: number) => roundedVertex(corner, blend(centerSample, arc[j + side], row, radialSteps));
@@ -324,8 +332,8 @@ export interface Anchor {
   normal: Vec3
 }
 
-function intersect(vertices: Float32Array, origin: Vec3, direction: Vec3): Anchor {
-  let nearest = Infinity, result: Anchor = null;
+function intersect(vertices: Float32Array, origin: Vec3, direction: Vec3): Anchor | null {
+  let nearest = Infinity, result: Anchor | null = null;
   const F = VERTEX_FLOATS;
   for(let i = 0; i < vertices.length; i += 3 * F) {
     const a: Vec3 = [vertices[i], vertices[i + 1], vertices[i + 2]];
@@ -367,12 +375,14 @@ function sparkleAnchors(vertices: Float32Array): Anchor[] {
       const inv = mat4.transpose(reference);
       const p = mat4.transformPoint(inv, ray.origin);
       const d = mat4.transformDirection(inv, ray.direction);
-      anchors.push(intersect(vertices, p, d));
+      const hit = intersect(vertices, p, d);
+      if(hit) anchors.push(hit);
       continue;
     }
     const angle = instance * Math.PI / 4 + Math.PI / 8;
     const height = instance % 3 === 0 ? 0.56 : (instance % 3 === 1 ? -0.02 : -0.54);
-    anchors.push(intersect(vertices, [0, height, 0], [Math.sin(angle), 0, Math.cos(angle)]));
+    const hit = intersect(vertices, [0, height, 0], [Math.sin(angle), 0, Math.cos(angle)]);
+    if(hit) anchors.push(hit);
   }
   return anchors;
 }
@@ -472,7 +482,7 @@ export interface GemAssets {
   outline: Vec3[]
 }
 
-let cached: GemAssets = null;
+let cached: GemAssets | null = null;
 
 export function gemAssets(): GemAssets {
   if(cached) return cached;

@@ -192,12 +192,12 @@ function createDefaultHandlers(): ManagerHandlers {
     },
     appGiftsManager: {
       getStarGiftOptions: () => [myStarGift],
-      getProfileGifts: () => ({next: undefined as string, gifts: [myUniqueStarGift], count: 1, collections: undefined as any[]}),
+      getProfileGifts: () => ({next: undefined as string | undefined, gifts: [myUniqueStarGift], count: 1, collections: undefined as any[] | undefined}),
       getUpgradePreview: () => starGiftUpgradePreview,
       getGiftValue: () => starGiftValueInfo,
       getFloorPrice: () => myStarGift.raw.resell_min_stars,
       getPremiumGiftOptions: () => [] as any[],
-      getResaleOptions: () => ({next: undefined as string, gifts: [] as any[], count: 0, attributes: [] as any[], attributesHash: 0, counters: [] as any[]})
+      getResaleOptions: () => ({next: undefined as string | undefined, gifts: [] as any[], count: 0, attributes: [] as any[], attributesHash: 0, counters: [] as any[]})
     },
     appBoostsManager: {
       getBoostsStatus: () => boostsStatus,

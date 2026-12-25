@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, beforeEach, describe, expect, test, vi, type Mock} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
@@ -39,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   getInputInvoiceBySlug: vi.fn(),
   getPaymentForm: vi.fn(),
   createPaymentPopup: vi.fn(),
+  showInviteToBotPopup: vi.fn(),
   anchorListeners: [] as Array<{name: string, protocol?: string}>
 }));
 
@@ -102,6 +104,7 @@ vi.mock('@components/sidebarLeft/tabs/createNewGroupTab', () => ({default: vi.fn
 vi.mock('@components/solidJsTabs', () => ({AppEditProfileTab: {}, AppSettingsTab: {}, getEditProfileInitArgs: vi.fn()}));
 vi.mock('@components/popups/birthday', () => ({default: vi.fn(), saveMyBirthday: vi.fn()}));
 vi.mock('@components/popups/addBotToChat', () => ({default: vi.fn()}));
+vi.mock('@components/popups/inviteToBot', () => ({default: mocks.showInviteToBotPopup}));
 vi.mock('@components/bankCardMenu', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: mocks.wrapPeerTitle}));
@@ -315,7 +318,7 @@ describe('comment links', () => {
     }));
   });
 
-  function knownOnceFetched(fetchedChat: object) {
+  function knownOnceFetched(fetchedChat: object | undefined) {
     let fetched = false;
     mocks.getChat.mockImplementation(() => fetched ? fetchedChat : undefined);
     mocks.resolveChannel.mockImplementation(async() => {
@@ -756,7 +759,7 @@ describe('video chat links', () => {
     mocks.resolveUsername.mockResolvedValue({_: 'channel', id: CHAT_ID, pFlags: {}});
     const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
 
-    await click(wrapUrl(href).onclick, href);
+    await click(wrapUrl(href).onclick!, href);
 
     expect(mocks.resolveUsername).toHaveBeenCalledWith('somechannel');
     expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: PEER_ID});
@@ -840,7 +843,7 @@ describe('link handler names', () => {
       a.setAttribute('onclick', onclick + '(this)');
       const handler = vi.spyOn(window as any, handlerName).mockReturnValue(undefined);
       try {
-        new Function(a.getAttribute('onclick')).call(a);
+        new Function(a.getAttribute('onclick')!).call(a);
         expect(handler, href).toHaveBeenCalledWith(a);
       } finally {
         handler.mockRestore();
@@ -852,6 +855,30 @@ describe('link handler names', () => {
     const {default: addAnchorListener} = await import('@helpers/addAnchorListener');
     expect(() => addAnchorListener({name: 'not.a.name' as any, callback: () => {}})).toThrow();
     expect((window as any)['not.a.name']).toBeUndefined();
+  });
+});
+
+describe('bot invite links', () => {
+  test.each([
+    ['a t.me link', 'botinvite', 'https://t.me/botinvite/some_bot'],
+    ['a tg:// link', 'tg_botinvite', 'tg://botinvite?username=some_bot']
+  ])('let the bot\'s owner pick whom to invite, from %s', async(_, handler, href) => {
+    mocks.resolveUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true, bot_can_edit: true}});
+
+    await click(handler, href);
+
+    expect(mocks.resolveUsername).toHaveBeenCalledWith('some_bot');
+    expect(mocks.showInviteToBotPopup).toHaveBeenCalledWith(BOT_ID, expect.anything());
+    expect(mocks.setInnerPeer).not.toHaveBeenCalled();
+  });
+
+  test('open the bot for anyone else', async() => {
+    mocks.resolveUsername.mockResolvedValue(BOT);
+
+    await click('botinvite', 'https://t.me/botinvite/some_bot');
+
+    expect(mocks.showInviteToBotPopup).not.toHaveBeenCalled();
+    expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: BOT_ID.toPeerId(false)});
   });
 });
 
@@ -910,7 +937,7 @@ describe('invoice links', () => {
       current = sessionManagers(1);
       expect([first, second]).not.toContain(await processor.processInvoiceLink(link('shared')));
     } finally {
-      registerAccountBinder(managers, undefined);
+      registerAccountBinder(managers, undefined as any);
     }
   });
 

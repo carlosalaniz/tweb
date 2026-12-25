@@ -30,7 +30,7 @@
   position: relative;
 }
 
-.locationIcon {
+.accessIcon {
   position: absolute;
   inset-inline-end: -0.25rem;
   bottom: -0.25rem;
@@ -44,4 +44,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.note {
+  margin-top: .5rem;
 }

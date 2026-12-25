@@ -31,13 +31,15 @@ export function UnknownUserBubble(props: {
   peerSettings?: PeerSettings
 }) {
   const countryName = () => {
-    const country = I18n.countriesList.find((it) => it.iso2 === props.peerSettings.phone_country);
+    const country = I18n.countriesList.find((it) => it.iso2 === props.peerSettings?.phone_country);
     return country?.name ?? country?.default_name;
   };
 
   const registrationDate = () => {
-    const m = props.peerSettings.registration_month.match(/^(\d{2})\.(\d{4})$/);
-    if(!m) return props.peerSettings.registration_month;
+    const monthStr = props.peerSettings?.registration_month;
+    if(!monthStr) return;
+    const m = monthStr.match(/^(\d{2})\.(\d{4})$/);
+    if(!m) return monthStr;
 
     const [, month, year] = m;
     return monthsLocalized[Number(month) - 1] + ' ' + year;
@@ -78,18 +80,18 @@ export function UnknownUserBubble(props: {
         </div>
         <div class={/* @once */ styles.table}>
           <div class={/* @once */ styles.tableLeft}>
-            {props.peerSettings.phone_country && <I18nTsx key="UnknownUserPhoneNumber" />}
-            {props.peerSettings.registration_month && <I18nTsx key="UnknownUserRegistrationDate" />}
+            {props.peerSettings?.phone_country && <I18nTsx key="UnknownUserPhoneNumber" />}
+            {props.peerSettings?.registration_month && <I18nTsx key="UnknownUserRegistrationDate" />}
             {props.userFull.common_chats_count && <I18nTsx key="UnknownUserSharedGroups" />}
           </div>
           <div class={/* @once */ styles.tableRight}>
-            {props.peerSettings.phone_country && (
+            {props.peerSettings?.phone_country && (
               <div class={/* @once */ styles.phoneCountry}>
                 {wrapEmojiText(getCountryEmoji(props.peerSettings.phone_country))}
                 {countryName()}
               </div>
             )}
-            {props.peerSettings.registration_month && registrationDate()}
+            {props.peerSettings?.registration_month && registrationDate()}
             {props.userFull.common_chats_count && (
               <div
                 class={/* @once */ styles.commonChats}
@@ -121,7 +123,7 @@ export function UnknownUserBubble(props: {
             text={<I18nTsx key="UnknownUserUnofficial" />}
           />
         )}
-        {props.user.bot_verification_icon && (
+        {props.user.bot_verification_icon && props.userFull.bot_verification && (
           <Footer
             icon={wrapAdaptiveCustomEmoji({
               docId: props.user.bot_verification_icon,

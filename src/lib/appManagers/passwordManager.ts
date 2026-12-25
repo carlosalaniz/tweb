@@ -23,13 +23,10 @@ export class PasswordManager extends AppManager {
     return this.getState().then((state) => {
       let currentHashPromise: Promise<InputCheckPasswordSRP>;
       let newHashPromise: Promise<Uint8Array>;
-      const params: AccountUpdatePasswordSettings = {
-        password: null,
-        new_settings: {
-          _: 'account.passwordInputSettings',
-          hint: settings.hint,
-          email: settings.email
-        }
+      const new_settings: AccountUpdatePasswordSettings['new_settings'] = {
+        _: 'account.passwordInputSettings',
+        hint: settings.hint,
+        email: settings.email
       };
 
       if(settings.currentPassword) {
@@ -54,10 +51,14 @@ export class PasswordManager extends AppManager {
       }
 
       return Promise.all([currentHashPromise, newHashPromise]).then((hashes) => {
-        params.password = hashes[0];
-        params.new_settings.new_algo = newAlgo;
-        params.new_settings.new_password_hash = hashes[1];
-        params.new_settings.hint ??= '';
+        new_settings.new_algo = newAlgo;
+        new_settings.new_password_hash = hashes[1];
+        new_settings.hint ??= '';
+
+        const params: AccountUpdatePasswordSettings = {
+          password: hashes[0],
+          new_settings
+        };
 
         return this.apiManager.invokeApi('account.updatePasswordSettings', params);
       });

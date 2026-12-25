@@ -140,7 +140,7 @@ export class TLottieWasm {
   private lastHandle = 0;
   private awake = 0;
   private awakeBytes = 0;
-  private maintenanceTimeout: ReturnType<typeof setTimeout>;
+  private maintenanceTimeout?: ReturnType<typeof setTimeout>;
   private maintenanceAt = Infinity;
   private recycledAt = -Infinity;
   public peaks = createPeakRecorder('wasmHeap', {min: 16 * 1024 * 1024});

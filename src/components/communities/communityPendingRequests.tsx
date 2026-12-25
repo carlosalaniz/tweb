@@ -70,7 +70,7 @@ export default function CommunityPendingRequests() {
     return value?._ === 'community' &&
       !!value.default_banned_rights?.pFlags.manage_linked_peers;
   };
-  let loadMoreSentinel: HTMLDivElement;
+  let loadMoreSentinel: HTMLDivElement | undefined;
 
   const loadInitial = async() => {
     setRetrying(true);
@@ -190,7 +190,7 @@ export default function CommunityPendingRequests() {
 
     void tab.slider.createTab(hotReloadGuard.tabs.AppEditCommunityTab).open({communityId});
   };
-  const caption = (): HTMLElement => {
+  const caption = (): HTMLElement | undefined => {
     if(!onlyAdminsCanAdd()) {
       return;
     }

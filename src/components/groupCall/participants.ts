@@ -35,10 +35,10 @@ export class GroupCallParticipantContextMenu {
   private buttons: ButtonMenuItemOptionsVerifiable[];
   private chatId: ChatId;
   private targetPeerId: PeerId;
-  private participant: GroupCallParticipant;
-  private pendingInvite: GroupCallPendingInvite;
+  private participant: GroupCallParticipant | undefined;
+  private pendingInvite: GroupCallPendingInvite | undefined;
   private instance: GroupCallInstance;
-  private videoGrid: GroupCallVideoGrid;
+  private videoGrid: GroupCallVideoGrid | undefined;
   private canManageCall: boolean;
   private canRemove: boolean;
   private shownItems: string;
@@ -58,18 +58,20 @@ export class GroupCallParticipantContextMenu {
     videoGrid?: GroupCallVideoGrid
   }) {
     const isParticipant = () => !this.pendingInvite;
-    const isSelf = () => isParticipant() && !!this.participant.pFlags.self;
-    const isForceMuted = () => !!this.participant.pFlags.muted && !this.participant.pFlags.can_self_unmute;
-    const isMutedForMe = () => !!this.participant.pFlags.muted_by_you;
+    const isSelf = () => isParticipant() && !!this.participant?.pFlags.self;
+    const isForceMuted = () => !!(this.participant?.pFlags.muted && !this.participant.pFlags.can_self_unmute);
+    const isMutedForMe = () => !!this.participant?.pFlags.muted_by_you;
     const getTile = (type: GroupCallVideoTileType) => this.videoGrid?.getPeerTiles(this.targetPeerId)?.get(type);
     const canPin = (type: GroupCallVideoTileType, pinned: boolean) => {
       const tile = isParticipant() && getTile(type);
-      return !!tile && this.videoGrid.count > 1 && (this.videoGrid.pinnedTile === tile) === pinned;
+      return !!(tile && this.videoGrid && this.videoGrid.count > 1 && (this.videoGrid.pinnedTile === tile) === pinned);
     };
     // as the item says if it still applies: an update that moved the pin leaves the menu up until it has read them again
     const setPinned = (type: GroupCallVideoTileType, pin: boolean) => {
-      if(pin ? !canPin(type, false) : !getTile(type) || this.videoGrid.pinnedTile !== getTile(type)) return;
-      if(pin) this.instance.pinSource(getTile(type).source);
+      const tile = getTile(type);
+      if(!tile) return;
+      if(pin ? !canPin(type, false) : this.videoGrid?.pinnedTile !== tile) return;
+      if(pin) this.instance.pinSource(tile.source);
       else this.instance.unpinAll();
     };
 
@@ -127,7 +129,7 @@ export class GroupCallParticipantContextMenu {
     }, {
       icon: 'hand',
       text: 'VoiceChat.CancelSpeakRequest',
-      verify: () => isSelf() && this.participant.raise_hand_rating !== undefined,
+      verify: () => isSelf() && this.participant?.raise_hand_rating !== undefined,
       onClick: () => this.cancelRaiseHand()
     }, {
       icon: 'user',
@@ -150,7 +152,7 @@ export class GroupCallParticipantContextMenu {
     }];
 
     // an update of the participant that changes none of the items (a roster poll, a speaker's activity) leaves the menu open
-    const getShownItems = () => this.buttons.map((button) => !!button.verify()).join();
+    const getShownItems = () => this.buttons.map((button) => button.verify ? !!button.verify() : true).join();
     const isOpenerGone = () => {
       const opener = this.openedOn;
       if(!opener?.classList.contains('group-call-video-tile')) return false;
@@ -177,7 +179,9 @@ export class GroupCallParticipantContextMenu {
       onOpen: async(_e, target) => {
         const generation = ++this.openGeneration;
         this.participant = undefined;
-        const peerId = target.dataset.peerId.toPeerId();
+        const rawPeerId = target.dataset.peerId;
+        if(!rawPeerId) return false;
+        const peerId = rawPeerId.toPeerId();
         this.pendingInvite = undefined;
         const pendingInvite = this.getPendingInvite(peerId);
         if(pendingInvite) {
@@ -328,7 +332,9 @@ export class GroupCallParticipantContextMenu {
   }
 
   private toggleParticipantMuted = (muted: boolean) => {
-    return this.instance.editParticipant(this.participant, {
+    const {participant} = this;
+    if(!participant) return;
+    return this.instance.editParticipant(participant, {
       muted
     }).catch((err) => {
       if(this.destroyed) return;
@@ -449,7 +455,7 @@ export default class GroupCallParticipantsElement {
     const {instance, listenerSetter} = this;
     this.contextMenu = new GroupCallParticipantContextMenu({
       ...options,
-      onContextElement: [sortedList.list, options.videoGrid?.stage, options.videoGrid?.list].filter(Boolean),
+      onContextElement: [sortedList.list, options.videoGrid?.stage, options.videoGrid?.list].filter((el): el is HTMLElement => !!el),
       listenerSetter,
       instance
     });
@@ -544,12 +550,12 @@ export default class GroupCallParticipantsElement {
   }
 
   private updateParticipant(participant: GroupCallParticipant): Promise<void> {
-    if(this.destroyed) return;
+    if(this.destroyed) return Promise.resolve();
     const peerId = getPeerId(participant.peer);
     const mutationGeneration = ++this.rowMutationGeneration;
     this.rowMutationGenerations.set(peerId, mutationGeneration);
     if(participant.pFlags.left && this.sortedList.isPendingRow(peerId)) {
-      return;
+      return Promise.resolve();
     }
 
     if(this.sortedList.isPendingRow(peerId)) {
@@ -562,14 +568,14 @@ export default class GroupCallParticipantsElement {
       if(this.instance.isMemberWithAccess(peerId) ||
         (this.instance.isConference && peerId === this.instance.selfPeerId)) {
         this.refreshRow(peerId);
-        return;
+        return Promise.resolve();
       }
 
       if(has) {
         this.sortedList.delete(peerId);
       }
 
-      return;
+      return Promise.resolve();
     }
 
     this.sortedList.setParticipant(peerId, participant);

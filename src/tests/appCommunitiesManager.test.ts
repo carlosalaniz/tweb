@@ -474,7 +474,7 @@ function createHarness(options: {
           dialog.top_message
         ) as Message.message | Message.messageService;
         let date = message?.date || 0;
-        const chat = dialog.peerId.isAnyChat() ?
+        const chat = dialog.peerId?.isAnyChat() ?
           chats[+dialog.peerId.toChatId()] :
           undefined;
         if(chat?.date && chat.date > date) {
@@ -590,7 +590,7 @@ describe('AppCommunitiesManager protocol routing', () => {
       }
     });
 
-    expect(getCachedFullCommunity(manager, COMMUNITY_ID).admins_count).toBe(2);
+    expect(getCachedFullCommunity(manager, COMMUNITY_ID)?.admins_count).toBe(2);
     manager.handleAdminEdited({
       communityId: COMMUNITY_ID,
       previousParticipant: {
@@ -607,7 +607,7 @@ describe('AppCommunitiesManager protocol routing', () => {
         date: 1
       }
     });
-    expect(getCachedFullCommunity(manager, COMMUNITY_ID).admins_count).toBe(1);
+    expect(getCachedFullCommunity(manager, COMMUNITY_ID)?.admins_count).toBe(1);
   });
 
   test('trusts server chat candidates while filtering only the local fallback', async() => {

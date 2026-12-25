@@ -8,7 +8,7 @@ import {IS_MOBILE_SAFARI} from '@environment/userAgent';
 import {useMediaSizes} from '@helpers/mediaSizes';
 import classNames from '@helpers/string/classNames';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
-import I18n, {i18n} from '@lib/langPack';
+import {i18n} from '@lib/langPack';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {useAppSettings} from '@stores/appSettings';
 import {isNewsOpen} from '@components/news/openState';
@@ -58,7 +58,7 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
   const carouselId = createUniqueId();
 
   const [announcement, setAnnouncement] = createSignal('');
-  let carousel: HTMLDivElement;
+  let carousel!: HTMLDivElement;
 
   const step = (by: number) => {
     const next = (index() + by + TIPS.length) % TIPS.length;
@@ -134,7 +134,7 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
             aria-hidden={underNews() || undefined}
             tabIndex={underNews() ? -1 : undefined}
             icon={hidden() ? 'lamp_filled' : 'close'}
-            aria-label={I18n.format('ChatTips.Title', true)}
+            ariaLabel="ChatTips.Title"
             aria-expanded={!hidden()}
             aria-controls={carouselId}
             onClick={() => setAppSettings('chatTips', 'hidden', !hidden())}

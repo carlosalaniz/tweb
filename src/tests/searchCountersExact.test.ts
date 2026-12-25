@@ -14,7 +14,7 @@ function makeCounter(filter: MessagesFilter['_'], count: number, inexact?: boole
   };
 }
 
-function makeManager(counters: MessagesSearchCounter[], historyCounts: {[filter: string]: number | Error}) {
+function makeManager(counters: MessagesSearchCounter[], historyCounts: {[filter: string]: number | Error | undefined}) {
   const manager = new AppMessagesManager();
   const getHistory = vi.fn(({inputFilter}: {inputFilter: {_: string}}) => {
     const value = historyCounts[inputFilter._];
@@ -36,7 +36,7 @@ function makeManager(counters: MessagesSearchCounter[], historyCounts: {[filter:
     apiManager: {invokeApi, invokeApiCacheable: invokeApi},
     appPeersManager: {
       isPeerRestricted: () => false,
-      getPeerMigratedTo: (): PeerId => undefined,
+      getPeerMigratedTo: (): PeerId | undefined => undefined,
       getInputPeerById: () => ({_: 'inputPeerUser', user_id: 61004386, access_hash: '1'}),
       isForum: () => false,
       isBotforum: () => false

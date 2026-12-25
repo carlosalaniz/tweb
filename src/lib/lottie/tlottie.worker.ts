@@ -10,8 +10,21 @@ import loadTLottieWasm, {getTLottieMemoryStats, TLottieFitzModifier, TLottieHand
 import {canvasBytes, readThreadMemory} from '@lib/debug/memoryStats';
 import SuperMessagePort from '@lib/superMessagePort';
 
-type WorkerFramesCacheEntry = {frames: Map<number, ImageBitmap>, refs: Set<number>};
+type WorkerFramesCacheEntry = {frames: Map<number, ImageBitmap>, refs: Set<number>, replayBytes: number};
 const framesCacheByName: Map<string, WorkerFramesCacheEntry> = new Map();
+
+// Fill holes in the partial cache only on replay. Four decode workers at most: 32 MiB of extra RGBA pixels across the pool.
+const REPLAY_BUDGET = 8 * 1024 * 1024;
+let replayBytes = 0;
+
+function clearFrames(entry: WorkerFramesCacheEntry, keep?: ImageBitmap) {
+  for(const bitmap of entry.frames.values()) {
+    if(bitmap !== keep) bitmap.close?.();
+  }
+  entry.frames.clear();
+  replayBytes -= entry.replayBytes;
+  entry.replayBytes = 0;
+}
 
 const compositorPorts: Map<MessageEventSource, MessagePort> = new Map();
 
@@ -31,19 +44,19 @@ export class TLottieItem {
 
   public port: MessageEventSource;
   public offscreen: boolean;
-  public canvases: OffscreenCanvas[];
-  public contexts: OffscreenCanvasRenderingContext2D[];
-  private cacheName: string;
-  private cacheEntry: WorkerFramesCacheEntry;
+  public canvases?: OffscreenCanvas[];
+  public contexts?: OffscreenCanvasRenderingContext2D[];
+  private cacheName?: string;
+  private cacheEntry?: WorkerFramesCacheEntry;
   private cachingDelta: number;
-  private color: string;
-  private compositorDelivery: boolean;
-  private stagedFrame: ImageBitmap;
+  private color?: string;
+  private compositorDelivery?: boolean;
+  private stagedFrame?: ImageBitmap;
   private stagedFrameNo: number;
   private stagedFrameInCache: boolean;
 
-  private freeRun: {
-    timeout: ReturnType<typeof setTimeout>,
+  private freeRun?: {
+    timeout?: ReturnType<typeof setTimeout>,
     frThen: number,
     curFrame: number,
     frInterval: number,
@@ -51,7 +64,8 @@ export class TLottieItem {
     direction: number,
     minFrame: number,
     maxFrame: number,
-    loop: boolean
+    loop: boolean,
+    replay?: boolean
   };
   private freeRunSuspended: boolean;
 
@@ -72,12 +86,12 @@ export class TLottieItem {
     this.cachingDelta = offscreen.cachingDelta;
     this.color = offscreen.color;
     this.compositorDelivery = offscreen.compositorDelivery;
-    this.contexts = offscreen.canvases.map((canvas) => canvas.getContext('2d'));
+    this.contexts = offscreen.canvases.map((canvas) => canvas.getContext('2d')!);
 
     if(this.cacheName) {
       let entry = framesCacheByName.get(this.cacheName);
       if(!entry) {
-        framesCacheByName.set(this.cacheName, entry = {frames: new Map(), refs: new Set()});
+        framesCacheByName.set(this.cacheName, entry = {frames: new Map(), refs: new Set(), replayBytes: 0});
       }
 
       entry.refs.add(this.reqId);
@@ -126,14 +140,15 @@ export class TLottieItem {
     return this.tlottie.render(this.handle, frameNo, this.width, this.height);
   }
 
-  private heapToBitmap(data: Uint8Array): Promise<ImageBitmap> {
+  private heapToBitmap<T>(data: Uint8Array, use: (bitmap: ImageBitmap) => MaybePromise<T>): Promise<T> {
     this.imageData.data.set(data);
     return createImageBitmap(this.imageData).then((bitmap) => {
       if(this.dead) {
+        bitmap.close();
         throw makeError('ITEM_DESTROYED');
       }
 
-      return bitmap;
+      return use(bitmap);
     });
   }
 
@@ -144,7 +159,7 @@ export class TLottieItem {
       const data = this.renderToHeap(frameNo);
 
       if(this.imageData) {
-        return this.heapToBitmap(data).then((imageBitmap) => {
+        return this.heapToBitmap(data, (imageBitmap) => {
           return new SuperMessagePort.TransferableResult({frameNo, frame: imageBitmap}, [imageBitmap]);
         });
       } else {
@@ -176,11 +191,20 @@ export class TLottieItem {
     try {
       const data = this.renderToHeap(frameNo);
 
-      return this.heapToBitmap(data).then((bitmap) => {
+      return this.heapToBitmap(data, (bitmap) => {
         let inCache = false;
-        if(entry && this.cachingDelta && (frameNo % this.cachingDelta || !frameNo)) {
-          entry.frames.set(frameNo, bitmap);
-          inCache = true;
+        if(entry && this.cachingDelta && !entry.frames.has(frameNo)) {
+          inCache = !!(frameNo % this.cachingDelta || !frameNo);
+          if(!inCache && this.freeRun?.replay) {
+            const bytes = canvasBytes(bitmap);
+            if(replayBytes + bytes <= REPLAY_BUDGET) {
+              entry.replayBytes += bytes;
+              replayBytes += bytes;
+              inCache = true;
+            }
+          }
+
+          if(inCache) entry.frames.set(frameNo, bitmap);
         }
 
         this.stage(bitmap, frameNo, inCache);
@@ -196,8 +220,8 @@ export class TLottieItem {
   // a cached bitmap must NEVER be transferred (it would detach for every other item sharing the cache): ship a copy; an uncached staged one transfers directly
   private async deliver(frameNo: number): Promise<RenderOffscreenResult> {
     const staged = this.stagedFrame;
-    const port = staged && compositorPorts.get(this.port);
-    if(!port) {
+    const port = staged ? compositorPorts.get(this.port) : undefined;
+    if(!staged || !port) {
       return {frameNo};
     }
 
@@ -225,11 +249,15 @@ export class TLottieItem {
   }
 
   private paintStaged(context: OffscreenCanvasRenderingContext2D) {
-    paintFrameTinted(context, this.stagedFrame, this.color);
+    if(!this.stagedFrame) {
+      return;
+    }
+
+    paintFrameTinted(context, this.stagedFrame, this.color || '');
   }
 
   public presentFrame() {
-    if(!this.stagedFrame) {
+    if(!this.stagedFrame || !this.contexts) {
       return;
     }
 
@@ -240,17 +268,17 @@ export class TLottieItem {
   }
 
   public resizeCanvases(width: number, height: number) {
-    this.canvases.forEach((canvas) => {
+    this.canvases?.forEach((canvas) => {
       canvas.width = width;
       canvas.height = height;
     });
   }
 
-  public setColor(color: string, reTint: boolean) {
+  public setColor(color: string | undefined, reTint: boolean) {
     this.color = color;
 
     if(reTint && color) {
-      this.contexts.forEach((context) => {
+      this.contexts?.forEach((context) => {
         applyColorOnContext(context, color, 0, 0, context.canvas.width, context.canvas.height);
       });
     }
@@ -264,7 +292,7 @@ export class TLottieItem {
     }
 
     const canvas = new OffscreenCanvas(this.width, this.height);
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d')!;
     this.paintStaged(context);
 
     const frame = canvas.transferToImageBitmap();
@@ -281,16 +309,12 @@ export class TLottieItem {
       return;
     }
 
-    for(const bitmap of entry.frames.values()) {
-      if(bitmap === this.stagedFrame) {
-        this.stagedFrameInCache = false;
-        continue;
-      }
-
-      bitmap.close?.();
-    }
-
-    entry.frames.clear();
+    // The compositor keeps its own copy of what it was given: a staged frame that is only a cache entry goes with the cache, as an uncached one
+    // was transferred, rather than stay out of the replay budget.
+    const release = this.compositorDelivery && this.stagedFrameInCache;
+    clearFrames(entry, release ? undefined : this.stagedFrame);
+    if(release) this.stagedFrame = undefined;
+    this.stagedFrameInCache = false;
   }
 
 
@@ -386,6 +410,7 @@ export class TLottieItem {
       ((curFrame + skipDelta) > maxFrame ? (loop ? minFrame : maxFrame) : curFrame + skipDelta) :
       ((curFrame - skipDelta) < minFrame ? (loop ? maxFrame : minFrame) : curFrame - skipDelta);
     freeRun.curFrame = frame;
+    if(loop && (forwards ? frame < curFrame : frame > curFrame)) freeRun.replay = true;
     const ended = !loop && curFrame === frame &&
       (forwards ? (frame + skipDelta) > maxFrame : (frame - skipDelta) < minFrame);
 
@@ -436,12 +461,8 @@ export class TLottieItem {
       if(entry) {
         entry.refs.delete(this.reqId);
         if(!entry.refs.size) {
-          for(const bitmap of entry.frames.values()) {
-            bitmap.close?.();
-          }
-
-          entry.frames.clear();
-          framesCacheByName.delete(this.cacheName);
+          clearFrames(entry);
+          if(this.cacheName) framesCacheByName.delete(this.cacheName);
         }
 
         this.cacheEntry = undefined;
@@ -469,7 +490,7 @@ const destroyItem = (reqId: number | string) => {
   delete items[reqId];
 };
 
-const withItem = <T>(reqId: number, callback: (item: TLottieItem) => T): T => {
+const withItem = <T>(reqId: number, callback: (item: TLottieItem) => T): T | undefined => {
   const item = items[reqId];
   if(item) return callback(item);
 };
@@ -526,10 +547,10 @@ lottieMessagePort.addMultipleEventsListeners({
     return (item.offscreen ? item.renderOffscreen(frameNo) : item.render(frameNo, clamped)) as any;
   },
 
-  presentFrame: async({reqId, frameNo}) => withItem(reqId, async(item) => {
-    item.presentFrame();
+  presentFrame: async({reqId, frameNo}) => {
+    withItem(reqId, (item) => item.presentFrame());
     return {frameNo};
-  }),
+  },
 
   resizeCanvases: ({reqId, width, height}) => withItem(reqId, (item) => item.resizeCanvases(width, height)),
 
@@ -556,7 +577,7 @@ lottieMessagePort.addMultipleEventsListeners({
     forEachItemOfSource(source, (item) => item.suspendFreeRun());
   },
 
-  debugTag: () => 'tlottie-simd-6', // bump on worker edits to verify the running bundle
+  debugTag: () => 'tlottie-simd-8', // bump on worker edits to verify the running bundle
 
   memoryStats: () => {
     let cachedFrames = 0, cachedFrameBytes = 0, itemCanvasBytes = 0, orphanedCaches = 0;
@@ -581,6 +602,7 @@ lottieMessagePort.addMultipleEventsListeners({
       frameCaches: framesCacheByName.size,
       orphanedFrameCaches: orphanedCaches,
       cachedFrames,
+      replayBytes,
       cachedFrameGpuBytes: cachedFrameBytes,
       itemCanvasGpuBytes: itemCanvasBytes,
       wasmHeapBytes: wasm.heapBytes,

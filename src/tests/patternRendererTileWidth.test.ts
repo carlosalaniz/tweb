@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));

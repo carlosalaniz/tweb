@@ -76,7 +76,7 @@ class RtmpStream {
   private _bufferSize: number;
   private _dcId: DcId;
 
-  private _clock: number;
+  private _clock?: number;
 
   private _initChunk?: Fmp4InitChunkInfo;
   private _lastChunkSeq: number;
@@ -126,8 +126,8 @@ class RtmpStream {
       chunk: iso,
       seq: seq,
       timestamp: bigInt(seq).multiply(this._chunkTime),
-      opusTrackId: this._initChunk.opusTrackId,
-      decodeOpus: IS_SAFARI && this.decodeOpus
+      opusTrackId: this._initChunk?.opusTrackId,
+      decodeOpus: IS_SAFARI ? this.decodeOpus : undefined
     });
   }
 
@@ -198,7 +198,7 @@ class RtmpStream {
     if(this._opusDecoder !== undefined && !ignoreExisting) {
       this._opusDecoder.free();
     }
-    const decoder = new OpusDecoder(this._initChunk.opusInitOptions);
+    const decoder = new OpusDecoder(this._initChunk?.opusInitOptions);
     this._decoderInitPromise = decoder.ready;
     await this._decoderInitPromise;
     this._opusDecoder = decoder;
@@ -210,7 +210,7 @@ class RtmpStream {
       await this.initOpusDecoder();
     }
 
-    return this._opusDecoder.decodeFrame(chunk);
+    return this._opusDecoder!.decodeFrame(chunk);
   }
 
   private hasEnoughBuffer() {
@@ -218,6 +218,7 @@ class RtmpStream {
   }
 
   private sendBufferToController(controller: ReadableStreamDefaultController<Uint8Array>) {
+    if(!this._initChunk) return;
     this._log('sending buffer to controller');
     controller.enqueue(this._initChunk.data);
     for(const chunk of this._buffer) {
@@ -252,7 +253,7 @@ class RtmpStream {
 
     const shouldSkip = () => this._destroyed || this._generation !== thisGeneration;
     const lastBufferedChunkTime = this._lastRequestedTime;
-    const tasks: Promise<BufferedChunk>[] = [];
+    const tasks: Promise<BufferedChunk | undefined>[] = [];
 
     log(`replenishing buffer chunksToFetch=${chunksToFetch} lastBufferedChunkTime=${lastBufferedChunkTime} bufferLength=${this._buffer.length}`);
 
@@ -261,7 +262,7 @@ class RtmpStream {
       const chunk: BufferedChunk = {time: nextTime};
       this._buffer.push(chunk);
 
-      const fetchChunk = async(ignoreRequestedTime?: boolean): Promise<BufferedChunk> => {
+      const fetchChunk = async(ignoreRequestedTime?: boolean): Promise<BufferedChunk | undefined> => {
         try {
           chunk.iso = await this.fetchChunk(nextTime, ignoreRequestedTime);
         } catch(e) {
@@ -298,7 +299,7 @@ class RtmpStream {
       tasks.push(fetchChunk());
     }
 
-    let newChunks = await Promise.all(tasks);
+    const fetchedChunks = await Promise.all(tasks);
 
     if(shouldSkip()) return;
 
@@ -308,7 +309,7 @@ class RtmpStream {
     await lastReplenishingPromise;
     if(shouldSkip()) return;
 
-    newChunks = newChunks.filter((chunk) => chunk.time.gt(this._lastFlushedTime));
+    let newChunks = fetchedChunks.filter((chunk): chunk is BufferedChunk => !!chunk && chunk.time.gt(this._lastFlushedTime));
     if(!newChunks.length) {
       log.warn('skipping flush - no new chunks');
       return;
@@ -337,32 +338,37 @@ class RtmpStream {
       this._hlsWaitingForBuffer.length = 0;
 
       for(const chunk of newChunks) {
-        await this.prepareChunkForFlushing(chunk);
+        const {seq, segment} = await this.prepareChunkForFlushing(chunk);
 
-        const waiters = this._hlsWaitingForChunk.get(chunk.seq) || [];
-        this._hlsWaitingForChunk.delete(chunk.seq);
-        log(`sending chunk to waiters time=${chunk.time} seq=${chunk.seq}`);
+        const waiters = this._hlsWaitingForChunk.get(seq) || [];
+        this._hlsWaitingForChunk.delete(seq);
+        log(`sending chunk to waiters time=${chunk.time} seq=${seq}`);
 
         for(const waiter of waiters) {
-          waiter(chunk.segment);
+          waiter(segment);
         }
       }
     } else {
       for(const chunk of newChunks) {
-        await this.prepareChunkForFlushing(chunk);
+        const {seq, segment} = await this.prepareChunkForFlushing(chunk);
 
-        log(`sending chunk to controller time=${chunk.time} seq=${chunk.seq}`);
+        log(`sending chunk to controller time=${chunk.time} seq=${seq}`);
 
         for(const controller of this._controllers) {
-          controller.enqueue(chunk.segment);
+          controller.enqueue(segment);
         }
       }
 
-      for(const controller of this._waitingForBuffer) {
-        this.sendBufferToController(controller);
-        this._controllers.add(controller);
+      if(this._waitingForBuffer.size) {
+        if(!this._initChunk) {
+          throw new Error('RTMP initial batch is empty');
+        }
+        for(const controller of this._waitingForBuffer) {
+          this.sendBufferToController(controller);
+          this._controllers.add(controller);
+        }
+        this._waitingForBuffer.clear();
       }
-      this._waitingForBuffer.clear();
     }
 
     log('buffer replenished');
@@ -396,7 +402,8 @@ class RtmpStream {
 
     const seq = this._lastChunkSeq++;
     chunk.seq = seq;
-    chunk.segment = await this.processChunk(chunk.iso, seq);
+    const segment = chunk.segment = await this.processChunk(chunk.iso, seq);
+    return {seq, segment};
   }
 
   private async fetchState() {
@@ -489,9 +496,10 @@ class RtmpStream {
     const generation = ++this._generation;
     const check = () => this._generation === generation && !this._destroyed;
 
+    const releaseAt = floodRelease.get(this.call.id);
     const [state] = await Promise.all([
       this.fetchState(),
-      floodRelease.get(this.call.id) && pause(Math.max(0, floodRelease.get(this.call.id) - Date.now()))
+      releaseAt && pause(Math.max(0, releaseAt - Date.now()))
     ]);
     if(!check()) return;
 
@@ -544,7 +552,7 @@ class RtmpStream {
     if(typeof(error) === 'object' && error && typeof(error.type) === 'string') {
       assumeType<ApiError>(error);
       if(error.type.startsWith('FLOOD_WAIT')) {
-        const wait = +error.type.split('_').pop();
+        const wait = +(error.type.split('_').pop() || 0);
         floodRelease.set(this.call.id, Date.now() + wait * 1000);
         this.start();
         return true;
@@ -569,6 +577,7 @@ class RtmpStream {
 
     log('rtmp stream error', error);
     this.destroy(error);
+    return false;
   }
 
   public destroy = (error = new Error('destroyed')) => {
@@ -715,7 +724,7 @@ class RtmpStream {
     return this._initChunk?.data;
   }
 
-  public async getHlsChunk(seq: number): Promise<Uint8Array> {
+  public async getHlsChunk(seq: number): Promise<Uint8Array | undefined> {
     const log = this._log.bindPrefix('getHlsChunk');
     log('getting hls chunk', seq);
 
@@ -723,15 +732,17 @@ class RtmpStream {
 
     if(chunk && chunk.segment) return chunk.segment;
 
-    if(this._buffer.length && seq < this._buffer[0].seq) {
+    const firstSeq = this._buffer[0]?.seq;
+    if(firstSeq !== undefined && seq < firstSeq) {
       log('hls chunk to old', seq);
       log(this._buffer);
       return;
     }
 
-    return new Promise<Uint8Array>((resolve, reject) => {
+    return new Promise<Uint8Array | undefined>((resolve, reject) => {
       const interval = ctx.setInterval(() => {
-        if(this._buffer.length && seq < this._buffer[0].seq) {
+        const currentFirstSeq = this._buffer[0]?.seq;
+        if(currentFirstSeq !== undefined && seq < currentFirstSeq) {
           log('hls chunk fetch timeout', seq);
           resolve(undefined);
         }
@@ -766,7 +777,14 @@ async function getRtmpFetchResponse(event: FetchEvent, params: string, search: s
 
   const isHls = search?.startsWith('hls=');
 
-  const accountNumber: ActiveAccountNumber = streamAccountNumber ?? await getClientAccount(await ctx.clients.get(event.clientId));
+  let accountNumber: ActiveAccountNumber | undefined = streamAccountNumber;
+  if(!accountNumber) {
+    const client = await ctx.clients.get(event.clientId);
+    if(!client) {
+      return new Response('', {status: 404});
+    }
+    accountNumber = await getClientAccount(client);
+  }
 
   if(!pending) {
     log('creating rtmp stream', call.id);

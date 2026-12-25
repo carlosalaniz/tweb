@@ -566,14 +566,14 @@ export const starGiftValueInfo: PaymentsUniqueStarGiftValueInfo.paymentsUniqueSt
 
 export const chatStub = {
   peerId: CONTACT_PEER_ID,
-  threadId: undefined as number,
+  threadId: undefined as number | undefined,
   type: 'chat',
   getMessageSendingParams: () => ({peerId: CONTACT_PEER_ID}),
   sendReaction: () => Promise.resolve(),
   starsAmount: 0,
   destroyMiddlewareHelper: getMiddleware(),
   input: {
-    helperType: undefined as string,
+    helperType: undefined as string | undefined,
     editMessage: undefined as any,
     messageInputField: undefined as any,
     sendSilent: false,

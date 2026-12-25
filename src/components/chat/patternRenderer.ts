@@ -55,22 +55,22 @@ export default class ChatBackgroundPatternRenderer {
 
   private options: ChatBackgroundPatternRendererInitOptions;
   private canvases: Set<HTMLCanvasElement>;
-  private sourcePromise: Promise<PatternSource>;
-  private image: HTMLImageElement;
-  private imageBitmap: ImageBitmap;
-  private releaseTimeout: number;
+  private sourcePromise: Promise<PatternSource> | undefined;
+  private image: HTMLImageElement | undefined;
+  private imageBitmap: ImageBitmap | undefined;
+  private releaseTimeout: number | undefined;
   private drawnAt: WeakMap<HTMLCanvasElement, string>;
   private redrawId = 0;
   private unpinUrl: () => void;
-  private giftSymbolsPromise: Promise<void>;
+  private giftSymbolsPromise: Promise<void> | undefined;
   private giftSymbols: GiftSymbols;
   private giftSymbolsMiddlewareHelper: ReturnType<typeof getMiddleware>;
-  private giftAreaListeners: Map<HTMLCanvasElement, (area: GiftPatternArea | undefined) => void>;
+  private drawListeners: Map<HTMLCanvasElement, (area: GiftPatternArea | undefined) => void>;
   private stopRestoring: Map<RestorableCanvas, () => void>;
 
   constructor() {
     this.canvases = new Set();
-    this.giftAreaListeners = new Map();
+    this.drawListeners = new Map();
     this.drawnAt = new WeakMap();
     this.stopRestoring = new Map();
   }
@@ -105,8 +105,9 @@ export default class ChatBackgroundPatternRenderer {
     });
   }
 
-  public setGiftAreaListener(canvas: HTMLCanvasElement, listener: (area: GiftPatternArea | undefined) => void) {
-    this.giftAreaListeners.set(canvas, listener);
+  public setDrawListener(canvas: HTMLCanvasElement, listener?: (area: GiftPatternArea | undefined) => void) {
+    if(listener) this.drawListeners.set(canvas, listener);
+    else this.drawListeners.delete(canvas);
   }
 
   private loadGiftSymbols() {
@@ -246,7 +247,7 @@ export default class ChatBackgroundPatternRenderer {
 
   public cleanup(canvas: HTMLCanvasElement) {
     this.canvases.delete(canvas);
-    this.giftAreaListeners.delete(canvas);
+    this.drawListeners.delete(canvas);
     this.stopRestoring.get(canvas)?.();
     this.stopRestoring.delete(canvas);
 
@@ -262,12 +263,16 @@ export default class ChatBackgroundPatternRenderer {
   }
 
   private fillCanvas(canvas: HTMLCanvasElement, source: PatternSource) {
-    this.setCanvasDimensions(canvas);
+    const dpr = this.setCanvasDimensions(canvas);
     const context = canvas.getContext('2d');
+    if(!context) {
+      return;
+    }
+
     const {width, height} = canvas;
 
     let imageWidth = source.width, imageHeight = source.height;
-    const patternHeight = this.getPatternHeight(canvas.dpr);
+    const patternHeight = this.getPatternHeight(dpr);
     const ratio = patternHeight / imageHeight;
     // * a row is filled tile by tile, so a tile is never narrower than a wallpaper's picture may be: a pattern of
     // * no width would never fill one
@@ -285,7 +290,7 @@ export default class ChatBackgroundPatternRenderer {
     const centerY = (height - imageHeight) / 2;
     const giftSymbols = this.giftSymbols;
     const giftColumn = Math.floor(width / 2 / imageWidth);
-    let giftArea: GiftPatternArea;
+    let giftArea: GiftPatternArea | undefined;
     const drawSymbols = (column: number, y: number) => {
       const x = column * imageWidth;
       giftSymbols.symbols.forEach((symbol, idx) => {
@@ -335,7 +340,7 @@ export default class ChatBackgroundPatternRenderer {
       d(bottomY);
     }
 
-    this.giftAreaListeners.get(canvas)?.(giftArea);
+    this.drawListeners.get(canvas)?.(giftArea);
     this.drawnAt.set(canvas, this.getDrawnAt());
   }
 
@@ -349,6 +354,7 @@ export default class ChatBackgroundPatternRenderer {
     if(mediaSizes.activeScreen === ScreenSize.large && SCALE_PATTERN) height *= 1.5;
     canvas.width = width;
     canvas.height = height;
+    return devicePixelRatio;
   }
 
   public createCanvas() {

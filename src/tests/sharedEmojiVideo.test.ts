@@ -1,33 +1,19 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import type {SharedEmojiVideo as SharedEmojiVideoType, SyncedPlayer} from '@lib/customEmoji/renderer';
 import type CustomEmojiElement from '@lib/customEmoji/element';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
+import {invokeCompositorVoid} from '@/tests/mocks/customEmojiRenderer';
 import withAppInFrame from '@/tests/helpers/appWindowFrame';
 
-const invokeCompositorVoid = vi.fn();
 const unpin = vi.fn();
 const pinObjectURL = vi.fn((url: string) => unpin);
 let mediaLoad: CancellablePromise<void>;
 const onMediaLoad = vi.fn(() => mediaLoad);
 const videos: HTMLVideoElement[] = [];
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
-vi.mock('@environment/webAssemblyBaselineSupport', () => ({default: true}));
-vi.mock('@lib/apiManagerProxy', () => ({
-  default: new Proxy({getCacheContext: () => ({})} as Record<PropertyKey, any>, {
-    get: (target, key) => target[key] ?? ((): undefined => undefined)
-  })
-}));
 vi.mock('@components/wrappers/sticker', () => ({default: vi.fn()}));
-vi.mock('@lib/customEmoji/compositorChannels', () => ({ensureCompositor: vi.fn()}));
-vi.mock('@lib/customEmoji/compositorMessagePort', () => ({
-  default: {
-    invokeCompositorVoid: (...args: any[]) => invokeCompositorVoid(...args),
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }
-}));
 vi.mock('@helpers/objectUrl', () => ({pinObjectURL: (url: string) => pinObjectURL(url)}));
 vi.mock('@helpers/onMediaLoad', () => ({default: () => onMediaLoad()}));
 vi.mock('@helpers/dom/createVideo', () => ({

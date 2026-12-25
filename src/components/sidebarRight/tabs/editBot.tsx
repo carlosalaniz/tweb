@@ -17,6 +17,8 @@ from '@components/communities/editBotCommunitySection';
 import type InputField from '@components/inputField';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import Section from '@components/section';
+import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
+import Modes from '@config/modes';
 import TransactionHistorySection from '@components/stars/transactionHistory';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
@@ -32,14 +34,16 @@ async function loadEditBotData(
   peerId: PeerId
 ) {
   const botId = peerId.toUserId();
-  const [bioMaxLength, user, botInfo, joinedCommunities] = await Promise.all([
+  const [bioMaxLength, botInfo, joinedCommunities, userFull] = await Promise.all([
     tab.managers.apiManager.getLimit('bio'),
-    tab.managers.appUsersManager.getUser(botId),
     tab.managers.appProfileManager.getBotInfo(botId),
     tab.managers.appCommunitiesManager
     .getJoinedCommunities()
-    .catch((): [] => [])
+    .catch((): [] => []),
+    Promise.resolve(tab.managers.appProfileManager.getProfile(botId)).catch((): undefined => undefined)
   ]);
+  // read after the profile, which may have brought a newer bot (its usernames) with it
+  const user = await tab.managers.appUsersManager.getUser(botId);
 
   return {
     botId,
@@ -47,7 +51,8 @@ async function loadEditBotData(
     bioMaxLength,
     user: user as User.user,
     botInfo,
-    joinedCommunities
+    joinedCommunities,
+    verifierSettings: userFull?.bot_info?.verifier_settings
   };
 }
 
@@ -79,7 +84,7 @@ function EditBotForm(props: {data: EditBotData}) {
   const [usernameField, setUsernameField] = createSignal<InputField>();
   const [hasAvatarPreview, setHasAvatarPreview] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
-  let uploadAvatar: AvatarEditPayload;
+  let uploadAvatar: AvatarEditPayload | undefined;
 
   const avatarEdit = new AvatarEdit((payload) => {
     uploadAvatar = payload;
@@ -200,6 +205,26 @@ function EditBotForm(props: {data: EditBotData}) {
         />
       </Section>
 
+      <Show when={props.data.verifierSettings}>
+        {(settings) => (
+          <Section>
+            {/* native only with the a11y layer, and nothing returned to disable it: the picker takes the focus from it */}
+            <Button
+              ref={ensureButtonSemantics}
+              as={Modes.a11y ? 'button' : 'div'}
+              class="btn-primary btn-transparent"
+              icon="factcheck"
+              text="BotVerify.Manage"
+              onClick={() => {
+                import('@components/popups/verifyPeers').then(({default: showVerifyPeersPopup}) => {
+                  showVerifyPeersPopup(props.data.botId, settings(), tab.managers);
+                });
+              }}
+            />
+          </Section>
+        )}
+      </Show>
+
       <Show when={
         props.data.user.pFlags.bot &&
         props.data.user.pFlags.bot_can_edit
@@ -244,12 +269,12 @@ function EditBotForm(props: {data: EditBotData}) {
 }
 
 function BotFatherButton(props: {
-  username: string,
+  username?: string,
   suffix?: string,
   icon: Icon,
   text: LangPackKey
 }) {
-  const url = 't.me/botfather?start=' + props.username +
+  const url = 't.me/botfather?start=' + (props.username || '') +
     (props.suffix ? '-' + props.suffix : '');
   const wrapped = wrapUrl(url);
 

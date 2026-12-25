@@ -51,7 +51,7 @@ type Stop = {key: string, describe: string, label: string, judgedElsewhere: bool
  * makes a thousand stops.
  */
 function settle(page: Page, root: ElementHandle<HTMLElement>, {blur = false, describe = false} = {}) {
-  return page.evaluate(async({root, blur, describe}): Promise<Stop> => {
+  return page.evaluate(async({root, blur, describe}): Promise<Stop | null> => {
     if(blur) (document.activeElement as HTMLElement)?.blur?.();
 
     const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -190,7 +190,7 @@ async function sweepOneSurface(page: Page, opts: {
         [r.x + r.width * (1 - inset), r.y + r.height * (1 - inset)]
       ];
 
-      let over: Element;
+      let over: Element | null = null;
       for(const [x, y] of points) {
         const at = document.elementFromPoint(x, y);
         if(at && (target.contains(at) || at.contains(target))) return null;

@@ -8,7 +8,7 @@ export default function attachContactsContextMenu({list, selection, listenerSett
   selection: ContactsSelection,
   listenerSetter: ListenerSetter
 }) {
-  let row: HTMLElement;
+  let row: HTMLElement | undefined;
 
   return createContextMenu({
     listenTo: list,
@@ -27,13 +27,16 @@ export default function attachContactsContextMenu({list, selection, listenerSett
     buttons: [{
       icon: 'select',
       text: 'Message.Context.Select',
-      onClick: () => selection.toggleByElement(row)
+      onClick: () => {
+        if(row) selection.toggleByElement(row);
+      }
     }, {
       icon: 'delete',
       text: 'DeleteContact',
       danger: true,
       onClick: () => {
-        selection.deleteContacts([row.dataset.peerId.toPeerId()]);
+        const peerId = row?.dataset.peerId;
+        if(peerId) selection.deleteContacts([peerId.toPeerId()]);
       }
     }]
   });

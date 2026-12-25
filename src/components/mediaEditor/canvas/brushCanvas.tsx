@@ -12,7 +12,7 @@ import useProcessPoint from '@components/mediaEditor/canvas/useProcessPoint';
 
 
 function drawAdjustedImage(gl: WebGLRenderingContext, payload: RenderingPayload) {
-  const context = useMediaEditorContext();
+  const context = useMediaEditorContext()!;
   const {mediaState} = context;
 
   if(!payload) return;
@@ -27,7 +27,7 @@ function drawAdjustedImage(gl: WebGLRenderingContext, payload: RenderingPayload)
 }
 
 export default function BrushCanvas() {
-  const {editorState, mediaState, actions, mediaSrc, mediaType} = useMediaEditorContext();
+  const {editorState, mediaState, actions, mediaSrc, mediaType} = useMediaEditorContext()!;
 
   const [fullImageGLPayload, setFullImageGLPayload] = createSignal<RenderingPayload>();
 
@@ -46,7 +46,14 @@ export default function BrushCanvas() {
 
   const processedLines = createMemo(() => mediaState.brushDrawnLines.map(processLine));
 
-  const [lastLine, setLastLine] = createSignal<BrushDrawnLine>();
+  const makeEmptyLine = (): BrushDrawnLine => ({
+    color: editorState.currentBrush.color,
+    brush: editorState.currentBrush.brush,
+    size: (editorState.currentBrush.size * editorState.pixelRatio) / editorState.finalTransform.scale,
+    points: []
+  });
+
+  const [lastLine, setLastLine] = createSignal<BrushDrawnLine>(makeEmptyLine());
 
   const canvas = (
     <canvas
@@ -57,19 +64,23 @@ export default function BrushCanvas() {
       style={{
         'opacity': editorState.isAdjusting ? 0 : 1
       }}
-      width={editorState.canvasSize?.[0] * editorState.pixelRatio}
-      height={editorState.canvasSize?.[1] * editorState.pixelRatio}
+      width={(editorState.canvasSize?.[0] ?? 0) * editorState.pixelRatio}
+      height={(editorState.canvasSize?.[1] ?? 0) * editorState.pixelRatio}
     ></canvas>
   ) as HTMLCanvasElement;
   const ctx = canvas.getContext('2d');
 
   editorState.brushCanvas = canvas;
 
-  const fullImageMultiplier = () =>
-    Math.min(
-      editorState.canvasSize?.[0] / editorState.mediaSize?.[0],
-      editorState.canvasSize?.[1] / editorState.mediaSize?.[1]
+  const fullImageMultiplier = () => {
+    const canvasSize = editorState.canvasSize;
+    const mediaSize = editorState.mediaSize;
+    if(!canvasSize || !mediaSize) return 0;
+    return Math.min(
+      canvasSize[0] / mediaSize[0],
+      canvasSize[1] / mediaSize[1]
     ) * 2 * editorState.pixelRatio;
+  };
 
   const fullImageCanvas = (<canvas width={editorState.mediaSize?.[0]} height={editorState.mediaSize?.[1]} />) as HTMLCanvasElement;
   const gl = fullImageCanvas.getContext('webgl', {
@@ -77,7 +88,10 @@ export default function BrushCanvas() {
   });
 
   const fullBrushesCanvas = (
-    <canvas width={editorState.mediaSize?.[0] * fullImageMultiplier()} height={editorState.mediaSize?.[1] * fullImageMultiplier()} />
+    <canvas
+      width={(editorState.mediaSize?.[0] ?? 0) * fullImageMultiplier()}
+      height={(editorState.mediaSize?.[1] ?? 0) * fullImageMultiplier()}
+    />
   ) as HTMLCanvasElement;
 
   let brushPainter = new BrushPainter({
@@ -85,10 +99,10 @@ export default function BrushCanvas() {
     targetCanvas: canvas
   });
 
-  let fullBrushPainter: BrushPainter;
+  let fullBrushPainter: BrushPainter | undefined;
 
   onMount(async() => {
-    if(mediaType !== 'image') return;
+    if(mediaType !== 'image' || !gl) return;
     const middleware = createMiddleware().get();
     const payload = await initWebGL({gl, mediaSrc, mediaType, videoTime: 0, middleware});
     if(middleware() && payload) setFullImageGLPayload(payload);
@@ -100,7 +114,7 @@ export default function BrushCanvas() {
 
   createEffect(() => {
     const payload = fullImageGLPayload();
-    drawAdjustedImage(gl, payload);
+    if(gl && payload) drawAdjustedImage(gl, payload);
   });
 
   createEffect(on(fullImageGLPayload, () => {
@@ -119,12 +133,7 @@ export default function BrushCanvas() {
   );
 
   function resetLastLine() {
-    setLastLine({
-      color: editorState.currentBrush.color,
-      brush: editorState.currentBrush.brush,
-      size: (editorState.currentBrush.size * editorState.pixelRatio) / editorState.finalTransform.scale,
-      points: []
-    });
+    setLastLine(makeEmptyLine());
   }
 
   createEffect(() => {
@@ -133,6 +142,8 @@ export default function BrushCanvas() {
 
   createEffect(() => {
     if(editorState.isMoving) {
+      const mediaSize = editorState.mediaSize;
+      if(!ctx || !mediaSize) return;
       const transform = editorState.finalTransform;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.save();
@@ -141,7 +152,7 @@ export default function BrushCanvas() {
       ctx.rotate(transform.rotation);
       ctx.scale(transform.scale, transform.scale);
 
-      const [w, h] = editorState.mediaSize;
+      const [w, h] = mediaSize;
       ctx.drawImage(fullBrushesCanvas, -(w / 2), -(h / 2), w, h);
 
       ctx.restore();
@@ -158,26 +169,29 @@ export default function BrushCanvas() {
   }
 
   function processLineForFullImage(line: BrushDrawnLine) {
+    const multiplier = fullImageMultiplier();
+    const [w, h] = editorState.mediaSize ?? [0, 0];
     return {
       ...line,
-      size: line.size * fullImageMultiplier(),
+      size: line.size * multiplier,
       points: line.points.map(
         (point) =>
           [
-            (point[0] + editorState.mediaSize?.[0] / 2) * fullImageMultiplier(),
-            (point[1] + editorState.mediaSize?.[1] / 2) * fullImageMultiplier()
+            (point[0] + w / 2) * multiplier,
+            (point[1] + h / 2) * multiplier
           ] as NumberPair
       )
     };
   }
 
   function redrawFull() {
-    if(!fullBrushPainter) return;
+    const painter = fullBrushPainter;
+    if(!painter) return;
 
-    fullBrushPainter.clear();
-    fullBrushPainter.saveLastLine();
+    painter.clear();
+    painter.saveLastLine();
 
-    mediaState.brushDrawnLines.forEach((line) => fullBrushPainter.drawLine(processLineForFullImage(line)));
+    mediaState.brushDrawnLines.forEach((line) => painter.drawLine(processLineForFullImage(line)));
   }
 
   createEffect(
@@ -212,13 +226,13 @@ export default function BrushCanvas() {
   });
 
   onMount(() => {
-    let initialPosition: NumberPair;
+    let initialPosition: NumberPair | undefined;
     let points: NumberPair[] = [];
 
     let builtUpDistance = 0;
 
     let isShiftPressed = false;
-    let straightAnchorIndex: number;
+    let straightAnchorIndex: number | undefined;
 
     function saveLastLine() {
       mediaState.brushDrawnLines.push(lastLine());
@@ -228,8 +242,8 @@ export default function BrushCanvas() {
         oldValue: HistoryItem.RemoveArrayItem
       });
 
-      fullBrushPainter.updateBlurredImage();
-      fullBrushPainter.drawLine(processLineForFullImage(lastLine()));
+      fullBrushPainter?.updateBlurredImage();
+      fullBrushPainter?.drawLine(processLineForFullImage(lastLine()));
       resetLastLine();
       brushPainter.saveLastLine();
 
@@ -274,6 +288,7 @@ export default function BrushCanvas() {
       cursor: '',
       verifyTouchTarget: () => !!initialPosition,
       onSwipe: (xDiff, yDiff, _e) => {
+        if(!initialPosition) return;
         const position: NumberPair = [initialPosition[0] + xDiff, initialPosition[1] + yDiff];
 
         const shiftKey = !!(_e as any as MouseEvent).shiftKey;

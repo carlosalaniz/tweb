@@ -5,7 +5,6 @@
   --popup-min-width: 360px;
   --disabled-opacity: 1;
   $parent: ".popup";
-  @include text-overflow(true);
 
   #{$parent} {
     &-container {
@@ -34,6 +33,11 @@
       align-items: center;
       gap: .5rem;
       font-weight: var(--font-weight-bold);
+      min-width: 0;
+
+      .row-title {
+        @include text-overflow(true);
+      }
     }
   }
 

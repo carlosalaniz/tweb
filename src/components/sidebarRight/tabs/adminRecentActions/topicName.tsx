@@ -23,9 +23,11 @@ export const TopicName = (props: {
 
   return (
     <Show when={topic()}>
-      <div class={styles.Container}>
-        {icon()} {topic().title}
-      </div>
+      {(forumTopic) => (
+        <div class={styles.Container}>
+          {icon()} {forumTopic().title}
+        </div>
+      )}
     </Show>
   );
 }

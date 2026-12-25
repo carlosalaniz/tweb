@@ -1,3 +1,4 @@
+// @vitest-environment ./src/tests/domEnv.ts
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 
@@ -51,7 +52,7 @@ const payload = {
   tgAddr: ''
 } as AuthState.signImport['data'];
 
-let dispose: () => void;
+let dispose: (() => void) | undefined;
 
 function mount() {
   const container = document.createElement('div');

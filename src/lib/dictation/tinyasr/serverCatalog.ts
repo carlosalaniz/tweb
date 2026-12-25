@@ -39,8 +39,8 @@ type StoredCatalog = {
   entries: TinyAsrCatalogEntry[]
 };
 
-let applied: string;
-let latest: StoredCatalog;
+let applied: string | undefined;
+let latest: StoredCatalog | undefined;
 // per account session: a request of a session the tab has left is dropped, so the next one neither joins it nor waits out its minute
 type Attempts = {inFlight?: Promise<void>, lastAttemptAt: number};
 const attempts = new WeakMap<object, Attempts>();
@@ -60,9 +60,9 @@ function readDisk(): StoredCatalog | undefined {
 
 /** The newer of the list on disk (another tab's) and this tab's latest, one asked with this library's version first: a tab of another version may write its own there. */
 function readStored(): StoredCatalog | undefined {
-  const lists = [readDisk(), latest].filter(Boolean);
+  const lists = [readDisk(), latest].filter((stored): stored is StoredCatalog => !!stored);
   const current = lists.filter((stored) => stored.version === TINYASR_API_VERSION);
-  return (current.length ? current : lists).reduce<StoredCatalog>((newest, stored) => {
+  return (current.length ? current : lists).reduce<StoredCatalog | undefined>((newest, stored) => {
     return !newest || stored.checkedAt > newest.checkedAt ? stored : newest;
   }, undefined);
 }
@@ -126,7 +126,7 @@ export function refreshTinyAsrCatalog(options: {
     const entries: TinyAsrCatalogEntry[] = models.map((model) => ({
       documentId: '' + model.document.id,
       languages: model.languages,
-      bytes: model.document.size,
+      bytes: model.document.size ?? 0,
       version: model.version
     }));
     const stored: StoredCatalog = {version, checkedAt: Date.now(), entries};

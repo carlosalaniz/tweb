@@ -1,23 +1,14 @@
-import {createComputed, createEffect, createMemo, createSelector, createSignal, For, onCleanup, onMount, Show} from 'solid-js';
-import {IS_MOBILE} from '@environment/userAgent';
-import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
+import {createSelector, onCleanup} from 'solid-js';
 import {Dialog} from '@layer';
-import I18n, {i18n} from '@lib/langPack';
+import I18n from '@lib/langPack';
 import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {MyDialogFilter} from '@lib/storages/filters';
-import appNavigationController from '@components/appNavigationController';
 import {IconTsx} from '@components/iconTsx';
-import Scrollable from '@components/scrollable2';
-import {createFolderItems, createSearchableFolders, FolderItem, useInputKeydown, useToggleDialogInFilter, useTooltipHint} from '@components/addToFolderDropdownMenu/hooks';
-import styles from '@components/addToFolderDropdownMenu/styles.module.scss';
+import SearchableDropdownMenu from '@components/searchableDropdownMenu';
+import {createFolderItems, useToggleDialogInFilter, useTooltipHint} from '@components/addToFolderDropdownMenu/hooks';
 import {fetchDialogFilters} from '@components/addToFolderDropdownMenu/utils';
 
 if(import.meta.hot) import.meta.hot.accept();
-
-
-const MAX_VISIBLE_SCROLL_ITEMS = 6;
-const HAVE_SCROLL_WHEN_ABOVE = 8;
-
 
 type Props = {
   dialog: Dialog.dialog;
@@ -27,29 +18,14 @@ type Props = {
   onNewDialog?: (dialog: Dialog.dialog) => void;
 };
 
-
 const AddToFolderDropdownMenu = defineSolidElement({
   name: 'add-to-folder-dropdown-menu',
   component: (props: PassedProps<Props>, _, controls: {closeTooltip: () => void}) => {
-    props.element.classList.add('btn-menu', styles.Container);
-    props.element.setAttribute('role', 'menu');
-
-    let infoIcon: HTMLElement, label: HTMLDivElement, thumb: HTMLDivElement;
-
-    const [search, setSearch] = createSignal('');
-    const [selected, setSelected] = createSignal<number>();
-    const [selectableFolders, setSelectableFolders] = createSignal<FolderItem[]>([]);
-
+    let infoIcon!: HTMLElement;
     const isInFilter = createSelector(
       () => props.dialog,
-      (filter: MyDialogFilter, dialog) => !!dialog?.[`index_${filter.localId}`]
+      (filter: MyDialogFilter, dialog) => filter.localId !== undefined && !!dialog?.[`index_${filter.localId}`]
     );
-
-    const selectedFilter = createMemo(() => selectableFolders()[selected()]?.filter);
-    const isSelected = createSelector(() => selectedFilter()?.id);
-
-    const renderAsScrollable = createMemo(() => props.filters.length > HAVE_SCROLL_WHEN_ABOVE);
-
     const toggleDialogInFilter = useToggleDialogInFilter({
       dialog: () => props.dialog,
       onNewDialog: (newDialog) => {
@@ -58,117 +34,22 @@ const AddToFolderDropdownMenu = defineSolidElement({
       },
       isInFilter
     });
-
     const folderItems = createFolderItems({
       filters: () => props.filters,
       isInFilter,
-      isSelected,
       onToggle: toggleDialogInFilter,
       currentFilter: props.currentFilter
     });
-
-    const searchableFolders = createSearchableFolders({
-      folderItems,
-      search,
-      isSelected,
-      setSelected
-    });
-
     const {showHint, closeAndDisableTooltip} = useTooltipHint({pivot: () => infoIcon});
     controls.closeTooltip = closeAndDisableTooltip;
-
-    const onInputKeyDown = useInputKeydown({
-      search,
-      setSearch,
-      selected,
-      setSelected,
-      selectedFilter,
-      currentFilter: props.currentFilter,
-      onToggle: toggleDialogInFilter,
-      visibleFoldersCount: () => searchableFolders().visibleFoldersCount
-    });
-
-    onMount(() => {
-      thumb?.addEventListener(CLICK_EVENT_NAME, e => {
-        e.stopPropagation();
-      }, true);
-    });
-
-    createComputed(() => {
-      setSelectableFolders(searchableFolders().folders);
-    });
-
-    createEffect(() => {
-      if(typeof selected() !== 'number') label?.scrollIntoView({block: 'center'});
-    });
-
-    createEffect(() => {
-      props.element.classList.toggle(styles.withScrollable, renderAsScrollable());
-    });
-
-    const cleanupEscapeHandler = appNavigationController.registerEscapeHandler(() => !search());
-
-    onCleanup(() => {
-      props.onCleanup?.();
-      cleanupEscapeHandler();
-    });
-
-    const Items = () => (
-      <For each={searchableFolders().folders}>
-        {(folder) => folder.buttonMenuItem}
-      </For>
-    );
-
+    onCleanup(() => props.onCleanup?.());
     return (
-      <Show when={renderAsScrollable()} fallback={<Items />}>
-        <div
-          class={styles.ScrollableContainer}
-          classList={{
-            [styles.mobile]: IS_MOBILE
-          }}
-          style={{'--max-visible-items': MAX_VISIBLE_SCROLL_ITEMS}}
-        >
-          <Show when={!IS_MOBILE}>
-            <input
-              class={styles.Input}
-              aria-label={I18n.format('AddToFolderSearch', true)}
-              value={search()}
-              onInput={e => void setSearch(e.target.value)}
-              onBlur={(e) => {
-                e.target.focus();
-              }}
-              onKeyDown={onInputKeyDown}
-              ref={el => void setTimeout(() => void el.focus(), 100)}
-            />
-          </Show>
-          <Show when={!searchableFolders().visibleFoldersCount}>
-            {(() => {
-              const el = i18n('AddToFolderEmptySearchResult');
-              el.classList.add(styles.EmptySearchTip);
-              return el;
-            })()}
-          </Show>
-          <Scrollable class={styles.Scrollable} thumbRef={(el) => void (thumb = el)}>
-            <Show when={!IS_MOBILE}>
-              <div ref={label} class={styles.Label} onPointerEnter={showHint}>
-                {(() => {
-                  const el = i18n('AddToFolderSearch');
-                  el.classList.add(styles.LabelText);
-                  return el;
-                })()}
-                <IconTsx
-                  ref={infoIcon}
-                  icon='info'
-                  aria-hidden={false}
-                  aria-label={I18n.format('AddToFolderTip', true)}
-                />
-              </div>
-            </Show>
-
-            <Items />
-          </Scrollable>
-        </div>
-      </Show>
+      <SearchableDropdownMenu
+        element={props.element}
+        items={folderItems()}
+        onHint={showHint}
+        hint={<IconTsx ref={infoIcon} icon="info" aria-hidden={false} aria-label={I18n.format('AddToFolderTip', true)} />}
+      />
     );
   }
 });
